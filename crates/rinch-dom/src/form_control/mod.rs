@@ -54,6 +54,7 @@
 //! intrinsic sizes (13x13, 16, 27, the image's) stay unmodelled.
 
 mod content_sizing;
+pub mod range_track;
 mod scroll;
 pub mod step;
 mod text_geometry;

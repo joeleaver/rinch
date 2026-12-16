@@ -109,6 +109,13 @@ impl RinchApp {
             return;
         }
 
+        // A press on a native range input sets the value under it and
+        // holds the pointer for the drag (#3730). Ahead of the focus
+        // claim below, as Chrome fires the press's `input` before its
+        // `focus`. Not on a scrollbar painted over one: that press is
+        // the scroller's.
+        let range_held = !on_scrollbar && self.press_range_input(x, y);
+
         // Update :active and :focus pseudo-class state, and move the
         // keyboard claim. Don't request redraw here — AboutToWait will
         // pick up the dirty styles and batch them into a single repaint.
@@ -141,7 +148,11 @@ impl RinchApp {
         // Not when the press is on a scrollbar: a board of draggable
         // columns paints its bar over them, and a press on the thumb
         // or the track is the scroller's, as in Chrome.
-        if let Some(drag_node_id) = draggable_node.filter(|_| !on_scrollbar) {
+        // Nor when a range input under it took the press: its drag holds
+        // the pointer. (Chrome starts the draggable's drag as well once
+        // the pointer moves, so a slider in a draggable card both slides
+        // and drags; rinch gives the press to the slider alone.)
+        if let Some(drag_node_id) = draggable_node.filter(|_| !on_scrollbar && !range_held) {
             self.pending_drag = Some(PendingDrag {
                 node_id: drag_node_id,
                 mousedown_pos: (x, y),

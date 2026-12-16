@@ -184,10 +184,14 @@ impl RinchApp {
     ///    focusable test on the same node, so a `tabindex` toolbar button can
     ///    carry it, and it is checked all the way to the root, so a whole
     ///    toolbar can carry it once instead of every button in it.
-    /// 2. **`data-oninput`** ⇒ [`PressFocus::Release`]. An `<input>` inside a
-    ///    focusable wrapper belongs to the text engine, which claims it on the
-    ///    click path; announcing a gain-then-loss on the wrapper for a press
-    ///    that was never the wrapper's would be wrong. Because this is reached
+    /// 2. **A text field or a `<select>`** ([`Self::node_takes_text_focus`])
+    ///    ⇒ [`PressFocus::Release`]. A text `<input>` inside a focusable
+    ///    wrapper belongs to the text engine, which claims it on the click
+    ///    path; announcing a gain-then-loss on the wrapper for a press that
+    ///    was never the wrapper's would be wrong. An `<input>` that takes no
+    ///    text (range, checkbox, radio, color, a button type) is no text
+    ///    field and goes on to rule 3, which focuses it as Chrome's mousedown
+    ///    does (#3730). Because this is reached
     ///    before rule 1 can see an ancestor, a text field *inside* a
     ///    `data-nofocus` region still focuses normally — a link-URL field in an
     ///    editor toolbar is usable.
@@ -209,13 +213,16 @@ impl RinchApp {
                 return PressFocus::Preserve;
             }
             // A control with its own focus machinery is not a generic
-            // focusable: the text engine claims `<input>`/`<textarea>` (and
-            // any `data-oninput` node) on the click path, and a `<select>` is
-            // claimed by its popup. Taking `FocusTarget::Node` first would
-            // announce a gain-then-loss on it (issue #314).
-            if node.attributes().contains_key("data-oninput")
-                || matches!(node.tag(), Some("input" | "textarea" | "select"))
-            {
+            // focusable: the text engine claims a text field (a text
+            // `<input>`, a `<textarea>`, any other `data-oninput` node) on
+            // the click path, and a `<select>` is claimed by its popup.
+            // Taking `FocusTarget::Node` first would announce a gain-then-loss
+            // on it (issue #314). An `<input>` that takes no text (a range, a
+            // checkbox, a button type) is no text field whatever handlers it
+            // carries (`node_takes_text_focus`, #3714), so nothing on the
+            // click path claims it: it is a generic focusable, and a press
+            // focuses it as Chrome's does (#3730).
+            if node.tag() == Some("select") || Self::node_takes_text_focus(node) {
                 return PressFocus::Release;
             }
             // `node_is_disabled_in_tree`, **not** `node_is_disabled`: a control

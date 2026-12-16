@@ -615,6 +615,43 @@ element (a self-reporting checkbox in a clickable row: its `change` reads
 toggles one, and its `"true"`/`"false"` repeats whenever the app moved it. Pins:
 `crates/rinch-web/tests/it/components/checkable_sync_3169.rs`.
 
+### Native range inputs (#3730)
+
+A press on an `<input type=range>` is the runtime's own capture, like a
+scrollbar drag, not the app's `Drag` builder (`app/range_drag.rs`, the
+geometry in `rinch_dom::form_control::range_track`). Measured in Chrome 159
+(Playwright driving real Chrome; the Playwright MCP's browser does not drag a
+slider at all, so check with a script):
+
+- `on_primary_press` asks `press_range_input` after the editor and scrollbar
+  checks and **before** `claim_press_focus`: Chrome fires the press's `input`
+  ahead of its `focus`. Off the thumb the press sets the value under the
+  pointer (`oninput` only); on the thumb it moves nothing. Either way it
+  stores `RinchApp::range_drag` (the input and its value before the press),
+  which `pointer_captured` counts, so hover and `mouseleave` wait, and which
+  keeps a `draggable` ancestor's pending drag from arming (Chrome starts that
+  drag too once the pointer moves; rinch gives the press to the slider).
+- Each move (`drag_range_to`, after the scrollbar drag in `on_mouse_move`)
+  sets the value under the pointer, wherever it is: the thumb's centre follows
+  it and a grab's offset is not kept, as Blink's `SetPositionFromPoint`. An
+  input gone, disabled or no longer a range ends the drag silently.
+- The primary release, and `release_press_gestures` (a cancel, a healed
+  missed release), call `release_range_drag`: `onchange` when the value
+  differs from the press's start, so a drag back to the start fires none.
+- The track is the content box; the thumb is a 16px square
+  (`RANGE_THUMB_SIZE`) on its middle line, its left edge at
+  `fraction × (width − 16)` (mirrored for `dir=rtl`). The value is
+  `(x − 8) / (width − 16)` of the range, clamped onto the step; an input no
+  wider than its thumb reads its minimum's end. rinch paints no native thumb,
+  so this is the geometry a press is measured against, not a drawn one.
+- Focus is `resolve_click_focus`'s: a non-text `<input>` is a generic
+  focusable, so every button's press focuses it, as Chrome's mousedown does.
+  Only the primary button moves it. A disabled range takes neither.
+
+Pins: `rinch/src/app/tests/range_pointer_3730_tests.rs` (the pointer path)
+and `rinch-dom/src/form_control/range_track_tests.rs` (the geometry), each
+value Chrome's for the same box.
+
 ### File Drop (OS → App)
 
 File drops from the OS use `data-onfiledragenter`, `data-onfiledragleave` attributes, and `register_file_drop_handler` for the actual drop. See the File Drop section of UI Zoo for an example. The drop handler reads the drop point and its element's painted box through `get_click_context()` (`dispatch_file_drop` sets it, #1650; logical window px, as a click's), and so do the files an editor hands back from a mixed drop. rinch-web dispatches no `data-onfiledrop` (a browser drop has no paths); its `ondropfiles` handler reads the same context (below).

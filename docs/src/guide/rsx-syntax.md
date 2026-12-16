@@ -890,6 +890,16 @@ that changes the value writes it to the `value` attribute and fires `oninput`
 and then `onchange`. Its value is kept on its range and step, as a browser
 keeps it.
 
+The pointer works it as in Chrome. A press focuses it (any button) and, with
+the primary button, moves its thumb's centre to the pointer and fires
+`oninput`; a press on the thumb itself grabs it where it is. Dragging then
+follows the pointer wherever it goes, outside the input and the window too,
+firing `oninput` at each change, and the release fires `onchange` once if the
+value moved. The track is the input's content box and the thumb is Chrome's
+16px square, so a 200px range from 0 to 100 reads 23 at 50px in. rinch paints
+no native thumb: give the input a size, and draw the slider you want over it
+(or use the `Slider` component). A disabled range takes no press.
+
 Where a soft-wrapped line is shorter than the column aimed at, the caret goes
 to the line's wrap point — after its last character, and after the space the
 line broke at — and is drawn at the end of that line, as in a browser. The end

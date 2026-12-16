@@ -263,6 +263,8 @@ impl RinchApp {
     ///   `data-ondrop`.
     /// - A scrollbar-thumb drag and a read-only text-selection drag are just
     ///   released; the selection itself is kept, as a release would keep it.
+    /// - A range input's drag ends as its release does, with `onchange` if
+    ///   it moved the value ([`Self::release_range_drag`]).
     /// - A render surface holding a press hears it cancelled
     ///   ([`Self::release_surface_captures`]; `pressing` limits that to one
     ///   pointer's).
@@ -279,6 +281,7 @@ impl RinchApp {
         let mut released = self.pending_drag.take().is_some();
         released |= self.cancel_active_dnd(vp_w, vp_h);
         released |= self.scrollbar_drag.take().is_some();
+        released |= self.release_range_drag();
         released |= std::mem::take(&mut self.text_selecting);
         released |= self.release_field_select();
         released |= self.release_surface_captures(pressing);

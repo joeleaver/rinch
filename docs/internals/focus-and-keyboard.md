@@ -319,7 +319,11 @@ as usual and only the `oninput` dispatch is skipped; its liveness
 (`live_focused_input_handler`) is its node's — still a handler-less text
 field — where a handled field's is its handler's. `readonly` and `disabled`
 gate it as any field, and the non-text types (`checkbox`, `radio`, `range`,
-`color`, `file`, `hidden`, `image`, the buttons) still take node focus. A
+`color`, `file`, `hidden`, `image`, the buttons) still take node focus — from
+a press as well as from Tab, since `resolve_click_focus` gives the text engine
+only a text field or a `<select>` (`node_takes_text_focus`), and a press on
+the others focuses them as Chrome 159's mousedown does (#3730; before, every
+`<input>` was left to the text engine, which takes none of these). A
 focused range steps on its arrows, Page Up / Down and Home / End, and a number
 field on ArrowUp / ArrowDown, as Chrome's default actions do
 (`app/numeric_input.rs`, the numbers in `rinch_dom::form_control::step`).

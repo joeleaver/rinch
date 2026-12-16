@@ -189,6 +189,7 @@ impl RinchApp {
         rinch_core::finish_drag_for_button(x, y, Self::core_button(button));
         if primary {
             self.scrollbar_drag = None;
+            self.release_range_drag();
             self.text_selecting = false;
             self.release_field_select();
             self.release_held_link_click();
