@@ -27,6 +27,7 @@ mod chrome_keymap_3062;
 mod code_block_newline_2993;
 #[cfg(feature = "serde")]
 mod colspan_cap_on_load;
+mod commands_paste_corpus_1249;
 mod data_attr_ratchet;
 mod data_attrs;
 mod data_attrs_leaf_opt_in;
@@ -44,6 +45,7 @@ mod history_mapped_steps_1940;
 mod history_mapped_steps_fuzz_1941;
 mod history_merge_cells_1935;
 mod history_peer_edges_1249;
+mod history_perf_remote_1249;
 mod history_props_1249;
 mod history_remote_1249;
 mod history_table_repair_1937;
@@ -89,6 +91,7 @@ mod markdown_task_lists;
 mod markdown_task_lists_review;
 #[cfg(feature = "markdown")]
 mod markdown_write_depth;
+mod paste_code_heading_range_3679_3680;
 mod paste_heading_start_3102;
 mod paste_heading_tail_3639_3100_3101;
 mod paste_hook;

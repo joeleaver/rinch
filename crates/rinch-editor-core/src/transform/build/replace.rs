@@ -97,12 +97,18 @@ impl Transform<'_> {
         if !fit::slice_is_sound(&slice) {
             return Err(StepError::new("the slice holds an invalid node"));
         }
+        let prepared = fit::prepare(self.schema, &self.doc, from, to, slice.clone());
+        if let Some(found) = fit::fit_far_end(self.schema, &self.doc, from, to, &prepared)
+            && self.step(found.step).is_ok()
+        {
+            return Ok(found.end);
+        }
         if let Some(found) = fit::fit_after_delete(self.schema, &self.doc, from, to, &slice)
             && self.step(found.step).is_ok()
         {
             return Ok(found.end);
         }
-        let slice = fit::prepare(self.schema, &self.doc, from, to, slice);
+        let slice = prepared;
         for (a, b, candidate) in fit::range_candidates(&self.doc, from, to, &slice) {
             if let Some(found) = fit::fit_step(&self.doc, a, b, &candidate)
                 && self.step(found.step).is_ok()
@@ -168,6 +174,13 @@ impl Transform<'_> {
         else {
             return Ok(self);
         };
+        // A range that ends in a table cell it does not start in keeps the
+        // cell, and the text after the range in it (#3680).
+        if let Some(found) = fit::delete_far_end(self.schema, &self.doc, from, to)
+            && self.step(found.step).is_ok()
+        {
+            return Ok(self);
+        }
         // A fit that only closes and reopens the nodes between the two ends
         // deletes nothing (the document is the same size): that is a refusal,
         // not an empty step in the history.

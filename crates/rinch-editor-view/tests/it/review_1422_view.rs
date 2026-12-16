@@ -34,6 +34,12 @@ fn typing_and_pasting_over_a_selection_across_depths() {
     let ed = create_editor();
     ed.load_html(NESTED);
     ed.set_selection(Selection::text(Pos(4), Pos(12)));
+    // A paste keeps the nested item the range ends in, around the text
+    // after it (#3680). chrome (insertHTML of `X`, as of `<p>X</p>`): the
+    // same; typing (insertText, above) joins it.
     assert!(ed.replace_selection_with_text("X"));
-    assert_eq!(node_to_html(&ed.doc()), "<ul><li><p>oXo</p></li></ul>");
+    assert_eq!(
+        node_to_html(&ed.doc()),
+        "<ul><li><p>oX</p><ul><li><p>o</p></li></ul></li></ul>"
+    );
 }

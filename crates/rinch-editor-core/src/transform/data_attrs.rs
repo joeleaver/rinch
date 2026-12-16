@@ -318,10 +318,15 @@ impl Transform<'_> {
                 // Nothing of the first block's text is left: the attributes
                 // follow the text that is, where the block is still that text's
                 // element. Where it is another (a heading left of a join with a
-                // paragraph), a paste leaves those of a pasted block of that
-                // element, and every other edit none.
+                // paragraph), a paste into the first block, still its element,
+                // leaves it its own, as Chrome does (#3680: `<h2 data-id=k>`
+                // over `[abc</h2><p>c]d` with `<p>1</p>` pasted is
+                // `<h2 data-id=k>1d</h2>`, as with two pasted paragraphs); a
+                // paste into another element leaves those of a pasted block
+                // of that element, and every other edit none.
                 match edit {
                     _ if same_element(&ends.to_block, block) => pairs(&ends.to_block),
+                    Edit::Paste(_) if same_element(&ends.from_block, block) => from_data,
                     Edit::Paste(slice) => pasted_pairs(slice, block).unwrap_or_default(),
                     _ => Vec::new(),
                 }

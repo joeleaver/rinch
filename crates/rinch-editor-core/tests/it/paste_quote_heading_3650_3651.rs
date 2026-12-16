@@ -13,36 +13,10 @@
 //! document's by depth and pours the content of the levels that line up with
 //! nothing into whatever takes it, closing the user's quote or losing the
 //! pasted one.
-use crate::support::data_attr_common::{html, paste, select, state};
+use crate::support::data_attr_common::{html, marked, paste, select, state};
 use rinch_editor_core::Schema;
 use rinch_editor_core::serialize::{node_to_html, slice_from_html};
 use rinch_editor_core::transform::Transform;
-
-/// The document `marked` describes, without its markers, and the selection
-/// they mark.
-fn marked(marked: &str) -> (String, usize, usize) {
-    let doc = marked.replace(['|', '[', ']'], "");
-    let s = state(marked, 1);
-    let mut found = Vec::new();
-    s.doc
-        .nodes_between(0, s.doc.content_size(), &mut |n, pos, _| {
-            if let Some(t) = n.text() {
-                found.extend(
-                    t.chars()
-                        .enumerate()
-                        .filter(|(_, c)| matches!(c, '|' | '[' | ']'))
-                        .map(|(i, c)| (c, pos + i)),
-                );
-            }
-            true
-        });
-    match found.as_slice() {
-        [('|', p)] => (doc, *p, *p),
-        // The `]` is one position on for the `[` before it.
-        [('[', a), (']', b)] => (doc, *a, *b - 1),
-        _ => panic!("one `|`, or a `[` then a `]`, in {marked}"),
-    }
-}
 
 fn pasted(doc: &str, clip: &str) -> String {
     let (doc, from, to) = marked(doc);
@@ -197,12 +171,13 @@ fn a_list_or_another_heading_splits_the_heading() {
 }
 
 /// Paragraphs pasted into a code block's middle are lines of its text;
-/// they split the code block. Chrome writes `<br>` line ends and keeps
-/// marks; a code block here holds plain text, so they are `\n` and the
-/// marks it does not take are dropped (`<strong>` in Chrome's
+/// they used to split the code block. Chrome writes `<br>` line ends and
+/// keeps marks; a code block here holds plain text, so they are `\n` and
+/// the marks it does not take are dropped (`<strong>` in Chrome's
 /// `<pre>ab1<br><strong>2</strong>cd</pre>`). At the code block's start or
-/// end the paragraphs are blocks beside it, and a list or a heading, which
-/// Chrome nests in the `<pre>`, splits it or becomes a line.
+/// end the paragraphs are blocks beside it. A heading, which Chrome nests
+/// in the `<pre>`, is a line of its own (#3679,
+/// `paste_code_heading_range_3679_3680.rs`); a list splits it.
 #[test]
 fn paragraphs_in_a_code_blocks_middle_are_lines() {
     check(&[
@@ -224,11 +199,12 @@ fn paragraphs_in_a_code_blocks_middle_are_lines() {
             "<blockquote><p>1</p><p>2</p></blockquote>",
             "<pre>ab1\n2cd</pre>",
         ),
-        // chrome: <pre>ab<h1>h</h1>acd</pre>, a heading in a code block.
+        // chrome: <pre>ab<h1>h</h1>acd</pre>, a heading in a code block,
+        // which reads as the lines `ab`, `h`, `acd`.
         (
             "<pre>ab|cd</pre>",
             "<h1>h</h1><p>a</p>",
-            "<pre>abh\nacd</pre>",
+            "<pre>ab\nh\nacd</pre>",
         ),
     ]);
 }
