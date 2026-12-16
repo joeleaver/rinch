@@ -336,6 +336,11 @@ jobs:
       #   test fail there rather than skip when valgrind is missing, so it
       #   cannot pass unrun. The other shards install it only to share the
       #   cache entry.
+      # - xvfb: the held-buttons tests (`shell/held_buttons/x11_tests.rs`,
+      #   #3661) each start a private Xvfb and press buttons on it through
+      #   XTEST, so the X11 query itself is tested, not only its arithmetic.
+      #   The `unit` shard runs them, and `RINCH_REQUIRE_XVFB` below makes
+      #   them fail there rather than skip without Xvfb.
       - name: Install system dependencies
         uses: ./.github/actions/apt-install
         with:
@@ -343,7 +348,7 @@ jobs:
             libgtk-3-dev libglib2.0-dev libatk1.0-dev libcairo2-dev
             libpango1.0-dev libgdk-pixbuf-2.0-dev libxdo-dev
             libasound2-dev libpipewire-0.3-0t64 libmpv2 nasm valgrind
-            dbus-daemon
+            dbus-daemon xvfb
 
       # - libvpx-dev: VP8, rinch-rtc's opt-in `media-vp8` (M2, amended
       #   2026-10-28), which only the feature-gated-2 shard builds; nothing
@@ -388,6 +393,7 @@ jobs:
           RINCH_REQUIRE_LIBMPV: '1'
           RINCH_REQUIRE_LIBPIPEWIRE: '1'
           RINCH_REQUIRE_VALGRIND: ${{ matrix.shard == 'unit' && '1' || '' }}
+          RINCH_REQUIRE_XVFB: ${{ matrix.shard == 'unit' && '1' || '' }}
         run: ${{ matrix.run }}
 
       # How much of the disk the job used, so we can learn whether "Free disk

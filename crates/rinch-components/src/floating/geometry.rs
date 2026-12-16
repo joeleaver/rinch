@@ -55,8 +55,15 @@ pub(crate) struct Decision {
     /// Its start on the cross axis: its left edge for a top or bottom
     /// dropdown, its top edge for a left or right one.
     pub cross: f32,
-    /// A `max-height` when it fits on neither side (top/bottom only).
+    /// A `max-height`: a top or bottom one's when it fits on neither side
+    /// (or, without flip, not on its own), and with
+    /// [`Collision::auto_size`] a left or right one's taller than the
+    /// viewport's room.
     pub cap: Option<f32>,
+    /// A width narrower than the measured one, with
+    /// [`Collision::auto_size`] only: the room on a left or right side, or
+    /// the viewport's room on a top or bottom one's cross axis.
+    pub width_cap: Option<f32>,
 }
 
 /// Which corrections [`decide`] makes, and the space it keeps from the
@@ -73,6 +80,13 @@ pub(crate) struct Collision {
     pub shift: bool,
     /// Space kept from the viewport's edge by a shift and a cap.
     pub padding: f32,
+    /// Cap the dropdown to the room it has on both axes (Floating UI's
+    /// `size` middleware, #3662): on its own axis a left or right one is
+    /// capped in width as a top or bottom one is in height, and on the
+    /// cross axis one longer than the viewport less `padding` at both ends
+    /// is capped to that. Off (the default), only a top or bottom one that
+    /// fits on neither side is capped, in height.
+    pub auto_size: bool,
 }
 
 impl Default for Collision {
@@ -81,6 +95,7 @@ impl Default for Collision {
             flip: true,
             shift: true,
             padding: EDGE_MARGIN,
+            auto_size: false,
         }
     }
 }
@@ -108,15 +123,19 @@ pub(crate) fn decide(
     };
     let need = if side.vertical() { h } else { w };
     let opposite = side.opposite();
+    // A cap on the dropdown's own axis: a top or bottom one's always (its
+    // height scrolls), a left or right one's only when sized automatically.
+    let main_cap =
+        |s: Side| (side.vertical() || collision.auto_size).then(|| room(s, margin).max(0.0));
     // "Fits" is inside the viewport itself: a dropdown that fits is left
     // where the caller put it, margin or not. The margin is kept by what
     // moves one: a cap, and a shift.
-    let (side_used, cap) = if need <= room(side, 0.0) {
+    let (side_used, main) = if need <= room(side, 0.0) {
         (side, None)
     } else if !collision.flip {
         // Kept on its side: capped to the room there, as one that fits on
         // neither side is.
-        (side, side.vertical().then(|| room(side, margin).max(0.0)))
+        (side, main_cap(side))
     } else if need <= room(opposite, 0.0) {
         (opposite, None)
     } else {
@@ -125,12 +144,24 @@ pub(crate) fn decide(
         } else {
             side
         };
-        (s, side.vertical().then(|| room(s, margin).max(0.0)))
+        (s, main_cap(s))
     };
-    let (a0, alen, len, vlen) = if side.vertical() {
+    let (a0, alen, mut len, vlen) = if side.vertical() {
         (anchor.x, anchor.w, w, vw)
     } else {
         (anchor.y, anchor.h, h, vh)
+    };
+    // Sized automatically, one longer than the viewport's room on the cross
+    // axis is capped to it, and placed by the capped length.
+    let cross_cap =
+        (collision.auto_size && len > vlen - 2.0 * margin).then(|| (vlen - 2.0 * margin).max(0.0));
+    if let Some(c) = cross_cap {
+        len = c;
+    }
+    let (cap, width_cap) = if side.vertical() {
+        (main, cross_cap)
+    } else {
+        (cross_cap, main)
     };
     let natural = match align {
         Align::Start => a0,
@@ -149,6 +180,7 @@ pub(crate) fn decide(
         side: side_used,
         cross,
         cap,
+        width_cap,
     }
 }
 
@@ -183,7 +215,8 @@ mod tests {
             Decision {
                 side: Side::Bottom,
                 cross: 100.0,
-                cap: None
+                cap: None,
+                width_cap: None
             }
         );
     }
@@ -204,7 +237,8 @@ mod tests {
             Decision {
                 side: Side::Top,
                 cross: 800.0 - 8.0 - 222.0,
-                cap: None
+                cap: None,
+                width_cap: None
             }
         );
     }
@@ -282,7 +316,8 @@ mod tests {
             Decision {
                 side: Side::Bottom,
                 cross: 0.0,
-                cap: None
+                cap: None,
+                width_cap: None
             }
         );
     }
@@ -365,5 +400,77 @@ mod tests {
             wide,
         );
         assert_eq!(d.cross, 24.0);
+    }
+
+    const AUTO: Collision = Collision {
+        flip: true,
+        shift: true,
+        padding: EDGE_MARGIN,
+        auto_size: true,
+    };
+
+    /// **Fails before #3662** (no `auto_size`): a right dropdown wider than
+    /// the room on both sides is capped in width to the larger room, as a
+    /// bottom one is in height; without `auto_size` it is not capped.
+    #[test]
+    fn auto_size_caps_a_left_or_right_one_in_width_on_its_own_axis() {
+        let at = trigger(500.0, 100.0);
+        let d = decide(at, (600.0, 100.0), VP, Side::Right, Align::Start, 8.0, AUTO);
+        assert_eq!(
+            d.side,
+            Side::Left,
+            "more room on the left (492 against 244)"
+        );
+        assert_eq!(d.width_cap, Some(500.0 - 8.0 - 8.0));
+        assert_eq!(d.cap, None);
+        let d = decide(
+            at,
+            (600.0, 100.0),
+            VP,
+            Side::Right,
+            Align::Start,
+            8.0,
+            Collision::default(),
+        );
+        assert_eq!((d.width_cap, d.cap), (None, None), "off by default");
+    }
+
+    /// **Fails before #3662:** on the cross axis a dropdown wider (or, beside
+    /// its trigger, taller) than the viewport less the padding at both ends
+    /// is capped to it and placed by the capped length; one that fits is not.
+    #[test]
+    fn auto_size_caps_the_cross_axis_to_the_viewport() {
+        let d = decide(
+            trigger(100.0, 50.0),
+            (900.0, 100.0),
+            VP,
+            Side::Bottom,
+            Align::Start,
+            4.0,
+            AUTO,
+        );
+        assert_eq!(d.width_cap, Some(800.0 - 16.0));
+        assert_eq!(d.cross, 8.0, "the capped box starts at the padding");
+        let d = decide(
+            trigger(100.0, 200.0),
+            (120.0, 700.0),
+            VP,
+            Side::Right,
+            Align::Center,
+            4.0,
+            AUTO,
+        );
+        assert_eq!(d.cap, Some(480.0 - 16.0));
+        assert_eq!(d.cross, 8.0);
+        let fits = decide(
+            trigger(100.0, 50.0),
+            (222.0, 100.0),
+            VP,
+            Side::Bottom,
+            Align::Start,
+            4.0,
+            AUTO,
+        );
+        assert_eq!((fits.cap, fits.width_cap), (None, None));
     }
 }

@@ -14,10 +14,15 @@
 //! - a window resize, an image `load` (captured), the end of a transition or an
 //!   animation, and `document.fonts` finishing a load.
 //!
+//! The same refresh publishes the viewport size
+//! (`documentElement.clientWidth/clientHeight`) to every document with a
+//! `NodeHandle::viewport_signal()` (issue #3662), [`watch_viewport`] keeping
+//! the listeners installed for it.
+//!
 //! Every one of those only schedules one refresh per frame. The observers and
 //! listeners exist only while something is watched: they are installed by the
 //! first [`watch`] and removed by the refresh that finds no registered signal
-//! left, so a page with no bounds signal pays nothing.
+//! left (and no viewport signal), so a page with neither pays nothing.
 //!
 //! Not seen, or seen late:
 //! - a box moved by a `:hover` rule without resizing, and the frames in the
@@ -34,7 +39,7 @@
 //! mutation record and asks for a refresh (one per frame however many).
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
@@ -54,6 +59,8 @@ struct State {
     /// The watched elements by `(doc_key, node_id)` — the key their signals
     /// are registered under.
     watched: HashMap<(u64, u64), web_sys::Element>,
+    /// The documents with a viewport signal (#3662).
+    viewports: HashSet<u64>,
     installed: Option<Installed>,
     frame_pending: bool,
 }
@@ -88,6 +95,21 @@ pub(crate) fn watch(doc_key: u64, node_id: u64, el: &web_sys::Element) {
     }
 }
 
+/// Publish the viewport size to `doc_key`'s viewport signals at each
+/// refresh from now on (called by `WebDocument::watch_viewport`, under the
+/// document borrow: nothing here runs app code). A repeat costs one lookup.
+pub(crate) fn watch_viewport(doc_key: u64) {
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        if !s.viewports.insert(doc_key) {
+            return;
+        }
+        if s.installed.is_none() {
+            s.installed = install();
+        }
+    });
+}
+
 /// `node_id` of `doc_key` now names `el`, a new element in the old one's
 /// place (`WebDocument::renew_element`, #2813): a watch on the node moves to
 /// it, so a signal taken before the renewal goes on following the node. A node
@@ -118,7 +140,10 @@ pub(crate) fn forget_document(doc_key: u64) {
     let _ = STATE.try_with(|s| {
         if let Ok(mut s) = s.try_borrow_mut() {
             let State {
-                watched, installed, ..
+                watched,
+                viewports,
+                installed,
+                ..
             } = &mut *s;
             watched.retain(|&(k, _), el| {
                 let keep = k != doc_key;
@@ -127,7 +152,8 @@ pub(crate) fn forget_document(doc_key: u64) {
                 }
                 keep
             });
-            if watched.is_empty() {
+            viewports.remove(&doc_key);
+            if watched.is_empty() && viewports.is_empty() {
                 uninstall(installed.take());
             }
         }
@@ -213,12 +239,18 @@ type Rect = (f32, f32, f32, f32);
 /// Measure every watched element and publish, with no borrow held while the
 /// signal writes run app code.
 fn refresh() {
-    let measured: HashMap<u64, HashMap<u64, Rect>> = STATE.with(|s| {
+    let (measured, viewports) = STATE.with(|s| {
         let mut s = s.borrow_mut();
         s.frame_pending = false;
         let State {
-            watched, installed, ..
+            watched,
+            viewports,
+            installed,
+            ..
         } = &mut *s;
+        // Drop the documents whose viewport signals are all gone.
+        viewports.retain(|&k| rinch_core::reactive::has_viewport_signals(k));
+        let viewport_docs: Vec<u64> = viewports.iter().copied().collect();
         // Drop the elements whose signals are all gone.
         let mut live: HashMap<u64, std::collections::HashSet<u64>> = HashMap::new();
         watched.retain(|&(doc_key, node_id), el| {
@@ -235,9 +267,9 @@ fn refresh() {
             }
             keep
         });
-        if watched.is_empty() {
+        if watched.is_empty() && viewport_docs.is_empty() {
             uninstall(installed.take());
-            return HashMap::new();
+            return (HashMap::new(), viewport_docs);
         }
         let mut out: HashMap<u64, HashMap<u64, Rect>> = HashMap::new();
         for (&(doc_key, node_id), el) in watched.iter() {
@@ -253,13 +285,26 @@ fn refresh() {
             );
             out.entry(doc_key).or_default().insert(node_id, rect);
         }
-        out
+        (out, viewport_docs)
     });
     for (doc_key, rects) in measured {
         rinch_core::reactive::update_bounds_signals(doc_key, |node_id| {
             rects.get(&node_id).copied()
         });
     }
+    if let Some(size) = viewport_size() {
+        for doc_key in viewports {
+            rinch_core::reactive::update_viewport_signals(doc_key, size);
+        }
+    }
+}
+
+/// `documentElement.clientWidth/clientHeight`: what
+/// `WebDocument::viewport_size` answers and the viewport signals carry.
+pub(crate) fn viewport_size() -> Option<(f32, f32)> {
+    let el = web_sys::window()?.document()?.document_element()?;
+    let (w, h) = (el.client_width(), el.client_height());
+    (w > 0 && h > 0).then_some((w as f32, h as f32))
 }
 
 /// How many elements are watched (test-only).

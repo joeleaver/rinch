@@ -40,6 +40,7 @@
 //! - `keyed_for` — a keyed `for` of 200 rows
 //! - `scroll` — wheel and line scrolling, rows in a scrolled scroller
 //! - `pointer` — drag moves, a relayout under a still pointer, a shadowed card
+//! - `popovers` — a press with only closed popovers mounted (#3663)
 //! - `repaint` — every full-repaint reason, theme and scale, a partial relayout
 //! - `restyle` — late class rules and swapped HTML views
 //! - `stacking_contexts` — paint-order changes and identity transforms
@@ -51,6 +52,7 @@ mod idle;
 mod keyed_for;
 mod loaders_and_drawers;
 mod pointer;
+mod popovers;
 mod repaint;
 mod restyle;
 mod scroll;

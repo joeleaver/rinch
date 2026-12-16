@@ -16,6 +16,7 @@ mod menu_bar_shortcuts;
 mod menu_sub_2214;
 mod nested_css_hooks;
 mod popover_light_dismiss_2168;
+mod popover_replace_3662;
 mod review_1527_menu_check;
 mod review_1601_tree_keys;
 mod select_keyboard;

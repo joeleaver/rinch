@@ -277,7 +277,9 @@ impl RinchApp {
         }
     }
 
-    /// Refresh element-bounds signals against the freshly-computed layout.
+    /// Refresh element-bounds signals against the freshly-computed layout,
+    /// and the document's viewport signals with the size it was laid out at
+    /// (#3662).
     ///
     /// Measures every registered node **while holding the document borrow**,
     /// then releases it before publishing. Subscribers (e.g. timeline-style
@@ -295,9 +297,12 @@ impl RinchApp {
         let Some(doc) = &self.doc else { return };
 
         // Phase 1: measure under the read borrow.
-        let (doc_key, measured) = {
+        let (doc_key, measured, viewport) = {
             let d = doc.borrow();
             let doc_key = d.doc_key();
+            // The viewport this layout used, for `NodeHandle::viewport_signal`
+            // (#3662): a resize that moves no watched box still reaches it.
+            let viewport = rinch_core::dom::DomLayout::viewport_size(&*d);
             let measured: std::collections::HashMap<u64, (f32, f32, f32, f32)> =
                 rinch_core::reactive::registered_bounds_nodes(doc_key)
                     .into_iter()
@@ -310,7 +315,7 @@ impl RinchApp {
                         Some((node_id, painted_element_box(&d.tree, node_id)))
                     })
                     .collect();
-            (doc_key, measured)
+            (doc_key, measured, viewport)
         };
 
         // Phase 2: publish with no document borrow held, so a woken effect is
@@ -318,6 +323,9 @@ impl RinchApp {
         rinch_core::reactive::update_bounds_signals(doc_key, |node_id| {
             measured.get(&node_id).copied()
         });
+        if let Some(size) = viewport {
+            rinch_core::reactive::update_viewport_signals(doc_key, size);
+        }
     }
 
     /// Dispatch deferred scroll events for offsets the layout engine clamped.
