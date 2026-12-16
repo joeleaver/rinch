@@ -611,7 +611,12 @@ pub(super) fn boxes_held<'a>(
         spans.iter().map(|s| s.owner).collect();
     for (i, line) in lines.lines.iter().enumerate() {
         let atomics = line.atomics.iter().map(|&(id, x0, x1)| (id, x0, x1));
-        let edges = line.edges.iter().map(|&(id, _, x, w)| (id, x, x + w));
+        // An edge box a negative margin made narrower than nothing holds
+        // nothing: no reversed extent.
+        let edges = line
+            .edges
+            .iter()
+            .map(|&(id, _, x, w)| (id, x, x + w.max(0.0)));
         for (id, x0, x1) in atomics.chain(edges) {
             let mut at = get(id).and_then(|n| n.parent);
             while let Some(node) = at.and_then(get) {
