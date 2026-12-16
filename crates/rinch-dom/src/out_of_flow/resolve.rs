@@ -20,7 +20,7 @@ impl RinchDocument {
     /// position** (#1404; `OutOfFlowState::abs_static_fits`, the ones the read-back
     /// placed) into agreement with where that position is now: the box's
     /// room is what that position leaves of its containing block
-    /// ([`static_anchor`]). Returns whether any Taffy style was
+    /// ([`static_anchors`]). Returns whether any Taffy style was
     /// rewritten; the caller then goes round — compute, read-back, lines.
     ///
     /// Called once the lines are built, because that is when the position is
