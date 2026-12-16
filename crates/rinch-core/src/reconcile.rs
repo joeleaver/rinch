@@ -20,7 +20,7 @@
 //! let new = vec!["a", "c", "b", "e"];
 //!
 //! let ops = diff_keyed(&old, &new);
-//! // ops contains: Remove("d"), Move("c" before "b"), Insert("e")
+//! // ops: Remove("d"), then Move("c", after "a"), Insert("e", after "b")
 //! ```
 
 use std::collections::HashMap;
@@ -77,7 +77,18 @@ pub enum ListOp<K> {
 ///
 /// # Returns
 ///
-/// A vector of operations that, when applied in order, will transform old into new.
+/// The operations that turn `old` into `new`, in the order to apply them:
+///
+/// 1. every [`ListOp::Remove`] first;
+/// 2. then every [`ListOp::Move`] and [`ListOp::Insert`], in ascending
+///    `new_index`. Each places its key **directly after `new[new_index - 1]`**
+///    (at the front when `new_index` is `0`) — a key, not a position, because
+///    positions shift as the list is worked on. Applied in this order, that key
+///    is always in its final place already (issue #2129).
+///
+/// The keys no operation names keep their relative order; they are a longest
+/// increasing subsequence of the old order, so the moves are as few as any
+/// diff can make them.
 #[allow(clippy::needless_range_loop)]
 pub fn diff_keyed<K>(old: &[K], new: &[K]) -> Vec<ListOp<K>>
 where
@@ -155,13 +166,15 @@ where
         }
     }
 
-    // Collect items that exist in both lists (need to check for moves)
+    // Collect items that exist in both lists (need to check for moves), in
+    // new order. A key in the new range that the old list has sits in the old
+    // range too: the prefix and suffix hold the same keys at the same places in
+    // both lists, and keys are unique. So every key of the new range is either
+    // here or an insert.
     let mut common_items: Vec<(usize, usize)> = Vec::new();
     for i in new_start..new_end {
-        if let Some(&old_idx) = old_map.get(&new[i])
-            && old_idx >= old_start
-            && old_idx < old_end
-        {
+        if let Some(&old_idx) = old_map.get(&new[i]) {
+            debug_assert!((old_start..old_end).contains(&old_idx));
             common_items.push((old_idx, i));
         }
     }
@@ -169,24 +182,29 @@ where
     // Find LIS based on old indices to identify which items don't need to move
     let lis_set = find_lis_indices(&common_items);
 
-    // Items not in LIS need to be moved
-    for (idx, &(old_idx, new_idx)) in common_items.iter().enumerate() {
-        if !lis_set.contains(&idx) {
-            ops.push(ListOp::Move {
-                key: old[old_idx].clone(),
-                old_index: old_idx,
-                new_index: new_idx,
-            });
-        }
-    }
-
-    // Collect inserted items (in new but not in old)
+    // Moves and inserts, merged in ascending new index (issue #2129): each one
+    // places its row after `new[new_index - 1]`, and going left to right that
+    // row is always in its final place already — it is in the prefix, in the
+    // LIS (never moved), or a move or insert with a smaller new index. Emitting
+    // every move before any insert broke that: a move could anchor on a row an
+    // insert had yet to place.
+    let mut common = common_items.iter().enumerate().peekable();
     for i in new_start..new_end {
-        if !old_map.contains_key(&new[i]) {
-            ops.push(ListOp::Insert {
+        match common.peek() {
+            Some(&(idx, &(old_idx, new_idx))) if new_idx == i => {
+                common.next();
+                if !lis_set.contains(&idx) {
+                    ops.push(ListOp::Move {
+                        key: old[old_idx].clone(),
+                        old_index: old_idx,
+                        new_index: i,
+                    });
+                }
+            }
+            _ => ops.push(ListOp::Insert {
                 key: new[i].clone(),
                 new_index: i,
-            });
+            }),
         }
     }
 
@@ -521,5 +539,75 @@ mod tests {
 
         // All items are in LIS
         assert_eq!(lis.len(), 3);
+    }
+
+    /// Apply `ops` the way `diff_keyed` documents them: removes, then each
+    /// move or insert placed directly after `new[new_index - 1]`.
+    fn apply(old: &[u32], new: &[u32], ops: &[ListOp<u32>]) -> Vec<u32> {
+        let mut list = old.to_vec();
+        for op in ops {
+            let (key, new_index) = match *op {
+                ListOp::Remove { key, .. } => {
+                    list.retain(|k| *k != key);
+                    continue;
+                }
+                ListOp::Move { key, new_index, .. } => {
+                    list.retain(|k| *k != key);
+                    (key, new_index)
+                }
+                ListOp::Insert { key, new_index } => (key, new_index),
+            };
+            let at = match new_index {
+                0 => 0,
+                i => 1 + list.iter().position(|k| *k == new[i - 1]).expect("placed"),
+            };
+            list.insert(at, key);
+        }
+        list
+    }
+
+    /// The longest increasing subsequence's length, by the quadratic DP: an
+    /// independent count of the rows that need not move.
+    fn lis_len(seq: &[usize]) -> usize {
+        let mut best = vec![1; seq.len()];
+        for i in 0..seq.len() {
+            for j in 0..i {
+                if seq[j] < seq[i] {
+                    best[i] = best[i].max(best[j] + 1);
+                }
+            }
+        }
+        best.into_iter().max().unwrap_or(0)
+    }
+
+    /// The ops, applied in their documented order, turn `old` into `new`, and
+    /// move no more rows than must move (issue #2129): every update of the
+    /// shared random sequence, which mixes permutations, inserts, removes and
+    /// several moves at once.
+    #[test]
+    fn random_updates_apply_in_order_with_the_fewest_moves() {
+        use crate::for_loop::order_check::{Rng, next_list};
+
+        for seed in 0..500 {
+            let mut rng = Rng::new(seed);
+            let mut fresh = 0;
+            let mut old = next_list(&mut rng, &[], &mut fresh);
+            for step in 0..40 {
+                let new = next_list(&mut rng, &old, &mut fresh);
+                let ops = diff_keyed(&old, &new);
+                let case = format!("seed {seed} step {step}: {old:?} -> {new:?}, {ops:?}");
+                assert_eq!(apply(&old, &new, &ops), new, "{case}");
+
+                let old_at: HashMap<u32, usize> =
+                    old.iter().enumerate().map(|(i, k)| (*k, i)).collect();
+                let kept: Vec<usize> = new.iter().filter_map(|k| old_at.get(k).copied()).collect();
+                let moves = ops
+                    .iter()
+                    .filter(|op| matches!(op, ListOp::Move { .. }))
+                    .count();
+                assert_eq!(moves, kept.len() - lis_len(&kept), "{case}");
+                old = new;
+            }
+        }
     }
 }

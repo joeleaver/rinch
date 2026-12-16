@@ -24,6 +24,7 @@ mod frozen_box_remeasure_tests;
 mod high_water_tests;
 mod incremental_matches_fresh_tests;
 mod insert_after_in_place_tests;
+mod keyed_for_order_2129_tests;
 mod late_child_reissued_id_1490_tests;
 #[cfg(feature = "software-renderer")]
 mod move_out_of_document_tests;
