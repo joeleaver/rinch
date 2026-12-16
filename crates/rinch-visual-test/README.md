@@ -48,7 +48,7 @@ The visual test system works by:
 | Module | Purpose |
 |--------|---------|
 | `capture.rs` | Connects to Rinch app via debug protocol |
-| `css_export.rs` | Exports computed styles to CSS |
+| `css_export.rs` + `css_export/` | Exports computed styles to CSS |
 | `html_serializer.rs` | Converts DOM tree to HTML |
 | `browser.rs` | Captures browser screenshots via Playwright |
 | `compare.rs` | SSIM image comparison and diff generation |
