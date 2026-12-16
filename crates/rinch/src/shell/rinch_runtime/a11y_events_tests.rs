@@ -15,6 +15,7 @@ use crate::app::FocusTarget;
 #[derive(Default)]
 struct Heard {
     clicks: Cell<u32>,
+    card_clicks: Cell<u32>,
     disabled_clicks: Cell<u32>,
     keys: RefCell<Vec<String>>,
     input: RefCell<Vec<String>>,
@@ -27,7 +28,8 @@ thread_local! {
 
 fn component(__scope: &mut RenderScope) -> NodeHandle {
     let heard = HEARD.with(Rc::clone);
-    let (h1, h2, h3, h4) = (heard.clone(), heard.clone(), heard.clone(), heard);
+    let (h1, h2, h3, h4) = (heard.clone(), heard.clone(), heard.clone(), heard.clone());
+    let h5 = heard;
     let root = rsx! {
         div {
             button { onclick: move || h1.clicks.set(h1.clicks.get() + 1), "Save" }
@@ -51,6 +53,10 @@ fn component(__scope: &mut RenderScope) -> NodeHandle {
                 style: "width: 200px; height: 30px",
                 oninput: move |v: String| h4.input.borrow_mut().push(v),
             }
+            div {
+                onclick: move || h5.card_clicks.set(h5.card_clicks.get() + 1),
+                p { "Open the card" }
+            }
         }
     };
     NODES.with(|n| *n.borrow_mut() = root.children().iter().map(|c| c.node_id().0).collect());
@@ -58,8 +64,8 @@ fn component(__scope: &mut RenderScope) -> NodeHandle {
 }
 
 /// A runtime whose window has an assistive technology attached, and the
-/// page's button, disabled button, slider and field.
-fn runtime() -> (RinchRuntime, [u64; 4], Rc<Heard>) {
+/// page's button, disabled button, slider, field and clickable card.
+fn runtime() -> (RinchRuntime, [u64; 5], Rc<Heard>) {
     let mut runtime = RinchRuntime::new("t", 640, 480, component, &[]);
     runtime.main.app.mount_component(640.0, 480.0);
     runtime.main.app.resolve_and_repaint(640.0, 480.0);
@@ -86,7 +92,7 @@ fn act(runtime: &mut RinchRuntime, request: ActionRequest) {
 
 #[test]
 fn a_click_runs_the_buttons_handler_and_a_disabled_one_offers_none() {
-    let (mut runtime, [button, disabled, _, _], heard) = runtime();
+    let (mut runtime, [button, disabled, _, _, _], heard) = runtime();
     act(&mut runtime, request(Action::Click, button, None));
     assert_eq!(heard.clicks.get(), 1);
     assert_eq!(runtime.main.app.focus_target, FocusTarget::Node(button));
@@ -96,14 +102,14 @@ fn a_click_runs_the_buttons_handler_and_a_disabled_one_offers_none() {
 
 #[test]
 fn focus_moves_the_keyboard_focus() {
-    let (mut runtime, [_, _, slider, _], _) = runtime();
+    let (mut runtime, [_, _, slider, _, _], _) = runtime();
     act(&mut runtime, request(Action::Focus, slider, None));
     assert_eq!(runtime.main.app.focus_target, FocusTarget::Node(slider));
 }
 
 #[test]
 fn increment_and_decrement_are_arrow_keys_on_the_focused_control() {
-    let (mut runtime, [_, _, slider, _], heard) = runtime();
+    let (mut runtime, [_, _, slider, _, _], heard) = runtime();
     act(&mut runtime, request(Action::Increment, slider, None));
     act(&mut runtime, request(Action::Decrement, slider, None));
     assert_eq!(runtime.main.app.focus_target, FocusTarget::Node(slider));
@@ -112,7 +118,7 @@ fn increment_and_decrement_are_arrow_keys_on_the_focused_control() {
 
 #[test]
 fn set_value_replaces_the_text_as_typing_does() {
-    let (mut runtime, [_, _, _, field], heard) = runtime();
+    let (mut runtime, [_, _, _, field, _], heard) = runtime();
     act(
         &mut runtime,
         request(
@@ -143,7 +149,7 @@ fn set_value_replaces_the_text_as_typing_does() {
 
 #[test]
 fn an_action_a_node_does_not_offer_is_dropped() {
-    let (mut runtime, [button, _, slider, _], heard) = runtime();
+    let (mut runtime, [button, _, slider, _, _], heard) = runtime();
     // A button has no value to set, a slider is not clicked.
     act(
         &mut runtime,
@@ -161,7 +167,7 @@ fn an_action_a_node_does_not_offer_is_dropped() {
 
 #[test]
 fn a_control_disabled_since_the_tree_was_sent_is_not_clicked() {
-    let (mut runtime, [button, _, _, _], heard) = runtime();
+    let (mut runtime, [button, _, _, _, _], heard) = runtime();
     // Its handler (or anything else) disabled it before the next sync.
     {
         let doc = runtime.main.app.doc.clone().unwrap();
@@ -176,4 +182,19 @@ fn a_control_disabled_since_the_tree_was_sent_is_not_clicked() {
     act(&mut runtime, request(Action::Click, button, None));
     assert_eq!(heard.clicks.get(), 0);
     assert_eq!(runtime.main.app.focus_target, FocusTarget::None);
+}
+
+#[test]
+fn a_click_on_text_inside_a_clickable_card_runs_the_cards_handler() {
+    // Chrome's "click ancestor" (#3683): the text offers `Click`, and the
+    // shell carries it to the nearest handler, as Enter on it would.
+    let (mut runtime, [_, _, _, _, card], heard) = runtime();
+    let text = {
+        let doc = runtime.main.app.doc.clone().unwrap();
+        let d = doc.borrow();
+        let p = d.tree.nodes[card].children[0];
+        d.tree.nodes[p].children[0]
+    };
+    act(&mut runtime, request(Action::Click, text, None));
+    assert_eq!(heard.card_clicks.get(), 1);
 }

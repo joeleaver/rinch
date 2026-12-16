@@ -141,8 +141,12 @@ impl Component for Checkbox {
         let label_node = rinch_macros::rsx! { label {} };
         label_node.set_attribute("class", &class);
 
-        // Register handler
-        if let Some(cb) = &self.onchange {
+        // The click handler, on the label so a press anywhere on it toggles.
+        // A disabled checkbox has none (#3683): its `<input disabled>` takes
+        // no activation, but the label's handler would still toggle it, from
+        // the pointer and from a screen reader's `Click` alike, as no browser
+        // lets a disabled checkbox's label do.
+        if let Some(cb) = self.onchange.as_ref().filter(|_| !self.disabled) {
             let handler_id = __scope.register_handler({
                 let cb = cb.clone();
                 move || cb.invoke()

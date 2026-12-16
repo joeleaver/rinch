@@ -3,7 +3,7 @@
 //! offer is dropped there.
 
 use accesskit::{Action, Node as AkNode, Role};
-use rinch_dom::Node;
+use rinch_dom::{Node, NodeTree};
 
 use crate::role::is_text_field;
 
@@ -27,9 +27,59 @@ fn is_clickable(role: Role) -> bool {
     )
 }
 
+/// What an element is to the click of what sits inside it (design 4.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum ClickGate {
+    /// Neither: the question goes on to its parent.
+    #[default]
+    Through,
+    /// It has a click handler (`data-rid`) and is enabled: its descendants
+    /// offer `Click`, which the shell carries to that handler (the nearest
+    /// one, `activate_focused_node`).
+    Handler,
+    /// It is disabled (`disabled` or `aria-disabled="true"`, as the states
+    /// say): nothing inside it is clicked through it.
+    Stops,
+}
+
+/// `node`'s [`ClickGate`]. The tree keeps each element's as last derived,
+/// and re-derives a subtree when its root's changes.
+pub(crate) fn click_gate(node: &Node) -> ClickGate {
+    if !node.is_element() {
+        ClickGate::Through
+    } else if rinch_dom::node::node_is_disabled(node)
+        || node
+            .attributes()
+            .get("aria-disabled")
+            .is_some_and(|v| v.trim() == "true")
+    {
+        ClickGate::Stops
+    } else if node.attributes().contains_key("data-rid") {
+        ClickGate::Handler
+    } else {
+        ClickGate::Through
+    }
+}
+
+/// Whether an ancestor of `node` has a click handler, with no disabled
+/// element between: Chrome's "click ancestor" action, which it offers on
+/// everything inside a clickable element, text included.
+pub(crate) fn inherits_click(tree: &NodeTree, node: &Node) -> bool {
+    let mut cur = node.parent;
+    while let Some(p) = cur {
+        let Some(n) = tree.get(p) else { return false };
+        match click_gate(n) {
+            ClickGate::Handler => return true,
+            ClickGate::Stops => return false,
+            ClickGate::Through => cur = n.parent,
+        }
+    }
+    false
+}
+
 /// Add the actions element `node` (sent as `role`, with its states already
 /// on `ak`) offers. A `hidden` node offers nothing.
-pub(crate) fn add_actions(node: &Node, role: Role, ak: &mut AkNode, hidden: bool) {
+pub(crate) fn add_actions(tree: &NodeTree, node: &Node, role: Role, ak: &mut AkNode, hidden: bool) {
     if hidden {
         return;
     }
@@ -41,7 +91,10 @@ pub(crate) fn add_actions(node: &Node, role: Role, ak: &mut AkNode, hidden: bool
     if focusable {
         ak.add_action(Action::Focus);
     }
-    if is_clickable(role) || node.attributes().contains_key("data-rid") {
+    if is_clickable(role)
+        || node.attributes().contains_key("data-rid")
+        || inherits_click(tree, node)
+    {
         ak.add_action(Action::Click);
     }
     // Stepped by arrow keys on the focused control, so only one that takes

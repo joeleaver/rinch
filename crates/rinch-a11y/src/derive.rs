@@ -7,7 +7,7 @@ use accesskit::{Node as AkNode, Rect, Role};
 use rinch_dom::node::RawNodeId;
 use rinch_dom::{NodeKind, NodeTree};
 
-use crate::name::{description, name};
+use crate::name::{NameFrom, description, name};
 use crate::role::element_role;
 use crate::states::apply_states;
 use crate::text::{is_hidden, is_invisible, push_collapsed};
@@ -170,6 +170,9 @@ pub(crate) fn derive_node(ctx: &Ctx<'_>, raw: RawNodeId, deps: &mut Deps) -> AkN
                 ak.set_hidden();
             } else {
                 ak.set_value(text);
+                if crate::actions::inherits_click(ctx.tree, node) {
+                    ak.add_action(accesskit::Action::Click);
+                }
             }
             ak
         }
@@ -181,21 +184,26 @@ pub(crate) fn derive_node(ctx: &Ctx<'_>, raw: RawNodeId, deps: &mut Deps) -> AkN
                 role = crate::live::region_role(role);
             }
             let mut ak = AkNode::new(role);
-            let (mut label, used_title) = name(ctx, raw, node, role, deps);
+            let (mut label, mut from) = name(ctx, raw, node, role, deps);
             if let Some((politeness, atomic)) = live {
                 ak.set_live(politeness);
                 if atomic {
                     ak.set_live_atomic();
                 }
                 // AT-SPI announces a live node when its name changes, so a
-                // region with no label of its own is named by its text, and
-                // the dependency walk re-derives it when any text inside
-                // changes (design 4.3).
-                if label.is_none() {
+                // region is named by its text unless its author named it
+                // (`aria-label`, `aria-labelledby`), and the dependency walk
+                // re-derives it when any text inside changes (design 4.3). A
+                // `title` is then its description (#3683).
+                if from != NameFrom::Aria {
                     let text = crate::text::subtree_text(ctx, raw, None, deps);
-                    label = (!text.is_empty()).then_some(text);
+                    if !text.is_empty() {
+                        label = Some(text);
+                        from = NameFrom::Other;
+                    }
                 }
             }
+            let used_title = from == NameFrom::Title;
             if let Some(label) = label {
                 ak.set_label(label);
             }
@@ -207,7 +215,7 @@ pub(crate) fn derive_node(ctx: &Ctx<'_>, raw: RawNodeId, deps: &mut Deps) -> AkN
             // Only its own hiding: a hidden ancestor's subtree is not
             // re-derived when it flips (design 3.2), and an adapter drops
             // a hidden subtree's nodes whatever they offer.
-            crate::actions::add_actions(node, role, &mut ak, hidden);
+            crate::actions::add_actions(ctx.tree, node, role, &mut ak, hidden);
             if hidden {
                 ak.set_hidden();
             }
