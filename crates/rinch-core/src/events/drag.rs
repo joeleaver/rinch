@@ -172,7 +172,8 @@ fn discard_if_abandoned() -> bool {
 /// `PlatformEvent::MouseMove` carries no button mask (winit 0.31's
 /// `PointerMoved` gives position and `PointerSource::Mouse`, nothing else), so
 /// it answers [`Unknown`](Self::Unknown) — which reads as the gap it is, rather
-/// than as a claim that the button is still held.
+/// than as a claim that the button is still held — and heals through
+/// [`heal_missed_release`] instead, on the proofs listed there.
 ///
 /// [`Unknown`](Self::Unknown) and [`Down`](Self::Down) behave identically: the
 /// drag is only healed on a *positive* report of release. Nothing is ever ended
@@ -212,7 +213,7 @@ fn heal_released_drag() -> bool {
 ///
 /// For a backend whose move events carry no button state (desktop), the
 /// counterpart of [`update_drag_with_button`]'s [`PrimaryButton::Up`] heal. The
-/// proof is the caller's to judge; desktop offers two:
+/// proof is the caller's to judge; desktop offers three:
 ///
 /// - a **primary press** arriving while the drag is live — a button cannot be
 ///   pressed again without being released in between, so the release went
@@ -226,6 +227,10 @@ fn heal_released_drag() -> bool {
 ///   blur can come from a transient keyboard grab (a global hotkey, Alt+Tab)
 ///   in the middle of a healthy drag, which is cancelled too: an accepted cost,
 ///   since a cancel never commits a wrong position.
+/// - the **OS saying no mouse button is held** (X11, Windows, macOS; Wayland
+///   has no such query), confirmed against the event stream so that a release
+///   still on its way commits rather than finding the drag cancelled. The
+///   desktop shell judges it at the end of a turn and heals on the next move.
 ///
 /// The press proof assumes the drag was armed by the primary button, and does
 /// not ask: a middle- or right-button drag (see [`finish_drag_for_button`]), or

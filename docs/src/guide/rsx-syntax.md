@@ -454,14 +454,28 @@ in `on_cancel` and it runs on every ending but a commit — and an unmount of
 the component that armed the drag, which drops it without calling back.
 
 A drag whose release never arrives is ended the same way, through
-`on_cancel` at the last position `on_move` saw. On rinch-web that happens on
-the first move that reports the button up. Desktop cannot see the button on a
-move, so it ends the drag on the next event that proves the release was
-missed: a **left press** (handled before the press reaches any handler, so
-nothing it dispatches sees the old drag) or the window **losing focus**. Until
-one of those arrives, the stranded drag keeps following the pointer. The same
-press or blur also ends a stranded element drag (cancelled: `ondragend`, no
-`ondrop`), a scrollbar-thumb drag and a text-selection drag.
+`on_cancel` at the last position `on_move` saw, exactly once; the release, if
+it turns up later, commits nothing. On rinch-web that happens on the first move
+that reports the button up. A desktop move carries no button state, so desktop
+asks the operating system instead: while a press gesture is live, at the end of
+each turn of the event loop, the shell asks whether any mouse button is
+physically held (X11, Windows and macOS can answer; Wayland cannot). When the
+OS says none is, and still says so on a move that comes at least 50 ms later,
+the drag is ended on that move. The wait is there because the OS can be ahead
+of the events: a release it has already processed may still be on its way to
+the window, and that release must commit the drag rather than find it
+cancelled. So a stranded drag stops following the pointer within about 50 ms
+of its next move. Desktop also ends it on the next event that proves the
+release was missed: a **left press** (handled before the press reaches any
+handler, so nothing it dispatches sees the old drag) or the window **losing
+focus**. On Wayland, those two are the only signals, and until one arrives the
+stranded drag keeps following the pointer. Each of these ends also ends a
+stranded element drag (cancelled: `ondragend`, no `ondrop`), a scrollbar-thumb
+drag, a text-selection drag and a render surface's press. The OS is asked only
+about a press the mouse made: a touch or pen gesture is left to the press and
+blur rules. On Windows, the query cannot see the buttons while a secure desktop
+(a UAC prompt) is in front; that prompt also takes focus, and the blur ends the
+drag first.
 
 Three consequences on desktop. A window blur mid-drag cancels the drag even
 when its release would still have arrived (on X11 and Wayland a global hotkey

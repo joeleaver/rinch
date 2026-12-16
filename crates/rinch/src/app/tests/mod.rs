@@ -301,6 +301,7 @@ mod menu_chord_text_focus_1169_tests;
 mod menu_sub_2214_tests;
 mod missed_release_1028_tests;
 mod missed_release_381_tests;
+mod missed_release_os_381_tests;
 mod modal_footer_tests;
 mod modal_tall_content_tests;
 mod mouse_up_button_1087_tests;

@@ -27,6 +27,9 @@ pub mod html_parser;
 // A window sized by its content: the shell's decisions (#2552).
 #[cfg(feature = "windowing")]
 pub(crate) mod content_sizing;
+// Whether a mouse button is held, by the OS's account (#381).
+#[cfg(feature = "windowing")]
+pub(crate) mod held_buttons;
 #[cfg(feature = "windowing")]
 pub(crate) mod layer_gesture;
 #[cfg(feature = "windowing")]

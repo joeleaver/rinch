@@ -319,6 +319,15 @@ impl RinchApp {
             || editor_drag
     }
 
+    /// [`Self::pointer_captured`], asked from outside an event (the desktop
+    /// shell, at the end of a turn, #381): this document's own question, so a
+    /// pointer-capture drag another document armed does not count (#139).
+    #[cfg(feature = "windowing")]
+    pub(crate) fn press_holds_pointer(&self) -> bool {
+        let _dispatching = rinch_core::push_dispatching_doc(self.doc_key());
+        self.pointer_captured()
+    }
+
     #[allow(clippy::too_many_lines)]
     fn handle_event_inner(
         &mut self,
@@ -370,6 +379,23 @@ impl RinchApp {
         // `resolve_and_repaint` below.
         let (vp_w, vp_h) = Self::layout_viewport(window_size, scale_factor);
 
+        // The desktop shell's proof that the mouse's press was released
+        // without the release reaching the window (issue #381: the OS says no
+        // button is held, confirmed against the event stream). Every press
+        // gesture of this document ends as a missed release — a
+        // pointer-capture drag through `on_cancel`, an element drag cancelled
+        // — before anything else sees the move, which is then an ordinary
+        // hover move.
+        if matches!(event, PlatformEvent::MouseMove { .. })
+            && super::released_buttons::take()
+            && self.heal_missed_release(
+                vp_w,
+                vp_h,
+                Some(crate::render_surface::current_pointer(false).id),
+            )
+        {
+            actions.push(AppAction::RequestRedraw);
+        }
         if self.event_preamble(&event, vp_w, vp_h, &mut actions) {
             return actions;
         }

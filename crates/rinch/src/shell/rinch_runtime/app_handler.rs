@@ -38,6 +38,12 @@ impl ApplicationHandler for RinchRuntime {
         }
     }
 
+    fn new_events(&mut self, _event_loop: &dyn ActiveEventLoop, _cause: winit::event::StartCause) {
+        // When the turn began: what decides whether a missed release the OS
+        // reported is confirmed by the end of it (#381, `release_watch`).
+        self.note_turn_started();
+    }
+
     fn proxy_wake_up(&mut self, event_loop: &dyn ActiveEventLoop) {
         // A lost GPU device is replaced before anything draws (#1788).
         #[cfg(feature = "gpu-renderer")]
@@ -156,6 +162,9 @@ impl ApplicationHandler for RinchRuntime {
         self.flush_pointer_motion(event_loop);
         for role in self.roles() {
             self.w(role).restore_held_pointer_move();
+            // A mouse press whose release the OS saw and the window was never
+            // sent ends here, on the turn's last move (#381).
+            self.judge_missed_release(role, event_loop);
             self.flush_pointer_move(role, event_loop);
         }
         self.keep_prepared();

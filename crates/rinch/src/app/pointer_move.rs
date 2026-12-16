@@ -131,13 +131,9 @@ impl RinchApp {
         // MouseMove` carries no button mask, and neither does what
         // produces it — winit 0.31's `WindowEvent::PointerMoved` gives a
         // position and a `PointerSource`, nothing about which buttons
-        // are held. So desktop cannot detect the swallowed release that
-        // issue #189's heal keys off on a move, and a flag `RinchApp`
-        // maintained itself would be no help: the missed `MouseUp` that
-        // strands the drag is the same event that would have cleared
-        // the flag. What desktop heals on instead is the next primary
-        // press and a window blur (`heal_missed_release`, issue #381);
-        // an OS query for the button state is the remaining option there.
+        // are held. A missed release is healed instead by the next press, a
+        // window blur, or the shell's OS query, which reaches this function
+        // as `released_buttons` above (issue #381).
         let (drag_active, drag_forward_surface) =
             rinch_core::update_drag_with_button(x, y, rinch_core::PrimaryButton::Unknown);
         if drag_active && !drag_forward_surface {
