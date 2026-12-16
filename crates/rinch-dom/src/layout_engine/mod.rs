@@ -86,6 +86,12 @@ impl RinchDocument {
             self.align_table_cells();
             self.place_list_markers();
         }
+        // The boxes are where this pass put them: snap containers follow
+        // their areas (`crate::scroll_snap`; nothing to do without one).
+        let snap_owed = std::mem::take(&mut self.tree.scroll.snap_owed);
+        if self.tree.invalidation.layout_epoch != epoch || snap_owed {
+            self.resnap_after_layout();
+        }
         let total = t0.elapsed().as_nanos() as u64;
         let style = self
             .tree

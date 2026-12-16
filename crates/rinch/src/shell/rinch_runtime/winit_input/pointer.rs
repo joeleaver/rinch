@@ -51,6 +51,36 @@ pub fn wheel_platform_event(
     }
 }
 
+/// The [`PlatformEvent::ScrollGesture`] a winit wheel event's `source` and
+/// `phase` say, with the pointer at the logical `cursor`: one for a finger's
+/// or a momentum coast's event, `None` for a wheel's (which has no gesture to
+/// report) and a source winit adds later (#3630).
+pub fn scroll_gesture_event(
+    source: winit::event::ScrollSource,
+    phase: winit::event::TouchPhase,
+    cursor: (f32, f32),
+) -> Option<PlatformEvent> {
+    use rinch_platform::{ScrollGesturePhase, ScrollGestureSource};
+    use winit::event::{ScrollSource, TouchPhase};
+    let source = match source {
+        ScrollSource::Finger => ScrollGestureSource::Finger,
+        ScrollSource::Momentum => ScrollGestureSource::Momentum,
+        _ => return None,
+    };
+    let phase = match phase {
+        TouchPhase::Started => ScrollGesturePhase::Started,
+        TouchPhase::Moved => ScrollGesturePhase::Moved,
+        TouchPhase::Ended | TouchPhase::Cancelled => ScrollGesturePhase::Ended,
+    };
+    let (x, y) = cursor;
+    Some(PlatformEvent::ScrollGesture {
+        x,
+        y,
+        source,
+        phase,
+    })
+}
+
 /// A winit force as a pressure in `0.0..=1.0`; with none measured, the
 /// Pointer Events default (`0.5` while down, else `0`).
 fn force_pressure(force: Option<&winit::event::Force>, down: bool) -> f32 {

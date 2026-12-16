@@ -188,6 +188,31 @@ impl RinchApp {
             return false;
         };
         let edge_step = matches!(step, KeyStep::Edge(_));
+        // A snap container's key scroll goes to the position the key chooses
+        // (`scroll_snap`: Line key, Page key, or an End choice at the edge).
+        let snapped = {
+            let d = doc.borrow();
+            if d.snaps_on(id, axis == WheelAxis::Vertical) {
+                self.snap_key_target(&d, id, axis, step, delta, edge)
+            } else {
+                None
+            }
+        };
+        if let Some(target) = snapped {
+            let glide = self.smooth_wheel.enabled;
+            let fired = {
+                let mut d = doc.borrow_mut();
+                self.snap_move_to(&mut d, id, axis, target, CurveKind::Keyboard, glide)
+                    .map(|h| (h, Self::scroll_event_for(&d.tree, id)))
+            };
+            if let Some((h, event)) = fired {
+                rinch_core::events::dispatch_scroll_event(
+                    rinch_core::events::EventHandlerId(h),
+                    event,
+                );
+            }
+            return true;
+        }
         if self.smooth_wheel.enabled {
             let d = doc.borrow();
             if edge_step {

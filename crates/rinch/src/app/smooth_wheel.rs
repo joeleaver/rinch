@@ -349,7 +349,7 @@ impl RinchApp {
         if requests.is_empty() {
             return;
         }
-        let d = doc.borrow();
+        let mut d = doc.borrow_mut();
         for r in requests {
             let axis = if r.vertical {
                 WheelAxis::Vertical
@@ -364,6 +364,14 @@ impl RinchApp {
                 CurveKind::Programmatic,
                 r.at_ms,
             );
+            // A snap container glides to the position its write chose, and
+            // settles from where the glide ends (`scroll_snap`): the choice
+            // waits for it when the write came with a layout owed.
+            self.snap_owe_settle(
+                &mut d,
+                r.node,
+                super::scroll_snap::Wait::Glide { settle: true },
+            );
         }
     }
 
@@ -377,6 +385,9 @@ impl RinchApp {
             return false;
         };
         self.start_smooth_scroll_requests(&doc);
+        // Snap containers whose gesture is over start their settle glides
+        // (`scroll_snap`), which this frame then moves.
+        self.tick_snap_settles(&doc);
         if self.smooth_wheel.running.is_empty() {
             return false;
         }

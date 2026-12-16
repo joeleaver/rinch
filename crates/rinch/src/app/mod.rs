@@ -92,6 +92,7 @@ mod surface_capture;
 pub(crate) mod input_region;
 mod keyboard_scroll;
 mod scroll_curve;
+mod scroll_snap;
 mod select_keys;
 mod select_widget;
 mod smooth_wheel;

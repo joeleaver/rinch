@@ -9,7 +9,8 @@
 //! scroller's `nearest` scroll brings the target, grown by its
 //! `scroll-margin`, into the scrollport less the scroller's
 //! `scroll-padding`, as Chrome's `scrollIntoView` and focus scroll do.
-//! rinch has no scroll snapping, which is their other reader.
+//! Scroll snapping (`crate::scroll_snap`) reads them too: the snapport and
+//! each snap area.
 
 use serde::Serialize;
 

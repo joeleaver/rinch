@@ -185,10 +185,25 @@ impl RinchDocument {
     /// [module documentation](self).
     pub(super) fn assign_shared_style(&mut self, node_id: RawNodeId, style: ComputedStyle) {
         self.style_sharing.note_live_nodes(self.tree.nodes.len());
+        // A change to what snapping reads moves no box, so it owes a re-snap
+        // of its own (`crate::scroll_snap`). Only when something snaps, or
+        // now starts to: a document with no snap container compares nothing.
+        let snap_changed = (style.scroll_snap_type.is_some() || !self.tree.scroll.snap.is_empty())
+            && !snap_style_eq(&self.tree.nodes[node_id].computed_style, &style);
         let shared = self
             .style_sharing
             .share(&self.tree.nodes[node_id].computed_style, style);
         self.tree.nodes[node_id].computed_style = shared;
+        if snap_changed {
+            self.tree.scroll.snap_owed = true;
+        }
+        if self.tree.nodes[node_id]
+            .computed_style
+            .scroll_snap_type
+            .is_some()
+        {
+            self.tree.note_snap_container(node_id);
+        }
     }
 
     /// How many distinct computed-style allocations the document's nodes
@@ -212,3 +227,12 @@ impl RinchDocument {
 #[cfg(test)]
 #[path = "style_sharing_tests.rs"]
 mod tests;
+
+/// Whether `a` and `b` agree on every property scroll snapping reads.
+fn snap_style_eq(a: &ComputedStyle, b: &ComputedStyle) -> bool {
+    a.scroll_snap_type == b.scroll_snap_type
+        && a.scroll_snap_align == b.scroll_snap_align
+        && a.scroll_snap_stop_always == b.scroll_snap_stop_always
+        && a.scroll_margin == b.scroll_margin
+        && a.scroll_padding == b.scroll_padding
+}

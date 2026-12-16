@@ -383,6 +383,12 @@ mod scroll_into_view_review_2014_tests;
 mod scroll_into_view_tests;
 mod scroll_padding_tests;
 mod scroll_request_no_write_1145_tests;
+#[cfg(feature = "windowing")]
+mod scroll_snap_fixture;
+#[cfg(feature = "windowing")]
+mod scroll_snap_keys_tests;
+#[cfg(feature = "windowing")]
+mod scroll_snap_wheel_tests;
 mod scrollbar_corner_444_tests;
 #[cfg(software_shell)]
 mod scrollbar_drag_pixel_tests;

@@ -57,6 +57,7 @@ use peniko::kurbo::Rect;
 use rinch_core::dom::{DomScroll, NodeId};
 use rinch_dom::RinchDocument;
 use rinch_dom::computed_style::PositionValue;
+use rinch_dom::scroll_snap::{SnapStrategy, rect_in_box, scroll_area_rect};
 
 /// How far inside a scrollport an edge may stray and still be called inside:
 /// layout's float sums put an edge that is exactly at the scrollport's edge a
@@ -95,7 +96,7 @@ pub(super) fn reveal(d: &mut RinchDocument, target: u64, placement: Option<(f32,
         // `nearest` brings in the area its `scroll-margin` grows; a placed
         // scroll places the border box, as the web's does (a `scrollTop`
         // write from `getBoundingClientRect`).
-        let mut area = target_area(d, target);
+        let mut area = scroll_area_rect(&d.tree, target);
         let mut border_box = rinch_dom::paint::painted_border_box(&d.tree, target, 1.0);
         for &inner in &passed {
             let port = scrollport_in_window(d, inner);
@@ -116,6 +117,8 @@ pub(super) fn reveal(d: &mut RinchDocument, target: u64, placement: Option<(f32,
                 // animator instead.
                 if changed {
                     d.tree.queue_scroll_event(scroller);
+                    // A snap container rests where it was snapped.
+                    d.snap_gesture_ended(scroller);
                 }
                 moved |= changed;
             }
@@ -142,41 +145,6 @@ pub(super) fn reveal(d: &mut RinchDocument, target: u64, placement: Option<(f32,
     moved
 }
 
-/// What a scroll into view brings into each scrollport: `target`'s painted
-/// border box, in window space, grown by its `scroll-margin`
-/// (css-scroll-snap-1 §5.2) in its own space, so a transform on the chain
-/// scales the margin with the box. A flowed inline has no box of its own, and
-/// its margin is added to its fragments' union in window space, unscaled.
-fn target_area(d: &RinchDocument, target: u64) -> Rect {
-    let border_box = rinch_dom::paint::painted_border_box(&d.tree, target, 1.0);
-    let Some(node) = d.tree.nodes.get(target) else {
-        return border_box;
-    };
-    let margin = node.computed_style.scroll_margin;
-    if margin.is_zero() {
-        return border_box;
-    }
-    let [top, right, bottom, left] = margin.px();
-    if node.is_flowed_inline_element() {
-        // No box of its own: the union of its line fragments, which
-        // `painted_border_box` answers already in window space.
-        return Rect::new(
-            border_box.x0 - left,
-            border_box.y0 - top,
-            border_box.x1 + right,
-            border_box.y1 + bottom,
-        );
-    }
-    let (width, height) = (f64::from(node.layout.width), f64::from(node.layout.height));
-    let (x, y, w, h) = rinch_dom::paint::rect_from_painted_box(
-        &d.tree,
-        target,
-        1.0,
-        (-left, -top, width + left + right, height + top + bottom),
-    );
-    Rect::new(x, y, x + w, y + h)
-}
-
 /// `scroller`'s scrollport — its padding box — where it is painted, in window
 /// space.
 fn scrollport_in_window(d: &RinchDocument, scroller: u64) -> Rect {
@@ -200,32 +168,6 @@ fn scrollport(d: &RinchDocument, scroller: u64) -> (f64, f64, f64, f64) {
     )
 }
 
-/// `rect` (window space) in `scroller`'s own space, from its border-box
-/// origin at the current scroll: the space `scroll_offset` moves content in.
-/// A scroll of N moves a painted box by N there, at any scale between the
-/// two (paint composes a descendant's transform about the descendant's own
-/// origin, which the scroll moves too), so the adjustments in [`scroll_one`]
-/// are read straight off it — `a_scaled_subtree_scrolls_by_the_painted_distance`.
-/// A rotated chain gives the bounding box, as `painted_border_box` does
-/// everywhere. `None` when `rect` cannot be mapped into that space.
-fn in_scroller_space(d: &RinchDocument, scroller: u64, rect: Rect) -> Option<Rect> {
-    let (mut x0, mut y0) = (f64::INFINITY, f64::INFINITY);
-    let (mut x1, mut y1) = (f64::NEG_INFINITY, f64::NEG_INFINITY);
-    for (px, py) in [
-        (rect.x0, rect.y0),
-        (rect.x1, rect.y0),
-        (rect.x0, rect.y1),
-        (rect.x1, rect.y1),
-    ] {
-        let (lx, ly) = rinch_dom::paint::point_in_painted_box(&d.tree, scroller, 1.0, px, py)?;
-        x0 = x0.min(lx);
-        y0 = y0.min(ly);
-        x1 = x1.max(lx);
-        y1 = y1.max(ly);
-    }
-    Some(Rect::new(x0, y0, x1, y1))
-}
-
 /// Adjust one scroller so `area` (window space, the target grown by its
 /// `scroll-margin`) is in its scrollport's optimal viewing region, or, on
 /// the vertical axis of a placed scroll, `border_box` (window space) is at
@@ -239,8 +181,8 @@ fn scroll_one(
     (on_x, on_y): (bool, bool),
     placement: Option<(f32, f32)>,
 ) -> Option<bool> {
-    let Rect { x0, y0, x1, y1 } = in_scroller_space(d, scroller, area)?;
-    let placed = in_scroller_space(d, scroller, border_box)?;
+    let Rect { x0, y0, x1, y1 } = rect_in_box(&d.tree, scroller, area)?;
+    let placed = rect_in_box(&d.tree, scroller, border_box)?;
 
     let (left, top, width, height) = scrollport(d, scroller);
     let id = NodeId(scroller);
@@ -290,6 +232,18 @@ fn scroll_one(
         cur_y + nearest(y0 - start, y1 - start, region_height)
     };
 
+    // A snap container's scroll into view ends at the snap position nearest
+    // where it aligned the target, as Chrome's does (`block: end` on an area
+    // can snap to the one before it), on the axes it moved.
+    let (new_x, new_y) = d
+        .snap_choose(
+            scroller,
+            (cur_x, cur_y),
+            (new_x, new_y),
+            SnapStrategy::End,
+            (on_x, on_y),
+        )
+        .unwrap_or((new_x, new_y));
     let scale = d.tree.device_scale;
     let new_x = settle(new_x, cur_x, (min_x, max_x), scale);
     let new_y = settle(new_y, cur_y, (0.0, max_y), scale);

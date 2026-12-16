@@ -222,6 +222,18 @@ pub struct ComputedStyle {
     /// `scroll-margin` (css-scroll-snap-1 §5.2): how far around this box a
     /// scroll into view brings into the scrollport. Not inherited.
     pub scroll_margin: ScrollMarginValue,
+    /// `scroll-snap-type` (css-scroll-snap-1 §6.1), `None` for `none`: a
+    /// scroll container that snaps (`crate::scroll_snap`). Not inherited.
+    /// The page scroller stores the root element's, as Chrome's viewport
+    /// uses it, unless it is a scroll container of its own
+    /// (`taffy_sync::root_element`).
+    pub scroll_snap_type: Option<ScrollSnapTypeValue>,
+    /// `scroll-snap-align` (§6.2): where this box asks its snap container to
+    /// rest. Not inherited.
+    pub scroll_snap_align: ScrollSnapAlignValue,
+    /// `scroll-snap-stop: always` (§6.3): a paging key does not pass this
+    /// box. Not inherited.
+    pub scroll_snap_stop_always: bool,
 
     // Dimensions
     pub width: DimensionValue,

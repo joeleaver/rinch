@@ -410,9 +410,19 @@ impl RinchRuntime {
                 }
                 return;
             }
-            WindowEvent::MouseWheel { delta, .. } => {
+            WindowEvent::MouseWheel {
+                delta,
+                phase,
+                source,
+                ..
+            } => {
                 // Already logical: set from the converted `PointerMoved` above.
                 let cursor = self.w(role).app.cursor_pos.unwrap_or((0.0, 0.0));
+                // A finger's or a coast's gesture goes first, so the wheel
+                // that follows is read as part of it (scroll snapping, #3630).
+                if let Some(gesture) = scroll_gesture_event(source, phase, cursor) {
+                    self.dispatch_event(role, gesture, event_loop);
+                }
                 match wheel_platform_event(delta, cursor, self.w(role).scale_factor()) {
                     Some(event) => event,
                     None => return,

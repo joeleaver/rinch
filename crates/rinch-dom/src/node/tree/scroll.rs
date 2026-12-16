@@ -1,7 +1,8 @@
 //! [`ScrollState`], the `NodeTree::scroll` group of per-document state.
 
 use crate::computed_style::{
-    OverflowValue, ScrollPaddingValue, ScrollbarColorValue, ScrollbarWidthValue,
+    OverflowValue, ScrollPaddingValue, ScrollSnapTypeValue, ScrollbarColorValue,
+    ScrollbarWidthValue,
 };
 use crate::node::RawNodeId;
 use crate::node::SmoothScrollRequest;
@@ -90,6 +91,31 @@ pub struct ScrollState {
     /// own (`RinchDocument::apply_viewport_style`). Written with
     /// [`Self::root_overflow`].
     pub root_scroll_style: RootScrollStyle,
+    /// The snap containers (`crate::scroll_snap`), listed as their style is
+    /// assigned and dropped by the re-snap after layout once they no longer
+    /// snap. Empty in a document with none, which is all the snapping costs
+    /// it (`docs/design/scroll-snap.md` §4).
+    pub snap: Vec<SnapRecord>,
+    /// A snap style changed (a container's type or padding, an area's
+    /// alignment, stop or margin) since the last re-snap: the next
+    /// `resolve_layout` re-snaps even when it moves no box, as such a change
+    /// moves none.
+    pub snap_owed: bool,
+}
+
+/// What a snap container was last snapped to (`crate::scroll_snap`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SnapRecord {
+    pub node: RawNodeId,
+    /// The offset its last snap left it at, after `mark_scrolled`; `None`
+    /// until it has been snapped once.
+    pub rest: Option<(f64, f64)>,
+    /// The areas it rests on, `[x, y]`: `None` on an axis where it did not
+    /// snap.
+    pub areas: [Option<RawNodeId>; 2],
+    /// A gesture or glide is moving it, which snaps it when it ends; the
+    /// re-snap after layout leaves it alone until then.
+    pub busy: bool,
 }
 
 /// The properties besides `overflow` that CSS applies to the viewport from
@@ -107,6 +133,9 @@ pub struct RootScrollStyle {
     /// `scroll-padding` (css-scroll-snap-1 §5.1, which applies the root
     /// element's to the viewport).
     pub scroll_padding: ScrollPaddingValue,
+    /// `scroll-snap-type` (css-scroll-snap-1 §6.1, which applies the root
+    /// element's to the viewport).
+    pub scroll_snap_type: Option<ScrollSnapTypeValue>,
 }
 
 impl ScrollState {
@@ -122,6 +151,8 @@ impl ScrollState {
             pending_scroll_clamps: Vec::new(),
             root_overflow: (OverflowValue::Visible, OverflowValue::Visible),
             root_scroll_style: RootScrollStyle::default(),
+            snap: Vec::new(),
+            snap_owed: false,
         }
     }
 }

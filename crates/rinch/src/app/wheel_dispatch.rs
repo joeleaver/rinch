@@ -1,6 +1,7 @@
 //! A wheel turn: who hears it and which container scrolls. Routed here from
 //! `handle_event_inner`.
 
+use super::scroll_curve::CurveKind;
 use super::*;
 
 impl RinchApp {
@@ -19,7 +20,8 @@ impl RinchApp {
         // A line wheel's default scroll glides (#2287) unless the app
         // turned that off. Taken, so nothing this wheel dispatches
         // reads it as its own.
-        let glide = std::mem::take(&mut self.smooth_wheel.line_wheel) && self.smooth_wheel.enabled;
+        let line = std::mem::take(&mut self.smooth_wheel.line_wheel);
+        let glide = line && self.smooth_wheel.enabled;
 
         // One hit test serves both questions below — is the wheel
         // over a render surface, and which container does it scroll —
@@ -103,7 +105,7 @@ impl RinchApp {
 
         if !surface_consumed
             && !wheel_consumed
-            && let Some(doc) = &self.doc
+            && let Some(doc) = self.doc.clone()
         {
             if let Some(hit_node) = hit {
                 let mut doc_mut = doc.borrow_mut();
@@ -130,62 +132,46 @@ impl RinchApp {
                     target.filter(|&id| rinch_dom::paint::scrollbar::overflows(&doc.tree, id, axis))
                 };
 
-                // Vertical scrolling
-                if delta_y.abs() > 0.0
-                    && let Some(scroll_node_id) = moves_on(
-                        &doc_mut,
-                        rinch_dom::paint::scrollbar::ScrollbarAxis::Vertical,
-                    )
-                {
-                    if glide {
-                        // A glide moves nothing yet: its frames do,
-                        // from the `AboutToWait` clock
-                        // (`tick_wheel_scroll`), each a scroll write
-                        // and an `onscroll` of its own.
-                        self.smooth_wheel.animate(
-                            &doc_mut,
+                // Each axis: vertical, then horizontal. Both scroll the one
+                // `target`, so a pixel wheel moves at most one container.
+                let mut pixel_moved: Option<u64> = None;
+                for (axis, delta) in [
+                    (smooth_wheel::WheelAxis::Vertical, -delta_y),
+                    (smooth_wheel::WheelAxis::Horizontal, -delta_x),
+                ] {
+                    let bar = match axis {
+                        smooth_wheel::WheelAxis::Vertical => {
+                            rinch_dom::paint::scrollbar::ScrollbarAxis::Vertical
+                        }
+                        smooth_wheel::WheelAxis::Horizontal => {
+                            rinch_dom::paint::scrollbar::ScrollbarAxis::Horizontal
+                        }
+                    };
+                    if delta.abs() > 0.0
+                        && let Some(scroll_node_id) = moves_on(&doc_mut, bar)
+                    {
+                        let handler = self.wheel_scroll_axis(
+                            &mut doc_mut,
                             scroll_node_id,
-                            smooth_wheel::WheelAxis::Vertical,
-                            -delta_y,
+                            axis,
+                            delta,
+                            (line, glide),
                         );
-                    } else {
-                        let (moved, handler_id) =
-                            Self::scroll_vertically_by(&mut doc_mut, scroll_node_id, -delta_y);
-                        if moved {
-                            self.scene_dirty = true;
-                            if let Some(hid) = handler_id {
-                                scrolled.push((scroll_node_id, hid));
-                            }
+                        if !line {
+                            pixel_moved = Some(scroll_node_id);
+                        }
+                        if let Some(hid) = handler
+                            && !scrolled.iter().any(|(n, _)| *n == scroll_node_id)
+                        {
+                            scrolled.push((scroll_node_id, hid));
                         }
                     }
                 }
-
-                // Horizontal scrolling
-                if delta_x.abs() > 0.0
-                    && let Some(scroll_node_id) = moves_on(
-                        &doc_mut,
-                        rinch_dom::paint::scrollbar::ScrollbarAxis::Horizontal,
-                    )
-                {
-                    if glide {
-                        self.smooth_wheel.animate(
-                            &doc_mut,
-                            scroll_node_id,
-                            smooth_wheel::WheelAxis::Horizontal,
-                            -delta_x,
-                        );
-                    } else {
-                        let (moved, handler_id) =
-                            Self::scroll_horizontally_by(&mut doc_mut, scroll_node_id, -delta_x);
-                        if moved {
-                            self.scene_dirty = true;
-                            if let Some(hid) = handler_id
-                                && !scrolled.iter().any(|(n, _)| *n == scroll_node_id)
-                            {
-                                scrolled.push((scroll_node_id, hid));
-                            }
-                        }
-                    }
+                // A pixel wheel owes a snap container a settle once its
+                // gesture ends (`scroll_snap`); one that moved nothing still
+                // tells a finger gesture whose end was lost that it is over.
+                if !line {
+                    self.snap_pixel_wheel(&mut doc_mut, pixel_moved);
                 }
 
                 // Read the payloads only now, after both axes have been
@@ -205,5 +191,43 @@ impl RinchApp {
                 actions.push(AppAction::RequestRedraw);
             }
         }
+    }
+}
+
+impl RinchApp {
+    /// A wheel's default scroll of `node` on `axis` by `delta` content px
+    /// (the DOM's sign). `(line, glide)`: whether it is a line wheel, and
+    /// whether that glides. Over a snap container a line wheel is counted in
+    /// lines and moves to the position its notch chooses (`scroll_snap`).
+    /// Answers the `onscroll` to fire for a scroll made now.
+    fn wheel_scroll_axis(
+        &mut self,
+        doc: &mut RinchDocument,
+        node: u64,
+        axis: smooth_wheel::WheelAxis,
+        delta: f64,
+        (line, glide): (bool, bool),
+    ) -> Option<usize> {
+        let vertical = axis == smooth_wheel::WheelAxis::Vertical;
+        if line && doc.snaps_on(node, vertical) {
+            let target = self.snap_line_wheel(doc, node, axis, delta)?;
+            return self.snap_move_to(doc, node, axis, target, CurveKind::Wheel, glide);
+        }
+        if glide {
+            // A glide moves nothing yet: its frames do, from the
+            // `AboutToWait` clock (`tick_wheel_scroll`), each a scroll write
+            // and an `onscroll` of its own.
+            self.smooth_wheel.animate(doc, node, axis, delta);
+            return None;
+        }
+        let (moved, handler_id) = if vertical {
+            Self::scroll_vertically_by(doc, node, delta)
+        } else {
+            Self::scroll_horizontally_by(doc, node, delta)
+        };
+        if moved {
+            self.scene_dirty = true;
+        }
+        moved.then_some(handler_id).flatten()
     }
 }
