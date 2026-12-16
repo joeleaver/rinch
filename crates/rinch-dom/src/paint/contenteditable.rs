@@ -457,14 +457,22 @@ pub(super) fn paint_input_value(
                     - crate::form_control::field_line_offset(node, &text_layout, scale as f32))
                     * scale as f32,
                 crate::form_control::field_caret_position(
+                    node,
                     &text_layout,
+                    scale as f32,
                     0,
                     rinch_core::dom::CaretAffinity::Downstream,
                 )
                 .1,
             )
         } else {
-            crate::form_control::field_caret_position(&text_layout, caret_pos, affinity)
+            crate::form_control::field_caret_position(
+                node,
+                &text_layout,
+                scale as f32,
+                caret_pos,
+                affinity,
+            )
         };
         // Held inside the column (#2939): a caret at a line's right edge.
         let caret_x = (text_x + caret_offset_x as f64)
@@ -492,7 +500,9 @@ pub(super) fn paint_input_value(
         let b = b.min(text.len());
         // Under the glyphs, where the caret stands (#320).
         let (start_x, start_y) = crate::form_control::field_caret_position(
+            node,
             &text_layout,
+            scale as f32,
             a,
             rinch_core::dom::CaretAffinity::Downstream,
         );

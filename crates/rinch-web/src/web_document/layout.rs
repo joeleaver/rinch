@@ -503,12 +503,7 @@ impl DomLayout for WebDocument {
         if !el.is_connected() {
             return None;
         }
-        let cs = web_sys::window()?.get_computed_style(&el).ok().flatten()?;
-        match cs.get_property_value("direction").ok()?.as_str() {
-            "rtl" => Some(true),
-            "ltr" => Some(false),
-            _ => None,
-        }
+        crate::bounds::computed_rtl(&el)
     }
 
     fn node_font(&self, node_id: u64) -> Option<rinch_core::dom::NodeFont> {

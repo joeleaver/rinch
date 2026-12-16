@@ -91,7 +91,7 @@ pub fn div(d: &mut RinchDocument, parent: NodeId, style: &str) -> NodeId {
     b
 }
 
-fn width(d: &RinchDocument, b: NodeId) -> f32 {
+pub fn width(d: &RinchDocument, b: NodeId) -> f32 {
     match d.tree.get(b.0).unwrap().computed_style.width {
         DimensionValue::Length(px) => px,
         other => panic!("width computed to {other:?}"),

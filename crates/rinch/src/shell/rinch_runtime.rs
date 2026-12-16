@@ -92,6 +92,11 @@ mod release_watch;
 mod size_limits;
 mod wake;
 mod window_events;
+// The windows its setup failed for, forgotten when they close (#3686).
+#[cfg(any(target_os = "windows", test))]
+pub(super) mod touchpad_failures;
+#[cfg(test)]
+mod touchpad_failures_3686_tests;
 // A Windows precision touchpad through DirectManipulation (#3658).
 #[cfg(target_os = "windows")]
 mod windows_touchpad;

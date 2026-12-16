@@ -6,7 +6,7 @@ name: Landing
 # This workflow produces EVERY check `main` requires (#3446): the `test (…)`
 # shards and `test-wasm`, and, at the end of this file, the lints (`fmt`,
 # `clippy`, `clippy-wasm`, `clippy-android`, `check-android`, `check-macos`,
-# `check-freebsd`) and `docs (full)`. Their check runs attach to the pushed `develop` commit,
+# `check-freebsd`, `check-windows`) and `docs (full)`. Their check runs attach to the pushed `develop` commit,
 # and promotion (`git push origin <sha>:main`) is refused for a commit that
 # has not passed them all. They used to come from three workflows (ci.yml and
 # docs.yml as well), whose concurrency groups each replaced their own pending
@@ -520,6 +520,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/lint/check-freebsd
+
+  check-windows:
+    runs-on: ubuntu-24.04
+    # No cargo cache, so no `actions: write` (.github/actions/lint/check-windows).
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/lint/check-windows
 
   fmt:
     runs-on: ubuntu-24.04

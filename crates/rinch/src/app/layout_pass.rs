@@ -278,8 +278,9 @@ impl RinchApp {
     }
 
     /// Refresh element-bounds signals against the freshly-computed layout,
-    /// the scroll-size signals (#3675), and the document's viewport signals
-    /// with the size it was laid out at (#3662).
+    /// the scroll-size signals (#3675), the direction signals (#3735), and
+    /// the document's viewport signals with the size it was laid out at
+    /// (#3662).
     ///
     /// Measures every registered node **while holding the document borrow**,
     /// then releases it before publishing. Subscribers (e.g. timeline-style
@@ -297,7 +298,7 @@ impl RinchApp {
         let Some(doc) = &self.doc else { return };
 
         // Phase 1: measure under the read borrow.
-        let (doc_key, measured, scroll_sizes, viewport) = {
+        let (doc_key, measured, scroll_sizes, directions, viewport) = {
             let d = doc.borrow();
             let doc_key = d.doc_key();
             // The viewport this layout used, for `NodeHandle::viewport_signal`
@@ -328,7 +329,17 @@ impl RinchApp {
                         Some((node_id, (w as f32, h as f32)))
                     })
                     .collect();
-            (doc_key, measured, scroll_sizes, viewport)
+            // `NodeHandle::computed_rtl_signal` (#3735): a style change that
+            // flipped `direction` without moving a box.
+            let directions: std::collections::HashMap<u64, bool> =
+                rinch_core::reactive::registered_direction_nodes(doc_key)
+                    .into_iter()
+                    .filter_map(|node_id| {
+                        let rtl = rinch_core::dom::DomLayout::computed_rtl(&*d, node_id)?;
+                        Some((node_id, rtl))
+                    })
+                    .collect();
+            (doc_key, measured, scroll_sizes, directions, viewport)
         };
 
         // Phase 2: publish with no document borrow held, so a woken effect is
@@ -338,6 +349,9 @@ impl RinchApp {
         });
         rinch_core::reactive::update_scroll_size_signals(doc_key, |node_id| {
             scroll_sizes.get(&node_id).copied()
+        });
+        rinch_core::reactive::update_direction_signals(doc_key, |node_id| {
+            directions.get(&node_id).copied()
         });
         if let Some(size) = viewport {
             rinch_core::reactive::update_viewport_signals(doc_key, size);

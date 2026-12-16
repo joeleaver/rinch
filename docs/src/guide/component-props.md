@@ -415,7 +415,8 @@ property) the slider runs from `max` on the left to `min` on the right, as
 Chrome's range input does: the thumb, the bar and the marks are drawn from the
 right, a press reads the track from the right, and Left steps up and Right
 steps down (Up and Down are unchanged). The root has the class
-`rinch-slider--rtl` while it is drawn right to left.
+`rinch-slider--rtl` while it is drawn right to left. A change of direction is
+drawn as soon as the backend restyles, with no input needed.
 
 A controlled slider with no `onchange` still takes presses, drags and keys (and
 fires `onchange_end`), as Mantine's does, but shows the signal unchanged. For a
@@ -1345,8 +1346,9 @@ the target moves (a scroll, a card that moved), when the window changes size
 again, a page scrollbar appearing or going included), and it is measured again
 when the target changes size or the dropdown's content changes height or wants
 more width (#3675). A closed popover watches none of this and costs nothing.
-Content that only gets narrower, at the same height, keeps the width it opened
-at until the next open.
+Content that gets narrower narrows the dropdown with it (#3690), and it widens
+back, up to the width it opened at, when its content widens again or a
+shrink-to-fit width (`width: "auto"`) has more room where it now is (#3743).
 
 ### ContextMenu
 

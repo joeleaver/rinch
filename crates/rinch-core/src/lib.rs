@@ -134,7 +134,8 @@ pub use reactive::{
     register_bounds_signal, register_main_thread, run_on_main_thread, set_cross_thread_dispatcher,
     set_cross_thread_dispatcher_if_unset, set_on_signal_change, signals_changed,
     subscribe_signal_change, suppress_effect_flush, suspend_tracking, unowned, untracked,
-    untracked_handler, update_bounds_signals, update_scroll_size_signals, update_viewport_signals,
+    untracked_handler, update_bounds_signals, update_direction_signals, update_scroll_size_signals,
+    update_viewport_signals,
 };
 
 // Re-export context for sharing state across components

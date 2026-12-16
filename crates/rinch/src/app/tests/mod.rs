@@ -341,6 +341,7 @@ mod perf_regression_text_tests;
 mod perf_stats_tests;
 mod placed_scroll_3631_tests;
 mod placed_scroll_3652_tests;
+mod placed_scroll_3684_tests;
 mod pointer_cancel_tests;
 mod pointer_lock_2092_tests;
 mod popover_dropdown_transform_hit_test_tests;
@@ -350,6 +351,8 @@ mod popover_light_dismiss_2168_tests;
 mod popover_replace_3662_tests;
 #[cfg(software_shell)]
 mod popover_select_2149_tests;
+#[cfg(software_shell)]
+mod popover_widen_3743_tests;
 mod popup_backdrop_hit_tests;
 mod range_pointer_3730_tests;
 #[cfg(all(software_shell, feature = "windowing"))]
@@ -422,6 +425,7 @@ mod selection_highlight_damage_1106_tests;
 mod selection_key_order_3347_tests;
 mod shared_hit_tests;
 mod single_line_insert_824_tests;
+mod slider_direction_3735_tests;
 mod slider_keys_3667_tests;
 #[cfg(feature = "windowing")]
 mod smooth_wheel_2287_tests;

@@ -26,12 +26,19 @@
 //! - The used size is **whole 1/64 px, rounded down**: Inter's x-height is
 //!   0.545898 em, so `0.6` at 20px is 21.98 and Chrome's is 21.96875 (a run
 //!   of a thousand `x`s is 11992.72px, a thousand of Inter's `x` advances at
-//!   21.96875px).
-//! - A metric the face lacks takes Stylo's `from-font` fallback: `0.5` for
-//!   the x-height and `0`, the ascent for the cap height, `1` for the
+//!   21.96875px). That is in **CSS** px whatever the device pixel ratio:
+//!   Chrome's used sizes are identical at ratios 1, 2 and 3 (#3717).
+//! - A metric the face lacks takes Chrome 159's fallback (#3717, measured on
+//!   the ink test faces, `font_size_adjust_fallbacks_3717_tests.rs`): the
+//!   **ascent** for the x-height of a face with no `x` glyph and for the cap
+//!   height, `1` for an `x` with no ink, `0.5` for `0`, `1` for the
 //!   ideographic advance (the axis face has no `水`: `ic-width 0.9` at 20px
 //!   is 18px). `ic-height` reads the vertical advance, which rinch's
-//!   provider never answers (it lays out no vertical text), so it is `1`.
+//!   provider never answers (it lays out no vertical text), so it is `1`
+//!   for every face; Chrome agrees for a face with no `水`, and a face with a
+//!   vertical metrics table is unmeasured. The units themselves fall back
+//!   as Chrome's do (`crate::font_metrics`' module docs): `ch` with no `0`
+//!   is half an em of the used size, `ic` with no `水` one computed em.
 //!
 //! The metrics of the face at that size are what the provider then scales,
 //! so a `width: 10ex` under `font-size-adjust: 0.6` at 20px is `120px`

@@ -472,12 +472,14 @@ fn right_to_left_reads_a_press_and_a_drag_from_the_right() {
     assert_eq!(f.take_log(), ["change:75", "change:20", "end:20"]);
 }
 
-/// A change of direction between inputs shows when the thumb's anchor moves
-/// on screen (a flip moves it to the other end of the track): the root gets
-/// the class the bar's origin rule reads, the thumb is drawn from the right
-/// and the marks are placed from the right.
+/// A change of direction between inputs is drawn when the backend reports
+/// it through the root's direction signal (#3735), with nothing moved on
+/// screen: the root gets the class the bar's origin rule reads, the thumb is
+/// drawn from the right and the marks are placed from the right. A bounds
+/// report that moves the anchor, which is what the slider used to read the
+/// direction from, draws nothing by itself.
 #[test]
-fn a_direction_change_is_drawn_after_the_layout_that_moves_the_anchor() {
+fn a_direction_change_is_drawn_when_the_backend_reports_it() {
     let signal = Signal::new(30.0);
     let f = Fixture::mount(|| Slider {
         value_signal: Some(signal),
@@ -497,10 +499,31 @@ fn a_direction_change_is_drawn_after_the_layout_that_moves_the_anchor() {
     rinch_core::reactive::update_bounds_signals(f.root.doc_key(), |id| {
         (id == anchor.node_id().0).then_some((200.0, 0.0, 0.0, 16.0))
     });
+    assert!(
+        !has_class(&f.root, "rinch-slider--rtl"),
+        "a box that moved is not a direction"
+    );
+    // What a backend's refresh publishes: the root's computed direction.
+    let root = f.root.clone();
+    rinch_core::reactive::update_direction_signals(f.root.doc_key(), |id| {
+        (id == root.node_id().0)
+            .then(|| root.computed_rtl())
+            .flatten()
+    });
     assert!(has_class(&f.root, "rinch-slider--rtl"));
     assert_eq!(f.thumb_transform().as_deref(), Some("translateX(-30%)"));
     assert_eq!(style_of(&wrapper, "left").as_deref(), Some("80%"));
     assert_eq!(f.take_log(), Vec::<String>::new(), "no value changed");
+
+    f.root.set_attribute("dir", "ltr");
+    rinch_core::reactive::update_direction_signals(f.root.doc_key(), |id| {
+        (id == root.node_id().0)
+            .then(|| root.computed_rtl())
+            .flatten()
+    });
+    assert!(!has_class(&f.root, "rinch-slider--rtl"), "and back");
+    assert_eq!(f.thumb_transform().as_deref(), Some("translateX(30%)"));
+    assert_eq!(style_of(&wrapper, "left").as_deref(), Some("20%"));
 }
 
 /// The sheet grows a right-to-left bar from the right, and an inverted one

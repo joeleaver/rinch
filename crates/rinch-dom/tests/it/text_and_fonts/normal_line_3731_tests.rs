@@ -211,14 +211,25 @@ fn a_marker_beside_a_flex_items_text_is_level_with_a_blocks() {
 /// was `1.2em`, 24px, in every font. Its top is the content area's, centred
 /// in the line: in Inter 0, 8 and -7px from the field's top at `normal`,
 /// `40px` and `10px`, in Space Grotesk 0, 7 and -8 (its line gap is in the
-/// content area). The axis face's top is left out: Chrome's is 2, 10 and
-/// -5, rinch's -3.5, 5 and -10 (#3755).
+/// content area).
+///
+/// The axis face has no `y`, so the value's `y` is Inter's, and Inter's
+/// taller ascent makes the line 24px at `normal` (19 + 5) in a field 20px
+/// tall (the axis face's line): the line is centred 2px above the field's
+/// top. The caret still stands the **primary** font's ascent (16px) above
+/// the baseline (#3755), 1px below the field's top, and 10px at `40px`,
+/// where it stood Inter's ascent above it (-2 and 7). An `<input>`'s caret
+/// in Chrome 159 is read off a screenshot (`caret-color`, the text
+/// transparent): 1 and 10. At `10px` Chrome's `<input>` keeps a line as
+/// tall as its font's (#3779), so -5 there is Chrome's caret in a
+/// contenteditable `<div>` of the same style, as the other faces' `10px`
+/// tops are: the same half-leading and the same primary ascent.
 #[test]
 fn a_controls_caret_is_the_fonts_normal_line() {
     let cases = [
-        ("InterT", 24.0, [Some(0.0), Some(8.0), Some(-7.0)]),
-        ("AxisFace", 20.0, [None, None, None]),
-        ("Grotesk", 26.0, [Some(0.0), Some(7.0), Some(-8.0)]),
+        ("InterT", 24.0, [0.0, 8.0, -7.0]),
+        ("AxisFace, InterT", 20.0, [1.0, 10.0, -5.0]),
+        ("Grotesk", 26.0, [0.0, 7.0, -8.0]),
     ];
     for (family, chrome, tops) in cases {
         for (line_height, top) in ["normal", "40px", "10px"].into_iter().zip(tops) {
@@ -235,10 +246,8 @@ fn a_controls_caret_is_the_fonts_normal_line() {
             d.resolve_layout(800.0, 600.0);
             let caret = d.text_caret_rect(input, Some(1)).expect("a caret rect");
             assert_eq!(caret.height, chrome, "{style}");
-            if let Some(top) = top {
-                let field = d.tree.get(input.0).unwrap().layout.y;
-                assert_eq!(caret.y - field, top, "{style}: the caret's top");
-            }
+            let field = d.tree.get(input.0).unwrap().layout.y;
+            assert_eq!(caret.y - field, top, "{style}: the caret's top");
         }
     }
 }

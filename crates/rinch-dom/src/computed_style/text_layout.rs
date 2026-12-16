@@ -72,9 +72,6 @@ impl ComputedStyle {
     ) -> parley::layout::Layout<peniko::Brush> {
         use parley::style::{FontWeight as ParleyFontWeight, StyleProperty};
 
-        #[cfg(debug_assertions)]
-        let scaled_font_size = self.font_size * scale;
-
         let font_family = crate::fonts::parley_text_family(font_cx, &self.font_family, text);
         // The lengths below are CSS px and parley scales them: built at scale
         // 1.0 with the lengths pre-multiplied, the layout would be the same
@@ -154,30 +151,11 @@ impl ComputedStyle {
         let mut layout = builder.build(text);
         layout.break_all_lines(max_width);
 
-        // Debug-only verification: catch layout drift. Under
-        // `font-size-adjust` each font is drawn at its own adjusted size
-        // (#3700), which is not the computed one, so there is no single
-        // size to check the runs against (#3720: a text control holding a
-        // value under an adjustment tripped this).
+        // Debug-only verification: catch layout drift, each run against the
+        // size this style gives its font (`text_layout_drift`, #3733).
         #[cfg(debug_assertions)]
-        if self.font_settings.size_adjust().is_none() {
-            // Verify layout was built with expected parameters
-            if let Some(line) = layout.lines().next() {
-                for item in line.items() {
-                    if let parley::layout::PositionedLayoutItem::GlyphRun(glyph_run) = item {
-                        let run = glyph_run.run();
-                        let actual_size = run.font_size();
-                        let expected_size = scaled_font_size;
-                        debug_assert!(
-                            (actual_size - expected_size).abs() < 0.1,
-                            "Text layout drift: expected font_size={}, got={}",
-                            expected_size,
-                            actual_size
-                        );
-                        break;
-                    }
-                }
-            }
+        if let Some((expected, actual)) = self.text_layout_drift(&layout, scale) {
+            panic!("Text layout drift: expected font_size={expected}, got={actual}");
         }
 
         layout

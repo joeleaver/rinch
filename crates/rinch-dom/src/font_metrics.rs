@@ -32,11 +32,14 @@
 //!   autohinter in its light mode, which is what Chrome's FreeType `slight`
 //!   hinting measures ([`MeasuredFace`]). That lands on whole pixels, and not
 //!   always on the rounded unhinted top: DejaVu Serif's `x` is 8.31px at 16px
-//!   unhinted, 9px hinted, and Chrome's `10ex` is 90px. No `x` (or `H`):
-//!   `None`, the spec's fallback.
+//!   unhinted, 9px hinted, and Chrome's `10ex` is 90px. No `x` glyph: the
+//!   ascent, as Skia reads a missing glyph; an `x` with no ink: `None`,
+//!   Stylo's half em of the computed size, as Blink. No `H`: `None`, which
+//!   Stylo takes as the ascent (#3717).
 //! - **`0` advance** from the `hmtx` advance of the face's `0` glyph,
-//!   unrounded; no `0` in the face, `None`. Horizontal only: rinch lays out no
-//!   vertical writing mode, so a vertical query gets `None`.
+//!   unrounded; no `0` in the face, half an em of the used size, which is
+//!   Chrome 159's under a `font-size-adjust` (#3717). Horizontal only: rinch
+//!   lays out no vertical writing mode, so a vertical query gets `None`.
 //! - **`水` advance** the same way; most Latin faces have none.
 //! - **`line-height: normal`**, which `lh` and `rlh` read (#3695), from the
 //!   ascent, descent and line gap, each rounded to whole pixels at the used
@@ -106,9 +109,11 @@ use style::values::specified::font::QueryFontMetricsFlags;
 use skrifa::raw::types::Tag;
 
 mod lru;
+mod measured;
 mod normal_line;
 mod size_adjust;
 use lru::Lru;
+use measured::{MeasuredFace, TOPS_PER_FACE};
 
 /// What a face's choice depends on in a computed style: the family list, the
 /// weight, the width and the style, which fontique matches a family's faces
@@ -253,6 +258,9 @@ pub(crate) struct EmMetrics {
     x_height: Option<f32>,
     /// Cap height from the OS/2 table.
     cap_height: Option<f32>,
+    /// Whether the face has an `x` glyph: with none, and no OS/2 x-height,
+    /// the x-height is the ascent (Chrome 159, #3717).
+    has_x: bool,
     /// The face, when either height is not in its OS/2 table and has to be
     /// measured from a hinted glyph at each size.
     measured: Option<Arc<MeasuredFace>>,
@@ -357,6 +365,13 @@ impl FontMetricsCache {
         true
     }
 
+    /// Whether `font`'s key is resolved (for tests of who resolves it).
+    #[cfg(test)]
+    pub(crate) fn is_resolved(&self, font: &StyloFont) -> bool {
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.resolved.contains_key(&MetricsKey::of(font))
+    }
+
     /// Forget every resolved key (fonts were registered). `true` when there
     /// was one, i.e. some style may have resolved against a face that is no
     /// longer the first available one.
@@ -433,13 +448,22 @@ fn scale(m: &EmMetrics, size: f32, dpr: f32, vertical: bool) -> FontMetrics {
         Some(em) => Some(Length::new(em * size)),
         None => top.map(|device_px| Length::new(device_px / dpr)),
     };
+    // Chrome 159's fallbacks (#3717): a face with no `x` reads the ascent
+    // (Skia's height for a missing glyph); an `x` with no ink is `None`, the
+    // half em of the *computed* size Stylo gives it, as Blink does. A face
+    // with no `0` is half an em of the size it is used at, where Stylo's
+    // default would read the computed size.
+    let x_height = match height(m.x_height, tops.0) {
+        None if !m.has_x => Some(Length::new(m.ascent * size)),
+        found => found,
+    };
     FontMetrics {
-        x_height: height(m.x_height, tops.0),
+        x_height,
         cap_height: height(m.cap_height, tops.1),
         zero_advance_measure: if vertical {
             None
         } else {
-            m.zero_advance.map(|em| Length::new(em * size))
+            Some(Length::new(m.zero_advance.unwrap_or(0.5) * size))
         },
         ic_width: if vertical {
             None
@@ -535,6 +559,7 @@ pub(crate) fn face_metrics(
     Some(EmMetrics {
         x_height,
         cap_height,
+        has_x: charmap.map('x').is_some(),
         measured,
         zero_advance: advance('0'),
         ic_width: advance('\u{6C34}'),
@@ -542,134 +567,6 @@ pub(crate) fn face_metrics(
         descent: -metrics.descent / upem,
         line_gap: metrics.leading / upem,
     })
-}
-
-/// The tops of `x` and `H`, in device pixels.
-type Tops = (Option<f32>, Option<f32>);
-
-/// A face whose x-height or cap height is not in its OS/2 table, so it is
-/// measured from the top of its `x` and `H` glyphs. Chrome 157 on Linux
-/// (Skia's FreeType scaler, `slight` hinting, which FreeType's light target
-/// serves with its autohinter whatever the font's own instructions) measures
-/// the **hinted** outline at the used size. skrifa's autohinter in its light
-/// mode gives Chrome's number for every face and size measured: Times New
-/// Roman, Arial, Georgia, Verdana, Courier New, DejaVu Sans, Serif and Sans
-/// Mono, at 11, 12, 13, 14, 16, 18, 20 and 24px (both `ex` and `cap`). The
-/// unhinted top rounded to a pixel misses a quarter of them (Times New Roman
-/// 16px: 7.16 rounds to 7, the hinted `x` is 8).
-pub(crate) struct MeasuredFace {
-    blob: parley::fontique::Blob<u8>,
-    index: u32,
-    variations: Vec<(Tag, f32)>,
-    /// `(x top, H top)` in device pixels, per ppem (its bits); the least
-    /// recently used goes first once [`TOPS_PER_FACE`] are kept (#3466).
-    tops: Mutex<Lru<u32, Tops>>,
-}
-
-impl std::fmt::Debug for MeasuredFace {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("MeasuredFace")
-            .field("index", &self.index)
-            .finish_non_exhaustive()
-    }
-}
-
-/// Sizes one measured face keeps.
-const TOPS_PER_FACE: usize = 64;
-
-impl MeasuredFace {
-    /// The tops of `x` and `H` at `ppem` device pixels, hinted.
-    fn tops(&self, ppem: f32) -> Tops {
-        if !(ppem.is_finite() && ppem > 0.0) {
-            return (None, None);
-        }
-        let key = ppem.to_bits();
-        if let Some(found) = self
-            .tops
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(&key)
-        {
-            return found;
-        }
-        let found = self.measure(ppem);
-        self.tops
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(key, found);
-        found
-    }
-
-    fn measure(&self, ppem: f32) -> Tops {
-        use skrifa::MetadataProvider;
-        use skrifa::instance::Size;
-        use skrifa::outline::{DrawSettings, Engine, HintingInstance, HintingOptions};
-        use skrifa::outline::{SmoothMode, Target};
-        let Ok(face) = skrifa::FontRef::from_index(self.blob.as_ref(), self.index) else {
-            return (None, None);
-        };
-        let location = face.axes().location(self.variations.iter().copied());
-        let outlines = face.outline_glyphs();
-        let charmap = face.charmap();
-        let options = HintingOptions {
-            engine: Engine::Auto(None),
-            target: Target::Smooth {
-                mode: SmoothMode::Light,
-                symmetric_rendering: true,
-                preserve_linear_metrics: false,
-            },
-        };
-        let hinter = HintingInstance::new(&outlines, Size::new(ppem), &location, options).ok();
-        let top = |c: char| -> Option<f32> {
-            let glyph = outlines.get(charmap.map(c)?)?;
-            let hinted = hinter.as_ref().and_then(|hinter| {
-                let mut pen = TopPen(None);
-                glyph
-                    .draw(DrawSettings::hinted(hinter, false), &mut pen)
-                    .ok()?;
-                pen.0
-            });
-            // No hinter for this face: the unhinted top, on a whole pixel.
-            let top = hinted.or_else(|| {
-                let mut pen = TopPen(None);
-                glyph
-                    .draw(DrawSettings::unhinted(Size::new(ppem), &location), &mut pen)
-                    .ok()?;
-                pen.0.map(f32::round)
-            })?;
-            (top > 0.0).then_some(top)
-        };
-        (top('x'), top('H'))
-    }
-}
-
-/// The highest point of an outline (its control points: exact for the
-/// straight-topped `x` and `H` these measure).
-struct TopPen(Option<f32>);
-
-impl TopPen {
-    fn point(&mut self, y: f32) {
-        self.0 = Some(self.0.map_or(y, |top| top.max(y)));
-    }
-}
-
-impl skrifa::outline::OutlinePen for TopPen {
-    fn move_to(&mut self, _x: f32, y: f32) {
-        self.point(y);
-    }
-    fn line_to(&mut self, _x: f32, y: f32) {
-        self.point(y);
-    }
-    fn quad_to(&mut self, _cx0: f32, cy0: f32, _x: f32, y: f32) {
-        self.point(cy0);
-        self.point(y);
-    }
-    fn curve_to(&mut self, _cx0: f32, cy0: f32, _cx1: f32, cy1: f32, _x: f32, y: f32) {
-        self.point(cy0);
-        self.point(cy1);
-        self.point(y);
-    }
-    fn close(&mut self) {}
 }
 
 #[cfg(test)]

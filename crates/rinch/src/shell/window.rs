@@ -33,6 +33,17 @@ impl WinitWindow {
     }
 }
 
+/// The shell drops the window here, whichever way it goes (a close, a
+/// hide, the shutdown): a Windows touchpad setup that failed for it is
+/// forgotten, so a later window Windows gives the same handle is set up
+/// afresh (#3686).
+#[cfg(any(target_os = "windows", test))]
+impl Drop for WinitWindow {
+    fn drop(&mut self) {
+        super::rinch_runtime::touchpad_failures::forget(self.window.id());
+    }
+}
+
 impl PlatformWindow for WinitWindow {
     fn inner_size(&self) -> (u32, u32) {
         let s = self.window.surface_size();

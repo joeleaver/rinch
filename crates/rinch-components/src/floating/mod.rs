@@ -52,7 +52,8 @@
 //! width (content that only wants to be wider, at the same height: `nowrap`
 //! text that got longer, #3675), unless that width is a cap; and placed
 //! again when its content gets narrower, which a dropdown sized by its
-//! content now does with it (#3690, #3696). These are
+//! content now does with it (#3690, #3696), and when it widens back, up to
+//! the width measured (#3743). These are
 //! signals made in the open's own [`Scope`] — the dropdown's and the root's
 //! [`NodeHandle::bounds_signal`], the dropdown's
 //! [`NodeHandle::scroll_size_signal`] and the root's

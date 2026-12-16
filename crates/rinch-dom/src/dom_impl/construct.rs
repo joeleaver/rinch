@@ -49,6 +49,7 @@ impl RinchDocument {
             has_bare_focus_rules: false,
             viewport_units_used: false,
             root_line_height_used: false,
+            media_font_used: false,
             has_before_rules: true,
             has_after_rules: true,
             snapshots: style::selector_parser::SnapshotMap::new(),

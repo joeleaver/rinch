@@ -32,9 +32,10 @@
 //!
 //! **Untested.** No Windows machine runs rinch's tests: this is written
 //! from Microsoft's DirectManipulation documentation and Chromium's use of
-//! it, and compile-checked for `x86_64-pc-windows-msvc`. A system where
-//! DirectManipulation cannot be created (no COM, Windows before 10) keeps
-//! winit's wheel messages.
+//! it, and linted for `x86_64-pc-windows-msvc` by CI's `check-windows`
+//! (#3686). A system where DirectManipulation cannot be created (no COM,
+//! Windows before 10) keeps winit's wheel messages, and so does a window it
+//! could not be set up for, until the shell drops it (`touchpad_failures`).
 
 use std::cell::{Cell, RefCell};
 
@@ -59,13 +60,15 @@ use windows::Win32::System::Com::{
 use windows::Win32::UI::Input::Pointer::GetPointerType;
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    DM_POINTERHITTEST, GetClientRect, IsWindow, KillTimer, POINTER_INPUT_TYPE, PT_TOUCHPAD,
-    SetTimer, WM_NCDESTROY, WM_SIZE, WM_TIMER,
+    DM_POINTERHITTEST, GetClientRect, KillTimer, POINTER_INPUT_TYPE, PT_TOUCHPAD, SetTimer,
+    WM_NCDESTROY, WM_SIZE, WM_TIMER,
 };
 use windows::core::{Ref, implement};
 use winit::event::{MouseScrollDelta, ScrollSource, TouchPhase, WindowEvent};
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::{Window, WindowId};
+
+use super::touchpad_failures;
 
 /// The subclass's id, and its update timer's.
 const SUBCLASS_ID: usize = 0x7269_6e63; // "rinc"
@@ -91,9 +94,6 @@ thread_local! {
     /// DirectManipulation cannot run on this thread (no COM apartment of its
     /// own, no manager): no window gets it, and none is tried again.
     static UNAVAILABLE: Cell<bool> = const { Cell::new(false) };
-    /// Live windows it could not be set up for, not tried again (a window
-    /// that is gone is dropped from the list at the next failure).
-    static FAILED: RefCell<Vec<isize>> = const { RefCell::new(Vec::new()) };
     static QUEUE: RefCell<Vec<(WindowId, WindowEvent)>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -111,8 +111,10 @@ pub(crate) fn ensure(window: &dyn Window) {
         return;
     }
     let Some(hwnd) = hwnd_of(window) else { return };
+    // A window it failed for is not tried again until the shell drops it
+    // (#3686: `touchpad_failures`).
     let known = ENTRIES.with_borrow(|e| e.iter().any(|e| e.hwnd == hwnd))
-        || FAILED.with_borrow(|f| f.contains(&hwnd));
+        || touchpad_failures::failed(window.id());
     if known {
         return;
     }
@@ -126,11 +128,7 @@ pub(crate) fn ensure(window: &dyn Window) {
         }
         Err(Failure::Window(e)) => {
             log::debug!("DirectManipulation failed for a window ({e}): its wheel messages");
-            FAILED.with_borrow_mut(|f| {
-                // SAFETY: `IsWindow` takes any handle, live or not.
-                f.retain(|&h| unsafe { IsWindow(Some(HWND(h as *mut _))) }.as_bool());
-                f.push(hwnd);
-            });
+            touchpad_failures::note_failed(window.id());
         }
     }
 }
@@ -319,7 +317,6 @@ unsafe extern "system" fn subclass_proc(
                 }
                 drop(entry.handler);
             }
-            FAILED.with_borrow_mut(|f| f.retain(|&h| h != raw));
             // SAFETY: removing this module's own subclass.
             let _ = unsafe { RemoveWindowSubclass(hwnd, Some(subclass_proc), SUBCLASS_ID) };
         }

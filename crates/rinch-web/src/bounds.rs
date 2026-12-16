@@ -24,7 +24,12 @@
 //! (#3675): [`watch`] is how both kinds of signal start watching an element,
 //! and it stays watched while it has a signal of either kind. A change of
 //! scroll size alone is seen by the same observers (a DOM write, a load, a
-//! scroll): the `ResizeObserver` sees only the element's own box.
+//! scroll): the `ResizeObserver` sees only the element's own box. Each
+//! watched element's computed `direction` goes the same way to its
+//! `NodeHandle::computed_rtl_signal()`s (#3735), one `getComputedStyle` per
+//! such element per refresh; a flip is seen when a DOM write (a `dir` or
+//! class flipped, a `<style>` edited) or a window resize (a width media
+//! query) causes it, not when a CSSOM call alone does.
 //!
 //! Every one of those only schedules one refresh per frame. The observers and
 //! listeners exist only while something is watched: they are installed by the
@@ -258,6 +263,44 @@ struct Measured {
     rects: HashMap<u64, Rect>,
     /// `(scrollWidth, scrollHeight)`, for its scroll-size signals (#3675).
     scroll_sizes: HashMap<u64, (f32, f32)>,
+    /// Whether its computed `direction` is `rtl`, for its direction signals
+    /// (#3735).
+    directions: HashMap<u64, bool>,
+}
+
+/// One document's registered nodes of each kind, in a refresh.
+struct Live {
+    bounds: HashSet<u64>,
+    scroll: HashSet<u64>,
+    direction: HashSet<u64>,
+}
+
+impl Live {
+    fn of(doc_key: u64) -> Self {
+        let set = |nodes: Vec<u64>| nodes.into_iter().collect::<HashSet<u64>>();
+        Live {
+            bounds: set(rinch_core::reactive::registered_bounds_nodes(doc_key)),
+            scroll: set(rinch_core::reactive::registered_scroll_size_nodes(doc_key)),
+            direction: set(rinch_core::reactive::registered_direction_nodes(doc_key)),
+        }
+    }
+
+    fn has(&self, node_id: u64) -> bool {
+        self.bounds.contains(&node_id)
+            || self.scroll.contains(&node_id)
+            || self.direction.contains(&node_id)
+    }
+}
+
+/// `getComputedStyle(el).direction == "rtl"`, as
+/// `WebDocument::computed_rtl` reads it.
+pub(crate) fn computed_rtl(el: &web_sys::Element) -> Option<bool> {
+    let cs = web_sys::window()?.get_computed_style(el).ok().flatten()?;
+    match cs.get_property_value("direction").ok()?.as_str() {
+        "rtl" => Some(true),
+        "ltr" => Some(false),
+        _ => None,
+    }
 }
 
 /// Measure every watched element and publish, with no borrow held while the
@@ -276,20 +319,14 @@ fn refresh() {
         viewports.retain(|&k| rinch_core::reactive::has_viewport_signals(k));
         let viewport_docs: Vec<u64> = viewports.iter().copied().collect();
         // Drop the elements whose signals are all gone: bounds signals, and
-        // the scroll-size signals (#3675) the same watch refreshes.
-        let mut live: HashMap<u64, (HashSet<u64>, HashSet<u64>)> = HashMap::new();
+        // the scroll-size (#3675) and direction (#3735) signals the same
+        // watch refreshes.
+        let mut live: HashMap<u64, Live> = HashMap::new();
         watched.retain(|&(doc_key, node_id), el| {
-            let (bounds, scroll) = live.entry(doc_key).or_insert_with(|| {
-                (
-                    rinch_core::reactive::registered_bounds_nodes(doc_key)
-                        .into_iter()
-                        .collect(),
-                    rinch_core::reactive::registered_scroll_size_nodes(doc_key)
-                        .into_iter()
-                        .collect(),
-                )
-            });
-            let keep = bounds.contains(&node_id) || scroll.contains(&node_id);
+            let keep = live
+                .entry(doc_key)
+                .or_insert_with(|| Live::of(doc_key))
+                .has(node_id);
             if !keep && let Some(i) = installed {
                 i.resize.unobserve(el);
             }
@@ -305,7 +342,11 @@ fn refresh() {
                 continue;
             }
             let m = out.entry(doc_key).or_default();
-            let (bounds, scroll) = &live[&doc_key];
+            let Live {
+                bounds,
+                scroll,
+                direction,
+            } = &live[&doc_key];
             if bounds.contains(&node_id) {
                 let r = el.get_bounding_client_rect();
                 let rect = (
@@ -320,6 +361,11 @@ fn refresh() {
                 let size = (el.scroll_width() as f32, el.scroll_height() as f32);
                 m.scroll_sizes.insert(node_id, size);
             }
+            if direction.contains(&node_id)
+                && let Some(rtl) = computed_rtl(el)
+            {
+                m.directions.insert(node_id, rtl);
+            }
         }
         (out, viewport_docs)
     });
@@ -329,6 +375,9 @@ fn refresh() {
         });
         rinch_core::reactive::update_scroll_size_signals(doc_key, |node_id| {
             m.scroll_sizes.get(&node_id).copied()
+        });
+        rinch_core::reactive::update_direction_signals(doc_key, |node_id| {
+            m.directions.get(&node_id).copied()
         });
     }
     if let Some(size) = viewport_size() {

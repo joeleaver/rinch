@@ -1207,13 +1207,21 @@ something on screen (desktop: the last layout's; web:
 viewport does, published after each desktop layout and, in a browser, in the
 frame after a resize. It starts at `viewport_size()` (`(0, 0)` without one), is
 shared by every call in one owner, and stops being published when its owner is
-disposed. In a browser it follows a page scrollbar appearing or going too
+disposed or its document goes (a closed window, an unmounted web root). In a browser it follows a page scrollbar appearing or going too
 (#3675).
 `NodeHandle::scroll_size_signal()` is the reactive `(scroll_width(),
 scroll_height())` of an element (#3675), published with its bounds signals: it
 wakes when what the element holds changes extent inside a box that keeps its
 size (content running past a fixed width, or growing behind a `max-height`),
 which a `bounds_signal()` cannot see.
+`NodeHandle::computed_rtl_signal()` is the reactive `computed_rtl()` (#3735):
+whether the element's computed `direction` is `rtl`, published with its bounds
+signals and waking only when the direction flips, whether or not anything moved
+on screen. It starts at the direction the element has now, or left to right
+before its first style pass (desktop) or while it is detached (web). In a
+browser a flip is seen after a DOM write (a `dir` or class flipped, a `<style>`
+edited) or a window resize; one made only through the CSSOM (`insertRule`,
+`adoptedStyleSheets`) waits for the next.
 `NodeHandle::layout_pending()` says whether what `bounding_rect()` answers is
 already out of date: `true` on desktop after a write the next layout has not
 seen, always `false` in a browser.

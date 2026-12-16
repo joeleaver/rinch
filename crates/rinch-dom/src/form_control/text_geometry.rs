@@ -237,31 +237,53 @@ pub fn field_empty_caret_x(node: &Node) -> f32 {
 }
 
 /// Where a text control's caret stands at byte `byte` of `layout` (a
-/// [`field_text_layout`]), `(x, top)` in the layout's own units: the x
-/// ordinary text's caret has, and the top of the **glyphs** on its line —
-/// the baseline less the font's (rounded) ascent — not the line box's top.
-/// The two differ by the half-leading once a field's `line-height` is taller
-/// than its font (#320 made a field honour it): Chrome 155 at 16px with
-/// `line-height: 48px` draws an `<input>`'s and a `<textarea>`'s caret 14px
-/// below the line top, over the glyphs. Paint's caret and IME underline, the
-/// caret rect (`text_caret_rect`, MCP `get_caret_position`), the IME anchor
-/// and the scroll all place it here. A line whose glyphs reach above its box
-/// (a `line-height` under the font's) keeps the caret on the glyphs too.
+/// [`field_text_layout`] of `node`'s text, built at `scale`), `(x, top)` in
+/// the layout's own units: the x ordinary text's caret has, and the top of
+/// the **glyphs** on its line — the baseline less the primary font's
+/// ascent, rounded at `scale` ([`ComputedStyle::normal_ascent_px`]) — not
+/// the line box's top. The two differ by the half-leading once a field's
+/// `line-height` is taller than its font (#320 made a field honour it):
+/// Chrome 155 at 16px with `line-height: 48px` draws an `<input>`'s and a
+/// `<textarea>`'s caret 14px below the line top, over the glyphs. Paint's
+/// caret and IME underline, the caret rect (`text_caret_rect`, MCP
+/// `get_caret_position`), the IME anchor and the scroll all place it here.
+/// A line whose glyphs reach above its box (a `line-height` under the
+/// font's) keeps the caret on the glyphs too.
+///
+/// The ascent is the **primary** font's, as tall as the caret is
+/// ([`ComputedStyle::normal_line_px`], #3731), even where a glyph on the
+/// line comes from a fallback face with a taller one (#3755): Chrome 159
+/// draws an `<input>`'s caret from the baseline up by the ascent of the
+/// font its style names. In a 20px field of the Rinch Axis Test face with
+/// Inter after it, `xy` (the face has no `y`) puts the caret 1px below the
+/// field's top at `line-height: normal` and 10px at `40px`; the tallest
+/// run's ascent (Inter's) put it 3px higher. Where no font's metrics were
+/// read, the tallest run's ascent stands in.
 pub fn field_caret_position(
+    node: &Node,
     layout: &parley::layout::Layout<peniko::Brush>,
+    scale: f32,
     byte: usize,
     affinity: rinch_core::dom::CaretAffinity,
 ) -> (f32, f32) {
     let (x, line_top) =
         crate::text_query::caret_position_for_offset_layout_with_affinity(layout, byte, affinity);
+    let primary = node
+        .computed_style
+        .normal_ascent_px()
+        .map(|ascent| (ascent * scale).round());
     let top = layout
         .lines()
         .find(|line| crate::ifc::line_top(line) == line_top)
         .and_then(|line| {
             let baseline = line.metrics().baseline;
-            line.runs()
-                .map(|run| baseline - run.font_metrics().ascent.round())
-                .reduce(f32::min)
+            match primary {
+                Some(ascent) => Some(baseline - ascent),
+                None => line
+                    .runs()
+                    .map(|run| baseline - run.font_metrics().ascent.round())
+                    .reduce(f32::min),
+            }
         })
         .unwrap_or(line_top);
     (x, top)
@@ -388,6 +410,8 @@ pub(super) fn displayed_metrics(
     text_column(node).1.to_bits().hash(&mut h);
     let text_key = h.finish();
     caret.hash(&mut h);
+    // Where the caret's top stands on its line (#3755).
+    style.normal_ascent_px().map(f32::to_bits).hash(&mut h);
     (affinity == rinch_core::dom::CaretAffinity::Upstream).hash(&mut h);
     let key = h.finish();
     let caches = node.form_caches_or_init();
@@ -408,7 +432,8 @@ pub(super) fn displayed_metrics(
         ));
     }
     let layout = &kept.as_ref().expect("shaped above").1;
-    let (caret_x, caret_y) = field_caret_position(layout, caret.min(text.len()), affinity);
+    let (caret_x, caret_y) =
+        field_caret_position(node, layout, 1.0, caret.min(text.len()), affinity);
     let m = (
         caret_x,
         caret_y,

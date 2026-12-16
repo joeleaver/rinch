@@ -99,7 +99,7 @@ fn a_closed_windows_parked_freed_target_is_forgotten() {
 /// (`rinch_components::sortable::LENT_TABINDEX`), which fill only after a
 /// keyboard drop into a list without `keyboard`
 /// (`sortable_2091_tests::keyboard::a_lent_tabindex_is_forgotten_with_its_document`).
-const EVERY_KIND: [&str; 25] = [
+const EVERY_KIND: [&str; 28] = [
     "rinch::app::perf_frame::DOC_RERENDERS",
     "rinch::editor::virtualization::WINDOWS",
     "rinch::focus_registry::CLAIMED",
@@ -117,7 +117,10 @@ const EVERY_KIND: [&str; 25] = [
     "rinch_core::events::selection::SAVED_SELECTION",
     "rinch_core::events::selection::SELECTION_CALLBACK",
     "rinch_core::events::selection::SELECTION_SYNC_CALLBACK",
+    "rinch_core::reactive::bounds::BOUNDS_REGISTRY",
     "rinch_core::reactive::counters::DOC_COUNTERS",
+    "rinch_core::reactive::scroll_size::SCROLL_SIZE_REGISTRY",
+    "rinch_core::reactive::viewport::VIEWPORT_REGISTRY",
     "rinch_editor_view::blink::CLOCKS",
     "rinch_editor_view::registry::DRAG",
     "rinch_editor_view::registry::EDITORS",
@@ -147,10 +150,22 @@ fn register_everywhere(doc: u64, node: &NodeHandle, document: &DocWeak) {
     set_selection_callback(|_| Vec::new());
     set_selection_sync_callback(|_| {});
     register_in_the_editor_view(doc, node);
+    register_node_signals(doc, node);
     render_components_kept(node, document);
     // A `ReRender` it queued (#2798); its reactive work is counted from the
     // mount.
     crate::app::count_doc_rerender(Some(doc));
+}
+
+/// A bounds, a scroll-size and a viewport signal for document `doc` (#3744),
+/// made by its key as `NodeHandle`'s do. Made in the window's `on_cleanup`
+/// they have no owner, so nothing but the document's end removes them.
+fn register_node_signals(doc: u64, node: &NodeHandle) {
+    use rinch_core::reactive::*;
+    let id = node.node_id().0;
+    let _ = register_bounds_signal(doc, id);
+    let _ = register_scroll_size_signal(doc, id, (0.0, 0.0));
+    let _ = register_viewport_signal(doc, (0.0, 0.0));
 }
 
 /// One entry in each of the editor view's registries for document `doc`, at
