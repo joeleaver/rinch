@@ -171,9 +171,27 @@ pub(crate) fn derive_node(ctx: &Ctx<'_>, raw: RawNodeId, deps: &mut Deps) -> AkN
             ak
         }
         _ => {
-            let role = element_role(ctx.tree, node);
+            let mut role = element_role(ctx.tree, node);
+            let live = crate::live::live(node, role);
+            if live.is_some() {
+                role = crate::live::region_role(role);
+            }
             let mut ak = AkNode::new(role);
-            let (label, used_title) = name(ctx, raw, node, role, deps);
+            let (mut label, used_title) = name(ctx, raw, node, role, deps);
+            if let Some((politeness, atomic)) = live {
+                ak.set_live(politeness);
+                if atomic {
+                    ak.set_live_atomic();
+                }
+                // AT-SPI announces a live node when its name changes, so a
+                // region with no label of its own is named by its text, and
+                // the dependency walk re-derives it when any text inside
+                // changes (design 4.3).
+                if label.is_none() {
+                    let text = crate::text::subtree_text(ctx, raw, None, deps);
+                    label = (!text.is_empty()).then_some(text);
+                }
+            }
             if let Some(label) = label {
                 ak.set_label(label);
             }
@@ -181,6 +199,7 @@ pub(crate) fn derive_node(ctx: &Ctx<'_>, raw: RawNodeId, deps: &mut Deps) -> AkN
                 ak.set_description(d);
             }
             apply_states(ctx, raw, node, role, &mut ak, deps);
+            crate::actions::add_actions(node, role, &mut ak);
             if is_hidden(node) {
                 ak.set_hidden();
             }

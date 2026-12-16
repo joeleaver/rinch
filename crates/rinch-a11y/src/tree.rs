@@ -150,6 +150,18 @@ impl A11yTree {
         dom_node(id, self.root).filter(|n| self.nodes.contains_key(n))
     }
 
+    /// The DOM node an `action` request may reach: one this tree sent,
+    /// whose node as last sent offers that action (`actions.rs`). A request
+    /// for anything else (a disabled control's click, a stale id) is
+    /// dropped.
+    pub fn action_target(&self, id: NodeId, action: accesskit::Action) -> Option<RawNodeId> {
+        let raw = self.dom_target(id)?;
+        self.nodes
+            .get(&raw)
+            .is_some_and(|sent| sent.node.supports_action(action))
+            .then_some(raw)
+    }
+
     /// The editor and the editor's own id an AccessKit id names, if this tree
     /// sent it: the editor's root is its container's id (local id `0`).
     /// Turns an action's target, or a text position, back into the editor's

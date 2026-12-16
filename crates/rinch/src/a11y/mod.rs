@@ -28,6 +28,25 @@ use rinch_dom::NodeTree;
 use crate::app::{FocusTarget, RinchApp};
 
 /// The window's adapter, and its tree while an assistive technology listens.
+/// What an assistive technology's action asks the shell to do, to one DOM
+/// node (design 4.2). Each is the path the same action takes from the
+/// keyboard: `crate::app::a11y_actions` and the shell's key path.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum A11yStep {
+    /// Applied already (an editor's selection); render again.
+    Done,
+    /// Focus it, with the focus ring.
+    Focus(u64),
+    /// Focus it if it takes focus, then activate it as Enter does.
+    Click(u64),
+    /// Focus it, then press `ArrowUp` (`up`) or `ArrowDown`.
+    Step { node: u64, up: bool },
+    /// Replace a text field's value as typing would.
+    SetValue(u64, String),
+    /// Scroll it into view.
+    ScrollIntoView(u64),
+}
+
 pub(crate) struct WindowA11y {
     adapter: adapter::Adapter,
     /// Set by the adapter's activation (on its thread): the next update must
@@ -56,6 +75,18 @@ impl WindowA11y {
             needs_full,
             active: None,
         }
+    }
+
+    /// A bridge with an assistive technology attached and its first tree
+    /// sent, for the shell's tests.
+    #[cfg(test)]
+    pub(crate) fn attached_for_tests(window: u64, app: &RinchApp) -> Self {
+        let mut a11y = Self::new(window);
+        a11y.adapter.attach();
+        a11y.activate(app);
+        a11y.sync(app, "Window", 1.0);
+        a11y.adapter.sent.clear();
+        a11y
     }
 
     /// An assistive technology attached: record the document's changes and
@@ -128,24 +159,41 @@ impl WindowA11y {
         });
     }
 
-    /// Apply an action the assistive technology asked for. `true` when it
-    /// changed something the window must render again.
-    pub(crate) fn action(&mut self, app: &RinchApp, request: &ActionRequest) -> bool {
-        let Some(active) = self.active.as_ref() else {
-            return false;
-        };
+    /// What the assistive technology's `request` asks of the page, if it
+    /// names a node this tree sent and that node offers the action
+    /// (`rinch_a11y`'s `actions.rs`); anything else is dropped. A selection
+    /// in an editor is applied here; the rest the shell carries out
+    /// ([`A11yStep`]), since a key press needs its event path.
+    pub(crate) fn action(&mut self, app: &RinchApp, request: &ActionRequest) -> Option<A11yStep> {
+        let active = self.active.as_ref()?;
         // A screen reader moving the caret or the selection in an editor.
-        if request.action == Action::SetTextSelection
-            && let Some(ActionData::SetTextSelection(asked)) = &request.data
-            && let Some((container, local)) = active.tree.editor_selection(asked)
-            && let Some(handle) = crate::editor::editor_for_doc(app.doc_key(), container)
-            && let Some(selection) =
-                rinch_editor_core::a11y::accesskit_selection_to_model(&handle.doc(), &local)
-        {
-            handle.set_selection(selection);
-            return true;
+        if request.action == Action::SetTextSelection {
+            if let Some(ActionData::SetTextSelection(asked)) = &request.data
+                && let Some((container, local)) = active.tree.editor_selection(asked)
+                && let Some(handle) = crate::editor::editor_for_doc(app.doc_key(), container)
+                && let Some(selection) =
+                    rinch_editor_core::a11y::accesskit_selection_to_model(&handle.doc(), &local)
+            {
+                handle.set_selection(selection);
+                return Some(A11yStep::Done);
+            }
+            return None;
         }
-        false
+        let node = active
+            .tree
+            .action_target(request.target_node, request.action)?;
+        Some(match request.action {
+            Action::Focus => A11yStep::Focus(node),
+            Action::Click => A11yStep::Click(node),
+            Action::Increment => A11yStep::Step { node, up: true },
+            Action::Decrement => A11yStep::Step { node, up: false },
+            Action::ScrollIntoView => A11yStep::ScrollIntoView(node),
+            Action::SetValue => match &request.data {
+                Some(ActionData::Value(value)) => A11yStep::SetValue(node, value.to_string()),
+                _ => return None,
+            },
+            _ => return None,
+        })
     }
 }
 

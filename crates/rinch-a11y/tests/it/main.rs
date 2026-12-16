@@ -3,5 +3,6 @@
 
 mod editor;
 mod incremental;
+mod live_and_actions;
 mod mapping;
 mod support;

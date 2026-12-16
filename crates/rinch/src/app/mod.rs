@@ -127,6 +127,8 @@ pub use text_context_menu::{
 };
 pub use title_tooltip::{TITLE_TOOLTIP_DELAY, set_title_tooltips_default};
 
+#[cfg(feature = "a11y")]
+mod a11y_actions;
 mod construction;
 mod document_lifecycle;
 mod drag_state;

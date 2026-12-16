@@ -578,17 +578,6 @@ impl ShellWindow {
             a11y.sync(&self.app, &self.title, scale);
         }
     }
-
-    /// Apply an action the assistive technology asked for (from the
-    /// adapter's thread, through the native-event queue).
-    #[cfg(feature = "a11y")]
-    pub(super) fn apply_a11y_action(&mut self, req: accesskit::ActionRequest) {
-        if let Some(a11y) = self.a11y.as_mut()
-            && a11y.action(&self.app, &req)
-        {
-            send_native_event(RinchNativeEvent::ReRender);
-        }
-    }
 }
 
 #[cfg(all(test, feature = "gpu-renderer"))]

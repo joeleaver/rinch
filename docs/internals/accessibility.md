@@ -16,6 +16,9 @@ the code does it, and where it differs from the design.
 | Roles, what is emitted | `crates/rinch-a11y/src/role.rs` |
 | Names and descriptions (accname order) | `crates/rinch-a11y/src/name.rs`, text gathering in `text.rs` |
 | States and values | `crates/rinch-a11y/src/states.rs` |
+| Live regions | `crates/rinch-a11y/src/live.rs` |
+| The actions a node offers | `crates/rinch-a11y/src/actions.rs` |
+| Carrying actions out | `crates/rinch/src/shell/rinch_runtime/a11y_events.rs`, `crates/rinch/src/app/a11y_actions.rs` |
 | One node's derivation, the id index, bounds | `crates/rinch-a11y/src/derive.rs` |
 | The incremental tree (`A11yTree`) | `crates/rinch-a11y/src/tree.rs` |
 | Editors merged in | `crates/rinch-a11y/src/editor.rs` |
@@ -103,13 +106,47 @@ platform adapter (`accesskit_unix` on Linux, a no-op elsewhere, a fake under
   (an AT that left and came back), the whole tree is sent instead of the
   increment. If the window's document is replaced, the tree starts again on
   the new one.
-- **Actions:** `SetTextSelection` in an editor (the editor's own ids recovered
-  by `A11yTree::editor_selection`). Focus, click, increment and set value are
-  the next PR's.
+- **Actions** reach only a node this tree sent whose node, as last sent,
+  offers the action (`A11yTree::action_target`), so a disabled control's
+  click or a stale id is dropped. `WindowA11y::action` turns the request into
+  an `A11yStep`; `RinchRuntime::apply_a11y_action` (`a11y_events.rs`) runs it
+  on the window it came for, then sends that window a `ReRender`:
+  - `Focus`: the script focus path with the ring (`RinchApp::a11y_focus`).
+  - `Click`: focus it if it takes focus (`rinch_dom::effective_tabindex`,
+    the rule the Tab order uses, moved into `rinch-dom` for this), then
+    `activate_focused_node`, Enter's path.
+  - `Increment`/`Decrement`: focus, then `ArrowUp`/`ArrowDown` key down and
+    up through `dispatch_to_app`, so the control's own `onkeydown` steps it.
+  - `SetValue`: focus; only if the field took text focus, `SelectAll` then
+    `InsertText` (or `DeleteBackward` for `""`) through
+    `handle_input_edit_command`, so `oninput` fires and undo records it.
+  - `ScrollIntoView`: `request_scroll_into_view`.
+  - `SetTextSelection` in an editor: the editor's own ids, recovered by
+    `A11yTree::editor_selection`.
 
-The bridge's tests (`a11y/tests.rs`, and `a11y/components_tests.rs` for the
-components) run on one landing line, `--features a11y,components,theme --lib
-a11y::`. Nothing in the workspace turns `a11y` on, so no other line does.
+  What a node offers (`actions.rs`): every element `ScrollIntoView`; unless
+  disabled, `Focus` when it takes focus, `Click` for the control roles or an
+  own `data-rid`, `Increment`/`Decrement` for sliders and spin buttons,
+  `SetValue` for text fields that are not read-only.
+
+The bridge's tests (`a11y/tests.rs`, `a11y/components_tests.rs` for the
+components, `shell/rinch_runtime/a11y_events_tests.rs` for the actions) run on
+one landing line, `--features a11y,components,theme --lib a11y`. Nothing in
+the workspace turns `a11y` on, so no other line does.
+
+## Live regions
+
+`live.rs`. `aria-live="polite"`/`"assertive"` sets `live`; without it,
+`status`, `log` (polite) and `alert` (assertive) are live, and
+`aria-live="off"` silences them. `<output>` is a `status`. `aria-atomic`, or
+implicitly `status` and `alert`, sets `live_atomic`. A live `GenericContainer`
+(a bare `<div aria-live>`) is sent as `Section`, because AT-SPI's adapter
+filters generic containers and drops their change events. A region with no
+label of its own is labelled by its text (`text::subtree_text`, which records
+the region as a dependency), since AT-SPI announces a live node whose name
+changes: one text write inside the region re-derives it and renames it.
+AccessKit 0.24 has no announcement API, so `aria-atomic="false"` still reads
+the whole region.
 
 ## Tests
 
