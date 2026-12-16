@@ -37,7 +37,7 @@ list if something looks off.
 | Crate | Role |
 |---|---|
 | `rinch` | Facade + desktop runtime. `app/` (platform-agnostic app logic), `shell/` (winit + renderer), `menu/`, `editor/` (desktop editor wiring), `embed.rs` + `embed/`, `render_surface/`. |
-| `rinch-core` | The reactive kernel and the DOM abstraction. `reactive/` (Signal, Effect, Memo, Scope), `dom/` (NodeHandle, RenderScope, `DomDocument`), `events/`, control flow (`show.rs`, `for_loop.rs`, `match_dom.rs`), `context.rs`, `timer.rs`. Almost no external deps. |
+| `rinch-core` | The reactive kernel and the DOM abstraction. `reactive/` (Signal, Effect, Memo, Scope), `dom/` (NodeHandle, RenderScope, `DomDocument`), `events/`, control flow (`show.rs`, `for_loop.rs`, `match_dom.rs`), `context/`, `timer.rs`. Almost no external deps. |
 | `rinch-macros` | `rsx!` and `#[component]`. |
 | `rinch-platform` | Platform abstraction traits: `PlatformWindow`, `PlatformRenderer`, `PlatformEventLoop`, `PlatformMenu`, plus `PlatformEvent` / `AppAction`. |
 | `rinch-dom` | CSS + layout + paint engine (Stylo, Taffy, Parley, Vello/tiny-skia). The heaviest crate. |

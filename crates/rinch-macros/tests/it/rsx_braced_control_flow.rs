@@ -18,7 +18,7 @@
 //!
 //! A braced `for` is not here: `for` evaluates to `()`, which is not `IntoNode`,
 //! so that shape never compiled and was never silently stale. Its parse is
-//! pinned in `node.rs`'s unit tests instead.
+//! pinned in `node.rs`'s unit tests (`node_tests.rs`) instead.
 
 use rinch::prelude::*;
 use rinch_core::dom::DomTree;

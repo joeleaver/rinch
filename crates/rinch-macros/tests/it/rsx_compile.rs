@@ -6,7 +6,8 @@
 //! NOTE: This test requires the full `rinch` crate as a dev-dependency, which
 //! pulls in desktop dependencies (winit, wgpu, vello). If these tests fail to
 //! compile due to windowing/GPU dependencies in headless or CI environments,
-//! the parser unit tests in `node.rs` and `element.rs` are the primary test
+//! the parser unit tests of `node.rs` (`node_tests.rs`, `node_arm_tests.rs`)
+//! and `element.rs` are the primary test
 //! suite and do not require any external dependencies.
 
 #![allow(dead_code, unused_imports)]

@@ -132,7 +132,7 @@ crates/
 │   └── ...
 ├── rinch-core/               # Core types
 │   ├── src/element.rs        # Element enum (Html, Fragment, Component only), prop types
-│   ├── src/context.rs        # Context API (create_context, use_context)
+│   ├── src/context/          # Context API (create_context, use_context)
 │   ├── src/reactive/         # Signal, Effect, Memo primitives
 │   └── src/dom/              # NodeHandle, RenderScope, DomDocument trait
 ├── rinch-theme/              # Theme system (optional, enable with `theme` feature)

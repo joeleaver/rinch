@@ -1166,7 +1166,7 @@ nothing else does. Pin: `rinch/tests/it/ui_clock_2842.rs`.
 
 **The 3D transform functions are drawn flat** (#405; they used to compute to the
 identity, `translate3d` aside). A list holding any of them is composed as 4×4
-matrices (`transition::transform::Mat4`) and **only the result** is flattened —
+matrices (`transition::transform::mat4::Mat4`) and **only the result** is flattened —
 applied to `z = 0`, divided by `w`, `z` dropped, which is what Chrome draws with
 no `perspective`/`preserve-3d` ancestor — so `rotateX(60deg)` halves the height
 and `perspective(100px) translateZ(10px)` magnifies by 100/90; a plane at or
@@ -1185,7 +1185,7 @@ like Chrome's, takes the shorter arc), `perspective(d)` as `1/d`, and
 `matrix3d()` pair) whose 4×4 is not a 2D matrix is decomposed in 3D before
 anything is flattened — css-transforms-2's decomposition in Chromium's form, a
 2D end still by the 2D one, the quaternion slerped the shorter way — and kept
-as a `matrix3d()`, z included (#989, `transform::interpolate_mat4`); such lists
+as a `matrix3d()`, z included (#989, `transform::mat4_interpolation::interpolate_mat4`); such lists
 "hold still" only when their 4×4s are equal, so `scaleY(0.5)` →
 `rotateX(60deg)` transitions. Not Chrome's: the `perspective` and
 `transform-style` properties do nothing; a projective result (`perspective(200px)
