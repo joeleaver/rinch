@@ -24,7 +24,11 @@ When it leaves, the window goes back to costing nothing.
 - **Roles** come from the tag (`button`, `a href`, `input type=checkbox`,
   `h1`–`h6`, `ul`/`li`, `nav`, `main`, `dialog`, tables, ...) or from an
   explicit `role` attribute. If `role` lists several tokens, the first one rinch
-  knows is used. Plain `div`s and `span`s add nothing.
+  knows is used. Plain `div`s and `span`s add nothing. `role="none"` (or
+  `"presentation"`) is ignored, as in Chrome, on an element that takes focus
+  (a `tabindex`, or a button, field or link that is not disabled) and on one
+  with a global ARIA attribute such as `aria-label` or `aria-describedby`:
+  the element keeps the role of its tag.
 - **Landmarks** are as in Chrome: a `header` or `footer` is the page's banner
   or content info unless it sits inside an element whose role is `article`,
   `complementary`, `main` or `navigation` (`article`, `aside`, `main` and
@@ -40,7 +44,11 @@ When it leaves, the window goes back to costing nothing.
 - **Descriptions** come from `aria-describedby`.
 - **States** come from `checked`, `aria-checked`, `aria-pressed`,
   `aria-expanded`, `aria-selected` and `selected`, `disabled`, `readonly`,
-  `required` and `aria-invalid`.
+  `required` and `aria-invalid`. As in Chrome, a `<fieldset disabled>`
+  disables the controls inside it (not those in its first `<legend>`) and not
+  itself, a disabled `<select>` or `<optgroup>` its options, and
+  `aria-disabled="true"` the element and every focusable element inside it
+  (an inner `aria-disabled="false"` ends that).
 - **Values** are a text field's text (a password field says only its length),
   a `<select>`'s choice, and a range's `value`/`min`/`max`/`step`
   (`aria-valuenow` and the rest on custom controls).
@@ -51,6 +59,11 @@ When it leaves, the window goes back to costing nothing.
   or spin button (rinch presses the arrow keys, so your `onkeydown` handles
   it), set a text field's value (your `oninput` fires, as for typing) and
   scroll something into view. A disabled control offers none of these.
+  Everything inside an element with an `onclick` can be clicked, which runs
+  that handler, as Chrome offers it; `aria-disabled` and a disabled fieldset
+  do not stop that (a mouse click there reaches the handler too), but a
+  disabled control does: a click on the text inside a disabled button does
+  nothing.
 
 ## Announcements
 

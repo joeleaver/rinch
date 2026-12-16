@@ -35,23 +35,32 @@ fn what_is_inside_a_clickable_wrapper_offers_click() {
     assert!(!text_clicks(&h, "#q"));
 }
 
+/// Chrome offers its click-ancestor action through `aria-disabled` and
+/// through a disabled fieldset (Chrome 159, `chrome://accessibility`), and a
+/// mouse click there reaches the handler. Only a natively disabled element
+/// stops it: a disabled control, where a mouse click dispatches nothing, or
+/// rinch's `data-disabled` (#3762). The disabled element itself offers
+/// nothing.
 #[test]
-fn a_disabled_element_between_stops_the_click() {
+fn only_a_natively_disabled_element_between_stops_the_click() {
     let h = Harness::new(
         r#"<div data-rid="7"><button id="b" disabled><span id="s">Off</span></button></div>
            <div id="off" data-rid="8" data-disabled><span id="t">Also off</span></div>
            <div id="ao" data-rid="9" aria-disabled="true"><span id="u">Aria off</span></div>
-           <div data-rid="10"><div role="button" aria-disabled="true"><span id="v">x</span></div></div>"#,
+           <div data-rid="10"><div id="ab" role="button" aria-disabled="true"><span id="v">x</span></div></div>
+           <div data-rid="11"><fieldset id="f" disabled><span id="fs">Body</span>
+             <button id="fb"><span id="fbs">In a disabled fieldset's button</span></button></fieldset></div>"#,
     );
-    assert!(!clicks(&h, "#ao"));
-    assert!(!clicks(&h, "#u"));
-    assert!(!text_clicks(&h, "#u"));
-    assert!(!clicks(&h, "#v"));
-    assert!(!clicks(&h, "#b"));
-    assert!(!clicks(&h, "#s"));
+    for sel in ["#u", "#v", "#f", "#fs"] {
+        assert!(clicks(&h, sel), "{sel}");
+    }
+    assert!(text_clicks(&h, "#u"));
+    assert!(text_clicks(&h, "#fs"));
+    for sel in ["#ao", "#ab", "#b", "#s", "#off", "#t", "#fb", "#fbs"] {
+        assert!(!clicks(&h, sel), "{sel}");
+    }
     assert!(!text_clicks(&h, "#s"));
-    assert!(!clicks(&h, "#off"));
-    assert!(!clicks(&h, "#t"));
+    assert!(!text_clicks(&h, "#fbs"));
 }
 
 #[test]
@@ -71,10 +80,7 @@ fn a_handler_arriving_or_leaving_on_an_ancestor_re_derives_its_descendants() {
     assert!(clicks(&h, "#s"));
     h.set_attr("#w", "aria-disabled", "true");
     h.sync();
-    assert!(!clicks(&h, "#s"));
-    h.doc.remove_attribute(w, "aria-disabled");
-    h.sync();
-    assert!(clicks(&h, "#s"));
+    assert!(clicks(&h, "#s"), "aria-disabled stops no inherited click");
     h.doc.remove_attribute(w, "data-rid");
     h.sync();
     assert!(!clicks(&h, "#s"));
@@ -97,27 +103,32 @@ fn a_live_region_named_by_its_title_announces_its_text() {
     assert_eq!(h.node("#a").label().as_deref(), Some("Fixed"));
 }
 
-/// HTML exempts a disabled fieldset's first `<legend>` child from its
-/// disabling, so what is inside it is clicked through to an ancestor's
-/// handler as the shell would (#3715). Chrome offers its click-ancestor
-/// action there (Chrome 159, `chrome://accessibility`).
+/// A disabled fieldset disables its controls, except those inside its
+/// first `<legend>` child (HTML), and stops nothing else: what is inside a
+/// disabled control is not clicked through it, and everything else is
+/// (Chrome 159, #3715, #3762).
 #[test]
-fn a_disabled_fieldsets_first_legend_still_clicks_through() {
+fn a_disabled_fieldset_stops_the_click_only_at_its_disabled_controls() {
     let h = Harness::new(
         r#"<div data-rid="7"><fieldset id="f" disabled>
-             <legend id="l"><span id="s">In legend</span></legend>
+             <legend id="l"><button id="lb"><span id="s">In legend</span></button></legend>
              <span id="b">In body</span>
-             <legend id="l2"><span id="s2">Second legend</span></legend>
-             <div><legend id="deep"><span id="s3">Not a child</span></legend></div>
+             <button id="bb"><span id="bs">Body button</span></button>
+             <legend id="l2"><button id="l2b"><span id="s2">Second legend</span></button></legend>
+             <div><legend id="deep"><button id="db"><span id="s3">Not a child</span></button></legend></div>
            </fieldset></div>
-           <div data-rid="8"><fieldset data-disabled><legend><span id="d">Data</span></legend></fieldset></div>
-           <div data-rid="9"><fieldset aria-disabled="true"><legend><span id="a">Aria</span></legend></fieldset></div>"#,
+           <div data-rid="8"><fieldset data-disabled><legend><button><span id="d">Data</span></button></legend>
+             <button><span id="d2">Data body</span></button></fieldset></div>
+           <div data-rid="9"><fieldset id="af" aria-disabled="true"><legend><button id="ab"><span id="a">Aria</span></button></legend></fieldset></div>"#,
     );
-    assert!(clicks(&h, "#l"));
-    assert!(clicks(&h, "#s"));
+    for sel in ["#f", "#l", "#lb", "#s", "#b", "#l2", "#deep", "#d", "#a"] {
+        assert!(clicks(&h, sel), "{sel}");
+    }
     assert!(text_clicks(&h, "#s"));
-    assert!(clicks(&h, "#d"));
-    for sel in ["#f", "#b", "#l2", "#s2", "#deep", "#s3", "#a"] {
+    assert!(text_clicks(&h, "#b"));
+    for sel in [
+        "#bb", "#bs", "#l2b", "#s2", "#db", "#s3", "#d2", "#af", "#ab",
+    ] {
         assert!(!clicks(&h, sel), "{sel}");
     }
 }
@@ -125,26 +136,34 @@ fn a_disabled_fieldsets_first_legend_still_clicks_through() {
 #[test]
 fn a_legend_put_first_takes_the_exemption_from_the_old_one() {
     let mut h = Harness::new(
-        r#"<div data-rid="7"><fieldset id="f" disabled><legend id="l"><span id="s">Old</span></legend></fieldset></div>"#,
+        r#"<div data-rid="7"><fieldset id="f" disabled><legend id="l"><button id="ob"><span id="s">Old</span></button></legend></fieldset></div>"#,
     );
     assert!(clicks(&h, "#s"));
+    assert!(!h.node("#ob").is_disabled());
     let f = h.dom("#f");
     let old = h.dom("#l");
     let new = h.doc.create_element("legend");
-    h.doc.set_attribute(new, "id", "n");
+    let button = h.doc.create_element("button");
+    h.doc.set_attribute(button, "id", "nb");
     let span = h.doc.create_element("span");
     h.doc.set_attribute(span, "id", "ns");
-    h.doc.append_child(new, span);
+    h.doc.append_child(button, span);
+    h.doc.append_child(new, button);
     h.doc.insert_before(f, new, old);
     h.sync();
     assert!(clicks(&h, "#ns"));
+    assert!(!h.node("#nb").is_disabled());
     assert!(!clicks(&h, "#s"), "no longer the first legend");
+    assert!(h.node("#ob").is_disabled());
     h.doc.remove_child(f, new);
     h.sync();
     assert!(clicks(&h, "#s"));
-    // And `disabled` becoming `aria-disabled` takes it away.
+    assert!(!h.node("#ob").is_disabled());
+    // `disabled` becoming `aria-disabled` disables the button, legend or
+    // not, and stops no click.
     h.doc.remove_attribute(f, "disabled");
     h.set_attr("#f", "aria-disabled", "true");
     h.sync();
-    assert!(!clicks(&h, "#s"));
+    assert!(h.node("#ob").is_disabled());
+    assert!(clicks(&h, "#s"));
 }

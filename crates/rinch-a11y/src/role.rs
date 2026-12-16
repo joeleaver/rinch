@@ -46,15 +46,67 @@ fn in_sectioning(ctx: &Ctx<'_>, node: &Node, deps: &mut Deps) -> bool {
 /// The role `node`'s `role` attribute names: its first token AccessKit
 /// knows, as ARIA says. `region` counts only on an element with a name
 /// ([`region_is_named`]); without one Chrome passes over it to the next
-/// token, or to the element's own role.
+/// token, or to the element's own role. A first `none` or `presentation`
+/// gives way to the element's own role, not to the next token, when ARIA's
+/// presentational-role conflict applies ([`presentation_conflicts`]).
 fn explicit_role(ctx: &Ctx<'_>, node: &Node, deps: &mut Deps) -> Option<Role> {
-    node.attributes()
+    let mut presentational = false;
+    let role = node
+        .attributes()
         .get("role")?
         .split_ascii_whitespace()
-        .find_map(|t| match aria_role(&t.to_ascii_lowercase(), node)? {
-            Role::Region if !region_is_named(ctx, node, deps) => None,
-            role => Some(role),
-        })
+        .find_map(|t| {
+            let t = t.to_ascii_lowercase();
+            match aria_role(&t, node)? {
+                Role::Region if !region_is_named(ctx, node, deps) => None,
+                role => {
+                    presentational = matches!(t.as_str(), "none" | "presentation");
+                    Some(role)
+                }
+            }
+        })?;
+    if presentational && presentation_conflicts(ctx, node) {
+        return None;
+    }
+    Some(role)
+}
+
+/// The global ARIA attributes whose presence, with any value, makes Chrome
+/// ignore `role="none"`/`"presentation"` (measured in Chrome 159, #3763).
+/// ARIA 1.2's other globals (`aria-disabled`, `aria-errormessage`,
+/// `aria-haspopup`, `aria-invalid`, `aria-hidden`, the deprecated
+/// `aria-dropeffect` and `aria-grabbed`) do not, in Chrome.
+const CONFLICTING_GLOBALS: [&str; 17] = [
+    "aria-atomic",
+    "aria-braillelabel",
+    "aria-brailleroledescription",
+    "aria-busy",
+    "aria-controls",
+    "aria-current",
+    "aria-describedby",
+    "aria-description",
+    "aria-details",
+    "aria-flowto",
+    "aria-keyshortcuts",
+    "aria-label",
+    "aria-labelledby",
+    "aria-live",
+    "aria-owns",
+    "aria-relevant",
+    "aria-roledescription",
+];
+
+/// ARIA's presentational-role conflict resolution, as Chrome 159 applies
+/// it (#3763): a `none`/`presentation` role is ignored on an element that is
+/// focusable (rinch's `effective_tabindex`, a `tabindex` or a focusable tag;
+/// not a disabled form control, which takes no focus), or that carries one
+/// of [`CONFLICTING_GLOBALS`]. Whether a control is disabled reads its
+/// `<fieldset>` ancestors, whose `ClickGate` changing re-derives it.
+fn presentation_conflicts(ctx: &Ctx<'_>, node: &Node) -> bool {
+    let attrs = node.attributes();
+    CONFLICTING_GLOBALS.iter().any(|a| attrs.contains_key(a))
+        || rinch_dom::effective_tabindex(node).is_some()
+            && !crate::disabled::natively_disabled(ctx.tree, node)
 }
 
 /// Whether a `region` (a `<section>`, or `role="region"`) has the name that

@@ -4,8 +4,10 @@
 
 use accesskit::{Action, Node as AkNode, Role};
 use rinch_dom::form_control::step::{is_number_input, is_range_input};
+use rinch_dom::node::RawNodeId;
 use rinch_dom::{Node, NodeTree};
 
+use crate::disabled;
 use crate::role::is_text_field;
 
 /// The roles that are clicked: controls whose activation is their point.
@@ -28,78 +30,97 @@ fn is_clickable(role: Role) -> bool {
     )
 }
 
-/// What an element is to the click of what sits inside it (design 4.2).
+/// What an element hands the nodes inside it: whether it has a click
+/// handler, whether it stops their click, and what decides their disabled
+/// state. The tree keeps each element's as last derived, and derives its
+/// whole subtree again when it changes (`tree.rs`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) enum ClickGate {
-    /// Neither: the question goes on to its parent.
-    #[default]
-    Through,
-    /// It has a click handler (`data-rid`) and is enabled: its descendants
-    /// offer `Click`, which the shell carries to that handler (the nearest
-    /// one, `activate_focused_node`).
-    Handler,
-    /// It is disabled (`disabled` or `aria-disabled="true"`, as the states
-    /// say): nothing inside it is clicked through it.
-    Stops,
-    /// A `<fieldset>` disabled by `disabled` (or rinch's `data-disabled`)
-    /// and not by `aria-disabled`: it stops the click of what is inside it
-    /// except for its first `<legend>` child's subtree, which HTML exempts
-    /// from the fieldset's disabling (`rinch_dom::node_is_disabled_in_tree`,
-    /// whose answer the shell checks before it clicks). Which legend is
-    /// first can change with the fieldset's children, so the tree derives
-    /// its whole subtree again when they change (#3715).
-    StopsBesideLegend,
+pub(crate) struct ClickGate {
+    /// It has a click handler (`data-rid`): what is inside it offers
+    /// `Click`, which the shell carries to the nearest handler
+    /// (`activate_focused_node`). `aria-disabled` takes nothing from it:
+    /// Chrome offers its click-ancestor action through one, and a mouse
+    /// click there reaches the handler (Chrome 159, #3762).
+    handler: bool,
+    /// It is natively disabled (`disabled::natively_disabled`): a disabled
+    /// form control, or a `data-disabled` element. Nothing inside it is
+    /// clicked through it, since a mouse click on what is inside a disabled
+    /// `<button>` dispatches no click at all. (Chrome's tree offers
+    /// click-ancestor there too, and carries it out as a scripted
+    /// `click()`, which runs the disabled button's own handler; rinch does
+    /// not offer what a click there would not do.) It reads its
+    /// `<fieldset>` ancestors, whose own gate changing re-derives it.
+    stops: bool,
+    /// A `<fieldset>` or `<optgroup>` disabled by `disabled` or
+    /// `data-disabled` (`disabled::disables_inside`): it stops nothing
+    /// itself, but its controls are disabled, so a change re-derives them.
+    /// Which legend is first can change with a fieldset's children, so the
+    /// tree derives its whole subtree again when they change (#3715).
+    disables_inside: bool,
+    /// Its `aria-disabled`, which disables the focusable elements inside it
+    /// (`disabled::is_disabled`).
+    aria: Option<bool>,
 }
 
-/// `node`'s [`ClickGate`]. The tree keeps each element's as last derived,
-/// and re-derives a subtree when its root's changes.
-pub(crate) fn click_gate(node: &Node) -> ClickGate {
-    if !node.is_element() {
-        ClickGate::Through
-    } else if node
-        .attributes()
-        .get("aria-disabled")
-        .is_some_and(|v| v.trim() == "true")
-    {
-        ClickGate::Stops
-    } else if rinch_dom::node::node_is_disabled(node) {
-        if node.tag() == Some("fieldset") {
-            ClickGate::StopsBesideLegend
-        } else {
-            ClickGate::Stops
-        }
-    } else if node.attributes().contains_key("data-rid") {
-        ClickGate::Handler
-    } else {
-        ClickGate::Through
+impl ClickGate {
+    /// Whether it is a disabled fieldset or optgroup.
+    pub(crate) fn disables_inside(self) -> bool {
+        self.disables_inside
     }
 }
 
-/// Whether an ancestor of `node` has a click handler, with no disabled
-/// element between: Chrome's "click ancestor" action, which it offers on
-/// everything inside a clickable element, text included. A disabled
-/// fieldset's first legend is not behind its fieldset
-/// ([`ClickGate::StopsBesideLegend`]).
-pub(crate) fn inherits_click(tree: &NodeTree, node: &Node) -> bool {
-    let mut child = node.id;
+/// `node`'s [`ClickGate`].
+pub(crate) fn click_gate(tree: &NodeTree, node: &Node) -> ClickGate {
+    if !node.is_element() {
+        return ClickGate::default();
+    }
+    ClickGate {
+        handler: node.attributes().contains_key("data-rid"),
+        stops: disabled::natively_disabled(tree, node),
+        disables_inside: disabled::disables_inside(node),
+        aria: disabled::aria_disabled(node),
+    }
+}
+
+/// Whether the nearest ancestor of `node` that decides its click has a
+/// click handler: the first one above it that is natively disabled
+/// ([`ClickGate::stops`]: no) or has a handler (yes). Nothing above
+/// either: no.
+fn handler_above(tree: &NodeTree, node: &Node) -> Option<bool> {
     let mut cur = node.parent;
     while let Some(p) = cur {
-        let Some(n) = tree.get(p) else { return false };
-        match click_gate(n) {
-            ClickGate::Handler => return true,
-            ClickGate::Stops => return false,
-            ClickGate::StopsBesideLegend
-                if rinch_dom::first_legend_child(tree, n) != Some(child) =>
-            {
-                return false;
-            }
-            ClickGate::StopsBesideLegend | ClickGate::Through => {
-                child = p;
-                cur = n.parent;
-            }
+        let n = tree.get(p)?;
+        let gate = click_gate(tree, n);
+        if gate.stops {
+            return Some(false);
         }
+        if gate.handler {
+            return Some(true);
+        }
+        cur = n.parent;
     }
-    false
+    None
+}
+
+/// Whether an ancestor of `node` has a click handler, with no natively
+/// disabled element between: Chrome's "click ancestor" action, which it
+/// offers on everything inside a clickable element, text included. A
+/// disabled fieldset stops nothing itself; only the disabled controls in
+/// it do ([`ClickGate::stops`]).
+pub(crate) fn inherits_click(tree: &NodeTree, node: &Node) -> bool {
+    handler_above(tree, node) == Some(true)
+}
+
+/// Whether an assistive technology's `Click` on `node` still goes ahead
+/// when it arrives: the node is there and not disabled now
+/// (`disabled::is_disabled`), and no natively disabled element stands
+/// between it and the nearest click handler above it. The tree offered the
+/// click by the same rules; a handler may have changed them since.
+pub fn click_is_live(tree: &NodeTree, node: RawNodeId) -> bool {
+    let Some(n) = tree.get(node) else {
+        return false;
+    };
+    !disabled::is_disabled(tree, n) && handler_above(tree, n) != Some(false)
 }
 
 /// Add the actions element `node` (sent as `role`, with its states already
@@ -112,7 +133,13 @@ pub(crate) fn add_actions(tree: &NodeTree, node: &Node, role: Role, ak: &mut AkN
     if ak.is_disabled() {
         return;
     }
-    let focusable = rinch_dom::effective_tabindex(node).is_some();
+    // Click goes ahead whatever rinch's focus rules say (`click_is_live`);
+    // the other actions the shell refuses on a node rinch's runtime holds
+    // disabled (`rinch_dom::node_is_disabled_in_tree`), which takes in
+    // every node inside a disabled fieldset, not only its controls. So such
+    // a node offers none of them, though Chrome reads it as enabled.
+    let refused = rinch_dom::node_is_disabled_in_tree(tree, node.id);
+    let focusable = !refused && rinch_dom::effective_tabindex(node).is_some();
     if focusable {
         ak.add_action(Action::Focus);
     }
@@ -141,7 +168,7 @@ pub(crate) fn add_actions(tree: &NodeTree, node: &Node, role: Role, ak: &mut AkN
     // A number field (`input type=number`, a spin button) takes typed text,
     // and a range input is set to a value (`readonly` does not apply to it).
     let typed = is_text_field(role) || (role == Role::SpinButton && node.tag() == Some("input"));
-    if typed && !ak.is_read_only() || range {
+    if !refused && (typed && !ak.is_read_only() || range) {
         ak.add_action(Action::SetValue);
     }
 }
