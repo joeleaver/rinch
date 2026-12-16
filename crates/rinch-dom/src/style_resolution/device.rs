@@ -361,13 +361,33 @@ impl RinchDocument {
         for node_id in images {
             self.sync_img_placeholder(node_id);
         }
+        // A control's measure holds its width in characters and, at
+        // `line-height: normal`, its primary font's line (#3720): a
+        // `<select>` is one of those, though not a value control. A
+        // `<textarea>`'s line bounds are its style's `min-height`/
+        // `max-height`, written by the cascade in that line, so it is
+        // restyled for them to be written again.
         let controls: Vec<RawNodeId> = self
             .tree
             .nodes
             .iter()
-            .filter(|(_, n)| crate::form_control::is_value_control(n))
+            .filter(|(_, n)| {
+                crate::form_control::is_value_control(n)
+                    || crate::form_control::is_line_sized_control(n)
+            })
             .map(|(id, _)| id)
             .collect();
+        let line_bounded: Vec<RawNodeId> = controls
+            .iter()
+            .copied()
+            .filter(|&id| {
+                let (min, max) = crate::form_control::line_bounds(&self.tree.nodes[id]);
+                min.is_some() || max.is_some()
+            })
+            .collect();
+        for node_id in line_bounded {
+            self.invalidate_subtree_styles(node_id);
+        }
         for node_id in controls {
             if crate::form_control::sync_form_control_measure(
                 &mut self.tree,

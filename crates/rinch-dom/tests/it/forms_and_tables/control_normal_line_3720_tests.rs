@@ -277,3 +277,68 @@ fn a_font_size_change_re_reads_an_optical_size_faces_line() {
     d.resolve_layout(800.0, 600.0);
     assert_eq!(d.tree.get(e.0).unwrap().layout.height, 14.0);
 }
+
+/// A font registered after the controls were laid out gives them its line:
+/// the `<select>`'s measure is re-read as an `<input>`'s is, and a
+/// `<textarea>`'s line bounds, written into its style by the cascade, are
+/// written again. `Late` falls back to InterT (24px at 20px) until the axis
+/// face is registered under that name (20px).
+#[test]
+fn a_font_registered_later_gives_the_controls_its_line() {
+    let mut d = doc();
+    let body = d.body();
+    let style = "display: block; padding: 0; border: 0; margin: 0; \
+                 font-family: Late, InterT; font-size: 20px";
+    let input = build(&mut d, Control::Input);
+    let select = build(&mut d, Control::Select);
+    let bounded = build(&mut d, Control::Textarea1);
+    d.set_attribute(bounded, rinch_core::dom::line_bounds::MIN_LINES_ATTR, "3");
+    for e in [input, select, bounded] {
+        d.set_attribute(e, "style", style);
+        d.append_child(body, e);
+    }
+    d.set_style(bounded, "height", "10px");
+    d.resolve_layout(800.0, 600.0);
+    let heights = |d: &RinchDocument| {
+        [input, select, bounded].map(|e| d.tree.get(e.0).unwrap().layout.height)
+    };
+    assert_eq!(heights(&d), [24.0, 26.0, 72.0]);
+
+    d.font_cx.collection.register_fonts(
+        Blob::new(std::sync::Arc::new(AXIS)),
+        Some(FontInfoOverride {
+            family_name: Some("Late"),
+            ..Default::default()
+        }),
+    );
+    d.note_fonts_registered();
+    d.resolve_layout(800.0, 600.0);
+    assert_eq!(heights(&d), [20.0, 22.0, 60.0]);
+}
+
+/// Under `font-size-adjust` the metrics are read at the adjusted size, which
+/// is the computed size times a ratio of the font's, so they scale with the
+/// font size and are kept across a font-size change (`CharMetrics::read_at`
+/// is `None`): Inter adjusted to 0.6 is still 17, 26 and 50px at 13, 20 and
+/// 37.5px (Chrome 159), restyled as fresh. Guards that keeping them stays
+/// right.
+#[test]
+fn a_font_size_change_re_reads_an_adjusted_faces_line() {
+    let mut d = doc();
+    let body = d.body();
+    let e = build(&mut d, Control::Input);
+    d.set_attribute(
+        e,
+        "style",
+        "display: block; padding: 0; border: 0; margin: 0; font-family: InterT; \
+         font-size-adjust: 0.6; font-size: 13px",
+    );
+    d.append_child(body, e);
+    d.resolve_layout(800.0, 600.0);
+    assert_eq!(d.tree.get(e.0).unwrap().layout.height, 17.0);
+    for (size, want) in [("37.5px", 50.0), ("20px", 26.0), ("13px", 17.0)] {
+        d.set_style(e, "font-size", size);
+        d.resolve_layout(800.0, 600.0);
+        assert_eq!(d.tree.get(e.0).unwrap().layout.height, want, "{size}");
+    }
+}

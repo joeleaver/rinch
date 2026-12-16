@@ -33,10 +33,10 @@ pub(crate) struct CharMetrics {
     pub(crate) leading_em: f32,
     /// The font size the metrics were read at when they hold at that size
     /// only, `None` when they scale with it (#3720): a face with an `opsz`
-    /// axis under `font-optical-sizing: auto` (its MVAR moves the ascent,
-    /// descent and line gap with the size), or any face under a
-    /// `font-size-adjust` (#3700, the used size not proportional to the
-    /// computed one). [`cached_char_metrics_of`] reads them again at
+    /// axis under `font-optical-sizing: auto`, whose MVAR moves the ascent,
+    /// descent and line gap with the size. A `font-size-adjust` alone does
+    /// not: the size it gives is the computed one times a ratio of the
+    /// font's (#3700). [`cached_char_metrics_of`] reads them again at
     /// another size only then.
     pub(crate) read_at: Option<f32>,
 }
@@ -81,11 +81,11 @@ pub(super) fn cached_char_metrics_of(
     style.font_family.hash(&mut h);
     style.font_weight.to_bits().hash(&mut h);
     (style.font_style as u8).hash(&mut h);
-    style.font_settings.width().ratio().to_bits().hash(&mut h);
-    // The metrics are read at the optical sizing and variations the text is
-    // drawn with (#3720, [`char_metrics`]), and at this font size, which
-    // the key leaves to `read_at`: most faces' metrics scale with it, so a
-    // font-size change shapes nothing for them.
+    // The width, features, variations, optical sizing and adjustment
+    // (`hash_into`): the metrics are read at the optical sizing and
+    // variations the text is drawn with (#3720, [`char_metrics`]), and at
+    // this font size, which the key leaves to `read_at`: most faces'
+    // metrics scale with it, so a font-size change shapes nothing for them.
     style.font_settings.hash_into(&mut h);
     let key = h.finish();
     let caches = node.form_caches_or_init();
@@ -117,10 +117,10 @@ pub(super) fn cached_char_metrics_of(
 /// (its MVAR table) and so the control's line at `line-height: normal`
 /// (#3720, [`super::control_line_px`]): the Rinch Axis Test face's line at
 /// 37.5px is 40 in Chrome 159, 38 under `font-optical-sizing: none` and 42
-/// at `"opsz" 72`, in an `<input>` as in a `<div>`. The used size is not
-/// proportional to the computed one under an adjustment, and the optical
-/// size is the font size, so then the metrics hold at that size only
-/// ([`CharMetrics::read_at`]); otherwise they scale with it.
+/// at `"opsz" 72`, in an `<input>` as in a `<div>`. The optical size is
+/// the font size, so then the metrics hold at that size only
+/// ([`CharMetrics::read_at`]); otherwise they scale with it, under an
+/// adjustment too (its used size is proportional to the computed one).
 ///
 /// An `x`, not the `0` a control's width is about: parley sends a digit (it
 /// has the Unicode `Emoji` property) to the `emoji` generic whenever nothing
@@ -222,7 +222,7 @@ pub(crate) fn char_metrics(
             .axes()
             .iter()
             .any(|a| a.tag() == skrifa::Tag::new(b"opsz"));
-        (adjust.is_some() || optical).then_some(style.font_size)
+        optical.then_some(style.font_size)
     };
     let zero = face
         .charmap()
