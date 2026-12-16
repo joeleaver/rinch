@@ -71,7 +71,10 @@ pub(super) fn changed_middle(
     let inline = inline.filter(|_| none || !holds_an_inline_atom_twice(old));
     let inline_before = count(inline_atoms);
     // An identity two chars carry (two copies of one picture that split apart:
-    // `crate::atoms`, *What is left*) names neither of them.
+    // `docs/internals/editor.md`, the *What is left* passage of "An atom's attrs
+    // merge per attribute" (#1503), pinned by
+    // `atom_attr_merge::two_copies_from_concurrent_splits_are_edited_apart`)
+    // names neither of them.
     let shared = inline
         .map(|i| {
             let mut seen = std::collections::HashSet::new();

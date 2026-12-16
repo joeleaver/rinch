@@ -101,10 +101,20 @@ const PAGE: &str = "<div style=\"height:3000px\"></div>\
      <div style=\"width:1000px;height:0\"></div></div>\
      <div style=\"height:3000px\"></div>";
 
+/// Where the page stops for the placement (#3652's derivation, in
+/// `placed_scroll_3652_tests.rs`): the target is measured clipped to `#x`,
+/// 100px tall, so the page puts `#x`'s top, 3,000px down, 100px above the
+/// bottom of the 656px-tall viewport ([`VP`]): 3,000 - (656 - 100) = 2,444.
+const PAGE_END: f64 = 3000.0 - (VP.1 as f64 - 100.0);
+
+/// Where `#x` stops: the target's right edge (500 + 50) at the right of its
+/// 200px: 350.
+const X_END: f64 = 500.0 + 50.0 - 200.0;
+
 /// A smooth page (`html { scroll-behavior: smooth }`, the viewport's) does
 /// not jump: it is still at the top when the call's frame ends, and glides to
-/// 2,444, where #3652's instant page stops. `#x` is not smooth, so it is
-/// brought in at once (350).
+/// [`PAGE_END`] (2,444), where #3652's instant page stops. `#x` is not
+/// smooth, so it is brought in at once ([`X_END`], 350).
 #[test]
 fn a_smooth_page_glides_to_the_placement() {
     let mut p = Placed::new(
@@ -115,25 +125,26 @@ fn a_smooth_page_glides_to_the_placement() {
     );
     let now = p.offsets();
     assert_eq!(now[0].1, 0.0, "the page did not jump");
-    assert_eq!(now[1].0, 350.0, "`#x` is not smooth: brought in at once");
+    assert_eq!(now[1].0, X_END, "`#x` is not smooth: brought in at once");
     let end = p.settle();
-    assert_eq!(end[0].1, 2444.0, "the page glided to the placement");
-    assert_eq!(end[1].0, 350.0);
+    assert_eq!(end[0].1, PAGE_END, "the page glided to the placement");
+    assert_eq!(end[1].0, X_END);
 }
 
 /// A smooth sideways `#x` around the target does not jump either: it is at 0
-/// when the call's frame ends and glides to 350. The page, measured with the
-/// target clipped to `#x` where `#x` is headed, is placed at once at 2,444.
+/// when the call's frame ends and glides to [`X_END`]. The page, measured
+/// with the target clipped to `#x` where `#x` is headed, is placed at once at
+/// [`PAGE_END`].
 #[test]
 fn a_smooth_inner_scroller_glides_on_the_page_path() {
     let mut p = Placed::new(PAGE, "#x { scroll-behavior: smooth }", 1.0, &["body", "x"]);
     let now = p.offsets();
     assert_eq!(now[1].0, 0.0, "`#x` did not jump");
     assert_eq!(
-        now[0].1, 2444.0,
+        now[0].1, PAGE_END,
         "the page placed the clipped target at once"
     );
     let end = p.settle();
-    assert_eq!(end[1].0, 350.0, "`#x` glided to bring the target in");
-    assert_eq!(end[0].1, 2444.0);
+    assert_eq!(end[1].0, X_END, "`#x` glided to bring the target in");
+    assert_eq!(end[0].1, PAGE_END);
 }
