@@ -2613,7 +2613,7 @@ point, Parley Fork item 30 has the measurements) and at the author's
 `font-variation-settings` (#3719: `"wght" 900` under `ch-width 0.5` reads the
 675-unit `0`), rounded down to 1/64 px; `em` keeps the computed size. parley
 finds that size (`parley::style::FontSizeAdjust::used_size`, Parley Fork items
-28, 30 and 31), finding again a font an earlier step made as Chrome's caches
+28, 30 and 32), finding again a font an earlier step made as Chrome's caches
 do (#3834). Under the adjustment `ex` and `cap` read the face at the
 effective size (whole hundredths), `ch` and `ic` are `FreeType`'s linear
 advances at the drawn size (#3833, `font_metrics::scale`): 5289 of 5292 of

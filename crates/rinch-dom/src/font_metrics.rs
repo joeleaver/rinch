@@ -473,7 +473,7 @@ impl style::device::servo::FontMetricsProvider for RinchFontMetricsProvider {
 /// `m` at the size it is used at.
 ///
 /// Under a `font-size-adjust`, as Chrome 159 reads its font there (#3833,
-/// Parley Fork item 31): the heights (and the ascent `cap` falls back to)
+/// Parley Fork item 32): the heights (and the ascent `cap` falls back to)
 /// at the effective size, whole hundredths of a CSS px, each its font units
 /// times Skia's scale (the size over the units per em, in `f32`: the axis
 /// face's `10cap` is Chrome's in 1763 of 1764 cases so, 1744 as the em

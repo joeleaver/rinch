@@ -17,7 +17,7 @@
 //!   fast with the size is left short of (#3782). A step finds again a font
 //!   an earlier step made when their effective sizes share a key, and reads
 //!   its aspect as Chrome reads a font's metrics (#3834; Parley Fork items
-//!   30 and 31 have the rounding and the measurements). On the axis face at 20px `ch-width
+//!   30 and 32 have the rounding and the measurements). On the axis face at 20px `ch-width
 //!   0.659` steps 27.73, 25.17, 25.94: the used size is 25.9375px and `10ch`
 //!   is 132.796875, where the fixed point gives 25.78 and 131.75. parley
 //!   finds it (`parley::style::FontSizeAdjust::used_size`, Parley Fork
@@ -171,7 +171,7 @@ pub(super) fn used_metrics(
         used
     });
     // At the optical size of the size the font was made for, which is not
-    // always the drawn size (Parley Fork item 31).
+    // always the drawn size (Parley Fork item 32).
     (
         face.metrics_located(font, used.optical_size),
         Used::Adjusted(used),

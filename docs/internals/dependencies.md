@@ -471,12 +471,12 @@ Likewise an IFC's measure is `InlineLayout::measured_width`, not
 
 **Carried since #2080** (floats). rinch-dom depends on `taffy` from
 https://github.com/joeleaver/taffy-fork, pinned by rev
-(`5226bde869fdf95e748adbda24b2a8f3bed520b6`, the head of fork PR joeleaver/taffy-fork#40 (item 43) on branch `rinch-patch`, with fork PRs #39 (items 41 and 42), #38 (item 41), #37 (item 40), #36 (item 40's gentest fix), #35 (item 39), #33 (item 38), #31 (item 37), #30 (item 36), #29 (item 35), #27 (item 34), joeleaver/taffy-fork#14 (#2541's two, `a319a29e` and `37899060`), #15 (`99d66827`, #2403 #2395 #2328), #16 (`f85df4be`, #2333), #17 (`4a6a6e73` and `20e46064`, #2392, item 29) and #18 (`1a9fe737`, `f1a3c1a1`, `31be5276`, `b76ecd84` and `4fe4d315`, #2596 #2598, item 30), #19 (`d93e6685`, #2377, item 31), #21 (`bab141f8`, `1553ab1c` and `6e4523b9`, #2700 #1280, item 32) and #22 (`6b6efe5d` and `c1b43f9a`, #2717, item 33) merged): eighty-four commits on the taffy `v0.14.0` tag (two of them aspect-ratio's, `77ed3108` and `85244a41`, #1561 #1562 #1570 #1571 #2536)
+(`d5f98cf554d851a23e60514f453d17506c901e5f`, the head of fork PR joeleaver/taffy-fork#41 (item 44) on branch `rinch-patch`, with fork PRs #40 (item 43), #39 (items 41 and 42), #38 (item 41), #37 (item 40), #36 (item 40's gentest fix), #35 (item 39), #33 (item 38), #31 (item 37), #30 (item 36), #29 (item 35), #27 (item 34), joeleaver/taffy-fork#14 (#2541's two, `a319a29e` and `37899060`), #15 (`99d66827`, #2403 #2395 #2328), #16 (`f85df4be`, #2333), #17 (`4a6a6e73` and `20e46064`, #2392, item 29) and #18 (`1a9fe737`, `f1a3c1a1`, `31be5276`, `b76ecd84` and `4fe4d315`, #2596 #2598, item 30), #19 (`d93e6685`, #2377, item 31), #21 (`bab141f8`, `1553ab1c` and `6e4523b9`, #2700 #1280, item 32) and #22 (`6b6efe5d` and `c1b43f9a`, #2717, item 33) merged): eighty-five commits on the taffy `v0.14.0` tag (two of them aspect-ratio's, `77ed3108` and `85244a41`, #1561 #1562 #1570 #1571 #2536)
 (item 10 is two of them, item 15 three, item 18 four, item 19 three: two and a comment, `5fd0f954`, #2403). It is a dependency, not a
 `[patch.crates-io]` entry, so an app on rinch gets it with nothing to copy, and
 Taffy's types never reach an app (nothing re-exports them). The rev is pinned
 so a push to the fork's branch never changes rinch; moving it is a commit here,
-and a Taffy bump rebases the eighty-four commits onto the new tag. All are upstream
+and a Taffy bump rebases the eighty-five commits onto the new tag. All are upstream
 candidates.
 
 Since stage 4 of `docs/design/taffy-own-storage.md`, rinch-dom builds Taffy
@@ -1230,6 +1230,20 @@ describe `TaffyTree`, which only the test oracle builds now.
    `min-height` keyword (the item overflows its area), though it does for a length. Pinned by
    `tests/min_max_sizing_keywords.rs` (16 tests, Chrome 159's numbers; each fails without the
    change it pins) and by rinch's `tests/it/block_flex_and_grid/min_max_sizing_keywords_tests.rs`.
+44. **The edges of item 43** (fork PR #41, rinch #3824), each Chrome 159's answer. A block
+   child's `stretch` height, min or max height keeps a margin that **collapses through its
+   parent** (an edge with no padding or border, the parent not a formatting-context root):
+   `LayoutInput::block_stretch_ignores_margins`, set by the block container and in the cache
+   key, whose flags are now one byte so the key stays 20 bytes. An absolutely positioned child
+   with **both insets `auto`** on an axis stretches over the room its static position leaves:
+   in a block container from the static position to the containing block's far edge, in a flex
+   container from the edge its alignment puts it at, or the widest centred span
+   (`compute/flexbox/static_edge.rs`, which placement shares); `with_own_stretch` leaves such an
+   axis to the parent. (Rinch bakes the same room for a box whose containing block is further
+   up: `out_of_flow/static_anchor.rs`.) A grid item's **definite size is clamped by its min and
+   max sizes** in its minimum contribution, so `height: 100px; max-height: 40px` makes an
+   `auto` row 40. Pinned by `tests/min_max_sizing_keywords_edges.rs` (7 tests, 5 failing
+   without the change) and rinch's `min_max_sizing_keywords_edge_tests.rs`.
 
 The fork's own tests (`tests/block_measure.rs`) cover 1–5; `tree::cache` tests cover 6; rinch's
 fixtures named in 7 and 8 cover those; Taffy's suite (6,021 generated tests) passes unchanged with 7
@@ -1239,7 +1253,7 @@ with 13 and 14, (6,021 generated, plus `tests/table_rows.rs`) with 15, (6,021 ge
 `5a8b656a`; `tree::stored_style` unit tests and `tests/style_sharing_allocations.rs` pin 35), and with 36 (6,021 generated; `tests/hand_written/rounding_on_read.rs` pins 36 against a
 frozen copy of the old rounding arithmetic), and with 37 (19,204 tests across the default,
 all-features and `taffy_tree`-only runs; `tests/float_cache.rs` pins 37), and with 38 and 39 (6,408
-passed with the defaults, 6,412 with all features, `tests/deep_nesting_stack.rs` among them), and with 40 (`cargo test --tests`: 6,403 passed with the defaults, 6,407 with all features, the same as on item 39's rev counted this way; regenerating the 6,021 generated tests in Chrome changes none), and with 41 and 42 (6,403 with the defaults, unchanged), and with 43 (`cargo test --tests`: 6,419 with the defaults, 6,423 with all features, 16 of them new).
+passed with the defaults, 6,412 with all features, `tests/deep_nesting_stack.rs` among them), and with 40 (`cargo test --tests`: 6,403 passed with the defaults, 6,407 with all features, the same as on item 39's rev counted this way; regenerating the 6,021 generated tests in Chrome changes none), and with 41 and 42 (6,403 with the defaults, unchanged), and with 43 (`cargo test --tests`: 6,419 with the defaults, 6,423 with all features, 16 of them new), and with 44 (6,426 with the defaults, 7 of them new).
 
 
 ## Parley Fork
@@ -1247,14 +1261,14 @@ passed with the defaults, 6,412 with all features, `tests/deep_nesting_stack.rs`
 **Carried since the parley 0.12 upgrade.** The workspace depends on `parley` from
 https://github.com/joeleaver/parley-fork, pinned by rev
 (`894251a1281523f7c6c751e7104dc4c46f91e4f4`, on `rinch-patch`, its merge of fork PR
-joeleaver/parley-fork#28, item 31).
+joeleaver/parley-fork#28, item 32).
 `rinch-patch` has fork PRs joeleaver/parley-fork#6 and #8 (items 7 and 8), #7 (item 9), #9 (item
 10), #10 (items 11 and 12), #12 (`BreakLines::line_indent`, #2628), #13 (items 14 and 15), #14
 (items 16 and 17), #15 (item 18), #16 (items 19 and 20, rinch #2940 and #2950), #17 (item 22,
 rinch #2962), #18 (item 21, rinch #2944), #19 (item 23), #20 (item 24, rinch #3249), #21
 (item 25, rinch #3380), #22 (item 26, rinch #3450), #23 (item 27, rinch #3157), #24 (item
-28, rinch #3700), #25 (item 29, rinch #3717), #26 (item 30, rinch #3782 and #3781) and #28 (item
-31, rinch #3833 and #3834) merged. All
+28, rinch #3700), #25 (item 29, rinch #3717), #26 (item 30, rinch #3782 and #3781), #27 (item 31,
+rinch #3831) and #28 (item 32, rinch #3833 and #3834) merged. All
 of them are commits on parley's `v0.12.0` tag. Like the Taffy and Vello forks it is a
 dependency, not a `[patch]` entry. The git dependency brings the fork's whole workspace (`parley_engine`, `parley_data`, `parley_emoji`,
 `fontique`, `parlance`), so `rinch`'s own `parlance` line names the same repository and rev:
@@ -1873,7 +1887,18 @@ commit here; a parley bump rebases these commits onto the new tag. Nothing is fi
     `size_adjust_searches`). Pinned by the fork's `the_used_size_is_three_steps_from_the_computed_size`
     and `layouts_of_one_context_search_once`, and rinch's `an_adjusted_size_is_chromes_three_steps`
     and `font_size_adjust_searches_3781_tests.rs`.
-31. **`font-size-adjust` finds fonts as Chrome's caches do, and gives three sizes** (`f92abf71` and
+31. **A line can be aligned to a width it overflows by drift alone** (`370850c1`, merged as
+    `a47151f2`; fork PR joeleaver/parley-fork#27, rinch #3831).
+    `BreakLines::set_prior_line_fit_width` sets the last committed line's width, as
+    `set_prior_line_width` does, and marks it to be aligned as a line that fits: end and centre
+    alignment apply where its content is wider, and justification shrinks its gaps to the width
+    (`amount_per_opportunity` negative). Every other line keeps `AlignmentOptions`' overflow rule,
+    start-aligned. rinch's textarea paint commits a device line re-broken past the wrap with it
+    (`form_control::break_line_at`): the line fits its 1x column, and Chrome 159 puts each line of
+    a right-, centre- or justify-aligned box at the same CSS px at device scale 1, 1.5 and 2.
+    Pinned by the fork's `tests/test_fit_width.rs` and rinch's
+    `form_control::device_lines::tests::a_line_rebroken_past_the_wrap_keeps_its_alignment`.
+32. **`font-size-adjust` finds fonts as Chrome's caches do, and gives three sizes** (`f92abf71` and
     `35a80875`, merged as `894251a1`; fork PR joeleaver/parley-fork#28, rinch #3833 and #3834).
     Chrome's search is two cache lookups, `lookup(adjust(lookup(size)))`, each making a font and
     adjusting once; both caches key a font by its effective size in hundredths, truncated, so a

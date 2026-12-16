@@ -4,7 +4,7 @@
 //! `font-optical-sizing: auto` and `none`, 1764 cases. The axis face's `0`
 //! moves from 400 to 800 units along `opsz` 8-72 and its x-height from 500 to
 //! 700, so each case's used size depends on every rounding Chrome makes on
-//! the way (Parley Fork item 31).
+//! the way (Parley Fork item 32).
 //!
 //! Chrome's answers (`font_size_adjust_chrome_3833/chrome_159.txt`) were
 //! measured in headless Chrome 159 on Linux with one `FontFace` per case,

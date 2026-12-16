@@ -1,9 +1,10 @@
 //! Desktop backend: winit window + wgpu renderer.
 //!
-//! This module implements the [`PlatformWindow`](rinch_platform::PlatformWindow)
-//! and [`PlatformRenderer`](rinch_platform::PlatformRenderer)
-//! traits from `rinch-platform` for the native desktop target using
-//! winit for windowing and wgpu/vello for GPU rendering.
+//! This module implements the [`PlatformRenderer`](rinch_platform::PlatformRenderer)
+//! trait from `rinch-platform` for the native desktop target using wgpu/vello
+//! for GPU rendering. The window it draws into, the
+//! [`PlatformWindow`](rinch_platform::PlatformWindow) over winit, is the
+//! shell's [`WinitWindow`], re-exported here.
 
 use std::sync::{Arc, OnceLock};
 
@@ -27,7 +28,6 @@ mod partial_frame;
 mod platform_renderer;
 mod present;
 mod present_mode;
-mod winit_window;
 
 #[cfg(test)]
 mod alpha_mode_tests;
@@ -51,7 +51,10 @@ pub(crate) use platform_renderer::{
 pub(crate) use present_mode::{
     apply_vsync_to, choose_present_mode, pacing_outcomes, retarget_present_mode,
 };
-pub use winit_window::WinitWindow;
+// One window type (#3788): this path once named a second copy, without the
+// app's zoom in its scale or the `Drop` that forgets a failed Windows touchpad
+// setup (#3686).
+pub use crate::shell::window::WinitWindow;
 
 /// Why [`WgpuRenderer::try_new_for`] made no renderer.
 #[derive(Debug)]

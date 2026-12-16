@@ -183,6 +183,10 @@ pub(crate) struct RareLayout {
     /// leaves it, and every bake of its size reads it. `StaticAnchor::EDGE`
     /// (the block's start edge: the whole width) on every other box.
     pub(crate) abs_static_anchor: StaticAnchor,
+    /// The same on the vertical axis (rinch #3824): where a box with both
+    /// vertical insets `auto` and a `stretch` height, min or max height
+    /// starts, ends or is centred, the room that size fills.
+    pub(crate) abs_static_anchor_y: StaticAnchor,
 }
 
 /// The parsed CSS `transition` and `animation` specs of a node that declares
@@ -202,6 +206,7 @@ static NO_RARE_LAYOUT: RareLayout = RareLayout {
     clamp_height: None,
     hoisted_out_of_flow_to: None,
     abs_static_anchor: StaticAnchor::EDGE,
+    abs_static_anchor_y: StaticAnchor::EDGE,
 };
 
 impl Node {

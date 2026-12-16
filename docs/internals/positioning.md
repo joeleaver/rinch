@@ -521,6 +521,17 @@ padding box. It used to take a length from the whole grid's padding box: a
 box in `grid-column: 2` of `100px 200px` with `margin: 0 17px 0 23px` was 260
 wide where Chrome 153 has 160 (pins: `tests/it/positioning/abs_grid_area_2377_tests.rs`;
 a box placed by a line or area *name* is placed the same way since #2704).
+**A `stretch` size fills the same room** (#3824, Chrome 159): with both
+insets `auto` on an axis, `width`/`height: stretch` and a `stretch` min or max
+size run from the static position, not from the containing block's edge (a
+`min-height: stretch` box after a 50px block in a 300px block with 10px of top
+padding is 260). Taffy does it for a box in its own parent (Taffy Fork item
+44); for one placed against a block further up the bake reads the anchors,
+on the vertical axis too (`Node::abs_static_anchor_y`, from the flow position
+in a block, the alignment edge in a flex or grid container:
+`out_of_flow/static_anchor.rs`), and such a box joins `abs_static_fits`
+(`sizes_from_static_position`). Pins:
+`tests/it/block_flex_and_grid/min_max_sizing_keywords_edge_tests.rs`.
 **Cost, in root computes**
 (pinned by `what_shrink_to_fit_costs_in_root_computes`): a box whose size does
 not depend on its containing block's, or one with a single inset in its own

@@ -180,27 +180,10 @@ impl DeviceLines {
         scroll: (f32, f32),
     ) -> Self {
         let origin_y = origin_at(node, 0.0, css.height, scroll).1 as f64 * scale;
-        // Line by line when the two layouts hold the same lines, which
-        // `break_at_field_lines` sees to. Were they still to differ, two
-        // device lines could stand on one 1x line and be drawn over each
-        // other (#3816), so the device layout keeps its own lines.
-        let agree = css.agree(layout);
-        let lines = layout
-            .lines()
-            .enumerate()
-            .map(|(i, line)| {
-                let m = line.metrics();
-                match css.lines.get(i).filter(|_| agree) {
-                    Some(&(_, baseline, top, bottom)) => (
-                        baseline as f64 * scale - m.baseline as f64,
-                        top as f64 * scale,
-                        bottom as f64 * scale,
-                    ),
-                    None => (0.0, m.block_min_coord as f64, m.block_max_coord as f64),
-                }
-            })
-            .collect();
-        Self { origin_y, lines }
+        Self {
+            origin_y,
+            lines: line_places(layout, css, scale),
+        }
     }
 
     /// Each device line's move, by line index, for the text painter.
@@ -218,6 +201,44 @@ impl DeviceLines {
     pub fn line_box(&self, index: usize) -> Option<(f64, f64)> {
         self.lines.get(index).map(|l| (l.1, l.2))
     }
+}
+
+/// Per device line of `layout`, `(dy, top, bottom)` ([`DeviceLines`]'s),
+/// against `css`, the same text's lines at 1x, at `scale`.
+///
+/// Line by line: device line `i` stands on 1x line `i` when it starts where
+/// that one does, which [`break_at_field_lines`] sees to for every line it
+/// can. A line it could not match (none within reach of the wrap ends it
+/// there) and the lines after it keep the device layout's own place, and a
+/// later line that starts where its 1x line does again (after a hard break)
+/// is put back on it: a matched line keeps its 1x place, where the 1x
+/// hit-test and IME rect read it, whatever another line did (#3831; this
+/// once dropped every line to the device layout's place). Matching by index
+/// as well as start is what keeps two lines from standing on one: device
+/// line `i` either stands on 1x line `i` or where the device layout puts
+/// its own line `i`, so each 1x line has at most one device line on it
+/// (#3816 drew two over each other).
+fn line_places(
+    layout: &parley::layout::Layout<peniko::Brush>,
+    css: &FieldLines,
+    scale: f64,
+) -> Vec<(f64, f64, f64)> {
+    layout
+        .lines()
+        .enumerate()
+        .map(|(i, line)| {
+            let m = line.metrics();
+            let start = line.text_range().start;
+            match css.lines.get(i).filter(|css| css.0 == start) {
+                Some(&(_, baseline, top, bottom)) => (
+                    baseline as f64 * scale - m.baseline as f64,
+                    top as f64 * scale,
+                    bottom as f64 * scale,
+                ),
+                None => (0.0, m.block_min_coord as f64, m.block_max_coord as f64),
+            }
+        })
+        .collect()
 }
 
 /// Break `layout`, a `<textarea>`'s `text` shaped at `scale` by
@@ -241,6 +262,12 @@ impl DeviceLines {
 /// as the max advance grows), with the line's alignment width put back to
 /// the wrap. A line no such advance ends there, and every line after it,
 /// is broken at the wrap.
+///
+/// A line committed past the wrap fits its 1x column and is wider here only
+/// by the drift, so it is aligned to the wrap as one that fits (#3831):
+/// parley start-aligns a line wider than its width, which put such a line
+/// off its `text-align: right` or `center` place by its overflow and left a
+/// `justify` line unjustified.
 pub(crate) fn break_at_field_lines(
     node: &Node,
     layout: &mut parley::layout::Layout<peniko::Brush>,
@@ -254,17 +281,32 @@ pub(crate) fn break_at_field_lines(
     if css.agree(layout) {
         return;
     }
-    let mut breaker = layout.break_lines();
-    for i in 0..css.lines.len() {
-        if !break_line_at(&mut breaker, css.end_of(i, text.len()), wrap) {
-            break;
-        }
-    }
-    breaker.break_remaining(wrap);
+    rebreak(layout, css, text.len(), wrap);
     layout.align(
         node.computed_style.text_align.to_parley(),
         parley::layout::AlignmentOptions::default(),
     );
+}
+
+/// Break `layout` (shaped from `len` bytes) again, line by line where `css`
+/// breaks, at `wrap` ([`break_at_field_lines`]); whether every line was
+/// matched.
+fn rebreak(
+    layout: &mut parley::layout::Layout<peniko::Brush>,
+    css: &FieldLines,
+    len: usize,
+    wrap: f32,
+) -> bool {
+    let mut breaker = layout.break_lines();
+    let mut all = true;
+    for i in 0..css.lines.len() {
+        if !break_line_at(&mut breaker, css.end_of(i, len), wrap) {
+            all = false;
+            break;
+        }
+    }
+    breaker.break_remaining(wrap);
+    all
 }
 
 /// How far from the wrap [`break_line_at`] looks for a max advance, in
@@ -275,8 +317,8 @@ fn reach(wrap: f32) -> f32 {
 }
 
 /// Commit `breaker`'s next line ending at byte `end`: broken at `wrap`, or
-/// else at the max advance nearest it that ends the line there. `false`,
-/// with nothing committed, when none does.
+/// else at the max advance nearest it that ends the line there, and aligned
+/// within the wrap. `false`, with nothing committed, when none does.
 fn break_line_at(
     breaker: &mut parley::layout::BreakLines<'_, peniko::Brush>,
     end: usize,
@@ -286,35 +328,40 @@ fn break_line_at(
     // `f(max)`: where the line ends broken at `max`, the breaker left with
     // it committed. It never falls as `max` grows.
     let mut f = |max: f32| end_at(breaker, &saved, max);
-    let found = match f(wrap) {
-        Some(at) if at == end => true,
-        None => false,
+    // The max advance the line is committed at, the breaker's last `f`.
+    let committed = match f(wrap) {
+        Some(at) if at == end => Some(wrap),
+        None => None,
         // Too early: the least advance past the wrap at which it reaches
         // `end`, `f(lo) < end <= f(hi)`.
         Some(at) if at < end => {
             let (mut lo, mut hi) = (wrap, wrap + reach(wrap));
-            f(hi).is_some_and(|at| at >= end) && {
+            let found = f(hi).is_some_and(|at| at >= end) && {
                 bisect(&mut lo, &mut hi, |m| f(m).is_some_and(|at| at < end));
                 f(hi) == Some(end)
-            }
+            };
+            found.then_some(hi)
         }
         // Too late: the greatest advance short of it at which it stops
         // there, `f(lo) <= end < f(hi)`.
         Some(_) => {
             let (mut lo, mut hi) = ((wrap - reach(wrap)).max(0.0), wrap);
-            f(lo).is_some_and(|at| at <= end) && {
+            let found = f(lo).is_some_and(|at| at <= end) && {
                 bisect(&mut lo, &mut hi, |m| f(m).is_some_and(|at| at <= end));
                 f(lo) == Some(end)
-            }
+            };
+            found.then_some(lo)
         }
     };
-    if found {
+    match committed {
+        // Past the wrap: wider than it by the drift alone, and aligned to it
+        // as a line that fits, as its 1x line fits the column (#3831).
+        Some(max) if max > wrap => breaker.set_prior_line_fit_width(wrap),
         // Aligned within the wrap, as its 1x line is within the column.
-        breaker.set_prior_line_width(wrap);
-    } else {
-        breaker.revert_to(saved);
+        Some(_) => breaker.set_prior_line_width(wrap),
+        None => breaker.revert_to(saved),
     }
-    found
+    committed.is_some()
 }
 
 /// Break `breaker`'s next line from `saved` at `max`, and say where it
