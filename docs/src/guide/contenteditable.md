@@ -195,7 +195,9 @@ left as it is. An edit inside one cell is not checked against the tables around 
 it costs nothing in their size. A range from text inside a cell to text outside the
 table (a drag out of the table) is deleted, typed and pasted over as ProseMirror does
 (#1930): what is left of the textblock it ends in joins the one it starts in, and the
-rows the edit left short are padded. The repair runs in the `Transaction` methods that replace the selection
+rows the edit left short are padded. A range from outside a table into a cell keeps
+the cell and the text after the range in it, as Chrome does (#3680): the rows before
+it go, and the cells before it in its row are emptied. The repair runs in the `Transaction` methods that replace the selection
 (`delete_selection`, `replace_selection`, `insert_text`, `replace_selection_with`,
 `insert_block`), which every built-in command and the handle's typing and paste use.
 **A transaction an app builds from the position methods (`delete`, `replace`,
@@ -1933,7 +1935,10 @@ then **fitted** to the caret, as ProseMirror and TipTap do it:
 - **In a code block** the paste is the clipboard's plain text, exactly, line breaks
   included.
 - **Over a selection** the selected content is removed first; a selection of a whole
-  line counts as an empty line.
+  line counts as an empty line. A selection that ends in a quote, a list item or a
+  table cell it does not start in leaves that quote, item or cell around the text
+  after it, as Chrome does: in a quote the pasted last paragraph joins that text, and
+  an item or a cell keeps it apart.
 
 Copying from inside a list copies the list around the selected items, so the same
 kind of list arrives wherever it is pasted, in rinch or elsewhere. A selection inside

@@ -94,3 +94,29 @@ pub fn open_copy(from: usize, to: usize) -> String {
 pub const SUB: &str = r#"<p data-role="sub">abcd</p>"#;
 
 pub const TWO: &str = r#"<p data-role="a">ab</p><p data-role="b">cd</p>"#;
+
+/// The document `marked` describes, without its markers, and the selection
+/// they mark: `|` is the caret, `[` and `]` the ends of a range.
+pub fn marked(marked: &str) -> (String, usize, usize) {
+    let doc = marked.replace(['|', '[', ']'], "");
+    let s = state(marked, 1);
+    let mut found = Vec::new();
+    s.doc
+        .nodes_between(0, s.doc.content_size(), &mut |n, pos, _| {
+            if let Some(t) = n.text() {
+                found.extend(
+                    t.chars()
+                        .enumerate()
+                        .filter(|(_, c)| matches!(c, '|' | '[' | ']'))
+                        .map(|(i, c)| (c, pos + i)),
+                );
+            }
+            true
+        });
+    match found.as_slice() {
+        [('|', p)] => (doc, *p, *p),
+        // The `]` is one position on for the `[` before it.
+        [('[', a), (']', b)] => (doc, *a, *b - 1),
+        _ => panic!("one `|`, or a `[` then a `]`, in {marked}"),
+    }
+}

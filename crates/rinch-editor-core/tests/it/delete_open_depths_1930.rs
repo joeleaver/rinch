@@ -6,6 +6,11 @@
 //! node the range ends in joins the textblock it starts in, and
 //! prosemirror-tables' `fixTables` pads the rows the delete left short
 //! (rinch's `with_table_repair` for the selection gestures).
+//!
+//! A range from outside a table into one of its cells keeps that cell, and
+//! the text after the range in it, as Chrome 159 does (#3680): the rows
+//! before the range's end go, the cells before it in its row are emptied.
+//! The Fitter took the text out of the cell and the cell out of its row.
 
 use std::rc::Rc;
 
@@ -65,7 +70,9 @@ fn raw_delete(s: &Rc<Schema>, doc: &Node, from: usize, to: usize) -> String {
     node_to_html(&next.doc)
 }
 
-const X_TO_E: &str = "<p>xf</p><table><tr><td><p>gh</p></td></tr></table><p>zw</p>";
+/// "x|" to "e|f": chrome: the same (its emptied first row is gone, "f"
+/// stays in its cell).
+const X_TO_E: &str = "<p>x</p><table><tr><td><p>f</p></td><td><p>gh</p></td></tr></table><p>zw</p>";
 
 #[test]
 fn a_range_from_a_cell_to_text_after_the_table_deletes() {
@@ -98,7 +105,8 @@ fn a_range_from_text_before_the_table_into_a_cell_deletes() {
 fn the_selection_gestures_delete_it_and_pad_the_row() {
     let s = Rc::new(Schema::starter_kit());
     let doc = grid_doc(&s);
-    // 8..35 and 2..22 leave a one-cell table, which tiles; 22..35 ("e|f" to
+    // 8..35 leaves a one-cell table and 2..22 a one-row one, which tile;
+    // 22..35 ("e|f" to
     // "z|w") leaves the second row one cell short, and the gesture pads it
     // (the raw delete does not).
     assert_eq!(
@@ -142,22 +150,24 @@ fn typing_and_paste_replace_it() {
     let st = state(&s, doc.clone(), Selection::text(Pos(2), Pos(22)));
 
     // Typing: the handle's path when the plain replace refuses the range.
+    // chrome (insertText): the same.
     let mut tr = st.tr();
     tr.delete_selection().unwrap();
     tr.insert_text("Q").unwrap();
     let typed = st.apply(tr);
     assert_eq!(
         node_to_html(&typed.doc),
-        "<p>xQf</p><table><tr><td><p>gh</p></td></tr></table><p>zw</p>"
+        "<p>xQ</p><table><tr><td><p>f</p></td><td><p>gh</p></td></tr></table><p>zw</p>"
     );
 
     let mut tr = st.tr();
+    // chrome (insertHTML of `<p>pp</p>`): the same.
     tr.replace_selection(slice_from_text(&s, "pp").unwrap())
         .unwrap();
     let pasted = st.apply(tr);
     assert_eq!(
         node_to_html(&pasted.doc),
-        "<p>xppf</p><table><tr><td><p>gh</p></td></tr></table><p>zw</p>"
+        "<p>xpp</p><table><tr><td><p>f</p></td><td><p>gh</p></td></tr></table><p>zw</p>"
     );
 
     let mut tr = st.tr();
@@ -194,21 +204,12 @@ fn select_all_then_delete_in_a_quote_holding_a_paragraph_and_a_table() {
 }
 
 #[test]
-fn a_range_from_a_cell_into_a_table_nested_in_it_is_repaired() {
+fn a_range_from_a_cell_into_a_table_nested_in_it_keeps_the_nested_cell() {
     // From "n|" in the outer cell to "a|b" in the nested table's first cell:
-    // the fit joins "b" to "n" and takes the cell out of the nested row. Both
-    // ends are inside one outer cell, but not in one innermost cell, so the
-    // gesture checks the nested table and pads its row.
+    // the nested cell keeps "b", as Chrome keeps it (#3680; the fit joined
+    // "b" to "n" and took the cell out of the nested row).
     let s = Rc::new(Schema::starter_kit());
-    let row = |a: &str, b: &str| branch(&s, "table_row", vec![td(&s, a), td(&s, b)]);
-    let nested = branch(&s, "table", vec![row("ab", "cd"), row("ef", "gh")]);
-    let outer_cell = branch(&s, "table_cell", vec![para(&s, "n"), nested]);
-    let outer = branch(
-        &s,
-        "table",
-        vec![branch(&s, "table_row", vec![outer_cell, td(&s, "q")])],
-    );
-    let doc = branch(&s, "doc", vec![outer]);
+    let doc = nested_doc(&s, false);
     assert_eq!(
         doc.resolve(Pos(11)).unwrap().parent().child(0).text(),
         Some("ab")
@@ -217,9 +218,56 @@ fn a_range_from_a_cell_into_a_table_nested_in_it_is_repaired() {
     let next = st.run("deleteSelection").expect("deletes");
     assert_eq!(
         node_to_html(&next.doc),
-        "<table><tr><td><p>nb</p><table><tr><td><p>cd</p></td><td><p></p></td></tr>\
+        "<table><tr><td><p>n</p><table><tr><td><p>b</p></td><td><p>cd</p></td></tr>\
          <tr><td><p>ef</p></td><td><p>gh</p></td></tr></table></td>\
          <td><p>q</p></td></tr></table>"
     );
     assert_eq!(next.run("undo").expect("undo").doc, doc);
+}
+
+#[test]
+fn a_range_from_a_nested_cell_out_of_its_table_is_repaired() {
+    // From "e|f" in the nested table's second row to "t|" after it in the
+    // outer cell: the fit joins "t" to "e" and takes "gh"'s cell out of
+    // the nested row. Both ends are inside one outer cell, but not in one
+    // innermost cell, so the gesture checks the nested table and pads its
+    // row.
+    let s = Rc::new(Schema::starter_kit());
+    let doc = nested_doc(&s, true);
+    let (e, t) = (25, 38);
+    assert_eq!(
+        doc.resolve(Pos(e)).unwrap().parent().child(0).text(),
+        Some("ef")
+    );
+    assert_eq!(
+        doc.resolve(Pos(t)).unwrap().parent().child(0).text(),
+        Some("t")
+    );
+    let st = state(&s, doc.clone(), Selection::text(Pos(e), Pos(t)));
+    let next = st.run("deleteSelection").expect("deletes");
+    assert_eq!(
+        node_to_html(&next.doc),
+        "<table><tr><td><p>n</p><table><tr><td><p>ab</p></td><td><p>cd</p></td></tr>\
+         <tr><td><p>e</p></td><td><p></p></td></tr></table></td>\
+         <td><p>q</p></td></tr></table>"
+    );
+    assert_eq!(next.run("undo").expect("undo").doc, doc);
+}
+
+/// A table whose first cell holds `p(n)` and a table of `ab` `cd` / `ef`
+/// `gh` (then `p(t)`, with `after`), and whose second cell holds `q`.
+fn nested_doc(s: &Schema, after: bool) -> Node {
+    let row = |a: &str, b: &str| branch(s, "table_row", vec![td(s, a), td(s, b)]);
+    let nested = branch(s, "table", vec![row("ab", "cd"), row("ef", "gh")]);
+    let mut cell = vec![para(s, "n"), nested];
+    if after {
+        cell.push(para(s, "t"));
+    }
+    let outer_cell = branch(s, "table_cell", cell);
+    let outer = branch(
+        s,
+        "table",
+        vec![branch(s, "table_row", vec![outer_cell, td(s, "q")])],
+    );
+    branch(s, "doc", vec![outer])
 }

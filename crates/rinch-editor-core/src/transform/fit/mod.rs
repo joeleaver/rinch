@@ -50,13 +50,17 @@
 //! out of them to continue the text before the caret
 //! (`lift::lift_start_textblock`) and the last to join the text after it;
 //! a slice whose end would close the user's quote moves into it
-//! (`lift::sink_short_end`); paragraphs in a code block's middle are lines
-//! of its text (`code::textblocks_as_code_text`). A slice starting in a
+//! (`lift::sink_short_end`); paragraphs and headings in a code block's
+//! middle are lines of its text, a heading a line of its own
+//! (`code::textblocks_as_code_text`, #3679). A slice starting in a
 //! defining node that does not line up with the heading the caret is in
 //! goes after the heading's first half, closed (`range::starts_apart_from`),
 //! and a range from a defining textblock's start into a later one is
 //! deleted first and pasted at its start ([`fit_after_delete`]), still as
-//! one step.
+//! one step. A range that ends in a quote, list item or table cell its
+//! start is not in keeps that container around the text after the range
+//! ([`fit_far_end`], #3680), and a deletion into a cell keeps the cell
+//! ([`delete_far_end`]).
 //!
 //! Nothing here can produce an invalid document: the result is a step, and
 //! applying it validates every node it rebuilds
@@ -346,11 +350,16 @@ fn fits_trivially(from: &ResolvedPos, to: &ResolvedPos, slice: &Slice) -> bool {
 }
 
 mod code;
+mod far_end;
 mod fitter;
 mod lift;
 mod range;
 
 pub(crate) use code::{code_lines_as_blocks, textblocks_as_code_text};
+pub(crate) use far_end::{delete_far_end, fit_far_end};
 use fitter::Fitter;
 pub(crate) use lift::{lift_end_textblock, lift_start_textblock, sink_short_end};
 pub(crate) use range::range_candidates;
+
+#[cfg(test)]
+mod one_step_tests;

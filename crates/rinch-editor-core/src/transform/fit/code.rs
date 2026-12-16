@@ -93,16 +93,24 @@ fn unfold_first(
 /// textblock with its text on both sides, the slice is open at both ends,
 /// and every block of it is a textblock, or a node that can stand where the
 /// code block does (a quote) holding only those. `None` otherwise, and for
-/// a slice of one line (the fit continues the code with it as it is).
+/// a slice of one line that stands in no line of its own (the fit continues
+/// the code with it as it is).
 ///
-/// Chrome's `insertHTML` keeps such a paste inside the `<pre>`:
-/// `<p>1</p><p>2</p>` in `<pre>ab|cd</pre>` is `<pre>ab1<br>2cd</pre>`, one
-/// block. A code block holds text, so here each textblock is a line of it,
-/// a hard break a line end, and marks the code block does not allow go
-/// (Chrome keeps a `<b>` inside the `<pre>`). Where the slice holds anything
-/// else (a list, a rule, a picture), it is fitted as any other slice, which
-/// splits the code block around it; at the code block's start or end the
-/// slice's blocks go beside it, as in Chrome.
+/// Chrome's `insertHTML` keeps such a paste inside the `<pre>`, one block
+/// (Chrome 159): `<p>1</p><p>2</p>` in `<pre>ab|cd</pre>` is
+/// `<pre>ab1<br>2cd</pre>`, and a heading is nested in it,
+/// `<pre>ab<h3>1</h3>cd</pre>`, which reads as the lines `ab`, `1`, `cd`.
+/// A code block holds text, so here the paste is the lines Chrome's `<pre>`
+/// shows (#3679): each textblock is a line, a hard break a line end, the
+/// first paragraph continues the text before the caret and the last joins
+/// the text after it, and a heading (a [defining](crate::schema::NodeSpec::defining)
+/// textblock that is not code) is a line of its own, with a line end on
+/// both sides: `<h3>1</h3>` is `ab\n1\ncd`, `<h3>1</h3><p>2</p>` is
+/// `ab\n1\n2cd`. Marks the code block does not allow go (Chrome keeps a
+/// `<b>` inside the `<pre>`). Where the slice holds anything else (a list,
+/// a rule, a picture), it is fitted as any other slice, which splits the
+/// code block around it; at the code block's start or end the slice's
+/// blocks go beside it, as in Chrome.
 pub(crate) fn textblocks_as_code_text(
     schema: &crate::schema::Schema,
     doc: &Node,
@@ -126,62 +134,54 @@ pub(crate) fn textblocks_as_code_text(
         return None;
     }
     let mut lines = Lines {
-        schema,
         code: target.node_type(),
         place: r_from.node(depth - 1).node_type(),
-        text: Fragment::empty(),
-        lines: 0,
-        breaks: 0,
+        lines: Vec::new(),
     };
     for node in slice.content.children() {
         lines.block(node)?;
     }
-    (lines.breaks > 0).then(|| Slice::new(lines.text, 0, 0))
+    lines.text(schema).map(|text| Slice::new(text, 0, 0))
 }
 
-/// The text a slice becomes in a code block (`textblocks_as_code_text`).
+/// One line of a slice pasted in a code block: a textblock's inline content,
+/// its hard breaks already line ends.
+struct Line {
+    content: Fragment,
+    /// Whether it stands on a line of its own (a heading), rather than
+    /// continuing the text before it or joining the text after it.
+    apart: bool,
+}
+
+/// The lines a slice becomes in a code block (`textblocks_as_code_text`).
 struct Lines<'a> {
-    schema: &'a crate::schema::Schema,
     /// The code block's type, whose marks the text keeps.
     code: &'a NodeType,
     /// The type of the code block's parent: a block that can stand there is
     /// looked through.
     place: &'a NodeType,
-    text: Fragment,
-    /// The textblocks written so far.
-    lines: usize,
-    /// The line ends written so far.
-    breaks: usize,
+    lines: Vec<Line>,
 }
 
 impl Lines<'_> {
-    fn push(&mut self, node: Node) {
-        self.text = self.text.append(&Fragment::from_node(node));
-    }
-
-    fn line_end(&mut self) -> Option<()> {
-        let node = self.schema.text("\n").ok()?;
-        self.push(node);
-        self.breaks += 1;
-        Some(())
-    }
-
     fn block(&mut self, node: &Node) -> Option<()> {
         if node.is_textblock() {
-            if self.lines > 0 {
-                self.line_end()?;
-            }
-            self.lines += 1;
+            let spec = node.node_type().spec();
+            let mut content = Vec::new();
             for child in node.content().children() {
                 if child.is_text() {
                     let marks = allowed_marks(self.code, child.marks());
-                    self.push(child.with_marks(marks));
+                    content.push(child.with_marks(marks));
                 } else if child.type_name() == "hard_break" {
-                    self.line_end()?;
+                    content.push(child.clone());
                 } else {
                     return None;
                 }
             }
+            self.lines.push(Line {
+                content: Fragment::from_children(content),
+                apart: spec.defining && !spec.code,
+            });
             return Some(());
         }
         if node.is_leaf() || !self.place.content_match().accepts(node.type_name()) {
@@ -191,5 +191,39 @@ impl Lines<'_> {
             self.block(child)?;
         }
         Some(())
+    }
+
+    /// The text of the lines, a line end between each two, before one that
+    /// stands apart at the start and after one at the end. `None` when it
+    /// holds no line end: one line that continues the code as it is.
+    fn text(self, schema: &crate::schema::Schema) -> Option<Fragment> {
+        let line_end = || schema.text("\n").ok().map(Fragment::from_node);
+        let (first, last) = (self.lines.first()?.apart, self.lines.last()?.apart);
+        let mut text = Fragment::empty();
+        let mut breaks = 0;
+        let mut end_line = |text: &mut Fragment| -> Option<()> {
+            *text = text.append(&line_end()?);
+            breaks += 1;
+            Some(())
+        };
+        if first {
+            end_line(&mut text)?;
+        }
+        for (i, line) in self.lines.iter().enumerate() {
+            if i > 0 {
+                end_line(&mut text)?;
+            }
+            for child in line.content.children() {
+                if child.is_text() {
+                    text = text.append(&Fragment::from_node(child.clone()));
+                } else {
+                    end_line(&mut text)?;
+                }
+            }
+        }
+        if last {
+            end_line(&mut text)?;
+        }
+        (breaks > 0).then_some(text)
     }
 }

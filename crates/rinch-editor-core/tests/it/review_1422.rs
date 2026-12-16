@@ -461,16 +461,20 @@ fn the_edits_that_delete_the_selection_first_are_fitted() {
     );
 }
 
-/// A range that leaves or enters a table cell is fitted as ProseMirror fits
-/// it (#1930; it was refused): what is left of the node the range ends in
-/// joins the textblock it starts in.
+/// A range that leaves a table cell is fitted as ProseMirror fits it
+/// (#1930; it was refused): what is left of the node the range ends in
+/// joins the textblock it starts in. One that enters a cell keeps the cell
+/// and the text after the range in it, as Chrome 159 does (#3680; the fit
+/// moved `ll` out of the table and the cell out of its row).
 #[test]
 fn a_delete_into_or_out_of_a_table_cell_is_fitted() {
+    // chrome: <p>be</p>, a row of `ll` and `next`, <p>after</p>.
     assert_eq!(
         delete(TABLE, "fore", "ce").as_deref(),
         Some(
-            "doc([paragraph([text(\"bell\")]), \
-             table([table_row([table_cell([paragraph([text(\"next\")])])])]), \
+            "doc([paragraph([text(\"be\")]), \
+             table([table_row([table_cell([paragraph([text(\"ll\")])]), \
+             table_cell([paragraph([text(\"next\")])])])]), \
              paragraph([text(\"after\")])])"
         )
     );

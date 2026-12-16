@@ -86,6 +86,14 @@ pub(crate) struct Ends {
 
 type Pairs = Vec<(String, String)>;
 
+/// Whether the nodes at `a` and `b` in `doc` are children of one node.
+fn same_parent(doc: &Node, a: usize, b: usize) -> bool {
+    match (doc.resolve(Pos(a)), doc.resolve(Pos(b))) {
+        (Ok(ra), Ok(rb)) => ra.depth() == rb.depth() && ra.shared_depth(Pos(b)) == ra.depth(),
+        _ => false,
+    }
+}
+
 fn pairs(node: &Node) -> Pairs {
     node_app_data(node)
         .map(|(n, v)| (n.to_string(), v.to_string()))
@@ -318,10 +326,15 @@ impl Transform<'_> {
                 // Nothing of the first block's text is left: the attributes
                 // follow the text that is, where the block is still that text's
                 // element. Where it is another (a heading left of a join with a
-                // paragraph), a paste leaves those of a pasted block of that
-                // element, and every other edit none.
+                // paragraph), a paste into the first block, still its element,
+                // leaves it its own, as Chrome does (#3680: `<h2 data-id=k>`
+                // over `[abc</h2><p>c]d` with `<p>1</p>` pasted is
+                // `<h2 data-id=k>1d</h2>`, as with two pasted paragraphs); a
+                // paste into another element leaves those of a pasted block
+                // of that element, and every other edit none.
                 match edit {
                     _ if same_element(&ends.to_block, block) => pairs(&ends.to_block),
+                    Edit::Paste(_) if same_element(&ends.from_block, block) => from_data,
                     Edit::Paste(slice) => pasted_pairs(slice, block).unwrap_or_default(),
                     _ => Vec::new(),
                 }
@@ -371,7 +384,19 @@ impl Transform<'_> {
                 && tail
                     .as_ref()
                     .is_some_and(|(_, t)| same_element(&ends.to_block, t));
+            // The text after the range stayed in a container the first block
+            // is not in (a cell, a quote, a list item: `fit_far_end`,
+            // #3680), so nothing of the range's end joined the first block.
+            let apart = !ends.same
+                && tail
+                    .as_ref()
+                    .is_some_and(|(t, _)| !same_parent(&self.doc, *pos, *t));
             match edit {
+                // The paste continues the first block, which keeps its own,
+                // as Chrome keeps them on it (`<p data-id=k>[ab</p>` into a
+                // cell's `c]d` with `<p>1</p>` pasted is Chrome's
+                // `<p data-id=k></p><p>1</p>`, here `<p data-id=k>1</p>`).
+                Edit::Paste(_) if apart => {}
                 Edit::Lines => {
                     let want = if same_element(&ends.from_block, block) {
                         carried(self, Place::First)
