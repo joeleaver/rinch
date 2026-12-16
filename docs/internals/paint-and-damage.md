@@ -2323,13 +2323,12 @@ elements are found at paint from the lines' `child_positions` and their
 bytes from `text_ranges` and the places of the atomic inlines under them
 (`text::inline_outline_spans`), not recorded at the build. So a link
 holding only an `<img>`, an `<svg>` or an inline-block icon is outlined
-round it, as Chrome 158 draws it: the box and the line's font box over it
-(review of #2986). Left out: an element holding neither text nor an atomic
-inline (an empty `<a>`) and a split inline.
-Known difference: a link holding an image and text is one rectangle round
-the line's content area, where Chrome's ring is stepped (the text's own
-font box beside the taller image), the fragment-height difference
-"What an inline element's fragment holds" describes. Nothing is looked for until some inline element has
+round it, as Chrome 158 draws it: round the union of its fragments (each
+the element's own font box since #3790) and the border box of every atomic
+inline under it (`text::outlines::atomic_border_boxes`; review of #2986), so
+a link holding an image and text has Chrome's stepped ring, the text's font
+box beside the taller image. Left out: an element holding neither text nor
+an atomic inline (an empty `<a>`) and a split inline. Nothing is looked for until some inline element has
 computed an outline (`PaintFeatures::inline_outlines`, set by the cascade, sticky).
 
 Measured in Chrome 158 (`rinch-dom/tests/it/inline_formatting/inline_outline_2973_tests.rs`): a
