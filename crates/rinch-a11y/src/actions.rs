@@ -3,6 +3,7 @@
 //! offer is dropped there.
 
 use accesskit::{Action, Node as AkNode, Role};
+use rinch_dom::form_control::step::{is_number_input, is_range_input};
 use rinch_dom::{Node, NodeTree};
 
 use crate::role::is_text_field;
@@ -98,16 +99,25 @@ pub(crate) fn add_actions(tree: &NodeTree, node: &Node, role: Role, ak: &mut AkN
         ak.add_action(Action::Click);
     }
     // Stepped by arrow keys on the focused control, so only one that takes
-    // focus, and only an app's own control (`role=slider`/`spinbutton`
-    // with a key handler): rinch does not step a native range or number
-    // `<input>` from the keyboard, so offering it there would do nothing.
-    if focusable && node.tag() != Some("input") && matches!(role, Role::Slider | Role::SpinButton) {
+    // focus: a native range or number `<input>`, which rinch steps from the
+    // keyboard as Chrome does (#3714; a read-only number does not step), or
+    // an app's own control (`role=slider`/`spinbutton` with a key handler).
+    // Another `<input>` given one of those roles has no such keys.
+    let range = is_range_input(node);
+    let number = is_number_input(node);
+    let steps = if node.tag() == Some("input") {
+        range || number && !ak.is_read_only()
+    } else {
+        matches!(role, Role::Slider | Role::SpinButton)
+    };
+    if focusable && steps {
         ak.add_action(Action::Increment);
         ak.add_action(Action::Decrement);
     }
-    // A number field (`input type=number`, a spin button) takes typed text.
+    // A number field (`input type=number`, a spin button) takes typed text,
+    // and a range input is set to a value (`readonly` does not apply to it).
     let typed = is_text_field(role) || (role == Role::SpinButton && node.tag() == Some("input"));
-    if typed && !ak.is_read_only() {
+    if typed && !ak.is_read_only() || range {
         ak.add_action(Action::SetValue);
     }
 }

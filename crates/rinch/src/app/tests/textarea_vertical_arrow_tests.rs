@@ -347,18 +347,19 @@ fn a_single_line_input_goes_to_its_start_and_end() {
     assert_eq!(sel(&app, id), (3, 0));
 }
 
-/// `type="number"` is not moved: in a browser its arrows step the value, which
-/// rinch does not model — so the caret stays where it was rather than taking
-/// the text-field meaning.
+/// `type="number"` takes no line motion: its arrows step the value, as in a
+/// browser (#3714; `numeric_input_3714_tests` pins the stepping), and the
+/// stepped text replaces the old, caret at its end.
 #[test]
-fn a_number_input_is_left_alone() {
+fn a_number_input_steps_rather_than_moving_the_caret() {
     let (mut app, id) = mount("input", Some("number"), 200);
     type_str(&mut app, "123");
     key(&mut app, KeyCode::ArrowLeft, false);
     key(&mut app, KeyCode::ArrowUp, false);
-    assert_eq!(sel(&app, id), (2, 2));
+    assert_eq!(attr(&app, id, "value"), "124");
+    assert_eq!(sel(&app, id), (3, 3));
     key(&mut app, KeyCode::ArrowDown, false);
-    assert_eq!(sel(&app, id), (2, 2));
+    assert_eq!(attr(&app, id, "value"), "123");
 }
 
 /// The line a caret at the field's head is drawn on, as `(caret top, line

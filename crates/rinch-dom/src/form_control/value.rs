@@ -258,3 +258,27 @@ pub fn byte_of_utf16(text: &str, units: usize) -> usize {
     }
     text.len()
 }
+
+impl crate::RinchDocument {
+    /// Write a control's live value as [`Node::write_live_value`] does (its
+    /// default value kept), through `set_attribute`, so the write restyles,
+    /// repaints and reaches the accessibility tree as an app's write does: a
+    /// range input stepped from the keyboard (#3714).
+    pub fn set_live_value(&mut self, node: RawNodeId, value: &str) {
+        let Some(n) = self.tree.nodes.get_mut(node) else {
+            return;
+        };
+        let kept = n.authored_value().map(Box::from).or_else(|| {
+            (n.tag() == Some("input")).then(|| n.attributes().get("value").unwrap_or("").into())
+        });
+        rinch_core::dom::DomContent::set_attribute(
+            self,
+            rinch_core::dom::NodeId(node),
+            "value",
+            value,
+        );
+        if let Some(n) = self.tree.nodes.get_mut(node) {
+            n.set_authored_value(kept);
+        }
+    }
+}

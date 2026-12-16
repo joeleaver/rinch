@@ -149,6 +149,7 @@ mod input_focus;
 mod inspect_overlay;
 mod keyboard_activation;
 mod layout_pass;
+mod numeric_input;
 mod pending_work;
 mod perf_frame;
 mod render_surfaces;

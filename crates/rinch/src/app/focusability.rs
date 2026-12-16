@@ -115,7 +115,22 @@ impl RinchApp {
     /// to the label's `data-rid`, which is the pattern working as designed.
     pub(crate) fn node_takes_text_focus(node: &rinch_dom::Node) -> bool {
         node.tag() != Some("select")
+            && !Self::node_is_non_text_input(node)
             && (node.attributes().contains_key("data-oninput") || Self::node_is_text_entry(node))
+    }
+
+    /// Whether `node` is an `<input>` of a type that takes no typed text
+    /// (`checkbox`, `range`, …; [`crate::menu::input_type_takes_text`]). It
+    /// is never a text field, even with a handler on it: an
+    /// `<input type=range oninput=…>` installed an `EditableState` over its
+    /// value, so its arrows moved a caret and its keystrokes rewrote the
+    /// number as text (#3714), the shape #424 was for `<select>`.
+    pub(crate) fn node_is_non_text_input(node: &rinch_dom::Node) -> bool {
+        node.tag() == Some("input")
+            && node
+                .attributes()
+                .get("type")
+                .is_some_and(|t| !crate::menu::input_type_takes_text(t))
     }
 
     /// Whether `node` is a text control by its element alone: a `<textarea>`,
@@ -140,6 +155,9 @@ impl RinchApp {
     /// issue #2585), and `None` when the node is no text field or its
     /// `data-oninput` is malformed — which takes no input claim, as before.
     pub(crate) fn text_field_handler(node: &rinch_dom::Node) -> Option<Option<usize>> {
+        if Self::node_is_non_text_input(node) {
+            return None;
+        }
         match node.attributes().get("data-oninput") {
             Some(s) => s.parse::<usize>().ok().map(Some),
             None => Self::node_is_text_entry(node).then_some(None),

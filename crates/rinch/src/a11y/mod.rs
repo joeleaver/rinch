@@ -210,6 +210,11 @@ impl WindowA11y {
             Action::ScrollIntoView => A11yStep::ScrollIntoView(node),
             Action::SetValue => match &request.data {
                 Some(ActionData::Value(value)) => A11yStep::SetValue(node, value.to_string()),
+                // A platform's numeric value (AT-SPI's `Value`, UIA's
+                // `RangeValue`), written as the input would serialize it.
+                Some(ActionData::NumericValue(value)) if value.is_finite() => {
+                    A11yStep::SetValue(node, rinch_dom::form_control::step::format_number(*value))
+                }
                 _ => return None,
             },
             _ => return None,

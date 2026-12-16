@@ -55,6 +55,7 @@
 
 mod content_sizing;
 mod scroll;
+pub mod step;
 mod text_geometry;
 mod value;
 mod width;

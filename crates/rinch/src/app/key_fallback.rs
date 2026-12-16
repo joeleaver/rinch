@@ -118,6 +118,14 @@ impl RinchApp {
             return true;
         }
 
+        // A focused range input takes its arrows, Page Up / Down and Home /
+        // End, ahead of keyboard scrolling, as Chrome's default action does
+        // (#3714).
+        if self.step_focused_range(key) {
+            actions.push(AppAction::RequestRedraw);
+            return true;
+        }
+
         // Keyboard scrolling (#2977): with no text field holding the keyboard,
         // an arrow, Page Up / Down, Home / End or Space scrolls, as Chrome's
         // default action does, after every handler has had the key. Space on
@@ -217,6 +225,11 @@ impl RinchApp {
                     actions.push(AppAction::RequestRedraw);
                 }
                 true
+            }
+            // A number input steps its value on ArrowUp / ArrowDown (#3714);
+            // a key it does not take moves no caret either.
+            KeyCode::ArrowUp | KeyCode::ArrowDown if self.focused_input_is_number() => {
+                self.step_focused_number(key == KeyCode::ArrowUp, alt)
             }
             KeyCode::ArrowUp | KeyCode::ArrowDown => self.handle_text_key(key, modifiers),
             _ => {

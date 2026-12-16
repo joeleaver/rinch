@@ -1521,7 +1521,9 @@ What moved, into `crates/rinch-dom/src/node/cold.rs`:
   parley `Layout` of ~500 bytes). Written through `&Node` like the `Cell`s
   they were, so the box is allocated on a control's first write
   (`Node::form_caches_or_init`); readers ask `Node::form_caches()` and
-  treat `None` as a miss.
+  treat `None` as a miss. It also holds the one non-cache, an `<input>`'s
+  app-written `value` once the runtime wrote a live one
+  (`authored_value`, #3714), written through `&mut Node`.
 - **`RareLayout`**, behind `Option<Box<_>>`: `static_ifc_root`,
   `run_out_of_flow`, `marker_line_floor`, `clamp_lines` and
   `clamp_height`. Read through `Node::rare_layout()` (all defaults when the

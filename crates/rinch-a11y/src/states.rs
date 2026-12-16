@@ -2,6 +2,7 @@
 
 use accesskit::{HasPopup, Invalid, Node as AkNode, Orientation, Role, Toggled};
 use rinch_dom::Node;
+use rinch_dom::form_control::step::{StepRange, is_range_input, parse_number};
 use rinch_dom::node::RawNodeId;
 
 use crate::derive::{Ctx, Deps};
@@ -197,14 +198,35 @@ fn numeric_values(node: &Node, role: Role, ak: &mut AkNode) {
         return;
     }
     let ranged = role == Role::Slider;
-    let min = num("min").or(ranged.then_some(0.0));
-    let max = num("max").or(ranged.then_some(100.0));
+    // A range or number input's numbers as the input itself reads them
+    // (#3714): a range's value sanitized onto its range and step (its
+    // default halfway), a maximum below the minimum read as the minimum, a
+    // number's value only when it is one, and `step=any` no step. What an
+    // assistive technology reads is then what stepping starts from.
+    let (min, max, value, step) = match StepRange::of(node) {
+        Some(r) => (
+            r.min,
+            r.max,
+            if is_range_input(node) {
+                Some(r.range_value(attrs.get("value")))
+            } else {
+                attrs.get("value").and_then(parse_number).map(|(v, _)| v)
+            },
+            r.step,
+        ),
+        None => {
+            let min = num("min").or(ranged.then_some(0.0));
+            let max = num("max").or(ranged.then_some(100.0));
+            let value = num("value").or_else(|| match (min, max) {
+                // A slider with no value sits halfway, as HTML defaults one.
+                (Some(lo), Some(hi)) if ranged => Some(lo + (hi - lo) / 2.0),
+                _ => None,
+            });
+            (min, max, value, num("step").or(ranged.then_some(1.0)))
+        }
+    };
     if ak.numeric_value().is_none()
-        && let Some(v) = num("value").or_else(|| match (min, max) {
-            // A range input with no value sits halfway, as HTML defaults it.
-            (Some(lo), Some(hi)) if ranged => Some(lo + (hi - lo) / 2.0),
-            _ => None,
-        })
+        && let Some(v) = value
     {
         ak.set_numeric_value(v);
     }
@@ -218,7 +240,7 @@ fn numeric_values(node: &Node, role: Role, ak: &mut AkNode) {
     {
         ak.set_max_numeric_value(v);
     }
-    if let Some(step) = num("step").or(ranged.then_some(1.0)) {
+    if let Some(step) = step {
         ak.set_numeric_value_step(step);
     }
 }

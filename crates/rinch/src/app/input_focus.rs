@@ -365,7 +365,7 @@ impl RinchApp {
             // Then mutate with the known ID
             if let Some(node_id) = target_id {
                 if let Some(node) = d.tree.nodes.get_mut(node_id) {
-                    node.write_attribute("value", value);
+                    node.write_live_value(value);
                     node.dirty.insert(rinch_dom::DirtyFlags::PAINT);
                 }
                 d.tree.damage.paint_dirty_nodes.push(node_id);

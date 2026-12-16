@@ -189,10 +189,21 @@ platform adapter (`accesskit_unix` on Linux, a no-op elsewhere, a fake under
     the rule the Tab order uses, moved into `rinch-dom` for this), then
     `activate_focused_node`, Enter's path.
   - `Increment`/`Decrement`: focus, then `ArrowUp`/`ArrowDown` key down and
-    up through `dispatch_to_app`, so the control's own `onkeydown` steps it.
-  - `SetValue`: focus; only if the field took text focus, `SelectAll` then
+    up through `dispatch_to_app`, so the control's own `onkeydown` steps it,
+    or, for a native range or number `<input>`, rinch's own default action
+    (`app/numeric_input.rs`, #3714), Chrome's: Chrome sends a native slider
+    the same synthetic arrow keys. A node focus or a number's text focus.
+  - `SetValue`: on a range `<input>`, the value sanitized onto its range and
+    step (`StepRange::range_value`), and `oninput` then `onchange` when that
+    changed it, with no focus move, as Chrome's slider takes it. Otherwise
+    focus; only if the field took text focus, `SelectAll` then
     `InsertText` (or `DeleteBackward` for `""`) through
-    `handle_input_edit_command`, so `oninput` fires and undo records it.
+    `handle_input_edit_command`, so `oninput` fires and undo records it,
+    then the change commit (`fire_focused_input_change`), so `onchange`
+    fires at once: Chrome sets a field's value for an assistive technology
+    with input and change events (#3714).
+    `ActionData::NumericValue` (AT-SPI's `Value`) is written as the input
+    serializes a number (`format_number`).
   - `ScrollIntoView`: `request_scroll_into_view`.
   - `SetTextSelection` in an editor: the editor's own ids, recovered by
     `A11yTree::editor_selection`.
@@ -206,10 +217,15 @@ platform adapter (`accesskit_unix` on Linux, a no-op elsewhere, a fake under
   unreachable). Each element's `ClickGate` (handler, disabled, neither) is
   kept as last derived (`Sent::gate`); when a write changes it, its whole
   emitted subtree is derived again,
-  `Increment`/`Decrement` for an app's own sliders and spin buttons that
-  take focus (not a native range or number `<input>`, which rinch does not
-  step from the keyboard),
-  `SetValue` for text and number fields that are not read-only. The runtime
+  `Increment`/`Decrement` for sliders and spin buttons that take focus: a
+  native range `<input>`, a number one that is not read-only, or an app's own
+  control (another `<input>` given one of those roles has no stepping keys),
+  `SetValue` for text and number fields that are not read-only and for every
+  range `<input>` (`readonly` does not apply to one). A native range or number
+  input's numbers (`states.rs`) are the ones the input holds and steps from
+  (`rinch_dom::form_control::step::StepRange`): a range's value sanitized onto
+  its range and step, a maximum below the minimum read as the minimum, a
+  number's value only when it parses as one, and no step for `step=any`. The runtime
   checks again before acting that the node is still there and enabled (a
   handler may have disabled it since the tree was sent), and steps only a
   control that took the focus.
