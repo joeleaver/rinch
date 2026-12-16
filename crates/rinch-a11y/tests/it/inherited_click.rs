@@ -39,8 +39,14 @@ fn what_is_inside_a_clickable_wrapper_offers_click() {
 fn a_disabled_element_between_stops_the_click() {
     let h = Harness::new(
         r#"<div data-rid="7"><button id="b" disabled><span id="s">Off</span></button></div>
-           <div id="off" data-rid="8" data-disabled><span id="t">Also off</span></div>"#,
+           <div id="off" data-rid="8" data-disabled><span id="t">Also off</span></div>
+           <div id="ao" data-rid="9" aria-disabled="true"><span id="u">Aria off</span></div>
+           <div data-rid="10"><div role="button" aria-disabled="true"><span id="v">x</span></div></div>"#,
     );
+    assert!(!clicks(&h, "#ao"));
+    assert!(!clicks(&h, "#u"));
+    assert!(!text_clicks(&h, "#u"));
+    assert!(!clicks(&h, "#v"));
     assert!(!clicks(&h, "#b"));
     assert!(!clicks(&h, "#s"));
     assert!(!text_clicks(&h, "#s"));
@@ -61,6 +67,12 @@ fn a_handler_arriving_or_leaving_on_an_ancestor_re_derives_its_descendants() {
     assert!(!clicks(&h, "#s"));
     let w = h.dom("#w");
     h.doc.remove_attribute(w, "disabled");
+    h.sync();
+    assert!(clicks(&h, "#s"));
+    h.set_attr("#w", "aria-disabled", "true");
+    h.sync();
+    assert!(!clicks(&h, "#s"));
+    h.doc.remove_attribute(w, "aria-disabled");
     h.sync();
     assert!(clicks(&h, "#s"));
     h.doc.remove_attribute(w, "data-rid");

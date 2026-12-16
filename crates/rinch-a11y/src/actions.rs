@@ -37,7 +37,8 @@ pub(crate) enum ClickGate {
     /// offer `Click`, which the shell carries to that handler (the nearest
     /// one, `activate_focused_node`).
     Handler,
-    /// It is disabled: nothing inside it is clicked through it.
+    /// It is disabled (`disabled` or `aria-disabled="true"`, as the states
+    /// say): nothing inside it is clicked through it.
     Stops,
 }
 
@@ -46,7 +47,12 @@ pub(crate) enum ClickGate {
 pub(crate) fn click_gate(node: &Node) -> ClickGate {
     if !node.is_element() {
         ClickGate::Through
-    } else if rinch_dom::node::node_is_disabled(node) {
+    } else if rinch_dom::node::node_is_disabled(node)
+        || node
+            .attributes()
+            .get("aria-disabled")
+            .is_some_and(|v| v.trim() == "true")
+    {
         ClickGate::Stops
     } else if node.attributes().contains_key("data-rid") {
         ClickGate::Handler

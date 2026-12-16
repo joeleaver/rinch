@@ -204,8 +204,10 @@ impl Component for Radio {
             label_node.set_attribute("style", &style);
         }
 
-        // Register handler
-        if let Some(cb) = &self.onchange {
+        // The click handler, on the label. A disabled radio has none (#3683):
+        // the label's handler would toggle it from the pointer and from a
+        // screen reader's `Click`, though its `<input disabled>` takes none.
+        if let Some(cb) = self.onchange.as_ref().filter(|_| !self.disabled) {
             let handler_id = __scope.register_handler({
                 let cb = cb.clone();
                 move || cb.invoke()
