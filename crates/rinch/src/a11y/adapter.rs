@@ -130,6 +130,10 @@ mod fake {
         needs_full: Arc<AtomicBool>,
         pub(in crate::a11y) active: bool,
         pub(in crate::a11y) sent: Vec<TreeUpdate>,
+        /// Re-attach inside the next `update_if_active`, before its closure
+        /// runs: an assistive technology that came back between the main
+        /// thread's first read of `needs_full` and the adapter's lock.
+        pub(in crate::a11y) reattach_in_update: bool,
     }
 
     impl Adapter {
@@ -138,6 +142,7 @@ mod fake {
                 needs_full,
                 active: false,
                 sent: Vec::new(),
+                reattach_in_update: false,
             }
         }
 
@@ -149,6 +154,9 @@ mod fake {
         }
 
         pub(in crate::a11y) fn update_if_active(&mut self, update: impl FnOnce() -> TreeUpdate) {
+            if std::mem::take(&mut self.reattach_in_update) {
+                self.attach();
+            }
             if self.active {
                 self.sent.push(update());
             }

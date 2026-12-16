@@ -565,7 +565,13 @@ impl ShellWindow {
     #[cfg(feature = "a11y")]
     pub(super) fn sync_a11y(&mut self) {
         if self.a11y.is_none() && self.window.is_some() && self.handle != 0 {
-            self.a11y = Some(crate::a11y::WindowA11y::new(self.handle));
+            let mut a11y = crate::a11y::WindowA11y::new(self.handle);
+            // A `Focused` event that came before this turn reached no
+            // adapter, and one starts out unfocused (no focus is read out
+            // until the window says it has it), so seed it from the app's
+            // own record of the window's focus.
+            a11y.set_window_focused(self.app.window_focused);
+            self.a11y = Some(a11y);
         }
         let scale = self.scale_factor();
         if let Some(a11y) = self.a11y.as_mut() {

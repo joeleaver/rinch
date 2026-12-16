@@ -209,3 +209,20 @@ fn an_assistive_technology_that_comes_back_gets_the_whole_tree_again() {
     a11y.sync(&app, "Window", 1.0);
     assert_eq!(a11y.adapter.sent.len(), 1);
 }
+
+#[test]
+fn one_that_comes_back_while_an_increment_is_built_gets_the_whole_tree() {
+    let (mut app, page) = page();
+    let (mut a11y, _consumer) = attached(&app);
+    // A change, so this turn has an increment to send...
+    app.set_focus_target(FocusTarget::Input(page.input));
+    // ...and the adapter re-activates after the flag was first read.
+    a11y.adapter.reattach_in_update = true;
+    a11y.sync(&app, "Window", 1.0);
+    assert_eq!(a11y.adapter.sent.len(), 1);
+    assert!(
+        a11y.adapter.sent[0].tree.is_some(),
+        "the update built under the lock is the whole tree"
+    );
+    assert!(!a11y.needs_full.load(std::sync::atomic::Ordering::Acquire));
+}
