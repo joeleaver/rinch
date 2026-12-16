@@ -250,3 +250,30 @@ fn a_root_inside_a_subtree_shown_in_the_same_turn_does_not_cut_it_short() {
     turn(&mut h);
     assert_eq!(top(&h, "#z"), top(&h, "#a") + 30.0);
 }
+
+#[test]
+fn a_hidden_box_keeps_its_own_bounds_up_to_date() {
+    let mut h = Harness::new(
+        r#"<style>.off #x { visibility: hidden }</style><div id="a" class="off"><div id="x"><div id="m"><button>go</button></div></div></div>"#,
+    );
+    let before = h.node("#x").data().bounds().expect("bounds");
+    h.set_attr("#m", "style", "padding-top: 30px");
+    h.sync();
+    let after = h.node("#x").data().bounds().expect("bounds");
+    assert_eq!(after.height(), before.height() + 30.0);
+}
+
+#[test]
+fn paints_with_no_update_between_keep_no_more_than_the_tree() {
+    let mut h = Harness::new(&list_page());
+    let list = h.dom("#list");
+    // Each paint hands the recorder the scroller (and nothing else); past as
+    // many entries as the document has nodes, it walks everything instead.
+    for i in 0..300 {
+        h.doc.set_scroll_top(list, f64::from(i % 50));
+        h.doc.resolve_layout(crate::support::W, crate::support::H);
+        h.doc.tree.consume_paint_dirty();
+    }
+    let (visits, _) = turn(&mut h);
+    assert_eq!(visits, 55);
+}

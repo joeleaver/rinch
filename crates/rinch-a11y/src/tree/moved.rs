@@ -29,9 +29,8 @@
 //! A whole-document restyle (a theme or stylesheet change) marks no node, and
 //! walks the whole tree. A scroll visits the scroller's content, a hover's
 //! restyle the hovered box, and a box that grows the boxes laid out again
-//! below it, but not the content of the ancestors it made grow.
-
-use std::collections::HashMap;
+//! below it, but not the content of the ancestors it made grow: a box's
+//! children are placed from its origin, which growing does not move.
 
 use rinch_dom::NodeTree;
 use rinch_dom::node::RawNodeId;
@@ -96,7 +95,8 @@ impl A11yTree {
         stack.retain(|&(raw, _)| raw == self.root || !under_hidden(tree, raw));
         // Whether each node was visited with its whole subtree: a node first
         // reached without is reached again with.
-        let mut visited: HashMap<RawNodeId, bool> = HashMap::new();
+        let mut visited = std::mem::take(&mut self.visited);
+        visited.clear();
         let mut visits = 0u64;
         while let Some((raw, all)) = stack.pop() {
             match visited.get(&raw) {
@@ -117,7 +117,9 @@ impl A11yTree {
                 if hidden != was_hidden {
                     changes.attrs.insert(raw);
                     changes.hidden_flips.insert(raw);
-                } else if !hidden && bounds(tree, raw) != sent.node.bounds() {
+                } else if bounds(tree, raw) != sent.node.bounds() {
+                    // A hidden node keeps its own bounds; only its subtree
+                    // has none.
                     changes.attrs.insert(raw);
                 }
                 let frame = frame_of(tree, raw);
@@ -142,6 +144,8 @@ impl A11yTree {
                 }
             }
         }
+        visited.clear();
+        self.visited = visited;
         tree.perf.add(Counter::A11yBoundsVisits, visits);
     }
 

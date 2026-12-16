@@ -113,6 +113,13 @@ impl NodeTree {
     pub(crate) fn note_a11y_paint_consumed(&mut self) {
         if let Some(c) = self.a11y_changes.as_deref_mut() {
             c.paint_consumed(&self.damage.paint_dirty_nodes);
+            // Paints with no update between (a window whose tree has not
+            // looked for a while) need not keep more entries than the tree
+            // has nodes: past that, walking everything is cheaper.
+            if c.moved.len() > self.nodes.len() {
+                c.moved.clear();
+                c.everything = true;
+            }
         }
     }
 

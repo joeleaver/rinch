@@ -53,8 +53,10 @@ pub struct A11yTree {
     pending_attrs: HashSet<RawNodeId>,
     focus: NodeId,
     sent_full: bool,
-    /// The damage path's moved roots for this turn, kept for its room.
+    /// The damage path's moved roots for this turn, and the walk's visited
+    /// set (`moved.rs`), kept for their room.
     moved: Vec<RawNodeId>,
+    visited: HashMap<RawNodeId, bool>,
 }
 
 impl A11yTree {
@@ -79,6 +81,7 @@ impl A11yTree {
             focus: ROOT,
             sent_full: false,
             moved: Vec::new(),
+            visited: HashMap::new(),
         }
     }
 
