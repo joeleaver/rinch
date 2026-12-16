@@ -3,7 +3,8 @@
 //! inset write and for every pass ([`apply_out_of_flow_size_overrides`]) —
 //! including shrink-to-fit in the layout parent and taking the bake back out.
 
-use super::static_position::{StaticAnchor, static_axes};
+use super::static_anchor::StaticAnchor;
+use super::static_position::static_axes;
 use super::{ContainingBox, OutOfFlowKind, generates_layout_box, out_of_flow_kind};
 use crate::computed_style::ComputedStyle;
 use crate::computed_style::DimensionValue;
@@ -182,11 +183,26 @@ pub(super) fn apply_out_of_flow_size_overrides(
                 + cs.border_bottom_width.to_px(),
         )
     };
+    // With both insets `auto` on an axis, `stretch` fills the room the
+    // static position leaves there (rinch #3824, Chrome 159: after a 50px
+    // block in a 300px block with 10px of top padding, 260): the anchors the
+    // last layout found (`RareLayout::abs_static_anchor`, `_y`).
+    let (l, r) = (cs.left.resolve(cw), cs.right.resolve(cw));
+    let (t, b) = (cs.top.resolve(ch), cs.bottom.resolve(ch));
+    let room_x = if l.is_none() && r.is_none() {
+        node.rare_layout().abs_static_anchor.room(cw)
+    } else {
+        cw
+    };
+    let room_y = if t.is_none() && b.is_none() {
+        node.rare_layout().abs_static_anchor_y.room(ch)
+    } else {
+        ch
+    };
+    let stretch_x = (room_x - l.unwrap_or(0.0) - r.unwrap_or(0.0) - ml - mr - inset_x).max(0.0);
+    let stretch_y = (room_y - t.unwrap_or(0.0) - b.unwrap_or(0.0) - mt - mb - inset_y).max(0.0);
     if taffy_style.size.width.is_stretch() {
-        let l = cs.left.resolve(cw).unwrap_or(0.0);
-        let r = cs.right.resolve(cw).unwrap_or(0.0);
-        taffy_style.size.width =
-            taffy::Dimension::length((cw - l - r - ml - mr - inset_x).max(0.0));
+        taffy_style.size.width = taffy::Dimension::length(stretch_x);
     } else if taffy_style.size.width == taffy::Dimension::auto()
         || taffy_style.size.width == taffy::Dimension::fit_content()
     {
@@ -207,12 +223,7 @@ pub(super) fn apply_out_of_flow_size_overrides(
             // it out in; `fit-content(<px>)` is its spelling of "measure at
             // this available width".
             (l, r) => {
-                let room = if l.is_none() && r.is_none() {
-                    node.rare_layout().abs_static_anchor.room(cw)
-                } else {
-                    cw
-                };
-                let available = room - l.unwrap_or(0.0) - r.unwrap_or(0.0) - ml - mr;
+                let available = room_x - l.unwrap_or(0.0) - r.unwrap_or(0.0) - ml - mr;
                 taffy_style.size.width = taffy::Dimension::fit_content_px(available.max(0.0));
             }
         }
@@ -235,10 +246,7 @@ pub(super) fn apply_out_of_flow_size_overrides(
     }
 
     if taffy_style.size.height.is_stretch() {
-        let t = cs.top.resolve(ch).unwrap_or(0.0);
-        let b = cs.bottom.resolve(ch).unwrap_or(0.0);
-        taffy_style.size.height =
-            taffy::Dimension::length((ch - t - b - mt - mb - inset_y).max(0.0));
+        taffy_style.size.height = taffy::Dimension::length(stretch_y);
     } else if taffy_style.size.height == taffy::Dimension::auto() {
         // Between two insets it fills the space; otherwise it is its
         // content's (CSS 2.1 §10.6.4), a fixed box's too (#893).
@@ -273,20 +281,11 @@ pub(super) fn apply_out_of_flow_size_overrides(
     // A `stretch` or `fit-content` `min-`/`max-` size is of the containing
     // block too (#1275): Taffy resolves them against the direct parent. As for
     // `width`/`height` above, `stretch` is the block less the insets and
-    // margins (a missing inset counts as zero), the border box's;
-    // `fit-content` measures the width in the room it leaves, the static
-    // position's with both insets `auto` (`fit-content(<px>)`). A content
-    // keyword needs no basis; `fit-content` in the block axis is the
+    // margins (a missing inset counts as zero), the border box's, and with
+    // both insets `auto` the room the static position leaves; `fit-content`
+    // measures the width in the room it leaves (`fit-content(<px>)`). A
+    // content keyword needs no basis; `fit-content` in the block axis is the
     // content's height.
-    let (l, r) = (cs.left.resolve(cw), cs.right.resolve(cw));
-    let (t, b) = (cs.top.resolve(ch), cs.bottom.resolve(ch));
-    let stretch_x = (cw - l.unwrap_or(0.0) - r.unwrap_or(0.0) - ml - mr - inset_x).max(0.0);
-    let stretch_y = (ch - t.unwrap_or(0.0) - b.unwrap_or(0.0) - mt - mb - inset_y).max(0.0);
-    let room_x = if l.is_none() && r.is_none() {
-        node.rare_layout().abs_static_anchor.room(cw)
-    } else {
-        cw
-    };
     let fit_x = (room_x - l.unwrap_or(0.0) - r.unwrap_or(0.0) - ml - mr).max(0.0);
     let keyword =
         |slot: &mut taffy::Dimension, v: DimensionValue, stretch: f32, fit: Option<f32>| match v {
@@ -481,6 +480,35 @@ fn shrinks_to_fit(cs: &ComputedStyle) -> bool {
 /// place the box starts at (#1404).
 pub(crate) fn fits_from_static_position(cs: &ComputedStyle) -> bool {
     static_axes(cs).0 && shrinks_to_fit(cs)
+}
+
+/// Which axes of an absolute box with this style, placed against a
+/// containing block further up, are **sized from its static position**
+/// (rinch #3824): `(horizontal, vertical)`. Horizontally, a box shrunk to fit
+/// ([`fits_from_static_position`]) or with a `stretch` width, or a `stretch`
+/// or `fit-content` min or max width; vertically, a `stretch` height, min or
+/// max height — each with both of the axis's insets `auto`. Such a box is
+/// looked at again once the lines say where that position is
+/// (`RinchDocument::resolve_static_shrink_to_fit`).
+pub(crate) fn sizes_from_static_position(cs: &ComputedStyle) -> (bool, bool) {
+    use crate::computed_style::IntrinsicSize::{FitContent, Stretch};
+    let (horizontal, vertical) = static_axes(cs);
+    let stretch = |v: DimensionValue| v == DimensionValue::Intrinsic(Stretch);
+    let keyword = |v: DimensionValue| stretch(v) || v == DimensionValue::Intrinsic(FitContent);
+    (
+        horizontal
+            && (shrinks_to_fit(cs)
+                || stretch(cs.width)
+                || keyword(cs.min_width)
+                || keyword(cs.max_width)),
+        vertical && (stretch(cs.height) || stretch(cs.min_height) || stretch(cs.max_height)),
+    )
+}
+
+/// Whether either axis is [`sizes_from_static_position`]'s.
+pub(crate) fn sized_from_static_position(cs: &ComputedStyle) -> bool {
+    let (horizontal, vertical) = sizes_from_static_position(cs);
+    horizontal || vertical
 }
 
 /// Copy the fields [`apply_out_of_flow_size_overrides`] and [`unbake`] read
