@@ -6,7 +6,7 @@
 //! (Y-up) to layout space (Y-down)"). rinch's two glyph consumers therefore had
 //! to stop subtracting it and start adding it —
 //! `crates/rinch-dom/src/paint/text/draw.rs` (the main pass) and
-//! `crates/rinch-dom/src/paint/text_shadow.rs` (the shadow pass).
+//! `crates/rinch-dom/src/paint/text_shadow/mod.rs` (the shadow pass).
 //!
 //! Nothing in the suite noticed. `y_offset` is **0** for ordinary Latin
 //! shaping, so every Latin fixture and every English screenshot agrees whether
@@ -177,7 +177,7 @@ fn a_second_stacked_mark_inks_above_the_first_in_the_main_pass() {
     );
 }
 
-/// The shadow pass: `paint/text_shadow.rs`'s `render_text_shadow_pass`, a second copy
+/// The shadow pass: `paint/text_shadow/mod.rs`'s `render_text_shadow_pass`, a second copy
 /// of the same arithmetic that the main fixture does not reach.
 ///
 /// The shadow is offset 40px **up**, clear of the glyphs themselves, so the
@@ -191,7 +191,7 @@ fn a_second_stacked_mark_inks_above_the_first_in_the_shadow_pass() {
     assert!(
         gap >= MIN_GAP,
         "the second stacked combining mark did not stack in the text-shadow \
-         pass: only {gap} rows. `crates/rinch-dom/src/paint/text_shadow.rs`'s \
+         pass: only {gap} rows. `crates/rinch-dom/src/paint/text_shadow/mod.rs`'s \
          `render_text_shadow_pass` must ADD `parley::Glyph::y`, not subtract it."
     );
 }

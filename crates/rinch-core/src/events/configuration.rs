@@ -376,7 +376,7 @@ mod tests {
     /// caller can never retain the value it installed. The first scope's `Weak`
     /// therefore fails to upgrade and its cleanup returns early — [`Rc::ptr_eq`]
     /// is belt-and-braces for this registry rather than the thing under test,
-    /// and `scoped.rs` owns the fixture that exercises it directly.
+    /// and `reactive/scoped_tests.rs` owns the fixture that exercises it directly.
     #[test]
     fn an_earlier_unmount_does_not_clobber_a_later_registration() {
         clear_configuration_change_handler();

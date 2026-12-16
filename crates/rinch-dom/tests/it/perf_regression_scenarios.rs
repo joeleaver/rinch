@@ -28,7 +28,7 @@
 //! | `pseudo_element_passes` | `resolve.rs`, `::after` | [`only_after_rules`] |
 //! | `inset_shadow_mask_px` | `paint/borders/inset_shadow.rs`, blurred inset shadow (full repaint: cropped to the window) | [`a_blurred_inset_shadow_builds_its_visible_area`] |
 //! | `inset_shadow_mask_px` | the same, partial repaint (cropped to the damage) | [`a_partial_repaint_builds_only_the_damaged_part_of_an_inset_shadow`] |
-//! | `text_shadow_masks_rasterised` | `paint/text_shadow.rs`, a blurred text-shadow's first paint | [`a_blurred_text_shadow_is_rasterised_once`] |
+//! | `text_shadow_masks_rasterised` | `paint/text_shadow/masked.rs`, a blurred text-shadow's first paint | [`a_blurred_text_shadow_is_rasterised_once`] |
 //! | `ifc_hang_passes`, `ifc_hang_lines` | `ifc/paint_layouts.rs` `build_ifc_layouts` (the paint layout) and `layout_engine/taffy_compute.rs` (the root compute's measure) | [`a_padded_span_at_a_soft_wrap_pays_one_pass_per_layout`] — 1 from each site; [`a_double_spaced_pre_wrap_paragraph_pays_no_pass`] (0 since parley 0.12, 40 lines from each site before) |
 //! | `ifc_hang_passes`, `ifc_hang_lines` | `ifc/`, `NodeContext::InlineRoot` (an atomic inline's measure) | [`an_inline_block_with_a_padded_span_at_a_soft_wrap_pays_one_pass`]; [`an_inline_block_wrapping_at_double_spaces_pays_no_pass`] (0 since parley 0.12) |
 //! | `ifc_hang_passes`, `ifc_hang_lines` | `ifc/`, a paragraph with seams (atomic inlines and an element that does not wrap, #1238) | [`a_paragraph_with_seams_pays_one_hang_pass_per_layout`] (passes; its `ifc_hang_lines` is 0 since #2353, when the CSS line came to end where parley's does) |

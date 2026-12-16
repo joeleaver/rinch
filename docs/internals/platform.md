@@ -1303,7 +1303,7 @@ activation in headless Chrome, so it is a trusted click from `real_keys.mjs`
 (`rinch-web/tests/clipboard_copy_then.rs`, run by `run_real_keys.sh`).
 
 On native all of them are served by **one clipboard worker thread** owning the
-`arboard::Clipboard` (`crates/rinch-clipboard/src/native.rs`). That's what makes the
+`arboard::Clipboard` (`crates/rinch-clipboard/src/native/worker.rs`). That's what makes the
 timeout useful: giving up doesn't cancel the request, so an abandoned read finishes on
 the worker rather than wedging later callers behind a held lock. The worker talks to a
 private `Backend` trait, so the queue/timeout/probe logic is unit-tested against a fake

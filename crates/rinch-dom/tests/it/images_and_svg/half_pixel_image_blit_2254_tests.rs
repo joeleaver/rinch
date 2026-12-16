@@ -223,7 +223,7 @@ fn an_image_s_far_edge_is_rounded_where_it_falls() {
 }
 
 /// A blurred shadow's coverage mask is drawn through the text's transform
-/// when that is not a translation (`text_shadow::draw_masked`): the same
+/// when that is not a translation (`text_shadow::masked::draw_masked`): the same
 /// half-pixel loss, through `draw_alpha_mask`.
 #[test]
 fn an_alpha_mask_on_a_half_pixel_keeps_its_first_row_and_column() {

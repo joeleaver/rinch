@@ -371,7 +371,7 @@ from step 4. Focus does not have to be inside the overlay.
 | K6 | DropdownMenu, ContextMenu: arrows, Home/End, letter type-ahead (a single match activates) | Item navigation | `menu_nav.rs:235`–`:259`, listener `:360` | ⚑ **app-wide while open** (an `on_app_key` listener; focus can be anywhere; text fields excluded). ContextMenu never closes on focus leave, so it keeps these keys until closed | Menu: same, with focus in the menu. A native context menu grabs the keys | el, int, and `on_app_key` listeners registered before the menu opened | `keyboard_nav: false`, `typeahead: false`, `loop_focus`, `on_key` | A |
 | K7 | DropdownMenu, ContextMenu: Escape | Closes the menu and returns focus | `menu_nav.rs:371` | popup, document-wide | Same | el, int | `close_on_escape: false` | A |
 | K7b | The DOM menu bar (`rinch/src/menu/app_menu_bar.rs`): Escape | Closes the open menu. Declines while no menu is open, so Escape falls through | `app_menu_bar.rs:316` (dismiss stack) | popup, document-wide | A native menu bar closes on Escape | el, int | none (only while a menu is open) | A |
-| K8 | DropdownMenuSub: ArrowRight/Enter/Space on its row; ArrowLeft/Escape in its flyout; Escape document-wide through the dismiss stack (`push_dismiss_handler`; `_within` would only order nested entries by DOM position, `rinch-core/src/events/dismiss.rs:193`, and is document-wide too) | Opens or closes the submenu | `dropdown_menu_sub.rs:950`, `:961`, `:345` | control, popup | APG submenu; Chrome closes the innermost menu | ⚑ **element `onkeydown`, so it runs before every app hook except the app's own `onkeydown` deeper in the tree** (desktop) | **none** (`disabled` stops it opening, but the key is still consumed) | A. ⚑ no option |
+| K8 | DropdownMenuSub: ArrowRight/Enter/Space on its row; ArrowLeft/Escape in its flyout; Escape document-wide through the dismiss stack (`push_dismiss_handler`; `_within` would only order nested entries by DOM position, `rinch-core/src/events/dismiss.rs:193`, and is document-wide too) | Opens or closes the submenu | `dropdown_menu_sub.rs:427`, `:438`, `dropdown_menu_sub/interaction.rs:92` | control, popup | APG submenu; Chrome closes the innermost menu | ⚑ **element `onkeydown`, so it runs before every app hook except the app's own `onkeydown` deeper in the tree** (desktop) | **none** (`disabled` stops it opening, but the key is still consumed) | A. ⚑ no option |
 | K9 | SortableItem: Space/Enter lift and drop; arrows move; Escape cancels; Tab cancels without being consumed | Keyboard drag | `sortable.rs:2307`–`:2356` | control | No browser or APG equivalent (the dnd-kit convention) | element `onkeydown`, as K8 | `lift_keys`, `disabled`. The arrows and Escape have **no** option | **C**: no Chrome equivalent. A UX choice that is only partly configurable |
 | K10 | Tree: arrows, Home/End, PageUp/PageDown (±10), `*`, Space, Enter, Shift+run, type-ahead | Tree navigation and selection | `tree.rs:2513`–`:3007` | control | APG tree (PageUp/PageDown is an extra) | key entry: el, int | `keyboard: false` is the default, so it is opt-in; `handle_key` | A |
 | K11 | Tree: Ctrl/Cmd+A | Selects the cursor row's **siblings** | `tree.rs:2935` | control | APG: Ctrl+A selects all | as K10 | opt-in (`keyboard`, `multiple`, `select_on_click`); `handle_key` | **C**: different from APG, though scoped and opt-in |
@@ -385,7 +385,7 @@ Excluded: `rinch::hotkey::HotkeyCapture` (`rinch/src/hotkey/capture.rs:74`,
 Escape cancels a capture). It is a state machine the app feeds from its own
 key handler while capturing; rinch binds no key there.
 
-### Graph view (`rinch-graph-view/src/canvas.rs`, both platforms)
+### Graph view (`rinch-graph-view/src/canvas/`, both platforms)
 
 All of these are `canvas_key` (`:474`–`:520`), an element `data-onkeydown` on
 the canvas root (`:187`). They apply only while the canvas has focus. "Mod" is
@@ -397,7 +397,7 @@ proposals; see [section 6](#6-proposed-not-yet-decided-the-graph-view-k12k18).
 
 | ID | Key | What it does | File:line | Chrome / platform | Off switch | Class |
 |---|---|---|---|---|---|---|
-| K12 | Delete, Backspace | Deletes the selection. Consumed even when nothing is selected | `canvas.rs:477` | No browser equivalent; the convention of canvas editors | none | **C**: always consumed |
+| K12 | Delete, Backspace | Deletes the selection. Consumed even when nothing is selected | `canvas/keys.rs:16` | No browser equivalent; the convention of canvas editors | none | **C**: always consumed |
 | K13 | Mod+Z, Mod+Shift+Z | Undo, redo | `:481`–`:482` | A control's own undo, like a field's | none | A |
 | K14 | Mod+Y | Redo, Cmd+Y included on macOS | `:483` | Redo on Windows and Linux; **on macOS, Cmd+Y opens History** (as R11) | none | **C**: as R11 |
 | K15 | Mod+A | Selects every node | `:484` | A control's select-all | none | A |
