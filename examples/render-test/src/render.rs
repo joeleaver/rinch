@@ -27,7 +27,7 @@ pub(crate) fn render_to_png(
     app.mount_component(width as f32, height as f32);
     app.mark_scene_dirty();
 
-    let (pixels, w, h) = app.build_pixels(1.0, (width, height));
+    let (pixels, w, h) = app.build_pixels(1.0, (width, height), false);
     encode_png(pixels, w, h)
 }
 
