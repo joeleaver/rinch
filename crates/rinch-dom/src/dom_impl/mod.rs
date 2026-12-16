@@ -235,7 +235,7 @@ pub struct RinchDocument {
     /// them re-invalidates the rules of the layers that moved.
     pub(crate) author_layer_order: Vec<crate::style_resolution::LayerPath>,
     /// The author sheets whose rules declare a cascade layer, by address
-    /// (`sheets.rs`, `sheet_addr`): only these are walked for the layer
+    /// (`layer_order.rs`, `sheet_addr`): only these are walked for the layer
     /// order, so a document whose sheets declare none pays no walk. Set at
     /// parse, for every author sheet parsed (a reused address is overwritten).
     pub(crate) layered_sheets: std::collections::HashSet<usize>,
@@ -261,6 +261,12 @@ pub struct RinchDocument {
     /// is for viewport units. Until then a change of it restyles nothing
     /// (`sync_root_font_size`).
     pub(crate) root_line_height_used: bool,
+    /// Whether a media query evaluated so far read the initial font's face
+    /// (Stylo's `Device::used_media_query_font`: a length in `ex`, `ch`,
+    /// `cap`, `ic`, `lh` or a root form), on this Device or an earlier one,
+    /// as `viewport_units_used` is for viewport units. Until then the face is
+    /// not resolved for media queries (`style_resolution::media_font`, #3746).
+    pub(crate) media_font_used: bool,
     /// Whether any loaded stylesheet has a `::before` rule — refreshed after
     /// every stylist flush. When it has none, no element pays a `::before`
     /// matching pass.

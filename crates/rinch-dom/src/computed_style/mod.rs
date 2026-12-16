@@ -25,6 +25,8 @@ pub mod svg_path;
 mod svg_serde;
 pub(crate) mod taffy_conversion;
 mod text_layout;
+#[cfg(debug_assertions)]
+mod text_layout_drift;
 pub mod values;
 
 pub use font_settings::FontSettings;

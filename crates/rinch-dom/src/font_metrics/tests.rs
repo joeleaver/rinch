@@ -131,6 +131,7 @@ fn scaling_keeps_os2_heights_unrounded() {
     let m = EmMetrics {
         x_height: Some(0.546),
         cap_height: Some(0.7275),
+        has_x: true,
         measured: None,
         zero_advance: Some(0.6309),
         ic_width: None,
