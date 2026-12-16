@@ -2584,8 +2584,10 @@ provider read the face at the used size the adjustment gives, the fixed point
 of `factor * size / aspect(used)` with the aspect at the used size's own
 optical size and without `font-variation-settings`, rounded down to 1/64 px,
 as Chrome 159 measures; `em` keeps the computed size. The text itself is
-still shaped at the computed size (#3700), and `from-font` under an adjusted
-ancestor reads the ancestor's factor (#3701, a Stylo-side fix). A variable
+still shaped at the computed size (#3700). `from-font` reads the face with
+no adjustment, its own aspect, under an adjusted ancestor too: the Stylo fork
+queries the provider with `font-size-adjust: none` for it (#3701,
+`dependencies.md` "Stylo Fork" item 9). A variable
 face also keeps its metrics per location asked for, keyed on what the
 location adds to the face's synthesis (up to 64, the least recently used
 dropped first, #3466; `MeasuredFace`'s tops per ppem the same way); those need only the face's bytes, so the provider computes them itself

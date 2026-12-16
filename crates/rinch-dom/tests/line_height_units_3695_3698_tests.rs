@@ -163,7 +163,9 @@ fn lh_reads_the_normal_line_height() {
 }
 
 /// A line of text at `line-height: normal` is as tall as `1lh` in its font:
-/// the unit reads the line height rinch lays the line out at.
+/// the unit reads the line height rinch lays the line out at. (Not yet under
+/// a `font-size-adjust`, whose text rinch lays out at the computed size,
+/// #3700: `lh_follows_font_size_adjust` has Chrome's `lh` there.)
 #[test]
 fn lh_is_the_height_of_a_normal_line() {
     let _prefs = PREFS.lock().unwrap_or_else(|e| e.into_inner());
@@ -424,4 +426,35 @@ fn rlh_follows_a_change_of_the_roots_line_height() {
         got.push(size(&d, b).0);
     }
     assert_eq!(got, [200.0, 300.0, 310.0], "10rlh after each root style");
+}
+
+/// `lh` under a `font-size-adjust` reads the face at the used size the
+/// adjustment gives (#3687), as Chrome 159's line is laid out: Inter's `0.6`
+/// makes 20px 21.97px, whose normal line is 21 + 5 = 26px (a line of text is
+/// 26px high there too), and 13px 14.28px, 14 + 3 = 17px.
+#[test]
+fn lh_follows_font_size_adjust() {
+    let case = |name, parent, own, chrome| Case {
+        name,
+        root: "",
+        parent,
+        vars: "--y: 1lh",
+        own,
+        class: None,
+        chrome,
+    };
+    check(&[
+        case(
+            "Inter 20px, 0.6",
+            INTER_20,
+            "font-size-adjust: 0.6; width: 1lh; height: var(--y)",
+            (26.0, 26.0),
+        ),
+        case(
+            "Inter 13px, 0.6",
+            INTER_13,
+            "font-size-adjust: 0.6; width: 100lh; height: var(--y)",
+            (1700.0, 17.0),
+        ),
+    ]);
 }

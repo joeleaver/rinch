@@ -369,11 +369,15 @@ impl style::device::servo::FontMetricsProvider for RinchFontMetricsProvider {
         font: &StyloFont,
         base_size: CSSPixelLength,
     ) -> CSSPixelLength {
+        // Under a `font-size-adjust`, the face at the used size the
+        // adjustment gives, as the line is laid out (#3687).
         let size = base_size.px();
-        CSSPixelLength::new(match self.cache.lookup(font, size) {
-            Some(m) => normal_line_height(&m, size),
-            None => size * NORMAL_LINE_HEIGHT_FALLBACK,
-        })
+        CSSPixelLength::new(
+            match self.cache.lookup(font, size, self.device_pixel_ratio) {
+                Some((m, used)) => normal_line_height(&m, used),
+                None => size * NORMAL_LINE_HEIGHT_FALLBACK,
+            },
+        )
     }
 }
 

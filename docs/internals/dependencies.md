@@ -1850,8 +1850,8 @@ Three more such breaks, all Chrome 156's (`tests/it/line_breaking/nowrap_seam_br
 ## Stylo Fork
 
 **Carried since 2026-12-15** (for #3604). rinch depends on Stylo from
-https://github.com/joeleaver/stylo-fork, pinned by rev (`95a281be65ec6210de7dba50f6d7574b4163c82f`,
-the merge of fork PR joeleaver/stylo-fork#8 into `rinch-patch`) in the root `Cargo.toml`'s
+https://github.com/joeleaver/stylo-fork, pinned by rev (`ee1c2646d24d46f11abfcbd8d10321546dab587e`,
+the merge of fork PR joeleaver/stylo-fork#9 into `rinch-patch`) in the root `Cargo.toml`'s
 `[workspace.dependencies]`: `stylo`, `stylo_traits`, `stylo_dom`, `stylo_atoms`,
 `stylo_static_prefs`, `servo_arc` and `selectors` all name the same repository and rev, so every
 Stylo-family crate (with `stylo_derive`, `stylo_malloc_size_of`, `to_shmem` and
@@ -1978,8 +1978,9 @@ The fork's commits on top of the tag:
    keyword or by cascade flags, and for a chain through `attr()`, whose value keeps its edges.
    Outside the pass, the nodes' edges are item 9's. Tests in `parent_font_chains_3688_tests.rs`,
    against Chrome 159; each fails on `91fb4014` or on an earlier commit of the PR.
-9. **`line-height: normal` is the font's, and a node's cycle edges are its winner's** (fork PR
-   #8, `95a281be`, rinch #3695 and #3698; not upstream).
+9. **`line-height: normal` is the font's, a node's cycle edges are its winner's, and `from-font`
+   reads the font's own aspect** (fork PRs #8, `95a281be`, rinch #3695 and #3698, and #9; not
+   upstream).
    - Servo's `Device::calc_line_height` answered 0 for `normal`, so `lh` and `rlh` against it
      were 0. `FontMetricsProvider` has a required `query_normal_line_height`, which rinch answers
      (`crate::font_metrics`) with the first available font's ascent, descent and line gap at the
@@ -1996,8 +1997,14 @@ The fork's commits on top of the tag:
      var(--y)` or `line-height: var(--y)` puts `--y` in no cycle, nor does `--y: 1em; line-height:
      var(--y)`, as in Chrome.
 
-   Tests in `line_height_units_3695_3698_tests.rs`, against Chrome 159; all four fail on
-   `7144da7b`.
+   - `font-size-adjust: from-font` (fork PR #9, `ee1c2646`, rinch #3701) is resolved against
+     the font with `font-size-adjust: none` (`Context::query_unadjusted_font_metrics`): while
+     the property is computed the style holds the inherited adjustment, which rinch's provider
+     applies, so under an adjusted ancestor `from-font` read the ancestor's factor.
+
+   Tests in `line_height_units_3695_3698_tests.rs` and `font_width_size_adjust_3687_tests.rs`
+   (`from_font_under_an_adjusted_parent_reads_the_faces_own_aspect`), against Chrome 159; each
+   fails on the pin before its fork PR.
 
 ## tiny-skia Fork
 
