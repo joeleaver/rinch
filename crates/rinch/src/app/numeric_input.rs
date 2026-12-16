@@ -97,7 +97,7 @@ impl RinchApp {
     /// (`change`) `onchange`, each the nearest one up from the input
     /// (`input` and `change` bubble on the web), dispatched with no borrow
     /// held. A pointer drag fires only `oninput` per move, and `onchange`
-    /// at the release ([`Self::fire_range_change`]).
+    /// at the release ([`Self::release_range_drag`]).
     pub(super) fn write_range_value(&mut self, id: u64, value: f64, change: bool) {
         let Some(doc) = self.doc.clone() else { return };
         let text = format_number(value);
@@ -114,8 +114,15 @@ impl RinchApp {
         if let Some(hid) = input {
             events::dispatch_input_event(events::EventHandlerId(hid), text.clone());
         }
-        if let Some(hid) = change_handler.filter(|_| change) {
-            events::dispatch_input_event(events::EventHandlerId(hid), text);
+        if change {
+            // A key during a pointer drag commits its value: the release
+            // owes a `change` only for a move after it (Chrome fires one).
+            if let Some(drag) = self.range_drag.as_mut().filter(|d| d.node == id) {
+                drag.start = value;
+            }
+            if let Some(hid) = change_handler {
+                events::dispatch_input_event(events::EventHandlerId(hid), text);
+            }
         }
         self.scene_dirty = true;
     }

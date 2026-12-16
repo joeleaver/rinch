@@ -234,3 +234,25 @@ fn a_press_focuses_the_other_inputs_that_take_no_text() {
         assert!(p.app.focused_input_state.is_none(), "{ty} is no text field");
     }
 }
+
+#[test]
+fn a_key_during_a_drag_commits_its_own_change() {
+    // Chrome, press 100px in, ArrowRight with the button held, release:
+    // `input:23`, `input:24`, `change:24`, one `change` in all.
+    let mut p = page(&[("type", "range"), ("value", "50")]);
+    p.down(100.0, 58.0);
+    p.event(PlatformEvent::KeyDown {
+        key: KeyCode::ArrowRight,
+        logical_key: None,
+        text: None,
+        modifiers: Modifiers::default(),
+        repeat: KeyRepeat::Fresh,
+    });
+    p.event(PlatformEvent::KeyUp {
+        key: KeyCode::ArrowRight,
+        logical_key: None,
+        modifiers: Modifiers::default(),
+    });
+    p.up(100.0, 58.0);
+    assert_eq!(p.take(), ["input:23", "input:24", "change:24"]);
+}
