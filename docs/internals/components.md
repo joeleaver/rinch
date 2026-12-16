@@ -423,20 +423,39 @@ the `--opened` CSS hooks and scrolling with the page are unchanged.
   `layout_pending()` is true right after the open's class write; the dropdown
   is then measured from its `bounds_signal()` after the next layout, and
   `RinchApp::settle_bounds_writes` lays the placement out before the frame is
-  painted. Both signals (dropdown and root) are owned by that open's effect
-  run, so they are watched only while open; the root's re-places the dropdown
-  when the root moves, from the size measured at open.
-- **Not done:** clipping ancestors as a boundary; a window resize that does not
-  move the root; content changes while open (the width is pinned); a scaled
-  ancestor (the shift is written in CSS px); `DropdownMenu` `left`/`right`
-  positions (no rules); capping a `left`/`right` popover. A host with no
-  geometry (`viewport_size()` `None` and no layout pending, the mock document)
-  places nothing.
+  painted.
+- **Following while open (#3662):** each open runs in its own `Scope`
+  (`floating::open_session`), disposed on close, which owns three signals:
+  the dropdown's and the root's `bounds_signal()` and the root's
+  `viewport_signal()` (`NodeHandle::viewport_signal`, published after each
+  layout on desktop by `refresh_bounds_signals` and from the rAF refresh in
+  `rinch-web/src/bounds.rs`). An effect run used to own them, but an
+  effect's run is not a scope (what it makes belongs to the component), so
+  until #3662 they outlived the close and every closed popover stayed
+  registered. `floating::place::follow` decides what a wake means: the root
+  resized, or the dropdown's height is not the one its last placement
+  expects (`Expect`, as of the last layout when one is pending), means
+  measure again (`remeasure`: placement cleared, the dropdown's bounds
+  signal zeroed so the next layout wakes it); the root moved or the viewport
+  changed size means place again from the measured size. A height a width
+  cap re-wrapped is adopted, not measured again (that would loop).
+  `Floating::on_side` reports a change of side (a `Popover`'s
+  `on_position_change`).
+- **`auto_size`** (`Collision::auto_size`): the cap applies on every side
+  (a left or right dropdown is capped in width, `overflow-x: auto`), and on
+  the cross axis to the viewport less the padding (`Decision::width_cap`).
+- **Not done:** clipping ancestors as a boundary; content that only wants
+  more width at the same height (the width stays pinned until the next
+  open); a scaled ancestor (the shift is written in CSS px); `DropdownMenu`
+  `left`/`right` positions (no rules). A host with no geometry
+  (`viewport_size()` `None` and no layout pending, the mock document) places
+  nothing.
 
 Pins: `rinch/src/app/tests/dropdown_viewport_1764_tests.rs` (desktop, the issue's
 measured cases, nested menus), `rinch-web/tests/it/components/dropdown_viewport_1764.rs`
 (Chrome 155, Firefox 155), `floating::geometry::tests`, and for the switches
-`popover_light_dismiss_2168_tests::flip_is_an_option`.
+`popover_light_dismiss_2168_tests::flip_is_an_option`; following while open
+and `auto_size`, `rinch/src/app/tests/popover_replace_3662_tests.rs`.
 
 ## Field labels and ids
 

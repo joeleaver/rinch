@@ -101,6 +101,7 @@ mod scoped;
 mod signal;
 mod store;
 mod tracking;
+mod viewport;
 
 /// Ambient-owner hooks for the rest of the crate: `crate::events` attributes
 /// handlers to the scope currently rendering, and `crate::context` ties a
@@ -125,6 +126,7 @@ pub use scoped::{
 };
 pub use signal::Signal;
 pub use tracking::{TrackingSuspended, suspend_tracking, untracked, untracked_handler};
+pub use viewport::{has_viewport_signals, register_viewport_signal, update_viewport_signals};
 
 use batching::HOST_CHANGE_OWED;
 pub use batching::{
