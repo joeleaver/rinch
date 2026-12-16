@@ -128,6 +128,8 @@ pub use text_context_menu::{
 };
 pub use title_tooltip::{TITLE_TOOLTIP_DELAY, set_title_tooltips_default};
 
+#[cfg(feature = "a11y")]
+mod a11y_actions;
 mod construction;
 mod document_lifecycle;
 mod drag_state;
@@ -152,6 +154,7 @@ mod perf_frame;
 mod render_surfaces;
 mod rinch_app;
 mod scene_build;
+mod scroll_snap_events;
 mod scrollbar_drag;
 mod tab_navigation;
 mod text_selection_state;

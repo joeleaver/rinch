@@ -61,9 +61,10 @@ mod tree_scroll;
 pub use attributes::Attributes;
 pub use display::{DisplayMode, InlineFlowRole, is_atomic_at_display_inline};
 pub use form_state::{
-    first_legend_child, node_is_disabled, node_is_disabled_in_tree, node_is_optional,
-    node_is_placeholder_shown, node_is_read_only, node_is_read_write, node_is_required,
-    tag_is_disableable, tag_is_readonly_capable, tag_supports_required,
+    effective_tabindex, first_legend_child, node_is_disabled, node_is_disabled_in_tree,
+    node_is_optional, node_is_placeholder_shown, node_is_read_only, node_is_read_write,
+    node_is_required, node_tabindex, tag_is_disableable, tag_is_focusable, tag_is_readonly_capable,
+    tag_supports_required,
 };
 pub use ifc_measure::{IfcMeasure, IfcRootMeasures};
 pub use inline_layout::InlineLayout;
@@ -85,7 +86,7 @@ pub(crate) use tree::DeclarationBlocks;
 pub use tree::{
     A11yChanges, Animations, AtomicInlineCaches, BlockStructure, ElementCounts, IfcState,
     Interaction, Invalidation, NodeTree, OutOfFlowState, PaintDamage, PaintFeatures, PendingImages,
-    RootScrollStyle, ScrollState, SnapRecord,
+    RootScrollStyle, ScrollState, SnapEventKind, SnapEventRecord, SnapRecord,
 };
 pub use tree_scroll::SmoothScrollRequest;
 

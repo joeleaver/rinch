@@ -8,12 +8,15 @@
 //! (`dom_impl::scroll`), and re-snaps after a layout (`resnap.rs`). The app
 //! (`rinch/src/app/scroll_snap.rs`) snaps gestures: it chooses a wheel notch's
 //! or a key's target up front, and settles a pixel wheel or a scrollbar drag
-//! once it ends, marking the container busy meanwhile.
+//! once it ends, marking the container busy meanwhile. The scroll snap
+//! events (`events.rs`) are queued as those snaps rest and as gestures head
+//! somewhere new.
 //!
 //! The registry (`ScrollState::snap`) is empty in a document with no snap
 //! container, and every entry point returns at once then.
 
 mod choose;
+mod events;
 mod geometry;
 mod resnap;
 
@@ -97,6 +100,9 @@ impl NodeTree {
                 rest: None,
                 areas: [None, None],
                 busy: false,
+                reported: [None, None],
+                heading: [None, None],
+                fresh: true,
             });
         }
     }
@@ -161,6 +167,7 @@ impl RinchDocument {
             r.busy = false;
             r.rest = Some(offset);
             r.areas = areas;
+            self.tree.note_snap_rest(node, areas);
         }
     }
 

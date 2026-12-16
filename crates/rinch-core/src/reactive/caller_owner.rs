@@ -143,6 +143,15 @@ impl CallerHandler {
         move |event: ScrollEvent| owner.run(|| f(event))
     }
 
+    /// An element's `onscrollsnapchange` / `onscrollsnapchanging` handler.
+    pub fn snap<F: Fn(crate::events::SnapEvent) + 'static>(
+        self,
+        f: F,
+    ) -> impl Fn(crate::events::SnapEvent) + 'static {
+        let owner = self.owner();
+        move |event: crate::events::SnapEvent| owner.run(|| f(event))
+    }
+
     /// An element's `onkeydown` / `onkeyup` handler.
     pub fn key<F: Fn(&KeyEventData) -> bool + 'static>(
         self,

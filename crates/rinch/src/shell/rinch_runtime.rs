@@ -57,6 +57,8 @@ use {super::screenshot, base64::Engine, rinch_debug::DebugResult};
 use super::desktop;
 use super::{devtools_css, devtools_panel, devtools_store, layer_shell, os_file_drag, renderer};
 
+#[cfg(feature = "a11y")]
+mod a11y_events;
 mod actions;
 mod activation;
 mod app_handler;
@@ -95,6 +97,8 @@ mod window_events;
 mod windows_touchpad;
 mod winit_input;
 
+#[cfg(all(test, feature = "a11y"))]
+mod a11y_events_tests;
 #[cfg(test)]
 mod bundled_font_tests;
 #[cfg(test)]

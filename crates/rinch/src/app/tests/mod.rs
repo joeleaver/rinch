@@ -387,6 +387,8 @@ mod scroll_into_view_tests;
 mod scroll_padding_tests;
 mod scroll_request_no_write_1145_tests;
 #[cfg(feature = "windowing")]
+mod scroll_snap_events_tests;
+#[cfg(feature = "windowing")]
 mod scroll_snap_fixture;
 #[cfg(feature = "windowing")]
 mod scroll_snap_gesture_end_tests;
