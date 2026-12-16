@@ -9,8 +9,8 @@ full suite. Three tiers of checks:
 
 | Tier | Runs on | Checks (exact names) |
 |---|---|---|
-| **Per-PR** (`ci.yml`, `docs.yml`) | every pull request into `develop` | `fmt`, `clippy`, `clippy-wasm`, `clippy-android`, `check-android`, `check-macos`, `test-changed (unit)`, `test-changed (integration-1)`, `test-changed (integration-2)`, `test-changed (feature-gated)`, `test-changed (feature-gated-2)`, `docs (rustdoc)` |
-| **Landing** (`landing.yml`) | every push to `develop` (a merged PR); a pull request into `main` | `test (unit)`, `test (integration-1)`, `test (integration-2)`, `test (feature-gated)`, `test (feature-gated-2)`, `test-wasm`, `docs (full)`, and the lints again: `fmt`, `clippy`, `clippy-wasm`, `clippy-android`, `check-android`, `check-macos` |
+| **Per-PR** (`ci.yml`, `docs.yml`) | every pull request into `develop` | `fmt`, `clippy`, `clippy-wasm`, `clippy-android`, `check-android`, `check-macos`, `check-freebsd`, `test-changed (unit)`, `test-changed (integration-1)`, `test-changed (integration-2)`, `test-changed (feature-gated)`, `test-changed (feature-gated-2)`, `docs (rustdoc)` |
+| **Landing** (`landing.yml`) | every push to `develop` (a merged PR); a pull request into `main` | `test (unit)`, `test (integration-1)`, `test (integration-2)`, `test (feature-gated)`, `test (feature-gated-2)`, `test-wasm`, `docs (full)`, and the lints again: `fmt`, `clippy`, `clippy-wasm`, `clippy-android`, `check-android`, `check-macos`, `check-freebsd` |
 | **Release** (`release.yml`, `perf.yml`) | every push to `main` (a promotion), nightly on `develop`, by hand; `test-gpu` and `vp8-bindings` also on a pull request into `main` | `test-gpu (lavapipe)`, `vp8-bindings (newest libclang)`, `instruction-counts` (and its `comment`) |
 
 The landing run also runs the per-PR lints again, on the merged commit, so that one run holds
@@ -21,13 +21,13 @@ visual tests (`visual-tests.yml`) are dispatch-only. The docs deploy runs on a p
 **Required checks.**
 
 - **`develop`** requires the per-PR tier: `fmt`, `clippy`, `clippy-wasm`, `clippy-android`,
-  `check-android`, `check-macos`, `test-changed (unit)`, `test-changed (integration-1)`,
-  `test-changed (integration-2)`, `test-changed (feature-gated)`,
-  `test-changed (feature-gated-2)`, `docs (rustdoc)`.
+  `check-android`, `check-macos`, `check-freebsd`, `test-changed (unit)`,
+  `test-changed (integration-1)`, `test-changed (integration-2)`,
+  `test-changed (feature-gated)`, `test-changed (feature-gated-2)`, `docs (rustdoc)`.
 - **`main`** requires the landing tier and the lints: `test (unit)`, `test (integration-1)`,
   `test (integration-2)`, `test (feature-gated)`, `test (feature-gated-2)`, `test-wasm`,
   `docs (full)`, `fmt`, `clippy`, `clippy-wasm`, `clippy-android`, `check-android`,
-  `check-macos`. All of them are jobs of the one `landing.yml` run on the push to `develop`
+  `check-macos`, `check-freebsd`. All of them are jobs of the one `landing.yml` run on the push to `develop`
   and attach to that commit, so the promotion push of that commit satisfies them (next
   section). `main` must not require a pull
   request, or the promotion push is refused.
@@ -321,6 +321,42 @@ python3 .github/scripts/changed_crates.py --base origin/develop --head HEAD --sh
 Each output line is a whole shell command (`cargo …`, or a feature-gated line with its
 `VAR=value` prefix), which the job `eval`s.
 
+## The cross-platform lints
+
+The runners are Linux, so code under another `target_os` is built only by a job that
+cross-checks it: `cargo clippy --target <triple> -- -D warnings`, which type-checks without
+linking and so needs the target's standard library and no SDK or sysroot. Each is a per-PR
+check (and a landing lint again), with its steps in `.github/actions/lint/<name>`:
+
+| Check | Targets | What it covers |
+|---|---|---|
+| `check-android`, `clippy-android` | `aarch64-linux-android`, `x86_64-linux-android` | the Android shell and `rinch-android`'s JNI half |
+| `check-macos` | `aarch64-apple-darwin`, `x86_64-apple-darwin` | the macOS desktop shell (panel, native menu bar, tray, notifications) |
+| `check-freebsd` | `x86_64-unknown-freebsd` | the desktop shell on the BSDs (#3673) |
+
+**`check-freebsd`.** winit's X11 and Wayland backends run on FreeBSD, DragonFly, NetBSD and
+OpenBSD, and rinch has code for them under `cfg(any(target_os = "linux", target_os =
+"freebsd", …))`: the X11 held-buttons query (`shell/held_buttons`, #3661), rfd's portal runtime,
+the tokio and x11rb dependency tables. FreeBSD stands for the four: every BSD cfg in the tree names them
+together, and of the two with a prebuilt standard library (OpenBSD's and DragonFly's are tier
+3) one target is enough to catch a Linux-only API. It checks `rinch --lib --tests`, `--no-default-features`, in two feature
+sets: every feature rinch supports there
+(`windowing,gpu-renderer,components,theme,file-dialogs,clipboard,a11y,video,html`), and the bare
+`windowing`, where a helper only an optional feature calls goes unused. Left out until they get
+a BSD backend (#3716): `native-menus` (so the default `desktop`) and `system-tray`, which do not
+compile there (muda 0.15 has no BSD backend), and `notifications` and `global-hotkeys`, which
+compile but report `Unsupported`, so their plumbing is dead code under `-D warnings`.
+fontique's `yeslogic-fontconfig-sys` build script asks pkg-config even for a check, and
+refuses a cross target unless `PKG_CONFIG_ALLOW_CROSS=1`; the job installs `libfontconfig-dev`
+for it to find, and only link flags (unused by a check) come from the host's copy. No cargo
+cache ("The cargo caches"). Locally:
+
+```bash
+rustup target add x86_64-unknown-freebsd
+PKG_CONFIG_ALLOW_CROSS=1 cargo clippy -p rinch --lib --tests --target x86_64-unknown-freebsd \
+  --no-default-features --features windowing -- -D warnings
+```
+
 ## Perf
 
 `perf.yml`'s `instruction-counts` measures every push to `main` against the commit `main` was on
@@ -418,12 +454,21 @@ correctness resting on mtimes again.
   `.github/actions/cargo-cache-prune` is a JavaScript action placed just before the rust-cache
   step, under the same condition as the save. Its main step records this ref's entries of its
   `shared-key`; its post step, which runs after rust-cache's post step has saved (the runner runs
-  post steps in the reverse order of their steps), lists them again and deletes the recorded ones
-  only if an entry that was not there before now exists. So the old entries go only once a new
-  one is stored: an exact hit, a failed job, a cancelled run or a save that threw keeps them, and
+  post steps in the reverse order of their steps), lists them again and, only if an entry that
+  was not there before now exists, deletes every entry of the family on the ref but the one
+  created last. So the old entries go only once a new one is stored: an exact hit, a failed job, a cancelled run or a save that threw keeps them, and
   there is no moment in which the ref has no entry for a pull request to restore. (The first
   version deleted from the job's last step, before the save, which left that gap, and no entry
-  at all when the save then never happened.) That job needs `actions: write` (the repository's
+  at all when the save then never happened.) Keeping only the newest, rather than deleting
+  only what the job recorded, is for two runs on one ref that overlap (a re-run beside a new
+  run, two promotions' release runs, #3643): when the older one saved after the newer one had
+  pruned, the older one's post step found its recorded entries already gone, and both new
+  entries stayed until the next manifest change. Which of the two holds the newer commit's
+  dependencies cannot be told (an entry names no commit, and rust-cache does not output the key
+  it saved), so the rule is the one a restore already follows: a restore-key match takes the
+  entry created last, and deleting the others never changes what a fallback restore gets. The
+  cost is at most one exact hit lost: the next run with that entry's manifests restores the kept
+  one, rebuilds what differs, and saves again. That job needs `actions: write` (the repository's
   default token is read-only), and so does each `base-changed.yml` call of a workflow with such a
   job. A failed list or delete only warns. `test_ci_caches.py` (in the `fmt` check) fails if a
   saving cache has no prune step, if the step is not just before the cache step with the save's
@@ -431,7 +476,9 @@ correctness resting on mtimes again.
   `node --test` on `prune.test.js`, the delete decision's tests. Next section: why.
 - Each job has its own `shared-key` (`clippy`, `clippy-wasm`, `clippy-android`,
   `test-wasm-deps-opt1`, `android`, `macos`, `test-deps-opt1`, `test-gpu-deps-opt1`, `docs`,
-  `perf`, `visual`). The key also hashes the toolchain, every `Cargo.toml`/`Cargo.lock` and the
+  `perf`, `visual`). `check-freebsd` has no cargo cache: the 10 GB was already full when it was
+  added (10.8 GB in use on 2026-12-15, `test-gpu-deps-opt1`'s entry evicted), and it builds
+  cold well inside the per-PR tier's longest job ("The cross-platform lints"). The key also hashes the toolchain, every `Cargo.toml`/`Cargo.lock` and the
   `CARGO_*`/`RUST*` environment. The `-deps-opt1` suffix names the dependencies' opt-level, which
   rust-cache cannot see (next section).
 
