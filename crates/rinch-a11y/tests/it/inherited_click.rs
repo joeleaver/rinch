@@ -3,7 +3,7 @@
 //! by `title` that still announces its text.
 
 use accesskit::{Action, Role};
-use rinch_core::dom::DomContent;
+use rinch_core::dom::{DomContent, DomTree};
 
 use crate::support::Harness;
 
@@ -95,4 +95,56 @@ fn a_live_region_named_by_its_title_announces_its_text() {
     h.sync();
     assert_eq!(h.node("#r").label().as_deref(), Some("Saving"));
     assert_eq!(h.node("#a").label().as_deref(), Some("Fixed"));
+}
+
+/// HTML exempts a disabled fieldset's first `<legend>` child from its
+/// disabling, so what is inside it is clicked through to an ancestor's
+/// handler as the shell would (#3715). Chrome offers its click-ancestor
+/// action there (Chrome 159, `chrome://accessibility`).
+#[test]
+fn a_disabled_fieldsets_first_legend_still_clicks_through() {
+    let h = Harness::new(
+        r#"<div data-rid="7"><fieldset id="f" disabled>
+             <legend id="l"><span id="s">In legend</span></legend>
+             <span id="b">In body</span>
+             <legend id="l2"><span id="s2">Second legend</span></legend>
+             <div><legend id="deep"><span id="s3">Not a child</span></legend></div>
+           </fieldset></div>
+           <div data-rid="8"><fieldset data-disabled><legend><span id="d">Data</span></legend></fieldset></div>
+           <div data-rid="9"><fieldset aria-disabled="true"><legend><span id="a">Aria</span></legend></fieldset></div>"#,
+    );
+    assert!(clicks(&h, "#l"));
+    assert!(clicks(&h, "#s"));
+    assert!(text_clicks(&h, "#s"));
+    assert!(clicks(&h, "#d"));
+    for sel in ["#f", "#b", "#l2", "#s2", "#deep", "#s3", "#a"] {
+        assert!(!clicks(&h, sel), "{sel}");
+    }
+}
+
+#[test]
+fn a_legend_put_first_takes_the_exemption_from_the_old_one() {
+    let mut h = Harness::new(
+        r#"<div data-rid="7"><fieldset id="f" disabled><legend id="l"><span id="s">Old</span></legend></fieldset></div>"#,
+    );
+    assert!(clicks(&h, "#s"));
+    let f = h.dom("#f");
+    let old = h.dom("#l");
+    let new = h.doc.create_element("legend");
+    h.doc.set_attribute(new, "id", "n");
+    let span = h.doc.create_element("span");
+    h.doc.set_attribute(span, "id", "ns");
+    h.doc.append_child(new, span);
+    h.doc.insert_before(f, new, old);
+    h.sync();
+    assert!(clicks(&h, "#ns"));
+    assert!(!clicks(&h, "#s"), "no longer the first legend");
+    h.doc.remove_child(f, new);
+    h.sync();
+    assert!(clicks(&h, "#s"));
+    // And `disabled` becoming `aria-disabled` takes it away.
+    h.doc.remove_attribute(f, "disabled");
+    h.set_attr("#f", "aria-disabled", "true");
+    h.sync();
+    assert!(!clicks(&h, "#s"));
 }

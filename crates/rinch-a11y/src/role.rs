@@ -1,36 +1,40 @@
 //! Roles (design 2.2): which DOM nodes are emitted, and what each one is.
 
 use accesskit::Role;
-use rinch_dom::node::RawNodeId;
-use rinch_dom::{Node, NodeTree};
+use rinch_dom::Node;
 
-/// Whether an ancestor of `node` is sectioning content or `main`, or has
-/// the role of one (`article`, `complementary`, `main`, `navigation`,
-/// `region`), which takes the landmark from a `header` or `footer` inside it
-/// (HTML-AAM). Each ancestor read is recorded in `read`: a `role` written on
-/// one later re-derives the header (`Deps::attrs`).
-fn in_sectioning(tree: &NodeTree, node: &Node, read: &mut Vec<RawNodeId>) -> bool {
+use crate::derive::{Ctx, Deps};
+
+/// Whether an ancestor of `node` takes the landmark from a `header` or
+/// `footer` inside it, as Chrome decides it (measured in Chrome 159, #3715):
+/// an ancestor whose role is `article`, `complementary`, `main` or
+/// `navigation`, written or implicit, or one that is `section` (named or
+/// not) with no role of its own. Its role is what counts, not its tag:
+/// `<section role="none">` and `<nav role="button">` take nothing, and a
+/// `region`, written or a named `<section role="region">`, takes nothing
+/// either, though HTML-AAM lists it. Each ancestor read is recorded in
+/// `deps.attrs` (a `role`, a name written on one later re-derives the
+/// header), and the ids a region's `aria-labelledby` looked up in
+/// `deps.ids`.
+fn in_sectioning(ctx: &Ctx<'_>, node: &Node, deps: &mut Deps) -> bool {
     let mut cur = node.parent;
     while let Some(p) = cur {
-        let Some(n) = tree.get(p) else { return false };
-        if matches!(
-            n.tag(),
-            Some("article" | "aside" | "main" | "nav" | "section")
-        ) {
-            return true;
-        }
+        let Some(n) = ctx.tree.get(p) else {
+            return false;
+        };
         if n.is_element() {
-            read.push(p);
-            if matches!(
-                explicit_role(n),
-                Some(
-                    Role::Article
-                        | Role::Complementary
-                        | Role::Main
-                        | Role::Navigation
-                        | Role::Region
-                )
-            ) {
+            deps.attrs.push(p);
+            let scopes = match explicit_role(ctx, n, deps) {
+                Some(role) => matches!(
+                    role,
+                    Role::Article | Role::Complementary | Role::Main | Role::Navigation
+                ),
+                None => matches!(
+                    n.tag(),
+                    Some("article" | "aside" | "main" | "nav" | "section")
+                ),
+            };
+            if scopes {
                 return true;
             }
         }
@@ -40,12 +44,41 @@ fn in_sectioning(tree: &NodeTree, node: &Node, read: &mut Vec<RawNodeId>) -> boo
 }
 
 /// The role `node`'s `role` attribute names: its first token AccessKit
-/// knows, as ARIA says.
-fn explicit_role(node: &Node) -> Option<Role> {
+/// knows, as ARIA says. `region` counts only on an element with a name
+/// ([`region_is_named`]); without one Chrome passes over it to the next
+/// token, or to the element's own role.
+fn explicit_role(ctx: &Ctx<'_>, node: &Node, deps: &mut Deps) -> Option<Role> {
     node.attributes()
         .get("role")?
         .split_ascii_whitespace()
-        .find_map(|t| aria_role(&t.to_ascii_lowercase(), node))
+        .find_map(|t| match aria_role(&t.to_ascii_lowercase(), node)? {
+            Role::Region if !region_is_named(ctx, node, deps) => None,
+            role => Some(role),
+        })
+}
+
+/// Whether a `region` (a `<section>`, or `role="region"`) has the name that
+/// makes it one, as Chrome reads it (measured in Chrome 159, #3715): an
+/// `aria-label` with more than white space, a `title` attribute (even an
+/// empty one), or an `aria-labelledby` naming an element that exists (even
+/// an empty or hidden one). Each id looked up is recorded in `deps.ids`, so
+/// a target that arrives or leaves re-derives the reader.
+fn region_is_named(ctx: &Ctx<'_>, node: &Node, deps: &mut Deps) -> bool {
+    let attrs = node.attributes();
+    if attrs
+        .get("aria-label")
+        .is_some_and(|l| !l.trim().is_empty())
+        || attrs.contains_key("title")
+    {
+        return true;
+    }
+    let Some(ids) = attrs.get("aria-labelledby") else {
+        return false;
+    };
+    ids.split_ascii_whitespace().any(|id| {
+        deps.ids.push(id.to_string());
+        ctx.index.element_by_id(ctx.tree, id).is_some()
+    })
 }
 
 /// Whether `node` gets an AccessKit node at all. Comments and the document's
@@ -82,9 +115,10 @@ pub(crate) fn input_type(node: &Node) -> String {
 
 /// The role of an element. A text node is a [`Role::Label`] and the document
 /// a [`Role::Window`]; both are decided by the caller. The ancestors whose
-/// attributes decided it (a `header`'s or `footer`'s) are pushed to `read`.
-pub(crate) fn element_role(tree: &NodeTree, node: &Node, read: &mut Vec<RawNodeId>) -> Role {
-    if let Some(role) = explicit_role(node) {
+/// attributes decided it (a `header`'s or `footer`'s) are pushed to
+/// `deps.attrs`, and the ids a region's name looked up to `deps.ids`.
+pub(crate) fn element_role(ctx: &Ctx<'_>, node: &Node, deps: &mut Deps) -> Role {
+    if let Some(role) = explicit_role(ctx, node, deps) {
         return role;
     }
     let attrs = node.attributes();
@@ -136,10 +170,10 @@ pub(crate) fn element_role(tree: &NodeTree, node: &Node, read: &mut Vec<RawNodeI
         "main" => Role::Main,
         // A landmark only at the page's level (HTML-AAM): inside sectioning
         // content or `main`, a card's header is a plain container.
-        "header" if !in_sectioning(tree, node, read) => Role::Banner,
-        "footer" if !in_sectioning(tree, node, read) => Role::ContentInfo,
+        "header" if !in_sectioning(ctx, node, deps) => Role::Banner,
+        "footer" if !in_sectioning(ctx, node, deps) => Role::ContentInfo,
         "aside" => Role::Complementary,
-        "section" if has("aria-label") || has("aria-labelledby") => Role::Region,
+        "section" if region_is_named(ctx, node, deps) => Role::Region,
         "article" => Role::Article,
         // A form is a landmark only when it has a name (HTML-AAM).
         "form" if has("aria-label") || has("aria-labelledby") || has("title") => Role::Form,

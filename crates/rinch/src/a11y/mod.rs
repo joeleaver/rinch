@@ -56,6 +56,11 @@ pub(crate) struct WindowA11y {
     /// be the whole tree.
     needs_full: Arc<AtomicBool>,
     active: Option<Active>,
+    /// Whether the window moved or was resized since the adapter last had
+    /// its screen bounds (#3706). While no assistive technology listens
+    /// they are not read (an X11 round trip each, and nobody to use them):
+    /// a move only sets this, and [`Self::activate`] sends them.
+    bounds_stale: bool,
 }
 
 /// What a window keeps while an assistive technology listens.
@@ -77,6 +82,7 @@ impl WindowA11y {
             adapter: adapter::Adapter::new(window, Arc::clone(&needs_full)),
             needs_full,
             active: None,
+            bounds_stale: true,
         }
     }
 
@@ -86,15 +92,34 @@ impl WindowA11y {
     pub(crate) fn attached_for_tests(window: u64, app: &RinchApp) -> Self {
         let mut a11y = Self::new(window);
         a11y.adapter.attach();
-        a11y.activate(app);
+        a11y.activate(app, None);
         a11y.sync(app, "Window", 1.0);
         a11y.adapter.sent.clear();
         a11y
     }
 
+    /// What the real adapter's activation does on its thread, or the
+    /// assistive technology leaving it (`on == false`), for the shell's
+    /// tests: the test then delivers `A11yActivate`/`A11yDeactivate` itself.
+    #[cfg(test)]
+    pub(crate) fn set_listening_for_tests(&mut self, on: bool) {
+        if on {
+            self.adapter.attach();
+        } else {
+            self.adapter.active = false;
+        }
+    }
+
     /// An assistive technology attached: record the document's changes and
-    /// build its tree. The next [`Self::sync`] sends the whole tree.
-    pub(crate) fn activate(&mut self, app: &RinchApp) {
+    /// build its tree. The next [`Self::sync`] sends the whole tree. If
+    /// `window` moved since its bounds were last sent (or they never were),
+    /// they are read and sent now.
+    pub(crate) fn activate(&mut self, app: &RinchApp, window: Option<&dyn winit::window::Window>) {
+        if self.bounds_stale
+            && let Some(window) = window
+        {
+            self.send_window_bounds(window);
+        }
         let doc_key = app.doc_key();
         let Some(doc) = app.doc.as_ref() else { return };
         let mut doc = doc.borrow_mut();
@@ -117,14 +142,26 @@ impl WindowA11y {
         self.adapter.set_window_focused(focused);
     }
 
+    /// `window` was moved or resized (`Moved`, `SurfaceResized`,
+    /// `ScaleFactorChanged`). While an assistive technology listens its
+    /// screen bounds are sent at once; otherwise they are only marked stale,
+    /// and [`Self::activate`] sends them (#3706).
+    pub(crate) fn window_moved(&mut self, window: &dyn winit::window::Window) {
+        if self.active.is_some() {
+            self.send_window_bounds(window);
+        } else {
+            self.bounds_stale = true;
+        }
+    }
+
     /// Tell the adapter where `window` is on the screen, so AT-SPI's screen
-    /// coordinates are the page's plus the surface's origin. Called when the
-    /// bridge is made and on each `Moved`/`SurfaceResized`, never per frame.
-    /// Where the position cannot be known ([`adapter::WindowBounds::of`]:
-    /// Wayland, popups) the origin sent is zero, with the real sizes.
-    pub(crate) fn set_window_bounds(&mut self, window: &dyn winit::window::Window) {
+    /// coordinates are the page's plus the surface's origin. Where the
+    /// position cannot be known ([`adapter::WindowBounds::of`]: Wayland,
+    /// popups) the origin sent is zero, with the real sizes.
+    fn send_window_bounds(&mut self, window: &dyn winit::window::Window) {
         self.adapter
             .set_root_window_bounds(adapter::WindowBounds::of(window));
+        self.bounds_stale = false;
     }
 
     /// The fake adapter's record, for the shell's tests: the last window

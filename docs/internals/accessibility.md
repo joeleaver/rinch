@@ -136,10 +136,26 @@ walks its subtree whole, since descendants inherit the value.
 
 **Attribute dependencies.** Besides subtrees and ids, a derivation can read
 another element's own attributes (`Deps::attrs`, watched in `watch_attrs`):
-a `header`'s or `footer`'s ancestors, whose `role` (`article`,
-`complementary`, `main`, `navigation`, `region`, as HTML-AAM lists them) takes
-the landmark away like a sectioning element does. A write to one of them
-re-derives the header, not everything under it.
+a `header`'s or `footer`'s ancestors, whose role takes the landmark away. A
+write to one of them re-derives the header, not everything under it.
+
+**Landmark scoping and regions** (`role.rs`, #3715, measured in Chrome 159).
+A `header` is `Banner` and a `footer` `ContentInfo` unless an ancestor's
+*role* is `article`, `complementary`, `main` or `navigation` (written or
+implicit), or the ancestor is a `<section>` with no role of its own. Its role
+counts, not its tag: `<section role="none">` and `<nav role="button">` take
+nothing. A `region` takes nothing either, though HTML-AAM lists it: in Chrome
+a header inside a named `<div role="region">` or `<section role="region">` is
+still the page's banner. A `region` is one only with a name
+(`region_is_named`): an `aria-label` with more than white space, any `title`
+attribute (even empty), or an `aria-labelledby` naming an element that exists
+(even an empty or hidden one). Without one, a `role="region"` token is passed
+over for the next token or the element's own role (`<div role="region">` is a
+`GenericContainer`, `<section role="region">` a plain section, which scopes a
+header), and a `<section>` is a `GenericContainer`. The ids looked up are the
+reader's `Deps::ids`, so a label target that arrives later makes the region
+one and re-derives a header under it. Chrome's own `sectionheader` and
+`sectionfooter` roles are rinch's `GenericContainer`.
 
 ## The shell: one bridge per window
 
@@ -170,9 +186,13 @@ platform adapter (`accesskit_unix` on Linux, a no-op elsewhere, a fake under
   go to it as they come. Its screen bounds (`WindowBounds::of`, in
   `a11y/adapter.rs`, read as `accesskit_winit` reads them: outer =
   `outer_position` + `outer_size`, inner = `outer_position` +
-  `surface_position` + `surface_size`, physical px) are sent when it is made
-  and on each `Moved`, `SurfaceResized` and `ScaleFactorChanged`
-  (`ShellWindow::note_a11y_bounds`), never per frame. AT-SPI measures screen
+  `surface_position` + `surface_size`, physical px) are read only while an
+  assistive technology listens (#3706; on X11 each read is a round trip):
+  `WindowA11y::activate` sends them if the window moved since they were last
+  sent (or they never were), and while it is active each `Moved`,
+  `SurfaceResized` and `ScaleFactorChanged` sends them
+  (`ShellWindow::note_a11y_bounds` → `WindowA11y::window_moved`). With no
+  assistive technology a move only marks them stale. Never per frame. AT-SPI measures screen
   coordinates from the inner origin. Where no screen position exists both
   origins are sent as zero with the real sizes (what `accesskit_winit` does
   there), so screen coordinates equal window coordinates: a Wayland
@@ -214,9 +234,16 @@ platform adapter (`accesskit_unix` on Linux, a no-op elsewhere, a fake under
   an ancestor with no disabled element between (#3683: Chrome's "click
   ancestor", which it offers on everything inside a clickable element, text
   nodes included, since AT-SPI's filter makes the generic wrapper itself
-  unreachable). Each element's `ClickGate` (handler, disabled, neither) is
-  kept as last derived (`Sent::gate`); when a write changes it, its whole
-  emitted subtree is derived again,
+  unreachable). A `<fieldset>` disabled by `disabled` (not `aria-disabled`)
+  stops it except for its first `<legend>` child's subtree, which HTML
+  exempts from the disabling, as `rinch_dom::node_is_disabled_in_tree` (the
+  shell's check before it clicks) does (#3715). Editor content inside a
+  `data-rid` container never inherits `Click`: the editor supplies its own
+  nodes (`editor.rs`), and they offer what the editor's tree gives them.
+  Each element's `ClickGate` (handler, disabled, disabled fieldset, neither)
+  is kept as last derived (`Sent::gate`); when a write changes it, its whole
+  emitted subtree is derived again, as is a disabled fieldset's when its
+  children change (its first legend may be another one now),
   `Increment`/`Decrement` for sliders and spin buttons that take focus: a
   native range `<input>`, a number one that is not read-only, or an app's own
   control (another `<input>` given one of those roles has no stepping keys),
@@ -248,7 +275,8 @@ filters generic containers and drops their change events. A region not named
 by `aria-label` or `aria-labelledby` is labelled by its text (#3683: a `title`
 becomes its description, a `<label>` or contents name gives way) (`text::subtree_text`, which records
 the region as a dependency), since AT-SPI announces a live node whose name
-changes: one text write inside the region re-derives it and renames it.
+changes: one text write inside the region re-derives it and renames it. So a
+live `<output>` named by a `<label for>` is named by its text, not the label.
 AccessKit 0.24 has no announcement API, so `aria-atomic="false"` still reads
 the whole region.
 

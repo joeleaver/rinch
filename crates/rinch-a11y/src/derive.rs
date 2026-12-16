@@ -180,7 +180,7 @@ pub(crate) fn derive_node(ctx: &Ctx<'_>, raw: RawNodeId, deps: &mut Deps) -> AkN
         }
         _ if is_invisible(node) && !is_hidden(node) => invisible_node(ctx, raw, node),
         _ => {
-            let mut role = element_role(ctx.tree, node, &mut deps.attrs);
+            let mut role = element_role(ctx, node, deps);
             let live = crate::live::live(node, role);
             if live.is_some() {
                 role = crate::live::region_role(role);

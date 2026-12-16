@@ -8,6 +8,7 @@ use accesskit::{Affine, Node as AkNode, NodeId, Role, Tree, TreeId, TreeUpdate};
 use rinch_dom::NodeTree;
 use rinch_dom::node::RawNodeId;
 
+use crate::actions::ClickGate;
 use crate::derive::{Ctx, Deps, Index, derive_node, index_keys};
 use crate::editor::EditorNodes;
 use crate::ids::{ROOT, dom_id, dom_node};
@@ -309,6 +310,7 @@ impl A11yTree {
         parents.sort_unstable();
         parents.dedup();
         let mut lists = Vec::new();
+        let mut legend_moved = Vec::new();
         for p in parents {
             let Some(sent) = self.nodes.get(&p) else {
                 continue;
@@ -331,12 +333,20 @@ impl A11yTree {
             }
             self.nodes.get_mut(&p).expect("checked").children = new;
             derive.insert(p);
+            // A disabled fieldset's first legend may be another child now,
+            // and only what is inside that one is clicked through it.
+            if tree
+                .get(p)
+                .is_some_and(|n| crate::actions::click_gate(n) == ClickGate::StopsBesideLegend)
+            {
+                legend_moved.push(p);
+            }
         }
 
         // Ids that moved, before anything reads them; and a click handler
         // or a `disabled` that came or went, which everything below it reads
         // (`actions::inherits_click`).
-        let mut regated = Vec::new();
+        let mut regated = legend_moved;
         for &a in &changes.attrs {
             let Some(sent) = self.nodes.get_mut(&a) else {
                 continue;
