@@ -46,10 +46,10 @@ pub(crate) fn take_launch_token() -> Option<String> {
 }
 
 /// Note that winit asked the compositor for `request`'s token under
-/// `serial`, for the window `window`. Only Wayland asks (Linux); elsewhere
+/// `serial`, for the window `window`. Only Wayland asks (Linux and the BSDs); elsewhere
 /// nothing is ever pending, and [`done`] and [`window_gone`] find nothing.
 #[cfg_attr(
-    all(not(target_os = "linux"), not(test)),
+    all(not(freedesktop), not(test)),
     expect(dead_code, reason = "only a Wayland window asks for a token")
 )]
 pub(crate) fn requested(serial: AsyncRequestSerial, window: Option<u64>, request: MainCallbackId) {

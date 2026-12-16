@@ -386,7 +386,7 @@ fn macos_names_buttons_and_categories_without_collisions() {
     );
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(freedesktop)]
 #[test]
 fn freedesktop_keys_never_collide_with_default() {
     use crate::notification::backend::freedesktop::{

@@ -70,7 +70,7 @@ impl Backend {
         {
             Backend::MacOs
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(freedesktop)]
         {
             use winit::platform::wayland::ActiveEventLoopExtWayland;
             if event_loop.is_wayland() {
@@ -79,7 +79,7 @@ impl Backend {
                 Backend::X11
             }
         }
-        #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+        #[cfg(not(any(target_os = "windows", target_os = "macos", freedesktop)))]
         {
             Backend::Other
         }
@@ -256,7 +256,7 @@ pub(crate) fn set_prefer_x11(prefer: bool) {
 
 /// Whether to try X11 first: asked for, and `DISPLAY` set. Whether the
 /// server then accepts the connection is [`build_event_loop`]'s question.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(freedesktop, test))]
 pub(crate) fn forces_x11(prefer: bool, display: Option<&std::ffi::OsStr>) -> bool {
     prefer && display.is_some_and(|d| !d.is_empty())
 }
@@ -271,7 +271,7 @@ pub(crate) fn forces_x11(prefer: bool, display: Option<&std::ffi::OsStr>) -> boo
 pub(crate) fn new_event_loop() -> Result<EventLoop, crate::RunError> {
     let display_named = super::run_error::display_named();
     let start_error = move |e| crate::RunError::from_event_loop_start(e, display_named);
-    #[cfg(target_os = "linux")]
+    #[cfg(freedesktop)]
     {
         let display = std::env::var_os("DISPLAY");
         let try_x11 = forces_x11(PREFER_X11.load(Ordering::Relaxed), display.as_deref());
@@ -307,7 +307,7 @@ pub(crate) fn new_event_loop() -> Result<EventLoop, crate::RunError> {
 /// loop as made before it opens the display, so a second try answers
 /// "EventLoop can't be recreated" rather than why X11 refused (#2761
 /// review). X11's own error is the answer then.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(freedesktop, test))]
 pub(crate) fn build_event_loop<T, E: std::fmt::Display>(
     try_x11: bool,
     wayland_named: bool,
@@ -328,7 +328,7 @@ pub(crate) fn build_event_loop<T, E: std::fmt::Display>(
 }
 
 /// Fold the overlay steps, and the platform attributes rinch always sets on
-/// Linux, into `attrs`: the Wayland `app_id` (`wayland_app_id`, always
+/// Linux and the BSDs, into `attrs`: the Wayland `app_id` (`wayland_app_id`, always
 /// resolved) and the X11 `WM_CLASS` (`x11_class`: only an explicit
 /// `WindowProps::app_id`; without one winit's default — `argv[0]`'s file
 /// name, `RESOURCE_NAME` for the instance — is kept, as it always was).
@@ -366,7 +366,7 @@ pub(crate) fn apply_to_attributes(
     // One platform-attributes box per window, read by whichever backend the
     // event loop runs on — X11 discards a Wayland box, which is how an
     // explicit app_id used to miss WM_CLASS.
-    #[cfg(target_os = "linux")]
+    #[cfg(freedesktop)]
     if backend == Backend::X11 {
         if let Some(class) = x11_class {
             use winit::platform::x11::WindowAttributesX11;
@@ -548,7 +548,7 @@ pub(crate) fn after_create(window: &dyn Window, steps: WindowSteps, always_on_to
                 skip_taskbar,
                 sticky,
             } => {
-                #[cfg(target_os = "linux")]
+                #[cfg(freedesktop)]
                 if let Err(e) = x11::set_hints(window, no_input, skip_taskbar, sticky) {
                     tracing::warn!("Could not set the X11 overlay hints: {e}");
                 }
@@ -601,7 +601,7 @@ pub(crate) fn set_input_region(
     scale: f64,
     commit: bool,
 ) -> bool {
-    #[cfg(target_os = "linux")]
+    #[cfg(freedesktop)]
     {
         let px = rects.map(|r| crate::app::input_region::to_pixels(r, scale));
         match x11::set_input_shape(window, px.as_deref()) {
@@ -647,7 +647,7 @@ pub(crate) fn set_input_region(
 /// winit's answer, which walks the parent windows. Elsewhere winit's answer;
 /// `None` where there is none (Wayland).
 pub(crate) fn outer_position(window: &dyn Window) -> Option<winit::dpi::PhysicalPosition<i32>> {
-    #[cfg(target_os = "linux")]
+    #[cfg(freedesktop)]
     match x11::frame_origin(window) {
         Ok(Some((x, y))) => return Some(winit::dpi::PhysicalPosition::new(x, y)),
         Ok(None) => {} // not an X11 window, or no frame extents published
@@ -659,7 +659,7 @@ pub(crate) fn outer_position(window: &dyn Window) -> Option<winit::dpi::Physical
 /// The desktop rectangle of the X11 monitor whose RandR CRTC is `crtc`
 /// (winit's `MonitorHandle::native_id` there), `(x, y, width, height)`; `None`
 /// when it cannot be read.
-#[cfg(target_os = "linux")]
+#[cfg(freedesktop)]
 pub(crate) fn x11_crtc_rect(crtc: u32) -> Option<(i32, i32, u32, u32)> {
     match x11::crtc_rect(crtc) {
         Ok(rect) => rect,
@@ -670,7 +670,7 @@ pub(crate) fn x11_crtc_rect(crtc: u32) -> Option<(i32, i32, u32, u32)> {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(freedesktop)]
 mod x11 {
     use std::cell::RefCell;
     use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -1140,7 +1140,7 @@ mod win32 {
 /// #1884: the RandR CRTC rectangles off a live X server (`$DISPLAY`), as
 /// `connected_monitors` reads them, against RandR's own monitor list. Read
 /// only. `cargo test -p rinch --lib live_crtc -- --ignored`.
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, freedesktop))]
 mod live_crtc {
     use x11rb::connection::Connection;
     use x11rb::protocol::randr::ConnectionExt as _;
@@ -1307,7 +1307,7 @@ mod tests {
 
     /// The X11 hints on a real X server: needs `DISPLAY` (Xvfb or XWayland).
     /// `cargo test -p rinch --lib overlay_window -- --ignored`.
-    #[cfg(target_os = "linux")]
+    #[cfg(freedesktop)]
     #[test]
     #[ignore = "needs an X server (DISPLAY)"]
     fn x11_hints_land_on_the_window() {
@@ -1401,7 +1401,7 @@ mod tests {
     }
 
     /// The X11 window id behind a winit window, for the X tests.
-    #[cfg(target_os = "linux")]
+    #[cfg(freedesktop)]
     fn test_xid(w: &dyn Window) -> u32 {
         use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
         match w.window_handle().unwrap().as_raw() {
@@ -1414,7 +1414,7 @@ mod tests {
     /// Real winit X11 windows (never mapped: this may run on someone's
     /// desktop), created by an `ApplicationHandler` that hands each one to
     /// `make`. Built from the review of PR #1525.
-    #[cfg(target_os = "linux")]
+    #[cfg(freedesktop)]
     fn with_x11_windows(
         make: impl FnMut(&dyn ActiveEventLoop) -> Vec<std::sync::Arc<dyn Window>> + 'static,
     ) -> Vec<std::sync::Arc<dyn Window>> {
@@ -1479,7 +1479,7 @@ mod tests {
     ///   winit (`argv[0]`), as before #1519.
     ///
     /// `cargo test -p rinch --lib overlay_window -- --ignored`.
-    #[cfg(target_os = "linux")]
+    #[cfg(freedesktop)]
     #[test]
     #[ignore = "needs an X server (DISPLAY)"]
     fn x11_overlay_windows_on_a_real_server() {

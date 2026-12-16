@@ -821,7 +821,7 @@ fn output_size_of(window: &dyn winit::window::Window) -> Option<(f64, f64)> {
 /// Set `window`'s layer keyboard interactivity (Wayland). Answers whether it
 /// could be set.
 fn set_layer_keyboard(window: &ShellWindow, keyboard: LayerKeyboard) -> bool {
-    #[cfg(target_os = "linux")]
+    #[cfg(freedesktop)]
     if let Some(w) = &window.window {
         use winit::platform::wayland::WindowExtWayland;
         w.raw()
@@ -840,7 +840,7 @@ fn reposition(
     window: &dyn winit::window::Window,
     positioner: winit::window::WindowPositioner,
 ) -> bool {
-    #[cfg(target_os = "linux")]
+    #[cfg(freedesktop)]
     {
         use winit::platform::wayland::WindowExtWayland;
         match window.request_popup_reposition(Some(positioner), None) {

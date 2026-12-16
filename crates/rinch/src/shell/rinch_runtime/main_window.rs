@@ -22,11 +22,11 @@ pub(super) struct StoredLayer {
 }
 
 /// A window's Wayland app id from its `props`: `WindowProps::app_id`, else
-/// the one derived from the executable. `None` off Linux.
+/// the one derived from the executable. `None` off Linux and the BSDs.
 fn wayland_app_id_of(props: &rinch_core::element::WindowProps) -> Option<String> {
-    #[cfg(target_os = "linux")]
+    #[cfg(freedesktop)]
     return Some(resolved_app_id(props.app_id.as_deref()));
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(freedesktop))]
     {
         let _ = props;
         None
@@ -54,7 +54,7 @@ impl ShellWindow {
         // app_id on Wayland (always resolved) and WM_CLASS on X11 (only an
         // explicit app_id; winit's argv[0] default otherwise, as before).
         let app_id = self.wayland_app_id();
-        #[cfg(target_os = "linux")]
+        #[cfg(freedesktop)]
         if let Some(id) = &app_id {
             *WINDOW_APP_ID.lock().unwrap_or_else(|p| p.into_inner()) = Some(id.clone());
         }
@@ -92,7 +92,7 @@ impl ShellWindow {
                 }
                 // On Wayland, write icon to a temp file and install a .desktop entry
                 // so the compositor can find it via the app_id.
-                #[cfg(target_os = "linux")]
+                #[cfg(freedesktop)]
                 if first {
                     let app_id = resolved_app_id(props.app_id.as_deref());
                     install_wayland_icon(&app_id, icon_data);
@@ -256,7 +256,7 @@ impl ShellWindow {
     }
 
     /// The window's Wayland app id ([`wayland_app_id_of`] its props). `None`
-    /// for a window without props, and off Linux.
+    /// for a window without props, and off Linux and the BSDs.
     fn wayland_app_id(&self) -> Option<String> {
         self.app.window_props.as_ref().and_then(wayland_app_id_of)
     }
@@ -320,7 +320,7 @@ impl ShellWindow {
     /// move.
     pub(super) fn place_layer(&mut self, position: (f64, f64)) {
         let placed = self.note_layer_placement(position);
-        #[cfg(target_os = "linux")]
+        #[cfg(freedesktop)]
         if let Some(w) = self.window.as_ref().filter(|_| placed) {
             use winit::platform::wayland::{LayerShellAnchor, WindowExtWayland};
             let raw = w.raw();
@@ -328,7 +328,7 @@ impl ShellWindow {
             // Confirmed by a `WindowEvent::Moved` (`layer_moved`).
             raw.set_layer_shell_margins(crate::shell::layer_shell::margins(position));
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(freedesktop))]
         let _ = placed;
     }
 

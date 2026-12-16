@@ -71,7 +71,7 @@ pub(crate) use content_window::content_max_of;
 #[cfg(feature = "testing")]
 pub(crate) use open_windows::ChildWindow;
 mod debug;
-#[cfg(target_os = "linux")]
+#[cfg(freedesktop)]
 mod desktop_entry;
 #[cfg(feature = "gpu-renderer")]
 mod device_loss;
@@ -121,9 +121,9 @@ mod text_only_key_2848_tests;
 mod zoom_tests;
 
 pub(crate) use app_identity::*;
-#[cfg(all(target_os = "linux", feature = "global-hotkeys"))]
+#[cfg(all(freedesktop, feature = "global-hotkeys"))]
 pub(crate) use desktop_entry::ensure_desktop_entry;
-#[cfg(target_os = "linux")]
+#[cfg(freedesktop)]
 pub(crate) use desktop_entry::{install_wayland_icon, retire_shadowing_stub};
 pub use entry::*;
 use main_window::*;

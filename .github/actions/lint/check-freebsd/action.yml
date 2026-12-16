@@ -9,8 +9,9 @@ description: >-
 # has code under `cfg(any(target_os = "linux", target_os = "freebsd", …))`
 # for them: the X11 held-buttons query (`shell/held_buttons`, #3661), rfd's
 # portal runtime (`dialogs::portal_runtime`), the tray and the DOM menu bar
-# (the `freedesktop` cfg alias, #3716), the tokio, ksni and x11rb dependency
-# tables. Nothing else builds that cfg on a BSD, so a Linux-only API (a
+# (the `freedesktop` cfg alias, #3716), notifications, global hotkeys and
+# the winit X11/Wayland shell (a window's app id, layer shell, overlays;
+# #3723), the tokio, ksni and x11rb dependency tables. Nothing else builds that cfg on a BSD, so a Linux-only API (a
 # `libc` call, a `/proc` path, a Linux-only crate) slipping into it would go
 # unseen. `x86_64-unknown-freebsd` stands for the four: every BSD cfg in
 # the tree names them together, and of the two BSDs whose standard library
@@ -38,9 +39,9 @@ description: >-
 # native menus: muda's GTK 3 backend, there since muda 0.17.2 (#3716), so the
 # GTK development packages are installed below for the gtk-rs build
 # scripts, which ask pkg-config as fontconfig's does. The tray is ksni's
-# StatusNotifierItem, as on Linux. `notifications` and `global-hotkeys`
-# compile but have no BSD backend, so their plumbing is dead code there;
-# they are left out until they get one (#3723).
+# StatusNotifierItem, as on Linux. `notifications` and `global-hotkeys` are
+# in the first set: the freedesktop notification service (or its portal) and
+# the X11 grabs or the GlobalShortcuts portal, as on Linux (#3723).
 #
 # No cargo cache (docs/internals/ci.md, "The cargo caches"): the
 # repository's 10 GB was already full when this job was added, and one
@@ -74,7 +75,7 @@ runs:
       run: |
         target=x86_64-unknown-freebsd
         cargo clippy -p rinch --lib --tests --target "$target" \
-          --features system-tray,components,theme,file-dialogs,clipboard,a11y,video,html \
+          --features system-tray,components,theme,file-dialogs,clipboard,a11y,video,html,notifications,global-hotkeys \
           -- -D warnings
         cargo clippy -p rinch --lib --tests --target "$target" -- -D warnings
         cargo clippy -p rinch --lib --tests --target "$target" --no-default-features \

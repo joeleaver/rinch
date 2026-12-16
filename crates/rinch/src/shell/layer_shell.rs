@@ -124,7 +124,7 @@ impl LayerRequest {
 
     /// The overlay in the fork's terms, as [`LayerSpec::to_winit`] sends it
     /// (the shell goes through [`LayerSpec`]; the tests read this).
-    #[cfg(all(target_os = "linux", test))]
+    #[cfg(all(freedesktop, test))]
     pub(crate) fn to_winit(&self) -> winit::platform::wayland::LayerShellAttributes {
         surface_to_winit(&self.surface(), &self.namespace)
     }
@@ -177,7 +177,7 @@ impl LayerSpec {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(freedesktop)]
     pub(crate) fn to_winit(&self) -> winit::platform::wayland::LayerShellAttributes {
         warn_unassignable(&self.surface);
         surface_to_winit(&self.surface, &self.namespace)
@@ -234,12 +234,12 @@ pub(crate) fn placement_sets(position: (f64, f64)) -> [LayerSet; 2] {
 }
 
 /// The top/left margins for a top-left position, in the fork's type.
-#[cfg(target_os = "linux")]
+#[cfg(freedesktop)]
 pub(crate) fn margins(position: (f64, f64)) -> winit::platform::wayland::LayerShellMargins {
     winit_margins(position_margins(position))
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(freedesktop)]
 fn winit_margins(m: LayerMargins) -> winit::platform::wayland::LayerShellMargins {
     winit::platform::wayland::LayerShellMargins {
         top: m.top,
@@ -249,7 +249,7 @@ fn winit_margins(m: LayerMargins) -> winit::platform::wayland::LayerShellMargins
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(freedesktop)]
 fn winit_anchor(a: LayerAnchor) -> winit::platform::wayland::LayerShellAnchor {
     winit::platform::wayland::LayerShellAnchor {
         top: a.top,
@@ -259,7 +259,7 @@ fn winit_anchor(a: LayerAnchor) -> winit::platform::wayland::LayerShellAnchor {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(freedesktop)]
 fn winit_layer(layer: LayerShellLayer) -> winit::platform::wayland::LayerShellLayer {
     use winit::platform::wayland::LayerShellLayer as L;
     match layer {
@@ -270,7 +270,7 @@ fn winit_layer(layer: LayerShellLayer) -> winit::platform::wayland::LayerShellLa
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(freedesktop)]
 pub(crate) fn winit_keyboard(
     k: LayerKeyboard,
 ) -> winit::platform::wayland::LayerShellKeyboardInteractivity {
@@ -282,7 +282,7 @@ pub(crate) fn winit_keyboard(
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(freedesktop)]
 fn winit_axes(a: LayerAxes) -> winit::platform::wayland::LayerShellCompositorSize {
     winit::platform::wayland::LayerShellCompositorSize {
         width: a.width,
@@ -291,7 +291,7 @@ fn winit_axes(a: LayerAxes) -> winit::platform::wayland::LayerShellCompositorSiz
 }
 
 /// A [`LayerSurface`] in the fork's terms.
-#[cfg(target_os = "linux")]
+#[cfg(freedesktop)]
 pub(crate) fn surface_to_winit(
     surface: &LayerSurface,
     namespace: &str,
@@ -413,7 +413,7 @@ impl NamespaceKept {
 /// one of them, so they reach the compositor in one commit.
 ///
 /// [`LayerShellChanges`]: winit::platform::wayland::LayerShellChanges
-#[cfg(target_os = "linux")]
+#[cfg(freedesktop)]
 pub(crate) fn winit_changes(sets: &[LayerSet]) -> winit::platform::wayland::LayerShellChanges {
     let mut changes = winit::platform::wayland::LayerShellChanges::default();
     for set in sets {
@@ -469,13 +469,13 @@ impl LayerTurn {
         match self {
             Self::Nothing => None,
             Self::Size(size) => window.request_surface_size(size),
-            #[cfg(target_os = "linux")]
+            #[cfg(freedesktop)]
             Self::Changes(sets, size) => {
                 use winit::platform::wayland::WindowExtWayland;
                 window.set_layer_shell_changes_and_size(winit_changes(&sets), size)
             }
             // No layer shell: only the size means anything.
-            #[cfg(not(target_os = "linux"))]
+            #[cfg(not(freedesktop))]
             Self::Changes(_, size) => size.and_then(|size| window.request_surface_size(size)),
         }
     }
@@ -559,7 +559,7 @@ pub(crate) fn stale_output_id(
 pub(crate) fn window_roles_of(
     event_loop: &dyn winit::event_loop::ActiveEventLoop,
 ) -> crate::window::WindowRoles {
-    #[cfg(target_os = "linux")]
+    #[cfg(freedesktop)]
     if Backend::of(event_loop) == Backend::Wayland {
         use winit::platform::wayland::ActiveEventLoopExtWayland;
         let globals = event_loop.wayland_globals();
@@ -573,7 +573,7 @@ pub(crate) fn window_roles_of(
 
 /// The surface kind `window` got.
 pub(crate) fn surface_kind_of(window: &dyn winit::window::Window) -> WindowSurfaceKind {
-    #[cfg(target_os = "linux")]
+    #[cfg(freedesktop)]
     {
         use winit::platform::wayland::{WaylandSurfaceRole, WindowExtWayland};
         if window.wayland_surface_role() == Some(WaylandSurfaceRole::LayerShell) {
@@ -867,7 +867,7 @@ mod tests {
         assert!(!LayerRequest::new(&props(true, Some(true)), None, None, "a").keyboard);
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(freedesktop)]
     #[test]
     fn a_position_anchors_top_left_with_margins_and_none_centres() {
         use winit::platform::wayland::{LayerShellAnchor, LayerShellKeyboardInteractivity};
@@ -1045,7 +1045,7 @@ mod tests {
 
     /// The overlay reaches the fork exactly as before: through `LayerSpec`
     /// and through `LayerRequest` the same attributes.
-    #[cfg(target_os = "linux")]
+    #[cfg(freedesktop)]
     #[test]
     fn the_shorthands_reach_the_fork_as_before() {
         use winit::platform::wayland::{
@@ -1077,7 +1077,7 @@ mod tests {
 
     /// An explicit surface in the fork's terms: the bar reserves 32 px at
     /// the bottom and leaves its width to the compositor.
-    #[cfg(target_os = "linux")]
+    #[cfg(freedesktop)]
     #[test]
     fn an_explicit_surface_reaches_the_fork_field_for_field() {
         use winit::platform::wayland::{LayerShellCompositorSize, LayerShellKeyboardInteractivity};
@@ -1281,7 +1281,7 @@ mod tests {
 
     /// A move to the other edge with a new margin and zone is one set of
     /// changes for the fork: one commit, every property in it.
-    #[cfg(target_os = "linux")]
+    #[cfg(freedesktop)]
     #[test]
     fn a_change_of_several_properties_is_one_set_of_changes() {
         let moved = LayerSurface {
@@ -1339,7 +1339,7 @@ mod tests {
     }
 
     /// #2821: the namespace is what reaches the fork.
-    #[cfg(target_os = "linux")]
+    #[cfg(freedesktop)]
     #[test]
     fn the_namespace_reaches_the_fork() {
         let spec = LayerSpec::for_window(

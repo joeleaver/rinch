@@ -236,7 +236,7 @@ impl From<String> for HotkeySpec {
 
 /// What a backend is told about a binding besides its shortcut.
 #[derive(Clone, Debug)]
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))] // the portal reads it
+#[cfg_attr(not(freedesktop), allow(dead_code))] // the portal reads it
 pub(crate) struct Meta {
     pub(crate) id: String,
     pub(crate) description: String,
@@ -587,21 +587,21 @@ pub fn set_write_desktop_entry(allowed: bool) {
     WRITE_DESKTOP_ENTRY.store(allowed, std::sync::atomic::Ordering::Relaxed);
 }
 
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(not(freedesktop), allow(dead_code))]
 pub(crate) fn may_write_desktop_entry() -> bool {
     WRITE_DESKTOP_ENTRY.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(not(freedesktop), allow(dead_code))]
 pub(crate) fn app_id() -> String {
     if let Some(id) = APP_ID.lock().unwrap_or_else(|p| p.into_inner()).clone() {
         return id;
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(freedesktop)]
     {
         crate::shell::rinch_runtime::current_app_id()
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(freedesktop))]
     {
         String::new()
     }
@@ -609,7 +609,7 @@ pub(crate) fn app_id() -> String {
 
 /// What a backend reports, from any thread.
 #[derive(Debug)]
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))] // `Binding`: the portal
+#[cfg_attr(not(freedesktop), allow(dead_code))] // `Binding`: the portal
 pub(crate) enum Report {
     State(HotkeyState),
     /// A `Released` after another key went down during the hold.
@@ -619,10 +619,7 @@ pub(crate) enum Report {
 
 /// Report what a [`matcher::Matcher`] pressed and released, with
 /// [`HotkeyEvent::chorded`] read from it.
-#[cfg_attr(
-    not(any(windows, target_os = "macos", target_os = "linux")),
-    allow(dead_code)
-)]
+#[cfg_attr(not(any(windows, target_os = "macos", freedesktop)), allow(dead_code))]
 pub(crate) fn report_matched(matcher: &matcher::Matcher, out: &mut Vec<(BindingKey, HotkeyState)>) {
     for (k, s) in out.drain(..) {
         let r = if s == HotkeyState::Released && matcher.chorded(k) {

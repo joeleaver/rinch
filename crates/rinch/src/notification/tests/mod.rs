@@ -452,7 +452,7 @@ pub(super) fn request(title: &str, body: &str, icon: Option<&str>) -> Request {
 mod actions;
 mod apple_pending;
 mod apple_registry;
-#[cfg(target_os = "linux")]
+#[cfg(freedesktop)]
 mod freedesktop_bus;
 mod toast_xml;
 

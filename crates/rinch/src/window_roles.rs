@@ -28,8 +28,8 @@ impl WindowRoles {
 
     /// What a Wayland compositor offers, from the interfaces its registry
     /// advertises.
-    // Only the Wayland shell (Linux) and the tests ask it.
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    // Only the Wayland shell (Linux and the BSDs) and the tests ask it.
+    #[cfg_attr(not(freedesktop), allow(dead_code))]
     pub(crate) fn of_wayland_interfaces<'a>(
         interfaces: impl IntoIterator<Item = &'a str>,
     ) -> WindowRoles {
@@ -118,7 +118,7 @@ pub fn window_roles() -> Option<WindowRoles> {
 
 /// Whether a window asked for a layer surface gets one:
 /// [`window_roles`]'s [`layer_shell`](WindowRoles::layer_shell), and `false`
-/// while that is not known yet (before the event loop starts on Linux). An
+/// while that is not known yet (before the event loop starts on Linux and the BSDs). An
 /// app that must tell "no" from "not yet" reads [`window_roles`].
 pub fn layer_shell_available() -> bool {
     window_roles().is_some_and(|roles| roles.layer_shell)

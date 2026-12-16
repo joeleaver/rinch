@@ -1,4 +1,4 @@
-//! The app's identity on Linux (its `app_id`), and decoding the window icon. Its desktop entry is `desktop_entry`'s.
+//! The app's identity on Linux and the BSDs (its `app_id`), and decoding the window icon. Its desktop entry is `desktop_entry`'s.
 
 /// Decode a PNG from raw bytes into RGBA pixel data.
 ///
@@ -44,13 +44,13 @@ pub(super) fn load_window_icon(
 /// name the application to the desktop the same way the window does (the
 /// global-shortcuts portal, `crate::hotkey`; notifications' `desktop-entry`
 /// hint, `crate::notification`).
-#[cfg(target_os = "linux")]
+#[cfg(freedesktop)]
 pub(super) static WINDOW_APP_ID: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
 /// The app id this application presents to the desktop: the window's, once
 /// one has been created, else the one a window would get with no
 /// `WindowProps::app_id`.
-#[cfg(target_os = "linux")]
+#[cfg(freedesktop)]
 #[cfg_attr(
     not(any(feature = "global-hotkeys", feature = "notifications")),
     allow(dead_code)
@@ -78,9 +78,9 @@ pub(crate) fn current_app_id() -> String {
 ///
 /// Falls back to `"rinch-app"` only when the executable path is unavailable,
 /// which is where the old behaviour came from.
-/// Linux names its windows by it; on the BSDs only the tray reads it (its
-/// item id, #1529, #3716), as their windows get no app id yet.
-#[cfg(any(target_os = "linux", all(freedesktop, feature = "system-tray")))]
+/// Linux and the BSDs name their windows by it (the BSDs since #3723), and
+/// the tray its item id (#1529, #3716).
+#[cfg(freedesktop)]
 pub(crate) fn resolved_app_id(explicit: Option<&str>) -> String {
     if let Some(id) = explicit {
         return id.to_string();
@@ -114,7 +114,7 @@ pub(crate) fn declared_app_id() -> Option<&'static str> {
 /// which is the exact failure the derivation exists to prevent. Linux
 /// executables carry no extension for a stem to usefully strip, nor do the
 /// BSDs', the only other systems this is built for.
-#[cfg(any(target_os = "linux", all(freedesktop, feature = "system-tray")))]
+#[cfg(freedesktop)]
 fn app_id_from_exe_path(path: &std::path::Path) -> Option<String> {
     path.file_name()
         .map(|name| name.to_string_lossy().into_owned())
@@ -122,7 +122,7 @@ fn app_id_from_exe_path(path: &std::path::Path) -> Option<String> {
 }
 
 /// Decode a PNG, resize to `target_size` x `target_size` with bilinear filtering, re-encode as PNG.
-#[cfg(target_os = "linux")]
+#[cfg(freedesktop)]
 pub(super) fn resize_png_icon(
     png_data: &[u8],
     target_size: u32,
@@ -198,7 +198,7 @@ pub(super) fn resize_png_icon(
 /// identity — and because `install_wayland_icon` writes
 /// `{app_id}.desktop` with `Name={app_id}`, that meant the first rinch app to
 /// ship an icon supplied the dock icon and name for all the others.
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, freedesktop))]
 mod app_id_tests {
     use super::{app_id_from_exe_path, resolved_app_id};
 
