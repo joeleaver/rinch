@@ -278,8 +278,9 @@ impl RinchApp {
     }
 
     /// Refresh element-bounds signals against the freshly-computed layout,
-    /// the scroll-size signals (#3675), the direction signals (#3735), and the document's viewport signals
-    /// with the size it was laid out at (#3662).
+    /// the scroll-size signals (#3675), the direction signals (#3735), and
+    /// the document's viewport signals with the size it was laid out at
+    /// (#3662).
     ///
     /// Measures every registered node **while holding the document borrow**,
     /// then releases it before publishing. Subscribers (e.g. timeline-style
