@@ -302,7 +302,7 @@ pub fn cancel_pending_text_selection_request(doc_key: u64, node_id: u64) {
 
 /// Consume **every** pending text-selection request posted for the given
 /// document, as `(node_id, start, end, direction)` — mirroring
-/// [`take_pending_focus_request`]'s document scoping (issue #134), but
+/// [`take_pending_focus_request`](super::take_pending_focus_request)'s document scoping (issue #134), but
 /// draining the whole per-node map rather than one slot, since a node not
 /// drained here would otherwise wait for the *next* document on this thread
 /// to drain its own (#134's hazard, applied to this channel).
