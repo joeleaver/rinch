@@ -269,8 +269,9 @@ pub(crate) fn enter_reactive_frame(root: u64, doc: u64) -> ReactiveFrameGuard {
 ///
 /// - the **document** answers [`current_dispatching_doc`], so an interceptor
 ///   the callback registers or clears is that document's (#963's rule);
-/// - the **root** is the store namespace [`use_store`]/[`use_context`]
-///   resolve (#136), so a timer armed in an embedded context reads that
+/// - the **root** is the store namespace [`use_store`](super::use_store)/
+///   [`use_context`](super::use_context) resolve (#136), so a timer armed in
+///   an embedded context reads that
 ///   context's stores.
 ///
 /// Recorded outside any document and root it re-enters none — the
