@@ -431,6 +431,7 @@ pub(super) fn span_fragment_rects<'a>(
             style.map_or((0.0, 0.0), |cs| (px(cs.margin_left), px(cs.margin_right)));
         let [bt, _, bb, _] = style.map_or([0.0; 4], inline_border_widths);
         let shift = inline_layout.element_shift(bg_span.owner, get) as f64;
+        let moved_by = inline_layout.element_vertical_align_span(bg_span.owner, get);
         // And the offset of the relative inline elements it is or is in
         // (#1425): its box moves with its text.
         let (mdx, mdy) = inline_layout.element_relative_offset(bg_span.owner, get);
@@ -455,6 +456,7 @@ pub(super) fn span_fragment_rects<'a>(
             // the white space the line hangs at its end (#2607), and the
             // atomic inlines it holds (#2597).
             let mut text_extent = content.extent(bg_span.start, bg_span.end);
+            let holds_text = text_extent.is_some();
             for &(_, x0, x1) in boxes.iter().filter(|b| b.0 == i) {
                 text_extent = Some(text_extent.map_or((x0, x1), |(a, b)| (a.min(x0), b.max(x1))));
             }
@@ -490,10 +492,29 @@ pub(super) fn span_fragment_rects<'a>(
             // line grows to hold the moved span (#1357), so the line's
             // baseline moved by the shift would count it twice.
             let at = bg_span.start.max(line_range.start);
-            let moved = if shift != 0.0 {
-                crate::ifc::span_baseline(layout, &line, at)
-            } else {
-                None
+            // An element that holds no text on the line (only an atomic
+            // inline) has no glyph run to read: its baseline is the one an
+            // atomic it holds stands on, else, for a shift by a length or a
+            // keyword parley does not place (`super`, `sub`, a percentage),
+            // the line's moved by it (#3829: Chrome 159 draws a `vertical-
+            // align: 10px` span holding only an inline-block 10px above the
+            // line's baseline, as it draws one holding text).
+            let moved = match moved_by {
+                Some(s) if shift != 0.0 || s.from_layout => {
+                    // Its own text's run, where it has text here: the byte
+                    // past an element holding none is the next text's.
+                    (holds_text && shift != 0.0)
+                        .then(|| crate::ifc::span_baseline(layout, &line, at))
+                        .flatten()
+                        .or_else(|| {
+                            let owner = bg_span.owner;
+                            inline_layout.element_baseline_by_boxes(&line, owner, get)
+                        })
+                        .or_else(|| {
+                            (!s.from_layout).then_some(line.metrics().baseline + shift as f32)
+                        })
+                }
+                _ => None,
             };
             let baseline = moved.unwrap_or(line_metrics.baseline) as f64;
             // The content area: the element's **primary** font's ascent and
