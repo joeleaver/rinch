@@ -159,10 +159,10 @@ fn a_scale_factor_change_restyles_and_repaints_in_full() {
             (FullRestyleDpr, 1),
             (FullStyleWalks, 1),
             (TaffyStyleSyncs, 216),
-            // The field's text shaped at the device scale for its glyphs and, off
-            // scale 1, at 1x for where its line stands (#3789,
-            // `form_control::field_device_origin_y`): 1 before.
-            (ShapePaint, 2),
+            // The field's text shaped at the device scale for its glyphs; where
+            // its lines stand comes from the 1x lines the scale-1 paint kept
+            // (`form_control::field_lines`, #3801): 2 before, a second 1x shape.
+            (ShapePaint, 1),
             (LayoutResolves, 1),
             (TaffyRootComputes, 1),
             (AbsBoxesVisited, 2),

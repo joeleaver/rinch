@@ -17,6 +17,8 @@ mod emoji_presentation_family_tests;
 #[cfg(feature = "software-renderer")]
 mod faux_bold_2296_tests;
 mod faux_bold_threshold_2343;
+#[cfg(feature = "software-renderer")]
+mod field_device_lines_tests;
 mod font_family_serialization_tests;
 #[cfg(feature = "software-renderer")]
 mod font_features_3305_paint_tests;

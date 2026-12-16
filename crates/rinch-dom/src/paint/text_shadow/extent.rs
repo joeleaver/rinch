@@ -36,8 +36,10 @@ pub(super) fn text_extent(
         )
     };
     if mask.is_none() && valign.is_none() {
-        for line in text.layout().lines() {
+        for (index, line) in text.layout().lines().enumerate() {
             let (top, bottom) = line_box(line.metrics());
+            let dy = text.line_dy(index);
+            let (top, bottom) = (top + dy, bottom + dy);
             // All of the line: its glyph runs' extent.
             let (mut x0, mut x1) = (f32::INFINITY, f32::NEG_INFINITY);
             for item in line.items() {
@@ -59,6 +61,8 @@ pub(super) fn text_extent(
         // never collected.
         text.for_each_line(mask, |line| {
             let (top, bottom) = line_box(line.line.metrics());
+            let dy = text.line_dy(line.index);
+            let (top, bottom) = (top + dy, bottom + dy);
             let bytes = line.glyph_bytes();
             for (glyph_run, glyphs, range) in line.glyph_runs_at() {
                 let run = glyph_run.run();

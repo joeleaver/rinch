@@ -182,3 +182,61 @@ fn a_password_fields_caret_is_measured_over_its_bullets() {
         "bullets are narrower than W: {pw6} vs {plain6}"
     );
 }
+
+/// The shell's caret rect (`input_caret_rect_with_affinity`: the context
+/// menu's anchor, the vertical arrows' x) is the caret paint draws and the
+/// DOM's caret rect reads (#3796): its top on the glyphs and its height the
+/// primary font's content area (`field_caret_height`, #3731), whatever the
+/// `line-height`. It took its height from the line box, 48 at `line-height:
+/// 48px`, where the caret is the font's content area.
+#[test]
+fn the_shells_caret_rect_is_the_painted_caret_at_any_line_height() {
+    let out: Rc<RefCell<Option<NodeHandle>>> = Rc::new(RefCell::new(None));
+    let o = out.clone();
+    let mut app = RinchApp::new(move |__scope: &mut RenderScope| {
+        let root = __scope.create_element("div");
+        let el = __scope.create_element("input");
+        el.set_attribute("value", "ab");
+        el.set_attribute(
+            "style",
+            "display: block; width: 200px; font-size: 16px; line-height: 48px; \
+             padding: 0; border: 0",
+        );
+        root.append_child(&el);
+        *o.borrow_mut() = Some(el);
+        root
+    });
+    app.mount_component(VP.0 as f32, VP.1 as f32);
+    app.resolve_and_repaint(VP.0 as f32, VP.1 as f32);
+    let el = out.borrow().clone().unwrap();
+    let id = el.node_id().0;
+    let dom = el.caret_rect_at(1).expect("a caret");
+    let painted_height = {
+        let d = app.doc.as_ref().unwrap().borrow();
+        rinch_dom::form_control::field_caret_height(d.tree.get(id).unwrap(), 1.0)
+    };
+    assert!(
+        painted_height < 30.0,
+        "positive control: the caret is shorter than the 48px line: {painted_height}"
+    );
+    let shell = {
+        let d = app.doc.as_ref().unwrap().borrow();
+        RinchApp::input_caret_rect_for_offset(
+            &d.tree,
+            &mut app.hit_test_font_cx,
+            &mut app.hit_test_layout_cx,
+            id,
+            1,
+        )
+        .expect("laid out")
+    };
+    assert!(
+        (shell.3 - painted_height).abs() < 0.01,
+        "the shell's caret height {} vs paint's {painted_height}",
+        shell.3
+    );
+    assert!(
+        (shell.1 - dom.y).abs() < 0.01 && (shell.3 - dom.height).abs() < 0.01,
+        "the shell's {shell:?} vs the DOM's {dom:?}"
+    );
+}

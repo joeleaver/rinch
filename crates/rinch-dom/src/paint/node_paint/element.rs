@@ -483,16 +483,13 @@ fn open_element(
             let value =
                 crate::form_control::control_value(&tree.nodes, node_id).unwrap_or_default();
             let scroll = crate::form_control::field_scroll(tree, font_cx, layout_cx, node_id);
-            paint_input_value(
+            super::super::field_value::paint_input_value(
                 node,
                 &value,
-                &tree.perf,
+                tree,
                 painter,
                 scale,
-                x,
-                y,
-                w,
-                h,
+                (x, y, w, h),
                 font_cx,
                 layout_cx,
                 node_transform,

@@ -2395,7 +2395,7 @@ Both painters, through the `Painter` trait alone (no new trait method):
   and in `layer_bounds`' walk (`inline_extent` for the root and its members,
   the text-leaf arm), which the overflow-clip elision, `opacity` layers and
   `drop-shadow` rasters are sized by. An `<input>`/`<textarea>` value is
-  filled and stroked as its style says (`contenteditable.rs`).
+  filled and stroked as its style says (`field_value.rs`).
   A shadow pass draws no stroke, so a blurred shadow's mask is not grown.
 - **Not done.** Selected text is not restyled (Chrome draws it in the
   `::selection` style, which drops the stroke under an author rule); a faux

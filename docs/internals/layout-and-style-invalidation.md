@@ -1517,8 +1517,9 @@ What moved, into `crates/rinch-dom/src/node/cold.rs`:
 
 - **`FormCaches`**, behind `Node::form_caches: OnceCell<Box<_>>`: a form
   control's shaping caches (`select_label_width`, `form_char_metrics`,
-  `form_label_width`, `input_line_metrics`, and `input_text_layout`, a
-  parley `Layout` of ~500 bytes). Written through `&Node` like the `Cell`s
+  `form_label_width`, `input_line_metrics`, `input_text_layout`, a
+  parley `Layout` of ~500 bytes, and `field_lines`, the 1x line boxes and
+  baselines paint stands the device-scale lines on, #3800/#3801). Written through `&Node` like the `Cell`s
   they were, so the box is allocated on a control's first write
   (`Node::form_caches_or_init`); readers ask `Node::form_caches()` and
   treat `None` as a miss. It also holds the one non-cache, an `<input>`'s

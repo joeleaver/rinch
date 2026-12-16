@@ -43,6 +43,7 @@ pub(super) fn paint_spelling_marks(
     transform: Affine,
     (text_x, text_y): (f64, f64),
     scale: f64,
+    line_dy: Option<&[f64]>,
 ) {
     let Some(line_kind) = spelling_mark_line(node) else {
         return;
@@ -56,6 +57,7 @@ pub(super) fn paint_spelling_marks(
         };
         super::text::paint_layout_mark(
             painter, layout, text_x, text_y, transform, start, end, &brush, scale, line_kind,
+            line_dy,
         );
     }
 }

@@ -23,6 +23,7 @@ mod document;
 mod drawn_text;
 mod escaping_boxes;
 mod evicted_ink;
+mod field_value;
 pub(crate) mod filter;
 mod frame_blob;
 #[cfg(feature = "glyph-atlas")]
