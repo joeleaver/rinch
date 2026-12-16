@@ -1,5 +1,5 @@
-//! What [`far_end`](super::far_end) asks of a slice: which textblocks are
-//! open at its edges, and the slice without them.
+//! What the far-end fit ([`super::far_end`]) asks of a slice: which
+//! textblocks are open at its edges, and the slice without them.
 
 use super::*;
 
