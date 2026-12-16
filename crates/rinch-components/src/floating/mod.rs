@@ -118,9 +118,10 @@ pub(crate) fn arm(f: Floating, opened: Rc<dyn Fn() -> bool>) {
     let state: Rc<RefCell<Open>> = Rc::new(RefCell::new(Open::default()));
     let written: Rc<Record> = Rc::new(RefCell::new(Vec::new()));
     let was_open = Cell::new(false);
-    // What one open watches (the bounds and viewport signals, the effect
-    // that follows them, a pending measurement), disposed on close: a
-    // closed dropdown costs nothing. An effect's run is not a scope of its
+    // What one open watches (the bounds and viewport signals and the effect
+    // that follows them), disposed on close: a closed dropdown costs
+    // nothing. A measurement spawned for a root not yet in the document is
+    // not in it; that task runs once and does nothing once closed. An effect's run is not a scope of its
     // own (what it creates belongs to the component), so this is.
     let session: RefCell<Option<Scope>> = RefCell::new(None);
     Effect::new(move || {
