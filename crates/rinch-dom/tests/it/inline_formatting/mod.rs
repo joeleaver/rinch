@@ -47,6 +47,7 @@ mod inline_edge_space_tests;
 mod inline_flex_first_baseline_2580_tests;
 #[cfg(feature = "software-renderer")]
 mod inline_outline_2973_tests;
+mod inline_outline_layered_3838_tests;
 mod inline_strut_1463_tests;
 mod inline_tests;
 #[cfg(feature = "software-renderer")]

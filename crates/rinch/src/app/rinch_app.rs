@@ -53,9 +53,6 @@ pub struct RinchApp {
     /// present copies only that (#3312).
     #[cfg(software_shell)]
     pub(crate) pixels_log: pixels_log::PixelsLog,
-    /// Parley layout context for paint-time text layout (debug screenshots).
-    #[cfg(feature = "debug")]
-    pub(crate) paint_layout_cx: parley::LayoutContext<peniko::Brush>,
     /// Current cursor position.
     pub(crate) cursor_pos: Option<(f32, f32)>,
     /// Active scrollbar drag state.

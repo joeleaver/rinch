@@ -339,8 +339,9 @@ pub(super) fn span_box_rects<'a>(
     // line's items again for every span made a paragraph of many pills
     // quadratic (500 pills in 1500 runs took a second a paint).
     let lines = FragmentLines::of(inline_layout);
-    // The atomic inlines each element holds, by line (#2597).
-    let held = atomic_boxes_held(&get, spans, &lines);
+    // The atomic inlines and inner edge boxes each element holds, by line
+    // (#2597, #3838).
+    let held = boxes_held(&get, spans, &lines);
 
     for bg_span in spans {
         // Only the elements in a span's window, for its entry (#2819).
@@ -406,8 +407,8 @@ pub(super) fn span_box_rects<'a>(
 /// element's padding or border finds
 /// ([`inline_element_at`](super::hit_test::inline_element_at), #2618). `owner`
 /// is the element (`None` once it is gone), `span` its bytes and padding,
-/// `boxes` the atomic inlines it holds by line ([`atomic_boxes_held`]), `on`
-/// the lines it may be on.
+/// `boxes` the atomic inlines and inner edge boxes it holds by line
+/// ([`boxes_held`]), `on` the lines it may be on.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn span_fragment_rects<'a>(
     get: &impl Fn(crate::node::RawNodeId) -> Option<&'a Node>,
@@ -453,7 +454,8 @@ pub(super) fn span_fragment_rects<'a>(
 
             // The element's content on this line: its glyphs' extent, less
             // the white space the line hangs at its end (#2607), and the
-            // atomic inlines it holds (#2597).
+            // atomic inlines and inner elements' edge boxes it holds (#2597,
+            // #3838).
             let mut text_extent = content.extent(bg_span.start, bg_span.end);
             for &(_, x0, x1) in boxes.iter().filter(|b| b.0 == i) {
                 text_extent = Some(text_extent.map_or((x0, x1), |(a, b)| (a.min(x0), b.max(x1))));
@@ -582,24 +584,35 @@ impl FragmentLines {
     }
 }
 
-/// The atomic inlines each element with a background span holds, as `(line,
-/// left, right)`: every inline element an atomic inline stands in, up to the
-/// first ancestor that is not one (#2597). An element's box takes in the
-/// atomic inlines it holds as it takes in its text.
-pub(super) fn atomic_boxes_held<'a>(
+/// The boxes each element of `spans` holds on its lines, as `(line, left,
+/// right)`: the atomic inlines in it (#2597) and the edge boxes of the inline
+/// elements in it (their padding, border and margin, #1426), each counted
+/// for every inline element it stands in, up to the first ancestor that is
+/// not one. An element's box takes them in as it takes in its text: its
+/// fragment is its content's extent, and an inner element's sides are its
+/// content (Chrome 159 rings `<span>a<span style="padding: 8px">b</span>
+/// </span>` out to the inner one's end padding, #3838, where the glyphs end
+/// 10px before it).
+pub(super) fn boxes_held<'a>(
     get: &impl Fn(crate::node::RawNodeId) -> Option<&'a Node>,
     spans: &[crate::node::InlineBackgroundSpan],
     lines: &FragmentLines,
 ) -> std::collections::HashMap<crate::node::RawNodeId, Vec<(usize, f64, f64)>> {
     let mut held: std::collections::HashMap<_, Vec<(usize, f64, f64)>> =
         std::collections::HashMap::new();
-    if lines.lines.iter().all(|l| l.atomics.is_empty()) {
+    if lines
+        .lines
+        .iter()
+        .all(|l| l.atomics.is_empty() && l.edges.is_empty())
+    {
         return held;
     }
     let owners: std::collections::HashSet<crate::node::RawNodeId> =
         spans.iter().map(|s| s.owner).collect();
     for (i, line) in lines.lines.iter().enumerate() {
-        for &(id, x0, x1) in &line.atomics {
+        let atomics = line.atomics.iter().map(|&(id, x0, x1)| (id, x0, x1));
+        let edges = line.edges.iter().map(|&(id, _, x, w)| (id, x, x + w));
+        for (id, x0, x1) in atomics.chain(edges) {
             let mut at = get(id).and_then(|n| n.parent);
             while let Some(node) = at.and_then(get) {
                 let inline = node.is_element()

@@ -26,8 +26,6 @@ impl RinchApp {
             pixels_generation: 0,
             #[cfg(software_shell)]
             pixels_log: Default::default(),
-            #[cfg(feature = "debug")]
-            paint_layout_cx: parley::LayoutContext::new(),
             cursor_pos: None,
             scrollbar_drag: None,
             range_drag: None,

@@ -8,78 +8,120 @@ use super::layered::InlineScope;
 use crate::node::{Node, NodeTree, RawNodeId};
 use crate::paint::painter::Painter;
 
-/// The inline elements of these lines that draw an outline (#2973), each as
-/// a span over its bytes with its padding, as its style is now: an outline
-/// is drawn round its fragments' border boxes, which are a background's. A
-/// focus ring is a restyle, which re-shapes nothing, so these are found at
-/// paint rather than recorded with the lines' background spans.
+/// The inline elements of these lines that draw an outline (#2973), and the
+/// inline elements whose fragments join an outline round an ancestor
+/// (#3838), each as a span over its bytes with its padding, as its style is
+/// now: an outline is drawn round its fragments' border boxes, which are a
+/// background's. A focus ring is a restyle, which re-shapes nothing, so these
+/// are found at paint rather than recorded with the lines' background spans.
+pub(super) struct OutlineSpans {
+    /// The outlined elements ([`element_span`]). A split inline (#513, whose
+    /// blocks are boxes of their own) is left out.
+    pub(super) owners: Vec<crate::node::InlineBackgroundSpan>,
+    /// The elements of these lines with a paint layer of their own
+    /// ([`adds_own_outline_rects`]) that some outlined element holds: each
+    /// one's fragments, moved by its relative offset, are part of the
+    /// outline round every outlined element it is in (#3838).
+    pub(super) layers: Vec<crate::node::InlineBackgroundSpan>,
+}
+
+/// Whether inline element `node` has a paint layer of its own, so that the
+/// outline of an inline element holding it takes in its fragments (#3838):
+/// a `position: relative` or `sticky` one, or a static one that is a
+/// stacking context (an `opacity`, a `filter`, a mask). Chrome 159 adds a
+/// layered descendant's own outline rects to its ancestor's (Blink's
+/// `AddOutlineRectsForDescendant`): its fragments, where it draws them, each
+/// its own font's content area grown by its padding and border. A
+/// descendant without a layer adds nothing, as its ancestor's fragments are
+/// its line boxes: `a<span style="font-size: 40px">b</span>` is ringed round
+/// the outer element's own font box, `a<span style="position: relative;
+/// font-size: 40px">b</span>` round that and the 40px one's too.
+fn adds_own_outline_rects(node: &Node) -> bool {
+    node.is_flowed_inline_element()
+        && !node.is_split_inline()
+        && (super::layered::paints_in_own_entry(node)
+            || node.box_position() == crate::computed_style::PositionValue::Sticky)
+}
+
+/// [`OutlineSpans`] of these lines. Called only once some inline element has
+/// had an outline
+/// ([`PaintFeatures::inline_outlines`](crate::PaintFeatures::inline_outlines)).
+pub(super) fn inline_outline_spans<'a>(
+    get: impl Fn(RawNodeId) -> Option<&'a Node> + Copy,
+    inline_layout: &crate::node::InlineLayout,
+) -> OutlineSpans {
+    let elements = || {
+        inline_layout
+            .child_positions
+            .iter()
+            .filter_map(|&(id, _)| get(id))
+            .filter(|n| n.is_element() && n.display_mode == crate::node::DisplayMode::Inline)
+    };
+    let owners: Vec<crate::node::InlineBackgroundSpan> = elements()
+        .filter(|n| !n.is_split_inline() && crate::ifc::has_outline(&n.computed_style))
+        .filter_map(|n| element_span(get, inline_layout, n))
+        .collect();
+    if owners.is_empty() {
+        return OutlineSpans {
+            owners,
+            layers: Vec::new(),
+        };
+    }
+    let layers = elements()
+        .filter(|n| adds_own_outline_rects(n))
+        .filter(|n| owners.iter().any(|o| is_inside(get, n.id, o.owner)))
+        .filter_map(|n| element_span(get, inline_layout, n))
+        .collect();
+    OutlineSpans { owners, layers }
+}
+
+/// Inline element `el` as a span over its bytes with its padding, as its
+/// style is now, or `None` when it holds no bytes.
 ///
 /// Its bytes are those of its text and the places of its atomic inlines, so
 /// a link holding only an `<img>`, an `<svg>` or an inline-block icon is
 /// outlined round it (review of #2986). An element holding neither (an
-/// empty `<a>`) and a split inline (#513, whose blocks are boxes of their
-/// own) are left out.
-/// Called only once some inline element has had an outline
-/// ([`PaintFeatures::inline_outlines`](crate::PaintFeatures::inline_outlines)).
-pub(super) fn inline_outline_spans<'a>(
-    get: impl Fn(RawNodeId) -> Option<&'a Node>,
+/// empty `<a>`) is left out.
+fn element_span<'a>(
+    get: impl Fn(RawNodeId) -> Option<&'a Node> + Copy,
     inline_layout: &crate::node::InlineLayout,
-) -> Vec<crate::node::InlineBackgroundSpan> {
-    let owners: Vec<&Node> = inline_layout
-        .child_positions
-        .iter()
-        .filter_map(|&(id, _)| get(id))
-        .filter(|n| {
-            n.is_element()
-                && n.display_mode == crate::node::DisplayMode::Inline
-                && !n.is_split_inline()
-                && crate::ifc::has_outline(&n.computed_style)
-        })
-        .collect();
-    if owners.is_empty() {
-        return Vec::new();
+    el: &Node,
+) -> Option<crate::node::InlineBackgroundSpan> {
+    // Its bytes: those of every text node under it, and the place of every
+    // atomic inline under it (an `<img>`, an `<svg>`, an inline-block icon),
+    // whose box holds no text (review of #2986).
+    let mut range: Option<(usize, usize)> = None;
+    let mut take = |a: usize, b: usize| {
+        let (x, y) = range.unwrap_or((a, b));
+        range = Some((x.min(a), y.max(b)));
+    };
+    for r in &inline_layout.text_ranges {
+        if is_inside(get, r.node_id, el.id) {
+            take(r.flat_start, r.flat_end);
+        }
     }
-    let mut out = Vec::new();
-    for owner in owners {
-        // Its bytes: those of every text node under it, and the place of
-        // every atomic inline under it (an `<img>`, an `<svg>`, an
-        // inline-block icon), whose box holds no text (review of #2986).
-        let mut range: Option<(usize, usize)> = None;
-        let mut take = |a: usize, b: usize| {
-            let (x, y) = range.unwrap_or((a, b));
-            range = Some((x.min(a), y.max(b)));
-        };
-        for r in &inline_layout.text_ranges {
-            if is_inside(&get, r.node_id, owner.id) {
-                take(r.flat_start, r.flat_end);
+    // An evicted layout holds no inline box (`text_residency`), so its
+    // glyphs are not needed to say so.
+    if inline_layout.layout.inline_box_count() > 0 {
+        for b in inline_layout.layout.inline_boxes() {
+            if !crate::ifc::is_edge_box(b.id) && is_inside(get, b.id as RawNodeId, el.id) {
+                take(b.index, b.index);
             }
         }
-        // An evicted layout holds no inline box (`text_residency`), so its
-        // glyphs are not needed to say so.
-        if inline_layout.layout.inline_box_count() > 0 {
-            for b in inline_layout.layout.inline_boxes() {
-                if !crate::ifc::is_edge_box(b.id) && is_inside(&get, b.id as RawNodeId, owner.id) {
-                    take(b.index, b.index);
-                }
-            }
-        }
-        let Some((start, end)) = range else {
-            continue;
-        };
-        let cs = &owner.computed_style;
-        out.push(crate::node::InlineBackgroundSpan {
-            owner: owner.id,
-            start,
-            end,
-            color: peniko::Color::TRANSPARENT,
-            padding_left: cs.padding_left.to_px(),
-            padding_right: cs.padding_right.to_px(),
-            padding_top: cs.padding_top.to_px(),
-            padding_bottom: cs.padding_bottom.to_px(),
-            border_radius: cs.border_radius_top_left.to_px(),
-        });
     }
-    out
+    let (start, end) = range?;
+    let cs = &el.computed_style;
+    Some(crate::node::InlineBackgroundSpan {
+        owner: el.id,
+        start,
+        end,
+        color: peniko::Color::TRANSPARENT,
+        padding_left: cs.padding_left.to_px(),
+        padding_right: cs.padding_right.to_px(),
+        padding_top: cs.padding_top.to_px(),
+        padding_bottom: cs.padding_bottom.to_px(),
+        border_radius: cs.border_radius_top_left.to_px(),
+    })
 }
 
 /// Whether node `id` is under element `owner` (not `owner` itself).
@@ -102,10 +144,13 @@ fn is_inside<'a>(
 /// Each outline [`paint_inline_outlines`] draws, as `(owner, fragment border
 /// boxes)`, in device px relative to the IFC root's content origin, for the
 /// elements `scope` shows: its fragments, each its own font's content area
-/// (#3790), and the border box of every atomic inline under it, which may
-/// stand above or below that (Chrome 158 outlines the union of the box and
-/// the element's own font box, review of #2986, also where the box is alone
-/// in the element; [`atomic_border_boxes`]).
+/// (#3790), the fragments of every element with a paint layer of its own
+/// under it, where that element draws them (a `position: relative` one
+/// moved by its offset, #3838; [`OutlineSpans::layers`]), and the border box
+/// of every atomic inline under it, which may stand above or below that
+/// (Chrome 158 outlines the union of the box and the element's own font box,
+/// review of #2986, also where the box is alone in the element;
+/// [`atomic_border_boxes`]).
 ///
 /// The fragments are found in the glyphs. An evicted layout has none
 /// (`text_residency`), and only paint shapes it again, so for one the walks
@@ -121,28 +166,70 @@ pub(in crate::paint) fn inline_outline_fragments<'a>(
     mut shows: impl FnMut(RawNodeId) -> bool,
 ) -> Vec<(RawNodeId, Vec<Rect>)> {
     let spans = inline_outline_spans(get, inline_layout);
-    if !spans.is_empty() && !inline_layout.layout.is_resident() {
+    if !spans.owners.is_empty() && !inline_layout.layout.is_resident() {
         return spans
+            .owners
             .iter()
             .filter(|span| shows(span.owner))
             .filter_map(|span| {
-                let rect =
-                    crate::paint::evicted_ink::outline_reach(get, inline_layout, span, scale)?;
+                let layers = spans
+                    .layers
+                    .iter()
+                    .filter(|l| is_inside(get, l.owner, span.owner));
+                let rect = crate::paint::evicted_ink::outline_reach(
+                    get,
+                    inline_layout,
+                    span,
+                    layers,
+                    scale,
+                )?;
                 Some((span.owner, vec![rect]))
             })
             .collect();
     }
     let mut out: Vec<(RawNodeId, Vec<Rect>)> = Vec::new();
-    span_box_rects(get, inline_layout, &spans, false, scale, window, |frag| {
-        let owner = frag.span.owner;
-        if !shows(owner) {
-            return;
+    span_box_rects(
+        get,
+        inline_layout,
+        &spans.owners,
+        false,
+        scale,
+        window,
+        |frag| {
+            let owner = frag.span.owner;
+            if !shows(owner) {
+                return;
+            }
+            match out.last_mut() {
+                Some((o, rects)) if *o == owner => rects.push(frag.rect),
+                _ => out.push((owner, vec![frag.rect])),
+            }
+        },
+    );
+    if !spans.layers.is_empty() {
+        // Each layered element's fragments, where it draws them (#3838),
+        // joined to the outline of every outlined element it is in.
+        let mut layered: Vec<(RawNodeId, Rect)> = Vec::new();
+        span_box_rects(
+            get,
+            inline_layout,
+            &spans.layers,
+            false,
+            scale,
+            window,
+            |frag| {
+                layered.push((frag.span.owner, frag.rect));
+            },
+        );
+        for (owner, rects) in &mut out {
+            rects.extend(
+                layered
+                    .iter()
+                    .filter(|(l, _)| is_inside(get, *l, *owner))
+                    .map(|&(_, r)| r),
+            );
         }
-        match out.last_mut() {
-            Some((o, rects)) if *o == owner => rects.push(frag.rect),
-            _ => out.push((owner, vec![frag.rect])),
-        }
-    });
+    }
     if inline_layout.layout.inline_box_count() > 0 {
         for (owner, rects) in &mut out {
             rects.extend(atomic_border_boxes(
