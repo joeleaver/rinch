@@ -489,7 +489,7 @@ over a video changing renders no below at all.
 
 ## The decision point
 
-`surface_route` (`render_surface.rs`) stays the only place that routes a
+`surface_route` (`render_surface/frames.rs`) stays the only place that routes a
 surface. Its GPU arm grows a placement:
 
 ```rust
