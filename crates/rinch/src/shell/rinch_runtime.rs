@@ -418,14 +418,11 @@ struct ShellWindow {
     /// issues a winit `request_ime_update` on an actual change
     /// ([`ImeState::change_to`](crate::app::ImeState::change_to)).
     ime_applied: crate::app::ImeState,
-    /// The per-platform AccessKit bridge (Linux AT-SPI; no-op elsewhere). Created
-    /// lazily on first window creation; pushes the editor's tree on change.
+    /// The window's accessibility bridge (`crate::a11y`), made with its first
+    /// OS window. It builds the window's tree only while an assistive
+    /// technology listens.
     #[cfg(feature = "a11y")]
-    a11y: Option<crate::editor::a11y::AccesskitBridge>,
-    /// The (doc, selection) last pushed to the AT, so the tree is re-derived only
-    /// when the focused editor actually changed.
-    #[cfg(feature = "a11y")]
-    a11y_last: Option<(rinch_editor_core::Node, rinch_editor_core::Selection)>,
+    a11y: Option<crate::a11y::WindowA11y>,
     /// A popup whose first frame is still to come: when the app asked for
     /// it and when each step of its opening ended (#2552): `[PERF] window N
     /// first frame`.
@@ -492,8 +489,6 @@ impl ShellWindow {
             ime_applied: crate::app::ImeState::default(),
             #[cfg(feature = "a11y")]
             a11y: None,
-            #[cfg(feature = "a11y")]
-            a11y_last: None,
             popup_first_frame: None,
         }
     }

@@ -96,6 +96,14 @@ pub(crate) fn apply_states(
             ak.set_value(label);
         }
     }
+    if role == Role::ComboBox && !matches!(node.tag(), Some("select" | "input")) {
+        // A select-only combobox (ARIA 1.2, a `div role=combobox` such as
+        // rinch's `Select` trigger): its value is the choice it shows.
+        let text = crate::text::subtree_text(ctx, raw, None, deps);
+        if !text.is_empty() {
+            ak.set_value(text);
+        }
+    }
     numeric_values(node, role, ak);
     if let Some(text) = attrs.get("aria-valuetext").filter(|t| !t.trim().is_empty()) {
         ak.set_value(text.trim());

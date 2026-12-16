@@ -304,6 +304,9 @@ impl Component for Select {
             if self.required {
                 let star = __scope.create_element("span");
                 star.set_attribute("class", "rinch-select__required");
+                // The asterisk is drawn for the eye; the field says it is required
+                // itself (`required`), so a screen reader does not read "star".
+                star.set_attribute("aria-hidden", "true");
                 let star_text = __scope.create_text(" *");
                 star.append_child(&star_text);
                 label.append_child(&star);

@@ -131,12 +131,12 @@ pub fn arm_trap_focus(
 /// to the page. Nothing here knows about nesting; the memory being per-overlay
 /// is the whole mechanism.
 ///
-/// # Not covered
+/// # Screen readers
 ///
-/// A screen reader is not told anything extra. Desktop's AccessKit surface
-/// (`crates/rinch/src/editor/a11y.rs`) is the rich-text editor's, so a focus
-/// move outside the editor pushes no accessibility event on either backend;
-/// giving overlays an announced focus change is separate work.
+/// Nothing extra is needed: the focus move itself is what a screen reader
+/// follows. On the desktop the window's accessibility tree (`a11y` feature,
+/// `crates/rinch/src/a11y/`) takes its focus from the focus arbiter, and in a
+/// browser the browser reports the DOM's focus.
 pub fn arm_overlay_focus(
     scope: &mut RenderScope,
     root: &NodeHandle,

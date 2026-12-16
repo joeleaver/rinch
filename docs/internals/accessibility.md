@@ -80,6 +80,37 @@ containers are `GenericContainer`, which AccessKit's filter makes transparent. A
 itself as a dependency, so a write to one re-derives it), nor are an editor
 container's.
 
+## The shell: one bridge per window
+
+`crates/rinch/src/a11y/` (the `a11y` feature). Each `ShellWindow` makes a
+`WindowA11y` on the first turn it has an OS window (`sync_a11y`,
+`shell/rinch_runtime/actions.rs`); the
+DevTools window (handle 0) and popups have none. `adapter.rs` holds the
+platform adapter (`accesskit_unix` on Linux, a no-op elsewhere, a fake under
+`cfg(test)`).
+
+- **Activation** runs on the adapter's thread, under the adapter's lock: it
+  sets `needs_full`, queues `RinchNativeEvent::A11yActivate` for the window
+  (`EventFor::Window(handle)`) and returns `None`. The main thread installs the
+  recorder and an `A11yTree`. Deactivation queues `A11yDeactivate`, which drops
+  both. Actions arrive as `A11yAction` for the same window.
+- **Sync**, after layout in `about_to_wait_inner`, for each window: the title
+  and the scale factor, the editors handed over (each one whose `(doc,
+  selection)` moved since this tree last got it, from
+  `registry::all_editors()` filtered to the window's document), focus from the
+  arbiter (`FocusTarget::Input`/`Select`/`Node`/`Editor` id, or the window).
+  The update is built inside `update_if_active`: if `needs_full` is set there
+  (an AT that left and came back), the whole tree is sent instead of the
+  increment. If the window's document is replaced, the tree starts again on
+  the new one.
+- **Actions:** `SetTextSelection` in an editor (the editor's own ids recovered
+  by `A11yTree::editor_selection`). Focus, click, increment and set value are
+  the next PR's.
+
+The bridge's tests (`a11y/tests.rs`, and `a11y/components_tests.rs` for the
+components) run on one landing line, `--features a11y,components,theme --lib
+a11y::`. Nothing in the workspace turns `a11y` on, so no other line does.
+
 ## Tests
 
 `tests/it/support.rs`'s `Harness` drives a `RinchDocument`, applies every

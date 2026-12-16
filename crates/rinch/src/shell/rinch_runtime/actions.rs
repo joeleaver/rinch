@@ -299,9 +299,12 @@ impl RinchRuntime {
             self.w(role).sync_ime();
         }
 
-        // Push the focused editor's accessibility tree to the AT when it changed.
+        // Send each window's accessibility changes (nothing while no
+        // assistive technology listens).
         #[cfg(feature = "a11y")]
-        self.main.sync_a11y();
+        for role in self.roles() {
+            self.w(role).sync_a11y();
+        }
 
         // Drive the focused editor's caret blink, and wake for a resting
         // pointer's `title` tooltip (#1646) and a file drop's deadline (#1962).
@@ -555,55 +558,28 @@ impl ShellWindow {
         }
     }
 
-    /// Push the focused editor's accessibility tree to the AT when its document or
-    /// selection changed since the last push (the AT consumes a full snapshot). The
-    /// per-platform bridge is created lazily on first editor focus; on Linux it is
-    /// the AT-SPI adapter, elsewhere a no-op. The whole method compiles to nothing
-    /// without the `a11y` feature.
+    /// Send the window's accessibility changes after layout: nothing while
+    /// no assistive technology listens (`crate::a11y`). The bridge is made
+    /// on the first turn the window has an OS window; DevTools (handle 0)
+    /// has none.
     #[cfg(feature = "a11y")]
-    fn sync_a11y(&mut self) {
-        let Some(handle) = self
-            .app
-            .focused_editor_id()
-            .and_then(|id| crate::editor::editor_for_doc(self.app.doc_key(), id))
-        else {
-            return;
-        };
-        let state = handle.state();
-        let unchanged = matches!(
-            &self.a11y_last,
-            Some((doc, sel)) if doc.same_ref(&state.doc) && *sel == state.selection
-        );
-        if unchanged {
-            return;
+    pub(super) fn sync_a11y(&mut self) {
+        if self.a11y.is_none() && self.window.is_some() && self.handle != 0 {
+            self.a11y = Some(crate::a11y::WindowA11y::new(self.handle));
         }
-        let bridge = self
-            .a11y
-            .get_or_insert_with(crate::editor::a11y::AccesskitBridge::new);
-        bridge.update(&state);
-        self.a11y_last = Some((state.doc.clone(), state.selection.clone()));
+        let scale = self.scale_factor();
+        if let Some(a11y) = self.a11y.as_mut() {
+            a11y.sync(&self.app, &self.title, scale);
+        }
     }
 
-    /// Apply an AT-requested action to the focused editor. A screen reader moving
-    /// the caret/selection arrives as `SetTextSelection`; `Focus` is advisory (the
-    /// focus arbiter owns focus). Runs on the main thread (from the native-event
-    /// queue) after the adapter thread forwarded the request.
+    /// Apply an action the assistive technology asked for (from the
+    /// adapter's thread, through the native-event queue).
     #[cfg(feature = "a11y")]
     pub(super) fn apply_a11y_action(&mut self, req: accesskit::ActionRequest) {
-        use accesskit::{Action, ActionData};
-        let Some(handle) = self
-            .app
-            .focused_editor_id()
-            .and_then(|id| crate::editor::editor_for_doc(self.app.doc_key(), id))
-        else {
-            return;
-        };
-        if req.action == Action::SetTextSelection
-            && let Some(ActionData::SetTextSelection(ak_sel)) = &req.data
-            && let Some(sel) =
-                rinch_editor_core::a11y::accesskit_selection_to_model(&handle.doc(), ak_sel)
+        if let Some(a11y) = self.a11y.as_mut()
+            && a11y.action(&self.app, &req)
         {
-            handle.set_selection(sel);
             send_native_event(RinchNativeEvent::ReRender);
         }
     }

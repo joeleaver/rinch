@@ -91,6 +91,9 @@ pub mod animation_policy;
 /// The preferred colour scheme (#3277): the desktop's light/dark setting, the app's override.
 pub mod color_scheme;
 pub use color_scheme::{ColorScheme, color_scheme, set_color_scheme, set_system_color_scheme};
+/// The windows' accessibility trees, while an assistive technology listens.
+#[cfg(feature = "a11y")]
+mod a11y;
 /// The window's composited frame handed to the app on the GPU (#2215); the
 /// API is re-exported through [`window`].
 #[cfg(feature = "gpu-renderer")]

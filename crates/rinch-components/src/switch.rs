@@ -159,6 +159,8 @@ impl Component for Switch {
         // Input element (hidden, used for accessibility)
         let input = rinch_macros::rsx! { input {} };
         input.set_attribute("type", "checkbox");
+        // A screen reader says "switch, on" rather than "checkbox, checked".
+        input.set_attribute("role", "switch");
         input.set_attribute("class", "rinch-switch__input");
 
         if self.disabled {
