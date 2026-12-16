@@ -344,16 +344,14 @@ fn from_font_keeps_the_faces_own_size() {
 fn a_spans_rect_is_its_widths_faces_box() {
     // A flowed span's rect is its font's ascent and descent around the
     // baseline: Chrome 159's span in `font: 20px/40px Wide` is 20px high, and
-    // 24px (Inter's) at `font-stretch: 75%`.
-    for (style, height) in [("", 20.0), ("font-stretch: 75%", 24.0)] {
-        let (mut d, c) = mount(
-            &format!("font: 20px/40px Wide; {style}"),
-            "a<span>xx</span>",
-        );
-        let span = d.tree.get(c.0).unwrap().children[1];
-        let rect = d.bounding_rect(NodeId(span)).unwrap();
-        assert_near(rect.height, height);
-    }
+    // 24px (Inter's) at `font-stretch: 75%`. Restyled in one document, so a
+    // font box cached for the first width cannot answer for the second.
+    let (mut d, c) = mount("font: 20px/40px Wide", "a<span>xx</span>");
+    let span = NodeId(d.tree.get(c.0).unwrap().children[1]);
+    assert_near(d.bounding_rect(span).unwrap().height, 20.0);
+    d.set_attribute(c, "style", "font: 20px/40px Wide; font-stretch: 75%");
+    d.resolve_layout(800.0, 600.0);
+    assert_near(d.bounding_rect(span).unwrap().height, 24.0);
 }
 
 #[test]
@@ -361,22 +359,26 @@ fn a_text_fields_size_is_counted_in_its_widths_face() {
     // `<input size=10>`'s width is ten average characters of its face:
     // Chrome 159's is 183px at 20px in Inter, with no padding or border, and
     // so is `Wide`'s at `font-stretch: 75%` (90px at `100%`, the axis face,
-    // which rinch makes 89 with or without this fix).
-    for (style, chrome) in [("font-family: InterT", 183.0), ("font-stretch: 75%", 183.0)] {
-        let (mut d, c) = mount(style, "");
-        let input: NodeId = d.create_element("input");
-        d.set_attribute(input, "size", "10");
-        d.set_attribute(
-            input,
-            "style",
-            &format!("font: 20px Wide; padding: 0; border: 0; {style}"),
-        );
-        d.append_child(c, input);
-        d.resolve_layout(800.0, 600.0);
-        let w = d.tree.get(input.0).unwrap().layout.width;
-        assert!(
-            (w - chrome).abs() <= 0.5,
-            "{style}: {w}, Chrome 159 {chrome}"
-        );
-    }
+    // which rinch makes 89 with or without this fix). Restyled in one
+    // document, so metrics cached for the first width cannot answer for the
+    // second.
+    let (mut d, c) = mount("", "");
+    let input: NodeId = d.create_element("input");
+    d.set_attribute(input, "size", "10");
+    let field = |stretch: &str| format!("font: 20px Wide; padding: 0; border: 0; {stretch}");
+    d.set_attribute(input, "style", &field(""));
+    d.append_child(c, input);
+    d.resolve_layout(800.0, 600.0);
+    let normal = d.tree.get(input.0).unwrap().layout.width;
+    assert!(
+        (normal - 90.0).abs() <= 1.0,
+        "100%: {normal}, Chrome 159 90"
+    );
+    d.set_attribute(input, "style", &field("font-stretch: 75%"));
+    d.resolve_layout(800.0, 600.0);
+    let condensed = d.tree.get(input.0).unwrap().layout.width;
+    assert!(
+        (condensed - 183.0).abs() <= 0.5,
+        "75%: {condensed}, Chrome 159 183"
+    );
 }
