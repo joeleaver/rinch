@@ -193,7 +193,6 @@ impl RinchDocument {
         {
             node.is_focused = false;
             node.is_focus_visible = false;
-            node.focus_visible_forced = None;
         }
 
         // Set new focus state
@@ -203,6 +202,7 @@ impl RinchDocument {
             node.is_focused = true;
         }
 
+        self.tree.interaction.focus_visible_forced = None;
         self.tree.interaction.focused_editable =
             new_focused.is_some_and(|id| crate::node::editable_by_style(&self.tree, id));
         self.tree.interaction.focused_node = new_focused;
@@ -268,15 +268,15 @@ impl RinchDocument {
     ///
     /// Returns `true` if a repaint is needed.
     pub fn force_focus_visible(&mut self, node_id: RawNodeId, forced: Option<bool>) -> bool {
-        match self.tree.nodes.get(node_id) {
-            Some(node) if node.is_focused && node.focus_visible_forced != forced => {}
-            _ => return false,
+        let interaction = &self.tree.interaction;
+        if interaction.focused_node != Some(node_id) || interaction.focus_visible_forced == forced {
+            return false;
         }
         let sensitive = self.node_is_focus_sensitive(node_id);
         if sensitive {
             self.note_state_change(node_id);
         }
-        self.tree.nodes[node_id].focus_visible_forced = forced;
+        self.tree.interaction.focus_visible_forced = forced;
         sensitive
     }
 

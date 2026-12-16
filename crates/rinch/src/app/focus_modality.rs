@@ -243,7 +243,7 @@ impl RinchApp {
     /// A focus request's [`FocusOptions`](rinch_core::dom::FocusOptions)
     /// (#3767), once the request has moved the focus. Chrome's
     /// `focus({ focusVisible })` forces `:focus-visible` for that focus only
-    /// (`Node::focus_visible_forced`), and only when it moved the focus onto
+    /// (`Interaction::focus_visible_forced`), and only when it moved the focus onto
     /// `node_id`: on the element that already had it, the call changes
     /// nothing (measured in Chrome 159). It leaves `keyboard_modality` and
     /// `last_user_focus` alone, so the next plain focus rings as before.

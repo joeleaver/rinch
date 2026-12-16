@@ -1871,7 +1871,11 @@ element's answer is a copy, `Interaction::focused_editable`, set by
 state, the element is snapshotted with the old copy, the copy moves and the
 resolve runs once more. Once only: a rule that keys the property on
 `:focus-visible` itself would flip it back, and is left as the second pass
-computes it (Chrome 159 leaves such a div unringed and `read-only` too).
+computes it (Chrome 159 leaves such a div unringed and `read-only` too),
+and with such a rule each later resolve pays the second pass again. Cost
+otherwise: nothing in the perf baselines moves (none focuses editable
+content), and a `contenteditable` write now re-cascades the subtree, as any
+inherited property's change does.
 Chrome's `el.matches(':focus-visible')` moves at once on a class change;
 its rendered style lags one style update behind (an outline of `0px` after
 adding `read-write`, `5px` after removing it). rinch renders the `matches()`
@@ -1909,7 +1913,7 @@ built by `FocusOptions::new().focus_visible(b)`). On desktop the request is
 `FocusRequest::NodeWith` (`request_focus_with`; default options post a plain
 `Node`), applied like a `Node` request, then `apply_focus_options`
 (`app/focus_modality.rs`) forces the answer on the newly focused node with
-`RinchDocument::force_focus_visible` (`Node::focus_visible_forced`, which
+`RinchDocument::force_focus_visible` (`Interaction::focus_visible_forced`, which
 `matches_focus_visible` reads before anything else). Chrome's rules, measured
 in Chrome 159 with trusted input: the forced answer holds through a key
 press, a click on the element and a `type` change, ends when the element

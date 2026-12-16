@@ -133,7 +133,10 @@ impl FocusOptions {
     /// - The choice lasts until the element loses the focus. A key press, or
     ///   a click on the element itself, does not change it, and the next
     ///   focus of the element follows the usual rule again.
-    /// - It is ignored when the element already has the focus.
+    /// - It is ignored when the element already has the focus, and when the
+    ///   focus lands on another element (a node that cannot take it).
+    /// - It moves the ring only: where keys go (`wants_keyboard`) is decided
+    ///   as for a plain focus.
     /// - It applies to this element only: it does not change whether a later
     ///   [`focus`](crate::dom::NodeHandle::focus) of another element rings.
     ///

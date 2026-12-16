@@ -118,13 +118,14 @@ pub(crate) fn editable_by_style(tree: &NodeTree, id: RawNodeId) -> bool {
 /// ([`Node::is_focus_visible`](super::Node::is_focus_visible): Tab, a key, a
 /// script focus), or a focus on an element that
 /// [rings on any focus](rings_on_any_focus). A focus made with a
-/// `focusVisible` option ([`Node::focus_visible_forced`](super::Node::focus_visible_forced),
+/// `focusVisible` option ([`Interaction::focus_visible_forced`](super::Interaction::focus_visible_forced),
 /// #3767) decides alone, as Blink's forced focus-visible state does.
 pub fn matches_focus_visible(tree: &NodeTree, id: RawNodeId) -> bool {
-    tree.get(id).is_some_and(|n| match n.focus_visible_forced {
-        Some(forced) => n.is_focused && forced,
+    let forced = tree.interaction.focus_visible_forced;
+    match forced.filter(|_| tree.interaction.focused_node == Some(id)) {
+        Some(forced) => forced,
         None => rings_unforced(tree, id),
-    })
+    }
 }
 
 /// [`matches_focus_visible`] without a `focusVisible` option's answer: what

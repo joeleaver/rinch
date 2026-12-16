@@ -1873,7 +1873,7 @@ Three more such breaks, all Chrome 156's (`tests/it/line_breaking/nowrap_seam_br
 ## Stylo Fork
 
 **Carried since 2026-12-15** (for #3604). rinch depends on Stylo from
-https://github.com/joeleaver/stylo-fork, pinned by rev (`249fb262608537b84576e65f94d601a7ec5a75b6`,
+https://github.com/joeleaver/stylo-fork, pinned by rev (`d30c31a7aff8b0852c620778b86b3553d8fba2f0`,
 the merge of fork PR joeleaver/stylo-fork#11 into `rinch-patch`) in the root `Cargo.toml`'s
 `[workspace.dependencies]`: `stylo`, `stylo_traits`, `stylo_dom`, `stylo_atoms`,
 `stylo_static_prefs`, `servo_arc` and `selectors` all name the same repository and rev, so every
@@ -2040,8 +2040,8 @@ The fork's commits on top of the tag:
     (`ensure_first_available_font_property`, postponing it while one of them waits on an
     unresolved reference, as before). Tests in `from_font_own_font_3719_tests.rs`, against
     Chrome 159; they fail on `ee1c2646`.
-11. **`-webkit-user-modify` in the servo build** (fork PR #11, `249fb262`, rinch #3768; not
-    upstream). A servo-only inherited longhand in `longhands.toml` (`inherited_ui`, keywords
+11. **`-webkit-user-modify` in the servo build** (fork PR #11, `249fb262`, merged as
+    `d30c31a7`, rinch #3768; not upstream). A servo-only inherited longhand in `longhands.toml` (`inherited_ui`, keywords
     `read-only | read-write | read-write-plaintext-only`, initial `read-only`), the three Chrome
     159 parses. rinch reads its computed value to decide whether a focused element is editable
     for `:focus-visible` (`focus-and-keyboard.md`, #3758's paragraph), and its UA sheet maps
