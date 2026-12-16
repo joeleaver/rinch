@@ -38,8 +38,9 @@ description: >-
 #
 # No cargo cache (docs/internals/ci.md, "The cargo caches"): the
 # repository's 10 GB was already full when this job was added, and one
-# more entry would evict another job's. Cold, the job still ends well
-# inside the tier's longest job (`test-changed`).
+# more entry would evict another job's (the `.deb` entry of the one apt
+# package below is small). Cold, the job still ends well inside the tier's
+# longest job (`test-changed`).
 
 runs:
   using: composite
