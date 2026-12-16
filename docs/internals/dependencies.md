@@ -1850,8 +1850,8 @@ Three more such breaks, all Chrome 156's (`tests/it/line_breaking/nowrap_seam_br
 ## Stylo Fork
 
 **Carried since 2026-12-15** (for #3604). rinch depends on Stylo from
-https://github.com/joeleaver/stylo-fork, pinned by rev (`ca61438106062054f3216945e34496c0372f2557`,
-the merge of fork PR joeleaver/stylo-fork#5 into `rinch-patch`) in the root `Cargo.toml`'s
+https://github.com/joeleaver/stylo-fork, pinned by rev (`91fb4014824e0d8f2c3d78261f906ae29c34e040`,
+the merge of fork PR joeleaver/stylo-fork#6 into `rinch-patch`) in the root `Cargo.toml`'s
 `[workspace.dependencies]`: `stylo`, `stylo_traits`, `stylo_dom`, `stylo_atoms`,
 `stylo_static_prefs`, `servo_arc` and `selectors` all name the same repository and rev, so every
 Stylo-family crate (with `stylo_derive`, `stylo_malloc_size_of`, `to_shmem` and
@@ -1929,14 +1929,36 @@ The fork's commits on top of the tag:
    references a custom property or `attr()` not resolved yet, which is applied after the custom
    properties and read meanwhile at its inherited value, as Chrome does. Reached only with
    `@property` on, which rinch holds off; the test turns it on in a program of its own:
-   `crates/rinch-dom/tests/registered_font_units_3632_tests.rs`. It postpones a property on any
-   unresolved reference, not only one that leads back to the property being computed, so the
-   answer can depend on the order custom properties are visited in (#3646).
+   `crates/rinch-dom/tests/registered_font_units_3632_tests.rs`. Which properties are postponed
+   is item 7.
 6. **Public accessors for `ScrollSnapType` and `ScrollSnapAlign`** (fork PR #5, `ca614381`,
    rinch #3630; not upstream). Their fields were private to Stylo, so nothing outside it could
    read a computed snap type or alignment; `axis()`, `strictness()`, `block()` and `inline()`
    return them. No behaviour changed. Read by `computed_style` for scroll snapping
    (`paint-and-damage.md`, "Scroll snapping").
+7. **A font property is postponed only on a real cycle** (fork PR #6, `91fb4014`, rinch #3646;
+   not upstream). Item 5 postponed a property on any reference not resolved yet, so the answer
+   depended on the order custom properties are visited in (`--w2: 900; --w: var(--w2);
+   font-weight: var(--w)` was applied or not as `--x` came before or after `--w`). Now:
+   - The `FontUnits` node of `substitute_all`'s traversal has edges to the custom properties and
+     `attr()`s that those properties' declarations reference (`visit_font_property_references`),
+     so they are resolved before the font is applied. A reference that may lead back to the node
+     (`may_reach`, an over-approximation: a missed path would be a real cycle edge and invalidate
+     `font-size`) gets none, and its property is postponed as before; that is Chrome's answer for
+     `--w: calc(var(--x) / 1px * 8); font-weight: var(--w)`.
+   - Only the winning declaration decides (`apply_prioritary_declarations`): an overridden
+     `font-weight: var(--w)` no longer postpones the element's own `font-weight: 900`. Only a
+     fallback that is used counts (`references_resolved`).
+   - Line-height depends on the same properties. The `LhUnits` node gets the same edges and
+     applies the postponed properties it can before line-height; a property still postponed is
+     kept out of line-height's dependencies (`Cascade::postponed_prioritary`) until the final
+     pass, and line-height itself waits when such a property may lead back to the `lh` unit, which
+     then reads the parent's line-height, as Chrome does.
+
+   Not covered: Chrome resolves `--y: 2lh; font-weight: calc(var(--y) / 1px * 20)` by giving `lh`
+   the parent's line-height and then applies the weight before `10ex`; the fork postpones the
+   weight past it (#3688). Tests in `registered_font_units_3632_tests.rs`; each #3646 case fails on
+   `ca614381` or on an earlier commit of the PR.
 
 ## tiny-skia Fork
 
