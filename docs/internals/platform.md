@@ -2591,12 +2591,17 @@ pixels (Chrome's line, and parley's), `1.2em` before the face is resolved; every
 `font_cx`, so it answers from a per-document cache (`DeviceParams::font_metrics`)
 of faces (`ResolvedFace`) keyed by family list, weight, width and style.
 **`font-size-adjust`** (#3687, `font_metrics/size_adjust.rs`) makes the
-provider read the face at the used size the adjustment gives, the fixed point
-of `factor * size / aspect(used)` with the aspect at the used size's own
-optical size and at the author's `font-variation-settings` (#3719: `"wght" 900`
-under `ch-width 0.5` reads the 675-unit `0`), rounded down to 1/64 px,
-as Chrome 159 measures; `em` keeps the computed size. parley finds that size
-(`parley::style::FontSizeAdjust::used_size`, Parley Fork item 28). The text
+provider read the face at the used size the adjustment gives: Chrome 159's
+three steps of `factor * size / aspect(previous)` from the computed size, each
+reading the aspect at the optical size of the step before (#3782; not the fixed
+point, Parley Fork item 30 has the measurements) and at the author's
+`font-variation-settings` (#3719: `"wght" 900` under `ch-width 0.5` reads the
+675-unit `0`), rounded down to 1/64 px; `em` keeps the computed size. parley
+finds that size (`parley::style::FontSizeAdjust::used_size`, Parley Fork items
+28 and 30). Each face keeps the used sizes it gave (`ResolvedFace::used`, up to
+64, the least recently used dropped first, #3781), and so does the document's
+layout context for its layouts, since a search reads the face three times;
+`size_adjust_searches` counts what neither answered. The text
 is drawn at it too (#3700): `FontSettings` carries the computed value
 (`from_stylo::font_features::font_size_adjust`) and every builder pushes it
 with the rest (`push_to`, `span_props`, the IFC root), and parley sizes each

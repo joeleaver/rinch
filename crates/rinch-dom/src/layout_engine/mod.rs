@@ -101,6 +101,9 @@ impl RinchDocument {
         self.tree
             .perf
             .add(Counter::TimeLayoutNs, total.saturating_sub(style));
+        let searches = self.layout_cx.take_size_adjust_searches()
+            + self.device_params.font_metrics.take_size_adjust_searches();
+        self.tree.perf.add(Counter::SizeAdjustSearches, searches);
         // The boxes are final: settle the roots a query shaped again, and
         // drop the lines of text paint stopped drawing, if it painted since
         // the last pass (`crate::text_residency`).

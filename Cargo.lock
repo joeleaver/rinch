@@ -2015,7 +2015,7 @@ dependencies = [
 [[package]]
 name = "fontique"
 version = "0.12.0"
-source = "git+https://github.com/joeleaver/parley-fork?rev=66eb8248a4767a4ecfe8757f2ec75d4b36c2bbec#66eb8248a4767a4ecfe8757f2ec75d4b36c2bbec"
+source = "git+https://github.com/joeleaver/parley-fork?rev=89b7d177dc811c52cdee9919eeff0366da2004d2#89b7d177dc811c52cdee9919eeff0366da2004d2"
 dependencies = [
  "hashbrown 0.17.1",
  "libc",
@@ -4295,7 +4295,7 @@ dependencies = [
 [[package]]
 name = "parlance"
 version = "0.1.1"
-source = "git+https://github.com/joeleaver/parley-fork?rev=66eb8248a4767a4ecfe8757f2ec75d4b36c2bbec#66eb8248a4767a4ecfe8757f2ec75d4b36c2bbec"
+source = "git+https://github.com/joeleaver/parley-fork?rev=89b7d177dc811c52cdee9919eeff0366da2004d2#89b7d177dc811c52cdee9919eeff0366da2004d2"
 dependencies = [
  "bytemuck",
 ]
@@ -4303,7 +4303,7 @@ dependencies = [
 [[package]]
 name = "parley"
 version = "0.12.0"
-source = "git+https://github.com/joeleaver/parley-fork?rev=66eb8248a4767a4ecfe8757f2ec75d4b36c2bbec#66eb8248a4767a4ecfe8757f2ec75d4b36c2bbec"
+source = "git+https://github.com/joeleaver/parley-fork?rev=89b7d177dc811c52cdee9919eeff0366da2004d2#89b7d177dc811c52cdee9919eeff0366da2004d2"
 dependencies = [
  "fontique",
  "hashbrown 0.17.1",
@@ -4316,7 +4316,7 @@ dependencies = [
 [[package]]
 name = "parley_data"
 version = "0.12.0"
-source = "git+https://github.com/joeleaver/parley-fork?rev=66eb8248a4767a4ecfe8757f2ec75d4b36c2bbec#66eb8248a4767a4ecfe8757f2ec75d4b36c2bbec"
+source = "git+https://github.com/joeleaver/parley-fork?rev=89b7d177dc811c52cdee9919eeff0366da2004d2#89b7d177dc811c52cdee9919eeff0366da2004d2"
 dependencies = [
  "icu_collections",
  "icu_properties",
@@ -4325,12 +4325,12 @@ dependencies = [
 [[package]]
 name = "parley_emoji"
 version = "0.12.0"
-source = "git+https://github.com/joeleaver/parley-fork?rev=66eb8248a4767a4ecfe8757f2ec75d4b36c2bbec#66eb8248a4767a4ecfe8757f2ec75d4b36c2bbec"
+source = "git+https://github.com/joeleaver/parley-fork?rev=89b7d177dc811c52cdee9919eeff0366da2004d2#89b7d177dc811c52cdee9919eeff0366da2004d2"
 
 [[package]]
 name = "parley_engine"
 version = "0.12.0"
-source = "git+https://github.com/joeleaver/parley-fork?rev=66eb8248a4767a4ecfe8757f2ec75d4b36c2bbec#66eb8248a4767a4ecfe8757f2ec75d4b36c2bbec"
+source = "git+https://github.com/joeleaver/parley-fork?rev=89b7d177dc811c52cdee9919eeff0366da2004d2#89b7d177dc811c52cdee9919eeff0366da2004d2"
 dependencies = [
  "fontique",
  "harfrust",
