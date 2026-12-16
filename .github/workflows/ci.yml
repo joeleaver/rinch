@@ -3,9 +3,9 @@ name: CI
 # The per-PR tier (docs/internals/ci.md): the checks a pull request into
 # `develop` merges on, so they have to catch most mistakes in minutes. Lints
 # (`fmt`, `clippy`, `clippy-wasm`, `clippy-android`, `check-android`,
-# `check-macos`), the tests of what the PR changed (`test-changed (…)`), and
-# Documentation's `docs (rustdoc)` (docs.yml). The full suite runs once the PR
-# lands, on the push to `develop` (landing.yml).
+# `check-macos`, `check-freebsd`), the tests of what the PR changed
+# (`test-changed (…)`), and Documentation's `docs (rustdoc)` (docs.yml). The
+# full suite runs once the PR lands, on the push to `develop` (landing.yml).
 #
 # Every job runs on every pull request: none has an `if` that a PR can fail,
 # because GitHub counts a skipped required check as passing. `test-changed`
@@ -288,6 +288,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/lint/check-macos
+
+  check-freebsd:
+    runs-on: ubuntu-24.04
+    # No cargo cache, so no `actions: write` (.github/actions/lint/check-freebsd).
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/lint/check-freebsd
 
   fmt:
     runs-on: ubuntu-24.04

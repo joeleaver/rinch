@@ -20,16 +20,42 @@ function inFamily(entry, prefix, ref) {
 }
 
 // Which entries to delete, given those the main step recorded (`before`) and
-// those listed now. The recorded ones go only if an entry that was not
-// recorded now exists: that is the save this job (or a run beside it on the
-// same ref) has just made. Otherwise nothing goes, whatever is listed, so the
-// ref always keeps its newest entry.
+// those listed now. Nothing goes unless an entry that was not recorded
+// (`fresh`) now exists: that is the save this job, or a run beside it on the
+// same ref, has just made. So a skipped or failed save keeps the old cache.
+//
+// Once one does, the ref keeps exactly one entry of the family: the one
+// created last (`keep`, normally this job's own). Every other listed entry
+// goes, the recorded ones and any other fresh one too (#3643). Two runs on
+// one ref can overlap (a re-run beside a new run, two promotions' release
+// runs): when the older one saved after the newer one had pruned, its post
+// step found the entries it recorded already gone and deleted nothing, and
+// both new entries stayed until the next manifest change.
+//
+// Which of two such entries holds the newer commit's dependencies cannot be
+// told here: an entry names no commit, and rust-cache does not output the
+// key it saved. So the rule is the one a restore follows already: a
+// restore-key match takes the entry created last, so deleting the others
+// never changes what a fallback restore gets. A run whose manifests matched
+// a deleted entry's key exactly restores the kept one instead, rebuilds the
+// dependencies that differ, and saves its key again. Two post steps deciding
+// at once agree, as both keep the same entry.
 function decide(before, now) {
   const recorded = new Set(before.map((e) => e.id));
   const fresh = now.filter((e) => !recorded.has(e.id));
-  if (fresh.length === 0) return { fresh, stale: [] };
-  const current = new Set(now.map((e) => e.id));
-  return { fresh, stale: before.filter((e) => current.has(e.id)) };
+  if (fresh.length === 0) return { fresh, keep: null, stale: [] };
+  const keep = now.reduce((a, b) => (newer(b, a) ? b : a));
+  return { fresh, keep, stale: now.filter((e) => e.id !== keep.id) };
+}
+
+// Whether `a` was created after `b`. The id decides a tie in the timestamps
+// (or a timestamp missing), so that every job picks the same entry from the
+// same list.
+function newer(a, b) {
+  const ta = Date.parse(a.created);
+  const tb = Date.parse(b.created);
+  if (Number.isNaN(ta) || Number.isNaN(tb) || ta === tb) return a.id > b.id;
+  return ta > tb;
 }
 
 function env(name) {
@@ -63,14 +89,14 @@ async function request(ctx, url, method) {
   return method === 'GET' ? res.json() : null;
 }
 
-// This ref's entries of the family, as `{id, key, size}`.
+// This ref's entries of the family, as `{id, key, size, created}`.
 async function list(ctx) {
   const out = [];
   for (let page = 1; ; page++) {
     const q = new URLSearchParams({ ref: ctx.ref, key: ctx.prefix, per_page: '100', page: String(page) });
     const body = await request(ctx, `${ctx.api}?${q}`, 'GET');
     for (const e of body.actions_caches) {
-      if (inFamily(e, ctx.prefix, ctx.ref)) out.push({ id: e.id, key: e.key, size: e.size_in_bytes });
+      if (inFamily(e, ctx.prefix, ctx.ref)) out.push({ id: e.id, key: e.key, size: e.size_in_bytes, created: e.created_at });
     }
     if (body.actions_caches.length < 100) return out;
   }

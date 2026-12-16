@@ -1,0 +1,71 @@
+name: Lint (check-freebsd)
+description: >-
+  The steps of the `check-freebsd` check, after the checkout. ci.yml (per PR)
+  and landing.yml (per landing) each run them in a job of that name
+  (docs/internals/ci.md, "One landing run").
+
+# Lint the desktop shell for the BSDs from Linux (#3673). winit's X11 and
+# Wayland backends run on FreeBSD, DragonFly, NetBSD and OpenBSD, and rinch
+# has code under `cfg(any(target_os = "linux", target_os = "freebsd", …))`
+# for them: the X11 held-buttons query (`shell/held_buttons`, #3661), rfd's
+# portal runtime (`dialogs::portal_runtime`), the tokio and x11rb dependency
+# tables. Nothing else builds that cfg on a BSD, so a Linux-only API (a
+# `libc` call, a `/proc` path, a Linux-only crate) slipping into it would go
+# unseen. `x86_64-unknown-freebsd` stands for the four: every BSD cfg in
+# the tree names them together, and of the two BSDs whose standard library
+# rustup installs (FreeBSD, NetBSD; OpenBSD and DragonFly are tier 3) one
+# target is enough to catch a Linux-only API.
+#
+# `cargo clippy` type-checks without linking, so no FreeBSD sysroot is
+# needed. One `-sys` build script asks pkg-config even so: fontique's
+# `yeslogic-fontconfig-sys`, which refuses a cross target unless
+# `PKG_CONFIG_ALLOW_CROSS` is set. With it, it finds the runner's own
+# fontconfig (installed below) and prints link flags that a check never
+# uses; the code compiled is what a FreeBSD build compiles. (Its other mode,
+# `RUST_FONTCONFIG_DLOPEN`, changes the sys crate's API without fontique's
+# `fontconfig-dlopen` feature, and fails.)
+#
+# Warnings are denied, as in `check-macos`, for the same reason (a helper
+# only one platform calls). `--tests` as well: test code under the BSD cfg
+# (the held-buttons tests) is compiled nowhere else. Two feature sets: every
+# feature rinch supports on the BSDs, and the bare `windowing` (software
+# renderer, nothing optional), where a helper only an optional feature calls
+# goes unused. `--no-default-features` in both: the default `desktop` brings
+# the native menus, and muda 0.15 has no BSD backend (it does not compile
+# there), nor has the tray. `notifications` and `global-hotkeys` compile but
+# have no BSD backend, so their plumbing is dead code there; they are left
+# out until they get one (#3716).
+#
+# No cargo cache (docs/internals/ci.md, "The cargo caches"): the
+# repository's 10 GB was already full when this job was added, and one
+# more entry would evict another job's (the `.deb` entry of the one apt
+# package below is small). Cold, the job still ends well inside the tier's
+# longest job (`test-changed`).
+
+runs:
+  using: composite
+  steps:
+    - name: Install system dependencies
+      uses: ./.github/actions/apt-install
+      with:
+        # yeslogic-fontconfig-sys's build script (above).
+        packages: libfontconfig-dev
+
+    - name: Install Rust toolchain
+      id: rust
+      uses: ./.github/actions/rust-toolchain
+      with:
+        components: clippy
+        targets: x86_64-unknown-freebsd
+
+    - name: Lint the desktop shell for FreeBSD
+      shell: bash
+      env:
+        PKG_CONFIG_ALLOW_CROSS: '1'
+      run: |
+        target=x86_64-unknown-freebsd
+        cargo clippy -p rinch --lib --tests --target "$target" --no-default-features \
+          --features windowing,gpu-renderer,components,theme,file-dialogs,clipboard,a11y,video,html \
+          -- -D warnings
+        cargo clippy -p rinch --lib --tests --target "$target" --no-default-features \
+          --features windowing -- -D warnings
