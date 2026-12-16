@@ -2,6 +2,9 @@
 
 use super::*;
 
+const AXIS_FACE: &[u8] = include_bytes!("../../../assets/fonts/axis-test/RinchAxisTest.ttf");
+const INTER_FACE: &[u8] = include_bytes!("../../../assets/fonts/Inter-Regular.ttf");
+
 // ── Positive control ───────────────────────────────────────────────────────
 
 /// Every counter rinch-dom owns fires on *some* path. Without this, a
@@ -156,6 +159,25 @@ fn every_rinch_dom_counter_fires_somewhere() {
     // The root's line height alone, which the `rlh` above read.
     doc.load_css("html { line-height: 30px; }");
     doc.resolve_layout(VP.0 + 2.0, VP.1);
+    // The initial font registered twice, a 16px line then a 20px one: a
+    // media query in `lh` flips between them (#3710), whatever the host's
+    // own serif face.
+    doc.load_css("@media (min-width: 45lh) { .mq { color: rgb(0, 128, 0); } }");
+    for (bytes, family) in [(AXIS_FACE, "MqAxis"), (INTER_FACE, "MqInter")] {
+        let registered = doc.font_cx.collection.register_fonts(
+            parley::fontique::Blob::new(std::sync::Arc::new(bytes)),
+            Some(parley::fontique::FontInfoOverride {
+                family_name: Some(family),
+                ..Default::default()
+            }),
+        );
+        doc.font_cx.collection.set_generic_families(
+            parley::fontique::GenericFamily::Serif,
+            core::iter::once(registered[0].0),
+        );
+        doc.note_fonts_registered();
+        doc.resolve_layout(VP.0 + 2.0, VP.1);
+    }
     // A structural change (scoped), then a bare whole-document request.
     let extra = doc.create_element("div");
     doc.append_child(flex, extra);
@@ -187,6 +209,7 @@ fn every_rinch_dom_counter_fires_somewhere() {
         FullRestyleDpr,
         FullRestyleRootFontSize,
         FullRestyleRootLineHeight,
+        FullRestyleMediaFonts,
         StyleInvalidations,
         RelativeInvalidations,
         ViewportUnitRestyles,

@@ -1873,8 +1873,8 @@ Three more such breaks, all Chrome 156's (`tests/it/line_breaking/nowrap_seam_br
 ## Stylo Fork
 
 **Carried since 2026-12-15** (for #3604). rinch depends on Stylo from
-https://github.com/joeleaver/stylo-fork, pinned by rev (`ee1c2646d24d46f11abfcbd8d10321546dab587e`,
-the merge of fork PR joeleaver/stylo-fork#9 into `rinch-patch`) in the root `Cargo.toml`'s
+https://github.com/joeleaver/stylo-fork, pinned by rev (`01f42cb33f129d170177fe6b20c568267cc3db8e`,
+the merge of fork PR joeleaver/stylo-fork#10 into `rinch-patch`) in the root `Cargo.toml`'s
 `[workspace.dependencies]`: `stylo`, `stylo_traits`, `stylo_dom`, `stylo_atoms`,
 `stylo_static_prefs`, `servo_arc` and `selectors` all name the same repository and rev, so every
 Stylo-family crate (with `stylo_derive`, `stylo_malloc_size_of`, `to_shmem` and
@@ -2028,6 +2028,18 @@ The fork's commits on top of the tag:
    Tests in `line_height_units_3695_3698_tests.rs` and `font_width_size_adjust_3687_tests.rs`
    (`from_font_under_an_adjusted_parent_reads_the_faces_own_aspect`), against Chrome 159; each
    fails on the pin before its fork PR.
+
+10. **`font-size-adjust` after the element's own font properties** (fork PR #10, `01f42cb3`,
+    rinch #3719). `from-font` queries the element's first available font, but in
+    `PrioritaryPropertyId` order `font-size-adjust` comes before `font-style`,
+    `font-variation-settings`, `font-weight` and `font-width`, so the query saw the parent's
+    values of those (a `font-weight: 900` child of a 400 parent read the 400 face). `data.py`
+    makes every first-available-font property a dependency of `font-size-adjust` (an assert
+    keeps the list in step with `FIRST_AVAILABLE_FONT_PROPERTIES`), and
+    `ensure_first_available_font` applies each property's own font dependencies before it
+    (`ensure_first_available_font_property`, postponing it while one of them waits on an
+    unresolved reference, as before). Tests in `from_font_own_font_3719_tests.rs`, against
+    Chrome 159; they fail on `ee1c2646`.
 
 ## tiny-skia Fork
 

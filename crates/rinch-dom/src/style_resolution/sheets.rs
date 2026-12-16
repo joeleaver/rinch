@@ -307,6 +307,9 @@ impl RinchDocument {
         use style::shared_lock::StylesheetGuards;
 
         self.sync_style_element_sheets();
+        // The flush evaluates media queries: their font-relative units read
+        // the default font's face, so it is resolved first (#3710).
+        self.resolve_media_font();
         let invalidate = std::mem::take(&mut self.sheet_invalidations_pending);
         if invalidate {
             self.invalidate_reordered_layers();
