@@ -46,6 +46,7 @@ mod color_input_dismiss_465_tests;
 mod component_attrs_433_tests;
 mod component_backdrop_in_transform_1372_tests;
 mod component_class_717_tests;
+mod component_focus_ring_3739_tests;
 mod component_prop_707_tests;
 mod component_radius_tests;
 #[cfg(software_shell)]

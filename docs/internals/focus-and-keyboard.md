@@ -323,7 +323,13 @@ gate it as any field, and the non-text types (`checkbox`, `radio`, `range`,
 a press as well as from Tab, since `resolve_click_focus` gives the text engine
 only a text field or a `<select>` (`node_takes_text_focus`), and a press on
 the others focuses them as Chrome 159's mousedown does (#3730; before, every
-`<input>` was left to the text engine, which takes none of these). A
+`<input>` was left to the text engine, which takes none of these). Such a
+press sets no `:focus-visible`, so a ring keyed on it is the keyboard's only:
+`Checkbox`, `Radio` and `Switch` ring their visible sibling on
+`__input:focus-visible`, not `:focus`, which drew it on every click once a
+press focused the hidden input (#3739; Chrome 159 matches `:focus-visible`
+after Tab and not after a click on the control or its label; pinned by
+`app/tests/component_focus_ring_3739_tests.rs`). A
 focused range steps on its arrows, Page Up / Down and Home / End, and a number
 field on ArrowUp / ArrowDown, as Chrome's default actions do
 (`app/numeric_input.rs`, the numbers in `rinch_dom::form_control::step`).

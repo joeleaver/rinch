@@ -11,7 +11,7 @@
 //! `-light-text`, `--rinch-color-focus-ring`, `--rinch-color-mark`).
 //!
 //! Like the #2871 fixture this reads what the real cascade **paints**: the
-//! real theme and component sheets, real `:hover` / `:active` / `:focus`
+//! real theme and component sheets, real `:hover` / `:active` / `:focus` / `:focus-visible`
 //! state, the software painter. Each probe is sampled at its fill, and at
 //! swatches whose background is `currentColor` for its text (and an Alert's
 //! title). In the light scheme every sample is compared with a swatch painted
@@ -396,7 +396,8 @@ const CASES: &[Case] = &[
     ),
 ];
 
-/// The `<input>` whose `:focus` rings each focus-ring probe (its next sibling).
+/// The `<input>` whose `:focus-visible` rings each focus-ring probe (its next
+/// sibling).
 fn ring_input(class: &str) -> &'static str {
     match class {
         "rinch-checkbox__box" => "rinch-checkbox__input",
@@ -478,7 +479,11 @@ fn paint(dark: bool, c: &Case) -> ([u8; 3], [u8; 3], [u8; 3]) {
             doc.update_active(Some(probe.0));
         }
         Focus => {
-            doc.update_focus(Some(focus_target.unwrap().0));
+            // The keyboard's focus: the ring is keyed on `:focus-visible`
+            // (#3739), which Tab sets beside `:focus`.
+            let input = focus_target.unwrap().0;
+            doc.update_focus(Some(input));
+            doc.set_focus_visible(input, true);
         }
     }
     doc.resolve_layout(VIEWPORT.0, VIEWPORT.1);

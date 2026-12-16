@@ -46,7 +46,10 @@ pub fn styles() -> String {
     border-color: var(--rinch-primary-color);
 }
 
-.rinch-checkbox__input:focus + .rinch-checkbox__box {
+/* The keyboard focus ring: `:focus-visible`, as Mantine keys it. A press
+   focuses the hidden input (Chrome's mousedown does, and so does desktop
+   since #3730), and `:focus` drew the ring on every click (#3739). */
+.rinch-checkbox__input:focus-visible + .rinch-checkbox__box {
     box-shadow: 0 0 0 2px var(--rinch-color-focus-ring);
 }
 

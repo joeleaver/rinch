@@ -281,7 +281,7 @@ fn enter_activates_a_focused_button() {
 
 /// Space on the `Checkbox`'s hidden `<input>` walks up to the label's handler
 /// — the pattern the component was already styled for
-/// (`.rinch-checkbox__input:focus + .rinch-checkbox__box`), which had never had
+/// (`.rinch-checkbox__input:focus-visible + .rinch-checkbox__box`), which had never had
 /// a Tab stop to fire it.
 #[test]
 fn space_on_a_hidden_checkbox_input_activates_its_label() {
