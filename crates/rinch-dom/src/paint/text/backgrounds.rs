@@ -4,7 +4,7 @@
 use peniko::kurbo::{Affine, Rect};
 use peniko::{Brush, Fill};
 
-use super::ink_reach::{lines_of_span, note_span_line_visits};
+use super::ink_reach::{lines_of_span, note_held_box_visits, note_span_line_visits};
 use super::is_hidden;
 use super::layered::{InlineScope, LayeredSpans, touches};
 use super::mask::TextMask;
@@ -381,7 +381,7 @@ pub(super) fn span_box_rects<'a>(
         // device grid, so its own grid is the device's. The rule a block
         // box's edges snap by (#2368).
         let snap = |v: f64| crate::paint::pixel_snap::snap_edge(v * scale);
-        span_fragment_rects(
+        let read = span_fragment_rects(
             &get,
             inline_layout,
             &lines,
@@ -398,6 +398,7 @@ pub(super) fn span_box_rects<'a>(
                 });
             },
         );
+        note_held_box_visits(read);
     }
 }
 
@@ -419,8 +420,9 @@ pub(super) fn span_fragment_rects<'a>(
     bg_span: &crate::node::InlineBackgroundSpan,
     on: std::ops::Range<usize>,
     mut f: impl FnMut(Rect, bool, bool),
-) {
+) -> usize {
     let layout = &inline_layout.layout;
+    let mut read = 0;
     {
         let style = owner.map(|o| &*o.computed_style);
         let ltr = owner.is_none_or(crate::ifc::element_is_ltr);
@@ -459,6 +461,7 @@ pub(super) fn span_fragment_rects<'a>(
             // #3838).
             let mut text_extent = content.extent(bg_span.start, bg_span.end);
             let holds_text = text_extent.is_some();
+            read += boxes.len();
             for &(_, x0, x1) in boxes.iter().filter(|b| b.0 == i) {
                 text_extent = Some(text_extent.map_or((x0, x1), |(a, b)| (a.min(x0), b.max(x1))));
             }
@@ -557,6 +560,7 @@ pub(super) fn span_fragment_rects<'a>(
             f(rect, closes_left, closes_right);
         }
     }
+    read
 }
 
 /// What [`inline_background_rects`] reads of each line, gathered in one pass
