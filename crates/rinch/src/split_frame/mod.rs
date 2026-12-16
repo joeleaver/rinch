@@ -14,14 +14,24 @@
 use std::collections::HashMap;
 
 use rinch_dom::paint::slicing::{BaseSlice, SliceCoverage, SurfaceSlice};
-use vello::peniko::Color;
-use vello::{RenderParams, Renderer, Scene};
+use vello::{Renderer, Scene};
 use wgpu::{
     CommandEncoder, Device, Queue, Texture, TextureFormat, TextureUsages, TextureView,
     TextureViewDescriptor,
 };
 
 use crate::split_compositor::{BaseDraw, Coverage, SplitCompositor, SurfaceDraw};
+
+pub(crate) mod cost;
+mod render;
+
+#[cfg(test)]
+pub(crate) use cost::CAP_OVERRIDE;
+use cost::scratch_size;
+pub use cost::{SliceCost, cap_grew, over_cap, split_memory_cap};
+#[cfg(test)]
+use cost::{scratch_step, split_bytes};
+use render::{coverage, render_slice};
 
 /// What a painted frame changes in the window's split surfaces.
 #[derive(Default)]
@@ -86,224 +96,6 @@ pub struct SplitFrame {
     /// The `GameViewport` GPU textures composited as base layers this frame
     /// (#1866), by id: the app's texture views, as the layer path read them.
     base_views: HashMap<usize, TextureView>,
-}
-
-/// The scratch target slices are rendered into grows in steps of this, as
-/// the partial-frame target does (`desktop::partial_frame::PARTIAL_TARGET_STEP`).
-const SCRATCH_STEP: u32 = 128;
-
-/// The window's split memory may be this many times its own texture bytes
-/// (`width * height * 4`) (#1865 D6). Counted: what splitting adds over
-/// drawing in the scene, the scratch target and every kept slice's rendered
-/// textures (above slices and coverage masks). Not counted: the window's own
-/// textures, a `RenderSurface`'s texture (the app's), and the CPU frames
-/// uploaded for split video ([`COUNT_UPLOADS`]).
-pub const SPLIT_MEMORY_CAP_WINDOWS: u64 = 4;
-
-/// Whether the uploaded video frames count against the cap. They do not
-/// (D6, second amendment, Joe 2026-10-25): in the scene the same frame sits
-/// in Vello's image atlas, so splitting a video adds no memory for it. They
-/// are still allocated, and freed, by [`SplitFrame::upload_split_frames`].
-pub const COUNT_UPLOADS: bool = false;
-
-/// What one split surface holds in GPU memory, as [`split_bytes`] counts it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SliceCost {
-    pub surface_id: usize,
-    /// R, `(x, y, width, height)`.
-    pub region: (u32, u32, u32, u32),
-    /// The R-sized textures rendered and kept for it: each coverage mask
-    /// and each above slice.
-    pub textures: u32,
-    /// The bytes of its uploaded CPU frame (video), or 0.
-    pub upload: u64,
-}
-
-impl SliceCost {
-    pub fn of(s: &SurfaceSlice) -> Self {
-        let mask = |c: &SliceCoverage| u32::from(matches!(c, SliceCoverage::Mask(_)));
-        Self {
-            surface_id: s.surface_id,
-            region: s.region,
-            textures: mask(&s.own)
-                + mask(&s.ancestors)
-                + s.base.as_ref().map_or(0, |b| mask(&b.clear))
-                + u32::from(s.above_in.is_some())
-                + u32::from(s.above_out.is_some()),
-            // A CPU frame is uploaded at its own size (`upload_split_frames`);
-            // a registered GPU frame is the app's texture.
-            upload: if COUNT_UPLOADS && s.straight_alpha {
-                u64::from(s.extents.0) * u64::from(s.extents.1) * 4
-            } else {
-                0
-            },
-        }
-    }
-
-    fn rendered(&self) -> bool {
-        self.textures > 0 && self.region.2 > 0 && self.region.3 > 0
-    }
-}
-
-fn scratch_step(v: u32) -> u32 {
-    v.div_ceil(SCRATCH_STEP).max(1) * SCRATCH_STEP
-}
-
-/// The scratch target `costs` need, `(width, height)`: reaching the far
-/// corner of every R rendered into it, in [`SCRATCH_STEP`]s; `(0, 0)` when
-/// nothing is rendered.
-fn scratch_size<'a>(costs: impl IntoIterator<Item = &'a SliceCost>) -> (u32, u32) {
-    costs
-        .into_iter()
-        .filter(|c| c.rendered())
-        .fold((0, 0), |(w, h), c| {
-            let (x, y, cw, ch) = c.region;
-            (w.max(scratch_step(x + cw)), h.max(scratch_step(y + ch)))
-        })
-}
-
-/// The GPU memory `costs` hold together (#1865 D6): each slice's textures
-/// and upload, and the one scratch target they share.
-pub fn split_bytes<'a>(costs: impl IntoIterator<Item = &'a SliceCost> + Clone) -> u64 {
-    let (sw, sh) = scratch_size(costs.clone());
-    let slices: u64 = costs
-        .into_iter()
-        .map(|c| {
-            u64::from(c.region.2) * u64::from(c.region.3) * 4 * u64::from(c.textures) + c.upload
-        })
-        .sum();
-    slices + u64::from(sw) * u64::from(sh) * 4
-}
-
-/// The cap for a window of `size` device pixels.
-pub fn split_memory_cap(size: (u32, u32)) -> u64 {
-    #[cfg(test)]
-    if let Some(cap) = CAP_OVERRIDE.with(|c| c.get()) {
-        return cap;
-    }
-    SPLIT_MEMORY_CAP_WINDOWS * u64::from(size.0) * u64::from(size.1) * 4
-}
-
-#[cfg(test)]
-thread_local! {
-    /// A cap the GPU oracles set, so a 400x300 window's slices can pass it.
-    pub(crate) static CAP_OVERRIDE: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
-}
-
-/// Whether refusals made under the cap for `old` window size are tried
-/// again at `new`: only if the cap grew. A resize storm that shrinks or
-/// keeps the window keeps them, rather than painting each frame twice to
-/// refuse the same surfaces again (#1911 review).
-pub fn cap_grew(old: (u32, u32), new: (u32, u32)) -> bool {
-    split_memory_cap(new) > split_memory_cap(old)
-}
-
-/// Which of `new` (this frame's slices, in paint order) do not fit the cap
-/// beside `kept` (the slices kept from earlier frames that this frame did not
-/// replace): the first that would pass it, and every one after it (D6: split
-/// in paint order until the next one does not fit).
-pub fn over_cap(kept: &[SliceCost], new: &[SliceCost], cap: u64) -> Vec<usize> {
-    let mut held: Vec<SliceCost> = kept.to_vec();
-    for (i, c) in new.iter().enumerate() {
-        held.push(*c);
-        if split_bytes(&held) > cap {
-            return new[i..].iter().map(|c| c.surface_id).collect();
-        }
-    }
-    Vec::new()
-}
-
-/// Render `scene` (encoded in window coordinates) where the window draws it,
-/// into `scratch` (grown to reach `region`'s far corner), over transparent,
-/// with the window's antialiasing ([`crate::gpu_antialiasing()`]), and keep
-/// `region` of it as a new region-sized texture. Rendering it moved to R's
-/// origin instead would not give the same pixels: under MSAA a sample on a
-/// curve's edge flips under a translation, and under either mode the tiles a
-/// path is binned into move.
-fn render_slice(
-    device: &Device,
-    queue: &Queue,
-    renderer: &mut Renderer,
-    scratch: &mut Option<Texture>,
-    scene: &Scene,
-    (x, y, w, h): (u32, u32, u32, u32),
-) -> Result<Texture, String> {
-    let (want_w, want_h) = (scratch_step(x + w), scratch_step(y + h));
-    let (have_w, have_h) = scratch.as_ref().map_or((0, 0), |t| (t.width(), t.height()));
-    if have_w < want_w || have_h < want_h {
-        *scratch = Some(device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("split slice scratch"),
-            size: wgpu::Extent3d {
-                width: want_w.max(have_w),
-                height: want_h.max(have_h),
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: TextureFormat::Rgba8Unorm,
-            usage: TextureUsages::STORAGE_BINDING | TextureUsages::COPY_SRC,
-            view_formats: &[],
-        }));
-    }
-    let target = scratch.as_ref().expect("created above");
-    renderer
-        .render_to_texture(
-            device,
-            queue,
-            scene,
-            &target.create_view(&TextureViewDescriptor::default()),
-            &RenderParams {
-                base_color: Color::TRANSPARENT,
-                width: want_w,
-                height: want_h,
-                antialiasing_method: crate::gpu_antialiasing::scene_aa(),
-            },
-        )
-        .map_err(|e| format!("split slice render: {e:?}"))?;
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("split slice"),
-        size: wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: TextureFormat::Rgba8Unorm,
-        // COPY_SRC: the runtime oracle reads the slices back for its classes.
-        usage: TextureUsages::COPY_DST | TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_SRC,
-        view_formats: &[],
-    });
-    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-        label: Some("split slice copy"),
-    });
-    encoder.copy_texture_to_texture(
-        wgpu::TexelCopyTextureInfo {
-            texture: target,
-            mip_level: 0,
-            origin: wgpu::Origin3d { x, y, z: 0 },
-            aspect: wgpu::TextureAspect::All,
-        },
-        texture.as_image_copy(),
-        wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
-    );
-    queue.submit(Some(encoder.finish()));
-    Ok(texture)
-}
-
-/// A kept coverage as the compositor takes it; a mask not viewed is empty.
-fn coverage<'a>(c: &KeptCoverage, m: Option<&'a TextureView>) -> Coverage<'a> {
-    match (c, m) {
-        (KeptCoverage::Rect(r), _) => Coverage::Rect(*r),
-        (KeptCoverage::Mask(_), Some(m)) => Coverage::Mask(m),
-        (KeptCoverage::Mask(_), None) => Coverage::Rect([0; 4]),
-    }
 }
 
 impl SplitFrame {
@@ -742,101 +534,4 @@ pub fn prepare_split_viewports(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use vello::Scene;
-
-    fn cost(id: usize, region: (u32, u32, u32, u32), textures: u32, upload: u64) -> SliceCost {
-        SliceCost {
-            surface_id: id,
-            region,
-            textures,
-            upload,
-        }
-    }
-
-    /// The record's worked case (D6): a full-window video with controls over
-    /// it holds the scratch target (rounded up to 128 px) and `above_in`,
-    /// about 2.07 windows; the cap is 4. Its uploaded frame is not counted
-    /// (second amendment), so a 4K frame in a 1080p window splits too.
-    #[test]
-    fn full_window_video_under_controls_fits_the_cap() {
-        for (w, h) in [(1920u32, 1080u32), (3840, 2160)] {
-            let window = u64::from(w) * u64::from(h) * 4;
-            let mut s = slice(1, (0, 0, w, h), (w, h));
-            s.above_in = Some(Scene::new());
-            let c = SliceCost::of(&s);
-            let scratch = u64::from(scratch_step(w)) * u64::from(scratch_step(h)) * 4;
-            assert_eq!(c.upload, 0, "the frame is not counted");
-            assert_eq!(split_bytes(&[c]), window + scratch);
-            assert!(split_bytes(&[c]) <= split_memory_cap((w, h)));
-        }
-        // A 4K frame under its controls in a 1080p window.
-        let mut s = slice(1, (0, 0, 1920, 1080), (3840, 2160));
-        s.above_in = Some(Scene::new());
-        let c = SliceCost::of(&s);
-        assert_eq!(split_bytes(&[c]), 8_294_400 + 8_847_360);
-        assert!(over_cap(&[], &[c], split_memory_cap((1920, 1080))).is_empty());
-    }
-
-    /// A video slice as paint makes one: straight alpha, rect coverage.
-    fn slice(id: usize, region: (u32, u32, u32, u32), extents: (u32, u32)) -> SurfaceSlice {
-        SurfaceSlice {
-            surface_id: id,
-            region,
-            above_in: None,
-            above_out: None,
-            own: SliceCoverage::Rect([0; 4]),
-            ancestors: SliceCoverage::Rect([0; 4]),
-            device_from_image: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
-            extents,
-            straight_alpha: true,
-            tainted: false,
-            ink: peniko::kurbo::Rect::ZERO,
-            base: None,
-        }
-    }
-
-    /// Only a bigger window retries the cap's refusals.
-    #[test]
-    fn only_a_bigger_cap_retries_refusals() {
-        assert!(cap_grew((800, 600), (801, 600)));
-        assert!(!cap_grew((800, 600), (800, 600)));
-        assert!(!cap_grew((800, 600), (799, 600)));
-        assert!(!cap_grew((800, 600), (1600, 300)), "the same area");
-    }
-
-    /// The scratch target is counted once, reaching the far corner of every
-    /// rendered region; a slice with no rendered texture needs none.
-    #[test]
-    fn scratch_counted_once_to_the_far_corner() {
-        let a = cost(1, (0, 0, 10, 10), 1, 0);
-        let b = cost(2, (200, 0, 10, 300), 2, 0);
-        let rect_only = cost(3, (900, 900, 10, 10), 0, 0);
-        assert_eq!(split_bytes(&[a]), 400 + 128 * 128 * 4);
-        assert_eq!(
-            split_bytes(&[a, b, rect_only]),
-            400 + 2 * 12_000 + 256 * 384 * 4
-        );
-        assert_eq!(split_bytes(&[rect_only]), 0);
-        assert_eq!(split_bytes(&[cost(4, (0, 0, 0, 0), 0, 77)]), 77);
-    }
-
-    /// In paint order until one does not fit: it and every one after it,
-    /// even one that would fit alone.
-    #[test]
-    fn over_cap_refuses_the_first_that_does_not_fit_and_the_rest() {
-        let up = |id, bytes| cost(id, (0, 0, 0, 0), 0, bytes);
-        assert_eq!(
-            over_cap(&[], &[up(1, 40), up(2, 61), up(3, 1)], 100),
-            vec![2, 3]
-        );
-        assert_eq!(
-            over_cap(&[], &[up(1, 40), up(2, 60)], 100),
-            Vec::<usize>::new()
-        );
-        // What stays split from earlier frames comes first.
-        assert_eq!(over_cap(&[up(9, 70)], &[up(1, 40)], 100), vec![1]);
-        assert_eq!(over_cap(&[], &[up(1, 101)], 100), vec![1]);
-    }
-}
+mod tests;

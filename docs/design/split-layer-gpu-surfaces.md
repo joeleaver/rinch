@@ -390,7 +390,7 @@ inside a region for a later PR:
 - **A full frame** replaces every kept slice.
 - **Slices are rendered where the window draws them.** The painter encodes
   above slices and masks in window coordinates; the window renders each into
-  a scratch target reaching R's far corner and keeps R (`split_frame.rs`). A
+  a scratch target reaching R's far corner and keeps R (`split_frame/render.rs`). A
   slice rendered moved to R's origin flipped an MSAA sample on an own-radius
   corner (16 levels), the runtime oracle's first finding, as #1718 found for
   partial frames. Cropping to R's 16-px tiles instead (moving the scene by
@@ -419,7 +419,7 @@ inside a region for a later PR:
   slice's coverage masks and above slices (R-sized each). Not counted: the
   window's own textures, a `RenderSurface`'s texture (the app's), and, since
   D6's second amendment, the CPU frames uploaded for split video (still
-  allocated and freed as before; `split_frame::COUNT_UPLOADS`). With the
+  allocated and freed as before; `split_frame::cost::COUNT_UPLOADS`). With the
   uploads counted, as first built, D6b's
   twice-the-window refused a full-window video under its controls at any
   size (scratch rounded up to 128 px, `above_in` and the frame: 25.4 MB at
