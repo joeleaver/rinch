@@ -319,7 +319,7 @@ spans with different lists cost 19 ms against 2.4 ms for one shared list; it is
 2.5–3.9 ms now (release, 800x600, software painter). A pass still visits every
 glyph of the lines its text is on.
 
-**A blurred `text-shadow` is a blurred mask** (#980, `paint/text_shadow.rs`).
+**A blurred `text-shadow` is a blurred mask** (#980, `paint/text_shadow/`).
 Vello has no general blur, so wherever the software rasteriser is compiled in
 (every desktop and Android build) the shadow — glyphs, underline, line-through
 and wavy underline (#981) — is rasterised **once** into a coverage mask over the

@@ -372,7 +372,7 @@ fn software_faux_italic_is_slanted() {
 /// A blurred `text-shadow` of a faux italic leans with its text (its mask is
 /// rasterised from a copy drawn through the software painter, which did not
 /// apply the shear before #2296). That the mask's key holds the shear is
-/// pinned by `text_shadow::call_hasher_synthesis_tests`.
+/// pinned by `text_shadow::call_hasher::call_hasher_synthesis_tests`.
 #[test]
 fn software_faux_italic_reaches_blurred_shadows() {
     let shadow = "color: transparent; text-shadow: 0 0 2px #000";
