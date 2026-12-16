@@ -198,7 +198,9 @@ fn hidden_content_is_left_out_and_out_of_names() {
     );
     assert_eq!(h.node("#b").label().as_deref(), Some("Shown"));
     assert!(h.node("#h").is_hidden());
-    assert!(h.node("#v").is_hidden());
+    // `visibility` leaves the element and its own text out, not its
+    // subtree (the visibility tests).
+    assert!(h.node("#v").children().all(|t| t.is_hidden()));
     assert!(
         h.with_role(Role::Button)
             .iter()
@@ -244,4 +246,46 @@ fn a_select_only_combobox_shows_its_choice_as_its_value() {
     assert_eq!(c.role(), Role::ComboBox);
     assert_eq!(c.label().as_deref(), Some("Fruit"));
     assert_eq!(c.value().as_deref(), Some("Pear"));
+}
+
+#[test]
+fn row_group_headers_and_a_form_named_by_its_title() {
+    let h = Harness::new(
+        r#"<table><tbody><tr><th id="rg" scope="rowgroup">G</th><td>x</td></tr></tbody></table>
+           <form id="f" title="Sign in"></form>"#,
+    );
+    assert_eq!(h.node("#rg").role(), Role::RowHeader);
+    let f = h.node("#f");
+    assert_eq!(f.role(), Role::Form);
+    assert_eq!(f.label().as_deref(), Some("Sign in"));
+}
+
+#[test]
+fn a_header_inside_a_landmark_role_is_not_the_pages_banner() {
+    // HTML-AAM scopes a header or footer to the page only outside sectioning
+    // content and outside elements with these roles.
+    let h = Harness::new(
+        r#"<div role="main"><header id="m"></header></div>
+           <div role="navigation"><footer id="n"></footer></div>
+           <div role="region" aria-label="R"><header id="r"></header></div>
+           <div role="complementary"><header id="c"></header></div>
+           <div role="article"><footer id="a"></footer></div>
+           <div role="button"><header id="other"></header></div>"#,
+    );
+    for sel in ["#m", "#n", "#r", "#c", "#a"] {
+        assert_eq!(h.node(sel).role(), Role::GenericContainer, "{sel}");
+    }
+    assert_eq!(h.node("#other").role(), Role::Banner);
+}
+
+#[test]
+fn a_role_written_on_an_ancestor_re_derives_its_header() {
+    let mut h = Harness::new(r#"<div id="w"><div><header id="h">Top</header></div></div>"#);
+    assert_eq!(h.node("#h").role(), Role::Banner);
+    h.set_attr("#w", "role", "main");
+    h.sync();
+    assert_eq!(h.node("#h").role(), Role::GenericContainer);
+    h.set_attr("#w", "role", "presentation");
+    h.sync();
+    assert_eq!(h.node("#h").role(), Role::Banner);
 }

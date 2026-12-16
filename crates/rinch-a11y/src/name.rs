@@ -116,7 +116,7 @@ fn referenced_text(ctx: &Ctx<'_>, ids: &str, deps: &mut Deps) -> Option<String> 
                 deps.nodes.push(target);
                 label.trim().to_string()
             }
-            None => subtree_text(ctx, target, None, deps),
+            None => crate::text::referenced_subtree_text(ctx, target, deps),
         };
         if !text.is_empty() {
             parts.push(text);

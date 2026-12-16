@@ -73,9 +73,11 @@ in order, so a structural change re-sends one parent. Ids are
   it visible re-sends that node and not its parent;
 - comments, `<script>`, `<style>`, `<head>` and its children are not emitted
   (never in a parent's child list);
-- **hidden:** `display: none` (on the node or an ancestor), `visibility:
-  hidden`, the `hidden` attribute and `aria-hidden="true"` set `hidden` on the
-  node. AccessKit excludes a hidden node's subtree, as a browser does, and the
+- **hidden:** `display: none` (on the node or an ancestor), the `hidden`
+  attribute and `aria-hidden="true"` set `hidden` on the node. `visibility:
+  hidden` does not (#3671): a descendant can be `visible` again, and Chrome
+  exposes it, so the invisible element is sent as a nameless
+  `GenericContainer` with its own text hidden. AccessKit excludes a hidden node's subtree, as a browser does, and the
   child lists do not depend on style, so a class toggle that hides a dialog
   re-sends one node.
 
@@ -100,7 +102,7 @@ recognised token of the list, as ARIA says); `presentation`/`none` map to
 | `select` | `ComboBox` (`ListBox` with `multiple` or `size > 1`) | `option` | `ListBoxOption` |
 | `h1`–`h6` | `Heading`, level 1–6 | `p` | `Paragraph` |
 | `ul`, `ol`, `menu` | `List` | `li` | `ListItem` |
-| `img`, `svg` with a name | `Image` | `table`, `tr`, `td`, `th` | `Table`, `Row`, `Cell`, `ColumnHeader` |
+| `img`, `svg` with a name (an svg's children are never emitted) | `Image` | `table`, `tr`, `td`, `th` | `Table`, `Row`, `Cell`, `ColumnHeader` |
 | `nav`, `main`, `header`, `footer`, `aside`, `section[aria-label]`, `form`, `search` | the landmark roles | `dialog` | `Dialog` |
 | `label` | `GenericContainer` (it names its control, 2.3) | `hr` | `Splitter` |
 | `progress`, `meter` | `ProgressIndicator`, `Meter` | `blockquote`, `code`, `pre` | `Blockquote`, `Code`, `GenericContainer` |

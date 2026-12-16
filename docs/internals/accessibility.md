@@ -100,7 +100,28 @@ boxes are emitted, as a browser exposes generated content; rinch's
 containers are `GenericContainer`, which AccessKit's filter makes transparent. A
 `<textarea>`'s text children are its value and are not emitted (it records
 itself as a dependency, so a write to one re-derives it), nor are an editor
-container's.
+container's, nor an `<svg>`'s: an unlabelled svg is presentational and a
+labelled one an `Image`, whose children ARIA makes presentational (#3671),
+so an icon's `<text>` never reaches a name or the tree.
+
+**Hidden and invisible.** `text::is_hidden` (`hidden`, `aria-hidden="true"`,
+`display: none`) sets `hidden`, and AccessKit drops the whole subtree.
+`visibility: hidden`/`collapse` is different, because a descendant with
+`visibility: visible` paints again and Chrome exposes it: an invisible
+element (`text::is_invisible`) is sent as a bare `GenericContainer` (no name,
+states or actions; `derive::invisible_node`), its text children are hidden,
+and its other children are derived as usual, so a visible one is reachable.
+Names skip invisible text the same way (`text::collect`). The walk
+(`tree/moved.rs`) compares each element's invisibility with what was last
+derived (`Sent::invisible`); a flip re-derives the element and its text, and
+walks its subtree whole, since descendants inherit the value.
+
+**Attribute dependencies.** Besides subtrees and ids, a derivation can read
+another element's own attributes (`Deps::attrs`, watched in `watch_attrs`):
+a `header`'s or `footer`'s ancestors, whose `role` (`article`,
+`complementary`, `main`, `navigation`, `region`, as HTML-AAM lists them) takes
+the landmark away like a sectioning element does. A write to one of them
+re-derives the header, not everything under it.
 
 ## The shell: one bridge per window
 

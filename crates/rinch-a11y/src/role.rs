@@ -1,11 +1,15 @@
 //! Roles (design 2.2): which DOM nodes are emitted, and what each one is.
 
 use accesskit::Role;
+use rinch_dom::node::RawNodeId;
 use rinch_dom::{Node, NodeTree};
 
-/// Whether an ancestor of `node` is sectioning content or `main`, which
-/// takes the landmark from a `header` or `footer` inside it.
-fn in_sectioning(tree: &NodeTree, node: &Node) -> bool {
+/// Whether an ancestor of `node` is sectioning content or `main`, or has
+/// the role of one (`article`, `complementary`, `main`, `navigation`,
+/// `region`), which takes the landmark from a `header` or `footer` inside it
+/// (HTML-AAM). Each ancestor read is recorded in `read`: a `role` written on
+/// one later re-derives the header (`Deps::attrs`).
+fn in_sectioning(tree: &NodeTree, node: &Node, read: &mut Vec<RawNodeId>) -> bool {
     let mut cur = node.parent;
     while let Some(p) = cur {
         let Some(n) = tree.get(p) else { return false };
@@ -15,9 +19,33 @@ fn in_sectioning(tree: &NodeTree, node: &Node) -> bool {
         ) {
             return true;
         }
+        if n.is_element() {
+            read.push(p);
+            if matches!(
+                explicit_role(n),
+                Some(
+                    Role::Article
+                        | Role::Complementary
+                        | Role::Main
+                        | Role::Navigation
+                        | Role::Region
+                )
+            ) {
+                return true;
+            }
+        }
         cur = n.parent;
     }
     false
+}
+
+/// The role `node`'s `role` attribute names: its first token AccessKit
+/// knows, as ARIA says.
+fn explicit_role(node: &Node) -> Option<Role> {
+    node.attributes()
+        .get("role")?
+        .split_ascii_whitespace()
+        .find_map(|t| aria_role(&t.to_ascii_lowercase(), node))
 }
 
 /// Whether `node` gets an AccessKit node at all. Comments and the document's
@@ -53,18 +81,13 @@ pub(crate) fn input_type(node: &Node) -> String {
 }
 
 /// The role of an element. A text node is a [`Role::Label`] and the document
-/// a [`Role::Window`]; both are decided by the caller.
-pub(crate) fn element_role(tree: &NodeTree, node: &Node) -> Role {
-    let attrs = node.attributes();
-    if let Some(list) = attrs.get("role") {
-        // ARIA: the first token AccessKit knows wins.
-        if let Some(role) = list
-            .split_ascii_whitespace()
-            .find_map(|t| aria_role(&t.to_ascii_lowercase(), node))
-        {
-            return role;
-        }
+/// a [`Role::Window`]; both are decided by the caller. The ancestors whose
+/// attributes decided it (a `header`'s or `footer`'s) are pushed to `read`.
+pub(crate) fn element_role(tree: &NodeTree, node: &Node, read: &mut Vec<RawNodeId>) -> Role {
+    if let Some(role) = explicit_role(node) {
+        return role;
     }
+    let attrs = node.attributes();
     let has = |name: &str| attrs.contains_key(name);
     match node.tag().unwrap_or("") {
         "button" => Role::Button,
@@ -113,8 +136,8 @@ pub(crate) fn element_role(tree: &NodeTree, node: &Node) -> Role {
         "main" => Role::Main,
         // A landmark only at the page's level (HTML-AAM): inside sectioning
         // content or `main`, a card's header is a plain container.
-        "header" if !in_sectioning(tree, node) => Role::Banner,
-        "footer" if !in_sectioning(tree, node) => Role::ContentInfo,
+        "header" if !in_sectioning(tree, node, read) => Role::Banner,
+        "footer" if !in_sectioning(tree, node, read) => Role::ContentInfo,
         "aside" => Role::Complementary,
         "section" if has("aria-label") || has("aria-labelledby") => Role::Region,
         "article" => Role::Article,

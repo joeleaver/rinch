@@ -2,8 +2,10 @@
 //! tree model the platform adapters read (design 7).
 
 mod editor;
+mod generated;
 mod incremental;
 mod live_and_actions;
 mod mapping;
 mod moved;
 mod support;
+mod visibility;
