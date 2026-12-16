@@ -61,8 +61,9 @@ const SCHEME_CHANGE: &[(rinch_dom::perf::Counter, u64)] = &[
     (StackingOrderBuilds, 1),
     (GlyphAtlasHits, 109),
     (GlyphAtlasMisses, 27),
+    // Both clips are whole-pixel rects, full masks with no bytes (#3660;
+    // `clip_mask_px` was 38 656).
     (ClipMasks, 2),
-    (ClipMaskPx, 38656),
 ];
 
 /// The frame after the scheme turns dark, in a window settled light.
