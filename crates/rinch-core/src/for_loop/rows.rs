@@ -145,7 +145,7 @@ pub(super) fn shown_in(
 
 /// Tear down an [`ItemState`] that a duplicate key displaced out of `items_state`.
 ///
-/// Unreachable in practice — [`prepare_keys`] guarantees one `ItemState` per key,
+/// Unreachable in practice — [`prepare_keys`](super::keys::prepare_keys) guarantees one `ItemState` per key,
 /// and both call sites `debug_assert!` it — but a `debug_assert!` is a hard panic
 /// in dev and *nothing at all* in release, so the release path must still leave
 /// the DOM in a state someone can reason about.

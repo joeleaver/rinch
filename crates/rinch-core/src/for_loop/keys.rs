@@ -62,9 +62,9 @@ fn disambiguate_fallback_keys(mut items: Vec<ForItem>) -> Vec<ForItem> {
 /// Hand the reconcile a list whose keys are unique, whatever the caller passed.
 ///
 /// One key, one item (issue #185). Rendering a repeat used to displace the first
-/// occurrence's [`ItemState`] out of `items_state`; dropping the displaced state
-/// disposed its [`RenderScope`] — handlers deregistered, signals freed — while
-/// its DOM node stayed a sibling of the marker, because [`NodeHandle`] has no
+/// occurrence's [`ItemState`](super::rows::ItemState) out of `items_state`; dropping the displaced state
+/// disposed its [`RenderScope`](crate::dom::RenderScope) — handlers deregistered, signals freed — while
+/// its DOM node stayed a sibling of the marker, because [`NodeHandle`](crate::dom::NodeHandle) has no
 /// `Drop` and nothing else held the node. The result was a row that renders,
 /// swallows clicks and never updates again, unreachable from every data
 /// structure and so beyond the reach of any later `ListOp::Remove`.

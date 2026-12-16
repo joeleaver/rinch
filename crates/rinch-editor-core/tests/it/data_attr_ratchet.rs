@@ -27,6 +27,11 @@ const SAFE: &[(&str, &str)] = &[
         "data-sheets-root",
         "Google Sheets' copy (`serialize/html_sources.rs`); only read, to know the source",
     ),
+    // Test support only: compiled under `test-util`, never in an app.
+    (
+        "data-order-key",
+        "the keyed-`for` order check's own rows (`for_loop/order_check.rs`, `test-util`); nothing in the runtime reads it",
+    ),
     // Component markers: written and read by one component on its own parts,
     // found under the component's own class, never by a walk from an
     // arbitrary element.
