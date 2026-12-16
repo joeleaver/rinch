@@ -1,7 +1,72 @@
-//! Where a caret stands: its line, its x beside a line boundary or an inline
-//! box, and the box an editor draws it as.
+//! Where a caret is drawn, and the bounds of the glyph cluster at an offset:
+//! in a node's text, and in a Parley layout.
 
+use super::lines::caret_line_index;
 use super::*;
+
+/// Get the caret position for a byte offset in a specific node.
+///
+/// This is a wrapper that looks up the text layout for the given node
+/// and calls the layout-based function.
+///
+/// # Arguments
+/// * `doc` - The RinchDocument containing the node
+/// * `node_id` - The node ID to query
+/// * `byte_offset` - The UTF-8 byte offset in the text
+///
+/// # Returns
+/// Some((x, y)) if the node has text layout, None otherwise
+pub fn caret_position_for_offset(
+    doc: &crate::dom_impl::RinchDocument,
+    node_id: u64,
+    byte_offset: usize,
+) -> Option<(f32, f32)> {
+    caret_position_for_offset_with_affinity(doc, node_id, byte_offset, CaretAffinity::Downstream)
+}
+
+/// [`caret_position_for_offset`] for a caret with `affinity` at a soft wrap
+/// (#301): `Upstream` there is the end of the upper line.
+pub fn caret_position_for_offset_with_affinity(
+    doc: &crate::dom_impl::RinchDocument,
+    node_id: u64,
+    byte_offset: usize,
+    affinity: CaretAffinity,
+) -> Option<(f32, f32)> {
+    // Its glyphs, shaped again if they were evicted.
+    crate::text_residency::ensure_shaped(&doc.tree, node_id);
+    let node = doc.tree.nodes.get(node_id)?;
+    let at = |layout: &parley::layout::Layout<Brush>| {
+        caret_position_for_offset_layout_with_affinity(layout, byte_offset, affinity)
+    };
+
+    // Check inline layout first (IFC root). `glyph_offset_at` is the same
+    // lookup `paint::text::draw_text` moves glyphs by, so a caret inside a
+    // relative span (#1425) lands where its glyph is drawn. A caret inside a
+    // `<sub>`/`<sup>` is topped at its line, which grows to hold the moved
+    // glyph (#1357).
+    if let Some(ref inline_layout) = node.text_layout {
+        let (x, y) = at(&inline_layout.layout);
+        let (dx, dy) = inline_layout.glyph_offset_at(byte_offset);
+        return Some((x + dx, y + dy));
+    }
+
+    // Check cached standalone text layout
+    if let Some(ref layout) = node.cached_text_parley {
+        return Some(at(layout));
+    }
+
+    // For block elements with a single text child (non-IFC case),
+    // check the first text child's cached layout
+    for &child_id in &node.children {
+        if let Some(child) = doc.tree.nodes.get_live(child_id)
+            && let Some(ref layout) = child.cached_text_parley
+        {
+            return Some(at(layout));
+        }
+    }
+
+    None
+}
 
 /// The caret a text editor draws at `byte_offset` with `affinity`, as `(x,
 /// top, height)` in the node's text coordinates: at
@@ -93,53 +158,89 @@ fn primary_content(style: &crate::computed_style::ComputedStyle) -> Option<(f32,
     ))
 }
 
-/// The index of the line Parley draws a caret at `byte_offset` with
-/// `affinity` on (see [`visual_line_range`]). `None` for an empty layout.
-pub(super) fn caret_line_index(
-    layout: &parley::layout::Layout<Brush>,
+/// Get the glyph bounds for a byte offset in a specific node.
+///
+/// This is a wrapper that looks up the text layout for the given node
+/// and calls the layout-based function.
+///
+/// # Arguments
+/// * `doc` - The RinchDocument containing the node
+/// * `node_id` - The node ID to query
+/// * `byte_offset` - The UTF-8 byte offset in the text
+///
+/// # Returns
+/// Some(GlyphBounds) if the node has text layout and offset is valid, None otherwise
+pub fn glyph_bounds_for_offset(
+    doc: &crate::dom_impl::RinchDocument,
+    node_id: u64,
     byte_offset: usize,
-    affinity: CaretAffinity,
-) -> Option<usize> {
-    use parley::layout::Affinity as A;
-    let last = layout.lines().len().checked_sub(1)?;
-    // The line of the cluster `Cursor::geometry` draws the caret from — the
-    // same choice, made the same way — read as an index. Not by the caret's
-    // y: line boxes can overlap and need not even start in order (an image
-    // on a baseline reaches past the next line's top; a 72px span in 24px
-    // lines makes a box that starts above the line before it), so no rule
-    // on `block_min_coord` names the line every time (#1121).
-    if let Some((cluster, _)) = line_boundary_caret(layout, byte_offset, affinity) {
-        return Some(cluster.path().line_index().min(last));
-    }
-    let affinity = match affinity {
-        CaretAffinity::Downstream => A::Downstream,
-        CaretAffinity::Upstream => A::Upstream,
-    };
-    let cursor = Cursor::from_byte_index(layout, byte_offset, affinity);
-    // The cursor's own affinity: at the text's end and at 0 Parley forces one.
-    let affinity = cursor.affinity();
-    let cluster = match cursor.visual_clusters(layout) {
-        [Some(left), Some(right)] => {
-            if left.is_end_of_line() && left.is_soft_line_break() {
-                if left.is_rtl() && affinity == A::Downstream
-                    || !left.is_rtl() && affinity == A::Upstream
-                {
-                    left
-                } else {
-                    right
-                }
-            } else if left.is_end_of_line() {
-                right
-            } else {
-                left
+) -> Option<GlyphBounds> {
+    // Its glyphs, shaped again if they were evicted.
+    crate::text_residency::ensure_shaped(&doc.tree, node_id);
+    let node = doc.tree.nodes.get(node_id)?;
+
+    // Check inline layout first (IFC root). A glyph `vertical-align` moved
+    // (#724) is bounded by its own content area where parley drew it
+    // (#1357), not by its line moved by the shift: the line already grew to
+    // hold it, so that counted the shift twice.
+    if let Some(ref inline_layout) = node.text_layout {
+        let mut bounds = glyph_bounds_for_offset_layout(&inline_layout.layout, byte_offset)?;
+        if inline_layout.vertical_align_shift_at(byte_offset) != 0.0 {
+            let layout = &inline_layout.layout;
+            let cursor = Cursor::from_byte_index(layout, byte_offset, Affinity::Downstream);
+            let [upstream, downstream] = cursor.visual_clusters(layout);
+            if let Some(cluster) = downstream.or(upstream)
+                && let Some((top, bottom)) = crate::ifc::span_content_box(
+                    layout,
+                    &cluster.line(),
+                    cluster.text_range().start,
+                )
+            {
+                bounds.y = top;
+                bounds.height = bottom - top;
             }
         }
-        [Some(left), None] if left.is_hard_line_break() => return Some(last),
-        [Some(left), _] => left,
-        [_, Some(right)] => right,
-        _ => return Some(last),
-    };
-    Some(cluster.path().line_index().min(last))
+        let (dx, dy) = inline_layout.glyph_offset_at(byte_offset);
+        bounds.x += dx;
+        bounds.y += dy;
+        return Some(bounds);
+    }
+
+    // Check cached standalone text layout
+    if let Some(ref layout) = node.cached_text_parley {
+        return glyph_bounds_for_offset_layout(layout, byte_offset);
+    }
+
+    // For block elements with a single text child (non-IFC case),
+    // check the first text child's cached layout
+    for &child_id in &node.children {
+        if let Some(child) = doc.tree.nodes.get_live(child_id)
+            && let Some(ref layout) = child.cached_text_parley
+        {
+            return glyph_bounds_for_offset_layout(layout, byte_offset);
+        }
+    }
+
+    None
+}
+
+/// Get the (x, y) position for a caret at the given byte offset in a layout.
+///
+/// Returns coordinates relative to the layout origin, where:
+/// - x is the horizontal offset from the left edge
+/// - y is the top of the line containing the offset
+///
+/// # Arguments
+/// * `layout` - The Parley text layout
+/// * `byte_offset` - The UTF-8 byte offset in the text
+///
+/// # Returns
+/// A tuple (x, y) representing the caret position
+pub fn caret_position_for_offset_layout(
+    layout: &parley::layout::Layout<Brush>,
+    byte_offset: usize,
+) -> (f32, f32) {
+    caret_position_for_offset_layout_with_affinity(layout, byte_offset, CaretAffinity::Downstream)
 }
 
 /// [`caret_position_for_offset_layout`] for a caret with `affinity` at a soft
@@ -193,7 +294,7 @@ pub fn caret_extent_for_offset_layout(
 /// the primary font of the element holding a layout byte, which the caret
 /// covers around its text's baseline in place of the run's font (#3780);
 /// `None` takes the run's.
-pub(super) fn caret_extent_and_source(
+fn caret_extent_and_source(
     layout: &parley::layout::Layout<Brush>,
     byte_offset: usize,
     affinity: CaretAffinity,
@@ -261,7 +362,7 @@ pub(super) fn caret_x(
 /// on its line) leaves out of order, and its `Cursor` takes the line's end
 /// from its last *item*, which an inline box at the line's edge (an image,
 /// a padded element's edge box) is.
-pub(super) fn cluster_holding(
+fn cluster_holding(
     layout: &parley::layout::Layout<Brush>,
     byte: usize,
 ) -> Option<parley::layout::Cluster<'_, Brush>> {
@@ -311,11 +412,57 @@ pub(super) fn line_boundary_caret(
 
 /// The x of [`line_boundary_caret`]'s answer: the cluster's left edge
 /// (left-to-right text only), past its advance on its trailing edge.
-pub(super) fn boundary_x(
-    (cluster, trailing): (parley::layout::Cluster<'_, Brush>, bool),
-) -> Option<f32> {
+fn boundary_x((cluster, trailing): (parley::layout::Cluster<'_, Brush>, bool)) -> Option<f32> {
     let x = crate::float_wrap::cluster_x(&cluster)?;
     Some(if trailing { x + cluster.advance() } else { x })
+}
+
+/// Get the bounding box for the glyph cluster containing the given byte offset in a layout.
+///
+/// Returns None if the offset is out of bounds or layout is empty.
+///
+/// # Arguments
+/// * `layout` - The Parley text layout
+/// * `byte_offset` - The UTF-8 byte offset in the text
+///
+/// # Returns
+/// An optional `GlyphBounds` representing the cluster's bounding box
+pub fn glyph_bounds_for_offset_layout(
+    layout: &parley::layout::Layout<Brush>,
+    byte_offset: usize,
+) -> Option<GlyphBounds> {
+    // Use downstream cursor to get geometry of the cluster at this offset
+    let cursor = Cursor::from_byte_index(layout, byte_offset, Affinity::Downstream);
+    let [upstream, downstream] = cursor.visual_clusters(layout);
+
+    // Try to get the downstream (right) cluster first, then upstream
+    let cluster = downstream.or(upstream)?;
+
+    let line = cluster.line();
+    // The line box's top, as the caret has it (`Cursor::geometry`) — the
+    // content area's, under a line-height smaller than it — not
+    // `baseline - ascent`, which is one half-leading lower (#1008).
+    let line_y = crate::ifc::line_top(&line);
+
+    // Use the cluster's advance for width
+    let advance = cluster.advance();
+
+    // The cluster's own left edge. Not the caret at `byte_offset`: an inline
+    // box has no bytes, so the box and the text after it share that byte,
+    // and the caret there is drawn before the box (#1104), where the
+    // character after it is not (#2575). Right-to-left text keeps the
+    // caret's x.
+    let x = cluster_holding(layout, byte_offset)
+        .filter(|c| !c.is_rtl())
+        .and_then(|c| crate::float_wrap::cluster_x(&c))
+        .unwrap_or_else(|| crate::float_wrap::caret_box(layout, &cursor).x0 as f32);
+
+    Some(GlyphBounds {
+        x,
+        y: line_y,
+        width: advance,
+        height: crate::ifc::line_bottom(&line) - crate::ifc::line_top(&line),
+    })
 }
 
 /// The caret beside the inline box `box_id` in `layout`, as `(x, y, height)`

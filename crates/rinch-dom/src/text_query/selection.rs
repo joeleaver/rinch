@@ -1,6 +1,7 @@
-//! The highlight rectangles of a selected range, bidi pieces and the inline
-//! boxes inside it included.
+//! Selection rectangles over a layout or an IFC root's lines, bidi pieces
+//! and inline boxes included.
 
+use super::caret::caret_x;
 use super::*;
 
 /// Selection rectangles `(x, y, width, height)` (layout-local) covering the
@@ -140,7 +141,7 @@ pub fn selection_rects_with_boxes(
 }
 
 /// The inline boxes on `line`, as `(id, index, left, right)`, layout-local.
-pub(super) fn line_inline_boxes(
+fn line_inline_boxes(
     layout: &parley::layout::Layout<Brush>,
     line: &parley::layout::Line<'_, Brush>,
 ) -> Vec<(u64, usize, f32, f32)> {
@@ -328,7 +329,7 @@ pub(super) fn selection_rects_impl(
 /// [`selection_rects_for_layout`] gives it on a left-to-right line. In a
 /// right-to-left paragraph the newline is a cluster of the line with no
 /// advance, so a selected one shows no width there.
-pub(super) fn bidi_line_pieces(
+fn bidi_line_pieces(
     layout: &parley::layout::Layout<Brush>,
     line: &parley::layout::Line<'_, Brush>,
     a: usize,

@@ -1,6 +1,7 @@
-//! The visual lines of a layout: which line an offset is on, its edges, and
-//! where a caret moved along or between lines lands.
+//! Visual lines: the line a caret is on, its byte range, its line box and
+//! edges, and where a caret goes on another line.
 
+use super::caret::line_boundary_caret;
 use super::*;
 
 /// The byte range of the **visual line** a caret at `byte_offset` with
@@ -259,7 +260,7 @@ pub fn caret_on_line(
 
 /// A line's bytes as [`visual_line_range`] gives them: up to the hard break
 /// that ends it, if one does.
-pub(super) fn line_edge_range(
+fn line_edge_range(
     layout: &parley::layout::Layout<Brush>,
     line: &parley::layout::Line<'_, Brush>,
 ) -> std::ops::Range<usize> {
@@ -287,4 +288,53 @@ pub fn line_index_of(layout: &parley::layout::Layout<Brush>, at: LineOf) -> Opti
                 .any(|it| matches!(it, PositionedLayoutItem::InlineBox(b) if b.id == id))
         }),
     }
+}
+
+/// The index of the line Parley draws a caret at `byte_offset` with
+/// `affinity` on (see [`visual_line_range`]). `None` for an empty layout.
+pub(super) fn caret_line_index(
+    layout: &parley::layout::Layout<Brush>,
+    byte_offset: usize,
+    affinity: CaretAffinity,
+) -> Option<usize> {
+    use parley::layout::Affinity as A;
+    let last = layout.lines().len().checked_sub(1)?;
+    // The line of the cluster `Cursor::geometry` draws the caret from — the
+    // same choice, made the same way — read as an index. Not by the caret's
+    // y: line boxes can overlap and need not even start in order (an image
+    // on a baseline reaches past the next line's top; a 72px span in 24px
+    // lines makes a box that starts above the line before it), so no rule
+    // on `block_min_coord` names the line every time (#1121).
+    if let Some((cluster, _)) = line_boundary_caret(layout, byte_offset, affinity) {
+        return Some(cluster.path().line_index().min(last));
+    }
+    let affinity = match affinity {
+        CaretAffinity::Downstream => A::Downstream,
+        CaretAffinity::Upstream => A::Upstream,
+    };
+    let cursor = Cursor::from_byte_index(layout, byte_offset, affinity);
+    // The cursor's own affinity: at the text's end and at 0 Parley forces one.
+    let affinity = cursor.affinity();
+    let cluster = match cursor.visual_clusters(layout) {
+        [Some(left), Some(right)] => {
+            if left.is_end_of_line() && left.is_soft_line_break() {
+                if left.is_rtl() && affinity == A::Downstream
+                    || !left.is_rtl() && affinity == A::Upstream
+                {
+                    left
+                } else {
+                    right
+                }
+            } else if left.is_end_of_line() {
+                right
+            } else {
+                left
+            }
+        }
+        [Some(left), None] if left.is_hard_line_break() => return Some(last),
+        [Some(left), _] => left,
+        [_, Some(right)] => right,
+        _ => return Some(last),
+    };
+    Some(cluster.path().line_index().min(last))
 }
