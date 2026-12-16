@@ -40,7 +40,7 @@ import subprocess
 import sys
 
 LINTS = ("fmt", "clippy", "clippy-wasm", "clippy-android", "check-android", "check-macos",
-         "check-freebsd")
+         "check-freebsd", "check-windows")
 
 # Each branch's required checks, by the workflow (the `base-changed.yml` job
 # that calls it) whose job reports that check. These lists are the branch
