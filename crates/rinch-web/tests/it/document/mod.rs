@@ -38,6 +38,7 @@ mod node_registry_pruning;
 mod owner_scope;
 mod password_submit_3048;
 mod placed_scroll_3631;
+mod placed_scroll_3652;
 mod poll_signal_1773;
 mod query_selector_1796;
 mod reinsertion;

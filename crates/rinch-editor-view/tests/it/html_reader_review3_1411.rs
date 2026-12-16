@@ -36,13 +36,16 @@ fn defect_one_vs_code_line_pasted_at_the_start_of_a_line_leaves_it_a_paragraph()
 
 /// A heading selected with Shift+Down (from its start to the start of the
 /// next line) and replaced by three lines of code: no heading holding line
-/// ends, and the next line's text is not in it.
+/// ends. Since #3651 the range is deleted first, leaving `<h2>cd</h2>`, and
+/// the lines are pasted at its start, so the last one joins the heading:
+/// Chrome's `insertHTML` of three paragraphs over `<h2>[ab</h2><p>]cd</p>`
+/// is `<p>l1</p><p>l2</p><h2>l3cd</h2>` (Chrome 159).
 #[test]
 fn defect_code_pasted_over_a_heading_selected_to_the_next_line_is_a_line_each() {
     let e = editor("<h2>ab</h2><p>cd</p>", 1, 5);
     assert!(paste(&e, LINES, "fn main() {\n    body();\n}"));
     assert_eq!(
         node_to_html(&e.doc()),
-        "<h2>fn main() {</h2><p>    body();</p><p>}cd</p>"
+        "<p>fn main() {</p><p>    body();</p><h2>}cd</h2>"
     );
 }

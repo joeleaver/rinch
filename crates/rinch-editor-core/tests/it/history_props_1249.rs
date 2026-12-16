@@ -821,7 +821,15 @@ const COMMANDS_HASH: u64 = 9266202348521479181;
 /// block of its own (`<h1>hz</h1>` is `<h1>h</h1><pre>z</pre>`), and at the
 /// block's start the slice's first paragraph no longer continues it (`<h2>1</h2>`
 /// then `<p>3head</p>` is `<p>1</p>` then `<h2>3head</h2>`).
-const PASTE_HASH: u64 = 11464819326720601141;
+/// Since #3651, 43 of the 2272 pastes changed. 12 put paragraphs into the
+/// middle of `<pre>xyz</pre>` open at both ends: they are lines of the code
+/// block's text (`<pre>xx\nyyz</pre>`) where the code block was split around
+/// them. The other 31 replace the range from the start of `<h2>head</h2>`
+/// into `<p>t<img>u</p>`: it is deleted first, the text kept stays a
+/// heading (`<h2><img>u</h2>`), and the slice is pasted at its start, so a
+/// first paragraph no longer becomes the heading (`<h2>x</h2>` is
+/// `<p>x</p>`) and a last one joins it (`<p>3<img>u</p>` is `<h2>3<img>u</h2>`).
+const PASTE_HASH: u64 = 15807806105573189484;
 
 fn rss_kb() -> usize {
     std::fs::read_to_string("/proc/self/statm")

@@ -763,9 +763,17 @@ settles the scrollers inside with the target's `nearest` call and then puts the
 placed one and every outer one back, and has the outer ones bring in the
 target's `scroll-margin` area clipped to the scrollports up to the placed one
 through a `scrollIntoView` of the placed scroller, given for that call the
-inline `scroll-margin` that makes its margin area that rect. Pins, one answer on
-both backends: `app/tests/placed_scroll_3631_tests.rs`,
-`rinch-web/tests/it/document/placed_scroll_3631.rs`. A scroller is marked scrolled (paint-dirty,
+inline `scroll-margin` that makes its margin area that rect. The placement is
+measured after that `nearest` call has moved the scrollers inside the placed one
+(sideways ones, `overflow-x: auto; overflow-y: hidden`, on desktop; the web
+also scrolls and clips to an `overflow: hidden` box, #2013), from the target
+clipped to their scrollports, as desktop's walk measures it; with the page as
+the placed scroller the same call and clip come first, and the page used to
+measure the bare target (#3652: a 300px target in a 100px sideways box placed
+at the window's bottom stopped 200px short, and the box was not scrolled to it).
+Pins, one answer on both backends: `app/tests/placed_scroll_3631_tests.rs`,
+`placed_scroll_3652_tests.rs`, `rinch-web/tests/it/document/placed_scroll_3631.rs`,
+`placed_scroll_3652.rs`. A scroller is marked scrolled (paint-dirty,
 hit cache) only when its offset changed, and then hears its `onscroll`
 (review of #3209): `reveal` queues it with `NodeTree::queue_scroll_event`
 for each scroller it moved at once (a smooth one is heard from the
