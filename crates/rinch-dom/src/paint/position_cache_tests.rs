@@ -29,7 +29,7 @@ const PAGE: &str = r#"
       <p>fixed child</p>
     </div>
   </div>
-  <div style="display: contents"><p style="margin-left: 0.3px">through contents</p></div>
+  <div style="display: contents; transform: translateX(9px)"><p style="margin-left: 0.3px">through contents</p></div>
 </div>"#;
 
 fn page() -> RinchDocument {

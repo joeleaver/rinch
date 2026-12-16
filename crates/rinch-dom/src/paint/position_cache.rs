@@ -34,7 +34,8 @@ pub struct PositionCache {
     placed: HashMap<RawNodeId, Placed>,
     /// Nodes placed since the cache was made or last took its steps.
     steps: u64,
-    /// The chain being placed, kept for its room.
+    /// The chain being placed, kept for its room (a fixed box's chain, which
+    /// places the body first, gives the body's walk a fresh one).
     chain: Vec<RawNodeId>,
 }
 
@@ -48,6 +49,11 @@ impl PositionCache {
             steps: 0,
             chain: Vec::new(),
         }
+    }
+
+    /// Whether no node is placed.
+    pub fn is_empty(&self) -> bool {
+        self.placed.is_empty()
     }
 
     /// Forget every place: the tree changed.

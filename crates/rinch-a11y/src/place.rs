@@ -68,6 +68,12 @@ impl Placement {
         self.hidden.clear();
     }
 
+    /// Whether nothing is kept: true between turns, which every update path
+    /// ends with [`Self::finish`].
+    pub(crate) fn is_empty(&self) -> bool {
+        self.hidden.is_empty() && self.positions.is_empty()
+    }
+
     /// `raw`'s frame; `None` for a node that is not a live element.
     pub(crate) fn frame(&mut self, tree: &NodeTree, raw: RawNodeId) -> Option<Frame> {
         let node = tree.get(raw).filter(|n| n.is_element())?;

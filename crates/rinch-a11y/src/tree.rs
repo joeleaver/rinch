@@ -230,6 +230,10 @@ impl A11yTree {
     /// ancestor; `None` is the window itself. `None` back when nothing
     /// changed and the focus did not move.
     pub fn update(&mut self, tree: &mut NodeTree, focus: Option<RawNodeId>) -> Option<TreeUpdate> {
+        debug_assert!(
+            self.placement.get_mut().is_empty(),
+            "the last update kept its places"
+        );
         let mut changes = Changes::default();
         if let Some(c) = tree.a11y_changes.as_deref_mut() {
             changes.attrs.extend(c.attrs.drain());
