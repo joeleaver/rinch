@@ -424,6 +424,7 @@ mod selection_highlight_damage_1106_tests;
 mod selection_key_order_3347_tests;
 mod shared_hit_tests;
 mod single_line_insert_824_tests;
+mod slider_direction_3735_tests;
 mod slider_keys_3667_tests;
 #[cfg(feature = "windowing")]
 mod smooth_wheel_2287_tests;

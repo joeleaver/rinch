@@ -58,9 +58,7 @@ fn mount(dir: &'static str, page_style: &'static str, start: f64) -> Fixture {
         d.load_css(&rinch_components::generate_component_css());
         d.recompute_all_styles_full();
     }
-    app.resolve_and_repaint(VP.0 as f32, VP.1 as f32);
-    // The frame the anchor's first on-screen box asks for (the direction it
-    // reads there is drawn in the next one).
+    // One frame: the direction is read after its layout and drawn in it.
     app.resolve_and_repaint(VP.0 as f32, VP.1 as f32);
     let (slider, after) = slots.borrow_mut().take().expect("mounted");
     Fixture {

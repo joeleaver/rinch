@@ -10,52 +10,17 @@
 //! is what changes then. It is what an anchored dropdown (`rinch-components`'
 //! `floating`) reads to be measured again when its content wants more width.
 //!
-//! The registry is keyed by document and node, one signal per owner, as the
-//! bounds one is. A refresh walks and reaps only its own document's entries,
-//! so how an entry leaves matters:
-//!
-//! - an owned one leaves when its owner is disposed (a cleanup on the owner,
-//!   #3696), whether or not its document refreshes again;
-//! - any left when its document dies, an app-lifetime one (no owner) above
-//!   all, goes with the document ([`crate::forget_doc`], #3744);
-//! - one whose signal is gone otherwise is reaped by its document's next
-//!   refresh.
-//!
-//! An entry that leaves before its owner takes its cleanup back
-//! ([`on_cleanup_removable`]), so an owner that outlives its entries keeps
-//! nothing of them (#3744).
+//! The registry is [`super::node_signals`]'s: keyed by document and node,
+//! one signal per owner, an entry leaving with its owner (#3696) or its
+//! document (#3744), and a refresh walking only its own document's entries.
 
-use super::doc_nodes::{DocNodes, doc_range};
-use super::{CleanupHandle, Owner, Signal, current_owner, on_cleanup_removable};
-
-/// One registration: its signal, the owner it was made under (`None`: app
-/// lifetime), as [`super::bounds`] keeps them, and the cleanup on that owner
-/// that takes it out.
-struct ScrollSizeEntry {
-    signal: Signal<(f32, f32)>,
-    owner: Option<Owner>,
-    cleanup: Option<CleanupHandle>,
-}
-
-impl Drop for ScrollSizeEntry {
-    /// An entry that leaves before its owner (reaped, or swept with its
-    /// document) takes its cleanup back. Dropped outside the registry's
-    /// borrow ([`take_dead`], the sweep).
-    fn drop(&mut self) {
-        if let Some(cleanup) = self.cleanup.take() {
-            cleanup.remove();
-        }
-    }
-}
+use super::Signal;
+use super::doc_nodes::DocNodes;
+use super::node_signals::{self, Registry};
 
 crate::doc_keyed! {
-    /// Keyed by `(doc_key, node_id)`, ordered so one document's entries are a
-    /// contiguous range (the bounds registry's layout).
-    static SCROLL_SIZE_REGISTRY: DocNodes<ScrollSizeEntry> = DocNodes::new();
+    static SCROLL_SIZE_REGISTRY: DocNodes<node_signals::Entry<(f32, f32)>> = DocNodes::new();
 }
-
-/// A refresh's snapshot: each node's signals.
-type Snapshot = Vec<(u64, Vec<Signal<(f32, f32)>>)>;
 
 /// A signal carrying the scroll size `(scrollWidth, scrollHeight)` of node
 /// `node_id` of the document `doc_key`, in logical pixels.
@@ -73,74 +38,18 @@ pub fn register_scroll_size_signal(
     node_id: u64,
     initial: (f32, f32),
 ) -> Signal<(f32, f32)> {
-    let owner = current_owner();
-    let (signal, made) = SCROLL_SIZE_REGISTRY.with_mut(|reg| {
-        let entries = reg.entry((doc_key, node_id)).or_default();
-        if let Some(e) = entries
-            .iter()
-            .find(|e| e.owner == owner && e.signal.is_alive())
-        {
-            return (e.signal, false);
-        }
-        // `Signal::new` runs no app code, so allocating under the borrow is safe.
-        let signal = Signal::new(initial);
-        entries.push(ScrollSizeEntry {
-            signal,
-            owner: owner.clone(),
-            cleanup: None,
-        });
-        (signal, true)
-    });
-    if made && owner.is_some() {
-        // The entry goes with its owner (cleanups run before the owner's
-        // signals are freed), whether or not its document refreshes again.
-        // An owner that cannot take a cleanup leaves it to that refresh, or
-        // to its document's end.
-        if let Some(cleanup) = on_cleanup_removable(move || forget(doc_key, node_id, signal)) {
-            SCROLL_SIZE_REGISTRY.with_mut(|reg| {
-                if let Some(e) = reg.get_mut(&(doc_key, node_id)).and_then(|es| {
-                    es.iter_mut()
-                        .find(|e| e.signal.identity() == signal.identity())
-                }) {
-                    e.cleanup = Some(cleanup);
-                }
-            });
-        }
-    }
-    signal
+    node_signals::register(registry(), doc_key, node_id, initial)
 }
 
-/// Drop the entry of `signal` for node `node_id` of `doc_key`: its owner's
-/// cleanup, which is running, so the entry has no cleanup left to take back.
-fn forget(doc_key: u64, node_id: u64, signal: Signal<(f32, f32)>) {
-    // `try_with_mut`: an owner disposed as the thread exits may outlive the
-    // registry.
-    let gone = SCROLL_SIZE_REGISTRY.try_with_mut(|reg| {
-        let entries = reg.get_mut(&(doc_key, node_id))?;
-        let at = entries
-            .iter()
-            .position(|e| e.signal.identity() == signal.identity())?;
-        let mut gone = entries.remove(at);
-        // Running now: there is nothing to take back.
-        drop(gone.cleanup.take());
-        if entries.is_empty() {
-            reg.remove(&(doc_key, node_id));
-        }
-        Some(gone)
-    });
-    drop(gone);
+fn registry() -> &'static Registry<(f32, f32)> {
+    &SCROLL_SIZE_REGISTRY
 }
 
 /// The node ids of `doc_key` with a live scroll-size signal: what a runtime
 /// measures under its document borrow before publishing with
 /// [`update_scroll_size_signals`]. Costs one range lookup when there is none.
 pub fn registered_scroll_size_nodes(doc_key: u64) -> Vec<u64> {
-    SCROLL_SIZE_REGISTRY.with(|reg| {
-        reg.range(doc_range(doc_key))
-            .filter(|(_, es)| es.iter().any(|e| e.signal.is_alive()))
-            .map(|(&(_, node_id), _)| node_id)
-            .collect()
-    })
+    node_signals::registered_nodes(registry(), doc_key)
 }
 
 /// Refresh the scroll-size signals of the document `doc_key` from `size`,
@@ -154,54 +63,11 @@ pub fn registered_scroll_size_nodes(doc_key: u64) -> Vec<u64> {
 /// Only `doc_key`'s entries are walked: those whose signal is gone are
 /// reaped here, and other documents' are left alone (an owned entry has
 /// already left with its owner, and the rest go with their document).
-pub fn update_scroll_size_signals<F>(doc_key: u64, mut size: F)
+pub fn update_scroll_size_signals<F>(doc_key: u64, size: F)
 where
     F: FnMut(u64) -> Option<(f32, f32)>,
 {
-    let entries: Snapshot = SCROLL_SIZE_REGISTRY.with(|reg| {
-        reg.range(doc_range(doc_key))
-            .map(|(&(_, node_id), es)| (node_id, es.iter().map(|e| e.signal).collect()))
-            .collect()
-    });
-    if entries.is_empty() {
-        return;
-    }
-    for (node_id, signals) in entries {
-        if !signals.iter().any(|s| s.is_alive()) {
-            continue;
-        }
-        if let Some(s) = size(node_id) {
-            for signal in signals {
-                if signal.is_alive() {
-                    signal.set_if_changed(s);
-                }
-            }
-        }
-    }
-    // Dropped here, with the borrow let go: each takes its cleanup back.
-    drop(take_dead(doc_key));
-}
-
-/// Take `doc_key`'s entries whose signal is gone out of the registry.
-fn take_dead(doc_key: u64) -> Vec<ScrollSizeEntry> {
-    SCROLL_SIZE_REGISTRY.with_mut(|reg| {
-        let mut dead = Vec::new();
-        let mut emptied = Vec::new();
-        for (&key, es) in reg.range_mut(doc_range(doc_key)) {
-            let (gone, kept): (Vec<_>, Vec<_>) = std::mem::take(es)
-                .into_iter()
-                .partition(|e| !e.signal.is_alive());
-            *es = kept;
-            dead.extend(gone);
-            if es.is_empty() {
-                emptied.push(key);
-            }
-        }
-        for key in emptied {
-            reg.remove(&key);
-        }
-        dead
-    })
+    node_signals::update(registry(), doc_key, size);
 }
 
 #[cfg(test)]
@@ -259,7 +125,7 @@ mod tests {
     }
 
     fn has_key(doc_key: u64, node_id: u64) -> bool {
-        SCROLL_SIZE_REGISTRY.with(|reg| reg.contains_key(&(doc_key, node_id)))
+        node_signals::has_entry(registry(), doc_key, node_id)
     }
 
     /// **Fails before #3696:** each refresh swept every document's entries.

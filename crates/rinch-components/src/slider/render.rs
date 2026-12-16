@@ -26,12 +26,15 @@ const RTL: &str = "rinch-slider--rtl";
 /// under `direction: rtl`: the thumb, the bar, the marks, a press on the track
 /// and the horizontal arrows all read the track that way.
 ///
-/// The direction is the root's computed `direction`, read where it is known:
-/// at each key and press (so an input always acts in the direction the slider
-/// has then), and each time the thumb's anchor moves on screen, which is how a
-/// change of direction shows up between inputs (the anchor sits at the
-/// track's inline start, so a flip moves it from one end to the other). The
-/// first frame, before the first style pass, is drawn left to right.
+/// The direction is the root's computed `direction`: its
+/// [`NodeHandle::computed_rtl_signal`], which the backend refreshes when a
+/// style change flips it (#3735), whether or not anything moved on screen,
+/// and which wakes nothing while the direction stays put. Each key and press
+/// also reads it afresh, so an input acts in the direction the slider has
+/// then, even before the backend's next refresh. Before the first style
+/// pass it is left to right; desktop draws the first frame in the right
+/// direction (the refresh after its first layout settles in that frame), and
+/// the web corrects it in the frame after the slider is attached.
 #[derive(Clone, Copy)]
 struct Direction {
     /// The direction the slider is drawn in.
@@ -168,15 +171,8 @@ impl Component for Slider {
             onchange_end: self.onchange_end.clone(),
         };
         let direction = Direction {
-            rtl: Signal::new(false),
+            rtl: container.computed_rtl_signal(),
         };
-        {
-            let (root, anchor_bounds) = (container.clone(), thumb_anchor.bounds_signal());
-            __scope.create_effect(move || {
-                anchor_bounds.get();
-                direction.read(&root);
-            });
-        }
         if !self.disabled {
             wire_pointer(
                 __scope,

@@ -18,3 +18,39 @@ impl NodeHandle {
         doc.borrow().computed_rtl(self.node_id.0)
     }
 }
+
+impl NodeHandle {
+    /// Reactive [`Self::computed_rtl`] of this element (issue #3735),
+    /// refreshed when its [`Self::bounds_signal`]s are: after each layout
+    /// pass on desktop (a style change that flips `direction` is one), and in
+    /// the browser's bounds refresh on the web (any DOM write, a window
+    /// resize, a scroll, an image or font load, the end of a transition or
+    /// animation). Not seen on the web, as for the bounds signals: a change
+    /// no DOM write or listened event reports, such as a sheet edited through
+    /// the CSSOM (`insertRule`, `adoptedStyleSheets`) or a media query on
+    /// something other than the viewport's size.
+    ///
+    /// A bounds signal wakes only when a box moves, and a change of direction
+    /// need not move one (a zero-width box, or contents drawn by transforms);
+    /// this one wakes when the direction flips, and only then. It starts at
+    /// the direction the element has now, or left to right where that is not
+    /// known yet (an element not yet styled on desktop, or detached on the
+    /// web), and keeps its last value while the direction is unknown. Calls
+    /// from the same owner return the same signal, as
+    /// [`Self::bounds_signal`]'s do; another owner gets its own, freed with
+    /// its scope.
+    pub fn computed_rtl_signal(&self) -> crate::reactive::Signal<bool> {
+        let now = self.computed_rtl().unwrap_or(false);
+        let signal =
+            crate::reactive::register_direction_signal(self.doc_key(), self.node_id.0, now);
+        // Watched as a bounds signal's node is (the browser refreshes both
+        // from one set of observers); asked on every call, as
+        // `bounds_signal` asks.
+        if let Some(doc) = self.doc.upgrade()
+            && let Ok(mut doc) = doc.try_borrow_mut()
+        {
+            doc.watch_bounds(self.node_id);
+        }
+        signal
+    }
+}

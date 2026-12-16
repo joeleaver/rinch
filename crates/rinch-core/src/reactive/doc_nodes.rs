@@ -1,4 +1,4 @@
-//! The registry shape the node signals share (bounds, scroll size): entries
+//! The registry shape the node signals share (bounds, scroll size, direction): entries
 //! by `(doc_key, node_id)`, ordered so one document's are a contiguous range,
 //! and forgotten with their document ([`crate::forget_doc`], #3744).
 //!

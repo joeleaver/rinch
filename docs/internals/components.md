@@ -833,13 +833,25 @@ formatter), `value.rs` (`SliderRange`: clamping, snapping, the key map; pure),
   class grows the bar from the right (from the left when `inverted`). The
   direction comes from `NodeHandle::computed_rtl` (`DomLayout::computed_rtl`:
   rinch-dom's `ComputedStyle::direction_rtl`, rinch-web's
-  `getComputedStyle`, the mock's nearest `dir` attribute) and is read where it
-  is known: at each key and press, and in an effect on the thumb anchor's
-  `bounds_signal`. CSS cannot do the drawing (rinch-dom has no `:dir()`, and a
-  transform cannot depend on the direction), and the moving parts stay
-  paint-only transforms. A direction change between inputs is seen when the
-  anchor moves on screen, which a flip does (it moves the anchor to the other
-  end); the first frame, before the first style pass, is drawn left to right.
+  `getComputedStyle`, the mock's nearest `dir` attribute). The drawing follows
+  the root's `NodeHandle::computed_rtl_signal` (#3735), which the backends
+  refresh with the bounds signals: desktop after each layout pass (a restyle
+  that flips `direction` is one), the web in its bounds refresh (a DOM write
+  such as a `dir`, class or `<style>` change, a window resize). It wakes only
+  on a flip, so a value change, a drag frame or a layout that keeps the
+  direction redraws nothing for it, and it sees a flip that moves nothing on
+  screen (a zero-width track). Each key and press also reads
+  `computed_rtl` afresh, so an input acts in the current direction even
+  before the next refresh. CSS cannot do the drawing (rinch-dom has no
+  `:dir()`, and a transform cannot depend on the direction), and the moving
+  parts stay paint-only transforms. Desktop draws the first frame in the
+  right direction (the refresh after the first layout settles in that frame);
+  the web, in the frame after the slider is attached. Until #3735 the slider
+  read the direction in an effect on the thumb anchor's `bounds_signal` (a
+  flip moves the anchor to the other end), which missed a flip that moved
+  nothing until the next input and read the direction on every value change.
+  Not seen on the web: a flip only a CSSOM call makes (`insertRule`,
+  `adoptedStyleSheets`), until the next DOM write or input.
 - **The label's visibility** is three classes: `--label-on-hover` gates the
   `:hover`, `:focus-visible` and `--dragging` rules, `--label-always-on`
   shows it always. The node exists only when one of the two props is on.
@@ -849,5 +861,6 @@ formatter), `value.rs` (`SliderRange`: clamping, snapping, the key map; pure),
 
 Pins: `rinch-components/tests/it/slider_2185.rs`, the unit tests in
 `slider/value.rs`, `rinch/src/app/tests/slider_keys_3667_tests.rs`,
+`rinch/src/app/tests/slider_direction_3735_tests.rs`,
 `rinch-web/tests/it/components/slider_rtl_3666.rs` (both engines) and
 `rinch-web/tests/slider_real_keys_3667.rs` (Chrome, trusted keys).
