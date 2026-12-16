@@ -147,11 +147,13 @@ impl<'a> Element for RinchNode<'a> {
             NonTSPseudoClass::FocusVisible => {
                 // Shares `focus_sensitive`: the flag only ever changes on the
                 // (gaining/losing) focused node, so focus-change invalidation
-                // covers :focus-visible rules too.
+                // covers :focus-visible rules too. A write of `type` or
+                // `contenteditable` that changes it on the focused node is
+                // snapshotted as a state attribute (#3758).
                 if !crate::query::querying() {
                     self.node().focus_sensitive.set(true);
                 }
-                self.node().is_focus_visible
+                crate::node::matches_focus_visible(self.tree, self.id)
             }
             // `:enabled` / `:disabled` (issue #429). These answered a
             // hardcoded `true`/`false`, so `button:disabled { ... }` matched

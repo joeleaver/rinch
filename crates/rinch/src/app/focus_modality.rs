@@ -63,6 +63,11 @@
 //! the user first moves the focus, a script focus then counts as though the
 //! pointer had moved the last one, so only a key press lights the ring.
 //!
+//! **Text fields, `<select>` and editable content match on any focus**
+//! (#3758): Blink's `MayTriggerVirtualKeyboard` term. rinch-dom answers it
+//! from the focused element itself (`rinch_dom::node::matches_focus_visible`),
+//! so nothing here sets the ring for them.
+//!
 //! Not modelled: a focus that leaves inside a press's dispatch by neither the
 //! pointer nor a parked script focus (a handler removing the focused node,
 //! which Chrome blurs with `kNone`): it is taken for the pointer's. Nor
@@ -134,10 +139,12 @@ impl RinchApp {
     ///
     /// Only an element the arbiter holds as a generic node or a `<select>`
     /// (`FocusTarget::Node` / `Select`) is ringed, and only while it is the
-    /// DOM's focused node too. A text field or the editor is not: Chrome
-    /// matches those on any focus (`MayTriggerVirtualKeyboard`), which
-    /// rinch's ring does not model, and a press with nothing focusable on its
-    /// chain leaves `:focus` on the plain node it hit, which takes no ring.
+    /// DOM's focused node too. A text field needs nothing: Chrome matches it
+    /// on any focus (`MayTriggerVirtualKeyboard`), which rinch-dom answers
+    /// from the element itself (`rinch_dom::node::rings_on_any_focus`,
+    /// #3758). The editor's container takes no `:focus` (#1126), and a press
+    /// with nothing focusable on its chain leaves `:focus` on the plain node
+    /// it hit, which takes no ring.
     fn ring_focus_after_key(&mut self) {
         let id = match self.focus_target {
             FocusTarget::Node(id) | FocusTarget::Select(id) => id,

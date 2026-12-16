@@ -1829,8 +1829,8 @@ counts (`counts_as_keyboard`) rings the element the arbiter holds as a
 `FocusTarget::Node` or `Select` when it is the DOM's focused node too
 (`ring_focus_after_key`, from `note_input_modality`, before the key is
 dispatched): a clicked checkbox then toggled with Space shows its ring. Text
-targets (`Input`, `Editor`) are left alone: Chrome matches them on every
-focus (`MayTriggerVirtualKeyboard`), which rinch does not model, and a
+targets (`Input`, `Editor`) need nothing: a text field matches on every focus
+(below) and the editor's container takes no `:focus`; and a
 `Release` press leaves `:focus` on the plain node it hit, which must not ring.
 A press drops the ring only through `update_focus` moving the focus
 (`claim_press_focus` no longer clears it first): a press of any button on the
@@ -1842,6 +1842,44 @@ cases are in `app/tests/focus_visible_live_3749_3750_tests.rs`). Because
 then gets a key reaching rinch answers `wants_keyboard()` `true` from then on,
 as a Tab-focused one does. #147 decision 2's "a click clears the ring" is
 superseded.
+
+**A text field, a `<select>` and editable content match on every focus**
+(#3758). Blink's predicate has a third term, `MayTriggerVirtualKeyboard()`,
+that matches whatever moved the focus. rinch-dom answers it from the focused
+element itself (`node/focus_ring.rs`: `rings_on_any_focus`, and
+`matches_focus_visible` = the runtime's `Node::is_focus_visible` flag, or
+`is_focused` and that term), read by Stylo's state bits
+(`stylo_impl::element_state`, `FOCUSRING`) and by `:focus-visible` matching,
+so nothing in the runtime sets a ring for these. The term is: an `<input>`
+whose `type` (ASCII case-insensitive, untrimmed) is not `range`, `checkbox`,
+`radio`, `button`, `submit`, `reset`, `image`, `color`, `file` or `hidden`;
+`<textarea>` and `<select>`; never `<button>`, `<fieldset>` or `<output>`;
+any other element when editable: its nearest ancestor-or-self with a valid
+`contenteditable` (`""`, `true`, `plaintext-only`) makes it editable, `false`
+does not, an invalid value is skipped. Live, as Blink: a focused field whose
+`type` becomes `checkbox` stops matching. `type` and `contenteditable` are
+`STATE_ATTRIBUTES`, so their writes snapshot the element's state, and a
+`contenteditable` write also snapshots the focused element when it is a
+descendant (`snapshot_focused_descendant`), whose own attributes did not
+move. A focus change costs nothing new: the `FOCUS` bit moves on the same
+node in the same snapshot. Measured in Chrome 159 with trusted clicks and,
+for elements a click does not focus, a script `focus()` after a click on a
+button: every text and date/time type, a missing or unknown type, `readonly`
+fields, `<textarea>`, `<select>` (`multiple` too), a `contenteditable` root
+(`""`, `true`, `TRUE`, `plaintext-only`) and a `tabindex` span, `<img>`,
+`<label>`, `<progress>` or link inside one match; `range`, `checkbox`,
+`radio`, `button`, `submit`, `reset`, `image`, `color`, `file`, a button or
+a checkbox or `<fieldset>` or `<output>` inside a `contenteditable`, a
+`contenteditable="false"` island and an element whose only `contenteditable`
+is invalid do not. Not modelled: `-webkit-user-modify: read-write` (Chrome
+counts it as editable) and `focus({ focusVisible: false })`. The text-entry
+components keep drawing no outline (their field's `:focus { outline: none }`
+outranks the theme's ring); `wants_keyboard()` reads the same predicate, so a
+clicked closed `<select>` (a `FocusTarget::Node`) answers `true`. The
+rich-text editor's container takes no `:focus` (#1126) and so no ring, as on
+the web, where Chrome's focus is on the hidden capture `<textarea>`. Pinned by
+`rinch-dom/tests/it/style_and_selectors/focus_visible_text_fields_3758_tests.rs`
+and `rinch/src/app/tests/focus_visible_text_fields_3758_tests.rs`.
 
 ## Keyboard scrolling (#2977)
 

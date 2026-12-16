@@ -2,7 +2,7 @@
 
 use stylo_dom::ElementState;
 
-use crate::node::{Node, NodeTree, RawNodeId};
+use crate::node::{NodeTree, RawNodeId};
 
 /// The attributes [`element_state`] reads, the value of any of which can
 /// change an element's state bits. A write of one is snapshotted whether or
@@ -11,7 +11,11 @@ use crate::node::{Node, NodeTree, RawNodeId};
 /// the snapshot's state with the element's, so without a snapshot it would
 /// find nothing. `type` is here because an `<input>`'s value is read
 /// sanitized for it (`form_control::input_value`), which decides
-/// `:placeholder-shown`. `multiple` is not, though the sanitizing reads it
+/// `:placeholder-shown`, and because it decides whether a focused `<input>`
+/// matches `:focus-visible` on any focus (`node::rings_on_any_focus`, #3758),
+/// as `contenteditable` decides it for other elements (a write on an ancestor
+/// of the focused element snapshots that element too,
+/// `RinchDocument::snapshot_attribute_change`). `multiple` is not, though the sanitizing reads it
 /// too: it splits an email field's value into addresses, and the value is
 /// empty with it exactly when it is empty without. `element_state_tests.rs`
 /// fails for an entry that moves no state bit, and for an attribute of its
@@ -24,6 +28,7 @@ pub(crate) const STATE_ATTRIBUTES: &[&str] = &[
     "placeholder",
     "value",
     "type",
+    "contenteditable",
 ];
 
 /// The element state Stylo sees for `node`: the interaction states rinch
@@ -31,7 +36,8 @@ pub(crate) const STATE_ATTRIBUTES: &[&str] = &[
 /// `:checked` is matched from, so Stylo's state-dependency map can say which
 /// selectors a checkbox toggle reaches. Shared by [`TElement::state`](style::dom::TElement::state) and the
 /// invalidation snapshots, which must agree.
-pub(crate) fn element_state(node: &Node) -> ElementState {
+pub(crate) fn element_state(tree: &NodeTree, id: RawNodeId) -> ElementState {
+    let node = &tree.nodes[id];
     let mut state = ElementState::empty();
     if node.is_hovered {
         state |= ElementState::HOVER;
@@ -39,7 +45,9 @@ pub(crate) fn element_state(node: &Node) -> ElementState {
     if node.is_focused {
         state |= ElementState::FOCUS;
     }
-    if node.is_focus_visible {
+    // The ring the runtime set, or a focus on a text field or editable
+    // content, which Chrome rings however it came (#3758).
+    if crate::node::matches_focus_visible(tree, id) {
         state |= ElementState::FOCUSRING;
     }
     if node.is_active {
