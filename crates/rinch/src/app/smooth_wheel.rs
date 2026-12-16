@@ -109,6 +109,11 @@ pub(crate) struct WheelAnimation {
     /// The offset this animation last wrote (or found, when it started). A
     /// different one at the next frame means something else scrolled it.
     pub(crate) written: f64,
+    /// A scroll snap settle's glide (#3658): the container's own snapping,
+    /// which a `lock_scroll` taken since does not stop (as it does not stop
+    /// the app's own smooth scroll), while it still follows the wheel's
+    /// switch and curve. Cleared by any retarget, which is a gesture's.
+    pub(crate) settle: bool,
 }
 
 /// The smooth-scroll state of one [`RinchApp`].
@@ -269,6 +274,7 @@ impl SmoothWheelState {
             }
             anim.curve.set_kind(kind);
             anim.curve.update_target(now, target);
+            anim.settle = false;
             return true;
         }
         // Nothing runs there, or something else has moved it since (stale).
@@ -283,12 +289,25 @@ impl SmoothWheelState {
             axis,
             curve: ScrollCurve::of_kind(kind, initial, target, now),
             written: offset,
+            settle: false,
         });
         true
     }
 }
 
 impl SmoothWheelState {
+    /// Mark the glide running on `id`'s `axis` as a snap settle's
+    /// ([`WheelAnimation::settle`]).
+    pub(crate) fn mark_settle(&mut self, id: u64, axis: WheelAxis) {
+        if let Some(a) = self
+            .running
+            .iter_mut()
+            .find(|a| a.node == id && a.axis == axis)
+        {
+            a.settle = true;
+        }
+    }
+
     /// A smooth programmatic scroll of `id` on `axis` to `target` (#2291):
     /// retarget the animation running there (whatever started it), or start
     /// one from where the offset is.
@@ -322,6 +341,7 @@ impl SmoothWheelState {
             }
             anim.curve.set_kind(kind);
             anim.curve.update_target(now, target);
+            anim.settle = false;
             return;
         }
         self.running.retain(|a| !(a.node == id && a.axis == axis));
@@ -334,6 +354,7 @@ impl SmoothWheelState {
             axis,
             curve: ScrollCurve::of_kind(kind, initial, target, start),
             written: offset,
+            settle: false,
         });
     }
 }
@@ -367,11 +388,7 @@ impl RinchApp {
             // A snap container glides to the position its write chose, and
             // settles from where the glide ends (`scroll_snap`): the choice
             // waits for it when the write came with a layout owed.
-            self.snap_owe_settle(
-                &mut d,
-                r.node,
-                super::scroll_snap::Wait::Glide { settle: true },
-            );
+            self.snap_owe_settle(&mut d, r.node, super::scroll_snap::Wait::SETTLE);
         }
     }
 
@@ -406,16 +423,17 @@ impl RinchApp {
                 // Something else scrolled it, the scrollbar has it, or a
                 // `lock_scroll` (#474) now keeps the user's gestures off it (a
                 // wheel glide; the app's own smooth scroll goes on, as its
-                // instant writes do).
+                // instant writes do, and so does a snap settle, #3658).
                 if offset != anim.written
                     || dragged == Some(anim.node)
                     || (anim.curve.kind() != CurveKind::Programmatic
+                        && !anim.settle
                         && d.tree.scroll_locked_out(anim.node))
                 {
                     return false;
                 }
                 let enabled = match anim.curve.kind() {
-                    CurveKind::Wheel | CurveKind::Keyboard => wheel_on,
+                    CurveKind::Wheel | CurveKind::Keyboard | CurveKind::Fling => wheel_on,
                     CurveKind::Programmatic => programmatic_on,
                 };
                 let finished = !enabled || anim.curve.is_finished(now);

@@ -16,6 +16,11 @@ pub(crate) enum CurveKind {
     /// A keyboard scroll (#2977): 150 ms whatever the distance
     /// (`kConstant`, 9 frames of 60 Hz), `ease-in-out`.
     Keyboard,
+    /// A fling's glide to the snap position it was sent to (#3658):
+    /// Chromium's `cc::SnapFlingCurve`, a geometric decay of
+    /// [`FLING_RATIO`] a 16 ms frame, as long as that series takes to cover
+    /// the distance (at most 5 s). Not an ease: see [`fling_distance_at`].
+    Fling,
 }
 
 impl CurveKind {
@@ -25,13 +30,14 @@ impl CurveKind {
             CurveKind::Wheel => segment_duration_ms(delta),
             CurveKind::Programmatic => programmatic_duration_ms(delta),
             CurveKind::Keyboard => KEYBOARD_DURATION_MS,
+            CurveKind::Fling => fling_duration_ms(delta),
         }
     }
 
     /// The ease's second control point's `x`.
     fn ease_x2(self) -> f64 {
         match self {
-            CurveKind::Wheel | CurveKind::Keyboard => EASE_X2,
+            CurveKind::Wheel | CurveKind::Keyboard | CurveKind::Fling => EASE_X2,
             CurveKind::Programmatic => PROGRAMMATIC_EASE_X2,
         }
     }
@@ -76,6 +82,42 @@ pub(crate) fn segment_duration_ms(delta: f64) -> f64 {
     let frames = (INVERSE_DELTA_OFFSET + delta.abs() * INVERSE_DELTA_SLOPE)
         .clamp(INVERSE_DELTA_MIN_DURATION, INVERSE_DELTA_MAX_DURATION);
     frames / DURATION_DIVISOR * 1000.0
+}
+
+// --- Chromium's snap fling (cc/input/snap_fling_curve.cc, desktop values) ---
+
+/// The share of its last frame's distance a fling covers in the next.
+pub(crate) const FLING_RATIO: f64 = 0.92;
+/// One frame of the fling curve, in ms (`kFrameTime`).
+const FLING_FRAME_MS: f64 = 16.0;
+/// The longest a fling's glide runs (`kMaximumSnapDuration`).
+const FLING_MAX_DURATION_MS: f64 = 5000.0;
+
+/// How many frames the fling series takes to cover `distance` px
+/// (`total_frames_`): the `n` whose geometric sum `first * (1 - r^n) /
+/// (1 - r)` is the distance, rounded up.
+fn fling_frames(distance: f64) -> f64 {
+    let d = distance.abs();
+    (-(1.0 - d * (1.0 - 1.0 / FLING_RATIO)).ln() / FLING_RATIO.ln())
+        .ceil()
+        .max(1.0)
+}
+
+/// How long a fling's glide of `delta` px takes, in ms.
+pub(crate) fn fling_duration_ms(delta: f64) -> f64 {
+    (fling_frames(delta) * FLING_FRAME_MS).min(FLING_MAX_DURATION_MS)
+}
+
+/// How far into its `distance` px a fling's glide is `elapsed_ms` after it
+/// started (`GetCurrentCurveDistance`): the first frame's step is taken at
+/// once, and each frame after covers [`FLING_RATIO`] of the one before.
+pub(crate) fn fling_distance_at(distance: f64, elapsed_ms: f64) -> f64 {
+    let d = distance.abs();
+    let frames = fling_frames(d);
+    let first = d * (1.0 - FLING_RATIO) / (1.0 - FLING_RATIO.powf(frames));
+    let frame = elapsed_ms.max(0.0) / FLING_FRAME_MS + 1.0;
+    let covered = first * (1.0 - FLING_RATIO.powf(frame)) / (1.0 - FLING_RATIO);
+    covered.min(d).copysign(distance)
 }
 
 /// `cubic-bezier(x1, y1, x2, 1)`, with the slope it needs for a retarget.
@@ -186,6 +228,9 @@ pub(crate) struct ScrollCurve {
     end: f64,
     ease: Ease,
     kind: CurveKind,
+    /// Whether the current segment is a fling's series rather than an ease
+    /// (a `set_kind` before a retarget changes `kind`, not this segment).
+    fling: bool,
 }
 
 impl ScrollCurve {
@@ -204,6 +249,7 @@ impl ScrollCurve {
             end: now + kind.duration_ms(target - initial),
             ease: Ease::with_initial_slope(0.0, kind.ease_x2()),
             kind,
+            fling: kind == CurveKind::Fling,
         }
     }
 
@@ -213,6 +259,9 @@ impl ScrollCurve {
 
     /// Make the next segment a `kind` one (a smooth `scroll_top` write
     /// retargeting a wheel glide takes the programmatic duration and ease).
+    /// The curve its next segment ([`Self::update_target`]) takes. A fling
+    /// segment is the snap-fling series from where the curve is then, not an
+    /// ease carrying the old segment's velocity.
     pub(crate) fn set_kind(&mut self, kind: CurveKind) {
         self.kind = kind;
     }
@@ -226,6 +275,10 @@ impl ScrollCurve {
         let duration = self.end - self.segment_start;
         if now >= self.end || duration <= 0.0 {
             return self.target;
+        }
+        if self.fling {
+            let distance = self.target - self.initial;
+            return self.initial + fling_distance_at(distance, now - self.segment_start);
         }
         let x = ((now - self.segment_start) / duration).max(0.0);
         self.initial + (self.target - self.initial) * self.ease.value(x)
@@ -244,6 +297,12 @@ impl ScrollCurve {
         }
         let now = now.max(self.segment_start);
         let current = self.value(now);
+        // A fling's series has no ease velocity to carry over, and a fling
+        // segment takes none: the new segment starts from where it is.
+        if self.fling || self.kind == CurveKind::Fling {
+            *self = Self::of_kind(self.kind, current, new_target, now);
+            return;
+        }
         let old_delta = self.target - self.initial;
         let new_delta = new_target - current;
         let old_duration = self.end - self.segment_start;

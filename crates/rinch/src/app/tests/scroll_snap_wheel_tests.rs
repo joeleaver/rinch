@@ -142,8 +142,9 @@ fn a_finger_gesture_settles_after_the_lift_and_its_coast() {
     f.gesture(Source::Finger, Phase::Started);
     f.gesture(Source::Finger, Phase::Moved);
     f.pixels(70.0);
-    // Resting fingers send nothing, and are not snapped under.
-    f.frames(50);
+    // Resting fingers send nothing, and are not snapped under (until their
+    // end is taken as lost, at 500 ms: `scroll_snap_gesture_end_tests`).
+    f.frames(45);
     assert_eq!(f.top(), 70.0, "snapped under resting fingers");
     f.gesture(Source::Finger, Phase::Ended);
     f.pixels(0.0);

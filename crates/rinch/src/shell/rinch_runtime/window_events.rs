@@ -425,7 +425,11 @@ impl RinchRuntime {
                 }
                 match wheel_platform_event(delta, cursor, self.w(role).scale_factor()) {
                     Some(event) => event,
-                    None => return,
+                    None => {
+                        // No wheel follows its gesture (#3658).
+                        self.w(role).app.scroll_gesture_had_no_wheel();
+                        return;
+                    }
                 }
             }
             // KWin moves the keyboard from a menu's parent to the menu: the

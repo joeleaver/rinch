@@ -22,6 +22,10 @@ impl RinchApp {
         // reads it as its own.
         let line = std::mem::take(&mut self.smooth_wheel.line_wheel);
         let glide = line && self.smooth_wheel.enabled;
+        // The gesture the shell said this wheel is part of (#3630). Taken
+        // whatever this wheel does, so a wheel `onwheel` or a surface takes
+        // cannot leave it for a later one (#3658).
+        let gesture = self.snap_gestures.take_next_wheel();
 
         // One hit test serves both questions below — is the wheel
         // over a render surface, and which container does it scroll —
@@ -131,6 +135,14 @@ impl RinchApp {
                 let moves_on = |doc: &RinchDocument, axis| {
                     target.filter(|&id| rinch_dom::paint::scrollbar::overflows(&doc.tree, id, axis))
                 };
+                // A coast whose fling a snap container has taken moves it no
+                // more (`scroll_snap_fling`).
+                let flung = !line
+                    && gesture == Some(rinch_platform::ScrollGestureSource::Momentum)
+                    && target.is_some_and(|id| {
+                        (doc_mut.snaps_on(id, true) || doc_mut.snaps_on(id, false))
+                            && self.snap_momentum_wheel(&mut doc_mut, id, [-delta_x, -delta_y])
+                    });
 
                 // Each axis: vertical, then horizontal. Both scroll the one
                 // `target`, so a pixel wheel moves at most one container.
@@ -148,6 +160,7 @@ impl RinchApp {
                         }
                     };
                     if delta.abs() > 0.0
+                        && !flung
                         && let Some(scroll_node_id) = moves_on(&doc_mut, bar)
                     {
                         let handler = self.wheel_scroll_axis(
@@ -170,8 +183,8 @@ impl RinchApp {
                 // A pixel wheel owes a snap container a settle once its
                 // gesture ends (`scroll_snap`); one that moved nothing still
                 // tells a finger gesture whose end was lost that it is over.
-                if !line {
-                    self.snap_pixel_wheel(&mut doc_mut, pixel_moved);
+                if !line && !flung {
+                    self.snap_pixel_wheel(&mut doc_mut, gesture, pixel_moved);
                 }
 
                 // Read the payloads only now, after both axes have been

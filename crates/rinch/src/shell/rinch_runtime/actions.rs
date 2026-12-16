@@ -252,6 +252,11 @@ impl RinchRuntime {
         // (#3146).
         #[cfg(feature = "file-dialogs")]
         if self.file_dialog_holds(role, &platform_event) {
+            // The `ScrollGesture` before a dropped wheel went through (its
+            // `Ended` must): it names no wheel now (#3658).
+            if matches!(platform_event, PlatformEvent::MouseWheel { .. }) {
+                self.w(role).app.scroll_gesture_had_no_wheel();
+            }
             return;
         }
         let size = self.w(role).window_size();

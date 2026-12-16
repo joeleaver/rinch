@@ -157,3 +157,65 @@ fn a_dialog_dropped_by_the_test_is_cancelled() {
     app.settle();
     assert_eq!(*picked.borrow(), vec![Vec::<String>::new()]);
 }
+
+/// A touchpad gesture's `ScrollGesture` goes through while a dialog is up
+/// (its `Ended` must reach the app), but the wheel after it is dropped: the
+/// source it named must not be taken for the next wheel's once the dialog
+/// closes (#3658). A plain pixel wheel then settles 150 ms after it stops;
+/// read as a finger's, it would wait for the finger's lost end (500 ms).
+#[test]
+fn a_gesture_whose_wheel_a_dialog_dropped_names_no_later_wheel() {
+    use rinch_platform::{PlatformEvent, ScrollGesturePhase, ScrollGestureSource};
+    let picked: Picked = Rc::default();
+    let p = picked.clone();
+    let mut app = TestApp::mount(move |__scope: &mut RenderScope| -> NodeHandle {
+        rsx! {
+            div {
+                button {
+                    id: "open",
+                    style: "display: block; width: 100px; height: 30px",
+                    onclick: move || FilePicker::new().open(record(&p)),
+                    "Open"
+                }
+                div {
+                    id: "s",
+                    style: "width: 200px; height: 100px; overflow-y: scroll; scroll-snap-type: y mandatory",
+                    div { style: "height: 100px; scroll-snap-align: start" }
+                    div { style: "height: 100px; scroll-snap-align: start" }
+                    div { style: "height: 100px; scroll-snap-align: start" }
+                }
+            }
+        }
+    });
+    app.click_on("#open");
+    let dialog = app.take_file_dialogs().pop().expect("opened");
+    let (x, y) = (50.0, 80.0);
+    app.send(PlatformEvent::ScrollGesture {
+        x,
+        y,
+        source: ScrollGestureSource::Finger,
+        phase: ScrollGesturePhase::Started,
+    });
+    app.send(PlatformEvent::MouseWheel {
+        x,
+        y,
+        delta_x: 0.0,
+        delta_y: -10.0,
+    });
+    dialog.cancel();
+    app.settle();
+    assert_eq!(app.handle("#s").scroll_top(), 0.0, "the wheel was dropped");
+
+    app.wheel(x, y, 0.0, 70.0);
+    assert_eq!(app.handle("#s").scroll_top(), 70.0);
+    // 450 ms of frames: the settle (due at 150 ms) has glided home, where
+    // a finger's would not have begun.
+    for _ in 0..28 {
+        app.advance_time(Duration::from_millis(16));
+    }
+    assert_eq!(
+        app.handle("#s").scroll_top(),
+        100.0,
+        "the plain wheel waited as a finger's would"
+    );
+}
