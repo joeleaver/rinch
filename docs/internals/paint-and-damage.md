@@ -306,7 +306,7 @@ Both use the same `Painter` trait (`crates/rinch-dom/src/paint/painter.rs`):
 window or overlay scene reads `crate::gpu_antialiasing::scene_aa()` and every
 renderer is made with `scene_aa_support()` (`crates/rinch/src/gpu_antialiasing.rs`):
 `desktop.rs`'s window and offscreen renderers, `render_ui` and `render_partial`,
-`split_frame::render_slice`, `embed.rs`'s `RinchOverlayRenderer`, and the test
+`split_frame::render_slice`, `embed/overlay.rs`'s `RinchOverlayRenderer`, and the test
 oracles that stand in for them. The default is `AaConfig::Area`; it was `Msaa16`
 on the desktop and the embed overlay until #2286 (Android was already `Area`, and
 `android_runtime.rs` keeps its own constant and ignores the option). The mode is

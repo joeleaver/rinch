@@ -371,7 +371,7 @@ fn a_gpu_frame_drops_a_painted_software_ghost() {
 }
 
 /// A `RinchContext` presents through `build_scene` (`RinchContext::scene`,
-/// `embed.rs`), and on a `windowing` + `embed` build its app carries the
+/// `embed/scene.rs`), and on a `windowing` + `embed` build its app carries the
 /// software ghost too (#3065 review: `build_scene` never noted a GPU frame,
 /// so every drag in an embedded context allocated a pixmap no frame draws).
 /// A drag that starts before the first scene paints its ghost, as for a
@@ -386,7 +386,7 @@ fn a_gpu_frame_drops_a_painted_software_ghost() {
 /// What ties this to the context is that every way it presents reaches
 /// `RinchApp::build_scene_with`, which notes the GPU frame: `scene` and
 /// `scene_with_textures` call `RinchContext::paint_scene`, which calls
-/// `build_scene` (`embed.rs`), and the overlay's `RinchContext::sliced_frame`
+/// `build_scene` (`embed/scene.rs`), and the overlay's `RinchContext::sliced_frame`
 /// calls `build_scene_with` itself. A context call site that painted some
 /// other way, past `build_scene_with`, would not be covered here.
 #[cfg(any(feature = "embed", feature = "gpu-renderer"))]

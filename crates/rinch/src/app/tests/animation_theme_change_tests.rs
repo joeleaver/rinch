@@ -126,7 +126,7 @@ fn mount_loader() -> RinchApp {
 ///
 /// This is the shape an embedded `RinchContext` at a fixed size hits, and the
 /// reason there is no separate embed fixture: `RinchContext::new` *is*
-/// `RinchApp::new` plus `mount_component` (`embed.rs`), so the first frame it
+/// `RinchApp::new` plus `mount_component` (`embed/context.rs`), so the first frame it
 /// produces is the one below. What it does not have is the desktop shell's
 /// first resize or scale-factor event, and that incidental re-cascade was the
 /// only thing starting a spinner before #762 — with no such event, the
