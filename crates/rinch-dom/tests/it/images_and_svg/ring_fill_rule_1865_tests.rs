@@ -4,7 +4,7 @@
 //! with the hole wound against the outline, never as `Fill::EvenOdd`.
 //!
 //! Vello's MSAA even-odd fill races on its workgroup memory (the comment on
-//! `punched` in `paint/borders.rs` has the detail): on lavapipe a rounded
+//! `punched` in `paint/borders/mod.rs` has the detail): on lavapipe a rounded
 //! border's corner came out as a 1/8-coverage wash, which the GPU fixture
 //! `render_surface::gpu_element_tests::
 //! gpu_render_callback_frames_sit_in_the_content_box` caught once CI ran it

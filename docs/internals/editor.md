@@ -160,7 +160,7 @@ The editor ships its own default light/dark stylesheet (`rinch-editor-view/src/s
 
 | File | Purpose |
 |------|---------|
-| `crates/rinch-editor-core/src/` | Pure model: `model/*`, `pos/*`, `schema/*`, `transform/*` (Steps), `state/*`, `commands/*`, `plugins/*`, `serialize/*`, `tables.rs`, `a11y.rs`, and `view.rs` (the `EditorView` seam) |
+| `crates/rinch-editor-core/src/` | Pure model: `model/*`, `pos/*`, `schema/*`, `transform/*` (Steps), `state/*`, `commands/*`, `plugins/*`, `serialize/*`, `tables.rs` + `tables/*`, `a11y.rs`, and `view.rs` (the `EditorView` seam) |
 | `crates/rinch-editor-view/src/lib.rs` | `create_editor`, `mount_editor`, `caret_blink_tick` |
 | `crates/rinch-editor-view/src/handle/` | `EditorHandle` — the imperative app/component API |
 | `crates/rinch-editor-view/src/keys.rs` | `EditorKey` — a key press offered to `EditorHandle::on_key` |
