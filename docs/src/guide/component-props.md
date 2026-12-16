@@ -409,6 +409,10 @@ Down by `large_step`, Home / End to the ends; a bound key is consumed even at th
 end of the range, and Ctrl / Alt / Meta chords are left to the app. Children
 are drawn inside the thumb (Mantine's `thumbChildren`).
 
+A controlled slider with no `onchange` still takes presses, drags and keys (and
+fires `onchange_end`), as Mantine's does, but shows the signal unchanged. For a
+read-only slider, set `disabled`.
+
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
 | `min` | `Option<f64>` | `0` | |
