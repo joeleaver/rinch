@@ -72,10 +72,9 @@ fn a_box_that_becomes_a_stacking_context_repaints_its_subtrees_reach() {
             (PaintNodesVisited, 6),
             (StackingOrderBuilds, 2),
             (ClipMasks, 1),
-            (ClipMaskPx, 27136),
             (PaintLayers, 1),
             (LayerPx, 10608),
-            (PaintSurfaceAllocs, 2),
+            (PaintSurfaceAllocs, 1),
         ],
     );
 }
@@ -110,9 +109,7 @@ fn a_stacking_context_that_only_changes_opacity_repaints_its_own_box() {
             (PaintNodesVisited, 4),
             (StackingOrderBuilds, 2),
             (ClipMasks, 1),
-            (ClipMaskPx, 11236),
             (PaintLayers, 1),
-            (PaintSurfaceAllocs, 1),
         ],
     );
 }
@@ -198,7 +195,6 @@ fn identity_transform_rows_cost_what_any_stacking_context_costs() {
             (StackingOrderBuilds, 2),
             (DeferredScrollbarsPainted, 1),
             (ClipMasks, 3),
-            (ClipMaskPx, 367044),
             (HitTests, 1),
             (HitTestNodesVisited, 2),
         ],
@@ -232,7 +228,6 @@ fn transform_none_rows_are_culled_and_pruned() {
             (PaintNodesVisited, 24),
             (StackingOrderBuilds, 2),
             (ClipMasks, 2),
-            (ClipMaskPx, 245640),
             (HitTests, 1),
             (HitTestNodesVisited, 4),
         ],
@@ -313,11 +308,10 @@ fn a_large_list_that_becomes_a_stacking_context_repaints_in_full() {
             (PaintNodesVisited, 31),
             (StackingOrderBuilds, 2),
             (ClipMasks, 1),
-            (ClipMaskPx, 40804),
             (PaintLayers, 1),
             // The layer composites the rects its rows' dots were drawn in,
             // not the span from the first to the last (#2057: 10504 before).
-            (LayerPx, 10192),
+            (LayerPx, 10088),
             (PaintSurfaceAllocs, 1),
         ],
     );
@@ -347,8 +341,6 @@ fn a_large_list_that_only_changes_colour_repaints_its_own_box() {
             (PaintNodesVisited, 25),
             (StackingOrderBuilds, 1),
             (ClipMasks, 2),
-            (ClipMaskPx, 83240),
-            (PaintSurfaceAllocs, 1),
         ],
     );
 }

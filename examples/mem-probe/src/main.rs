@@ -21,6 +21,10 @@
 //! `--high-water ROWS` measures what a document keeps of nodes it freed,
 //! headless (`high_water.rs`, issue #3231).
 //!
+//! `--overflow none|auto|hidden|clip [--rows N]` measures what making a
+//! window-sized grid an overflow container costs the heap, headless
+//! (`overflow.rs`, issue #3660).
+//!
 //! `--text-residency text|markup|zoo [--scrolls N]` measures the shaped
 //! text a document holds, by why it is unseen, headless (`residency.rs`).
 //!
@@ -56,6 +60,8 @@ mod monitor;
 mod monitor_probe;
 #[cfg(target_os = "linux")]
 mod nodes;
+#[cfg(target_os = "linux")]
+mod overflow;
 #[cfg(target_os = "linux")]
 mod probe;
 #[cfg(target_os = "linux")]

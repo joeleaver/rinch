@@ -186,6 +186,96 @@ pub(super) fn full_coverage_rect(shape: &PaintShape, ts: Transform, w: u32, h: u
     }
 }
 
+/// The device rect a clip of `shape` drawn through `ts` covers *exactly*
+/// (#3660): coverage 255 on every pixel of it and 0 on every pixel outside,
+/// clamped to the `w` x `h` surface. `None` unless `shape` is a `Rect` that
+/// `ts` keeps axis-aligned and whose device edges all fall on whole pixels,
+/// or when nothing of it is on the surface.
+///
+/// Such a rect has no anti-aliased fringe: tiny-skia's rasteriser covers a
+/// pixel whose span lies inside the edges whole and one outside them not at
+/// all. The edges are read off `path` transformed by `ts`, which is exactly
+/// what tiny-skia rasterises (it transforms a path and fills it under
+/// identity), so a rect that only rounds to whole pixels is not one. A
+/// layout box at scale 1 is whole pixels; a fractional scale usually is not,
+/// and gets a mask of bytes as before. Debug builds check every answer the
+/// painter uses against the rasteriser ([`debug_assert_exact`]).
+pub(super) fn whole_pixel_rect(
+    shape: &PaintShape,
+    path: &tiny_skia::Path,
+    ts: Transform,
+    w: u32,
+    h: u32,
+) -> Option<DeviceRect> {
+    if !matches!(shape, PaintShape::Rect(_)) || ts.kx != 0.0 || ts.ky != 0.0 {
+        return None;
+    }
+    let b = path.clone().transform(ts)?.bounds();
+    let edges = [b.left(), b.top(), b.right(), b.bottom()];
+    if edges.iter().any(|e| !e.is_finite() || e.fract() != 0.0) {
+        return None;
+    }
+    let c = |v: f32, limit: u32| v.clamp(0.0, limit as f32) as u32;
+    let r = DeviceRect {
+        x0: c(b.left(), w),
+        y0: c(b.top(), h),
+        x1: c(b.right(), w),
+        y1: c(b.bottom(), h),
+    };
+    (!r.is_empty()).then_some(r)
+}
+
+/// Debug builds check a [`whole_pixel_rect`] answer `r` against the
+/// rasteriser: `path` filled (by `fill_rule`) through `ts` onto a `w` x `h`
+/// surface must be 255 just inside `r` and 0 just outside it. An axis-aligned
+/// rect's coverage changes only across its edges, so it is sampled in a 4x4
+/// window at each corner and at the middle of each edge: small scratch masks
+/// at an origin, so a debug build's heap does not grow with the clip (the heap
+/// tests run in debug, `text_paint_memory_1066_tests`).
+#[cfg(debug_assertions)]
+pub(super) fn debug_assert_exact(
+    path: &tiny_skia::Path,
+    fill_rule: tiny_skia::FillRule,
+    ts: Transform,
+    r: DeviceRect,
+    w: u32,
+    h: u32,
+) {
+    let (mx, my) = ((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2);
+    for cx in [r.x0, mx, r.x1] {
+        for cy in [r.y0, my, r.y1] {
+            if cx == mx && cy == my && r.x1 - r.x0 > 4 && r.y1 - r.y0 > 4 {
+                continue; // the middle of the rect: no edge there
+            }
+            let window = DeviceRect {
+                x0: cx.saturating_sub(2),
+                y0: cy.saturating_sub(2),
+                x1: (cx + 2).min(w),
+                y1: (cy + 2).min(h),
+            };
+            if window.is_empty() {
+                continue;
+            }
+            let (ww, wh) = (window.x1 - window.x0, window.y1 - window.y0);
+            let mut m =
+                Mask::new_at(window.x0 as i32, window.y0 as i32, ww, wh).expect("a scratch mask");
+            m.set_pixmap_size(tiny_skia::IntSize::from_wh(w, h));
+            m.fill_path(path, fill_rule, true, ts);
+            let view = super::mask_view::MaskView::new(&m);
+            for y in window.y0..window.y1 {
+                for x in window.x0..window.x1 {
+                    let inside = (r.x0..r.x1).contains(&x) && (r.y0..r.y1).contains(&y);
+                    assert_eq!(
+                        view.at(x as i64, y as i64),
+                        if inside { 255 } else { 0 },
+                        "push_clip: a whole-pixel rect clip {r:?} is not exact at ({x}, {y})"
+                    );
+                }
+            }
+        }
+    }
+}
+
 /// Debug builds check a [`full_coverage_rect`] answer the painter is about to
 /// rely on against the mask itself: every byte of `r` must be 255. Called with
 /// a scratch fill of the path for a clip that is skipped, and with the

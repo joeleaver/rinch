@@ -463,12 +463,14 @@ fn the_pool_is_trimmed_to_recent_use() {
 
 /// A clip costs its own area, not the surface's; a layer composites what
 /// was drawn into it; and a second frame allocates no surface-sized buffer.
+/// The clip is rounded, so a mask of bytes: a whole-pixel rect clip holds
+/// none (#3660, `full_mask_tests`).
 #[test]
 fn clip_and_layer_counts() {
     let mut doc = doc_with(
         "",
         "<div style=\"margin: 20px; width: 100px; height: 50px; overflow: hidden; \
-          background: red\"><div style=\"width: 300px; height: 300px\"></div></div>\
+          border-radius: 6px; background: red\"><div style=\"width: 300px; height: 300px\"></div></div>\
          <div style=\"margin: 20px; width: 100px; height: 50px; opacity: 0.5; \
           background: blue\"></div>",
     );

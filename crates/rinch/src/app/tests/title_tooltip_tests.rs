@@ -440,7 +440,9 @@ fn showing_it_repaints_its_rect_and_lays_out_nothing() {
     // One damage rect, the tooltip's 67x27 box grown by a pixel of
     // anti-aliasing; the document's two nodes under it are repainted (the
     // root and `#save`), and the text's glyphs are rasterised for the first
-    // time. No cascade, no layout, no shaping counter.
+    // time. No cascade, no layout, no shaping counter. The damage clip is one
+    // whole-pixel rect, a full mask: no mask bytes, nothing allocated (#3660;
+    // 2409 mask pixels and one buffer before).
     expect_frame(
         "tooltip_show",
         &stats,
@@ -454,8 +456,6 @@ fn showing_it_repaints_its_rect_and_lays_out_nothing() {
             (Counter::StackingOrderBuilds, 1),
             (Counter::GlyphAtlasMisses, 9),
             (Counter::ClipMasks, 1),
-            (Counter::ClipMaskPx, 2409),
-            (Counter::PaintSurfaceAllocs, 1),
         ],
     );
 }

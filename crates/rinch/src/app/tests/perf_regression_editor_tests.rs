@@ -190,7 +190,6 @@ fn one_caret_blink_repaints_the_caret() {
             (StackingOrderBuilds, 2),
             (GlyphAtlasHits, 19),
             (ClipMasks, 2),
-            (ClipMaskPx, 448),
         ],
     );
 }
@@ -245,7 +244,6 @@ fn typing_one_character() {
             (GlyphAtlasHits, 19),
             (GlyphAtlasMisses, 1),
             (ClipMasks, 2),
-            (ClipMaskPx, 20520),
         ],
     );
 }
@@ -285,7 +283,6 @@ fn arrow_right() {
             (StackingOrderBuilds, 2),
             (GlyphAtlasHits, 19),
             (ClipMasks, 2),
-            (ClipMaskPx, 736),
         ],
     );
 }
@@ -494,7 +491,6 @@ fn a_toolbar_bold_over_a_word() {
             (GlyphAtlasHits, 11),
             (GlyphAtlasMisses, 8),
             (ClipMasks, 2),
-            (ClipMaskPx, 20520),
             (HitTests, 2),
             (HitTestNodesVisited, 10),
             (HitExtentsComputed, 69),

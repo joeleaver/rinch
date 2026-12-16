@@ -350,11 +350,15 @@ fn a_plain_tree_scrolls_at_mains_cost_and_a_draggable_one_pays_for_its_rows() {
         let notch = interaction(&mut app, wheel);
         notches.push(notch);
     }
-    let px = |f: &FrameStats| f.get(Counter::ClipMaskPx);
+    // Clips pushed: their masks are full masks with no bytes in both trees
+    // (#3660), so the count is what differs.
+    let px = |f: &FrameStats| f.get(Counter::ClipMasks);
     // The whole frame, as on main, but for the rows the notch brings into
     // view: layout shaped them out of view, so they were evicted
     // (`text_residency`) and the paint that first draws them shapes them
-    // again — as in `perf_regression_tests`' "wheel scroll, 500 rows".
+    // again — as in `perf_regression_tests`' "wheel scroll, 500 rows". Its
+    // clips are whole-pixel rects, full masks with no bytes (#3660;
+    // `ClipMaskPx` 245640 before).
     expect_frame(
         "a plain tree's second wheel notch",
         &notches[0],
@@ -372,14 +376,13 @@ fn a_plain_tree_scrolls_at_mains_cost_and_a_draggable_one_pays_for_its_rows() {
             (Counter::GlyphAtlasHits, 53),
             (Counter::GlyphAtlasMisses, 2),
             (Counter::ClipMasks, 2),
-            (Counter::ClipMaskPx, 245640),
             (Counter::HitTests, 1),
             (Counter::HitTestNodesVisited, 5),
         ],
     );
     assert!(
         px(&notches[1]) > px(&notches[0]),
-        "positive control: a draggable tree's positioned rows clip more ({} vs {})",
+        "positive control: a draggable tree's positioned rows push more clips ({} vs {})",
         px(&notches[1]),
         px(&notches[0])
     );

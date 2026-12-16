@@ -56,9 +56,29 @@ impl TinySkiaPainter {
         self.wrap_mask(buf, rect)
     }
 
+    /// A full mask over `rect` (device pixels, inside the surface, not
+    /// empty): coverage 255 everywhere in it and none outside, holding no
+    /// bytes (#3660). What a whole-pixel rect clip is; it takes nothing from
+    /// the pool.
+    pub(super) fn full_mask(&self, rect: DeviceRect) -> Mask {
+        debug_assert!(!rect.is_empty() && !self.reference_mode);
+        let mut mask = Mask::new_full_at(
+            rect.x0 as i32,
+            rect.y0 as i32,
+            rect.x1 - rect.x0,
+            rect.y1 - rect.y0,
+        )
+        .expect("a full mask's size");
+        mask.set_pixmap_size(IntSize::from_wh(self.pixmap.width(), self.pixmap.height()));
+        mask
+    }
+
     /// Hand a mask back: its buffer goes to the pool, unless that would take
-    /// the pool past its hard cap.
+    /// the pool past its hard cap. A full mask has none.
     pub(super) fn release_mask(&mut self, m: ClipMask) {
+        if m.mask.is_full() {
+            return;
+        }
         let buf = m.mask.take();
         self.mask_use.released(buf.capacity());
         if self.reference_mode {
@@ -74,7 +94,10 @@ impl TinySkiaPainter {
 
     /// A copy of `m`, at the same origin and size.
     pub(super) fn clone_mask(&mut self, m: &ClipMask) -> ClipMask {
-        let mask = if self.reference_mode {
+        let mask = if m.mask.is_full() {
+            // No bytes to copy.
+            m.mask.clone()
+        } else if self.reference_mode {
             self.stats.surface_allocs += 1;
             let mask = m.mask.clone();
             self.mask_use.acquired(mask.data().len());

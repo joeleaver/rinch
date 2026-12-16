@@ -422,6 +422,8 @@ mod perf_tests;
 mod popup_tests;
 #[cfg(test)]
 mod redraws_3375_tests;
+#[cfg(test)]
+mod scroller_clip_memory_3660_tests;
 
 mod children;
 mod document;

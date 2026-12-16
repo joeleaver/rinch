@@ -13,7 +13,9 @@
 //! through the clip, the others go through `draw_pixmap`) and images (opaque
 //! ones at scale 1 and 2 on whole pixels take the hand-written copy that
 //! reads the clip's bytes; the rest `draw_pixmap`), and the outer damage
-//! clip is sometimes flush with the surface's edges.
+//! clip is sometimes flush with the surface's edges. Rect clips whose device
+//! edges are whole pixels are full masks that hold no bytes (#3660), so the
+//! transforms are sometimes whole-pixel translations.
 //!
 //! In a release build this kills the "fully covered rect's margin moved one
 //! pixel outward" mutant by pixels, which `skia_painter_oracle_tests` kills
@@ -116,7 +118,14 @@ fn transform(r: &mut Rng) -> Affine {
     } else {
         s
     };
-    let t = Affine::translate((r.f(-10.0, 10.0), r.f(-10.0, 10.0)));
+    // A third of them by whole pixels, so whole-pixel rect clips (full
+    // masks, #3660) are drawn under other clips and other masks are drawn
+    // under them.
+    let t = if r.pick(3) == 0 {
+        Affine::translate((r.f(-10.0, 10.0).round(), r.f(-10.0, 10.0).round()))
+    } else {
+        Affine::translate((r.f(-10.0, 10.0), r.f(-10.0, 10.0)))
+    };
     let base = match r.pick(8) {
         0 => Affine::IDENTITY,
         1 => Affine::rotate(r.f(-0.3, 0.3)),

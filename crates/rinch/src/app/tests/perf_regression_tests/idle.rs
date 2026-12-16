@@ -39,7 +39,6 @@ fn an_idle_app_redraws_nothing() {
             (StackingOrderBuilds, 2),
             (GlyphAtlasHits, 15),
             (ClipMasks, 1),
-            (ClipMaskPx, 25600),
             (HitTests, 1),
             (HitTestNodesVisited, 3),
             // 14 → 15 (#509, #826): `static_page`'s `<style>` element is
@@ -108,7 +107,6 @@ fn a_focused_input_idles_for_free() {
             (GlyphAtlasHits, 3),
             (GlyphAtlasMisses, 3),
             (ClipMasks, 2),
-            (ClipMaskPx, 12432),
         ],
     );
 }
@@ -335,7 +333,6 @@ fn idle_viewports_repaint_nothing() {
             (PaintNodesVisited, 4),
             (StackingOrderBuilds, 1),
             (ClipMasks, 1),
-            (ClipMaskPx, 21008),
             (OpaqueImageCopies, 1),
             // The game viewport clearing its box before its frame (#1866), as
             // the plain rect fill: square, unrotated, unclipped where it lands.

@@ -19,6 +19,8 @@ pub fn main() {
     let mut theme_sheets = None;
     let mut install = None;
     let mut scrolls = 0usize;
+    let mut overflow = None;
+    let mut rows = 300usize;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         let value = args
@@ -46,6 +48,12 @@ pub fn main() {
                 )
             }
             "--text-residency" => residency = Some(value),
+            "--overflow" => overflow = Some(value),
+            "--rows" => {
+                rows = value
+                    .parse()
+                    .unwrap_or_else(|_| usage("--rows takes a row count"))
+            }
             "--theme-sheets" => theme_sheets = Some(value),
             "--install" => install = Some(value),
             "--scrolls" => {
@@ -61,19 +69,27 @@ pub fn main() {
         high_water.is_some(),
         residency.is_some(),
         theme_sheets.is_some(),
+        overflow.is_some(),
     ]
     .iter()
     .filter(|&&on| on)
     .count()
         > 1
     {
-        usage("--nodes, --high-water, --text-residency and --theme-sheets are separate runs");
+        usage(
+            "--nodes, --high-water, --text-residency, --theme-sheets and --overflow are separate runs",
+        );
     }
     if scrolls > 0 && residency.is_none() {
         usage("--scrolls is for --text-residency");
     }
     if let Some(rows) = nodes {
         crate::nodes::run(rows);
+        heap::finish();
+        return;
+    }
+    if let Some(mode) = overflow {
+        crate::overflow::run(&mode, rows).unwrap_or_else(|e| usage(&e));
         heap::finish();
         return;
     }
@@ -173,7 +189,7 @@ fn drive(scene: Scene, renderer: String, period: u32) {
 fn usage(msg: &str) -> ! {
     eprintln!("mem-probe: {msg}");
     eprintln!(
-        "usage: mem-probe [--scene text|markup|images|editor|zoo|resize|gallery|notes|photos|monitor|keyframes] [--period MS]\n       mem-probe --nodes ROWS\n       mem-probe --high-water ROWS\n       mem-probe --text-residency text|markup|zoo [--scrolls N]\n       mem-probe --theme-sheets small|zoo --install whole|on-demand"
+        "usage: mem-probe [--scene text|markup|images|editor|zoo|resize|gallery|notes|photos|monitor|keyframes] [--period MS]\n       mem-probe --nodes ROWS\n       mem-probe --high-water ROWS\n       mem-probe --text-residency text|markup|zoo [--scrolls N]\n       mem-probe --theme-sheets small|zoo --install whole|on-demand\n       mem-probe --overflow none|auto|hidden|clip [--rows N]"
     );
     std::process::exit(2);
 }

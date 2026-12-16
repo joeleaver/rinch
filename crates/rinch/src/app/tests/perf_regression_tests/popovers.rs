@@ -141,8 +141,6 @@ fn a_press_with_only_closed_popovers_asks_for_no_frame() {
             (StackingOrderBuilds, 3),
             (GlyphAtlasHits, 10),
             (ClipMasks, 1),
-            (ClipMaskPx, 20800),
-            (PaintSurfaceAllocs, 1),
             (HitTests, 2),
             (HitTestNodesVisited, 6),
             (HitExtentsComputed, 27),

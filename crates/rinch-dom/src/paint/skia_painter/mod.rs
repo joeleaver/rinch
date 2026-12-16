@@ -42,6 +42,8 @@ mod try_new;
 #[cfg(test)]
 mod bounded_mask_tests;
 #[cfg(test)]
+mod full_mask_tests;
+#[cfg(test)]
 mod half_pixel_glyph_blit_helper_tests;
 #[cfg(test)]
 mod premultiply_tests;

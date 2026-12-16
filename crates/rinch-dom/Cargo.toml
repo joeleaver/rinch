@@ -183,7 +183,7 @@ moxcms = { version = "0.8", optional = true }
 # resvg and sctk-adwaita keep crates.io's 0.12, a second copy in the binary,
 # and nothing of one crosses to the other (see `docs/internals/dependencies.md`
 # "tiny-skia Fork").
-tiny-skia = { git = "https://github.com/joeleaver/tiny-skia-fork", rev = "7c7cace0d291ee3bdbcd2148ac996d0f0d24f18b", optional = true }
+tiny-skia = { git = "https://github.com/joeleaver/tiny-skia-fork", rev = "3a2c015682c99524e4b9e35f8ce410cabb41871b", optional = true }
 swash = { version = "0.2", optional = true }
 
 [features]

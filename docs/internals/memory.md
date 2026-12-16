@@ -76,6 +76,14 @@ keeps after each free (`retained_kb`, `retained_again_kb`,
 gives its node storage back" below). Under `dhat-heap` it stops right after
 the first free, so dhat's end is the retained state.
 
+**A clipping container:** `target/release/mem-probe --overflow
+none|auto|hidden|clip [--rows N]` needs no window: it mounts rinchmon's
+overview in `rinch::testing::TestApp` (1180x1060, the software painter): a
+40px header above a grid of 10 keyed cards holding N keyed rows in all (300 by
+default), the grid given `overflow-y` of that value (none: no `overflow`). It
+changes every row's figure 12 times and prints the live heap after and the
+highest peak of a step (see "A scroller's clip holds no mask" below).
+
 **Churn:** `examples/mem-probe/dhat-diff.py FEW.json MANY.json` compares two
 dhat runs that differ only in `MEM_PROBE_ROUNDS` and lists the sites whose
 live bytes at the end grew with the rounds: what views already torn down
@@ -1273,6 +1281,46 @@ buffers) about nine frames into repainting a small damage rect.
 The bound before was 10.0 MB (8 surfaces); the hard cap is the same, but it
 is reached only by eight surface-sized clips open at once.
 
+## A scroller's clip holds no mask (#3660, 2026-12-16)
+
+rinchmon found that `overflow-y: auto` on its overview (a grid of cards
+holding a few hundred keyed rows, under a header) added about 1.3 MiB to the
+heap's peak, even with nothing to scroll. The cause was the scroller's clip
+mask: an A8 byte of coverage for every pixel of the scroller, 1180 x 1020,
+about 1.2 MB, all 255, allocated and filled for every frame that painted
+inside it and pooled between frames. It was not elided: the grid does not
+cover the window (the header is above it), and the walk that proves a clip
+cuts nothing gives up past 512 boxes, which a few hundred rows exceed.
+
+A clip that is a rect with whole-pixel device edges is now a **full mask**
+(the tiny-skia fork's `Mask::new_full_at`, `dependencies.md` "tiny-skia
+Fork"): coverage 255 over its rect, 0 outside, and no bytes. Nested in another
+such clip it is their intersection, and inside the fully covered part of a mask
+of bytes it is itself; a one-rect damage clip is one too. Every rect clip of a
+document at an integral scale is one, so a partial frame's damage clip and the
+scrollers and `overflow: hidden` boxes it crosses fill, multiply and pool
+nothing (`paint-and-damage.md`, "The software painter's caches").
+
+`mem-probe --overflow MODE --rows N`, release, in KiB (peak: the highest of 12
+steps that change every row; live: after them):
+
+| mode | rows | live before | peak before | live after | peak after |
+|---|---|---|---|---|---|
+| none | 300 | 10,427 | 10,450 | 10,394 | 10,418 |
+| auto | 300 | 10,427 | 11,632 | 10,395 | 10,418 |
+| hidden | 300 | 10,427 | 11,632 | 10,395 | 10,418 |
+| clip | 300 | 10,257 | 11,462 | 10,225 | 10,248 |
+| none | 3,000 | not recorded | 49,320 | 44,456 | 49,256 |
+| auto | 3,000 | not recorded | 50,451 | 44,456 | 49,256 |
+
+So a scroller costs the same as no scroller: the step was about 1,180 KiB at
+any row count, and is now 0. The live heap after settling did not move (the
+pool trimmed the buffer between bursts); the peak is what the issue measured.
+`rinch::testing`'s `scroller_clip_memory_3660_tests` pins it by counter: on
+the overview, fitting and overflowing, `auto`, `hidden` and `clip`, a frame
+that changes every row pushes the scroller's clip and fills no mask pixel
+(`clip_mask_px` 0, 142,020 and 207,665 before) and allocates no mask buffer.
+
 ## Fixes, ranked by memory saved against risk
 
 | # | fix | saves | risk | status |
@@ -1300,3 +1348,4 @@ is reached only by eight surface-sized clips open at once.
 | 13 | a component's sheet is parsed when an element first carries one of its classes, not with the theme (see "Component sheets on demand") | 1,746 KB on a small app (7 of 59 sheets in use); 719 KB with ui-zoo's 49 | low: a test parses every sheet and holds its trigger classes to its selectors; cascade order and theme switches compared node by node against the whole sheet | #3315 |
 | 14 | replaced declaration blocks, the dead rule nodes and cascade-sharing styles that hold them are let go once enough new block text has been parsed: 64 bytes per entry kept at the last release, within 4–256 KiB since #3351 (see "Replaced declaration blocks, within a budget") | rinchmon (charts whose `d` changes every sample): peak 24.3–26.9 → 17.4–17.8 MiB | low: only frees what no element holds; below the budget nothing changes | #3343 |
 | 15 | free Vello's shader naga IR once the pipelines are built (see "The GPU renderer in an app open all day") | ~2 MB of a GPU app's live heap (2.05 MB of rinchmon's 25.3 MB peak) | low in itself, but needs a wgpu fork (wgpu-hal) | waits on the next wgpu fork (#3368, route A) |
+| 16 | a whole-pixel rect clip is a full mask that holds no bytes (see "A scroller's clip holds no mask") | a scroller's or damage clip's area in bytes, a frame: rinchmon's overview peak 11,632 → 10,418 KiB | low: needs the tiny-skia fork's full masks; pixels pinned against reference mode by the clip differential and the oracles | #3660 |

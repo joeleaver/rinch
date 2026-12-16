@@ -12,7 +12,9 @@ use super::TinySkiaPainter;
 use super::convert::{affine_to_transform, shape_to_path, to_fill_rule};
 #[cfg(debug_assertions)]
 use super::device_rect::debug_assert_full;
-use super::device_rect::{DEVICE_PAD, DeviceRect, device_rect_within, full_coverage_rect};
+use super::device_rect::{
+    DEVICE_PAD, DeviceRect, device_rect_within, full_coverage_rect, whole_pixel_rect,
+};
 use super::layers::LayerState;
 use super::mask_view::{MaskView, mask_rect};
 
@@ -269,6 +271,46 @@ impl TinySkiaPainter {
             return;
         }
 
+        // A whole-pixel rect clip needs no bytes (#3660): its coverage is
+        // 255 on its rect and 0 outside, and so is its product with an
+        // enclosing clip that is itself such a rect, or that is 255 all over
+        // it. A full mask holds exactly that without a byte: no buffer,
+        // nothing filled or multiplied, nothing pooled. A scroll container's
+        // clip at scale 1 is this, and so is a one-rect damage clip; before,
+        // each was a buffer of its area (a page-sized scroller, a window's
+        // worth of 255s) for as long as it was open.
+        let exact = (!self.reference_mode)
+            .then(|| whole_pixel_rect(shape, &path, ts, w, h))
+            .flatten();
+        if let Some(exact) = exact {
+            let within = match &previous_mask {
+                None => Some(exact),
+                Some(prev) if prev.mask.is_full() => Some(exact.intersect(prev.bounds)),
+                Some(prev) if device_rect_within(exact, prev.full) => Some(exact),
+                // An enclosing mask of partial bytes over the rect: their
+                // product is bytes.
+                Some(_) => None,
+            };
+            if let Some(rect) = within {
+                #[cfg(debug_assertions)]
+                super::device_rect::debug_assert_exact(&path, fill_rule, ts, exact, w, h);
+                let (mask, bounds) = if rect.is_empty() {
+                    // The enclosing full clip lets nothing of it through.
+                    (self.acquire_mask(DeviceRect::EMPTY), DeviceRect::EMPTY)
+                } else {
+                    (self.full_mask(rect), rect)
+                };
+                self.clip_mask = Some(ClipMask {
+                    mask,
+                    bounds,
+                    full: bounds,
+                    damage_only: false,
+                });
+                self.layer_stack.push(LayerState::Clip { previous_mask });
+                return;
+            }
+        }
+
         // Where the new mask can be non-zero: the path's device-space bounds.
         //
         // `fill_path` writes only inside the path, and outside its bounds the
@@ -352,6 +394,21 @@ impl TinySkiaPainter {
             }
             // `own_full` lies inside `path_rect`, so inside `prev.full`:
             // it needs no narrowing.
+        } else if let Some(prev) = previous_mask.as_ref().filter(|prev| {
+            !self.reference_mode && !prev.full.is_empty() && device_rect_within(mask_at, prev.full)
+        }) {
+            // The mask lies where the enclosing mask is 255, though the path's
+            // bounds do not: an enclosing full mask (#3660), whose bounds are
+            // its fully covered rect, cuts the path to it. The product is the
+            // fill; 255 only where both are. Never in reference mode, whose
+            // mask is the surface whatever `mask_at` says.
+            #[cfg(debug_assertions)]
+            debug_assert_full(
+                &prev.mask,
+                mask_at,
+                "a skipped intersection's enclosing mask",
+            );
+            new_full = new_full.intersect(prev.full);
         } else if let Some(ref prev) = previous_mask {
             // Every byte of the mask, each in its own coordinates: the
             // mask's rect lies inside the parent's bounds, so inside the
