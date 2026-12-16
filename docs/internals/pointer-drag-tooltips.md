@@ -390,9 +390,13 @@ strands the drag is the same event that would have cleared the flag. Nothing is
 ever ended on a guess: `Unknown` behaves exactly like `Down`.
 
 **Desktop asks the OS whether a mouse button is held** (#381,
-`shell/held_buttons.rs`): X11 XInput 2 `XIQueryPointer` on each master
+`shell/held_buttons.rs`): X11 (Linux and the BSDs, `held_buttons/x11.rs`)
+XInput 2 `XIQueryPointer` on each master
 pointer over rinch's own connection (buttons 1–3 and 8 up — back and forward
-count; 4–7 are the wheels), falling back to core `QueryPointer` (buttons 1–3
+count; 4–7 are the wheels; a master made later, `xinput create-master`, is
+followed through the `XIHierarchyChanged` events the probe selects on the
+root, read without a round trip before each question; a connect that fails is
+tried again only after `RECONNECT_AFTER`, 1 s), falling back to core `QueryPointer` (buttons 1–3
 only; the core mask has no bit past 5) without XInput 2, Windows `GetAsyncKeyState`
 on every mouse button (physical, so a swapped mouse needs no mapping), macOS
 `+[NSEvent pressedMouseButtons]`; Wayland has no such query and answers `None`,
@@ -402,7 +406,18 @@ may not have reached winit yet — so `shell/rinch_runtime/release_watch.rs`
 judges it in two steps. At the end of each turn (`about_to_wait`, before the
 turn's last move is handed over), while the shell believes the mouse is pressed
 (`pressed_pointers`) and the app says a press holds the pointer
-(`RinchApp::press_holds_pointer`, scoped to its document), it asks. The first
+(`RinchApp::press_holds_pointer`, scoped to its document), it asks — but only
+on a turn with a mouse move, and no sooner than `ASK_INTERVAL` (50 ms) after
+the last question about that press (#3661). On X11 a question is a synchronous
+round trip to the server, about 4–5 µs locally (measured on Xvfb and
+Xwayland) and one network round trip on a remote display, on the event loop's
+thread; asked at every turn's end, a drag paid it on every pointer move (250
+questions in a second of a drag at 250 turns a second, now 20) and on every
+frame with no move (an auto-scroll under a resting pointer; now none). An
+answer within the interval adds nothing: the confirming question has to come
+from a turn begun `SETTLE` after the suspecting one anyway. A "held" answer
+is trusted for the interval, so a release missed just after it is suspected
+up to 50 ms later. A press or release resets the interval. The first
 "nothing held" only *suspects*. A later "nothing held" confirms only at the end
 of a turn that **began** (`new_events`) at least `SETTLE` (50 ms) after the
 suspicion. The bet is that by then every event the OS generated before its
@@ -425,15 +440,20 @@ press, a timer, a touch or pen) is left alone unless the real mouse is also
 pressed there; nor while a file dialog the window parented holds its input
 (the dialog would drop the proof's move). The tests run the watch on a frozen
 clock (`release_watch::clock`), so "within the settle" never depends on how
-fast CI is. So a stranded gesture follows the pointer for at most about 50 ms
-after its next move. Pins: `shell/rinch_runtime/release_watch_381_tests.rs`
+fast CI is. So a stranded gesture follows the pointer for at most about
+`ASK_INTERVAL + SETTLE` (100 ms) after the missed release, ending on the first
+move after that. Pins: `shell/rinch_runtime/release_watch_381_tests.rs`
 (the card-move and card-resize shapes, the in-flight release committing, the
-settle, `None`/held ending nothing), `release_watch.rs`'s unit tests,
-`app/tests/missed_release_os_381_tests.rs`, `held_buttons`'s XInput 2 mask
-test, and the ignored live
-`held_buttons::x11::tests::xtest_buttons_are_seen_held_and_released` (buttons
-1–3, 8 and 9 and the wheels, on a private `Xvfb`; a rootless Xwayland's XTEST
-does not move its button state).
+settle, `None`/held ending nothing, the question count per interval and per
+moveless turn, a press that holds no pointer never asking),
+`release_watch.rs`'s unit tests, `app/tests/missed_release_os_381_tests.rs`,
+and `shell/held_buttons/x11_tests.rs`: the XInput 2 mask, the connect
+back-off, and three live tests that each start a private `Xvfb -displayfd`
+and press buttons through XTEST (buttons 1–3, 8 and 9 and the wheels; a master
+pointer made after the probe opened; a broken connection replaced). Without
+Xvfb they say so and pass, unless `RINCH_REQUIRE_XVFB` is set, as CI's `unit`
+shards set it (and install `xvfb`). A rootless Xwayland will not do: its XTEST
+does not move its button state.
 
 **Desktop heals on the next event that proves the release was missed** (issue
 #381), through `rinch_core::heal_missed_release` — the same `on_cancel` ending,

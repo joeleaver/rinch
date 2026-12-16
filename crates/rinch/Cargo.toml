@@ -172,12 +172,6 @@ ksni = { workspace = true, optional = true }
 # AT-SPI (D-Bus) accessibility adapter for Linux. Pulls zbus/atspi/async-io; only
 # compiled when the `a11y` feature is on. Windows/macOS adapters are a follow-up.
 accesskit_unix = { version = "0.22", optional = true }
-# X11 overlay hints (`WM_HINTS.input`, `_NET_WM_STATE_SKIP_TASKBAR`, #1519) that
-# winit has no API for, and global hotkeys' X11 grabs + XInput2 raw key events
-# (`global-hotkeys`, #1521). Already in the graph through winit-x11.
-# RandR: a monitor's CRTC rectangle, which winit's video mode gives unrotated
-# (a portrait monitor reads as landscape, #1884).
-x11rb = { version = "0.13", default-features = false, features = ["xfixes", "shape", "xinput", "xkb", "randr"], optional = true }
 # zbus for the Wayland GlobalShortcuts portal (`global-hotkeys`, #1521, see
 # hotkey/backend/portal.rs) and the freedesktop notification service or, in a
 # Flatpak, its portal (`notifications`, #1522/#3373, see
@@ -210,6 +204,15 @@ rfd = { workspace = true, optional = true }
 # optional declaration would be enabled by the same `dep:tokio` everywhere.
 [target.'cfg(any(target_os = "linux", target_os = "freebsd", target_os = "dragonfly", target_os = "netbsd", target_os = "openbsd"))'.dependencies]
 tokio = { workspace = true, optional = true }
+# X11 overlay hints (`WM_HINTS.input`, `_NET_WM_STATE_SKIP_TASKBAR`, #1519) that
+# winit has no API for, and global hotkeys' X11 grabs + XInput2 raw key events
+# (`global-hotkeys`, #1521). Already in the graph through winit-x11.
+# RandR: a monitor's CRTC rectangle, which winit's video mode gives unrotated
+# (a portrait monitor reads as landscape, #1884). The held-buttons query of a
+# drag's missed release (#381, `shell/held_buttons/x11.rs`), which is why this
+# table includes the BSDs, where winit's X11 backend runs as well (#3661); the
+# other users are Linux-only code.
+x11rb = { version = "0.13", default-features = false, features = ["xfixes", "shape", "xinput", "xkb", "randr"], optional = true }
 
 # The browser: `wasm32-unknown-unknown`, not every `wasm32`. A WASI guest
 # (`wasm32-wasip1`) that embeds rinch's components runs inside a host that is
@@ -260,9 +263,13 @@ wasm-bindgen-futures = { version = "0.4", optional = true }
 wasm-bindgen-test = "0.3"
 wasm-bindgen-futures = "0.4"
 
-[target.'cfg(target_os = "linux")'.dev-dependencies]
-# Test-only: the live X11 hotkey test types through XTEST (`hotkey::backend::x11`).
+# Test-only: the live X11 hotkey test types through XTEST (`hotkey::backend::x11`),
+# and the held-buttons tests press buttons through it (`shell/held_buttons`,
+# Linux and the BSDs).
+[target.'cfg(any(target_os = "linux", target_os = "freebsd", target_os = "dragonfly", target_os = "netbsd", target_os = "openbsd"))'.dev-dependencies]
 x11rb = { version = "0.13", features = ["xinput", "xtest"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
 # Test-only: the live activation-token test (`tests/it/activation_token_2501/`)
 # presses a key on a nested compositor, through wlroots' virtual keyboard
 # (`zwp_virtual_keyboard_v1`, protocols-misc) or KWin's fake input

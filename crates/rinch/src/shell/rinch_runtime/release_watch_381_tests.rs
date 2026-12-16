@@ -17,7 +17,7 @@ use std::time::Duration;
 use winit::event::{ButtonSource, ElementState, MouseButton as WinitButton, PointerSource};
 
 use super::layer_drain_2829_tests::NoOsLoop;
-use super::release_watch::{SETTLE, clock};
+use super::release_watch::{ASK_INTERVAL, SETTLE, clock};
 use super::*;
 use crate::shell::held_buttons::fake;
 
@@ -142,6 +142,12 @@ fn settle() {
     clock::advance(SETTLE + Duration::from_millis(15));
 }
 
+/// Long enough that the next turn's end may ask the OS again (#3661): the
+/// press's own turn asked last.
+fn ask_again() {
+    clock::advance(ASK_INTERVAL + Duration::from_millis(7));
+}
+
 fn as_f32((x, y): (f64, f64)) -> (f32, f32) {
     (x as f32, y as f32)
 }
@@ -167,6 +173,7 @@ fn a_stranded_card_move_or_resize_heals_on_a_later_move() {
 
         // The release is swallowed: the OS says nothing is held.
         let _released = fake::set(Some(false));
+        ask_again();
         turn(&mut runtime, |rt| moved(rt, second));
         assert_eq!(
             card.borrow().moves,
@@ -215,6 +222,7 @@ fn a_release_still_in_flight_commits_instead_of_being_cancelled() {
         grab(&mut runtime, BODY, (217.0, 163.0));
 
         let _released = fake::set(Some(false));
+        ask_again();
         turn(&mut runtime, |rt| moved(rt, (263.0, 191.0)));
         if slow_frame {
             settle();
@@ -254,7 +262,9 @@ fn a_turn_begun_within_the_settle_confirms_nothing() {
     let (mut runtime, card, _clock) = mount();
     grab(&mut runtime, BODY, (217.0, 163.0));
     let _released = fake::set(Some(false));
+    ask_again();
     turn(&mut runtime, |rt| moved(rt, (263.0, 191.0)));
+    clock::advance(SETTLE - Duration::from_millis(5));
     turn(&mut runtime, |rt| moved(rt, (279.0, 203.0)));
     assert!(card.borrow().cancels.is_empty());
     assert_eq!(card.borrow().moves.len(), 3, "still live");
@@ -268,6 +278,7 @@ fn held_or_unknown_ends_nothing() {
         let (mut runtime, card, _clock) = mount();
         grab(&mut runtime, BODY, (217.0, 163.0));
         let _os = fake::set(answer);
+        ask_again();
         turn(&mut runtime, |rt| moved(rt, (263.0, 191.0)));
         settle();
         turn(&mut runtime, |rt| moved(rt, (301.0, 229.0)));
@@ -293,6 +304,7 @@ fn a_new_press_starts_the_watch_over() {
     let (mut runtime, card, _clock) = mount();
     grab(&mut runtime, BODY, (217.0, 163.0));
     let _released = fake::set(Some(false));
+    ask_again();
     turn(&mut runtime, |rt| moved(rt, (263.0, 191.0)));
     settle();
     // The next press heals the stranded drag itself (#381's press proof) and
@@ -340,4 +352,60 @@ fn a_drag_no_mouse_press_armed_is_not_judged() {
     turn(&mut runtime, |rt| moved(rt, (301.0, 229.0)));
     assert!(card.borrow().cancels.is_empty());
     assert_eq!(card.borrow().moves.len(), 2, "both moves drove it");
+}
+
+/// A dragged press costs the OS one question per [`ASK_INTERVAL`], asked only
+/// on a turn with a mouse move (#3661). Before, every turn's end asked: on
+/// X11 a round trip to the server per pointer move. A second of a live drag
+/// at 250 turns a second asked 250 times; now 20. Two hundred turns with no
+/// move (frames of an auto-scroll under a resting pointer) asked 200 times;
+/// now never.
+#[test]
+fn a_held_press_is_asked_once_per_interval_and_only_on_a_move() {
+    let (mut runtime, card, _clock) = mount();
+    grab(&mut runtime, BODY, (217.0, 163.0));
+    let _held = fake::set(Some(true));
+    let before = fake::questions();
+    for _ in 0..200 {
+        clock::advance(Duration::from_millis(4));
+        turn(&mut runtime, |_| {});
+    }
+    assert_eq!(fake::questions(), before, "no move, no question");
+    let before = fake::questions();
+    for i in 0..250 {
+        clock::advance(Duration::from_millis(4));
+        turn(&mut runtime, |rt| moved(rt, (217.0 + f64::from(i), 163.0)));
+    }
+    // The first move's turn asks (the last question, the grab's, was 800 ms
+    // ago: the idle turns asked nothing), then each turn begun 52 ms (13
+    // turns) after the last question.
+    assert_eq!(fake::questions() - before, 1 + (250 - 1) / 13);
+    assert_eq!(card.borrow().moves.len(), 251, "every move drove the drag");
+    assert!(card.borrow().cancels.is_empty());
+}
+
+/// A mouse press that holds no pointer (a click on nothing) never asks the
+/// OS, however long it is held and however the pointer moves: only a press
+/// gesture can be stranded. Removing that gate only costs questions, so
+/// only the count can see it (#3661).
+#[test]
+fn a_press_that_holds_no_pointer_never_asks() {
+    let (mut runtime, card, _clock) = mount();
+    let _released = fake::set(Some(false));
+    let before = fake::questions();
+    let nothing = (700.0, 500.0);
+    turn(&mut runtime, |rt| {
+        moved(rt, nothing);
+        button(rt, ElementState::Pressed, nothing);
+    });
+    assert!(
+        !runtime.main.app.press_holds_pointer(),
+        "precondition: a press on nothing holds no pointer"
+    );
+    for i in 0..40 {
+        ask_again();
+        turn(&mut runtime, |rt| moved(rt, (690.0 - f64::from(i), 500.0)));
+    }
+    assert_eq!(fake::questions(), before);
+    assert!(card.borrow().moves.is_empty() && card.borrow().cancels.is_empty());
 }
