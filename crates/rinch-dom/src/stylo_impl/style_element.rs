@@ -84,7 +84,7 @@ impl<'a> TElement for RinchNode<'a> {
     }
 
     fn state(&self) -> ElementState {
-        element_state(self.node())
+        element_state(self.tree, self.id)
     }
 
     fn has_part_attr(&self) -> bool {

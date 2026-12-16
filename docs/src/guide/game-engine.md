@@ -1051,6 +1051,10 @@ before any key.
 > `true` from then on, as after Tab. A host following the pattern above never
 > hands rinch that key, so the button stays out of its way; a host that gives
 > rinch every key first (`key_down_unused`, above) gets Chrome's behaviour.
+> A clicked native `<select>` and a clicked focusable element of editable
+> content (a `contenteditable` with a `tabindex`, or a `tabindex` element
+> inside one), which match `:focus-visible` on any focus as in Chrome
+> (#3758), answer `true` too: keys go to them there.
 
 > **A viewport hole must stay hittable — that is what routes the mouse.**
 > `wants_mouse` only reports "the game wants this" when the hit-tested node has a

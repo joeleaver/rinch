@@ -133,17 +133,20 @@ impl RinchApp {
         }
     }
 
-    /// Whether `node_id` currently shows the keyboard focus ring —
-    /// [`Node::is_focus_visible`](rinch_dom::node::Node::is_focus_visible),
-    /// set only by keyboard/programmatic focus, never by a mouse press
-    /// claiming `FocusTarget::Node`. See [`Self::has_focused_key_consumer`].
+    /// Whether `node_id` currently matches `:focus-visible`
+    /// ([`rinch_dom::node::matches_focus_visible`]): the ring
+    /// [`Node::is_focus_visible`](rinch_dom::node::Node::is_focus_visible)
+    /// keyboard and programmatic focus set, which a mouse press claiming
+    /// `FocusTarget::Node` never sets, or a focus on an element Chrome rings
+    /// on any focus (#3758). Of those, a closed `<select>` and a focusable
+    /// element inside editable content are held as a `FocusTarget::Node`
+    /// (a text field is an `Input`), and both take keys: a clicked
+    /// `<select>` steps through its options on the arrows. See
+    /// [`Self::has_focused_key_consumer`].
     fn node_is_focus_visible(&self, node_id: u64) -> bool {
-        self.doc.as_ref().is_some_and(|doc| {
-            doc.borrow()
-                .tree
-                .get(node_id)
-                .is_some_and(|n| n.is_focus_visible)
-        })
+        self.doc
+            .as_ref()
+            .is_some_and(|doc| rinch_dom::node::matches_focus_visible(&doc.borrow().tree, node_id))
     }
 
     /// The container id of the focused new-editor, if one holds focus. Drives
