@@ -135,7 +135,9 @@ pub(crate) fn field_text_layout_at(
     font_cx: &mut parley::FontContext,
     layout_cx: &mut parley::LayoutContext<peniko::Brush>,
 ) -> parley::layout::Layout<peniko::Brush> {
-    let mut layout = node.computed_style.build_parley_layout_directed(
+    // In the field's line, which a single-line field holds at `normal`
+    // under a `line-height` no taller than its font (#3779).
+    let mut layout = node.computed_style.build_parley_layout_in_line(
         text,
         scale,
         brush,
@@ -143,6 +145,7 @@ pub(crate) fn field_text_layout_at(
         layout_cx,
         wrap,
         Some(field_base_direction(node)),
+        super::field_line_height(node),
     );
     if !is_single_line(node) {
         layout.align(
@@ -240,8 +243,8 @@ pub fn field_empty_caret_x(node: &Node) -> f32 {
 /// [`field_text_layout`] of `node`'s text, built at `scale`), `(x, top)` in
 /// the layout's own units: the x ordinary text's caret has, and the top of
 /// the **glyphs** on its line — the baseline less the primary font's
-/// ascent, rounded at `scale` ([`ComputedStyle::normal_ascent_px`]) — not
-/// the line box's top. The two differ by the half-leading once a field's
+/// ascent, rounded to a whole CSS px and then scaled
+/// ([`ComputedStyle::normal_ascent_px`], #3784) — not the line box's top. The two differ by the half-leading once a field's
 /// `line-height` is taller than its font (#320 made a field honour it):
 /// Chrome 155 at 16px with `line-height: 48px` draws an `<input>`'s and a
 /// `<textarea>`'s caret 14px below the line top, over the glyphs. Paint's
@@ -250,8 +253,8 @@ pub fn field_empty_caret_x(node: &Node) -> f32 {
 /// A line whose glyphs reach above its box (a `line-height` under the
 /// font's) keeps the caret on the glyphs too.
 ///
-/// The ascent is the **primary** font's, as tall as the caret is
-/// ([`ComputedStyle::normal_line_px`], #3731), even where a glyph on the
+/// The ascent is the **primary** font's, whose content area is the caret
+/// ([`field_caret_height`], #3731), even where a glyph on the
 /// line comes from a fallback face with a taller one (#3755): Chrome 159
 /// draws an `<input>`'s caret from the baseline up by the ascent of the
 /// font its style names. In a 20px field of the Rinch Axis Test face with
@@ -271,7 +274,7 @@ pub fn field_caret_position(
     let primary = node
         .computed_style
         .normal_ascent_px()
-        .map(|ascent| (ascent * scale).round());
+        .map(|ascent| ascent.round() * scale);
     let top = layout
         .lines()
         .find(|line| crate::ifc::line_top(line) == line_top)
@@ -448,11 +451,37 @@ pub(super) fn displayed_metrics(
     m
 }
 
-/// The height paint draws a text control's caret, in logical px: its
-/// primary font's normal line, whatever its `line-height` (#3731,
-/// [`ComputedStyle::normal_line_px`]). Chrome 159's caret is its text's
-/// content area: 24px in 20px Inter, 20 in the axis face and 26 in Space
-/// Grotesk, at `line-height: 40px` and `10px` as at `normal`.
+/// The height of a text control's caret, in logical px: [`field_caret_height`]
+/// at scale 1, the height of the caret rect and of the scroll that keeps the
+/// caret in view.
 pub(super) fn caret_height(node: &Node) -> f32 {
-    node.computed_style.normal_line_px()
+    field_caret_height(node, 1.0)
 }
+
+/// The height of a text control's caret at `scale`, in that scale's px: its
+/// primary font's content area in CSS px, the ascent and the descent each
+/// rounded to a whole px (`ComputedStyle::normal_ascent_px`,
+/// `normal_descent_px`), times `scale`, whatever its `line-height` (#3731).
+/// Chrome 159's caret is its text's content area: 24px in 20px Inter, 20 in
+/// the axis face and 26 in Space Grotesk, at `line-height: 40px` as at
+/// `normal`, and 22 in Liberation Serif, whose line gap makes its normal
+/// line 23 (measured with the host's face; no bundled face has a line gap,
+/// which `normal_line_px` counts).
+///
+/// Chrome draws a caret's 1x rect scaled (#3784): at device scale 2 a 15px
+/// Inter field's caret is 38 device px, 19 × 2, where rounding at the device
+/// scale gives 29 + 7; at 1.5 it is 28.5, its last row half covered.
+/// [`field_caret_position`] rounds the ascent above the baseline the same
+/// way, so the caret's top and bottom move together. `1.2em` where no
+/// font's metrics were read.
+pub fn field_caret_height(node: &Node, scale: f32) -> f32 {
+    let style = &node.computed_style;
+    match (style.normal_ascent_px(), style.normal_descent_px()) {
+        (Some(ascent), Some(descent)) => (ascent.round() + descent.round()) * scale,
+        _ => style.normal_line_px() * scale,
+    }
+}
+
+#[cfg(test)]
+#[path = "caret_height_tests.rs"]
+mod caret_height_tests;

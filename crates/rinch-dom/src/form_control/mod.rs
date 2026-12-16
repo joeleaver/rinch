@@ -75,7 +75,7 @@ pub use width::*;
 pub(crate) use primary_font::CharMetrics;
 use primary_font::cached_char_metrics;
 
-pub(crate) use line::control_line_px;
+pub(crate) use line::{control_line_px, field_line_height, field_line_px};
 
 use crate::computed_style::{ComputedStyle, OverflowValue};
 use crate::node::RawNodeId;
@@ -430,7 +430,9 @@ fn control_measure(
     if text_geometry::is_single_line(node) {
         cached_char_metrics(node, font_cx, layout_cx, font_generation, perf);
     }
-    let line = control_line_px(&node.computed_style);
+    // A text field's line is held at `normal` under a `line-height` no
+    // taller than its font (#3779).
+    let line = field_line_px(node);
     let height = form_control_content_height(node, line)?;
     if let Some(sizing) = content_sizing(
         nodes,

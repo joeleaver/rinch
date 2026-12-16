@@ -209,9 +209,10 @@ fn a_marker_beside_a_flex_items_text_is_level_with_a_blocks() {
 /// `line-height`: Chrome 159 draws it 24px in 20px Inter, 20 in the axis
 /// face and 26 in Space Grotesk at `line-height: 40px` and at `10px`. It
 /// was `1.2em`, 24px, in every font. Its top is the content area's, centred
-/// in the line: in Inter 0, 8 and -7px from the field's top at `normal`,
-/// `40px` and `10px`, in Space Grotesk 0, 7 and -8 (its line gap is in the
-/// content area).
+/// in the line: in Inter 0 and 8px from the field's top at `normal` and
+/// `40px`, in Space Grotesk 0 and 7. At `10px`, no taller than the font, an
+/// `<input>` lays its line out at `normal` (#3779), so the caret is where it
+/// is at `normal`.
 ///
 /// The axis face has no `y`, so the value's `y` is Inter's, and Inter's
 /// taller ascent makes the line 24px at `normal` (19 + 5) in a field 20px
@@ -220,16 +221,13 @@ fn a_marker_beside_a_flex_items_text_is_level_with_a_blocks() {
 /// the baseline (#3755), 1px below the field's top, and 10px at `40px`,
 /// where it stood Inter's ascent above it (-2 and 7). An `<input>`'s caret
 /// in Chrome 159 is read off a screenshot (`caret-color`, the text
-/// transparent): 1 and 10. At `10px` Chrome's `<input>` keeps a line as
-/// tall as its font's (#3779), so -5 there is Chrome's caret in a
-/// contenteditable `<div>` of the same style, as the other faces' `10px`
-/// tops are: the same half-leading and the same primary ascent.
+/// transparent): 1, 10 and 1.
 #[test]
 fn a_controls_caret_is_the_fonts_normal_line() {
     let cases = [
-        ("InterT", 24.0, [0.0, 8.0, -7.0]),
-        ("AxisFace, InterT", 20.0, [1.0, 10.0, -5.0]),
-        ("Grotesk", 26.0, [0.0, 7.0, -8.0]),
+        ("InterT", 24.0, [0.0, 8.0, 0.0]),
+        ("AxisFace, InterT", 20.0, [1.0, 10.0, 1.0]),
+        ("Grotesk", 26.0, [0.0, 7.0, 0.0]),
     ];
     for (family, chrome, tops) in cases {
         for (line_height, top) in ["normal", "40px", "10px"].into_iter().zip(tops) {

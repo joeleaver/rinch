@@ -67,10 +67,11 @@ impl ComputedStyle {
 
     /// The used `line-height: normal` of this style's primary font at its
     /// `font-size` ([`NormalLine::line_px`], #3731), whatever its declared
-    /// `line-height`: the height of its text's content area, which is the
-    /// height Chrome 159 draws a caret (24px in 20px Inter, 26 in Space
-    /// Grotesk, at `line-height: 40px` as at `normal`). `1.2em` where no
-    /// font's metrics were read ([`ComputedStyle::normal_line`]).
+    /// `line-height`: its rounded ascent, descent and line gap. Less the
+    /// gap it is its text's content area, the height Chrome 159 draws a
+    /// caret (`form_control::field_caret_height`: 24px in 20px Inter, 26 in
+    /// Space Grotesk, at `line-height: 40px` as at `normal`). `1.2em` where
+    /// no font's metrics were read ([`ComputedStyle::normal_line`]).
     pub fn normal_line_px(&self) -> f32 {
         match self.normal_line {
             Some(line) => line.line_px(self.font_size),
@@ -81,10 +82,18 @@ impl ComputedStyle {
     /// The primary font's ascent at this style's `font-size`, in px and not
     /// rounded ([`ComputedStyle::normal_line`]); `None` where no font's
     /// metrics were read. A text control's caret stands this far above its
-    /// baseline, rounded at the device scale, whatever font a fallback glyph
+    /// baseline, rounded to a whole px and scaled, whatever font a fallback glyph
     /// on its line comes from (#3755, `form_control::field_caret_position`).
     pub fn normal_ascent_px(&self) -> Option<f32> {
         self.normal_line.map(|line| line.ascent * self.font_size)
+    }
+
+    /// [`Self::normal_ascent_px`]'s counterpart below the baseline: the
+    /// primary font's descent at this style's `font-size`, in px and not
+    /// rounded. An editor's caret reaches this far below its text's
+    /// baseline (#3780, `text_query::caret_box_for_offset_with_affinity`).
+    pub fn normal_descent_px(&self) -> Option<f32> {
+        self.normal_line.map(|line| line.descent * self.font_size)
     }
 
     /// Whether `filter` or `backdrop-filter` is not `none` (#542, #2719): a
