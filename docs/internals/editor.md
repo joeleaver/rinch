@@ -78,7 +78,7 @@ typed meanwhile; it answers `None` once the document is *replaced* (`load_doc`/
 `load_html`), and the anchor releases itself on drop. **A remote collaboration change
 carries it too** (#1457): `integrate_remote` and `collab_delete_oversized_table` call
 `EditorCore::carry_anchors_remote`, which uses `rinch_editor_collab::RemoteCarry` — the
-rule the live selection is carried by (`remote.rs`: the block-level step map outside the
+rule the live selection is carried by (`remote/carry.rs`: the block-level step map outside the
 top-level blocks the peer changed, `carried_position` inside a textblock the peer typed
 in), except that where the live selection is re-anchored to the nearest valid place, an
 anchor answers `None`: its block was removed, split, joined or changed kind (the changed
@@ -294,7 +294,7 @@ Free functions `collab_receive_for(container_id, &delta)` (main thread) and `pos
 |------|---------|
 | `crates/rinch-editor-collab/src/projection.rs` | `CollabDoc` — the yrs wire shape (`content: Array<Map{type,attrs,text:Text}>`, marks as native yrs `Text` formatting attributes, plus a `meta` root map carrying `format = "rinch-editor-collab/yrs-1"` — the marker `load` requires to tell our bytes from a foreign CRDT), `from_doc`/`to_doc`/`load`, the `observe_update_v1` broadcast outbox, fail-loud validation. The root holds the module docs, the constants and the `NodeData` types; the code is split by responsibility under `projection/` (`doc.rs` construction/load/save/read-back, `changed.rs` the #1241 changed read, `crdt_read.rs` and `model_read.rs` the two reads, `build.rs` the inbound build, `write.rs`, `child_diff.rs` and `splice.rs` the writes, `identity.rs` atom identity and the kept-atom proof) |
 | `crates/rinch-editor-collab/src/project.rs` | Local: `project_change` — block-list diff (Rc-identity prefix/suffix, minimal text splice; one splice per changed place with a transaction's mapping, `steps.rs`, #1885) |
-| `crates/rinch-editor-collab/src/remote.rs` | Remote: `build_remote_transaction` — converged rebuild into a minimal block-level `ReplaceStep`; no engine type appears in this file |
+| `crates/rinch-editor-collab/src/remote.rs` (+ `remote/`) | Remote: `build_remote_transaction` — converged rebuild into a minimal block-level `ReplaceStep`; `remote/` holds the block diff, the atom matching of the changed middle and `RemoteCarry`; no engine type appears in this module |
 | `crates/rinch-editor-collab/src/session.rs` | `CollabSession` — the imperative model↔CRDT lifecycle (`new`/`from_bytes`, `record_local`, `save_incremental`/`state_vector`/`sync_diff`, `integrate_incremental`) |
 | `crates/rinch-editor-collab/src/sync.rs` | The yrs bytes transport on `CollabDoc` (`state_vector`, `diff_since`, `apply_update`, the outbox drain) |
 | `crates/rinch-editor-collab/src/plugin.rs` | `CollabPlugin` + `CollabState` |

@@ -322,7 +322,7 @@ pub(crate) const ATOM_TYPE: &str = "@type";
 
 /// U+FFFC OBJECT REPLACEMENT CHARACTER — the one char an inline atom occupies in a
 /// block's projected text, which is also the one model position it occupies
-/// (`Node::node_size` of a leaf is 1). The same stand-in `remote::flat_units` already
+/// (`Node::node_size` of a leaf is 1). The same stand-in `remote::carry::flat_units` already
 /// uses when it measures a caret across a line holding an inline leaf.
 pub(crate) const ATOM_PLACEHOLDER: char = '\u{FFFC}';
 
