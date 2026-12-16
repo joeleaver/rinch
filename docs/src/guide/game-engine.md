@@ -1045,6 +1045,12 @@ before any key.
 > - An open native **`<select>`** popup is always `true` too — its own
 >   arrow/Enter/Escape handling needs every key (a separate, pre-existing
 >   gap folded into the same fix).
+>
+> The ring is Chrome's `:focus-visible`, so a key that *reaches* rinch while a
+> clicked button has the focus rings it (#3749), and `wants_keyboard()` is
+> `true` from then on, as after Tab. A host following the pattern above never
+> hands rinch that key, so the button stays out of its way; a host that gives
+> rinch every key first (`key_down_unused`, above) gets Chrome's behaviour.
 
 > **A viewport hole must stay hittable — that is what routes the mouse.**
 > `wants_mouse` only reports "the game wants this" when the hit-tested node has a

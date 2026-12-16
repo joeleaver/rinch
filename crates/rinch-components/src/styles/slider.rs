@@ -91,7 +91,7 @@ pub fn styles() -> String {
 }
 
 .rinch-slider:focus-visible .rinch-slider__thumb {
-    outline: 2px solid var(--rinch-slider-color, var(--rinch-primary-color));
+    outline: var(--rinch-focus-ring-width, 2px) solid var(--rinch-slider-color, var(--rinch-primary-color));
     outline-offset: 2px;
 }
 

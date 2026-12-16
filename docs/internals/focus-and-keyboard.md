@@ -1822,6 +1822,27 @@ browser. Pinned by `tests/it/context_menu_2170.rs`
 
 Not mapped yet: Android's `KEYCODE_MENU`.
 
+**The focused element's own ring follows the same live predicate** (#3749,
+#3750). Blink evaluates `:focus-visible` on the focused element each time, so
+it can turn on without a focus move and turns off only with one. A key that
+counts (`counts_as_keyboard`) rings the element the arbiter holds as a
+`FocusTarget::Node` or `Select` when it is the DOM's focused node too
+(`ring_focus_after_key`, from `note_input_modality`, before the key is
+dispatched): a clicked checkbox then toggled with Space shows its ring. Text
+targets (`Input`, `Editor`) are left alone: Chrome matches them on every
+focus (`MayTriggerVirtualKeyboard`), which rinch does not model, and a
+`Release` press leaves `:focus` on the plain node it hit, which must not ring.
+A press drops the ring only through `update_focus` moving the focus
+(`claim_press_focus` no longer clears it first): a press of any button on the
+focused element or inside it, or a `data-nofocus` press, keeps it; a press on
+a focused checkbox's label still drops it, since the label press moves the
+focus off the input first. Measured in Chrome 159 with trusted input (the
+cases are in `app/tests/focus_visible_live_3749_3750_tests.rs`). Because
+`has_focused_key_consumer` reads the same flag, a clicked plain button that
+then gets a key reaching rinch answers `wants_keyboard()` `true` from then on,
+as a Tab-focused one does. #147 decision 2's "a click clears the ring" is
+superseded.
+
 ## Keyboard scrolling (#2977)
 
 `app/keyboard_scroll.rs`. `handle_unclaimed_key_fallback` asks

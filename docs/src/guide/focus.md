@@ -137,7 +137,15 @@ Focus arrives three ways, and all three go through the same arbiter:
   built-in text menu runs. Only `:active` is the primary button's alone, and
   a press inside a focused rich-text editor leaves the keyboard with the editor
   whatever the button.
-  Pointer focus does **not** paint the `:focus-visible` ring. A press that
+  Pointer focus does **not** paint the `:focus-visible` ring, but neither
+  does a press take away a ring that is already there, as in Chrome: after
+  Tab, a press on the focused element (or inside it, with any button) or a
+  press that moves no focus (`data-nofocus`) keeps it, and only a press that
+  moves the focus elsewhere drops it. A key press after a pointer focus rings
+  the focused control, as Chrome's does: any key alone, Shift and the lock
+  keys included, but not Control, Alt or Meta alone or a chord with one. So
+  a checkbox the user clicks and then toggles with Space shows the ring. A
+  text field and the rich-text editor are left as they were. A press that
   resolves to something *other* than the current claim holder moves the
   keyboard there — a nested focusable inside a focused node counts as
   "somewhere else" — and a press that resolves to nothing releases it.

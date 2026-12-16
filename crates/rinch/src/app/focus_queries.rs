@@ -87,17 +87,19 @@ impl RinchApp {
     /// `:focus-visible`: keyboard-driven focus shows the ring, a mouse click
     /// does not. rinch already tracks that bit —
     /// [`Node::is_focus_visible`](rinch_dom::node::Node::is_focus_visible),
-    /// set `true` only by Tab/`request_focus`/programmatic
+    /// set `true` by Tab/`request_focus`/programmatic
     /// [`NodeHandle::focus`](rinch_core::dom::NodeHandle::focus)
     /// (`RinchApp::focus_element_with_ring`, `focus_requests.rs`, which Tab
-    /// handling reaches too), and
-    /// **not** set by a mouse press claiming the node — `claim_press_focus`
-    /// (`press_targets.rs`) only clears the *previous* node's ring, it never
-    /// sets the new one. So:
+    /// handling reaches too) and by a key that reaches rinch while the node
+    /// has the focus (`ring_focus_after_key`, Chrome's live `:focus-visible`,
+    /// #3749), and **not** by a mouse press claiming the node —
+    /// `claim_press_focus` (`press_targets.rs`) never sets it, and a press
+    /// drops it only by moving the focus (#3750). So:
     ///
     /// - A **mouse-clicked** plain `<button>`/`<a href>` (no `tabindex`
     ///   needed, issue #252): `is_focus_visible` is `false` and nothing is
-    ///   registered ⇒ `false`. This is #548's actual repro, and the one case
+    ///   registered ⇒ `false`, until a key reaches rinch while it has the
+    ///   focus (that rings it, as in Chrome). This is #548's actual repro, and the one case
     ///   that must answer `false`.
     /// - A **Tab-focused** (or `NodeHandle::focus()`-focused) plain control:
     ///   `is_focus_visible` is `true` ⇒ `true` — so Tab navigation and
