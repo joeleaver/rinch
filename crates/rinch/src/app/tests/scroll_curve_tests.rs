@@ -118,3 +118,47 @@ fn a_retarget_keeps_position_and_velocity() {
     );
     assert_eq!(c.value(10_000.0), 80.0);
 }
+
+/// A fling's glide is Chromium's `SnapFlingCurve`: 100 px in 28 frames of
+/// 16 ms, the first frame's step taken at once, each next 0.92 of the last,
+/// ending exactly on the distance (#3658).
+#[test]
+fn a_fling_glide_is_chromiums_snap_fling_curve() {
+    assert!((fling_duration_ms(100.0) - 28.0 * 16.0).abs() < 1e-9);
+    assert!((fling_duration_ms(-100.0) - 28.0 * 16.0).abs() < 1e-9);
+    assert!((fling_duration_ms(1e15) - 5000.0).abs() < 1e-9);
+    let first = fling_distance_at(100.0, 0.0);
+    let second = fling_distance_at(100.0, 16.0) - first;
+    assert!(first > 0.0 && (second / first - FLING_RATIO).abs() < 1e-9);
+    assert!((fling_distance_at(100.0, 28.0 * 16.0) - 100.0).abs() < 1e-9);
+    assert!((fling_distance_at(-100.0, 28.0 * 16.0) + 100.0).abs() < 1e-9);
+    let mut last = 0.0;
+    for t in 0..30 {
+        let d = fling_distance_at(100.0, f64::from(t) * 16.0);
+        assert!(d >= last && d <= 100.0);
+        last = d;
+    }
+    let curve = ScrollCurve::of_kind(CurveKind::Fling, 50.0, 250.0, 0.0);
+    assert!((curve.value(0.0) - (50.0 + fling_distance_at(200.0, 0.0))).abs() < 1e-9);
+    assert_eq!(curve.value(10_000.0), 250.0);
+}
+
+#[test]
+fn a_running_ease_retargeted_as_a_fling_takes_the_fling_series() {
+    // A wheel glide running when a coast's snap retargets it (#3658): from
+    // the retarget on, the curve is Chromium's snap-fling series from where
+    // the glide was, not an ease with the fling's duration.
+    let mut curve = ScrollCurve::of_kind(CurveKind::Wheel, 0.0, 100.0, 0.0);
+    let at = curve.value(50.0);
+    curve.set_kind(CurveKind::Fling);
+    curve.update_target(50.0, 300.0);
+    let distance = 300.0 - at;
+    for t in [16.0, 64.0, 160.0] {
+        let want = at + fling_distance_at(distance, t);
+        assert!(
+            (curve.value(50.0 + t) - want).abs() < 1e-9,
+            "{t} ms: {} not the series' {want}",
+            curve.value(50.0 + t)
+        );
+    }
+}

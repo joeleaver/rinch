@@ -314,10 +314,17 @@ windows-sys = { version = "0.59", features = [
 ] }
 # Toast notifications (`notifications`, #1522): WinRT `Windows.UI.Notifications`
 # and the HKCU AppUserModelId registration. 0.62 is already in Cargo.lock.
+# A precision touchpad's scrolling through DirectManipulation (`windowing`,
+# #3658): the COM viewport, its event handlers (`implement`), the window
+# subclass and the pointer's type.
 windows = { version = "0.62", optional = true, features = [
     "UI_Notifications", "Data_Xml_Dom", "Foundation",
     "Win32_System_WinRT", "Win32_System_Registry", "Win32_Foundation", "Win32_Security",
+    "Win32_Graphics_DirectManipulation", "Win32_System_Com", "Win32_UI_Input_Pointer",
+    "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging",
 ] }
+# `windows`' `#[implement]` names this crate (#3658); 0.62 is in Cargo.lock.
+windows-core = { version = "0.62", optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # The non-activating panel's `becomesKeyOnlyIfNeeded` / `hidesOnDeactivate`
@@ -353,6 +360,8 @@ windowing = [
     "dep:peniko", "dep:serde_json",
     "dep:winit",
     "dep:x11rb", "dep:objc2", "dep:rustix",
+    # Windows: a precision touchpad through DirectManipulation (#3658).
+    "dep:windows", "dep:windows-core",
     # The desktop's colour scheme on Linux, from the XDG desktop portal over
     # zbus in a current-thread tokio runtime of its own (#3277,
     # `color_scheme::portal`). zbus is a Linux-only dependency; all three are

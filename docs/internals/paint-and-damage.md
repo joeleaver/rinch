@@ -1240,18 +1240,26 @@ the browser.
   wheel's comes `WHEEL_SETTLE_MS` (150) after its last event; with
   `PlatformEvent::ScrollGesture` phases (winit's touchpad phases on macOS and
   Wayland) it waits while fingers rest, `MOMENTUM_GRACE_MS` (100) after the
-  lift for a coast, and for the coast's end (`LOST_END_MS`, 1000, if the end is
-  lost; a press also ends a lost lift). The settle glides on the wheel curve
-  (`CurveKind::Wheel`) to the `End` choice; it is skipped within
-  `max(0.5, 1 / scale)` px. `animation_deadline` includes the next settle, so
+  lift for a coast, and for the coast's end. A lost end is made up after
+  `LOST_END_MS` (500, Chromium's wheel latching timeout), even for resting
+  fingers; a press, the pointer leaving the window and a focus loss end the
+  fingers' gesture at once (#3658). A fling (a momentum cycle) chooses `PageKey`
+  from where its decaying deltas predict it ends and glides there on
+  Chromium's snap-fling curve (`scroll_snap_fling.rs`, `CurveKind::Fling`).
+  The settle glides on the wheel curve (`CurveKind::Wheel`) to the `End`
+  choice, exempt from a `lock_scroll` (`WheelAnimation::settle`); it is skipped
+  within `max(0.5, 1 / scale)` px. A line or key glide that stops short of its
+  target settles from where it stopped. Windows touchpads come through
+  DirectManipulation (`shell/rinch_runtime/windows_touchpad.rs`, untested on
+  Windows). `animation_deadline` includes the next settle, so
   the loop wakes for it. A scroll into view aligns the target, then snaps with
   `End`.
-- **Not done**: scroll anchoring, fling-aware touch strategies,
+- **Not done**: scroll anchoring, touchscreen flings,
   `scrollsnapchange`/`scrollsnapchanging`, writing modes (design §5).
 
 Pins: `rinch-dom/src/scroll_snap/choose_tests.rs`,
 `rinch-dom/tests/it/scroll_and_transforms/scroll_snap_tests.rs`, and
-`rinch/src/app/tests/scroll_snap_{wheel,keys}_tests.rs` on the shared fixture
+`rinch/src/app/tests/scroll_snap_{wheel,keys,gesture_end}_tests.rs` on the shared fixture
 `scroll_snap_fixture.rs`.
 
 The `auto` default is **not a fixed colour**: the thumb is 40% black or 40%

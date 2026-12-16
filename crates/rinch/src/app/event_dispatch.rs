@@ -230,7 +230,13 @@ impl RinchApp {
         if pointer_press {
             self.begin_pointer_press();
         }
+        let wheel = matches!(event, PlatformEvent::MouseWheel { .. });
         let mut actions = self.handle_event_inner(event, window_size, scale_factor);
+        // A gesture's source belongs to the wheel after it alone, even one
+        // that never reached its default scroll (a text menu took it; #3658).
+        if wheel {
+            self.snap_gestures.take_next_wheel();
+        }
         // A handler that took an overlay down asked for its press again
         // (`events::repeat_press`, #2170: a right press outside an open
         // context menu re-opens it on what is under the point). Laid out
@@ -340,6 +346,14 @@ impl RinchApp {
         if let PlatformEvent::ScrollGesture { source, phase, .. } = event {
             self.on_scroll_gesture(source, phase);
             return Vec::new();
+        }
+        // The pointer leaving or the focus going may take a finger
+        // gesture's end with it (#3658).
+        if matches!(
+            event,
+            PlatformEvent::MouseLeft | PlatformEvent::WindowFocus(false)
+        ) {
+            self.snap_on_pointer_gone();
         }
         // A line wheel (#2287) is the `MouseWheel` of its pixel distance in
         // every respect — `onwheel`, surfaces, the menus and tooltips a wheel

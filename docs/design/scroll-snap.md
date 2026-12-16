@@ -169,12 +169,22 @@ snapped by the browser.
   Windows delta under `WHEEL_DELTA`): 8 events of 0.125 lines are one notch,
   not 8 jumps, and not 8 pixel moves that settle back to where they started.
   The count is reset when the direction turns and when the container's
-  settle or a key's snap is made. One limit follows from what the fork
-  reports, not from snapping: its win32 backend sends a precision touchpad as
-  fractional `LineDelta`s too, so on Windows such a touchpad steps from
-  position to position a line at a time rather than tracking the fingers and
-  settling (a separate fix to the win32 backend, to report `PixelDelta` for
-  a precision touchpad).
+  settle or a key's snap is made. The fork's win32 backend sends a precision
+  touchpad as fractional `LineDelta`s too (the `WM_MOUSEWHEEL` the system makes
+  of it), so rinch takes the touchpad from DirectManipulation instead, as
+  Chromium does (#3658, `shell/rinch_runtime/windows_touchpad.rs`): each window
+  has a DirectManipulation viewport that takes a `PT_TOUCHPAD` contact at
+  `DM_POINTERHITTEST`, and its content transform's changes are reported as
+  `PixelDelta` wheels with `ScrollSource::Finger` (status `RUNNING`) or
+  `Momentum` (`INERTIA`) and their phases, the same events a macOS trackpad
+  gives. That code is written from Microsoft's documentation and Chromium's
+  `direct_manipulation_helper_win.cc` and compile-checked only: no Windows
+  machine runs rinch's tests.
+- **A line wheel or key glide that stops short** (a `lock_scroll`, a write that
+  replaces it, a scroller that shrank) records nothing where it stopped: its
+  wait remembers the target on each axis, and if the offset is not there (within
+  `max(0.5, 1 / scale)` px) once no glide runs, the container settles with
+  **End** from where it is, as a pixel wheel's would.
 - **A key** (`keyboard_scroll`): **Line key** / **Page key** / an **End**
   choice at the edge, the same way, from where its glide is headed.
 - **A pixel wheel** (`MouseWheel`: a trackpad, a high-resolution wheel that
@@ -204,13 +214,43 @@ snapped by the browser.
     sends one every 8 to 16 ms while the fingers move). There a pause of over
     150 ms mid-gesture snaps, and the next movement goes on from the snapped
     offset.
-  - A momentum cycle whose `Ended` never comes (a lost event) is ended by the
-    idle rule after `LOST_END_MS` = 1 s; a momentum cycle has no resting
-    fingers, so this never snaps under the user. A finger cycle has no such
-    timer (fingers resting mid-gesture send nothing, and must not be snapped
-    under): a lost finger `Ended` is made up for by the next press, or by the
-    next wheel event that is not a finger one; until then the container
-    stays busy and is not re-snapped after a layout.
+  - A cycle whose `Ended` never comes (a lost event) is ended after
+    `LOST_END_MS` = 500 ms with no event of it, Chromium's wheel latching
+    timeout (`kDefaultMouseWheelLatchingTransaction`), the longest Chrome waits
+    on a wheel scroll it was given no end for (#3658). For a momentum cycle
+    this never snaps under the user. For a finger cycle it can: fingers
+    resting on the pad send nothing, and after half a second of rest the
+    container settles under them; their next movement is a new gesture (a
+    finger event more than `LOST_END_MS` after the last one counts as a
+    `Started`), which stops the settle glide and goes on from where it was.
+    Before #3658 a lost finger `Ended` left the container busy until the next
+    press or non-finger wheel. Three things end the fingers' gesture at once,
+    without the timeout: a press, the next wheel event that is not a finger
+    one, and the pointer leaving the window or the window losing focus (a
+    swipe that runs off the window on Wayland sends its `Ended` to no one),
+    which give the settle `MOMENTUM_GRACE_MS` for a coast.
+  - A gesture event belongs to the wheel that follows it only: the shell sends
+    `ScrollGesture` beside its `MouseWheel`, and when the wheel turns into no
+    event (a phase-only event, a zero delta) the shell says so
+    (`scroll_gesture_had_no_wheel`), so a later wheel of another device is not
+    taken for a finger one.
+- **A fling** (#3658) snaps where its coast is headed, not where it stops, as
+  Chromium's `SnapFlingController` (`cc/input/snap_fling_controller.cc`) does.
+  The momentum cycle's wheels are the coast: from the second one on, each
+  delta is compared with the one before (`decay = |d| / |prev|`). Once the
+  coast decays clearly (`decay < 0.96`), or has decayed for 3 events in a row,
+  the coast's whole displacement is predicted as the sum of the geometric
+  series, `d / (1 - min(decay, 0.99))`, and the container chooses with the
+  **Page key** strategy (directional, nearest the predicted end, honouring
+  `scroll-snap-stop`) from the offset plus that displacement, on each axis the
+  coast moves. It glides there on Chromium's snap-fling curve
+  (`snap_fling_curve.cc`: each 16 ms frame moves 0.92 of the one before, the
+  frame count chosen so the series covers the distance, at most 5 s;
+  `CurveKind::Fling`), and the coast's later wheels are dropped. A finger
+  touch or a new momentum cycle stops it. A proximity container with nothing
+  in reach of the predicted end lets the coast run on and settles at its end.
+  Only macOS sends momentum cycles (and Windows through DirectManipulation):
+  Wayland compositors run no coast, so a Wayland flick settles at the lift.
 
   The shell passes these on as a new `PlatformEvent::ScrollGesture { x, y,
   source, phase }`, sent beside the `MouseWheel` for finger and momentum
@@ -226,7 +266,11 @@ snapped by the browser.
   (`wheel_scroll_animating`) counts a settle glide as a scroll animation.
 
 With smooth wheel scrolling off (`set_smooth_wheel_scroll(false)`) a gesture's
-snap lands in one frame, as its scroll does. `scroll-snap-stop: always` is
+snap lands in one frame, as its scroll does. A settle follows that switch even
+under a `lock_scroll` (#3658): the lock runs programmatic writes as instant or
+not, by `set_smooth_programmatic_scroll`, but a settle is the end of the user's
+own gesture, so its glide is exempt from the lock (`WheelAnimation::settle`)
+and keeps the wheel's curve. `scroll-snap-stop: always` is
 honoured where Chrome honours it, by the **Page key** strategy only.
 
 ### After a layout: re-snapping (rinch-dom)
@@ -298,9 +342,9 @@ at the end of a gesture or after a layout, not each frame.
 
 - **Scroll anchoring** (`overflow-anchor`) is a separate feature rinch lacks;
   the re-snap rule above is Chrome's with anchoring off.
-- **Touch gestures and flings** reach rinch as pixel wheels (Android's fling
-  included) and snap at their end like one, not with Chrome's fling-aware
-  strategy.
+- **Touch gestures** (a touchscreen, Android's fling) reach rinch as pixel
+  wheels with no momentum source and snap at their end like one; a touchpad
+  fling with a momentum cycle snaps where it is headed (§3).
 - **`scrollsnapchange` / `scrollsnapchanging` events** (css-scroll-snap-2)
   are not fired.
 - **Writing modes**: `block` and `inline` map to `y` and `x`, rinch's only

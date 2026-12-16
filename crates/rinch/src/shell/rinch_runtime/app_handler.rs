@@ -138,6 +138,12 @@ impl ApplicationHandler for RinchRuntime {
         let Some(role) = self.role_of(window_id) else {
             return;
         };
+        // A precision touchpad's scrolls come through DirectManipulation
+        // (#3658), set up on the window's first event.
+        #[cfg(target_os = "windows")]
+        if let Some(w) = &self.w(role).window {
+            super::windows_touchpad::ensure(&*w.window);
+        }
         self.window_event_for(role, event_loop, event);
         self.settle_closes(event_loop);
     }
@@ -153,6 +159,12 @@ impl ApplicationHandler for RinchRuntime {
     }
 
     fn about_to_wait(&mut self, event_loop: &dyn ActiveEventLoop) {
+        // The touchpad's scrolls DirectManipulation reported in this turn's
+        // window procedures, as the winit events they stand for (#3658).
+        #[cfg(target_os = "windows")]
+        for (window_id, event) in super::windows_touchpad::take_events() {
+            self.window_event(event_loop, window_id, event);
+        }
         // A rebuild after a device loss tries again at its time (#1788): the
         // wake it armed lands here.
         #[cfg(feature = "gpu-renderer")]

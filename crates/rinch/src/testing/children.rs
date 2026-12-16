@@ -188,6 +188,11 @@ impl Child {
         // A file dialog of this window's is open: its input waits (#3146).
         #[cfg(feature = "file-dialogs")]
         if super::file_dialogs::drops(self.doc(), &event) {
+            // As the shell does: the gesture before a dropped wheel names
+            // no wheel (#3658).
+            if matches!(event, PlatformEvent::MouseWheel { .. }) {
+                self.window.app_mut().scroll_gesture_had_no_wheel();
+            }
             return false;
         }
         let (physical, scale) = (self.physical(), self.scale);

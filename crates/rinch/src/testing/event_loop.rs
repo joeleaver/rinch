@@ -272,6 +272,11 @@ impl TestApp {
         // shell's `dispatch_event` drops it (#3146).
         #[cfg(feature = "file-dialogs")]
         if super::file_dialogs::drops(self.app.doc_key(), &event) {
+            // As the shell does: the gesture before a dropped wheel names
+            // no wheel (#3658).
+            if matches!(event, PlatformEvent::MouseWheel { .. }) {
+                self.app.scroll_gesture_had_no_wheel();
+            }
             return false;
         }
         // The shell sets the surface's size before the `Resized` its

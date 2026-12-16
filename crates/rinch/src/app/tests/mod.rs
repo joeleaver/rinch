@@ -389,6 +389,8 @@ mod scroll_request_no_write_1145_tests;
 #[cfg(feature = "windowing")]
 mod scroll_snap_fixture;
 #[cfg(feature = "windowing")]
+mod scroll_snap_gesture_end_tests;
+#[cfg(feature = "windowing")]
 mod scroll_snap_keys_tests;
 #[cfg(feature = "windowing")]
 mod scroll_snap_wheel_tests;
