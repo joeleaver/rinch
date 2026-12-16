@@ -5,9 +5,9 @@
 //! fork parses them behind `layout.unimplemented`, which rinch turns on.
 //!
 //! What rinch does with each: a scroll into view reads `scroll-padding` and
-//! `scroll-margin` (`rinch/src/app/tests/scroll_padding_tests.rs`); rinch
-//! has no scroll snapping yet, so the snap properties are computed and read
-//! by nothing; and rinch's scrollbars are overlays, which take no room, so
+//! `scroll-margin` (`rinch/src/app/tests/scroll_padding_tests.rs`); scroll
+//! snapping reads all five (`tests/it/scroll_and_transforms/scroll_snap_tests.rs`,
+//! #3630); and rinch's scrollbars are overlays, which take no room, so
 //! `scrollbar-gutter` reserves none, as for overlay scrollbars in a browser
 //! (css-overflow-3 §6.1). Each declaration below was dropped before the fork,
 //! leaving the initial value.

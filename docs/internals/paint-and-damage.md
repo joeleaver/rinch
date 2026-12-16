@@ -1192,12 +1192,67 @@ stores `<html>`'s (`RootScrollStyle::scroll_padding`) on the same terms, and a
 scroll into view reads it (`rinch/src/app/scroll_into_view.rs`).
 `scroll-snap-type`, `scroll-padding`, `scroll-margin` and `scrollbar-gutter`
 were gecko-only in Stylo 0.22 and dropped at parse; rinch's Stylo fork parses
-them (`dependencies.md`, "Stylo Fork"). rinch does not snap, so the snap
-properties are computed and read by nothing, and its bars are overlays, so
+them (`dependencies.md`, "Stylo Fork"). The snap properties drive scroll
+snapping ("Scroll snapping", below), and rinch's bars are overlays, so
 `scrollbar-gutter` reserves nothing, as for overlay bars in a browser. Pins:
 `rinch-dom/tests/it/style_and_selectors/root_element_scroll_style_3512_tests.rs`,
 `scroll_snap_properties_tests.rs` beside it, and
 `rinch/src/app/tests/scroll_padding_tests.rs`.
+
+
+### Scroll snapping
+
+css-scroll-snap-1 on the desktop (#3630); the design, with every Chrome number
+the tests pin, is `docs/design/scroll-snap.md`. The web backend gets it from
+the browser.
+
+- **Registry.** `assign_shared_style` lists each scroll container whose
+  `scroll-snap-type` is not `none` in `ScrollState::snap` (one field test per
+  assignment; nothing is listed in a document without snapping, and every entry
+  point returns at once on an empty list). A change to a snap property
+  (`snap_style_eq`: type, align, stop, margin, padding) sets
+  `ScrollState::snap_owed`, so the layout pass re-snaps even when the layout
+  epoch did not move.
+- **Choice** (`rinch_dom::scroll_snap`). `geometry.rs` measures a container's
+  areas (border box plus `scroll-margin`, aligned in the snapport, which is the
+  scrollport less `scroll-padding`; rtl swaps start and end on x) on each call,
+  uncached. `choose.rs` picks per axis by `SnapStrategy`: `End` (nearest the
+  intended offset, `scroll-snap-stop` ignored, as Chrome does for a pixel
+  scroll), `Wheel` (nearest the notch's end among the positions ahead; a
+  covering area's edges are not stops), `LineKey` (the next position ahead,
+  covering edges included) and `PageKey` (nearest the page's end among those
+  ahead, held at the first `always` area it would pass). Inside an area that
+  covers the snapport a notch or arrow moves a line. Proximity snaps only
+  within a third of the snapport.
+- **Programmatic writes** (`dom_impl::scroll`) snap as written with `End`,
+  unless a layout is owed (`layout_is_current`), in which case the write stands
+  and the re-snap after the layout settles it. A smooth write glides to the
+  snapped offset.
+- **Re-snap after a layout** (`resnap.rs`): each container returns to the area
+  it last rested on (`SnapRecord`) if that area is still there, else chooses
+  `End` from where it is. A container mid-gesture (`snap_gesture_began` until
+  `snap_gesture_ended`, `snap_busy`) is skipped; its gesture settles it.
+- **Gestures** (`rinch/src/app/scroll_snap.rs`, `SnapGestures`). A line wheel
+  counts whole lines (fractions add up; a turn of direction resets) and moves
+  to the `Wheel` choice from where the running glide is headed. Keys choose
+  `LineKey`/`PageKey`; Home and End go to the edges. A pixel wheel, a scrollbar
+  drag, a drag auto-scroll and a page scroll owe a settle (`Wait`): a pixel
+  wheel's comes `WHEEL_SETTLE_MS` (150) after its last event; with
+  `PlatformEvent::ScrollGesture` phases (winit's touchpad phases on macOS and
+  Wayland) it waits while fingers rest, `MOMENTUM_GRACE_MS` (100) after the
+  lift for a coast, and for the coast's end (`LOST_END_MS`, 1000, if the end is
+  lost; a press also ends a lost lift). The settle glides on the wheel curve
+  (`CurveKind::Wheel`) to the `End` choice; it is skipped within
+  `max(0.5, 1 / scale)` px. `animation_deadline` includes the next settle, so
+  the loop wakes for it. A scroll into view aligns the target, then snaps with
+  `End`.
+- **Not done**: scroll anchoring, fling-aware touch strategies,
+  `scrollsnapchange`/`scrollsnapchanging`, writing modes (design §5).
+
+Pins: `rinch-dom/src/scroll_snap/choose_tests.rs`,
+`rinch-dom/tests/it/scroll_and_transforms/scroll_snap_tests.rs`, and
+`rinch/src/app/tests/scroll_snap_{wheel,keys}_tests.rs` on the shared fixture
+`scroll_snap_fixture.rs`.
 
 The `auto` default is **not a fixed colour**: the thumb is 40% black or 40%
 white, chosen by the luminance of the container's computed `color`. A light

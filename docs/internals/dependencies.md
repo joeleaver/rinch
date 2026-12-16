@@ -1851,7 +1851,7 @@ Three more such breaks, all Chrome 156's (`tests/it/line_breaking/nowrap_seam_br
 
 **Carried since 2026-12-15** (for #3604). rinch depends on Stylo from
 https://github.com/joeleaver/stylo-fork, pinned by rev (`ca61438106062054f3216945e34496c0372f2557`,
-the merge of fork PR joeleaver/stylo-fork#4 into `rinch-patch`) in the root `Cargo.toml`'s
+the merge of fork PR joeleaver/stylo-fork#5 into `rinch-patch`) in the root `Cargo.toml`'s
 `[workspace.dependencies]`: `stylo`, `stylo_traits`, `stylo_dom`, `stylo_atoms`,
 `stylo_static_prefs`, `servo_arc` and `selectors` all name the same repository and rev, so every
 Stylo-family crate (with `stylo_derive`, `stylo_malloc_size_of`, `to_shmem` and
@@ -1907,7 +1907,8 @@ The fork's commits on top of the tag:
    `engine = "gecko"` and dropped at parse; they are behind `layout.unimplemented`, which
    `dom_impl::set_stylo_prefs` turns on. No Rust changed: their value types already built for
    servo. What rinch does with each: `paint-and-damage.md`, at the viewport propagation of the
-   scroll properties. Tests: `tests/it/style_and_selectors/scroll_snap_properties_tests.rs`,
+   scroll properties, and "Scroll snapping" there. Tests:
+   `tests/it/style_and_selectors/scroll_snap_properties_tests.rs`,
    `rinch/src/app/tests/scroll_padding_tests.rs`.
 4. **`:has()` invalidation at the front of a child list and for `of S`** (fork PR #3,
    `6c0efca8`, rinch #3619; not upstream, whose `main` has both gaps). `can_be_ignored` no longer
@@ -1931,6 +1932,11 @@ The fork's commits on top of the tag:
    `crates/rinch-dom/tests/registered_font_units_3632_tests.rs`. It postpones a property on any
    unresolved reference, not only one that leads back to the property being computed, so the
    answer can depend on the order custom properties are visited in (#3646).
+6. **Public accessors for `ScrollSnapType` and `ScrollSnapAlign`** (fork PR #5, `ca614381`,
+   rinch #3630; not upstream). Their fields were private to Stylo, so nothing outside it could
+   read a computed snap type or alignment; `axis()`, `strictness()`, `block()` and `inline()`
+   return them. No behaviour changed. Read by `computed_style` for scroll snapping
+   (`paint-and-damage.md`, "Scroll snapping").
 
 ## tiny-skia Fork
 
