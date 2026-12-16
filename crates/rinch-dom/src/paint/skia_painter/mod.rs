@@ -49,6 +49,8 @@ mod full_mask_tests;
 #[cfg(test)]
 mod half_pixel_glyph_blit_helper_tests;
 #[cfg(test)]
+mod huge_clip_3757_tests;
+#[cfg(test)]
 mod premultiply_tests;
 #[cfg(test)]
 mod touched_and_lift_tests;
