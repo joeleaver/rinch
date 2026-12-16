@@ -22,7 +22,8 @@ guide is `docs/src/guide/rtc.md`.
     owner and `CallbackFrame`, is taken out while it runs, and is pruned (with
     its dead siblings swept) once its owner has gone.
 - `src/native.rs`: webrtc-rs 0.21.1, from rinch's forks (below, "The webrtc-rs forks").
-- `src/wasm.rs`: web-sys.
+- `src/wasm.rs`: web-sys. The peer's signalling task (the per-peer queue
+  worked in order, below) is `src/wasm/task.rs`.
 
 There are no cargo features for the backends: the target picks one.
 
