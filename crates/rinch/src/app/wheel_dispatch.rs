@@ -132,7 +132,8 @@ impl RinchApp {
                     target.filter(|&id| rinch_dom::paint::scrollbar::overflows(&doc.tree, id, axis))
                 };
 
-                // Each axis: vertical, then horizontal.
+                // Each axis: vertical, then horizontal. Both scroll the one
+                // `target`, so a pixel wheel moves at most one container.
                 let mut pixel_moved: Option<u64> = None;
                 for (axis, delta) in [
                     (smooth_wheel::WheelAxis::Vertical, -delta_y),

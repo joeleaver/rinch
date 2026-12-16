@@ -140,6 +140,22 @@ fn a_write_while_a_layout_is_owed_snaps_after_that_layout() {
 }
 
 #[test]
+fn a_write_while_a_paint_only_restyle_is_owed_snaps_after_it() {
+    // A background change restyles but moves no box, so its layout pass
+    // keeps the epoch; the deferred write is snapped all the same.
+    let mut f = fixture("scroll-snap-type: y mandatory", "start");
+    f.doc.set_attribute(
+        f.blocks[6],
+        "style",
+        "height: 100px; scroll-snap-align: start; background: red",
+    );
+    f.doc.set_scroll_top(f.scroller, 137.0);
+    assert_eq!(f.doc.scroll_top(f.scroller), 137.0);
+    layout(&mut f);
+    assert_eq!(f.doc.scroll_top(f.scroller), 100.0);
+}
+
+#[test]
 fn a_rest_follows_its_area_as_the_layout_moves_it() {
     let mut f = fixture(
         "scroll-snap-type: y mandatory; overflow-anchor: none",

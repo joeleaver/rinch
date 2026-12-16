@@ -4,7 +4,7 @@
 //! chooses; a pixel wheel settles once its gesture has ended.
 
 use super::scroll_snap_fixture::*;
-use rinch_core::dom::DomContent;
+use rinch_core::dom::{DomContent, DomScroll};
 use rinch_platform::{ScrollGesturePhase as Phase, ScrollGestureSource as Source};
 
 /// One notch at a time, each glide run to its end.
@@ -198,4 +198,24 @@ fn a_container_that_does_not_snap_is_untouched() {
     f.frames(40);
     assert_eq!(f.top(), 70.0);
     assert!(f.app.snap_gestures.is_idle());
+}
+
+#[test]
+fn a_scroll_lock_taken_over_a_settle_still_settles_and_goes_idle() {
+    for lock_after in [0, 17] {
+        let mut f = mandatory();
+        f.pixels(70.0);
+        f.frames(lock_after);
+        let overlay = by_id(&f.app, "overlay");
+        f.app
+            .doc
+            .as_ref()
+            .unwrap()
+            .borrow_mut()
+            .set_scroll_locked(true, rinch_core::dom::NodeId(overlay));
+        // `settle` fails if the wait never ends (a glide dropped and started
+        // again every frame).
+        assert_eq!(f.settle(), 100.0, "locked after {lock_after} frames");
+        assert!(f.app.snap_deadline().is_none());
+    }
 }

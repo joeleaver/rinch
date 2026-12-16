@@ -433,8 +433,16 @@ impl RinchApp {
             (WheelAxis::Vertical, current.1, target.1),
         ] {
             if (to - from).abs() >= near {
-                self.smooth_wheel
-                    .animate_to(d, node, axis, to, CurveKind::Wheel, now);
+                // Under a `lock_scroll` that keeps gestures off `node`, a
+                // wheel glide is dropped on its first frame (and would be
+                // started again every frame): the settle goes on as the
+                // container's own scroll, as a programmatic one does.
+                let kind = if d.tree.scroll_locked_out(node) {
+                    CurveKind::Programmatic
+                } else {
+                    CurveKind::Wheel
+                };
+                self.smooth_wheel.animate_to(d, node, axis, to, kind, now);
                 started |= self.smooth_wheel.heading_to(d, node, axis).is_some();
             }
         }

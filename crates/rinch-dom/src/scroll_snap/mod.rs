@@ -201,6 +201,9 @@ impl RinchDocument {
     ) -> Option<Choice> {
         self.tree.get(node)?.computed_style.scroll_snap_type?;
         if !self.layout_is_current() {
+            // The next layout may move no box (a paint-only restyle), so it
+            // is told to re-snap whether or not its epoch moves.
+            self.tree.scroll.snap_owed = true;
             return None;
         }
         let geometry = self.snap_geometry(node)?;

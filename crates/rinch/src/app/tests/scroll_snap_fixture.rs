@@ -52,6 +52,14 @@ pub(super) fn mount_blocks(scroller_style: &str, blocks: Vec<(u32, String)>) -> 
             scroller.append_child(&b);
         }
         root.append_child(&scroller);
+        // Somewhere else for a `lock_scroll` to be taken from.
+        let overlay = scope.create_element("div");
+        overlay.set_attribute("id", "overlay");
+        overlay.set_attribute(
+            "style",
+            "position: absolute; left: 400px; top: 0px; width: 50px; height: 50px",
+        );
+        root.append_child(&overlay);
         root
     });
     app.mount_component(VP.0 as f32, VP.1 as f32);
