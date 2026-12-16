@@ -68,7 +68,7 @@ fn host() -> (EditorState, CollabSession) {
 /// encoding writes them. Built as bytes, so no deep value exists until the
 /// host decodes one.
 fn nested_bytes(levels: usize) -> Vec<u8> {
-    let mut out = vec![117, 1].repeat(levels);
+    let mut out = [117, 1].repeat(levels);
     out.push(126);
     out
 }
