@@ -423,23 +423,49 @@ pub(super) fn request_shared_locked(
 /// A load numbered `flight` of `src` through `loader` has answered: keep the
 /// picture (unless the source was reloaded meanwhile) and queue the answer for
 /// every document that was waiting for it. Returns whether any was queued.
+///
+/// The load lets go of what it holds before the store's lock is let go
+/// (#3836). The picture: the last answer queued takes the load's `Arc`
+/// ([`hand_out`]), and with no document to take it, it is dropped there. The
+/// loader: while the slot holds it too, the load's `Arc` is dropped there as
+/// well (not the last, so no loader's `Drop` runs under the lock). An answer
+/// is reached only behind this lock, drained from the queue or upgraded from
+/// the slot's `Weak` by another request, so from then on the only strong
+/// references to the picture are the queued answers and the documents'
+/// caches, and to the loader the slot's and the documents'. When every
+/// document has let go of a picture it is freed then, deterministically.
+///
+/// Before, the answer was cloned into the queue and the load's thread kept
+/// its own `Arc` (and its loader) until it returned: a document could drain
+/// the answer, show the picture, let go of it and sweep it while that thread
+/// had not yet run its last line, and the picture outlived the sweep that
+/// dropped it (`removing_a_src_lets_go_of_its_picture` failed once in CI).
+///
+/// Lock order: the store, then `LIVE_DOCUMENTS`, then `PENDING_IMAGES`
+/// ([`queue_answer`]). No path takes the store's lock while holding either of
+/// the other two.
 pub(super) fn finish_load(
     flight: u64,
     src: &str,
-    loader: &Arc<dyn ImageLoader>,
+    loader: Arc<dyn ImageLoader>,
     result: Result<DecodedImage, String>,
 ) -> bool {
     let answer = result.map(Arc::new);
     let mut graveyard = Vec::new();
-    let waiters = {
+    // The load's loader, when the slot no longer holds it (the source was
+    // reloaded meanwhile): it may be the last, so it drops after the lock.
+    let mut unheld_loader = Some(loader);
+    let queued = {
         let mut shared = shared_images();
         let mut waiters = None;
         if let Some(slots) = shared.by_src.get_mut(src)
             && let Some(at) = slots.iter().position(|slot| {
-                slot.is_for(loader)
+                unheld_loader.as_ref().is_some_and(|l| slot.is_for(l))
                     && matches!(slot.state, SlotState::Loading { flight: f, .. } if f == flight)
             })
         {
+            // The slot holds the same loader: this one is not the last.
+            unheld_loader = None;
             let slot = &mut slots[at];
             let state = match &answer {
                 // Kept for the next document that asks, while one shows it.
@@ -456,16 +482,31 @@ pub(super) fn finish_load(
                 shared.by_src.remove(src);
             }
         }
-        waiters
+        let waiters = waiters
             .or_else(|| shared.superseded.remove(&flight))
-            .unwrap_or_default()
+            .unwrap_or_default();
+        let queued = hand_out(src, answer, waiters);
+        drop(shared);
+        queued
     };
+    // Dead slots (and the loaders they hold) drop outside the store's lock.
     drop(graveyard);
+    drop(unheld_loader);
+    queued
+}
+
+/// Queue `answer` for each of `waiters`, the last one taking it, so none of
+/// it is left with the caller (with no waiter it is dropped here). Returns
+/// whether any was queued.
+fn hand_out(src: &str, answer: Result<Arc<DecodedImage>, String>, waiters: Vec<u64>) -> bool {
+    let Some((&last, rest)) = waiters.split_last() else {
+        return false;
+    };
     let mut queued = false;
-    for doc_key in waiters {
+    for &doc_key in rest {
         queued |= queue_answer(doc_key, src.to_string(), answer.clone());
     }
-    queued
+    queue_answer(last, src.to_string(), answer) | queued
 }
 
 /// Queue a load's answer for `doc_key`'s next drain, if the document is still

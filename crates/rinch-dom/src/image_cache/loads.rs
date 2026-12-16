@@ -96,7 +96,7 @@ pub(super) fn start_load(flight: u64, src: String, loader: Arc<dyn ImageLoader>)
         .stack_size(8 << 20)
         .spawn(move || {
             let result = load_and_decode(&thread_src, &*thread_loader);
-            if finish_load(flight, &thread_src, &thread_loader, result) {
+            if finish_load(flight, &thread_src, thread_loader, result) {
                 wake_main_thread();
             }
         });
@@ -107,7 +107,7 @@ pub(super) fn start_load(flight: u64, src: String, loader: Arc<dyn ImageLoader>)
         finish_load(
             flight,
             &src,
-            &loader,
+            loader,
             Err(format!("image load thread not started: {e}")),
         );
     }
@@ -144,7 +144,7 @@ pub fn run_queued_loads() -> bool {
             }
             for (flight, src, loader) in loads {
                 let result = load_and_decode(&src, &*loader);
-                finish_load(flight, &src, &loader, result);
+                finish_load(flight, &src, loader, result);
                 ran = true;
             }
         }

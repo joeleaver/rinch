@@ -719,7 +719,22 @@ so the last document to drop (or to replace the entry on a reload) frees the
 pixels; dead slots are dropped at the next request for the source and in
 `purge_pending`, which also removes the document from every waiter list.
 `RinchDocument::drop` clears its cache before the purge, so a picture only it held is
-dead by then and its slot (and the loader the slot holds) goes with it.
+dead by then and its slot (and the loader the slot holds) goes with it. **The load
+holds nothing once its answer can be reached** (#3836): `finish_load` takes the
+load's loader by value and, under the store's lock, gives the picture's `Arc` to the
+last answer it queues (`hand_out`: the others get clones; with no waiter, or only
+dropped documents, it is dropped there) and drops its loader there while the slot
+holds the same one (else after the lock, as it may be the last and run app code).
+Lock order: the store, then `LIVE_DOCUMENTS`, then `PENDING_IMAGES`; nothing takes
+the store's while holding the other two. An answer is reached only behind that lock,
+so when every document has let go of a picture it is freed at that moment, not when a
+load thread gets round to returning: before, `finish_load` cloned the answer into the
+queue and the thread kept its own until it returned, so a document that drained the
+answer, let go of it and swept could still find it alive (the `Weak` checks in
+`image_cache_unused_budget_tests`, `image_cache_release_now_tests`,
+`image_decode_size_3234_tests` and `shared_images_2757_tests` failed whenever that
+thread was preempted there; a 200 ms sleep at the end of `finish_load` failed 11 of
+them every run, and none after). Pin: `image_cache::tests::a_finished_load_holds_nothing_once_its_answer_is_queued`.
 
 **Letting go of unused pictures** (`image_cache/retention.rs`). Nodes do not hold
 their pictures (paint looks them up by source), so before this an entry stayed for
