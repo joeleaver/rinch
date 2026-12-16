@@ -227,6 +227,15 @@ pub trait DomLayout {
         self.node_font(node_id).map(|font| font.family)
     }
 
+    /// Whether `node_id`'s computed `direction` is `rtl` (a text node answers
+    /// its parent's): the direction a horizontal control's arrow keys and
+    /// pointer read their axis in, as Chrome's range input does (#3666).
+    /// `None` for a node that is gone or not yet styled, or a host that cannot
+    /// read computed styles. Default `None`.
+    fn computed_rtl(&self, _node_id: u64) -> Option<bool> {
+        None
+    }
+
     /// How many bytes a `<br>` element occupies in the flat byte offsets this
     /// backend's text queries take and its hit tests answer
     /// ([`Self::query_caret_position`], [`Self::query_caret_rect`],

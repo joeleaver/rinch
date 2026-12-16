@@ -89,17 +89,36 @@ impl SliderRange {
         }
     }
 
+    /// The value a key moves `value` to in a left-to-right slider, or `None`
+    /// for a key the slider does not take ([`Self::keyed_in`] with `rtl`
+    /// `false`).
+    pub fn keyed(&self, value: f64, key: &str) -> Option<f64> {
+        self.keyed_in(value, key, false)
+    }
+
     /// The value a key moves `value` to, or `None` for a key the slider does
     /// not take. The WAI-ARIA slider pattern's keys, as Chrome binds them on a
     /// range input: Right / Up one step up, Left / Down one step down, Page Up
     /// / Page Down by `large_step`, Home / End to the ends. A continuous
     /// slider's arrow step is a hundredth of the range.
-    pub fn keyed(&self, value: f64, key: &str) -> Option<f64> {
+    ///
+    /// In a right-to-left slider (`rtl`, the track running from `max` on the
+    /// left to `min` on the right) Left is the step up and Right the step
+    /// down, so the arrow moves the thumb the way it points, as Chrome's range
+    /// input and Mantine's Slider flip them (#3666). Up and Down do not flip.
+    pub fn keyed_in(&self, value: f64, key: &str, rtl: bool) -> Option<f64> {
         let step = self.step.unwrap_or((self.max - self.min) / 100.0);
         let value = self.clamp(value);
+        let (toward_max, toward_min) = if rtl {
+            ("ArrowLeft", "ArrowRight")
+        } else {
+            ("ArrowRight", "ArrowLeft")
+        };
         let target = match key {
-            "ArrowRight" | "ArrowUp" => value + step,
-            "ArrowLeft" | "ArrowDown" => value - step,
+            "ArrowUp" => value + step,
+            "ArrowDown" => value - step,
+            k if k == toward_max => value + step,
+            k if k == toward_min => value - step,
             "PageUp" => value + self.large_step,
             "PageDown" => value - self.large_step,
             "Home" => self.min,
@@ -173,6 +192,19 @@ mod tests {
         assert_eq!(r.keyed(200.0, "ArrowRight"), Some(200.0), "held at max");
         assert_eq!(r.keyed(50.0, "a"), None);
         assert_eq!(r.keyed(50.0, "Tab"), None);
+    }
+
+    #[test]
+    fn right_to_left_flips_only_the_horizontal_arrows() {
+        let r = SliderRange::new(0.0, 200.0, Some(5.0), None);
+        assert_eq!(r.keyed_in(50.0, "ArrowLeft", true), Some(55.0));
+        assert_eq!(r.keyed_in(50.0, "ArrowRight", true), Some(45.0));
+        assert_eq!(r.keyed_in(50.0, "ArrowUp", true), Some(55.0));
+        assert_eq!(r.keyed_in(50.0, "ArrowDown", true), Some(45.0));
+        assert_eq!(r.keyed_in(50.0, "PageUp", true), Some(70.0));
+        assert_eq!(r.keyed_in(50.0, "Home", true), Some(0.0));
+        assert_eq!(r.keyed_in(50.0, "End", true), Some(200.0));
+        assert_eq!(r.keyed_in(50.0, "ArrowRight", false), Some(55.0));
     }
 
     #[test]

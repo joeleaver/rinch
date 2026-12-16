@@ -410,6 +410,13 @@ Down by `large_step`, Home / End to the ends; a bound key is consumed even at th
 end of the range, and Ctrl / Alt / Meta chords are left to the app. Children
 are drawn inside the thumb (Mantine's `thumbChildren`).
 
+Under `direction: rtl` (a `dir="rtl"` on the slider or an ancestor, or the CSS
+property) the slider runs from `max` on the left to `min` on the right, as
+Chrome's range input does: the thumb, the bar and the marks are drawn from the
+right, a press reads the track from the right, and Left steps up and Right
+steps down (Up and Down are unchanged). The root has the class
+`rinch-slider--rtl` while it is drawn right to left.
+
 A controlled slider with no `onchange` still takes presses, drags and keys (and
 fires `onchange_end`), as Mantine's does, but shows the signal unchanged. For a
 read-only slider, set `disabled`.

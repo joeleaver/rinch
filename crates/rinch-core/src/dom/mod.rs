@@ -87,6 +87,8 @@ mod inline_style;
 mod late_child;
 /// A `<textarea>`'s floor and cap in lines of its own text (#3264).
 pub mod line_bounds;
+/// [`NodeHandle::computed_rtl`]: a node's computed direction (#3666).
+mod node_direction;
 /// [`NodeHandle::computed_font_family`]: the stack a node's text is drawn in
 /// (#3148).
 mod node_font;
