@@ -1,0 +1,320 @@
+# An accessibility tree for the desktop (#2737)
+
+**Status:** design; implemented in the PR stack that follows it.
+**Context:** on the desktop, rinch's `a11y` feature gives assistive
+technology (AT) one thing: the rich-text editor's model, derived by
+`rinch_editor_core::a11y::build_tree_update` and pushed through
+`accesskit_unix` by `crates/rinch/src/editor/a11y.rs` while an editor has the
+keyboard. Nothing derives a tree from the DOM. A `button`, a heading, a text
+`input`, a list: none reaches AccessKit, and the ARIA the components write
+(`aria-label`, `aria-expanded`, `aria-selected`, `role`) is stored and never
+read. A screen reader on Linux sees an empty window. deskrinch (a panel and
+launcher, the issue's reporter) and rinchmon (whose custom-cards edit mode
+announces each move) both need ordinary elements to be accessible.
+
+The web backend needs none of this: `rinch-web` renders the browser's own
+DOM, and the browser builds the platform tree from the same tags and ARIA
+(section 6).
+
+## 0. Goals and limits
+
+- **One AccessKit tree per window**, derived from its document: roles from
+  tags and `role`, names, descriptions, states, bounds, focus, actions, live
+  regions. Several windows in one process (#2416) each have their own.
+- **The ARIA the components already write feeds it.** An app written for the
+  web build is as accessible on the desktop, and components change only where
+  they lack ARIA a browser would also need.
+- **Incremental.** A frame that changed three attributes sends three nodes, not
+  the tree.
+- **Free when no AT is attached.** No derivation, no recording, no allocation
+  and no perf counter moves until AccessKit activates the window; the
+  `perf_*` baselines (which run without the feature, and with it inactive)
+  stay exact.
+- **The editor's tree is kept**, grafted into the window's tree at the
+  editor's container rather than replaced.
+- AccessKit **0.24** and `accesskit_unix` **0.22**, the versions rinch already
+  uses (`docs/internals/dependencies.md`, "AccessKit"). `accesskit_consumer`
+  0.37 (already in the lock file, under `accesskit_unix`) is the test oracle.
+
+Not in this design: the Windows and macOS adapters (the bridge stays a no-op
+there, as today; their hand-written adapters are #2737's follow-up, since the
+published `accesskit_winit` binds winit 0.30), and text-field caret and
+selection exposure (section 4.4).
+
+## 1. Where the code lives
+
+| Piece | Crate | Why there |
+|---|---|---|
+| Change recorder | `rinch-dom` (`a11y_changes.rs`), no AccessKit types | The mutations happen there; an `Option` that is `None` until activation |
+| DOM → AccessKit derivation, incremental state, action targets | new crate **`rinch-a11y`** (depends on `rinch-dom`, `accesskit`) | Pure: document in, `TreeUpdate` out. Its tests run in every `cargo test --workspace` (a feature of `rinch-dom` would leave them unrun: nothing in the workspace turns `a11y` on) |
+| Adapter, activation, actions, editor grafts | `rinch` (`a11y/` module, `a11y` feature) | The platform and the event loop are the shell's |
+
+`rinch-a11y` is a dependency of `rinch` only under `a11y`, so an app without
+the feature compiles none of it.
+
+## 2. Mapping the DOM
+
+### 2.1 Nodes and ids
+
+Every DOM node that can carry meaning gets one AccessKit node, and the tree
+keeps the DOM's shape: an element's AccessKit children are its DOM children
+in order, so a structural change re-sends one parent. Ids are
+`NodeId(raw_id + 1)`, the window root is `NodeId(0)`:
+
+- the document node is the root, `Role::Window`, labelled with the window's
+  title (the shell hands it over);
+- an element maps by section 2.2. A plain `div`/`span`, and `html`/`body`,
+  are `Role::GenericContainer`, which AccessKit's platform filter makes
+  transparent, so the tree carries no wrapper noise;
+- a text node is `Role::Label` with its text, white space collapsed, as its
+  value (`label_comes_from_value`), which is how AccessKit models static text.
+  A white-space-only text node is emitted hidden, so a text write that makes
+  it visible re-sends that node and not its parent;
+- comments, `<script>`, `<style>`, `<head>` and its children are not emitted
+  (never in a parent's child list);
+- **hidden:** `display: none` (on the node or an ancestor), `visibility:
+  hidden`, the `hidden` attribute and `aria-hidden="true"` set `hidden` on the
+  node. AccessKit excludes a hidden node's subtree, as a browser does, and the
+  child lists do not depend on style, so a class toggle that hides a dialog
+  re-sends one node.
+
+Slab ids are reused, so the state keeps, for each emitted node, the child list
+it last sent: a parent's new list is compared with its old one, the subtrees
+that left are forgotten first (for every parent in the batch), and the ones
+that arrived are emitted whole afterwards. Forgetting before emitting is what
+makes an id freed and reused in one frame come out right.
+
+### 2.2 Roles
+
+An explicit `role` wins when it names an ARIA role AccessKit has (the first
+recognised token of the list, as ARIA says); `presentation`/`none` map to
+`GenericContainer`. Otherwise the tag decides:
+
+| Tag | Role | Tag | Role |
+|---|---|---|---|
+| `button`, `input type=button/submit/reset` | `Button` | `a[href]` | `Link` |
+| `input type=checkbox` | `CheckBox` (`Switch` with `role=switch`) | `input type=radio` | `RadioButton` |
+| `input` text-like (`text`, none, unknown) | `TextInput` | `input type=search/email/tel/url/password/number` | `SearchInput`, `EmailInput`, `PhoneNumberInput`, `UrlInput`, `PasswordInput`, `SpinButton` |
+| `input type=range` | `Slider` | `textarea` | `MultilineTextInput` |
+| `select` | `ComboBox` (`ListBox` with `multiple` or `size > 1`) | `option` | `ListBoxOption` |
+| `h1`–`h6` | `Heading`, level 1–6 | `p` | `Paragraph` |
+| `ul`, `ol`, `menu` | `List` | `li` | `ListItem` |
+| `img`, `svg` with a name | `Image` | `table`, `tr`, `td`, `th` | `Table`, `Row`, `Cell`, `ColumnHeader` |
+| `nav`, `main`, `header`, `footer`, `aside`, `section[aria-label]`, `form`, `search` | the landmark roles | `dialog` | `Dialog` |
+| `label` | `GenericContainer` (it names its control, 2.3) | `hr` | `Splitter` |
+| `progress`, `meter` | `ProgressIndicator`, `Meter` | `blockquote`, `code`, `pre` | `Blockquote`, `Code`, `GenericContainer` |
+
+rinch's own markers count as their HTML twins: `data-disabled` as `disabled`
+(`rinch_dom::node::node_is_disabled`, the rule focus and `:disabled` share),
+an element with a live `data-rid` and no other role is exposed with the
+`Click` action (4.2) but keeps its role, as Chrome keeps a `div` with a click
+listener generic.
+
+### 2.3 Names and descriptions
+
+The name, first that answers (the accname order, cut to what rinch has):
+
+1. `aria-labelledby`: the text of each referenced element, joined by spaces;
+2. `aria-label`, when not blank;
+3. for a form control, its labels: a `<label for=id>` and an enclosing
+   `<label>` (the same rule as `label_activation.rs`, moved to `rinch-dom` so
+   both read one), their text without the control's own;
+4. `alt` for an `img` (and `input type=image`);
+5. **from contents** for the roles whose name is their text: button, link,
+   checkbox, radio, switch, tab, option, menu items, tree item, heading, cell,
+   column header, tooltip: the text of the subtree, hidden nodes skipped;
+6. `title`, then `placeholder` for a text field.
+
+The description is `aria-describedby`'s text, else `title` when the name did
+not use it. The text of a subtree is its non-hidden text nodes, white space
+collapsed, plus the `alt` of its images and the name of nested controls.
+
+A name reads other nodes, so it has **dependencies**: a node's derivation
+records every node whose subtree it read (its own, for name-from-contents;
+each label; each referenced element) and every id it looked up. When a node
+changes, its ancestors are walked (depth, not size), and each dependent of
+an ancestor is re-derived; a change to an `id` re-derives the nodes watching
+the old and the new value. So a button's label text edited three levels down
+renames the button, and an `aria-labelledby` target created after its
+referrer names it when it arrives.
+
+### 2.4 States and values
+
+| Source | AccessKit |
+|---|---|
+| `checked` (checkbox, radio), `aria-checked` `true`/`false`/`mixed` | `toggled` |
+| `aria-pressed` (makes a `Button` a toggle button) | `toggled` |
+| `aria-expanded` | `expanded` |
+| `aria-selected`; an `<option>`'s selectedness | `selected` |
+| `disabled`/`data-disabled` (`node_is_disabled`), `aria-disabled="true"` | `disabled` |
+| `readonly`, `aria-readonly` | `read_only` |
+| `required`, `aria-required` | `required` |
+| `aria-invalid` | `invalid` |
+| a text field's value (`rinch_dom::form_control::control_value`; a password field's masked) | `value` |
+| `placeholder` | `placeholder` |
+| `aria-valuenow`/`min`/`max`, a range input's `value`/`min`/`max`/`step` | `numeric_value`, `min_numeric_value`, `max_numeric_value`, `numeric_value_step` |
+| `aria-valuetext` | `value` |
+| `aria-level`, `h1`–`h6` | `level` |
+| `aria-haspopup`, `aria-modal`, `aria-orientation`, `aria-controls`, `aria-activedescendant` | `has_popup`, `modal`, `orientation`, `controls`, `active_descendant` |
+| the element's painted border box (`rinch_dom::paint::painted_border_box`) | `bounds`, logical px; the root's `transform` scales by the window's scale factor |
+
+A text field's live value is its `value` attribute, so a keystroke is one
+attribute write and re-sends one node.
+
+## 3. Incremental updates
+
+### 3.1 Recording
+
+`NodeTree` gains `a11y_changes: Option<Box<A11yChanges>>`, `None` until the
+shell activates the window. The document's mutation entry points
+(`set_attribute`, `remove_attribute`, `set_text_content`, the tree operations,
+`set_inner_html`/`parse_html`, `clear_children`, `remove_subtree`) call one
+`#[inline]` `note_*` that tests the `Option` and returns: one predictable
+branch, no counter, no allocation. Active, it records
+
+- `attrs`: nodes whose attributes or text changed;
+- `children`: parents whose child list changed;
+- `id_changed`: whether an `id` was written or removed (names may move);
+- `restyled`: set by the style pass when it resolved any node, and by layout
+  and scrolling when a box moved, so the hidden and bounds walk (3.2) runs
+  only on frames that can have changed them.
+
+Attribute writes the shell makes for its own bookkeeping (`data-hovered`,
+`data-focused`, …) are recorded too, cheaply; the derivation finds the node
+unchanged and sends nothing (3.2).
+
+### 3.2 Syncing
+
+Once per turn, after layout (where `sync_a11y` sits today), the shell calls
+`A11yTree::update(&doc, focus) -> Option<TreeUpdate>`:
+
+1. take the recorder's sets (leaving it empty and allocated);
+2. a `restyled` frame walks the emitted nodes once and compares each one's
+   `hidden` and `bounds` with what it last sent: changed nodes join `attrs`.
+   This is the one walk proportional to the tree, and it happens only on a
+   frame that restyled or moved something while an AT listens;
+3. extend `attrs` by the dependents (2.3);
+4. re-derive `children` parents (forget, then emit, 2.1), then each `attrs`
+   node; a derived node equal to the one last sent is dropped (`accesskit::Node`
+   is `PartialEq`), so a hover's attribute write sends nothing;
+5. `focus` (from the shell's focus arbiter, 4.1) and the window title complete
+   the update; `None` when nothing changed and focus did not move.
+
+The first update after activation is the full tree (`tree: Some`), built by
+the same derivation from the root.
+
+### 3.3 Activation
+
+AccessKit's activation is the gate. Each `ShellWindow` makes its bridge when
+its OS window is made. The adapter's `ActivationHandler` runs on the
+adapter's thread: it returns `None` (AccessKit then waits for the first
+`update_if_active`) and sends `A11yActivate` to that window
+(`EventFor::Sender(doc_key)`). On the main thread the window installs the
+recorder and an `A11yTree`, and the next sync sends the full tree.
+`DeactivationHandler` sends `A11yDeactivate`: both are dropped, and the window
+is back to costing nothing. Between activation and deactivation the cost is
+what 3.2 says.
+
+## 4. Focus and actions
+
+### 4.1 Focus
+
+The update's `focus` is the node the focus arbiter gives the keyboard:
+`FocusTarget::Node`/`Input`/`Select` map to their element, `Editor(c)` to the
+graft node at `c` (AccessKit follows a graft into its subtree's own focus), a
+surface to its element, nothing to the root. A focus move is one update with
+no nodes. Window focus is `update_window_focus_state`, as today. Every element
+`rinch_dom` counts focusable (`tabindex`, controls, links; the rule Tab uses)
+gets `Action::Focus`.
+
+### 4.2 Actions
+
+An `ActionRequest` arrives on the adapter thread and is sent to its window as
+`A11yAction`. On the main thread `rinch-a11y` maps its target back to a DOM
+node (only ids it emitted; anything else is dropped) and the shell applies:
+
+| Action | What rinch does |
+|---|---|
+| `Focus` | the script focus path, `focus_element_with_ring(node, true)` |
+| `Click` | focus it if focusable, then `activate_focused_node`: the nearest live `data-rid`, as Enter on a focused node; a `<select>` opens; a `<label>`'s control is clicked |
+| `Increment` / `Decrement` | focus, then a synthetic `ArrowUp` / `ArrowDown` key press through the ordinary key path, so a component's own `onkeydown` (a `Slider`'s, #2185) steps it as a keyboard user would |
+| `SetValue` (text field) | focus, select all, then the text-input path (`handle_text_input`, or a delete for `""`): `oninput` fires, undo records it, as typing does |
+| `ScrollIntoView` | `request_scroll_into_view` |
+| `SetTextSelection` in an editor's tree | that editor's selection, as today, for any editor, not only the focused one |
+
+`Click` goes to elements with a live `data-rid` in their ancestor chain, and to
+buttons, links, checkboxes, radios, options and `<select>`s; `Increment` and
+`Decrement` to sliders and spin buttons; `SetValue` to text fields that are
+neither disabled nor read-only.
+
+### 4.3 Live regions
+
+`aria-live="polite"`/`"assertive"` (`"off"` clears it), and the implicit
+regions `role=status`/`log` (polite) and `alert` (assertive), set `live` on
+the region's node, and `aria-atomic`, `live_atomic`. AT-SPI announces a live
+node when it is added with a name and whenever its **name** changes
+(`accesskit_atspi_common`, `notify_property_changes`), so a region's name is
+its text (2.3, from contents), and the dependency walk re-derives it when any
+text inside it changes. rinchmon writing "Moved CPU card to position 3" into a
+`role=status` element is one text write, one re-derived region, one
+announcement. The whole region's text is announced, which is
+`aria-atomic="true"`'s behaviour; announcing only the changed part, as
+`aria-atomic="false"` asks, needs an announcement API AccessKit 0.24 lacks.
+
+### 4.4 Text fields
+
+A text field exposes its value, placeholder and states. Its caret and selection
+(AccessKit `TextRun` children with character lengths, as the editor's tree
+has) are a follow-up: the field's text layout is the form-control path's, and
+exposing it means a run per line kept in step with editing.
+
+## 5. The editor
+
+The editor's derivation stays as it is, given its own `TreeId` (a UUID from
+the document key and container id) instead of `TreeId::ROOT`:
+`build_tree_update_in(state, tree_id)`. In the window's tree, the editor's
+container element is a **graft node** (`set_tree_id`) with no children, so its
+rendered DOM is not exposed twice. Each turn, for every editor registered in
+the document (`rinch_editor_view::editors_in_doc`), the shell pushes its
+subtree when its `(doc, selection)` moved since the last push, after the
+window's update that creates the graft. The old bridge (`editor/a11y.rs`,
+pushed only for the focused editor, on the main window only, and holding a
+snapshot even with no AT) is replaced by the per-window bridge.
+
+## 6. The web backend
+
+Nothing to build: the browser derives the platform tree from the real DOM,
+and ARIA and live regions work natively. What this design adds to the
+components (`role="switch"` on `Switch`'s input, ARIA where a component had
+none) is written through the same attributes on both backends, so both get
+it. A desktop-only marker (`data-disabled`) has no meaning to a browser's AT,
+which is why the components write `disabled`.
+
+## 7. Testing without a screen reader
+
+- **`rinch-a11y`'s tests** build a `RinchDocument` from HTML, activate the
+  recorder, and feed every `TreeUpdate` into `accesskit_consumer::Tree`, the
+  model the platform adapters themselves read, then assert through it: roles,
+  `label()` (which follows `labelled_by`), states, focus, the filtered
+  children a screen reader sees. Every incremental update is also checked
+  against a full rebuild of the same document (the two trees must agree), so
+  an increment that forgets a node fails.
+- **Cost:** a test asserts the recorder is `None` and that a document mutated
+  with no AT allocates nothing for it; the exact perf baselines run without
+  activation and must not move.
+- **Increment size:** tests pin how many nodes an attribute write, a text
+  edit and a structural change send.
+- **Live regions:** the AT-SPI announcement itself is asserted through
+  `accesskit_atspi_common`'s adapter with a recording callback (no D-Bus):
+  a text write into a `role=status` region emits one `Announcement` with the
+  new text.
+- **Actions:** shell tests (`TestApp`) send `ActionRequest`s and check the
+  focus moved, the handler ran, the value changed and `oninput` fired.
+
+## 8. The PR stack
+
+1. This note.
+2. The recorder, `rinch-a11y` (roles, names, states, bounds, hidden,
+   incremental), the per-window bridge with activation, the editor graft.
+3. Focus and actions.
+4. Live regions.
