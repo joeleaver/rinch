@@ -12,10 +12,10 @@ use crate::node::{NodeTree, RawNodeId};
 /// find nothing. `type` is here because an `<input>`'s value is read
 /// sanitized for it (`form_control::input_value`), which decides
 /// `:placeholder-shown`, and because it decides whether a focused `<input>`
-/// matches `:focus-visible` on any focus (`node::rings_on_any_focus`, #3758),
-/// as `contenteditable` decides it for other elements (a write on an ancestor
-/// of the focused element snapshots that element too,
-/// `RinchDocument::snapshot_attribute_change`). `multiple` is not, though the
+/// matches `:focus-visible` on any focus (`node::rings_on_any_focus`, #3758).
+/// `contenteditable` is not: it decides that for other elements through the
+/// `-webkit-user-modify` it maps to, which is read after the resolve that
+/// computes it (`RinchDocument::sync_focused_editable`, #3768). `multiple` is not, though the
 /// sanitizing reads it too: it splits an email field's value into addresses,
 /// and the value is empty with it exactly when it is empty without. `element_state_tests.rs`
 /// fails for an entry that moves no state bit, and for an attribute of its
@@ -28,7 +28,6 @@ pub(crate) const STATE_ATTRIBUTES: &[&str] = &[
     "placeholder",
     "value",
     "type",
-    "contenteditable",
 ];
 
 /// The element state Stylo sees for `node`: the interaction states rinch

@@ -203,6 +203,8 @@ impl RinchDocument {
             node.is_focused = true;
         }
 
+        self.tree.interaction.focused_editable =
+            new_focused.is_some_and(|id| crate::node::editable_by_style(&self.tree, id));
         self.tree.interaction.focused_node = new_focused;
 
         if needs_repaint {
@@ -229,6 +231,31 @@ impl RinchDocument {
             self.note_state_change(node_id);
         }
         self.tree.nodes[node_id].is_focus_visible = visible;
+        sensitive
+    }
+
+    /// Bring [`Interaction::focused_editable`](crate::node::Interaction::focused_editable)
+    /// up to date with the style a resolve just computed (#3768): a
+    /// `-webkit-user-modify` change on the focused element or an ancestor
+    /// (a `contenteditable` write, a class, an inline style) makes it match
+    /// `:focus-visible` or stop, with no focus move. The snapshot is taken
+    /// before the copy moves, as for any state change.
+    ///
+    /// Returns `true` when some CSS rule depends on the node's focus state,
+    /// so the caller resolves again for the new state.
+    pub(crate) fn sync_focused_editable(&mut self) -> bool {
+        let Some(id) = self.tree.interaction.focused_node else {
+            return false;
+        };
+        let now = crate::node::editable_by_style(&self.tree, id);
+        if now == self.tree.interaction.focused_editable {
+            return false;
+        }
+        let sensitive = self.node_is_focus_sensitive(id);
+        if sensitive {
+            self.note_state_change(id);
+        }
+        self.tree.interaction.focused_editable = now;
         sensitive
     }
 

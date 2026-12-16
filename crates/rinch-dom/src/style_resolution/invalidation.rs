@@ -248,27 +248,6 @@ impl RinchDocument {
                 snapshot.changed_attrs.push(ln);
             }
         }
-        if name == "contenteditable" {
-            self.snapshot_focused_descendant(node);
-        }
-    }
-
-    /// A `contenteditable` write on `node` can change whether the focused
-    /// element inside it is editable, and so whether it matches
-    /// `:focus-visible` (`node::rings_on_any_focus`, #3758), with none of
-    /// that element's own attributes moving: snapshot its state as well.
-    fn snapshot_focused_descendant(&mut self, node: RawNodeId) {
-        let Some(focused) = self.tree.interaction.focused_node else {
-            return;
-        };
-        let mut cur = self.tree.nodes.get(focused).and_then(|n| n.parent);
-        while let Some(id) = cur {
-            if id == node {
-                self.note_state_change(focused);
-                return;
-            }
-            cur = self.tree.nodes.get(id).and_then(|n| n.parent);
-        }
     }
 
     /// Record that `node`'s interaction state (hover, focus, focus ring,

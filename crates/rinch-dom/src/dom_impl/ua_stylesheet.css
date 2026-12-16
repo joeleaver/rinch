@@ -653,3 +653,18 @@ body {
     pointer-events: auto;
     background: transparent;
 }
+
+/* #3768: `contenteditable` as Blink maps it (a presentation attribute
+   there), so `:focus-visible` reads editability from the computed
+   `-webkit-user-modify` (`node::focus_ring`). An invalid value sets
+   nothing and the element inherits. Blink's mapping also sets
+   `overflow-wrap` and `-webkit-line-break`, which rinch does not. */
+[contenteditable="" i], [contenteditable="true" i] {
+    -webkit-user-modify: read-write;
+}
+[contenteditable="plaintext-only" i] {
+    -webkit-user-modify: read-write-plaintext-only;
+}
+[contenteditable="false" i] {
+    -webkit-user-modify: read-only;
+}

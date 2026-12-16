@@ -11,9 +11,9 @@
 //! - Neither changes what a later plain `focus()` of another element does.
 //! - On the element that already has the focus, the option changes nothing.
 
+use rinch::prelude::FocusOptions;
 use rinch::prelude::*;
 use rinch::testing::TestApp;
-use rinch_core::dom::FocusOptions;
 
 const VP: (u32, u32) = (800, 600);
 

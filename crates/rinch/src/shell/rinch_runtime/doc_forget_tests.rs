@@ -111,8 +111,8 @@ const EVERY_KIND: [&str; 25] = [
     "rinch_core::events::display::CHANGES",
     "rinch_core::events::keyboard::KEYBOARD_INTERCEPTOR",
     "rinch_core::events::paste::PASTE_INTERCEPTOR",
-    "rinch_core::events::selection::PENDING_FOCUS_REQUEST",
-    "rinch_core::events::selection::PENDING_RELEASES",
+    "rinch_core::events::focus_request::PENDING_FOCUS_REQUEST",
+    "rinch_core::events::focus_request::PENDING_RELEASES",
     "rinch_core::events::selection::PENDING_TEXT_SELECTIONS",
     "rinch_core::events::selection::SAVED_SELECTION",
     "rinch_core::events::selection::SELECTION_CALLBACK",
@@ -333,7 +333,9 @@ fn another_windows_entries_survive_a_close() {
     // post does. It is not a registry the other window keeps an entry in.
     let comparable = |doc| {
         let mut entries = left_for(doc);
-        entries.retain(|(name, _)| *name != "rinch_core::events::selection::PENDING_FOCUS_REQUEST");
+        entries.retain(|(name, _)| {
+            *name != "rinch_core::events::focus_request::PENDING_FOCUS_REQUEST"
+        });
         entries.sort_unstable();
         entries
     };
