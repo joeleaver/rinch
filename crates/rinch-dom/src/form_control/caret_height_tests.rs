@@ -49,6 +49,9 @@ fn a_fonts_line_gap_is_no_part_of_its_caret() {
 /// The caret's height is its 1x height scaled, as Chrome draws it: a 15px
 /// Inter caret (14.53 + 3.62 → 15 + 4) is 38 device px at scale 2 and 28.5
 /// at 1.5, where rounding each at the device scale gives 29 + 7 and 22 + 5.
+/// A 1x height scaled (`normal_line_px() * scale`, before #3784) agrees
+/// here: this guards the rounding against moving to the device scale, the
+/// line-gap test above against the old height.
 #[test]
 fn a_carets_height_is_rounded_at_1x_and_scaled() {
     let inter = NormalLine {

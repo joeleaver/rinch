@@ -410,6 +410,8 @@ pub(super) fn displayed_metrics(
     style.hash_text_layout_inputs(&mut h);
     (field_base_direction(node) as u8).hash(&mut h);
     (style.text_align as u8).hash(&mut h);
+    // Whether the line is held at `normal` (#3779) turns on the type too.
+    node.attributes().get("type").hash(&mut h);
     text_column(node).1.to_bits().hash(&mut h);
     let text_key = h.finish();
     caret.hash(&mut h);
