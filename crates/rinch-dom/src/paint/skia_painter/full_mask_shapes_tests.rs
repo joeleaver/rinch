@@ -52,11 +52,11 @@ fn assert_full(p: &TinySkiaPainter, want: DeviceRect, what: &str) {
 
 /// `clip` pushed on a white surface and a translucent rounded box filled
 /// through it: the pixels, and whether the clip was a full mask.
-fn paint_through(reference: bool, t: Affine, clip: &PaintShape) -> (Vec<u8>, bool) {
+fn paint_through_by(fill: Fill, reference: bool, t: Affine, clip: &PaintShape) -> (Vec<u8>, bool) {
     let mut p = TinySkiaPainter::new(W, H);
     p.set_reference_mode(reference);
     p.fill_white();
-    p.push_clip(Fill::NonZero, t, clip);
+    p.push_clip(fill, t, clip);
     let full = p.clip_mask.as_ref().unwrap().mask.is_full();
     p.fill(
         Fill::NonZero,
@@ -66,6 +66,10 @@ fn paint_through(reference: bool, t: Affine, clip: &PaintShape) -> (Vec<u8>, boo
     );
     p.pop_layer();
     (p.pixels().to_vec(), full)
+}
+
+fn paint_through(reference: bool, t: Affine, clip: &PaintShape) -> (Vec<u8>, bool) {
+    paint_through_by(Fill::NonZero, reference, t, clip)
 }
 
 /// `clip` through `t` is a full mask over `want`, fills no mask pixel,
@@ -141,6 +145,26 @@ fn a_path_tracing_a_rect_is_a_full_mask() {
         Affine::IDENTITY,
         &path(&ccw, false),
         r(30, 20, 150, 110),
+    );
+    // A rect's boundary winds once around its inside: even-odd covers it
+    // the same.
+    let shape = path(&rect, true);
+    let (fast, full) = paint_through_by(Fill::EvenOdd, false, Affine::IDENTITY, &shape);
+    let (reference, _) = paint_through_by(Fill::EvenOdd, true, Affine::IDENTITY, &shape);
+    assert!(full, "even-odd: a full mask");
+    assert!(fast == reference, "even-odd: the pixels differ");
+}
+
+#[test]
+fn a_rect_too_big_for_tiny_skia_to_fill_is_not_full() {
+    // tiny-skia fills nothing past a quarter of `f32::MAX`, so the clip
+    // covers no pixel: not the band a full mask would let through.
+    let shape = PaintShape::Rect(Rect::new(-9.0e37, 3.0, 9.0e37, 10.0));
+    let (fast, full) = paint_through(false, Affine::IDENTITY, &shape);
+    assert!(!full, "bytes");
+    assert!(
+        fast == paint_through(true, Affine::IDENTITY, &shape).0,
+        "the pixels differ"
     );
 }
 

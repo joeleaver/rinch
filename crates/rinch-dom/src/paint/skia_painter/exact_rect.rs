@@ -20,6 +20,11 @@ use super::device_rect::DeviceRect;
 /// bytes without the copy.
 const MAX_RECT_POINTS: usize = 32;
 
+/// Past this tiny-skia fills nothing (`is_too_big_for_math`: a quarter of
+/// `f32::MAX`), so a path reaching it covers no pixel at all, rect or not:
+/// a mask of bytes, all 0, as the reference paints.
+const TOO_BIG_TO_FILL: f32 = f32::MAX * 0.25;
+
 /// The device rect a clip `path` drawn through `ts` covers *exactly*:
 /// coverage 255 on every pixel of it and 0 on every pixel outside, clamped
 /// to the `w` x `h` surface. `None` unless the transformed path is one
@@ -44,7 +49,10 @@ pub(super) fn whole_pixel_rect(path: &Path, ts: Transform, w: u32, h: u32) -> Op
     let device = path.clone().transform(ts)?;
     let b = device.bounds();
     let edges = [b.left(), b.top(), b.right(), b.bottom()];
-    if edges.iter().any(|e| !e.is_finite() || e.fract() != 0.0) {
+    if edges
+        .iter()
+        .any(|e| !e.is_finite() || e.fract() != 0.0 || e.abs() > TOO_BIG_TO_FILL)
+    {
         return None;
     }
     if !traces_rect(&device, edges) {
@@ -66,7 +74,10 @@ pub(super) fn whole_pixel_rect(path: &Path, ts: Transform, w: u32, h: u32) -> Op
 /// counts only when it goes nowhere (every point of it where the contour
 /// already is: kurbo's zero-radius corner arc). Anything else — a second
 /// contour, a point on a side or inside, a diagonal, a side walked back on
-/// itself — is not a rect, or not one this can vouch for.
+/// itself — is not a rect, or not one this can vouch for. A point on a side
+/// is refused on purpose, though the rect it traces is exact: no clip the
+/// painter is given is drawn that way, and accepting it would mean walking
+/// collinear runs for nothing.
 fn traces_rect(path: &Path, [left, top, right, bottom]: [f32; 4]) -> bool {
     let corner = |(x, y): (f32, f32)| (x == left || x == right) && (y == top || y == bottom);
     // The contour's corners in order, each repeat of the one before dropped;
