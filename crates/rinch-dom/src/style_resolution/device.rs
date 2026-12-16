@@ -62,7 +62,9 @@ impl RinchDocument {
         // them (`NodeTree::note_full_restyle`).
         self.tree.viewport = crate::layout::Viewport { width, height };
         let device = crate::dom_impl::build_device(width, height, &self.device_params);
-        self.resolve_media_font();
+        // The new Device's default font, before `set_device` evaluates the
+        // media queries against it.
+        self.resolve_media_font_of(&device);
         let guard = self.tree.guard.read();
         let guards = StylesheetGuards::same(&guard);
         self.stylist.set_device(device, &guards)
@@ -180,6 +182,14 @@ impl RinchDocument {
     /// face `sync_root_line_height` resolves anyway.
     pub(crate) fn resolve_media_font(&mut self) -> bool {
         let font = self.stylist.device().default_computed_values().get_font();
+        self.device_params
+            .font_metrics
+            .resolve_font(font, &mut self.font_cx)
+    }
+
+    /// [`Self::resolve_media_font`] for a Device not installed yet.
+    fn resolve_media_font_of(&mut self, device: &style::device::Device) -> bool {
+        let font = device.default_computed_values().get_font();
         self.device_params
             .font_metrics
             .resolve_font(font, &mut self.font_cx)

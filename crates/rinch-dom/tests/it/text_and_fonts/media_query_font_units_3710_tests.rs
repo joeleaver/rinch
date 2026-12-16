@@ -26,7 +26,7 @@
 //! did.
 
 use parley::fontique::{Blob, FontInfoOverride, GenericFamily};
-use rinch_core::dom::{DomContent, DomLayout, DomTree, NodeId};
+use rinch_core::dom::{DomContent, DomTree, NodeId};
 use rinch_dom::RinchDocument;
 use rinch_dom::computed_style::DimensionValue;
 

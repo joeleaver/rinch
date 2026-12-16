@@ -35,7 +35,7 @@
 //! parent's 0.475 and the child's text was set at about 14px.
 
 use parley::fontique::{Blob, FontInfoOverride, FontStyle, FontWidth};
-use rinch_core::dom::{DomContent, DomLayout, DomTree, NodeId};
+use rinch_core::dom::{DomContent, DomTree, NodeId};
 use rinch_dom::RinchDocument;
 use rinch_dom::computed_style::DimensionValue;
 
