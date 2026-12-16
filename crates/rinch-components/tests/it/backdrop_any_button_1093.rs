@@ -78,8 +78,10 @@ fn every_overlay_backdrop_answers_any_button() {
         (
             "Popover",
             backdrops(|s| {
+                // The backdrop mode (#2168); the default has no backdrop.
                 Popover {
                     onclose: Some(Callback::new(|| {})),
+                    outside_press_passthrough: false,
                     ..Default::default()
                 }
                 .render(s, &[])

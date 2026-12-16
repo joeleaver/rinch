@@ -61,6 +61,10 @@ fn mount(opened: bool, onclose: Callback) -> RinchApp {
             with_arrow: false,
             position: "bottom".to_string(),
             close_on_click_outside: true,
+            // The backdrop mode (#2168): what this file pins is that a point
+            // outside the painted dropdown hits the backdrop. Light dismiss
+            // asks the same hit test which node a press landed on.
+            outside_press_passthrough: false,
             onclose: Some(onclose.clone()),
             ..Default::default()
         }

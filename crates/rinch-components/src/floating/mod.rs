@@ -13,8 +13,8 @@
 //!   capped to that room and scrolling (`max-height` + `overflow-y: auto`; top
 //!   and bottom sides only);
 //! - **shift**: on the cross axis one that runs past the viewport's edge is
-//!   moved back inside it, keeping [`EDGE_MARGIN`] from the edge (to the start
-//!   edge when it is wider than the viewport). One that fits is not moved, so a
+//!   moved back inside it, keeping [`Collision::padding`] (8px by default) from the
+//!   edge (to the start edge when it is wider than the viewport). One that fits is not moved, so a
 //!   menu under a trigger flush with the window's edge stays flush.
 //!
 //! The decision is [`decide`], a pure function. It is written as inline insets
@@ -46,6 +46,16 @@
 //! next open, and so does any other change of the dropdown's own content (its
 //! width is pinned). The viewport is the only boundary (not a clipping ancestor), and a
 //! transformed (scaled) ancestor is not accounted for.
+//!
+//! **Collision rules** (#2168). Flip and shift are each optional, and the
+//! edge space is the caller's ([`Collision`]; a `Popover`'s `flip`, `shift`
+//! and `collision_padding`). Both default on: Chrome's own popups (`<select>`,
+//! autofill) flip to stay on screen, and Mantine's `Popover` flips and shifts
+//! by default. CSS anchor positioning flips only when asked to, which is
+//! what `flip: false` gives.
+
+mod geometry;
+mod style_record;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -53,125 +63,8 @@ use std::rc::Rc;
 use rinch_core::dom::NodeHandle;
 use rinch_core::reactive::Effect;
 
-/// Space kept between a dropdown and the viewport's edge.
-pub(crate) const EDGE_MARGIN: f32 = 8.0;
-
-/// The side of the anchor a dropdown opens on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Side {
-    Top,
-    Bottom,
-    Left,
-    Right,
-}
-
-impl Side {
-    fn opposite(self) -> Side {
-        match self {
-            Side::Top => Side::Bottom,
-            Side::Bottom => Side::Top,
-            Side::Left => Side::Right,
-            Side::Right => Side::Left,
-        }
-    }
-
-    /// Whether the dropdown is above or below the anchor (its cross axis is
-    /// horizontal).
-    fn vertical(self) -> bool {
-        matches!(self, Side::Top | Side::Bottom)
-    }
-}
-
-/// Where on the cross axis a dropdown is aligned with its anchor.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Align {
-    Start,
-    Center,
-    End,
-}
-
-/// A box in viewport-relative logical pixels.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Rect {
-    pub x: f32,
-    pub y: f32,
-    pub w: f32,
-    pub h: f32,
-}
-
-/// What [`decide`] answers.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Decision {
-    /// The side the dropdown goes on.
-    pub side: Side,
-    /// Its start on the cross axis: its left edge for a top or bottom
-    /// dropdown, its top edge for a left or right one.
-    pub cross: f32,
-    /// A `max-height` when it fits on neither side (top/bottom only).
-    pub cap: Option<f32>,
-}
-
-/// Where a `size` dropdown goes against `anchor` in a `viewport`, `offset`
-/// px off the anchor, preferring `side`.
-pub(crate) fn decide(
-    anchor: Rect,
-    size: (f32, f32),
-    viewport: (f32, f32),
-    side: Side,
-    align: Align,
-    offset: f32,
-    margin: f32,
-) -> Decision {
-    let (w, h) = size;
-    let (vw, vh) = viewport;
-    // The room on a side, keeping `keep` from the viewport's edge.
-    let room = |s: Side, keep: f32| match s {
-        Side::Bottom => vh - keep - (anchor.y + anchor.h + offset),
-        Side::Top => anchor.y - offset - keep,
-        Side::Right => vw - keep - (anchor.x + anchor.w + offset),
-        Side::Left => anchor.x - offset - keep,
-    };
-    let need = if side.vertical() { h } else { w };
-    let opposite = side.opposite();
-    // "Fits" is inside the viewport itself: a dropdown that fits is left
-    // where the caller put it, margin or not. The margin is kept by what
-    // moves one: a cap, and a shift.
-    let (side_used, cap) = if need <= room(side, 0.0) {
-        (side, None)
-    } else if need <= room(opposite, 0.0) {
-        (opposite, None)
-    } else {
-        let s = if room(opposite, margin) > room(side, margin) {
-            opposite
-        } else {
-            side
-        };
-        (s, side.vertical().then(|| room(s, margin).max(0.0)))
-    };
-    let (a0, alen, len, vlen) = if side.vertical() {
-        (anchor.x, anchor.w, w, vw)
-    } else {
-        (anchor.y, anchor.h, h, vh)
-    };
-    let natural = match align {
-        Align::Start => a0,
-        Align::Center => a0 + alen / 2.0 - len / 2.0,
-        Align::End => a0 + alen - len,
-    };
-    let max = vlen - margin - len;
-    let cross = if natural >= 0.0 && natural + len <= vlen {
-        natural
-    } else if max < margin {
-        margin
-    } else {
-        natural.clamp(margin, max)
-    };
-    Decision {
-        side: side_used,
-        cross,
-        cap,
-    }
-}
+pub(crate) use geometry::{Align, Collision, Rect, Side, decide};
+use style_record::{Record, px, restore, write};
 
 /// One component's dropdown, as [`arm`] places it.
 pub(crate) struct Floating {
@@ -188,25 +81,12 @@ pub(crate) struct Floating {
     pub align: Align,
     /// The gap between anchor and dropdown, in px.
     pub offset: f32,
+    /// Which corrections are made, and the edge space they keep.
+    pub collision: Collision,
     /// The root's position class for the dropdown on a side: the caller's
     /// own class for `side`, its flipped twin for the opposite side.
     pub class_for: Rc<dyn Fn(Side) -> &'static str>,
 }
-
-/// One inline property a placement wrote over the dropdown's own.
-struct Written {
-    prop: &'static str,
-    /// The inline value the dropdown had before (the caller's), if any.
-    caller: Option<String>,
-    /// What the placement wrote.
-    ours: String,
-}
-
-/// The properties placements wrote, so that only those are taken back and
-/// the caller's own inline values come back with them (review of #1812: a
-/// `max-height` or `width` the caller set inline on the dropdown was wiped
-/// by the first open).
-type Record = RefCell<Vec<Written>>;
 
 /// What one open of a dropdown knows.
 #[derive(Default)]
@@ -400,7 +280,7 @@ fn place(
         f.side,
         f.align,
         f.offset,
-        EDGE_MARGIN,
+        f.collision,
     );
     let was = current.get();
     if dec.side != was {
@@ -464,10 +344,6 @@ fn place(
     true
 }
 
-fn px(v: f32) -> String {
-    format!("{}px", (v * 100.0).round() / 100.0)
-}
-
 fn has_class(node: &NodeHandle, class: &str) -> bool {
     node.get_attribute("class")
         .is_some_and(|c| c.split_whitespace().any(|t| t == class))
@@ -492,226 +368,4 @@ pub(crate) fn find_dropdown(
         }
     }
     None
-}
-
-/// `node`'s inline value for `prop`.
-fn inline_value(node: &NodeHandle, prop: &str) -> Option<String> {
-    let style = node.get_attribute("style")?;
-    rinch_core::dom::split_declarations(&style)
-        .into_iter()
-        .find(|(k, _)| k == prop)
-        .map(|(_, v)| v)
-}
-
-/// Write `props` inline on `dd`, recording what each one replaced.
-fn write(dd: &NodeHandle, written: &Record, props: &[(&'static str, &str)]) {
-    {
-        let mut w = written.borrow_mut();
-        for &(prop, value) in props {
-            match w.iter_mut().find(|e| e.prop == prop) {
-                Some(e) => e.ours = value.to_string(),
-                None => w.push(Written {
-                    prop,
-                    caller: inline_value(dd, prop),
-                    ours: value.to_string(),
-                }),
-            }
-        }
-    }
-    dd.set_styles(props);
-}
-
-/// Take back what placements wrote (`only` those properties, or all): each
-/// property still holding the placement's value gets the caller's value
-/// back, or goes. One the caller has written since is left as it is.
-fn restore(dd: &NodeHandle, written: &Record, only: Option<&[&str]>) {
-    let taken: Vec<Written> = {
-        let mut w = written.borrow_mut();
-        let (take, keep): (Vec<_>, Vec<_>) = w
-            .drain(..)
-            .partition(|e| only.is_none_or(|o| o.contains(&e.prop)));
-        *w = keep;
-        take
-    };
-    let mut gone = Vec::new();
-    for e in taken {
-        if inline_value(dd, e.prop).as_deref() != Some(e.ours.as_str()) {
-            continue;
-        }
-        match e.caller {
-            Some(v) => dd.set_style(e.prop, &v),
-            None => gone.push(e.prop),
-        }
-    }
-    if !gone.is_empty() {
-        remove_styles(dd, &gone);
-    }
-}
-
-/// Remove `props` from `node`'s inline style, leaving the rest as written.
-fn remove_styles(node: &NodeHandle, props: &[&str]) {
-    let Some(style) = node.get_attribute("style") else {
-        return;
-    };
-    let decls = rinch_core::dom::split_declarations(&style);
-    let kept: Vec<(String, String)> = decls
-        .iter()
-        .filter(|(k, _)| !props.contains(&k.as_str()))
-        .cloned()
-        .collect();
-    if kept.len() != decls.len() {
-        node.set_attribute("style", &rinch_core::dom::serialize_declarations(&kept));
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const VP: (f32, f32) = (800.0, 480.0);
-
-    fn trigger(x: f32, y: f32) -> Rect {
-        Rect {
-            x,
-            y,
-            w: 40.0,
-            h: 20.0,
-        }
-    }
-
-    #[test]
-    fn it_stays_below_when_it_fits() {
-        let d = decide(
-            trigger(100.0, 50.0),
-            (222.0, 322.0),
-            VP,
-            Side::Bottom,
-            Align::Start,
-            4.0,
-            8.0,
-        );
-        assert_eq!(
-            d,
-            Decision {
-                side: Side::Bottom,
-                cross: 100.0,
-                cap: None
-            }
-        );
-    }
-
-    #[test]
-    fn it_flips_up_and_shifts_left_at_the_bottom_right_corner() {
-        let d = decide(
-            trigger(700.0, 430.0),
-            (222.0, 322.0),
-            VP,
-            Side::Bottom,
-            Align::Start,
-            4.0,
-            8.0,
-        );
-        assert_eq!(
-            d,
-            Decision {
-                side: Side::Top,
-                cross: 800.0 - 8.0 - 222.0,
-                cap: None
-            }
-        );
-    }
-
-    #[test]
-    fn a_preferred_top_that_does_not_fit_flips_down() {
-        let d = decide(
-            trigger(300.0, 30.0),
-            (200.0, 100.0),
-            VP,
-            Side::Top,
-            Align::Center,
-            8.0,
-            8.0,
-        );
-        assert_eq!(d.side, Side::Bottom);
-        assert_eq!(d.cross, 300.0 + 20.0 - 100.0);
-    }
-
-    #[test]
-    fn taller_than_both_sides_takes_the_larger_and_is_capped() {
-        // 150 above (minus offset and margin), 290 below.
-        let d = decide(
-            trigger(10.0, 162.0),
-            (200.0, 400.0),
-            VP,
-            Side::Top,
-            Align::Start,
-            4.0,
-            8.0,
-        );
-        assert_eq!(d.side, Side::Bottom);
-        assert_eq!(d.cap, Some(480.0 - 8.0 - (162.0 + 20.0 + 4.0)));
-        assert_eq!(d.cross, 10.0);
-    }
-
-    #[test]
-    fn a_left_edge_shifts_right_and_a_wide_one_starts_at_the_margin() {
-        let d = decide(
-            trigger(2.0, 40.0),
-            (200.0, 50.0),
-            VP,
-            Side::Bottom,
-            Align::Center,
-            8.0,
-            8.0,
-        );
-        assert_eq!(d.cross, 8.0);
-        let d = decide(
-            trigger(400.0, 40.0),
-            (900.0, 50.0),
-            VP,
-            Side::Bottom,
-            Align::End,
-            8.0,
-            8.0,
-        );
-        assert_eq!(d.cross, 8.0);
-    }
-
-    #[test]
-    fn one_that_fits_within_the_margin_is_not_moved() {
-        // Flush with the left edge, and 2px from the bottom: it fits.
-        let d = decide(
-            trigger(0.0, 340.0),
-            (200.0, 114.0),
-            VP,
-            Side::Bottom,
-            Align::Start,
-            4.0,
-            8.0,
-        );
-        assert_eq!(
-            d,
-            Decision {
-                side: Side::Bottom,
-                cross: 0.0,
-                cap: None
-            }
-        );
-    }
-
-    #[test]
-    fn a_right_side_flips_left_and_shifts_vertically() {
-        let d = decide(
-            trigger(700.0, 460.0),
-            (150.0, 60.0),
-            VP,
-            Side::Right,
-            Align::Start,
-            8.0,
-            8.0,
-        );
-        assert_eq!(d.side, Side::Left);
-        assert_eq!(d.cross, 480.0 - 8.0 - 60.0);
-        assert_eq!(d.cap, None);
-    }
 }

@@ -577,8 +577,9 @@ fn the_wired_overlays_hard_code_no_z_index() {
 
 // ------------------------------------------------- Popover outside clicks
 
-/// `Popover::close_on_click_outside` renders a dismiss backdrop, and that
-/// backdrop carries a live `data-rid` — the attribute both backends dispatch,
+/// `Popover::close_on_click_outside` with `outside_press_passthrough: false`
+/// (#2168; the default is light dismiss, with no backdrop) renders a dismiss
+/// backdrop, and that backdrop carries a live `data-rid` — the attribute both backends dispatch,
 /// which is what makes this one component change work on desktop and on the
 /// web with no backend edit.
 ///
@@ -588,6 +589,7 @@ fn the_wired_overlays_hard_code_no_z_index() {
 fn close_on_click_outside_renders_a_backdrop_that_carries_a_handler() {
     let m = Mounted::new(Popover {
         close_on_click_outside: true,
+        outside_press_passthrough: false,
         onclose: Some(rinch_core::Callback::new(|| {})),
         ..Default::default()
     });
@@ -603,6 +605,7 @@ fn close_on_click_outside_renders_a_backdrop_that_carries_a_handler() {
 
     let off = Mounted::new(Popover {
         close_on_click_outside: false,
+        outside_press_passthrough: false,
         onclose: Some(rinch_core::Callback::new(|| {})),
         ..Default::default()
     });
@@ -616,9 +619,25 @@ fn close_on_click_outside_renders_a_backdrop_that_carries_a_handler() {
     // page's clicks.
     let no_callback = Mounted::new(Popover {
         close_on_click_outside: true,
+        outside_press_passthrough: false,
         ..Default::default()
     });
     assert!(no_callback.find("rinch-popover__backdrop").is_none());
+
+    // Light dismiss, the default: nothing covers the page; an outside-press
+    // handler is registered instead.
+    let before = rinch_core::events::outside_press_handler_count();
+    let light = Mounted::new(Popover {
+        close_on_click_outside: true,
+        onclose: Some(rinch_core::Callback::new(|| {})),
+        ..Default::default()
+    });
+    assert!(light.find("rinch-popover__backdrop").is_none());
+    assert_eq!(
+        rinch_core::events::outside_press_handler_count(),
+        before + 1,
+        "light dismiss registers one outside-press handler"
+    );
 }
 
 /// The sheet must actually style that class. A backdrop with no rule is

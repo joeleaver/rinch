@@ -359,7 +359,7 @@ item-close watcher, and `ContextMenu`'s hide branch, call
 
 **Placement.** The flyout is `position: fixed` — no ancestor overflow clips it,
 on desktop (a fixed box carries no ancestor clip chain) or in a browser — and is
-placed in viewport px on each open by `arm_placement`, the `floating.rs`
+placed in viewport px on each open by `arm_placement`, the `floating/`
 pattern: write `left: 0; top: 0`, measure after the layout (desktop: a
 `bounds_signal` effect, settled before paint; web: the same task), write the
 result. The measurement at 0/0 *is* the containing block's origin, so a

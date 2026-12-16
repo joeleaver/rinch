@@ -463,6 +463,7 @@ impl Component for DropdownMenu {
                     side,
                     align,
                     offset: self.offset.unwrap_or(DEFAULT_OFFSET) as f32,
+                    collision: crate::floating::Collision::default(),
                     class_for: Rc::new(move |s| {
                         if s == side {
                             user_pos.class_name()

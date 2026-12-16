@@ -381,7 +381,7 @@ Paths are relative to `crates/rinch-components/src/`. `ActionIcon`'s `icon` prop
 ## Dropdown placement (#1764)
 
 `DropdownMenu` and `Popover` keep their dropdown inside the viewport through
-`rinch-components/src/floating.rs` (`floating::arm`, called from each
+`rinch-components/src/floating/` (`floating::arm`, called from each
 component's `render` after the effect that shows the dropdown). The dropdown
 stays an `absolute` child of the component root — no portal, so nested menus,
 the `--opened` CSS hooks and scrolling with the page are unchanged.
@@ -390,7 +390,14 @@ the `--opened` CSS hooks and scrolling with the page are unchanged.
   dropdown fits inside the viewport there, else the opposite side if it fits,
   else the side with more room keeping `EDGE_MARGIN` (8px) with a cap (top and
   bottom sides only); on the cross axis, a dropdown that runs past an edge is
-  clamped to `[8, viewport - 8 - size]`, one that fits is not moved.
+  clamped to `[8, viewport - 8 - size]`, one that fits is not moved. Each
+  correction is a switch (`floating::Collision`, #2168): without `flip` the
+  dropdown stays on its side, capped there when it does not fit; without
+  `shift` it keeps its natural cross position; `padding` replaces the 8px.
+  `Popover` exposes them as `flip`, `shift` and `collision_padding`;
+  `DropdownMenu` uses the defaults. `floating/geometry.rs` holds the decision,
+  `floating/style_record.rs` the written-style record, `floating/mod.rs`
+  the effects.
 - **Application:** inline insets on the dropdown element (the side at `100%`,
   the cross axis in px) plus a pinned `width` and `box-sizing: border-box`
   (an absolute box's shrink-to-fit width depends on its `left`), and
@@ -428,7 +435,8 @@ the `--opened` CSS hooks and scrolling with the page are unchanged.
 
 Pins: `rinch/src/app/tests/dropdown_viewport_1764_tests.rs` (desktop, the issue's
 measured cases, nested menus), `rinch-web/tests/it/components/dropdown_viewport_1764.rs`
-(Chrome 155, Firefox 155), `floating::tests`.
+(Chrome 155, Firefox 155), `floating::geometry::tests`, and for the switches
+`popover_light_dismiss_2168_tests::flip_is_an_option`.
 
 ## Field labels and ids
 

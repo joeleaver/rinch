@@ -78,6 +78,7 @@ mod key_fallback;
 mod key_naming;
 mod keyboard_context_menu;
 mod mouse_attr_dispatch;
+mod outside_press;
 mod pointer_move;
 mod pointer_press;
 mod pointer_release;

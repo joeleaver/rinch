@@ -64,8 +64,14 @@ fn menu(s: &mut RenderScope, on_close: Callback) -> NodeHandle {
 }
 
 /// An open `Popover` (position `bottom`, centred) holding `inside` in its
-/// dropdown, its closes counted.
-fn popover(s: &mut RenderScope, onclose: Callback, inside: NodeHandle) -> NodeHandle {
+/// dropdown, its closes counted: light dismiss, or the backdrop when not
+/// `passthrough` (#2168).
+fn popover(
+    s: &mut RenderScope,
+    onclose: Callback,
+    inside: NodeHandle,
+    passthrough: bool,
+) -> NodeHandle {
     let button = s.create_element("button");
     button.set_attribute("style", "width: 61px; height: 23px");
     let target = PopoverTarget.render(s, &[button]);
@@ -73,6 +79,7 @@ fn popover(s: &mut RenderScope, onclose: Callback, inside: NodeHandle) -> NodeHa
     Popover {
         opened_fn: Some(Rc::new(|| true)),
         onclose: Some(onclose),
+        outside_press_passthrough: passthrough,
         ..Default::default()
     }
     .render(s, &[target, dropdown])
@@ -139,7 +146,7 @@ fn a_tap_outside_a_menu_in_a_popover_closes_only_the_menu() {
         let m = menu(s, on_menu);
         let wrap = s.create_element("div");
         wrap.set_attribute("style", "padding: 101px 0 0 301px");
-        let p = popover(s, on_popover, m);
+        let p = popover(s, on_popover, m, true);
         wrap.append_child(&p);
         wrap
     });
@@ -156,16 +163,18 @@ fn a_tap_outside_a_menu_in_a_popover_closes_only_the_menu() {
     );
 }
 
+/// With backdrops (`outside_press_passthrough: false`), the inner popover's
+/// covers the window, so the press is the inner one's alone.
 #[test]
 fn a_tap_outside_nested_popovers_closes_only_the_inner_one() {
     let (inner_closes, on_inner) = recorder();
     let (outer_closes, on_outer) = recorder();
     let mut app = mount(move |s| {
         let text = s.create_text("Inner content");
-        let inner = popover(s, on_inner, text);
+        let inner = popover(s, on_inner, text, false);
         let wrap = s.create_element("div");
         wrap.set_attribute("style", "padding: 101px 0 0 301px");
-        let outer = popover(s, on_outer, inner);
+        let outer = popover(s, on_outer, inner, false);
         wrap.append_child(&outer);
         wrap
     });
@@ -178,6 +187,38 @@ fn a_tap_outside_nested_popovers_closes_only_the_inner_one() {
     );
 }
 
+/// With light dismiss (the default), a press outside both closes both, as a
+/// browser's light dismiss closes every `auto` popover that is not an
+/// ancestor of the press's target; one inside the outer's dropdown, outside
+/// the inner one, closes the inner one alone.
+#[test]
+fn light_dismiss_closes_every_popover_the_press_is_outside() {
+    let (inner_closes, on_inner) = recorder();
+    let (outer_closes, on_outer) = recorder();
+    let mut app = mount(move |s| {
+        let text = s.create_text("Inner content");
+        let inner = popover(s, on_inner, text, true);
+        let wrap = s.create_element("div");
+        wrap.set_attribute("style", "padding: 101px 0 0 301px");
+        let outer = popover(s, on_outer, inner, true);
+        wrap.append_child(&outer);
+        wrap
+    });
+    let outer_panel = {
+        let doc = app.doc.as_ref().unwrap().borrow();
+        let id = rinch_dom::testing::query_selector(&doc.tree, ".rinch-popover__dropdown")[0];
+        rinch_dom::paint::painted_border_box(&doc.tree, id, 1.0)
+    };
+    // The outer panel's own padding, left of the inner trigger.
+    press(
+        &mut app,
+        (outer_panel.x0 as f32 + 3.0, outer_panel.y0 as f32 + 3.0),
+    );
+    assert_eq!((inner_closes.get(), outer_closes.get()), (1, 0));
+    press(&mut app, (781.0, 577.0));
+    assert_eq!((inner_closes.get(), outer_closes.get()), (2, 1));
+}
+
 /// The centred dropdown is still centred under its target, by `floating.rs`
 /// now instead of a `translate(-50%)`.
 #[test]
@@ -188,7 +229,7 @@ fn a_centred_popover_dropdown_is_centred_without_a_transform() {
         inside.set_attribute("style", "width: 171px; height: 37px");
         let wrap = s.create_element("div");
         wrap.set_attribute("style", "padding: 101px 0 0 301px");
-        let p = popover(s, on, inside);
+        let p = popover(s, on, inside, true);
         wrap.append_child(&p);
         wrap
     });

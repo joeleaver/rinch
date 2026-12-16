@@ -242,6 +242,14 @@ impl RinchApp {
             actions.extend(menu_actions);
             return true;
         }
+        // Light dismiss (#2168): a press of any button that reaches the
+        // document tells every overlay it landed outside, before the press is
+        // delivered, and then goes on to its target.
+        if let PlatformEvent::MouseDown { x, y, .. } = *event
+            && self.dispatch_outside_press(x, y, vp_w, vp_h)
+        {
+            actions.push(AppAction::RequestRedraw);
+        }
         false
     }
 }
