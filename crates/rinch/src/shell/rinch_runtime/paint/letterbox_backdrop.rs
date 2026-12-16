@@ -9,7 +9,6 @@
 // the UI, so an opaque element background would hide the frame outright).
 
 use super::gpu::{black_backdrop_layer, radii_at_shared_corners};
-use super::*;
 
 /// The GPU compositor draws `composite_layers` in order, so the backdrop
 /// must cover the **whole box** (not the fitted rect) and carry the frame
