@@ -451,13 +451,17 @@ the `--opened` CSS hooks and scrolling with the page are unchanged.
   resized, or the dropdown's height is not the one its last placement
   expects (`Expect`, as of the last layout when one is pending), means
   measure again (`remeasure`: placement cleared, the dropdown's bounds
-  signal zeroed so the next layout wakes it); the root moved or the viewport
-  changed size means place again from the measured size. A height a width
-  cap re-wrapped is adopted, not measured again (that would loop). A
-  dropdown narrower than its written width (its content narrowed) is placed
-  again from its new width (#3690/#3696).
+  signal zeroed so the next layout wakes it); so does a viewport that
+  changed size, since the `max-width` written hides a caller's
+  `max-width` in `vw` (review of #3690's fix); the root moved means place
+  again from the measured size. A height a width cap re-wrapped is
+  adopted, not measured again (that would loop). A dropdown narrower than
+  its written width is placed again from its new width and the height it
+  wraps to there (#3690/#3696): its content narrowed, or a caller's
+  shrink-to-fit `width: auto` has less room where it was placed (measured
+  again, it would loop).
   Content that only wants more width at the same height (#3675) changes
-  nothing in the pinned box, so a fourth signal sees it: the dropdown's
+  nothing under the written `max-width`, so a fourth signal sees it: the dropdown's
   `scroll_size_signal()` (`NodeHandle::scroll_size_signal`, published with
   the bounds signals on both backends). Its registry
   (`rinch-core/src/reactive/scroll_size.rs`) is walked one document at a

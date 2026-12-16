@@ -53,7 +53,7 @@ pub(super) struct Open {
 /// How far a dropdown's content runs past its padding box across
 /// (`scrollWidth - clientWidth`, `0` when it fits), and the `(cap, width)`
 /// written when that was seen. Content that only wants to be wider, at the
-/// same height, changes nothing else: the width is pinned.
+/// same height, changes nothing else: the `max-width` written holds it.
 #[derive(Clone, Copy)]
 struct Overflow {
     past: f32,
@@ -153,18 +153,24 @@ pub(super) enum Follow {
 
 /// Decide what a placed dropdown laid out at `d` needs.
 ///
+/// - The **viewport** changed size: measured again, as a caller's
+///   `max-width` (or `width`) in viewport units may have moved, which the
+///   `max-width` written hides from its box.
 /// - Its anchor **resized**: measured again, as its own width may follow
 ///   the anchor's.
 /// - Its height is not the one expected, which only a change of its content
 ///   (or of a style on it) makes: measured again. Where the last placement
 ///   wrote a new width, the height it re-wrapped to is taken as its own and
 ///   it is placed again from it.
-/// - It is **narrower** than the width written, which only its content
-///   can make it: a dropdown sized by its content is laid out at
-///   `max-content` under that width as its `max-width` (see [`place`]), so
-///   it narrows with its content as Floating UI's unpinned element does
-///   (#3690, #3696). Placed again from the new width (a centred or shifted
-///   one moves).
+/// - It is **narrower** than the width written: a dropdown sized by its
+///   content is laid out at `max-content` under that width as its
+///   `max-width` (see [`place`]), so it narrows with its content as
+///   Floating UI's unpinned element does (#3690, #3696); and a caller's own
+///   shrink-to-fit width (`auto`, `fit-content`) has less room where it was
+///   placed than where it was measured. That width, and the height it wraps
+///   to there, are its own: placed again from them (a centred or shifted
+///   one moves), never measured again, which would give back the width of
+///   the measuring position and loop.
 /// - Its content runs further past its width than it did under the same
 ///   written width and cap (#3675): it wants more width at the same height,
 ///   which the width written hides from its box. Measured again, unless the
@@ -197,16 +203,25 @@ pub(super) fn follow(cx: &Ctx, d: ElementBounds) -> Follow {
     let e = if pending { s.laid } else { s.expect };
     let mut grew = false;
     if d.width > 0.0 || d.height > 0.0 {
+        // Narrower than the width written: its content got narrower (a
+        // content-sized dropdown is laid out at `max-content` under it), or
+        // a caller's own shrink-to-fit width (`auto`, `fit-content`) gave
+        // it less room where it was placed. Either way that is its width
+        // now, and the height it wraps to there is its own: measuring it
+        // again would only give back the width it had at the measuring
+        // position, and a caller's shrink-to-fit width would then measure
+        // on every layout.
+        let narrower = d.width < e.w - 0.5;
         // At its cap, with content that was already taller than it: what a
         // content change behind the cap does is scroll.
         let at_cap = e
             .cap
             .is_some_and(|c| d.height >= c - 0.5 && size.1 >= c - 0.5);
         match e.h {
-            Some(h) if !near(d.height, h) && !at_cap => return Follow::Remeasure,
-            Some(_) => {}
-            None if pending => {}
-            None => {
+            Some(h) if !narrower && !near(d.height, h) && !at_cap => return Follow::Remeasure,
+            Some(_) if !narrower => {}
+            None if pending && !narrower => {}
+            _ => {
                 // The new width is laid out: the height it wraps to is its own.
                 let natural = if e.cap.is_some_and(|c| d.height >= c - 0.5) {
                     size.1.max(d.height)
@@ -221,8 +236,7 @@ pub(super) fn follow(cx: &Ctx, d: ElementBounds) -> Follow {
                 s.laid.h = h;
             }
         }
-        if d.width < e.w - 0.5 {
-            // Its content got narrower: that is its width now.
+        if narrower {
             grew = true;
             size.0 = d.width;
             s.size = Some(size);
@@ -248,7 +262,12 @@ pub(super) fn follow(cx: &Ctx, d: ElementBounds) -> Follow {
         (Some(v), Some(was)) => !near(v.0, was.0) || !near(v.1, was.1),
         _ => false,
     };
-    if grew || moved || resized {
+    if resized {
+        // A caller's `max-width` (or `width`) in viewport units moved with
+        // it, and the `max-width` written hides it: what the caller's own
+        // rules make of the dropdown now is a measurement's to say.
+        Follow::Remeasure
+    } else if grew || moved {
         Follow::Place
     } else {
         Follow::Stay
