@@ -28,6 +28,14 @@ impl RinchDocument {
         // stamps vouch for, before and during its walk (#2627).
         crate::node::invalidate_sibling_marks();
         self.resolve_styles_inner();
+        // The focused element's `:focus-visible` reads its editability from
+        // the style just computed (#3768). Once: a rule making
+        // `-webkit-user-modify` depend on `:focus-visible` would flip it back,
+        // and is left as the second pass computes it.
+        if self.sync_focused_editable() {
+            crate::node::invalidate_sibling_marks();
+            self.resolve_styles_inner();
+        }
         crate::node::invalidate_sibling_marks();
         self.tree
             .perf

@@ -48,11 +48,7 @@ fn every_state_attribute_moves_a_state_bit() {
         // empty; a hidden one keeps them.
         ("type", "input", &[p, ("value", "\n")], "hidden"),
     ];
-    // Read only for the focused element: whether its focus matches
-    // `:focus-visible` on any focus (#3758).
-    let focused: &[(&str, &str, Attrs, &str)] =
-        &[("contenteditable", "div", &[("tabindex", "0")], "")];
-    let mut named: Vec<&str> = witnesses.iter().chain(focused).map(|w| w.0).collect();
+    let mut named: Vec<&str> = witnesses.iter().map(|w| w.0).collect();
     named.sort_unstable();
     let mut listed = STATE_ATTRIBUTES.to_vec();
     listed.sort_unstable();
@@ -64,17 +60,6 @@ fn every_state_attribute_moves_a_state_bit() {
         let before = state(&doc, id);
         doc.set_attribute(id, name, value);
         assert_ne!(state(&doc, id), before, "`{name}` on {tag} {attrs:?}");
-    }
-    for &(name, tag, attrs, value) in focused {
-        let id = element(&mut doc, tag, attrs);
-        doc.update_focus(Some(id.0));
-        let before = state(&doc, id);
-        doc.set_attribute(id, name, value);
-        assert_ne!(
-            state(&doc, id),
-            before,
-            "`{name}` on focused {tag} {attrs:?}"
-        );
     }
 }
 
@@ -94,6 +79,9 @@ fn no_other_attribute_moves_a_state_bit() {
         "autofocus",
         "class",
         "cols",
+        // Read through the style it maps to (`-webkit-user-modify`, #3768),
+        // after the resolve that computes it: `sync_focused_editable`.
+        "contenteditable",
         "dir",
         "dirname",
         "disabled",

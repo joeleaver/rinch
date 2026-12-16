@@ -259,4 +259,12 @@ impl TestApp {
         self.turn(true);
         self.serve_window_requests();
     }
+
+    /// Focus `target` as app code does with [`NodeHandle::focus_with`], then
+    /// run a turn.
+    pub fn focus_with(&mut self, target: impl Target, options: rinch_core::dom::FocusOptions) {
+        self.handle(target).focus_with(options);
+        self.turn(true);
+        self.serve_window_requests();
+    }
 }

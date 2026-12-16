@@ -19,7 +19,7 @@ fn document() -> web_sys::Document {
 }
 
 const STACK: &str = "rinch_core::events::dismiss::STACK";
-const RELEASES: &str = "rinch_core::events::selection::PENDING_RELEASES";
+const RELEASES: &str = "rinch_core::events::focus_request::PENDING_RELEASES";
 
 /// What document `doc` holds in the registries this test fills.
 fn held(doc: u64) -> Vec<(&'static str, usize)> {

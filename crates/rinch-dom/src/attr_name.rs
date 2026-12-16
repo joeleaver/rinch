@@ -37,7 +37,7 @@
 //!   `#[cfg(feature = "gecko")]` code is a shadow-host `<use>` check rinch
 //!   never reaches. Widening it would change style resolution for no gain
 //!   here, so it is left alone.
-//! - `rinch-web`'s `web_document.rs::is_svg_tag` picks `createElementNS` over
+//! - `rinch-web`'s `web_document/reflect.rs::is_svg_tag` picks `createElementNS` over
 //!   `createElement`. The browser then folds attribute names itself, correctly
 //!   and per namespace, which is why the web backend needs no fold of its own.
 //!   That list includes `title` and excludes several of `rinch_core::dom`'s

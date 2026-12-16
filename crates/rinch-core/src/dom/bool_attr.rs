@@ -202,7 +202,7 @@ pub fn attr_is_truthy(value: &str) -> bool {
 /// means on *unless* the value is the literal `false`, ASCII-case-insensitively.
 /// It is a rinch convention rather than a desktop quirk, and `data-nofocus`,
 /// `data-trap-focus` and `data-backdrop` are what show that: desktop reads them through this function and the web through
-/// `event_delegation.rs`'s `[data-nofocus]:not([data-nofocus="false" i])` and
+/// `event_delegation`'s `[data-nofocus]:not([data-nofocus="false" i])` and
 /// `[data-trap-focus]:not([data-trap-focus="false" i])`, and `data-backdrop`
 /// through this very function on both. (`data-disabled` and
 /// `data-scroll-lock-exempt` have no web reader, so there is nothing on that

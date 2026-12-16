@@ -18,6 +18,7 @@ mod detached_style_roots_tests;
 #[cfg(feature = "software-renderer")]
 mod empty_content_pseudo_tests;
 mod focus_visible_text_fields_3758_tests;
+mod focus_visible_user_modify_3768_tests;
 #[cfg(feature = "software-renderer")]
 mod generated_boxes_survive_text_1630_tests;
 mod has_3604_3611_tests;

@@ -27,6 +27,6 @@ pub use layout::DomLayout;
 pub use scroll::DomScroll;
 pub use tree::DomTree;
 pub use types::{
-    CARET_WIDTH, CaretAffinity, FocusIntoPolicy, GeneratedFlatRange, GlyphBounds, HighlightText,
-    NodeFont, SelectionDirection, next_doc_key,
+    CARET_WIDTH, CaretAffinity, FocusIntoPolicy, FocusOptions, GeneratedFlatRange, GlyphBounds,
+    HighlightText, NodeFont, SelectionDirection, next_doc_key,
 };

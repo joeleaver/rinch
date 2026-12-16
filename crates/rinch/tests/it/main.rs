@@ -59,6 +59,8 @@ mod focus_modality_click_3429;
 #[cfg(all(feature = "windowing", target_os = "linux"))]
 mod focus_race_2731;
 #[cfg(all(feature = "testing", feature = "windowing"))]
+mod focus_visible_option_3767;
+#[cfg(all(feature = "testing", feature = "windowing"))]
 mod focus_visible_script_3440;
 #[cfg(feature = "gpu-renderer")]
 mod gpu_absolute_escape_2815;
@@ -90,6 +92,8 @@ mod gpu_fixed_escape_549;
 mod gpu_glyph_atlas_2286;
 #[cfg(feature = "gpu-renderer")]
 mod gpu_gradient_extend_3625;
+#[cfg(feature = "gpu-renderer")]
+mod gpu_gradient_focal_outside_3748;
 #[cfg(feature = "gpu-renderer")]
 mod gpu_gradient_hard_stops_3613;
 #[cfg(feature = "gpu-renderer")]

@@ -3145,7 +3145,7 @@ it created a new atlas texture every render.)
 
 Pins: `compositor::gpu_alpha_tests::gpu_alpha_vello_image_survives_a_solid_only_render`
 (1), `gpu_alpha_vello_repaints_keep_every_large_image` and
-`render_surface::compositor_routing_tests::gpu_render_callback_atlas_share_holds_for_idle_surfaces`
+`render_surface::gpu_atlas_tests::gpu_render_callback_atlas_share_holds_for_idle_surfaces`
 (2); each fails with stock `vello_encoding`.
 `render_surface::frame_release_tests::gpu_an_unmounted_surface_frame_is_held_by_its_handle_alone`
 and `gpu_vello_keeps_no_image_it_drew` (3), on a real device with the renderer
@@ -3578,8 +3578,19 @@ a 90° sweep. On a 1024px `linear-gradient(to right, red 0%, red 100%, blue
   by up to 0.0117px. Each strip has at least 150 pixels (and 150 in a
   repeated or mirrored period) that the nearest sample draws the other
   colour, and with `ramp_texel`'s marks turned off every GPU case failed.
-  Chrome's page is `gpu_gradient_extend_3625.html` beside the test. Both
-  modules run in `test-gpu (lavapipe)`; until #3625 neither did, and
+  Chrome's page is `gpu_gradient_extend_3625.html` beside the test.
+  `gpu_gradient_focal_outside_3748` (#3748) holds, the same way, the radials
+  whose focal point is outside the end circle (the shader's `radius < 1.0`
+  branch, `less_scale` both ways, and the unpainted rest outside the cone,
+  white) or on it (`RAD_GRAD_KIND_FOCAL_ON_CIRCLE`, a half-plane), also
+  skipping 0.02px about the cone's edge. Chrome is exact on those strips
+  (one pixel 0.00001px from a stop), but strays by up to 0.37px with the
+  focal-outside axis tilted and by 1.1px from the circle of radius 400 about
+  (600, 64) to the one of radius 100 about (1400, 64), so the strips keep a
+  level axis where it is exact; check Chrome again before changing one.
+  With the marks off all four failed, and with `is_valid`'s `t >= 0.0` or
+  `less_scale`'s sign broken the strips those reach failed. The modules run
+  in `test-gpu (lavapipe)`; until #3625 neither of the first two did, and
   `the_release_tier_runs_every_gpu_module` (`tests/it/main.rs`) now fails on
   a `gpu_*` module `release.yml` does not name.
 

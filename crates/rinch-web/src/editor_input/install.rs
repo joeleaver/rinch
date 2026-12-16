@@ -193,7 +193,7 @@ pub(crate) fn install(browser_doc: &web_sys::Document) {
         }
     });
     // Mirror the mousedown gate onto `pointerdown`. The generic event delegation
-    // (`event_delegation.rs`) now delegates on `pointerdown` (bubble phase) — a
+    // (`event_delegation/pointer_down.rs`) now delegates on `pointerdown` (bubble phase) — a
     // separate dispatch that the `stop_propagation()` on `mousedown` above cannot
     // stop. Consume an in-editor pointerdown here in the capture phase (document
     // capture fires before the generic bubble handler) so it never reaches the

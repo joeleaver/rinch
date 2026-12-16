@@ -61,7 +61,8 @@ mod tree_scroll;
 
 pub use attributes::Attributes;
 pub use display::{DisplayMode, InlineFlowRole, is_atomic_at_display_inline};
-pub use focus_ring::{matches_focus_visible, rings_on_any_focus};
+pub(crate) use focus_ring::editable_by_style;
+pub use focus_ring::{matches_focus_visible, rings_on_any_focus, rings_unforced};
 pub use form_state::{
     effective_tabindex, first_legend_child, node_is_disabled, node_is_disabled_in_tree,
     node_is_optional, node_is_placeholder_shown, node_is_read_only, node_is_read_write,
