@@ -120,10 +120,7 @@ impl NodeTree {
     /// worked out only for one that does. Nothing but a look at the (empty)
     /// snap list for a document with no snap container.
     fn hears_snap_changing(&self, node: RawNodeId) -> bool {
-        self.scroll.snap.iter().any(|r| r.node == node)
-            && self
-                .get(node)
-                .is_some_and(|n| n.attributes().get(CHANGING_ATTRIBUTE).is_some())
+        self.scroll.snap.iter().any(|r| r.node == node) && self.snap_hears(node).changing
     }
 }
 

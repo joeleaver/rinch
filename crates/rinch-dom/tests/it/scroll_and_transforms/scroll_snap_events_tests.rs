@@ -318,15 +318,18 @@ fn a_container_with_no_handler_queues_nothing() {
         f.doc.remove_attribute(f.scroller, attribute);
     }
     f.write(60.0);
-    f.restyle("");
+    f.doc.set_scroll_top(f.scroller, 500.0);
+    f.layout();
     assert_eq!(f.events(), []);
-    // Its record went on following: a handler added later hears only what
-    // changes from there.
-    f.restyle("scroll-snap-type: y mandatory");
+    // Its record went on following meanwhile: handlers added now hear only
+    // what changes from where it rests (the area at 330).
     hear(&mut f.doc, f.scroller);
     f.layout();
-    f.events();
-    assert_eq!(f.write(110.0), [], "it rests on the area at 100 already");
+    assert_eq!(f.write(450.0), [], "it rests on that covering area already");
+    assert_eq!(
+        f.write(100.0),
+        [(Changing, None, Some(1)), (Change, None, Some(1))]
+    );
 }
 
 #[test]
