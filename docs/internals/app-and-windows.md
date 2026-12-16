@@ -3145,7 +3145,7 @@ it created a new atlas texture every render.)
 
 Pins: `compositor::gpu_alpha_tests::gpu_alpha_vello_image_survives_a_solid_only_render`
 (1), `gpu_alpha_vello_repaints_keep_every_large_image` and
-`render_surface::compositor_routing_tests::gpu_render_callback_atlas_share_holds_for_idle_surfaces`
+`render_surface::gpu_atlas_tests::gpu_render_callback_atlas_share_holds_for_idle_surfaces`
 (2); each fails with stock `vello_encoding`.
 `render_surface::frame_release_tests::gpu_an_unmounted_surface_frame_is_held_by_its_handle_alone`
 and `gpu_vello_keeps_no_image_it_drew` (3), on a real device with the renderer

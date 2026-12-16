@@ -36,7 +36,7 @@ list if something looks off.
 
 | Crate | Role |
 |---|---|
-| `rinch` | Facade + desktop runtime. `app/` (platform-agnostic app logic), `shell/` (winit + renderer), `menu/`, `editor/` (desktop editor wiring), `embed.rs`, `render_surface.rs`. |
+| `rinch` | Facade + desktop runtime. `app/` (platform-agnostic app logic), `shell/` (winit + renderer), `menu/`, `editor/` (desktop editor wiring), `embed.rs`, `render_surface/`. |
 | `rinch-core` | The reactive kernel and the DOM abstraction. `reactive/` (Signal, Effect, Memo, Scope), `dom/` (NodeHandle, RenderScope, `DomDocument`), `events/`, control flow (`show.rs`, `for_loop.rs`, `match_dom.rs`), `context.rs`, `timer.rs`. Almost no external deps. |
 | `rinch-macros` | `rsx!` and `#[component]`. |
 | `rinch-platform` | Platform abstraction traits: `PlatformWindow`, `PlatformRenderer`, `PlatformEventLoop`, `PlatformMenu`, plus `PlatformEvent` / `AppAction`. |
@@ -285,7 +285,7 @@ modules beside it) are the highest-coupling code — event
 processing, hit testing, focus, the render loop. `shell/rinch_runtime.rs` owns the
 winit event loop and window creation. Also here: `shell/desktop.rs` (wgpu / GPU device
 injection), `shell/softbuffer_renderer.rs`, `shell/devtools_panel.rs`,
-`render_surface.rs`, `embed.rs`, `menu/`, `editor/`.
+`render_surface/`, `embed.rs`, `menu/`, `editor/`.
 
 The `prelude` re-exports everything downstream users need; feature flags gate the heavy
 dependencies.
