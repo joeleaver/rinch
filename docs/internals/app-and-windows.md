@@ -612,7 +612,10 @@ shows a hidden window and focuses any window but a non-activating one. Live,
 on sway and KWin: `tests/it/activation_token_2501/raise_2817.rs` (below, "Activation
 Tokens").
 
-**Hide / show keeps the geometry** (#1546, `shell/window_geometry.rs`).
+**Hide / show keeps the geometry** (#1546, `shell/window_geometry.rs`, with
+`window_geometry/placement.rs` for reachability and placement,
+`maximize.rs` for the maximize wait and `published.rs` for the published
+geometry; tests in `window_geometry/tests/`).
 `hide_window` still destroys the OS window (Wayland has no invisible toplevel;
 macOS `set_visible(true)` is `makeKeyAndOrderFront`, which would activate a
 non-activating panel). The normal (restore) geometry — outer position and
@@ -894,7 +897,8 @@ hidden, which also checks the document's scale).
 
 ### Window facts on every target (`rinch::window`, #1770)
 
-`crates/rinch/src/window.rs`. `scale_factor`, `window_size`,
+`crates/rinch/src/window.rs`, with `window/open_url.rs`, `window/presentation.rs`
+(vsync), and the per-target halves `window/native.rs` and `window/web.rs`. `scale_factor`, `window_size`,
 `window_physical_size` and `window_focused` read thread-local signals made
 `unowned` on first use.
 

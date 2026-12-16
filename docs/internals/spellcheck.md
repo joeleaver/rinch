@@ -303,7 +303,13 @@ Known limit: with `require_interaction` on, a field whose value the app
 rewrites while it is unfocused is re-checked at the next interaction (until
 then its stale marks are simply not drawn).
 
-### The editor (`crates/rinch-editor-view/src/spellcheck.rs`)
+### The editor (`crates/rinch-editor-view/src/spellcheck.rs` and `spellcheck/`)
+
+The module root holds the shared types (`SpellState`, `Skip`, `Slicer`,
+`Driver`) and `wanted`; `spellcheck/plugin.rs` the plugin, `jobs.rs` what a
+check covers and the web's pieces, `handle.rs` the handle's state, queries and
+timer, `checking.rs` the checks themselves and the slices, and `tests.rs` the
+unit tests.
 
 `SpellcheckPlugin` (key `"spellcheck"`, public with `SPELLCHECK_KEY` and
 `SPELL_ERROR_CLASS`, so an editor built with `EditorHandle::new` and its own
@@ -378,7 +384,7 @@ props pass through as written.
 `contenteditable`, so the browser cannot check it, and rinch does, with the
 same plugin and the same handle code as the desktop, when the app supplied
 dictionaries. Differences, all in `crates/rinch-editor-view/src/spellcheck.rs`
-behind `web_path()` (`cfg!(target_family = "wasm")`, or a test switch that
+and `spellcheck/` behind `web_path()` (`cfg!(target_family = "wasm")`, or a test switch that
 puts a native unit test on the web's path):
 
 - **No work without dictionaries.** `set_config` settles
@@ -465,8 +471,8 @@ script focus, inheritance, types, the switch, an edit re-checking only its
 word, an unconfigured app doing nothing),
 `crates/rinch-components/tests/it/spellcheck_prop_2862.rs`,
 `crates/rinch-web/tests/it/document/spellcheck_2862.rs` (the browser's resolved
-`HTMLElement.spellcheck`), `crates/rinch-editor-view/src/spellcheck.rs`
-tests (marks through unrelated edits, a stale result dropped, the container's
+`HTMLElement.spellcheck`), `crates/rinch-editor-view/src/spellcheck/tests.rs`
+(marks through unrelated edits, a stale result dropped, the container's
 inherited attribute; on the web's path: a long document in slices ending
 with the desktop's marks, an edit between slices, dictionaries arriving
 later), `crates/rinch/src/app/tests/editor_spellcheck_tests.rs`

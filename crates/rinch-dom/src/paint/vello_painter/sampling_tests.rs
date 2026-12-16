@@ -4,7 +4,7 @@
 //! the transform the scene actually encodes for the brush. The model is
 //! checked against a real GPU by the `#[ignore]`d
 //! `gpu_alpha_tests::vello_draw_image_*` fixtures in
-//! `crates/rinch/src/shell/compositor.rs`.
+//! `crates/rinch/src/shell/compositor/gpu_alpha_tests.rs`.
 use super::*;
 use crate::paint::painter::{PaintImage, Painter, RepeatTile};
 use peniko::Fill;
