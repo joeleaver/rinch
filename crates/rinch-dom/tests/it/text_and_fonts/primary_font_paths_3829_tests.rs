@@ -147,8 +147,9 @@ fn a_moved_span_holding_only_a_box_has_its_background_where_it_was_moved() {
 /// span draws it, 40px below its place on the line and 20 right: rows
 /// 38..72 at x 29 (the ring's left edge, 2px outside the box), and the `a`
 /// at 19..47 at x -2. The inner span is `font-size: 0`, so its own font
-/// adds nothing to the ring (Chrome takes a moved descendant's text into
-/// it; that is #3838). The box was ringed where the line put it, 0..34.
+/// box, which Chrome takes into the ring (#3838,
+/// `inline_outline_layered_3838_tests`), is empty and adds nothing. The box
+/// was ringed where the line put it, 0..34.
 #[test]
 fn an_outline_rings_a_box_where_its_nested_relative_span_draws_it() {
     let (mut d, _) = scene(

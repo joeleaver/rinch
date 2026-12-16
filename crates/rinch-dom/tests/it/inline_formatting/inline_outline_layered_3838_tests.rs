@@ -23,8 +23,8 @@
 //!   line box and adds nothing, and a padded one adds only its padding on
 //!   the line, which the outer's fragment takes in as its content;
 //! - an inline-block in a moved span is ringed with the span's own font box
-//!   (not pinned here: the inline-block's own ring is moved by the fix of
-//!   #3829, and the case joins this file with it);
+//!   (the box itself moved by #3829's fix), 5px below the box (Inter's
+//!   descent);
 //! - a relative span over two lines adds a fragment per line.
 
 use rinch_core::dom::DomTree;
@@ -47,6 +47,7 @@ const PAGE_1: &str = r#"
 <div style="top:110px;left:10px"><span class="o">a<span>c<span class="r">b</span></span></span></div>
 <div style="top:110px;left:160px"><span class="o">a<span style="position:relative;top:15px">c<span style="position:relative;top:20px;left:10px">b</span></span></span></div>
 <div style="top:210px;left:10px"><span class="o">a<span style="position:relative;font-size:40px">b</span></span></div>
+<div style="top:210px;left:160px"><span class="o">a<span class="r"><span style="display:inline-block;width:10px;height:30px"></span></span></span></div>
 <div style="top:310px;left:10px"><span class="o" style="position:relative;top:5px">a<span class="r">b</span></span></div>
 <div style="top:310px;left:160px"><span class="o">a<span class="r" style="font-size:10px">b</span></span></div>
 "#;
@@ -162,6 +163,7 @@ const CHROME_1: &[Case] = &[
     (2, &[(105, &[]), (108, &[(8, 46)]), (110, &[(8, 9), (45, 46)]), (134, &[(8, 46)]), (136, &[]), (138, &[(51, 66)]), (140, &[(51, 52), (65, 66)]), (164, &[(51, 66)]), (166, &[])]),
     (3, &[(105, &[]), (108, &[(158, 196)]), (110, &[(158, 159), (195, 196)]), (134, &[(158, 170), (195, 196)]), (136, &[(169, 170), (195, 196)]), (143, &[(169, 170), (195, 206)]), (145, &[(169, 170), (205, 206)]), (149, &[(169, 192), (205, 206)]), (151, &[(191, 192), (205, 206)]), (169, &[(191, 206)]), (171, &[])]),
     (4, &[(205, &[]), (208, &[(19, 47)]), (210, &[(19, 20), (46, 47)]), (228, &[(8, 20), (46, 47)]), (230, &[(8, 9), (46, 47)]), (254, &[(8, 20), (46, 47)]), (256, &[(19, 20), (46, 47)]), (259, &[(19, 47)]), (261, &[])]),
+    (5, &[(205, &[]), (219, &[(158, 182)]), (221, &[(158, 159), (181, 182)]), (238, &[(158, 159), (181, 182), (189, 202)]), (240, &[(158, 159), (181, 182), (189, 190), (201, 202)]), (245, &[(158, 182), (189, 190), (201, 202)]), (247, &[(189, 190), (201, 202)]), (275, &[(189, 202)]), (277, &[])]),
     (6, &[(305, &[]), (313, &[(8, 34)]), (315, &[(8, 9), (33, 34)]), (339, &[(8, 34)]), (341, &[]), (343, &[(39, 54)]), (345, &[(39, 40), (53, 54)]), (369, &[(39, 54)]), (371, &[])]),
     (7, &[(305, &[]), (308, &[(158, 178)]), (310, &[(158, 159), (177, 178)]), (334, &[(158, 178)]), (336, &[]), (347, &[(189, 198)]), (349, &[(189, 190), (197, 198)]), (361, &[(189, 198)]), (363, &[])]),
 ];
@@ -176,8 +178,8 @@ const CHROME_2: &[Case] = &[
     (5, &[(205, &[]), (208, &[(158, 184)]), (210, &[(158, 159), (183, 184)]), (234, &[(158, 184)]), (236, &[]), (238, &[(169, 184)]), (240, &[(169, 170), (183, 184)]), (264, &[(169, 184)]), (266, &[])]),
 ];
 
-/// Relative descendants, moved, nested, padded, in a moved outer and in a
-/// smaller font: Chrome 159's rows (`PAGE_1`).
+/// Relative descendants, moved, nested, padded, holding an inline-block, in
+/// a moved outer and in a smaller font: Chrome 159's rows (`PAGE_1`).
 #[test]
 fn an_outline_takes_in_relative_descendants_where_they_are_drawn() {
     check(PAGE_1, CHROME_1);
