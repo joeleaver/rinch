@@ -765,7 +765,8 @@ target's `scroll-margin` area clipped to the scrollports up to the placed one
 through a `scrollIntoView` of the placed scroller, given for that call the
 inline `scroll-margin` that makes its margin area that rect. The placement is
 measured after that `nearest` call has moved the scrollers inside the placed one
-(only sideways ones: `overflow-x: auto; overflow-y: hidden`), from the target
+(sideways ones, `overflow-x: auto; overflow-y: hidden`, on desktop; the web
+also scrolls and clips to an `overflow: hidden` box, #2013), from the target
 clipped to their scrollports, as desktop's walk measures it; with the page as
 the placed scroller the same call and clip come first, and the page used to
 measure the bare target (#3652: a 300px target in a 100px sideways box placed

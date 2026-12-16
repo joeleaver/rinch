@@ -48,7 +48,9 @@
 //! before the page measures, as on desktop; #3652), and there is no step 2.
 //!
 //! The scrollers outside the placed one move and are put back in step 1, so
-//! the browser may fire `scroll` at one whose offset ends where it began; the
+//! the browser may fire `scroll` at one whose offset ends where it began, and
+//! the placed scroller (the page too) is moved by the `nearest` call before
+//! its placement is written, so it may hear `scroll` for both moves; the
 //! placed scroller's inline `style` is rewritten and restored around step 2
 //! (an app's `MutationObserver` sees both writes).
 
