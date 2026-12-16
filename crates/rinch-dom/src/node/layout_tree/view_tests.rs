@@ -416,6 +416,7 @@ const NO_INPUT: LayoutInput = LayoutInput {
     available_space: ROOM,
     vertical_margins_are_collapsible: taffy::Line::FALSE,
     known_height_is_outer: false,
+    block_stretch_ignores_margins: taffy::Line::FALSE,
 };
 
 /// `table_baseline_cache_get` returns what `_store` kept (the default keeps

@@ -423,10 +423,11 @@ impl RinchDocument {
                         .placed_absolutes
                         .push((node_id, crate::out_of_flow::OutOfFlowKind::Fixed));
                     self.tree.perf.bump(crate::perf::Counter::AbsBoxesVisited);
-                    // Shrunk to fit in the room its static position leaves
-                    // in the viewport, looked at again once the lines say
-                    // where that is (#893, as #1404 does for absolute).
-                    if crate::out_of_flow::fits_from_static_position(
+                    // Shrunk to fit (or stretched) in the room its static
+                    // position leaves in the viewport, looked at again once
+                    // the lines say where that is (#893, as #1404 does for
+                    // absolute; rinch #3824).
+                    if crate::out_of_flow::sized_from_static_position(
                         &self.tree.nodes[node_id].computed_style,
                     ) {
                         self.tree
@@ -512,9 +513,10 @@ impl RinchDocument {
                 {
                     self.tree.out_of_flow.placed_absolutes.push((node_id, kind));
                     self.tree.perf.bump(crate::perf::Counter::AbsBoxesVisited);
-                    // One shrunk to fit from its static position is looked
-                    // at again once the lines say where that is (#1404).
-                    if crate::out_of_flow::fits_from_static_position(
+                    // One shrunk to fit (or stretched) from its static
+                    // position is looked at again once the lines say where
+                    // that is (#1404, rinch #3824).
+                    if crate::out_of_flow::sized_from_static_position(
                         &self.tree.nodes[node_id].computed_style,
                     ) {
                         self.tree
