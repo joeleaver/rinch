@@ -586,12 +586,14 @@ rsx! {
 On the desktop every scroll snaps: a wheel notch or an arrow key steps to the
 next position, Page Up / Page Down to the one nearest a page on, Home / End to
 the ends; a touchpad, a scrollbar drag or a drag's auto-scroll moves freely and
-glides to the nearest position once it stops (on macOS and Wayland once the
-fingers lift and any coast ends; elsewhere 150 ms after the last movement).
+glides to the nearest position once it stops (on macOS, Windows and Wayland
+once the fingers lift and any coast ends, or half a second after fingers stop
+moving; elsewhere 150 ms after the last movement). A touchpad flick snaps where
+its coast is headed, as Chrome does.
 `set_scroll_top`, `scroll_to`, `scroll_into_view()` and `scroll_to_fraction()`
 land on the snapped position (`scroll-behavior: smooth` glides to it). After a
 layout a scroller stays on the child it was snapped to, as Chrome does. Not
-done: the `scrollsnapchange` events and fling-aware touch snapping. On the web
+done: the `scrollsnapchange` events and touchscreen flings. On the web
 the browser snaps.
 
 `scrollbar-gutter` reserves no room, since rinch's scrollbars are overlays that
