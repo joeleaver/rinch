@@ -1,7 +1,7 @@
 // Sends trusted input to the page under test over the DevTools protocol, when the
 // page asks through its title, and answers through the title:
 // - a key press: `RINCH-REAL-KEY:<n>:<key>:<shift 0|1>` → `RINCH-REAL-KEY-SENT:<n>`
-//   (`editor_node_view_real_tab.rs`);
+//   (`editor_node_view_real_tab.rs`, `slider_real_keys_3667.rs`);
 // - a touch: `RINCH-REAL-TOUCH:<n>:<x>,<y>[;<x>,<y>…]` → `RINCH-REAL-TOUCH-SENT:<n>`,
 //   one finger down at the first point (viewport CSS px), moved through the rest,
 //   lifted at the last (`real_touch_1582_1588.rs`);
@@ -71,9 +71,15 @@ async function session(wsUrl) {
   return s;
 }
 
+// The Windows virtual key codes Chrome reads a key's default action from (a
+// key sent with 0 types and dispatches, but scrolls and moves the focus with
+// nothing): Tab, and the arrows (`slider_real_keys_3667.rs`, whose control is
+// the page scrolling).
+const VIRTUAL_KEY_CODES = { Tab: 9, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40 };
+
 async function key(s, key, shift) {
   const modifiers = shift ? 8 : 0;
-  const base = { key, code: key, windowsVirtualKeyCode: key === "Tab" ? 9 : 0, modifiers };
+  const base = { key, code: key, windowsVirtualKeyCode: VIRTUAL_KEY_CODES[key] ?? 0, modifiers };
   if (shift) await s.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Shift", code: "ShiftLeft", windowsVirtualKeyCode: 16, modifiers });
   await s.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...base });
   await s.send("Input.dispatchKeyEvent", { type: "keyUp", ...base });

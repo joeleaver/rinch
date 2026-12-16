@@ -759,12 +759,37 @@ formatter), `value.rs` (`SliderRange`: clamping, snapping, the key map; pure),
 - **Keys** are an element `onkeydown` on the root (step 3 of "The key handler
   order"), so the app's interceptor still hears them first. A bound key is
   consumed at the range's ends too (no page scroll), reporting nothing.
+  Pinned through the runtime's own key path too (#3667): a Tab-focused slider
+  takes the arrows through `handle_event`
+  (`rinch/src/app/tests/slider_keys_3667_tests.rs`) and through a trusted Tab
+  and trusted arrows in Chrome (`rinch-web/tests/slider_real_keys_3667.rs`, run
+  by `run_real_keys.sh`), each with a focused plain box scrolling the page as
+  the control.
+- **Right to left (#3666).** In a slider whose computed `direction` is `rtl`
+  the track runs from `max` on the left to `min` on the right, as Chrome draws
+  a range input and Mantine its Slider: Left steps up and Right down (Up and
+  Down do not flip; `SliderRange::keyed_in`), a press and a drag read the
+  fraction from the right edge, the thumb is translated from the anchor's
+  place at the wrapper's inline start (the column flex puts it at the right
+  edge), the marks' `left` is mirrored, and the root's `rinch-slider--rtl`
+  class grows the bar from the right (from the left when `inverted`). The
+  direction comes from `NodeHandle::computed_rtl` (`DomLayout::computed_rtl`:
+  rinch-dom's `ComputedStyle::direction_rtl`, rinch-web's
+  `getComputedStyle`, the mock's nearest `dir` attribute) and is read where it
+  is known: at each key and press, and in an effect on the thumb anchor's
+  `bounds_signal`. CSS cannot do the drawing (rinch-dom has no `:dir()`, and a
+  transform cannot depend on the direction), and the moving parts stay
+  paint-only transforms. A direction change between inputs is seen when the
+  anchor moves on screen, which a flip does (it moves the anchor to the other
+  end); the first frame, before the first style pass, is drawn left to right.
 - **The label's visibility** is three classes: `--label-on-hover` gates the
   `:hover`, `:focus-visible` and `--dragging` rules, `--label-always-on`
   shows it always. The node exists only when one of the two props is on.
   Before #2185 the hover rule applied to every slider that had a label node.
-- Not modelled: RTL (Chrome flips the horizontal arrows), vertical sliders,
-  `restrict_to_marks`, range (two-thumb) sliders.
+- Not modelled: vertical sliders, `restrict_to_marks`, range (two-thumb)
+  sliders.
 
 Pins: `rinch-components/tests/it/slider_2185.rs`, the unit tests in
-`slider/value.rs`.
+`slider/value.rs`, `rinch/src/app/tests/slider_keys_3667_tests.rs`,
+`rinch-web/tests/it/components/slider_rtl_3666.rs` (both engines) and
+`rinch-web/tests/slider_real_keys_3667.rs` (Chrome, trusted keys).

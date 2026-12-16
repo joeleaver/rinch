@@ -797,10 +797,11 @@ A module that needs a feature is gated on its `mod` line, and CI runs it with th
 module path (`--test it -- rv6_frozen_keys::`, one command a module: wasm-bindgen-test-runner
 takes a single filter).
 
-Six files stay programs of their own, each saying why in its header (`**A program of its
-own**`), and each needs the **top-level document**, which an iframe cannot be: the five run by
+Seven files stay programs of their own, each saying why in its header (`**A program of its
+own**`), and each needs the **top-level document**, which an iframe cannot be: the six run by
 `tests/support/run_real_keys.sh` (`clipboard_copy_then`, `editor_node_view_real_tab`,
-`pointer_lock_real_2092`, `real_touch_1582_1588`, `real_touch_picker_1771`), whose helper sends
+`pointer_lock_real_2092`, `real_touch_1582_1588`, `real_touch_picker_1771`,
+`slider_real_keys_3667`), whose helper sends
 trusted input to the page that asks through its title, and `focus_events_2731` (`autofocus`).
 
 **Each module has its own page.** A file could rely on a page and a wasm instance nothing had used:

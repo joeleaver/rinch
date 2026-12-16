@@ -21,5 +21,6 @@ mod popover_replace_3662;
 mod review_1527_menu_check;
 mod review_1601_tree_keys;
 mod select_keyboard;
+mod slider_rtl_3666;
 mod tabs_css_hooks;
 mod textarea_line_bounds_3264;

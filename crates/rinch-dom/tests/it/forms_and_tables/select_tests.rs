@@ -217,8 +217,10 @@ fn unstyled_select_does_not_collapse() {
         "the label widens it past its arrow box, got {}",
         l.width
     );
+    // A line of the host's face (its normal line since #3720, at least the
+    // 16px em of any common face) plus the inner box and the border.
     assert!(
-        l.height >= (16.0f32 * 1.2 + 2.0 + 2.0).round(),
+        l.height >= 16.0 + 2.0 + 2.0,
         "one line of the label tall, got {}",
         l.height
     );

@@ -492,6 +492,25 @@ impl DomLayout for WebDocument {
         (side("left"), side("top"), side("right"), side("bottom"))
     }
 
+    /// `getComputedStyle(el).direction`; a text node answers its parent
+    /// element's. A detached element's computed style is empty: `None`.
+    fn computed_rtl(&self, node_id: u64) -> Option<bool> {
+        let node = self.nodes.get(&node_id)?;
+        let el: web_sys::Element = match node.clone().dyn_into::<web_sys::Element>() {
+            Ok(el) => el,
+            Err(node) => node.parent_element()?,
+        };
+        if !el.is_connected() {
+            return None;
+        }
+        let cs = web_sys::window()?.get_computed_style(&el).ok().flatten()?;
+        match cs.get_property_value("direction").ok()?.as_str() {
+            "rtl" => Some(true),
+            "ltr" => Some(false),
+            _ => None,
+        }
+    }
+
     fn node_font(&self, node_id: u64) -> Option<rinch_core::dom::NodeFont> {
         // `getComputedStyle` so the IME preedit overlay (an absolutely-positioned span
         // in the editor container, which inherits only the container's default font)

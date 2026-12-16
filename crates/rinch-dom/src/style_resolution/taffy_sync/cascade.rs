@@ -146,8 +146,16 @@ impl RinchDocument {
         let is_textarea = node.tag() == Some("textarea");
         if is_textarea {
             textarea_overflow(new_style);
-            // Its line bounds bound its box too, not only its content (#3264).
-            crate::form_control::apply_line_bounds(node, new_style);
+            // Its line bounds bound its box too, not only its content (#3264),
+            // in its own lines (#3720: its font's at `line-height: normal`).
+            crate::form_control::apply_line_bounds(
+                node,
+                new_style,
+                &mut self.font_cx,
+                &mut self.layout_cx,
+                self.tree.font_generation,
+                &self.tree.perf,
+            );
         }
 
         // `<body>`, the page scroller, takes what the viewport takes from
@@ -289,7 +297,7 @@ impl RinchDocument {
     /// [`RinchDocument::adjust_cascaded_style`] adjusts its cascaded ones.
     #[inline(always)] // One call site: see the `taffy_sync` module doc.
     pub(super) fn animated_style(
-        &self,
+        &mut self,
         node_id: RawNodeId,
         values: &ComputedValues,
     ) -> ComputedStyle {
@@ -297,7 +305,14 @@ impl RinchDocument {
         self.apply_own_declarations(node_id, values, &mut a);
         if self.tree.nodes[node_id].tag() == Some("textarea") {
             textarea_overflow(&mut a);
-            crate::form_control::apply_line_bounds(&self.tree.nodes[node_id], &mut a);
+            crate::form_control::apply_line_bounds(
+                &self.tree.nodes[node_id],
+                &mut a,
+                &mut self.font_cx,
+                &mut self.layout_cx,
+                self.tree.font_generation,
+                &self.tree.perf,
+            );
         }
         if node_id == self.tree.body_id {
             self.apply_viewport_style(values, &mut a);
