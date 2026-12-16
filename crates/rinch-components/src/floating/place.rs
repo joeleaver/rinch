@@ -37,8 +37,12 @@ pub(super) struct Open {
     size: Option<(f32, f32)>,
     /// The anchor it was last placed against.
     anchor: Option<Rect>,
-    /// The viewport it was last placed in.
-    viewport: Option<(f32, f32)>,
+    /// The viewport size last published (the root's `viewport_signal`) as
+    /// of its last measurement or wake. The published size, not the one
+    /// asked of the host: in a browser a measurement lays the dropdown out
+    /// unplaced, which can show a page scrollbar that its placement takes
+    /// away again, and only a settled layout is published.
+    pub(super) viewport: Option<(f32, f32)>,
     /// What the last placement expects.
     expect: Expect,
     /// What the last layout was expected to show: `expect` as of the last
@@ -184,13 +188,17 @@ pub(super) enum Follow {
 ///   device pixel ratios 1 to 2, #3690). Under a new width or cap the first
 ///   sight is only recorded: a cap can make content run past (a classic
 ///   scrollbar takes room).
-/// - Its anchor **moved**, or the viewport changed size: placed again.
-pub(super) fn follow(cx: &Ctx, d: ElementBounds) -> Follow {
+/// - Its anchor **moved**: placed again.
+pub(super) fn follow(cx: &Ctx, d: ElementBounds, viewport: (f32, f32)) -> Follow {
     let Some(now) = root_rect(&cx.f.root) else {
         return Follow::Stay;
     };
     let pending = cx.dd.layout_pending();
     let mut s = cx.state.borrow_mut();
+    let resized = s
+        .viewport
+        .replace(viewport)
+        .is_some_and(|was| !near(viewport.0, was.0) || !near(viewport.1, was.1));
     let (Some(mut size), Some(anchor)) = (s.size, s.anchor) else {
         return Follow::Stay;
     };
@@ -258,10 +266,6 @@ pub(super) fn follow(cx: &Ctx, d: ElementBounds) -> Follow {
         }
     }
     let moved = !near(now.x, anchor.x) || !near(now.y, anchor.y);
-    let resized = match (cx.f.root.viewport_size(), s.viewport) {
-        (Some(v), Some(was)) => !near(v.0, was.0) || !near(v.1, was.1),
-        _ => false,
-    };
     if resized {
         // A caller's `max-width` (or `width`) in viewport units moved with
         // it, and the `max-width` written hides it: what the caller's own
@@ -396,7 +400,6 @@ pub(super) fn place(cx: &Ctx, size: (f32, f32), anchor: Rect) -> bool {
         };
         s.size = Some(size);
         s.anchor = Some(anchor);
-        s.viewport = Some(viewport);
     }
     if side_changed && let Some(cb) = &f.on_side {
         cb(dec.side);

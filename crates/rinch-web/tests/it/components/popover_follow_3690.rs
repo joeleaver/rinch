@@ -3,7 +3,8 @@
 //! Floating UI's unpinned element does; and a wake after the open re-places
 //! a dropdown whose content runs past its width by a fraction of a pixel
 //! without measuring it again (whole-pixel `scrollWidth`/`clientWidth` do
-//! not move with its position). The desktop twins are in
+//! not move with its position), nor for a page scrollbar only its own
+//! measurement showed. The desktop twins are in
 //! `rinch/src/app/tests/popover_replace_3662_tests.rs`.
 //!
 //! ```text
@@ -17,10 +18,15 @@ use rinch::components::{Popover, PopoverDropdown, PopoverTarget};
 use rinch_core::{Component, Signal};
 use wasm_bindgen::JsCast;
 
-/// A `trigger_w`x20 trigger in a fixed card at (`left`, 40), its centred
-/// popover's dropdown holding one `#body-3690` element, whose style `body`
-/// writes; open.
+/// A fixed card at (`left`, 40): see [`build_in`].
 fn build(trigger_w: f64, left: Signal<f64>, body: Signal<String>) {
+    build_in("position: fixed; top: 40px;".into(), trigger_w, left, body);
+}
+
+/// A `trigger_w`x20 trigger in a card placed by `card` at `left`, its
+/// centred popover's dropdown holding one `#body-3690` element, whose style
+/// `body` writes; open.
+fn build_in(card_style: String, trigger_w: f64, left: Signal<f64>, body: Signal<String>) {
     mount(move |scope| {
         let trigger = scope.create_element("div");
         trigger.set_attribute("style", &format!("width: {trigger_w}px; height: 20px;"));
@@ -40,13 +46,11 @@ fn build(trigger_w: f64, left: Signal<f64>, body: Signal<String>) {
         comp.set_attribute("data-probe", "root");
         let card = scope.create_element("div");
         let c = card.clone();
+        let card_style = card_style.clone();
         rinch_core::reactive::Effect::new(move || {
             c.set_attribute(
                 "style",
-                &format!(
-                    "position: fixed; left: {}px; top: 40px; line-height: 0;",
-                    left.get()
-                ),
+                &format!("{card_style} left: {}px; line-height: 0;", left.get()),
             );
         });
         card.append_child(&comp);
@@ -187,4 +191,54 @@ async fn a_move_with_fractional_overflow_does_not_measure_again() {
             "positive control at {size}px: a measurement shows: {seen:?}"
         );
     }
+}
+
+/// **Fails before the review of #3690's fix** (where a viewport change came
+/// to measure it again): a measurement lays the dropdown out unplaced, here
+/// running past the page's right edge, which shows a page scrollbar that
+/// its placement (shifted left) takes away again. The viewport it was
+/// measured in was asked of the page in that moment, so the next wake saw
+/// the viewport changed and measured it again. What is compared now is the
+/// published viewport, which only a settled layout sets: after its open it
+/// is placed once, and measured once.
+#[page_test]
+async fn a_scrollbar_only_its_measurement_shows_is_no_resize() {
+    let _page = Sheet::new("html { overflow: auto !important; }");
+    let page = || bdoc().document_element().unwrap();
+    let edge = page().client_width() as f64;
+    let full = page().client_height();
+    let (left, body) = (Signal::new(edge - 60.0), Signal::new(String::new()));
+    build_in("position: absolute; top: 40px;".into(), 60.0, left, body);
+    // Watched from before its first measurement, which waits for the
+    // mount's task.
+    let styles = Styles::observe(&dropdown());
+    frames(4).await;
+    let seen = styles.taken();
+    assert!(
+        dropdown().get_bounding_client_rect().right() <= edge,
+        "premise: shifted inside the page"
+    );
+    assert_eq!(
+        page().client_height(),
+        full,
+        "premise: no page scrollbar once placed"
+    );
+    {
+        // Taken back, it runs past the right edge: the page scrolls.
+        let dd = dropdown();
+        let placed = dd.get_attribute("style").unwrap_or_default();
+        dd.set_attribute("style", "").unwrap();
+        let unplaced = page().client_height();
+        dd.set_attribute("style", &placed).unwrap();
+        assert!(
+            unplaced < full,
+            "premise: the engine's scrollbar takes room ({unplaced} of {full})"
+        );
+    }
+    // A measurement after a placement: a style without the placement's
+    // `box-sizing` after one with it.
+    let again = seen
+        .windows(2)
+        .any(|p| p[0].contains("box-sizing") && !p[1].contains("box-sizing"));
+    assert!(!again, "measured once: {seen:?}");
 }

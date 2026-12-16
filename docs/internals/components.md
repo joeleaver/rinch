@@ -453,7 +453,10 @@ the `--opened` CSS hooks and scrolling with the page are unchanged.
   measure again (`remeasure`: placement cleared, the dropdown's bounds
   signal zeroed so the next layout wakes it); so does a viewport that
   changed size, since the `max-width` written hides a caller's
-  `max-width` in `vw` (review of #3690's fix); the root moved means place
+  `max-width` in `vw` (review of #3690's fix). The size compared is the
+  published one (the viewport signal's value), never one asked of the page
+  during a measurement: in a browser that lays the dropdown out unplaced,
+  and a page scrollbar it shows there is gone once it is placed; the root moved means place
   again from the measured size. A height a width cap re-wrapped is
   adopted, not measured again (that would loop). A dropdown narrower than
   its written width is placed again from its new width and the height it
@@ -506,8 +509,10 @@ and `auto_size`, `rinch/src/app/tests/popover_replace_3662_tests.rs` (with
 `rinch-web/tests/it/components/popover_replace_3662.rs` and
 `popover_follow_3675.rs` (width-only growth, page scrollbars) and
 `popover_follow_3690.rs` (narrowing content; no measurement for a move with
-fractional overflow, with a positive control), with #3690/#3696's
-narrowing, caller-width and nested-dropdown cases on desktop.
+fractional overflow, with a positive control; none for a page scrollbar
+only a measurement shows), with #3690/#3696's narrowing, caller-width,
+shrink-to-fit `width: auto`, viewport `max-width` and nested-dropdown cases
+on desktop.
 
 ## Field labels and ids
 

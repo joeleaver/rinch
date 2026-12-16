@@ -82,7 +82,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use rinch_core::dom::NodeHandle;
-use rinch_core::reactive::{Effect, Scope};
+use rinch_core::reactive::{Effect, Scope, untracked};
 
 pub(crate) use geometry::{Align, Collision, Side};
 use place::{Ctx, Follow, Open, follow, measure_and_place, remeasure, replace};
@@ -220,13 +220,16 @@ fn open_session(
     let dd_bounds = dd.bounds_signal();
     let root_bounds = f.root.bounds_signal();
     let viewport = f.root.viewport_signal();
+    // Measured in the viewport it starts at (the size it was measured in, in
+    // a browser, where the measurement above settled synchronously).
+    state.borrow_mut().viewport = Some(untracked(|| viewport.get()));
     // What the dropdown holds running past its written width (#3675).
     let dd_scroll = dd.scroll_size_signal();
     let (f, current, state, written) = (f.clone(), current.clone(), state.clone(), written.clone());
     Effect::new(move || {
         let d = dd_bounds.get();
         let _ = root_bounds.get();
-        let _ = viewport.get();
+        let vp = viewport.get();
         let _ = dd_scroll.get();
         let cx = Ctx {
             f: &f,
@@ -244,13 +247,18 @@ fn open_session(
             if (d.width <= 0.0 && d.height <= 0.0) || !measure_and_place(&cx) {
                 return;
             }
-            state.borrow_mut().waiting = None;
+            let mut s = state.borrow_mut();
+            s.waiting = None;
+            s.viewport = Some(vp);
             return;
         }
-        match follow(&cx, d) {
+        match follow(&cx, d, vp) {
             Follow::Stay => {}
             Follow::Place => replace(&cx),
-            Follow::Remeasure => remeasure(&cx, dd_bounds),
+            Follow::Remeasure => {
+                remeasure(&cx, dd_bounds);
+                state.borrow_mut().viewport = Some(vp);
+            }
         }
     });
 }
