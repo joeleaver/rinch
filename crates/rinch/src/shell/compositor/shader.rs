@@ -7,7 +7,7 @@
 ///   store), so the colour is premultiplied here and blended `One,
 ///   OneMinusSrcAlpha`: the target then holds premultiplied pixels.
 /// - `fs_present_*`: one full-surface `REPLACE` pass converting the
-///   alpha encoding on the way to the window surface ([`PresentAlpha`]).
+///   alpha encoding on the way to the window surface ([`PresentAlpha`](super::PresentAlpha)).
 pub(super) const LAYER_BLIT_SHADER: &str = r#"
 struct VertexOutput {
     @builtin(position) position: vec4<f32>,

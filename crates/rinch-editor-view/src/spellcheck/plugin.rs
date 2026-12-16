@@ -17,7 +17,7 @@ use super::{
 /// editor state.
 ///
 /// `create_editor` installs one with the defaults when the app has spellcheck
-/// configured; an editor built with [`EditorHandle::new`] and its own plugin
+/// configured; an editor built with [`EditorHandle::new`](crate::handle::EditorHandle::new) and its own plugin
 /// list adds one itself (`SpellcheckPlugin::new()`), and the handle drives it
 /// the same way. Everything is checked by default, as in Chrome;
 /// [`skip_nodes`](Self::skip_nodes) and [`skip_marks`](Self::skip_marks)

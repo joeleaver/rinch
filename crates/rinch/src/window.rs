@@ -109,7 +109,20 @@ mod web;
 use web as platform;
 
 pub use open_url::{OpenUrlError, open_url};
-pub(crate) use presentation::*;
+#[cfg(all(test, feature = "windowing"))]
+pub(crate) use presentation::VSYNC_TEST_LOCK;
+#[cfg(feature = "gpu-renderer")]
+pub(crate) use presentation::vsync_requested;
+#[cfg(all(
+    not(all(target_arch = "wasm32", target_os = "unknown")),
+    feature = "windowing"
+))]
+use presentation::{PACING, VSYNC_OFF};
+#[cfg(all(
+    not(all(target_arch = "wasm32", target_os = "unknown")),
+    feature = "windowing"
+))]
+pub(crate) use presentation::{PacingOutcomes, clear_pacing, publish_pacing};
 pub use presentation::{Presentation, presentation, set_vsync, vsync};
 
 /// Set the title of the current window: the main window's title bar (and
