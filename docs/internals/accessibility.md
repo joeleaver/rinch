@@ -127,7 +127,9 @@ platform adapter (`accesskit_unix` on Linux, a no-op elsewhere, a fake under
   What a node offers (`actions.rs`): nothing when it is hidden; otherwise
   every element `ScrollIntoView` and, unless disabled, `Focus` when it takes
   focus, `Click` for the control roles or an own `data-rid`,
-  `Increment`/`Decrement` for sliders and spin buttons that take focus,
+  `Increment`/`Decrement` for an app's own sliders and spin buttons that
+  take focus (not a native range or number `<input>`, which rinch does not
+  step from the keyboard),
   `SetValue` for text and number fields that are not read-only. The runtime
   checks again before acting that the node is still there and enabled (a
   handler may have disabled it since the tree was sent), and steps only a

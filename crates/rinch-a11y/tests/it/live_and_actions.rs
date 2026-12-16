@@ -118,18 +118,13 @@ fn each_control_offers_the_actions_it_takes() {
     assert_eq!(actions(&h, "#bd"), [ScrollIntoView]);
     assert_eq!(actions(&h, "#t"), [Focus, SetValue, ScrollIntoView]);
     assert_eq!(actions(&h, "#tr"), [Focus, ScrollIntoView]);
-    assert_eq!(
-        actions(&h, "#r"),
-        [Focus, Increment, Decrement, ScrollIntoView]
-    );
+    // rinch does not step a native range from the keyboard.
+    assert_eq!(actions(&h, "#r"), [Focus, ScrollIntoView]);
     assert_eq!(actions(&h, "#h"), [Click, ScrollIntoView]);
     assert_eq!(actions(&h, "#f"), [Focus, ScrollIntoView]);
     assert_eq!(actions(&h, "#p"), [ScrollIntoView]);
-    // A number field is stepped and typed into.
-    assert_eq!(
-        actions(&h, "#n"),
-        [Focus, Increment, Decrement, SetValue, ScrollIntoView]
-    );
+    // A number field is typed into.
+    assert_eq!(actions(&h, "#n"), [Focus, SetValue, ScrollIntoView]);
     // Stepping is arrow keys on the focused control: one that takes no
     // focus is not offered it.
     assert_eq!(actions(&h, "#s"), [ScrollIntoView]);

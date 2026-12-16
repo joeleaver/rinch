@@ -45,8 +45,10 @@ pub(crate) fn add_actions(node: &Node, role: Role, ak: &mut AkNode, hidden: bool
         ak.add_action(Action::Click);
     }
     // Stepped by arrow keys on the focused control, so only one that takes
-    // focus.
-    if focusable && matches!(role, Role::Slider | Role::SpinButton) {
+    // focus, and only an app's own control (`role=slider`/`spinbutton`
+    // with a key handler): rinch does not step a native range or number
+    // `<input>` from the keyboard, so offering it there would do nothing.
+    if focusable && node.tag() != Some("input") && matches!(role, Role::Slider | Role::SpinButton) {
         ak.add_action(Action::Increment);
         ak.add_action(Action::Decrement);
     }
