@@ -51,6 +51,10 @@ pub(crate) struct DeviceParams {
     /// basis every `rem` length resolves against (#279). Kept in sync by
     /// `sync_root_font_size` whenever the root element is (re)cascaded.
     pub root_font_size: f32,
+    /// The root element's line height in CSS px, `normal` resolved against
+    /// its first available font: the basis every `rlh` length resolves
+    /// against (#3695). Kept in sync beside `root_font_size`.
+    pub root_line_height: f32,
     /// Device pixel ratio. Drives the `resolution` media features,
     /// `image-set()` candidate selection, and border-width device-pixel
     /// snapping (#211). Does not affect layout geometry: 1 CSS px stays
@@ -80,6 +84,7 @@ impl Default for DeviceParams {
     fn default() -> Self {
         Self {
             root_font_size: 16.0,
+            root_line_height: style::values::specified::font::FONT_MEDIUM_LINE_HEIGHT_PX,
             device_pixel_ratio: 1.0,
             root_style: None,
             font_metrics: Default::default(),
@@ -127,6 +132,7 @@ pub(crate) fn build_device(width: f32, height: f32, params: &DeviceParams) -> De
     // A fresh Device starts at the 16px initial — restore the root element's
     // font-size so a rebuild doesn't erase the `rem` basis.
     device.set_root_font_size(params.root_font_size);
+    device.set_root_line_height(params.root_line_height);
     // …and the root style the other root-relative units read.
     if let Some(root_style) = &params.root_style {
         device.set_root_style(root_style);
@@ -250,6 +256,11 @@ pub struct RinchDocument {
     /// ([`Node::uses_viewport_units`](crate::node::Node)); until then a resize
     /// restyles nothing.
     pub(crate) viewport_units_used: bool,
+    /// Whether any cascade so far read the root's line height (an `rlh` in a
+    /// descendant), on this Device or an earlier one, as `viewport_units_used`
+    /// is for viewport units. Until then a change of it restyles nothing
+    /// (`sync_root_font_size`).
+    pub(crate) root_line_height_used: bool,
     /// Whether any loaded stylesheet has a `::before` rule — refreshed after
     /// every stylist flush. When it has none, no element pays a `::before`
     /// matching pass.

@@ -1850,8 +1850,8 @@ Three more such breaks, all Chrome 156's (`tests/it/line_breaking/nowrap_seam_br
 ## Stylo Fork
 
 **Carried since 2026-12-15** (for #3604). rinch depends on Stylo from
-https://github.com/joeleaver/stylo-fork, pinned by rev (`7144da7b7886acea52781a6ae41ac6f60b63b531`,
-the merge of fork PR joeleaver/stylo-fork#7 into `rinch-patch`) in the root `Cargo.toml`'s
+https://github.com/joeleaver/stylo-fork, pinned by rev (`95a281be65ec6210de7dba50f6d7574b4163c82f`,
+the merge of fork PR joeleaver/stylo-fork#8 into `rinch-patch`) in the root `Cargo.toml`'s
 `[workspace.dependencies]`: `stylo`, `stylo_traits`, `stylo_dom`, `stylo_atoms`,
 `stylo_static_prefs`, `servo_arc` and `selectors` all name the same repository and rev, so every
 Stylo-family crate (with `stylo_derive`, `stylo_malloc_size_of`, `to_shmem` and
@@ -1976,10 +1976,28 @@ The fork's commits on top of the tag:
 
    Item 7's postponement is left for a winner decided by a `var()` that substitutes a revert
    keyword or by cascade flags, and for a chain through `attr()`, whose value keeps its edges.
-   Outside the pass, the `FontUnits` node still has edges to every font-size declaration, an
-   overridden one too (#3698). Tests in `parent_font_chains_3688_tests.rs`, against Chrome
-   159; each fails on `91fb4014` or on an earlier commit of the PR. In `lh` tests the parent gets
-   an explicit line-height: `lh` against `normal` reads 0 in rinch (#3695).
+   Outside the pass, the nodes' edges are item 9's. Tests in `parent_font_chains_3688_tests.rs`,
+   against Chrome 159; each fails on `91fb4014` or on an earlier commit of the PR.
+9. **`line-height: normal` is the font's, and a node's cycle edges are its winner's** (fork PR
+   #8, `95a281be`, rinch #3695 and #3698; not upstream).
+   - Servo's `Device::calc_line_height` answered 0 for `normal`, so `lh` and `rlh` against it
+     were 0. `FontMetricsProvider` has a required `query_normal_line_height`, which rinch answers
+     (`crate::font_metrics`) with the first available font's ascent, descent and line gap at the
+     used size, each rounded to whole pixels, then summed: the height parley's quantized layout
+     gives a line of it, and Chrome 159's (Inter 13px is 16, not 15.73). Asking marks font
+     metrics used. rinch also hands the Device the root's line height
+     (`sync_root_line_height`, beside the `rem` basis), so a descendant's `rlh` reads it; before,
+     it read Stylo's initial 19.2px. A change of it restyles every descendant once some style has
+     read it (`root_line_height_used`, `full_restyle_root_line_height`).
+   - Outside item 8's pass, the `FontUnits`, `LhUnits` and `ColorScheme` nodes had edges to
+     every declaration recorded for them, overridden ones too, and `FontUnits` to line-height's.
+     `cycle_declarations` keeps each node's own property's winning declaration, and the next while
+     one may substitute a revert keyword (a fallback or an `attr()`): an overridden `font-size:
+     var(--y)` or `line-height: var(--y)` puts `--y` in no cycle, nor does `--y: 1em; line-height:
+     var(--y)`, as in Chrome.
+
+   Tests in `line_height_units_3695_3698_tests.rs`, against Chrome 159; all four fail on
+   `7144da7b`.
 
 ## tiny-skia Fork
 

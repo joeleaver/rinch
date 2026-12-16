@@ -2572,7 +2572,9 @@ it matched Chrome 157 for Times New Roman, Arial, Georgia, Verdana, Courier New
 and DejaVu Sans/Serif/Mono at 11-24px. The unhinted top rounded to a pixel did
 not (Times New Roman 16px `10ex`: 70, Chrome 80). `ch`
 is the `0` advance and `ic` the `水` advance, unrounded, `None` when the face
-lacks the glyph. The provider is `Sync` and cannot borrow the document's
+lacks the glyph. `line-height: normal`, which `lh` and `rlh` read (#3695), is
+the face's ascent, descent and line gap at the used size, each rounded to whole
+pixels (Chrome's line, and parley's), `1.2em` before the face is resolved. The provider is `Sync` and cannot borrow the document's
 `font_cx`, so it answers from a per-document cache (`DeviceParams::font_metrics`)
 of faces (`ResolvedFace`) keyed by family list, weight and style. A variable
 face also keeps its metrics per location asked for, keyed on what the

@@ -132,6 +132,11 @@ fn every_rinch_dom_counter_fires_somewhere() {
     // and the inline block restyles the element on its own.)
     doc.set_attribute(p, "class", "late");
     doc.resolve_layout(VP.0, VP.1);
+    // A reader of the root's line height, for the restyle below (#3695).
+    let rlh = doc.create_element("div");
+    doc.set_attribute(rlh, "style", "width: 1rlh");
+    doc.append_child(body, rlh);
+    doc.resolve_layout(VP.0, VP.1);
     // Whole-document restyles by each reason rinch-dom can be asked for.
     // A `<style>` whose rule Stylo cannot bucket by id/class/tag (`:root`) is
     // one (a `.class` rule matching nothing restyles nothing since #884). It
@@ -147,6 +152,9 @@ fn every_rinch_dom_counter_fires_somewhere() {
     // 800 -> 801 flips the `min-width: 801px` query: a full restyle.
     doc.resolve_layout(VP.0 + 1.0, VP.1);
     // 801 -> 802 flips nothing: only the `vw` user restyles.
+    doc.resolve_layout(VP.0 + 2.0, VP.1);
+    // The root's line height alone, which the `rlh` above read.
+    doc.load_css("html { line-height: 30px; }");
     doc.resolve_layout(VP.0 + 2.0, VP.1);
     // A structural change (scoped), then a bare whole-document request.
     let extra = doc.create_element("div");
@@ -178,6 +186,7 @@ fn every_rinch_dom_counter_fires_somewhere() {
         FullRestyleStylesheet,
         FullRestyleDpr,
         FullRestyleRootFontSize,
+        FullRestyleRootLineHeight,
         StyleInvalidations,
         RelativeInvalidations,
         ViewportUnitRestyles,

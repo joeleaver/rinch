@@ -237,13 +237,13 @@ parley = { version = "0.12.0", git = "https://github.com/joeleaver/parley-fork",
 # v0.22.0 tag plus the commits listed in docs/internals/dependencies.md
 # "Stylo Fork". Every Stylo-family crate comes from this one checkout; the
 # `[patch.crates-io]` entry for `selectors` below must name the same rev.
-stylo = { version = "0.22.0", git = "https://github.com/joeleaver/stylo-fork", rev = "7144da7b7886acea52781a6ae41ac6f60b63b531" }
-stylo_traits = { version = "0.22.0", git = "https://github.com/joeleaver/stylo-fork", rev = "7144da7b7886acea52781a6ae41ac6f60b63b531" }
-stylo_dom = { version = "0.22.0", git = "https://github.com/joeleaver/stylo-fork", rev = "7144da7b7886acea52781a6ae41ac6f60b63b531" }
-stylo_atoms = { version = "0.22.0", git = "https://github.com/joeleaver/stylo-fork", rev = "7144da7b7886acea52781a6ae41ac6f60b63b531" }
-stylo_static_prefs = { version = "0.22.0", git = "https://github.com/joeleaver/stylo-fork", rev = "7144da7b7886acea52781a6ae41ac6f60b63b531" }
-servo_arc = { version = "0.5.0", git = "https://github.com/joeleaver/stylo-fork", rev = "7144da7b7886acea52781a6ae41ac6f60b63b531" }
-selectors = { version = "0.41.0", git = "https://github.com/joeleaver/stylo-fork", rev = "7144da7b7886acea52781a6ae41ac6f60b63b531" }
+stylo = { version = "0.22.0", git = "https://github.com/joeleaver/stylo-fork", rev = "95a281be65ec6210de7dba50f6d7574b4163c82f" }
+stylo_traits = { version = "0.22.0", git = "https://github.com/joeleaver/stylo-fork", rev = "95a281be65ec6210de7dba50f6d7574b4163c82f" }
+stylo_dom = { version = "0.22.0", git = "https://github.com/joeleaver/stylo-fork", rev = "95a281be65ec6210de7dba50f6d7574b4163c82f" }
+stylo_atoms = { version = "0.22.0", git = "https://github.com/joeleaver/stylo-fork", rev = "95a281be65ec6210de7dba50f6d7574b4163c82f" }
+stylo_static_prefs = { version = "0.22.0", git = "https://github.com/joeleaver/stylo-fork", rev = "95a281be65ec6210de7dba50f6d7574b4163c82f" }
+servo_arc = { version = "0.5.0", git = "https://github.com/joeleaver/stylo-fork", rev = "95a281be65ec6210de7dba50f6d7574b4163c82f" }
+selectors = { version = "0.41.0", git = "https://github.com/joeleaver/stylo-fork", rev = "95a281be65ec6210de7dba50f6d7574b4163c82f" }
 
 # CRDT for collaborative editing (rinch-editor-collab, and rinch-editor-view's
 # tests): yrs 0.28.2 from joeleaver/yrs-fork, branch `rinch-patch`, pinned to one
@@ -269,4 +269,4 @@ notify = "7"
 # was removed (#1955; rinch renders to an Rgba8Unorm intermediate, whose
 # STORAGE_BINDING WebGPU guarantees), and winit is the dependency above (#1962).
 [patch.crates-io]
-selectors = { git = "https://github.com/joeleaver/stylo-fork", rev = "7144da7b7886acea52781a6ae41ac6f60b63b531" }
+selectors = { git = "https://github.com/joeleaver/stylo-fork", rev = "95a281be65ec6210de7dba50f6d7574b4163c82f" }
