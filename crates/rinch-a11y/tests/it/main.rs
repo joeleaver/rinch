@@ -4,4 +4,5 @@
 mod editor;
 mod incremental;
 mod mapping;
+mod moved;
 mod support;

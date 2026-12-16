@@ -39,11 +39,30 @@ that exercises it.
 
 Two things the design recorded are not recorded:
 
-- **Restyles and moved boxes.** `tree.hit_cache.generation()` already moves on
-  every style resolution, layout, scroll and box-moving mutation, so
-  `A11yTree` compares it with the one it last saw and runs its hidden/bounds
-  walk only when it moved. The walk skips a hidden node's subtree, whose nodes
-  carry no bounds (`derive::under_hidden`).
+- **Restyles and moved boxes.** The damage path already lists them: every
+  layout that moves or resizes a box, restyle, animation tick, scroll and
+  attribute write pushes the node onto `damage.paint_dirty_nodes` for the
+  paint, and a whole-document restyle (theme, stylesheet, viewport media flip)
+  calls `note_full_restyle`. `NodeTree::take_a11y_moves` hands `A11yTree` the
+  entries pushed since it last took them (#3672). The paint drains that list
+  on its own schedule, so the recorder keeps a watermark into it, and
+  `consume_paint_dirty` copies the entries past it into the recorder before
+  draining (`note_a11y_paint_consumed`, one branch while off);
+  `note_full_restyle` sets the recorder's `everything`.
+  The hidden/bounds walk (`rinch-a11y/src/tree/moved.rs`) starts at those
+  nodes, not at the root. Each sent element keeps the `Frame` it handed its
+  children when the walk last looked (painted origin, composed transform,
+  scroll offset); the walk goes into a node's children only when that frame
+  changed, and otherwise only into its inline content (`ifc_root` set), which
+  a re-laid-out root places without pushing. An anonymous block box, in no
+  node's `children`, stands for its run's members. A node shown again has its
+  whole subtree walked, since roots under a hidden node are dropped. Text
+  nodes are not visited (they carry no bounds). `everything` walks the whole
+  tree. The `a11y_bounds_visits` counter counts the nodes visited;
+  `crates/rinch-a11y/tests/it/moved.rs` pins it: a scroll visits the
+  scroller and its rows (31 of a 105-node page that the old
+  generation-gated walk visited whole on every such turn), a restyle of one
+  box visits 1.
 - **Created nodes and `id` writes.** A raw id carries its slot's generation, so
   a reused slot is a new AccessKit id. A node whose `id` or `for` changed is in
   `attrs`; the tree re-indexes those before deriving.

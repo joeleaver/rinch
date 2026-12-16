@@ -60,7 +60,11 @@ impl Harness {
     /// (`None`: no update).
     pub fn sync(&mut self) -> Option<usize> {
         self.doc.resolve_layout(W, H);
-        let update = self.a11y.update(&mut self.doc.tree, self.focus)?;
+        let Some(update) = self.a11y.update(&mut self.doc.tree, self.focus) else {
+            // Nothing sent: what was sent before must still be right.
+            self.assert_matches_full_rebuild();
+            return None;
+        };
         assert!(update.tree.is_none(), "a later update is an increment");
         let sent = update.nodes.len();
         self.consumer.update_and_process_changes(update, &mut Quiet);

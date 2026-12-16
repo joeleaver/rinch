@@ -183,11 +183,12 @@ branch, no counter, no allocation. Active, it records
 
 A node whose `id` or `for` changed is among `attrs`, and the tree re-indexes
 those before it derives anything, so a name that moves with an id needs no
-flag of its own. Whether a frame restyled or moved a box is not recorded
-either: `NodeTree::hit_cache`'s generation already says so (style
-resolution, layout, scrolling and every mutation that can move a box bump
-it), so the tree compares it with the one it last saw, and the hidden and
-bounds walk (3.2) runs only on frames that moved it. A slab id carries its
+flag of its own. Which boxes a frame restyled or moved is not recorded
+either: the damage path already lists them for the paint
+(`paint_dirty_nodes`, and `note_full_restyle` for a whole-document restyle),
+and `NodeTree::take_a11y_moves` hands the tree what was pushed there since it
+last looked; the recorder keeps what a paint drained in between (#3672).
+The hidden and bounds walk (3.2) starts at those nodes. A slab id carries its
 slot's generation, so an id freed and its slot reused is a different id and
 needs no record of creations.
 
@@ -201,10 +202,13 @@ Once per turn, after layout (where `sync_a11y` sits today), the shell calls
 `A11yTree::update(&doc, focus) -> Option<TreeUpdate>`:
 
 1. take the recorder's sets (leaving it empty and allocated);
-2. a frame that moved the hit-cache generation walks the emitted nodes once and compares each one's
-   `hidden` and `bounds` with what it last sent: changed nodes join `attrs`.
-   This is the one walk proportional to the tree, and it happens only on a
-   frame that restyled or moved something while an AT listens;
+2. from each node the damage path marked since the last turn, compare
+   `hidden` and `bounds` with what was last sent: changed nodes join `attrs`.
+   The walk goes on into a node's children only when what it hands them (its
+   painted origin, composed transform and scroll offset) changed since the
+   walk last looked, into its inline content always, and into a subtree that
+   showed again whole. A scroll visits the scroller's content, a restyle the
+   restyled box; only a whole-document restyle walks every node (#3672);
 3. extend `attrs` by the dependents of `attrs`, `children` and the hidden
    flips (2.3);
 4. re-derive `children` parents (forget, then emit, 2.1), then each `attrs`

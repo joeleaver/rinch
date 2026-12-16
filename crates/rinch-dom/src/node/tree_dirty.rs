@@ -64,6 +64,7 @@ impl NodeTree {
             self.perf.full_restyle(reason);
         }
         self.damage.whole_document_damaged = true;
+        self.note_a11y_everything();
         // Whatever caused it is something every cascade reads.
         self.cascade_sharing.clear();
     }
