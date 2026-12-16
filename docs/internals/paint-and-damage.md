@@ -1251,7 +1251,10 @@ the browser.
   within `max(0.5, 1 / scale)` px. A line or key glide that stops short of its
   target settles from where it stopped. Windows touchpads come through
   DirectManipulation (`shell/rinch_runtime/windows_touchpad.rs`, untested on
-  Windows). `animation_deadline` includes the next settle, so
+  Windows, linted by `check-windows`); a window whose setup failed keeps wheel
+  messages until the shell drops it, when `WinitWindow`'s `Drop` forgets it,
+  so a later window with the same handle is set up afresh (#3686:
+  `touchpad_failures.rs`). `animation_deadline` includes the next settle, so
   the loop wakes for it. A scroll into view aligns the target, then snaps with
   `End`.
 - **Events** (#3694, design §5). `SnapRecord` keeps `reported`, `heading`

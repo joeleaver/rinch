@@ -3,7 +3,7 @@ name: CI
 # The per-PR tier (docs/internals/ci.md): the checks a pull request into
 # `develop` merges on, so they have to catch most mistakes in minutes. Lints
 # (`fmt`, `clippy`, `clippy-wasm`, `clippy-android`, `check-android`,
-# `check-macos`, `check-freebsd`), the tests of what the PR changed
+# `check-macos`, `check-freebsd`, `check-windows`), the tests of what the PR changed
 # (`test-changed (…)`), and Documentation's `docs (rustdoc)` (docs.yml). The
 # full suite runs once the PR lands, on the push to `develop` (landing.yml).
 #
@@ -297,6 +297,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/lint/check-freebsd
+
+  check-windows:
+    runs-on: ubuntu-24.04
+    # No cargo cache, so no `actions: write` (.github/actions/lint/check-windows).
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/lint/check-windows
 
   fmt:
     runs-on: ubuntu-24.04

@@ -9,8 +9,8 @@ full suite. Three tiers of checks:
 
 | Tier | Runs on | Checks (exact names) |
 |---|---|---|
-| **Per-PR** (`ci.yml`, `docs.yml`) | every pull request into `develop` | `fmt`, `clippy`, `clippy-wasm`, `clippy-android`, `check-android`, `check-macos`, `check-freebsd`, `test-changed (unit)`, `test-changed (integration-1)`, `test-changed (integration-2)`, `test-changed (feature-gated)`, `test-changed (feature-gated-2)`, `docs (rustdoc)` |
-| **Landing** (`landing.yml`) | every push to `develop` (a merged PR); a pull request into `main` | `test (unit)`, `test (integration-1)`, `test (integration-2)`, `test (feature-gated)`, `test (feature-gated-2)`, `test-wasm`, `docs (full)`, and the lints again: `fmt`, `clippy`, `clippy-wasm`, `clippy-android`, `check-android`, `check-macos`, `check-freebsd` |
+| **Per-PR** (`ci.yml`, `docs.yml`) | every pull request into `develop` | `fmt`, `clippy`, `clippy-wasm`, `clippy-android`, `check-android`, `check-macos`, `check-freebsd`, `check-windows`, `test-changed (unit)`, `test-changed (integration-1)`, `test-changed (integration-2)`, `test-changed (feature-gated)`, `test-changed (feature-gated-2)`, `docs (rustdoc)` |
+| **Landing** (`landing.yml`) | every push to `develop` (a merged PR); a pull request into `main` | `test (unit)`, `test (integration-1)`, `test (integration-2)`, `test (feature-gated)`, `test (feature-gated-2)`, `test-wasm`, `docs (full)`, and the lints again: `fmt`, `clippy`, `clippy-wasm`, `clippy-android`, `check-android`, `check-macos`, `check-freebsd`, `check-windows` |
 | **Release** (`release.yml`, `perf.yml`) | every push to `main` (a promotion), nightly on `develop`, by hand; `test-gpu` and `vp8-bindings` also on a pull request into `main` | `test-gpu (lavapipe)`, `vp8-bindings (newest libclang)`, `instruction-counts` (and its `comment`) |
 
 The landing run also runs the per-PR lints again, on the merged commit, so that one run holds
@@ -21,13 +21,13 @@ visual tests (`visual-tests.yml`) are dispatch-only. The docs deploy runs on a p
 **Required checks.**
 
 - **`develop`** requires the per-PR tier: `fmt`, `clippy`, `clippy-wasm`, `clippy-android`,
-  `check-android`, `check-macos`, `check-freebsd`, `test-changed (unit)`,
+  `check-android`, `check-macos`, `check-freebsd`, `check-windows`, `test-changed (unit)`,
   `test-changed (integration-1)`, `test-changed (integration-2)`,
   `test-changed (feature-gated)`, `test-changed (feature-gated-2)`, `docs (rustdoc)`.
 - **`main`** requires the landing tier and the lints: `test (unit)`, `test (integration-1)`,
   `test (integration-2)`, `test (feature-gated)`, `test (feature-gated-2)`, `test-wasm`,
   `docs (full)`, `fmt`, `clippy`, `clippy-wasm`, `clippy-android`, `check-android`,
-  `check-macos`, `check-freebsd`. All of them are jobs of the one `landing.yml` run on the push to `develop`
+  `check-macos`, `check-freebsd`, `check-windows`. All of them are jobs of the one `landing.yml` run on the push to `develop`
   and attach to that commit, so the promotion push of that commit satisfies them (next section).
   `main` must not require a pull request, or the promotion push is refused.
 - The release tier is not required: it runs *after* promotion. A release is cut only from a
@@ -332,6 +332,7 @@ check (and a landing lint again), with its steps in `.github/actions/lint/<name>
 | `check-android`, `clippy-android` | `aarch64-linux-android`, `x86_64-linux-android` | the Android shell and `rinch-android`'s JNI half |
 | `check-macos` | `aarch64-apple-darwin`, `x86_64-apple-darwin` | the macOS desktop shell (panel, native menu bar, tray, notifications) |
 | `check-freebsd` | `x86_64-unknown-freebsd` | the desktop shell on the BSDs (#3673) |
+| `check-windows` | `x86_64-pc-windows-msvc` | the Windows desktop shell (the DirectManipulation touchpad, native menus, tray, notifications, hotkeys, overlays; #3686) |
 
 **`check-freebsd`.** winit's X11 and Wayland backends run on FreeBSD, DragonFly, NetBSD and
 OpenBSD, and rinch has code for them under `cfg(any(target_os = "linux", target_os = "freebsd",
@@ -362,6 +363,26 @@ cargo clippy -p rinch --lib --tests --target x86_64-unknown-freebsd \
   -- -D warnings
 cargo clippy -p rinch --lib --tests --target x86_64-unknown-freebsd -- -D warnings
 cargo clippy -p rinch --lib --tests --target x86_64-unknown-freebsd --no-default-features \
+  --features windowing -- -D warnings
+```
+
+**`check-windows`.** The code under `cfg(target_os = "windows")` (a precision touchpad's scroll
+through DirectManipulation, `shell/rinch_runtime/windows_touchpad`, #3658; the native menus and
+the menu bar a borderless window draws; the tray, notifications, global hotkeys, overlay windows,
+the held-buttons query, reduced motion, text rasterization; the `windows`/`windows-sys`
+dependency tables) was built by no job until #3686, so it was compile-checked only by hand. It
+checks `rinch --lib --tests` for `x86_64-pc-windows-msvc` in `check-freebsd`'s three feature sets
+(every optional feature rinch supports there, the bare defaults, the bare `windowing`). A check
+does not link, so no MSVC tools or Windows SDK are needed, and no system package either. No cargo
+cache, as for `check-freebsd`. Locally:
+
+```bash
+rustup target add x86_64-pc-windows-msvc
+cargo clippy -p rinch --lib --tests --target x86_64-pc-windows-msvc \
+  --features system-tray,components,theme,file-dialogs,clipboard,a11y,video,html,notifications,global-hotkeys \
+  -- -D warnings
+cargo clippy -p rinch --lib --tests --target x86_64-pc-windows-msvc -- -D warnings
+cargo clippy -p rinch --lib --tests --target x86_64-pc-windows-msvc --no-default-features \
   --features windowing -- -D warnings
 ```
 
@@ -506,7 +527,7 @@ correctness resting on mtimes again.
   decision's tests. Next section: why.
 - Each job has its own `shared-key` (`clippy`, `clippy-wasm`, `clippy-android`,
   `test-wasm-deps-opt1`, `android`, `macos`, `test-deps-opt1`, `test-gpu-deps-opt1`, `docs`,
-  `perf`, `visual`). `check-freebsd` has no cargo cache: the 10 GB was already full when it was
+  `perf`, `visual`). `check-freebsd` and `check-windows` have no cargo cache: the 10 GB was already full when the first was
   added (10.8 GB in use on 2026-12-15, `test-gpu-deps-opt1`'s entry evicted), and it builds cold
   well inside the per-PR tier's longest job ("The cross-platform lints"). The key also hashes
   the toolchain, every `Cargo.toml`/`Cargo.lock` and the `CARGO_*`/`RUST*` environment. The
