@@ -172,7 +172,7 @@ a bare `RinchApp`, an embed host's, still starts `true`): before #2731 the app
 believed a window focused before the system's keyboard enter, while
 `window_focused()` (#1770) already said it was not — so the IME and the caret
 blink also wait for the enter now. Web: four capture listeners on the document
-(`dispatch_focus_attr`, `event_delegation.rs`) run the target's
+(`dispatch_focus_attr`, `event_delegation/attr_dispatch.rs`) run the target's
 `data-onfocus`/`data-onblur` and the target's and ancestors'
 `data-onfocusin`/`data-onfocusout`; the browser decides when. Known gap: the
 web editor's keyboard is a capture `<textarea>` under `<body>`, so an editor
@@ -671,7 +671,7 @@ it was aborted with the runtime's flush guard set, and later signal writes
 stopped reaching the DOM. The verb does not ask for a mutation the backend
 will refuse (`can_take`: a reference that is not the parent's child, a node
 into its own subtree), which moves nothing and keeps the focus. The ask is
-free while nothing is focused: `FOCUS_MAY_BE_HELD` (`web_document.rs`, raised
+free while nothing is focused: `FOCUS_MAY_BE_HELD` (`web_document/focus_state.rs`, raised
 by `focusin`, lowered by a `focusout` that leaves `activeElement` at `<body>`)
 answers with no JS call, and a text write to a text node asks only `nodeType`.
 A modified field's `onchange` runs from that blur only while its handler is
@@ -985,7 +985,7 @@ register_focus_target(
   fall back around it) and **`find_scrollbar_hit`**, so the page's #178 thumb
   cannot be dragged either. Nothing is restyled: the page does not reflow and
   keeps its `scroll_offset`. Web sets `overflow: hidden` on the real `<html>`
-  (page-global and counted in `web_document.rs`, previous inline value saved and
+  (page-global and counted in `web_document/scroll_lock.rs`, previous inline value saved and
   restored), because rinch cannot gate the browser's own wheel. **The
   divergence to know:** web removes the page's *scrollbar* too, so a classic
   (non-overlay) scrollbar there shifts the layout on open; on desktop a locked
