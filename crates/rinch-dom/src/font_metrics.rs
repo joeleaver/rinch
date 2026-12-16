@@ -275,6 +275,12 @@ struct State {
     /// Keys queried since the last [`FontMetricsCache::resolve_pending`],
     /// not yet resolved.
     pending: Vec<MetricsKey>,
+    /// How many times [`FontMetricsCache::clear`] has run: an answer read
+    /// before a clear is not kept as [`Self::last_line`] after it.
+    clears: u64,
+    /// The last normal line answered, for the next element of the same font
+    /// ([`normal_line::LastLine`]).
+    last_line: Option<normal_line::LastLine>,
 }
 
 /// One document's font metrics, shared by every [`Device`] built for it.
@@ -283,9 +289,6 @@ struct State {
 #[derive(Debug, Default)]
 pub(crate) struct FontMetricsCache {
     state: Mutex<State>,
-    /// The last normal line answered, for the next element of the same font
-    /// ([`normal_line::LastLine`]).
-    last_line: Mutex<Option<normal_line::LastLine>>,
 }
 
 impl FontMetricsCache {
@@ -362,7 +365,8 @@ impl FontMetricsCache {
         let had = !state.resolved.is_empty();
         state.resolved.clear();
         state.pending.clear();
-        *self.last_line.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        state.last_line = None;
+        state.clears += 1;
         had
     }
 }

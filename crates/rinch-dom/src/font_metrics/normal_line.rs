@@ -50,11 +50,15 @@ impl FontMetricsCache {
         let asked = |last: &LastLine| {
             last.size == size.to_bits() && last.dpr == dpr.to_bits() && last.font == *font
         };
-        if let Some(last) = &*self.last_line.lock().unwrap_or_else(|e| e.into_inner())
-            && asked(last)
-        {
-            return Some(last.line);
-        }
+        let clears = {
+            let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(last) = &state.last_line
+                && asked(last)
+            {
+                return Some(last.line);
+            }
+            state.clears
+        };
         let (m, used) = self.lookup(font, size, dpr)?;
         let per_em = used / size;
         let line = NormalLine {
@@ -62,12 +66,16 @@ impl FontMetricsCache {
             descent: m.descent * per_em,
             line_gap: m.line_gap * per_em,
         };
-        *self.last_line.lock().unwrap_or_else(|e| e.into_inner()) = Some(LastLine {
-            font: font.clone(),
-            size: size.to_bits(),
-            dpr: dpr.to_bits(),
-            line,
-        });
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        // Not an answer read from a face a clear has since dropped.
+        if state.clears == clears {
+            state.last_line = Some(LastLine {
+                font: font.clone(),
+                size: size.to_bits(),
+                dpr: dpr.to_bits(),
+                line,
+            });
+        }
         Some(line)
     }
 }
