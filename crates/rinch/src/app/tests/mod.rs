@@ -46,6 +46,7 @@ mod color_input_dismiss_465_tests;
 mod component_attrs_433_tests;
 mod component_backdrop_in_transform_1372_tests;
 mod component_class_717_tests;
+mod component_focus_ring_3739_tests;
 mod component_prop_707_tests;
 mod component_radius_tests;
 #[cfg(software_shell)]
@@ -347,6 +348,7 @@ mod popover_replace_3662_tests;
 #[cfg(software_shell)]
 mod popover_select_2149_tests;
 mod popup_backdrop_hit_tests;
+mod range_pointer_3730_tests;
 #[cfg(all(software_shell, feature = "windowing"))]
 mod rehover_2766_tests;
 #[cfg(feature = "windowing")]

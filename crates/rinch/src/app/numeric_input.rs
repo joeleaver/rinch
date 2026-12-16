@@ -62,7 +62,7 @@ impl RinchApp {
                 .filter(|&v| v != current)
         };
         if let Some(v) = next {
-            self.write_range_value(id, v);
+            self.write_range_value(id, v, true);
         }
         true
     }
@@ -88,18 +88,20 @@ impl RinchApp {
             Some(range.range_value(Some(value))).filter(|&v| v != current)
         };
         if let Some(v) = next {
-            self.write_range_value(id, v);
+            self.write_range_value(id, v, true);
         }
         true
     }
 
     /// Write a range input's new value and tell the app: `oninput`, then
-    /// `onchange`, each the nearest one up from the input (`input` and
-    /// `change` bubble on the web), dispatched with no borrow held.
-    fn write_range_value(&mut self, id: u64, value: f64) {
+    /// (`change`) `onchange`, each the nearest one up from the input
+    /// (`input` and `change` bubble on the web), dispatched with no borrow
+    /// held. A pointer drag fires only `oninput` per move, and `onchange`
+    /// at the release ([`Self::release_range_drag`]).
+    pub(super) fn write_range_value(&mut self, id: u64, value: f64, change: bool) {
         let Some(doc) = self.doc.clone() else { return };
         let text = format_number(value);
-        let (input, change) = {
+        let (input, change_handler) = {
             let mut d = doc.borrow_mut();
             // The live value: its default, which the step counts from, stays.
             d.set_live_value(id, &text);
@@ -112,8 +114,15 @@ impl RinchApp {
         if let Some(hid) = input {
             events::dispatch_input_event(events::EventHandlerId(hid), text.clone());
         }
-        if let Some(hid) = change {
-            events::dispatch_input_event(events::EventHandlerId(hid), text);
+        if change {
+            // A key during a pointer drag commits its value: the release
+            // owes a `change` only for a move after it (Chrome fires one).
+            if let Some(drag) = self.range_drag.as_mut().filter(|d| d.node == id) {
+                drag.start = value;
+            }
+            if let Some(hid) = change_handler {
+                events::dispatch_input_event(events::EventHandlerId(hid), text);
+            }
         }
         self.scene_dirty = true;
     }

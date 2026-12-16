@@ -30,6 +30,7 @@ impl RinchApp {
             paint_layout_cx: parley::LayoutContext::new(),
             cursor_pos: None,
             scrollbar_drag: None,
+            range_drag: None,
             pending_drag: None,
             active_dnd: None,
             drag_over_surface: None,

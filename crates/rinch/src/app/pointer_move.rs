@@ -232,6 +232,12 @@ impl RinchApp {
             return;
         }
 
+        // A drag on a native range input holds the pointer (#3730).
+        if self.drag_range_to(x, y) {
+            actions.push(AppAction::RequestRedraw);
+            return;
+        }
+
         // Handle read-only text selection drag
         if self.text_selecting
             && let Some(sel) = &mut self.text_selection

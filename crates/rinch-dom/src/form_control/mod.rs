@@ -56,6 +56,7 @@
 mod content_sizing;
 mod line;
 mod primary_font;
+pub mod range_track;
 mod scroll;
 pub mod step;
 mod text_geometry;

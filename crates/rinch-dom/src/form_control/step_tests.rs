@@ -26,6 +26,44 @@ fn numbers_parse_as_html_reads_them() {
     ] {
         assert_eq!(parse_number(bad), None, "{bad:?}");
     }
+}
+
+/// The edges of the grammar, each as Chrome 159 answers it: a number input
+/// keeps the value it parses and empties one it does not (#3729). A `.` with
+/// no fraction digits is a number before an exponent (Firefox 162 says it is
+/// none, as HTML's grammar does), and an exponent too long for any integer is
+/// still a number: 0, when it is negative or the mantissa is 0.
+#[test]
+fn numbers_parse_at_the_grammars_edges_as_chrome_reads_them() {
+    assert_eq!(parse_number("1.e5"), Some((100000.0, 0)));
+    assert_eq!(parse_number("-1.e5"), Some((-100000.0, 0)));
+    assert_eq!(parse_number("1.E5"), Some((100000.0, 0)));
+    assert_eq!(parse_number("1.e-5"), Some((0.00001, 5)));
+    assert_eq!(parse_number("1e+5"), Some((100000.0, 0)));
+    assert_eq!(parse_number("01.50"), Some((1.5, 2)));
+    assert_eq!(parse_number("1e-400"), Some((0.0, 20)));
+    assert_eq!(parse_number("1e-9999999999"), Some((0.0, 20)));
+    assert_eq!(parse_number("0e9999999999"), Some((0.0, 0)));
+    assert_eq!(
+        parse_number(&format!("0.{}1", "0".repeat(400))),
+        Some((0.0, 20))
+    );
+    for bad in [
+        ".e5",
+        "-.e5",
+        "1.e",
+        "1e+",
+        "1e-",
+        "1e--5",
+        "1e5.0",
+        "1..5",
+        "1e99999",
+        "1e9999999999",
+        "\u{ff11}",
+    ] {
+        assert_eq!(parse_number(bad), None, "{bad:?}");
+    }
+    assert_eq!(parse_number(&format!("1{}", "0".repeat(400))), None);
     assert_eq!(format_number(3.0), "3");
     assert_eq!(format_number(-0.0), "0");
     assert_eq!(format_number(0.3), "0.3");

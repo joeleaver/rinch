@@ -60,6 +60,8 @@ pub struct RinchApp {
     pub(crate) cursor_pos: Option<(f32, f32)>,
     /// Active scrollbar drag state.
     pub(crate) scrollbar_drag: Option<ScrollbarDrag>,
+    /// A pointer drag on a native range input (#3730, `range_drag`).
+    pub(crate) range_drag: Option<range_drag::RangeDrag>,
     /// Pending drag-and-drop: mousedown on draggable, awaiting threshold.
     pub(crate) pending_drag: Option<PendingDrag>,
     /// Active drag-and-drop: threshold crossed, snapshot captured.

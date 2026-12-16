@@ -152,6 +152,7 @@ mod layout_pass;
 mod numeric_input;
 mod pending_work;
 mod perf_frame;
+mod range_drag;
 mod render_surfaces;
 mod rinch_app;
 mod scene_build;

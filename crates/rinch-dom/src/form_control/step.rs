@@ -11,31 +11,68 @@
 
 use crate::node::Node;
 
-/// A number as HTML's "valid floating-point number" rules read it, the way
-/// Blink's `ParseToDecimalForNumberType` does: no leading `+` or white
-/// space, no trailing `.`, finite, and in `f64`'s range. With it, how many
-/// decimal places it was written with (`1.25` two, `5e-3` three, `1e2` none).
+/// A number as Chrome reads an `<input>`'s number (Blink's
+/// `ParseToDecimalForNumberType`, measured in Chrome 159; #3729): HTML's
+/// "valid floating-point number" — an optional `-`, digits with an optional
+/// fraction (`1.25`, `.5`), an optional exponent (`e5`, `E-3`, `e+2`) — except
+/// that, as in Chrome, a `.` with no fraction digits is taken before an
+/// exponent (`1.e5` is 100000) though not at the end (`1.` is no number).
+/// Firefox follows the grammar and rejects `1.e5`; rinch follows Chrome. No
+/// leading `+` or white space, and finite: a number too large for `f64` is
+/// none, one too small is 0 (`1e-9999999999`), however long its exponent.
+/// With it, how many decimal places it was written with (`1.25` two, `5e-3`
+/// three, `1e2` none).
 pub fn parse_number(s: &str) -> Option<(f64, u32)> {
-    let first = s.chars().next()?;
-    if !(first == '-' || first == '.' || first.is_ascii_digit()) || s.ends_with('.') {
-        return None;
-    }
-    let (mantissa, exp) = match s.find(['e', 'E']) {
-        Some(i) => (&s[..i], s[i + 1..].parse::<i32>().ok()?),
-        None => (s, 0),
+    let digits = |t: &str| t.bytes().all(|b| b.is_ascii_digit());
+    let unsigned = s.strip_prefix('-').unwrap_or(s);
+    let (mantissa, exp) = match unsigned.find(['e', 'E']) {
+        Some(i) => (&unsigned[..i], Some(&unsigned[i + 1..])),
+        None => (unsigned, None),
     };
-    let digits = mantissa.strip_prefix('-').unwrap_or(mantissa);
-    let (int, frac) = digits.split_once('.').unwrap_or((digits, ""));
-    if !(int.chars().all(|c| c.is_ascii_digit()) && frac.chars().all(|c| c.is_ascii_digit()))
-        || int.is_empty() && frac.is_empty()
-    {
+    let (int, frac) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    if !digits(int) || !digits(frac) || int.is_empty() && frac.is_empty() {
         return None;
     }
-    let v: f64 = s.parse().ok()?;
+    // A trailing `.` ends no number; one before an exponent does (Chrome).
+    if exp.is_none() && mantissa.ends_with('.') {
+        return None;
+    }
+    // The exponent, saturated: its digits may run past any integer type,
+    // and the value is then 0 or out of range whatever they are.
+    let exp: i64 = match exp {
+        None => 0,
+        Some(e) => {
+            let (neg, d) = match e.as_bytes().first() {
+                Some(b'-') => (true, &e[1..]),
+                Some(b'+') => (false, &e[1..]),
+                _ => (false, e),
+            };
+            if d.is_empty() || !digits(d) {
+                return None;
+            }
+            let magnitude = d
+                .bytes()
+                .try_fold(0i64, |n, b| {
+                    n.checked_mul(10)?.checked_add((b - b'0') as i64)
+                })
+                .unwrap_or(i64::MAX)
+                .min(1 << 40);
+            if neg { -magnitude } else { magnitude }
+        }
+    };
+    // `f64`'s own parser reads the same text, its saturated exponent
+    // written back so a long one still parses.
+    let text = format!(
+        "{}{}.{}e{exp}",
+        if s.starts_with('-') { "-" } else { "" },
+        if int.is_empty() { "0" } else { int },
+        if frac.is_empty() { "0" } else { frac },
+    );
+    let v: f64 = text.parse().ok()?;
     if !v.is_finite() {
         return None;
     }
-    let places = (frac.len() as i64 - exp as i64).clamp(0, 20) as u32;
+    let places = (frac.len() as i64 - exp).clamp(0, 20) as u32;
     // `-0` is `0`.
     Some((if v == 0.0 { 0.0 } else { v }, places))
 }
@@ -188,6 +225,25 @@ impl StepRange {
             Some((v, d)) => self.clamp(self.round(v, d)),
             None => self.clamp(self.round(lo + (hi - lo) / 2.0, 1)),
         }
+    }
+
+    /// Where `value` sits along a range input's track, from 0 at its
+    /// minimum to 1 at its maximum (Blink's `ProportionFromValue`); 0 when
+    /// the range is empty.
+    pub fn range_fraction(&self, value: f64) -> f64 {
+        let (lo, hi) = (self.min.unwrap_or(0.0), self.max.unwrap_or(100.0));
+        if hi <= lo {
+            return 0.0;
+        }
+        ((value - lo) / (hi - lo)).clamp(0.0, 1.0)
+    }
+
+    /// The value at `fraction` of a range input's track, clamped onto its
+    /// range and step (Blink's `ValueFromProportion`, then `ClampValue`): the
+    /// value a pointer at that point of the track sets.
+    pub fn range_value_at(&self, fraction: f64) -> f64 {
+        let (lo, hi) = (self.min.unwrap_or(0.0), self.max.unwrap_or(100.0));
+        self.clamp(lo + fraction.clamp(0.0, 1.0) * (hi - lo))
     }
 
     /// The value a key steps a range input to from `current`, `None` for a

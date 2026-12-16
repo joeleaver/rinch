@@ -319,6 +319,7 @@ impl RinchApp {
             || self.pending_drag.is_some()
             || self.active_dnd.is_some()
             || self.scrollbar_drag.is_some()
+            || self.range_drag.is_some()
             || self.text_selecting
             || self.field_select_held()
             || !self.surface_captures.is_empty()
