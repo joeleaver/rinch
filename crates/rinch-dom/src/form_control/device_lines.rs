@@ -361,3 +361,7 @@ pub fn line_index_at(layout: &parley::layout::Layout<peniko::Brush>, y: f32) -> 
     }
     last
 }
+
+#[cfg(test)]
+#[path = "device_lines_tests.rs"]
+mod tests;
