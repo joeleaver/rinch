@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use accesskit::{Node as AkNode, Rect, Role};
+use accesskit::{Node as AkNode, Role};
 use rinch_dom::node::RawNodeId;
 use rinch_dom::{NodeKind, NodeTree};
 
@@ -17,6 +17,8 @@ pub(crate) struct Ctx<'a> {
     pub tree: &'a NodeTree,
     /// Emitted elements by `id` attribute, and `<label>`s by `for`.
     pub index: &'a Index,
+    /// The turn's places and hidden ancestors.
+    pub placement: &'a std::cell::RefCell<crate::place::Placement>,
 }
 
 /// What a node's derivation read: the subtrees (a change inside any of them
@@ -176,7 +178,7 @@ pub(crate) fn derive_node(ctx: &Ctx<'_>, raw: RawNodeId, deps: &mut Deps) -> AkN
             }
             ak
         }
-        _ if is_invisible(node) && !is_hidden(node) => invisible_node(ctx.tree, raw, node),
+        _ if is_invisible(node) && !is_hidden(node) => invisible_node(ctx, raw, node),
         _ => {
             let mut role = element_role(ctx.tree, node, &mut deps.attrs);
             let live = crate::live::live(node, role);
@@ -219,7 +221,7 @@ pub(crate) fn derive_node(ctx: &Ctx<'_>, raw: RawNodeId, deps: &mut Deps) -> AkN
             if hidden {
                 ak.set_hidden();
             }
-            place(ctx.tree, raw, node, &mut ak);
+            place(ctx, raw, node, &mut ak);
             ak
         }
     }
@@ -231,41 +233,21 @@ pub(crate) fn derive_node(ctx: &Ctx<'_>, raw: RawNodeId, deps: &mut Deps) -> AkN
 /// generic container (transparent to AT-SPI's filter) with no name, states
 /// or actions, and its own text hidden, rather than as a hidden node, which
 /// would take its whole subtree with it (#3671).
-fn invisible_node(tree: &NodeTree, raw: RawNodeId, node: &rinch_dom::Node) -> AkNode {
+fn invisible_node(ctx: &Ctx<'_>, raw: RawNodeId, node: &rinch_dom::Node) -> AkNode {
     let mut ak = AkNode::new(Role::GenericContainer);
-    place(tree, raw, node, &mut ak);
+    place(ctx, raw, node, &mut ak);
     ak
 }
 
 /// An element's bounds (none under a hidden ancestor) and its tag.
-fn place(tree: &NodeTree, raw: RawNodeId, node: &rinch_dom::Node, ak: &mut AkNode) {
-    if !under_hidden(tree, raw)
-        && let Some(b) = bounds(tree, raw)
+fn place(ctx: &Ctx<'_>, raw: RawNodeId, node: &rinch_dom::Node, ak: &mut AkNode) {
+    let mut placement = ctx.placement.borrow_mut();
+    if !placement.under_hidden(ctx.tree, raw)
+        && let Some(b) = placement.bounds(ctx.tree, raw)
     {
         ak.set_bounds(b);
     }
     if let Some(tag) = node.tag() {
         ak.set_html_tag(tag);
     }
-}
-
-/// Whether an ancestor of `raw` is hidden. A hidden subtree is out of the
-/// tree a screen reader sees, so its nodes carry no bounds, and hiding or
-/// moving it re-sends nothing inside it (design 3.2).
-pub(crate) fn under_hidden(tree: &NodeTree, raw: RawNodeId) -> bool {
-    let mut cur = tree.get(raw).and_then(|n| n.parent);
-    while let Some(p) = cur {
-        let Some(n) = tree.get(p) else { return false };
-        if n.is_element() && is_hidden(n) {
-            return true;
-        }
-        cur = n.parent;
-    }
-    false
-}
-
-/// An element's painted border box, in logical pixels in window space.
-pub(crate) fn bounds(tree: &NodeTree, raw: RawNodeId) -> Option<Rect> {
-    let r = rinch_dom::paint::painted_border_box(tree, raw, 1.0);
-    (r.width() > 0.0 || r.height() > 0.0).then(|| Rect::new(r.x0, r.y0, r.x1, r.y1))
 }

@@ -66,6 +66,24 @@ Two things the design recorded are not recorded:
   scroller and its rows (31 of a 105-node page that the old
   generation-gated walk visited whole on every such turn), a restyle of one
   box visits 1.
+- **Places and hidden ancestors, once per turn.** A node's painted box comes
+  from every box-tree ancestor's origin, transform and scroll, and whether it
+  is under a hidden subtree from every element ancestor's `hidden`. Asked one
+  node at a time (`painted_border_box`, an ancestor loop), each answer walks
+  to the root, so a turn that walked and derived N nodes D deep took N·D
+  steps. `Placement` (`rinch-a11y/src/place.rs`, #3693) keeps each
+  ancestor's answer for the turn instead: boxes and frames through
+  `rinch_dom::paint::PositionCache`, which places each node once from its
+  box-tree parent's place (top-down, as the transformed path of
+  `compute_absolute_position_and_transform` does), and hidden ancestors in
+  a map by node. The walk, every derivation and the full build read all
+  their boxes from it, so bounds compared with bounds were summed the same
+  way (the cache's top-down sum can differ from the untransformed fast
+  path's bottom-up one in the last bits). It is emptied at the end of each
+  update. `a11y_ancestor_steps` counts its answers;
+  `crates/rinch-a11y/tests/it/ancestor_steps.rs` pins it: moving 20 rows
+  under 30 divs takes 86 steps (5,456 before), building that tree 88
+  (3,621 before).
 - **Created nodes and `id` writes.** A raw id carries its slot's generation, so
   a reused slot is a new AccessKit id. A node whose `id` or `for` changed is in
   `attrs`; the tree re-indexes those before deriving.

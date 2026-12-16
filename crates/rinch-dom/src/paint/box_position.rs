@@ -141,7 +141,7 @@ fn body_transform_in(tree: &NodeTree, scale: f64, frame: Frame) -> Affine {
 /// `(0, 0)` for it. `a_fixed_inline_block_keeps_its_viewport_origin` pins the
 /// outcome, so if that ever stops being true the exemption gets added here
 /// rather than discovered in the wild.
-fn painted_origin_step(
+pub(super) fn painted_origin_step(
     tree: &NodeTree,
     node: &Node,
     off_x: f64,
@@ -410,6 +410,17 @@ pub fn rect_from_painted_box(
     rect: (f64, f64, f64, f64),
 ) -> (f64, f64, f64, f64) {
     let (x, y, transform) = compute_absolute_position_and_transform(tree, node_id, scale);
+    rect_through(x, y, transform, rect)
+}
+
+/// [`rect_from_painted_box`] for a box whose painted origin `(x, y)` and
+/// composed transform are already known (`PositionCache`).
+pub(super) fn rect_through(
+    x: f64,
+    y: f64,
+    transform: Affine,
+    rect: (f64, f64, f64, f64),
+) -> (f64, f64, f64, f64) {
     let (lx, ly, w, h) = rect;
     let corners = [(lx, ly), (lx + w, ly), (lx, ly + h), (lx + w, ly + h)]
         .map(|(cx, cy)| transform * Point::new(x + cx, y + cy));

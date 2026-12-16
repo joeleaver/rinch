@@ -31,16 +31,28 @@ pub(super) fn inline_host(tree: &NodeTree, root_id: RawNodeId) -> Option<(RawNod
 
 /// The rect a flowed inline element is painted over, in window space at
 /// `scale` (`RinchDocument::inline_element_rect`, which this measures for):
-/// the union of its fragments, each its own font's ascent and descent
-/// (`font_box`) around its line's baseline, grown by its padding and border
-/// on the sides they close, carried through its host's painted transform,
-/// less the host's scroll.
+/// [`inline_element_host_rect`] carried through its host's painted transform.
 fn inline_element_rect_with(
     tree: &NodeTree,
     span_id: RawNodeId,
     scale: f64,
     font_box: &mut dyn FnMut(&ComputedStyle) -> (f32, f32),
 ) -> Option<(f64, f64, f64, f64)> {
+    let (host, rect) = inline_element_host_rect(tree, span_id, scale, font_box)?;
+    Some(crate::paint::rect_from_painted_box(tree, host, scale, rect))
+}
+
+/// The host a flowed inline element's lines are placed in
+/// ([`inline_host`]), and the element's rect in the host's border box at
+/// `scale`: the union of its fragments, each its own font's ascent and
+/// descent (`font_box`) around its line's baseline, grown by its padding and
+/// border on the sides they close, less the host's scroll.
+fn inline_element_host_rect(
+    tree: &NodeTree,
+    span_id: RawNodeId,
+    scale: f64,
+    font_box: &mut dyn FnMut(&ComputedStyle) -> (f32, f32),
+) -> Option<(RawNodeId, (f64, f64, f64, f64))> {
     let span = tree.get(span_id)?;
     let root_id = span.ifc_root?;
     let inline = tree.get(root_id)?.text_layout.as_ref()?;
@@ -73,10 +85,8 @@ fn inline_element_rect_with(
     let bottom = f.bottom + cs.padding_bottom.to_px() + bb;
     let (host, (ox, oy)) = inline_host(tree, root_id)?;
     let (sx, sy) = tree.get(host)?.scroll_offset;
-    Some(crate::paint::rect_from_painted_box(
-        tree,
+    Some((
         host,
-        scale,
         (
             ((ox + left) as f64 - sx) * scale,
             ((oy + top) as f64 - sy) * scale,
@@ -99,13 +109,25 @@ pub(crate) fn inline_element_painted_rect(
     span_id: RawNodeId,
     scale: f64,
 ) -> Option<(f64, f64, f64, f64)> {
+    let (host, rect) = inline_element_painted_host_rect(tree, span_id, scale)?;
+    Some(crate::paint::rect_from_painted_box(tree, host, scale, rect))
+}
+
+/// [`inline_element_painted_rect`] before its host's transform: the host,
+/// and the rect in the host's border box (`paint::PositionCache`, which
+/// knows the host's place).
+pub(crate) fn inline_element_painted_host_rect(
+    tree: &NodeTree,
+    span_id: RawNodeId,
+    scale: f64,
+) -> Option<(RawNodeId, (f64, f64, f64, f64))> {
     let mut font = |style: &ComputedStyle| {
         tree.out_of_flow
             .inline_font_boxes
             .get(tree.font_generation, style)
             .unwrap_or((style.font_size * 0.95, style.font_size * 0.25))
     };
-    inline_element_rect_with(tree, span_id, scale, &mut font)
+    inline_element_host_rect(tree, span_id, scale, &mut font)
 }
 
 /// The ascent and descent of each font an inline element is set in
