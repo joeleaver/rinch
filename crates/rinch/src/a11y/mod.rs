@@ -115,16 +115,16 @@ impl WindowA11y {
     /// `window` moved since its bounds were last sent (or they never were),
     /// they are read and sent now.
     pub(crate) fn activate(&mut self, app: &RinchApp, window: Option<&dyn winit::window::Window>) {
-        let doc_key = app.doc_key();
-        let Some(doc) = app.doc.as_ref() else { return };
-        let mut doc = doc.borrow_mut();
-        self.active = Some(Active::new(doc_key, &mut doc.tree));
-        self.needs_full.store(true, Ordering::Release);
         if self.bounds_stale
             && let Some(window) = window
         {
             self.send_window_bounds(window);
         }
+        let doc_key = app.doc_key();
+        let Some(doc) = app.doc.as_ref() else { return };
+        let mut doc = doc.borrow_mut();
+        self.active = Some(Active::new(doc_key, &mut doc.tree));
+        self.needs_full.store(true, Ordering::Release);
     }
 
     /// The assistive technology left: drop the tree and the recorder, and
