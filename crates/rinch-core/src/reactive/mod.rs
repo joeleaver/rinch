@@ -79,6 +79,7 @@ mod caller_owner;
 #[cfg(test)]
 mod caller_owner_tests;
 mod counters;
+mod direction;
 #[cfg(test)]
 mod drain_batching_tests;
 mod effect;
@@ -87,6 +88,7 @@ mod main_thread;
 mod memo;
 #[cfg(test)]
 mod memo_cutoff_tests;
+mod node_signals;
 #[cfg(test)]
 mod notify_tests;
 mod poll;
@@ -111,6 +113,9 @@ pub use bounds::{
     ElementBounds, register_bounds_signal, registered_bounds_nodes, update_bounds_signals,
 };
 pub use caller_owner::{CallerHandler, CreatorOwner};
+pub use direction::{
+    register_direction_signal, registered_direction_nodes, update_direction_signals,
+};
 pub use effect::Effect;
 pub use memo::Memo;
 pub use poll::{

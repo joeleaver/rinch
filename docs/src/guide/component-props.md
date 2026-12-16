@@ -415,7 +415,8 @@ property) the slider runs from `max` on the left to `min` on the right, as
 Chrome's range input does: the thumb, the bar and the marks are drawn from the
 right, a press reads the track from the right, and Left steps up and Right
 steps down (Up and Down are unchanged). The root has the class
-`rinch-slider--rtl` while it is drawn right to left.
+`rinch-slider--rtl` while it is drawn right to left. A change of direction is
+drawn as soon as the backend restyles, with no input needed.
 
 A controlled slider with no `onchange` still takes presses, drags and keys (and
 fires `onchange_end`), as Mantine's does, but shows the signal unchanged. For a

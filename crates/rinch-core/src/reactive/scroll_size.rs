@@ -10,39 +10,18 @@
 //! is what changes then. It is what an anchored dropdown (`rinch-components`'
 //! `floating`) reads to be measured again when its content wants more width.
 //!
-//! The registry is keyed by document and node, one signal per owner, as the
-//! bounds one is. An owned entry leaves the registry when its owner is
-//! disposed (a cleanup on the owner), so a refresh walks and reaps only its
-//! own document's entries: no other document's are touched, and none is
-//! stranded when its document stops refreshing (#3696). An app-lifetime one
-//! (no owner) stays until its signal is freed and its document's next refresh.
+//! The registry is [`super::node_signals`]'s: keyed by document and node,
+//! one signal per owner, an owned entry leaving with its owner (#3696), and a
+//! refresh walking only its own document's entries.
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
 
-use super::{Owner, Signal, current_owner, on_cleanup};
-
-/// One registration: its signal and the owner it was made under (`None`:
-/// app lifetime), as [`super::bounds`] keeps them.
-#[derive(Clone)]
-struct ScrollSizeEntry {
-    signal: Signal<(f32, f32)>,
-    owner: Option<Owner>,
-}
-
-/// Keyed by `(doc_key, node_id)`, ordered so one document's entries are a
-/// contiguous range (the bounds registry's layout).
-type Registry = BTreeMap<(u64, u64), Vec<ScrollSizeEntry>>;
+use super::Signal;
+use super::node_signals::{self, Registry};
 
 thread_local! {
-    static SCROLL_SIZE_REGISTRY: RefCell<Registry> = const { RefCell::new(BTreeMap::new()) };
-}
-
-/// A refresh's snapshot: each node's signals.
-type Snapshot = Vec<(u64, Vec<Signal<(f32, f32)>>)>;
-
-fn doc_range(doc_key: u64) -> std::ops::RangeInclusive<(u64, u64)> {
-    (doc_key, 0)..=(doc_key, u64::MAX)
+    static SCROLL_SIZE_REGISTRY: RefCell<Registry<(f32, f32)>> =
+        const { RefCell::new(std::collections::BTreeMap::new()) };
 }
 
 /// A signal carrying the scroll size `(scrollWidth, scrollHeight)` of node
@@ -61,58 +40,14 @@ pub fn register_scroll_size_signal(
     node_id: u64,
     initial: (f32, f32),
 ) -> Signal<(f32, f32)> {
-    let owner = current_owner();
-    let (signal, made) = SCROLL_SIZE_REGISTRY.with(|reg| {
-        let mut reg = reg.borrow_mut();
-        let entries = reg.entry((doc_key, node_id)).or_default();
-        if let Some(e) = entries
-            .iter()
-            .find(|e| e.owner == owner && e.signal.is_alive())
-        {
-            return (e.signal, false);
-        }
-        // `Signal::new` runs no app code, so allocating under the borrow is safe.
-        let signal = Signal::new(initial);
-        entries.push(ScrollSizeEntry {
-            signal,
-            owner: owner.clone(),
-        });
-        (signal, true)
-    });
-    if made && owner.is_some() {
-        // The entry goes with its owner (cleanups run before the owner's
-        // signals are freed), whether or not its document refreshes again.
-        // An owner that cannot take a cleanup leaves it to that refresh.
-        on_cleanup(move || forget(doc_key, node_id, signal));
-    }
-    signal
-}
-
-/// Drop the entry of `signal` for node `node_id` of `doc_key`.
-fn forget(doc_key: u64, node_id: u64, signal: Signal<(f32, f32)>) {
-    // `try_with`: an owner disposed as the thread exits may outlive the registry.
-    let _ = SCROLL_SIZE_REGISTRY.try_with(|reg| {
-        let mut reg = reg.borrow_mut();
-        if let Some(entries) = reg.get_mut(&(doc_key, node_id)) {
-            entries.retain(|e| e.signal.identity() != signal.identity());
-            if entries.is_empty() {
-                reg.remove(&(doc_key, node_id));
-            }
-        }
-    });
+    node_signals::register(&SCROLL_SIZE_REGISTRY, doc_key, node_id, initial)
 }
 
 /// The node ids of `doc_key` with a live scroll-size signal: what a runtime
 /// measures under its document borrow before publishing with
 /// [`update_scroll_size_signals`]. Costs one range lookup when there is none.
 pub fn registered_scroll_size_nodes(doc_key: u64) -> Vec<u64> {
-    SCROLL_SIZE_REGISTRY.with(|reg| {
-        reg.borrow()
-            .range(doc_range(doc_key))
-            .filter(|(_, es)| es.iter().any(|e| e.signal.is_alive()))
-            .map(|(&(_, node_id), _)| node_id)
-            .collect()
-    })
+    node_signals::registered_nodes(&SCROLL_SIZE_REGISTRY, doc_key)
 }
 
 /// Refresh the scroll-size signals of the document `doc_key` from `size`,
@@ -126,41 +61,11 @@ pub fn registered_scroll_size_nodes(doc_key: u64) -> Vec<u64> {
 /// Only `doc_key`'s entries are walked: those whose signal is gone are
 /// reaped here, and other documents' are left alone (an owned entry has
 /// already left with its owner).
-pub fn update_scroll_size_signals<F>(doc_key: u64, mut size: F)
+pub fn update_scroll_size_signals<F>(doc_key: u64, size: F)
 where
     F: FnMut(u64) -> Option<(f32, f32)>,
 {
-    let entries: Snapshot = SCROLL_SIZE_REGISTRY.with(|reg| {
-        reg.borrow()
-            .range(doc_range(doc_key))
-            .map(|(&(_, node_id), es)| (node_id, es.iter().map(|e| e.signal).collect()))
-            .collect()
-    });
-    for (node_id, signals) in entries {
-        if !signals.iter().any(|s| s.is_alive()) {
-            continue;
-        }
-        if let Some(s) = size(node_id) {
-            for signal in signals {
-                if signal.is_alive() {
-                    signal.set_if_changed(s);
-                }
-            }
-        }
-    }
-    SCROLL_SIZE_REGISTRY.with(|reg| {
-        let mut reg = reg.borrow_mut();
-        let mut emptied = Vec::new();
-        for (&key, es) in reg.range_mut(doc_range(doc_key)) {
-            es.retain(|e| e.signal.is_alive());
-            if es.is_empty() {
-                emptied.push(key);
-            }
-        }
-        for key in emptied {
-            reg.remove(&key);
-        }
-    });
+    node_signals::update(&SCROLL_SIZE_REGISTRY, doc_key, size);
 }
 
 #[cfg(test)]
@@ -218,7 +123,7 @@ mod tests {
     }
 
     fn has_key(doc_key: u64, node_id: u64) -> bool {
-        SCROLL_SIZE_REGISTRY.with(|reg| reg.borrow().contains_key(&(doc_key, node_id)))
+        node_signals::has_entry(&SCROLL_SIZE_REGISTRY, doc_key, node_id)
     }
 
     /// **Fails before #3696:** each refresh swept every document's entries.
