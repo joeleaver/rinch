@@ -200,7 +200,7 @@ fn one_caret_blink_repaints_the_caret() {
 /// **One Taffy compute (#906, was 2).** The keystroke's layout places the
 /// text; the post-layout caret pass then moves the caret overlay, and the
 /// frame resolves once more for that (`layout_resolves` 2). The caret is
-/// placed by a `transform` (`view.rs`, `overlay_translate`), which is
+/// placed by a `transform` (`view/caret.rs`, `overlay_translate`), which is
 /// paint-only, so that second resolve cascades the caret and skips Taffy
 /// (`layout_skipped_paint_only` 1). It used to be a `left`/`top` write, a
 /// Taffy style change that ran a second whole-document root compute. The

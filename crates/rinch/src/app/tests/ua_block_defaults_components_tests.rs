@@ -275,7 +275,7 @@ fn font_size_of_tag(app: &RinchApp, tag: &str) -> f32 {
 ///
 /// The editor's `subscript`/`superscript` marks serialise to literal `<sub>` and
 /// `<sup>` elements (`rinch-editor-core`'s `MarkSpec::parse_html_tags`, consumed
-/// by `rinch-editor-view`'s `view.rs`), and `DEFAULT_EDITOR_CSS` declares no
+/// by `rinch-editor-view`'s `view/desc.rs`), and `DEFAULT_EDITOR_CSS` declares no
 /// `font-size` for either tag — it covers `margin`, `font-family` and
 /// `white-space` for every other tag #674 touched, which is why everything else
 /// in the editor really is unmoved. So the new UA `small, sub, sup
