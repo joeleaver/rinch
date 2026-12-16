@@ -123,6 +123,9 @@ impl RinchRuntime {
             if pressed && self.file_dialog_holds_input(role) {
                 return;
             }
+            // A press or release is news the OS's earlier "nothing held"
+            // did not account for (#381): the watch starts over.
+            self.w(role).release_watch.reset();
             // Any press or release ends a layer move or resize (#1523); a
             // press proves a release was missed.
             if let Some(layer) = self.w(role).layer.as_mut() {

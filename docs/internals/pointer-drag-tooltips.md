@@ -382,12 +382,48 @@ The backend says which by calling `update_drag_with_button(x, y,
 PrimaryButton::{Down,Up,Unknown})`; `update_drag(x, y)` is exactly the `Unknown`
 form. Three states rather than a bool because a backend that cannot see the
 button state is a real case: **rinch-web reports `Down`/`Up` from `buttons & 1`
-and heals on the move; desktop reports `Unknown` and does not.**
-`PlatformEvent::MouseMove` carries no button mask, and neither does winit's
-`PointerMoved` behind it, so desktop has no source of truth on a move — and a
-flag the runtime kept itself would be no help, since the missed `MouseUp` that
+and heals on the move; desktop reports `Unknown`** and heals by asking the OS
+(below). `PlatformEvent::MouseMove` carries no button mask, and neither does
+winit's `PointerMoved` behind it, so the move itself says nothing — and a flag
+the runtime kept itself would be no help, since the missed `MouseUp` that
 strands the drag is the same event that would have cleared the flag. Nothing is
 ever ended on a guess: `Unknown` behaves exactly like `Down`.
+
+**Desktop asks the OS whether a mouse button is held** (#381,
+`shell/held_buttons.rs`): X11 `QueryPointer` on the root window over rinch's
+own connection (buttons 1–3; 4 and 5 are the wheel), Windows `GetAsyncKeyState`
+on every mouse button (physical, so a swapped mouse needs no mapping), macOS
+`+[NSEvent pressedMouseButtons]`; Wayland has no such query and answers `None`,
+which heals nothing. Any button held counts as held. The answer is the state
+*now*, which can be ahead of the event stream — a release the OS has processed
+may not have reached winit yet — so `shell/rinch_runtime/release_watch.rs`
+judges it in two steps. At the end of each turn (`about_to_wait`, before the
+turn's last move is handed over), while the shell believes the mouse is pressed
+(`pressed_pointers`) and the app says a press holds the pointer
+(`RinchApp::press_holds_pointer`, scoped to its document), it asks. The first
+"nothing held" only *suspects*. A later "nothing held" confirms only at the end
+of a turn that **began** (`new_events`) at least `SETTLE` (50 ms) after the
+suspicion: by then every event the OS generated before its answer has been read
+and dispatched, so a release that was merely in flight has ended the gesture
+the ordinary way. Any press or release resets the watch, and so does a "held"
+or `None`. The judgement is made only at the end of a turn, never at a mid-turn
+flush: the move queued before an in-flight release is flushed when the next
+event arrives, and it must not be the one that cancels. A confirmed verdict
+rides on the turn's last **mouse** move (a turn with none keeps it for the next
+that has one; a stranded gesture only shows when the pointer moves): the shell
+lifts the mouse from `pressed_pointers` and hands the move over under
+`app::released_buttons::report()`, and `handle_event_inner` takes that proof
+before the preamble and calls `heal_missed_release` with the mouse's pointer id
+— the same ending as a press or a blur, for every gesture below — then treats
+the move as an ordinary hover move. A gesture no winit mouse press made (an
+injected debug press, a timer, a touch or pen) is never judged by the mouse's
+buttons. So a stranded gesture follows the pointer for at most about 50 ms
+after its next move. Pins: `shell/rinch_runtime/release_watch_381_tests.rs`
+(the card-move and card-resize shapes, the in-flight release committing, the
+settle, `None`/held ending nothing), `release_watch.rs`'s unit tests,
+`app/tests/missed_release_os_381_tests.rs`, and the ignored live
+`held_buttons::x11::tests::xtest_buttons_are_seen_held_and_released` (a
+private `Xvfb`; a rootless Xwayland's XTEST does not move its button state).
 
 **Desktop heals on the next event that proves the release was missed** (issue
 #381), through `rinch_core::heal_missed_release` — the same `on_cancel` ending,
@@ -410,18 +446,18 @@ button armed the drag, so a middle- or right-button drag is ended by a left
 chord press (it used to be committed by that press's release), and a "grab mode" drag armed with no
 button held (a shortcut, a timer) and placed with a click is cancelled by that
 click, as rinch-web cancels it on its first move: arm a `Drag` from a press. Both events also release the editor's
-drag-select (`registry::DRAG`, the same shape — #294). What is left: between the
-swallowed release and that next press or blur, the drag still follows a pointer
-with no button held — a native context menu that takes a grab without blurring
-the window leaves exactly that — and only an OS query for the button state
-(`XQueryPointer`, `GetAsyncKeyState`, `pressedMouseButtons`; Wayland has none)
-could close it. Because the shell folds a desktop touch contact into a left
-press, a second finger's press ends a drag the first finger is making, as a
-second finger's drag already does on rinch-web. Every heal is document-scoped
-like the rest of the drag — another document's idle pointer, press or blur
+drag-select (`registry::DRAG`, the same shape — #294). Between the
+swallowed release and that next press or blur, the OS query above ends it on
+X11, Windows and macOS; on Wayland the drag still follows a pointer with no
+button held until one of them (a native context menu that takes a grab without
+blurring the window leaves exactly that). Because the shell folds a desktop
+touch contact into a left press, a second finger's press ends a drag the first
+finger is making, as a second finger's drag already does on rinch-web. Every
+heal is document-scoped like the rest of the drag — another document's idle
+pointer, press or blur
 cannot tear down this one's live drag. Pins: `app/tests/missed_release_381_tests.rs`.
 
-**The same two events end every other press-armed desktop gesture** (#1028),
+**The same two events, and the OS query, end every other press-armed desktop gesture** (#1028),
 through one `RinchApp::heal_missed_release`: an element drag of the DOM DnD
 suite (below) is **cancelled** — `data-ondragleave` on the target and
 `data-ondragend` on the source, **no** `data-ondrop`, which is HTML's cancelled

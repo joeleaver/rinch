@@ -86,6 +86,7 @@ mod open_windows;
 mod paint;
 mod popups;
 mod registered_fonts;
+mod release_watch;
 mod size_limits;
 mod wake;
 mod window_events;
@@ -101,6 +102,8 @@ mod layer_drain_2829_tests;
 mod physical_size_tests;
 #[cfg(test)]
 mod registered_fonts_tests;
+#[cfg(test)]
+mod release_watch_381_tests;
 #[cfg(test)]
 mod text_only_key_2848_tests;
 #[cfg(test)]
@@ -332,6 +335,10 @@ struct ShellWindow {
     /// it. Per button, so a chord's release (right up while left is held)
     /// leaves the pointer down.
     pressed_pointers: PressedButtons,
+    /// Whether a mouse press the shell still believes held has been
+    /// released without the release reaching it (issue #381), by the OS's
+    /// account. See [`release_watch`].
+    release_watch: release_watch::ReleaseWatch,
     /// The cursor last applied to the window, so an unchanged
     /// `AppAction::SetCursor` — which hover emits on every pointer move — does
     /// not reach the windowing system. Reset when the window is dropped.
@@ -459,6 +466,7 @@ impl ShellWindow {
             held_pointer_move: None,
             os_file_drag: Default::default(),
             pressed_pointers: PressedButtons::default(),
+            release_watch: Default::default(),
             applied_cursor: None,
             click_through: false,
             input_region: Default::default(),
