@@ -49,9 +49,13 @@
 //! (`cached_label_width`), the way `cached_char_metrics` already does
 //! for the `size`/`cols` path, so a restyle that moves neither the label nor
 //! the font reshapes nothing. `checkbox`, `radio`, `range`, `color`, `image`
-//! and `hidden` are untouched — not line-sized controls at all
-//! (`form_control_content_height` already excludes them), and their own
-//! intrinsic sizes (13x13, 16, 27, the image's) stay unmodelled.
+//! and `hidden` are not line-sized controls at all
+//! (`form_control_content_height` excludes them). A `range` has a measure of
+//! its own since #3738: a fixed 129x16 content box, Chrome 159's
+//! ([`range_track::range_content_size`]), carried in the same
+//! [`NodeContext::FormControl`] context, with its baseline at its border-box
+//! bottom (`ifc::atomic_inline_baseline`). The other five's own intrinsic
+//! sizes (13x13, 27, the image's) stay unmodelled.
 
 mod content_sizing;
 mod line;
@@ -397,8 +401,10 @@ pub(crate) fn hollow_control_context(
     .map(|m| NodeContext::FormControl(Box::new(m)))
 }
 
-/// The measure the control at `node_id` is owed, or `None` when it is not a
-/// line-sized control ([`form_control_content_height`]). The width needs the
+/// The measure the control at `node_id` is owed, or `None` when it is
+/// neither a line-sized control ([`form_control_content_height`]) nor a
+/// range input, whose content box is a fixed 129x16
+/// ([`range_track::range_content_size`], #3738). The width needs the
 /// node's primary font, which is looked up only for a control, and cached on
 /// the node. A `field-sizing: content` `<textarea>` is measured from its
 /// text ([`content_sizing()`]); `had` is what it was measured from before,
@@ -413,6 +419,14 @@ fn control_measure(
     perf: &crate::perf::PerfCounters,
 ) -> Option<FormControlMeasure> {
     let node = nodes.get(node_id)?;
+    if let Some((width, height)) = range_track::range_content_size(node) {
+        return Some(FormControlMeasure {
+            node: node_id,
+            content_width: width,
+            content_height: height,
+            content_sizing: None,
+        });
+    }
     if !is_line_sized_control(node) {
         return None;
     }

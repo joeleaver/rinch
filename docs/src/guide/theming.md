@@ -298,7 +298,8 @@ border, padding and font size, so this is about controls you write by hand:
 |---------|-----|---------------|
 | text-state `<input>` (no `type`, `text`, `search`, `email`, `password`, `number`, …) | `padding: 1px 2px`, `border: 2px inset` grey | `13.3333px` Arial, weight and style `normal`, `line-height: normal` |
 | date/time `<input>` | `padding: 0 0 0 1px` (inline start only), the same border | the same, in monospace |
-| `checkbox`, `radio`, `range`, `file`, `image`, `hidden` | none | the same 13.3333px font |
+| `checkbox`, `radio`, `file`, `image`, `hidden` | none | the same 13.3333px font |
+| `range` | no padding or border, `margin: 2px`; an unsized one is a 129x16 content box (Chrome's track; an author `width`/`height` replaces either axis) | the same 13.3333px font |
 | the button types, `color` | none in rinch — Chrome gives `submit`/`reset`/`button` `1px 6px` and a `2px outset` border, `color` `1px 2px` and a `1px solid` one (not modelled yet) | the same 13.3333px font |
 | `<textarea>` | `padding: 2px`, `border: 1px solid` grey | `13.3333px` monospace, `white-space: pre-wrap`, `overflow-wrap: break-word` |
 
