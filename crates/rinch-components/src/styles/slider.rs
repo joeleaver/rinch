@@ -36,7 +36,7 @@ pub fn styles() -> String {
     border-radius: inherit;
     pointer-events: none;
     transform-origin: left;
-    transform: scaleX(var(--rinch-slider-value, 0));
+    transform: scaleX(0);
 }
 
 /* Slider thumb wrapper - full-width container for transform-based positioning.
@@ -71,14 +71,79 @@ pub fn styles() -> String {
     align-items: center;
 }
 
-/* Slider thumb */
+/* Slider thumb; its children (an icon) centred in it */
 .rinch-slider__thumb {
+    display: flex;
+    align-items: center;
+    justify-content: center;
     width: 1rem;
     height: 1rem;
     background-color: var(--rinch-slider-color, var(--rinch-primary-color));
     border: 4px solid var(--rinch-color-surface);
     border-radius: 50%;
     box-shadow: var(--rinch-shadow-sm);
+}
+
+/* The slider is the Tab stop (role="slider"); its focus ring is drawn on the
+   thumb, where Mantine draws it. */
+.rinch-slider:focus-visible {
+    outline: none;
+}
+
+.rinch-slider:focus-visible .rinch-slider__thumb {
+    outline: 2px solid var(--rinch-slider-color, var(--rinch-primary-color));
+    outline-offset: 2px;
+}
+
+/* `inverted`: the bar fills from the thumb to the end. */
+.rinch-slider--inverted .rinch-slider__bar {
+    transform-origin: right;
+}
+
+/* Marks: a layer the track's width, each mark a zero-width box at its value
+   centring its dot and label. */
+.rinch-slider__marks {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: 0;
+    pointer-events: none;
+}
+
+.rinch-slider__mark-wrapper {
+    position: absolute;
+    top: 0;
+    width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+.rinch-slider__mark {
+    flex-shrink: 0;
+    width: 0.5rem;
+    height: 0.5rem;
+    margin-top: -0.25rem;
+    border-radius: 50%;
+    background-color: var(--rinch-color-surface);
+    border: 2px solid var(--rinch-color-default);
+    box-sizing: border-box;
+}
+
+.rinch-slider__mark--filled {
+    border-color: var(--rinch-slider-color, var(--rinch-primary-color));
+}
+
+.rinch-slider__mark-label {
+    margin-top: 0.5rem;
+    font-size: var(--rinch-font-size-sm);
+    color: var(--rinch-color-dimmed);
+    white-space: nowrap;
+}
+
+.rinch-slider--with-mark-labels {
+    margin-bottom: 1.5rem;
 }
 
 /* Slider label (tooltip) */
@@ -98,7 +163,12 @@ pub fn styles() -> String {
     pointer-events: none;
 }
 
-.rinch-slider:hover .rinch-slider__label,
+/* Shown on hover, during a drag and with keyboard focus only when
+   `show_label_on_hover` is on (#2185: the hover rule used to apply whenever a
+   label existed), and always with `label_always_on`. */
+.rinch-slider--label-on-hover:hover .rinch-slider__label,
+.rinch-slider--label-on-hover:focus-visible .rinch-slider__label,
+.rinch-slider--label-on-hover.rinch-slider--dragging .rinch-slider__label,
 .rinch-slider--label-always-on .rinch-slider__label {
     opacity: 1;
     /* `none`, not `translateY(0)`: an identity transform is still a stacking

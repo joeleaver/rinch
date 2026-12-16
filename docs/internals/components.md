@@ -1,6 +1,6 @@
 # Components: icons and container defaults
 
-Read this page when your task touches: icons, List/Stepper/RadioGroup defaults, child insertion/removal observers, DropdownMenu/Popover placement, field labels and ids.
+Read this page when your task touches: icons, List/Stepper/RadioGroup defaults, child insertion/removal observers, DropdownMenu/Popover placement, field labels and ids, the Slider (keys, ARIA, callbacks).
 
 Moved verbatim from `CLAUDE.md` on 2026-10-22 (the index there points here). New mechanism notes for this area go on this page, not in `CLAUDE.md`. A code comment that cites a `CLAUDE.md` section by name means a section now on one of these pages: `grep -rn '<name>' docs/internals/`.
 
@@ -684,3 +684,41 @@ from 4,031 to 156 (`crates/rinch-components/tests/it/tree_virtual.rs`).
   `row_height` below 1px or not finite is taken as the default
   (`window::usable_row_height`): rows of no height would all sit at the top
   and every row would count as in view.
+
+## The Slider (#2185)
+
+`crates/rinch-components/src/slider/`: `mod.rs` (props, classes, the label
+formatter), `value.rs` (`SliderRange`: clamping, snapping, the key map; pure),
+`render.rs` (the tree, the drag, the keys, the one effect).
+
+- **The root is the Tab stop and the `role="slider"`**, not the thumb (Mantine
+  puts it on the thumb). The press lands on `.rinch-slider__overlay`, a child
+  of the root, so the press-focus rule (`focus-and-keyboard.md`, "Keyboard
+  Focus") focuses the slider as Chrome focuses a range input on press. The
+  focus ring is drawn on the thumb (`.rinch-slider:focus-visible
+  .rinch-slider__thumb`).
+- **One value signal.** `value_signal` when the app gives one (controlled: the
+  slider never writes it), otherwise an internal `Signal` seeded from `value`.
+  One effect writes the bar, the thumb, the label text, `aria-valuenow` /
+  `aria-valuetext` and the marks' fill from it. The label used to be written
+  once at render.
+- **`onchange` reports changes, not frames.** `Emitter::change` compares with
+  the value last reported (reset to the value on screen at each press and key),
+  so a drag frame on the same step reports nothing. `onchange_end` fires from
+  the drag's `on_end` **and** its `on_cancel`: a cancelled slider drag (a
+  missed release the runtime heals, rinchmon #381; a pointer cancel) has
+  already moved and reported the value, so not committing it would leave an
+  app that persists on `onchange_end` out of step with the screen. The drag
+  machinery itself is untouched.
+- **Keys** are an element `onkeydown` on the root (step 3 of "The key handler
+  order"), so the app's interceptor still hears them first. A bound key is
+  consumed at the range's ends too (no page scroll), reporting nothing.
+- **The label's visibility** is three classes: `--label-on-hover` gates the
+  `:hover`, `:focus-visible` and `--dragging` rules, `--label-always-on`
+  shows it always. The node exists only when one of the two props is on.
+  Before #2185 the hover rule applied to every slider that had a label node.
+- Not modelled: RTL (Chrome flips the horizontal arrows), vertical sliders,
+  `restrict_to_marks`, range (two-thumb) sliders.
+
+Pins: `rinch-components/tests/it/slider_2185.rs`, the unit tests in
+`slider/value.rs`.
