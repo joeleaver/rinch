@@ -8,7 +8,7 @@ use taffy::{MaybeResolve, ResolveOrZero};
 
 /// The measure answer for [`NodeContext::Replaced`]: the **content-box** size
 /// of a replaced element with natural size `natural` and aspect ratio `ratio`
-/// (width / height, [`AspectRatioValue::used_ratio`]: the natural one unless
+/// (width / height, [`AspectRatioValue::used_ratio`](crate::computed_style::AspectRatioValue::used_ratio): the natural one unless
 /// `aspect-ratio` declares one without `auto`, #1286; an unloaded image with a
 /// mapped or declared ratio has one and a `(0, 0)` natural size; a `<ratio>`
 /// without `auto` relates the `box-sizing` box's sizes, any other the content
@@ -19,7 +19,7 @@ use taffy::{MaybeResolve, ResolveOrZero};
 /// Whether a box with measure context `context` takes its `auto` width from
 /// a natural width, as a replaced element does (CSS 2.1 §10.3.2): a canvas,
 /// video, iframe, `<svg>` or `<img>` whose natural width
-/// ([`default_sized`]) is not [`SVG_FILL_WIDTH`]. Not an `<svg>` or SVG file
+/// ([`default_sized`](super::default_sized)) is not [`SVG_FILL_WIDTH`](super::SVG_FILL_WIDTH). Not an `<svg>` or SVG file
 /// with only a ratio, which fills its containing block less its margins
 /// (Chrome 157), nor an inline alt placeholder with no picture, an
 /// inline-block of its alt text (#2309).
