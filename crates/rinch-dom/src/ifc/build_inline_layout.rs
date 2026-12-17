@@ -508,6 +508,11 @@ impl RinchDocument {
         let align_width = align_width.map_or(f32::INFINITY, |a| a.width);
         let glyph_overflow = InlineLayout::glyph_overflow_of(&text_layout, max_width, align_width);
         let lines_x_reach = InlineLayout::lines_x_reach_of(&text_layout);
+        let image_boxes = child_positions
+            .iter()
+            .map(|&(id, _)| id)
+            .filter(|&id| nodes[id].tag() == Some("img"))
+            .collect();
         (
             InlineLayout {
                 layout: text_layout.into(),
@@ -541,6 +546,7 @@ impl RinchDocument {
                 glyph_overflow,
                 width_keep,
                 lines_x_reach,
+                image_boxes,
                 bidi_control_ranges,
             },
             font_family_resolves.get(),

@@ -100,32 +100,36 @@ pub(super) fn paint_input_value(
     // descent, each rounded, scaled, around the line's baseline, beside a
     // glyph a fallback face drew too (#3829; Chrome 159, a 20px/10px
     // `"Rinch Axis Test", Inter` textarea holding `xyy` selects -5..15
-    // around its first baseline, 11 down, cut at its top).
+    // around its first baseline, 11 down, cut at its top). Each rect comes
+    // with its line, which is not always the one its midpoint stands in
+    // (#3842).
+    let area = node.computed_style.content_area_px();
+    // Line `index`'s box grown by the primary font's content area around
+    // its baseline, device px from the text's origin.
+    let line_area = |index: usize| {
+        let (t, b) = lines.line_box(index)?;
+        let Some(((ascent, descent), l)) = area.zip(text_layout.get(index)) else {
+            return Some((t, b));
+        };
+        let baseline = l.metrics().baseline as f64 + lines.dy(index);
+        Some((
+            t.min(baseline - ascent as f64 * scale),
+            b.max(baseline + descent as f64 * scale),
+        ))
+    };
     let selection =
         (is_focused && shown.cursor != shown.anchor && !shown.is_placeholder && !text.is_empty())
             .then(|| {
                 let start = shown.cursor.min(shown.anchor).min(text.len());
                 let end = shown.cursor.max(shown.anchor).min(text.len());
-                let area = node.computed_style.content_area_px();
-                crate::text_query::selection_rects_for_layout(&text_layout, start, end)
+                crate::text_query::field_selection_rects(&text_layout, start, end)
                     .into_iter()
-                    .map(|(left, rect_top, width, height)| {
-                        let line = fc::line_index_at(&text_layout, rect_top + height / 2.0);
-                        let Some((t, b)) = lines.line_box(line) else {
-                            return (left, rect_top, width, height);
-                        };
-                        let (t, b) = match (area, text_layout.get(line)) {
-                            (Some((ascent, descent)), Some(l)) => {
-                                let baseline = l.metrics().baseline as f64 + lines.dy(line);
-                                (
-                                    t.min(baseline - ascent as f64 * scale),
-                                    b.max(baseline + descent as f64 * scale),
-                                )
-                            }
-                            _ => (t, b),
-                        };
-                        (left, t as f32, width, (b - t) as f32)
-                    })
+                    .map(
+                        |(line, (left, rect_top, width, height))| match line_area(line) {
+                            Some((t, b)) => (left, t as f32, width, (b - t) as f32),
+                            None => (left, rect_top, width, height),
+                        },
+                    )
                     .collect::<Vec<_>>()
             });
 
@@ -133,12 +137,12 @@ pub(super) fn paint_input_value(
     // clipped as Chrome's inner editor clips them, whenever they could reach
     // past it. A single-line field: to its content box horizontally (its
     // padding box vertically) once its line overflows the column or is
-    // scrolled (#1721), or its line or caret reaches past the padding box's
-    // top or bottom (#3792: Chrome 159 cuts a 20px field's caret at its
-    // bottom when the line, Inter's `y` beside the Rinch Axis Test face, is
-    // 24 tall). A textarea, a scroll container: to its padding box once its
-    // text is taller than the content box or scrolled (#827). Text that
-    // fits needs no clip.
+    // scrolled (#1721), or what its line can draw (its glyphs, caret or
+    // selection) reaches past the padding box's top or bottom (#3792:
+    // Chrome 159 cuts a 20px field's caret at its bottom when the line,
+    // Inter's `y` beside the Rinch Axis Test face, is 24 tall). A textarea, a scroll container: to its padding box once its
+    // text is taller than the content box or scrolled (#827), or a line can
+    // draw past it. Text that fits needs no clip.
     let style = &node.computed_style;
     let (column_left, column_width) = fc::text_column(node);
     let column_left = column_left as f64 * scale;
@@ -146,16 +150,28 @@ pub(super) fn paint_input_value(
     let top = style.border_top_width.to_px() as f64 * scale;
     let bottom = style.border_bottom_width.to_px() as f64 * scale;
     let padding_box = (y + top, (y + h - bottom).max(y + top));
-    // What the caret and the selection cover vertically, device px.
-    let drawn_spans: Vec<(f64, f64)> = caret
-        .map(|(_, t, h)| (t, t + h))
-        .into_iter()
-        .chain(
-            selection
-                .iter()
-                .flatten()
-                .map(|&(_, t, _, h)| (text_y + t as f64, text_y + (t + h) as f64)),
-        )
+    // What the lines can draw vertically, device px: each line's box, its
+    // glyphs' content area (every run's font and the control's own,
+    // `ifc::line_ascent`) and its primary font's around its baseline, which
+    // the selection and the caret on that line cover too. Read from the
+    // text and not from whether a caret or a selection is up, so a glyph
+    // that stands out of the padding box is cut whether or not the field is
+    // focused or selected, as Chrome 159 cuts it (#3842: a 10px-tall
+    // `font: 20px/10px Inter` textarea or input holding `Ågjy`, unfocused,
+    // draws rows 0..10 only). The caret is asked too, for a caret placed
+    // off the lines (an empty field's).
+    let drawn_spans: Vec<(f64, f64)> = (0..text_layout.len())
+        .filter_map(|index| {
+            let (t, b) = line_area(index)?;
+            let line = text_layout.get(index)?;
+            let m = line.metrics();
+            let baseline = m.baseline as f64 + lines.dy(index);
+            Some((
+                text_y + t.min(baseline - crate::ifc::line_ascent(m) as f64),
+                text_y + b.max(baseline + crate::ifc::line_descent(m) as f64),
+            ))
+        })
+        .chain(caret.map(|(_, t, h)| (t, t + h)))
         .collect();
     let clip = if is_textarea {
         let left = style.border_left_width.to_px() as f64 * scale;
@@ -163,9 +179,9 @@ pub(super) fn paint_input_value(
         let pad_top = style.padding_top.to_px() as f64 * scale;
         let pad_bottom = style.padding_bottom.to_px() as f64 * scale;
         let content_h = h - top - bottom - pad_top - pad_bottom;
-        // Or when the caret or the selection stands out of the padding box
-        // (the content area of a line whose `line-height` is smaller than
-        // its font, #3829): Chrome cuts both there.
+        // Or when a line can draw past the padding box (the content area
+        // of a line whose `line-height` is smaller than its font, #3829):
+        // Chrome cuts its glyphs, caret and selection there.
         let reaches_out = drawn_spans
             .iter()
             .any(|&(t, b)| t < padding_box.0 || b > padding_box.1);
@@ -180,11 +196,9 @@ pub(super) fn paint_input_value(
     } else {
         let overflows_x = scroll.0 != 0.0
             || text_layout.full_width() as f64 + fc::CARET_WIDTH as f64 * scale > column_width;
-        let line = lines.line_box(0).map(|(t, b)| (text_y + t, text_y + b));
-        let overflows_y = line
-            .into_iter()
-            .chain(drawn_spans.iter().copied())
-            .any(|(t, b)| t < padding_box.0 || b > padding_box.1);
+        let overflows_y = drawn_spans
+            .iter()
+            .any(|&(t, b)| t < padding_box.0 || b > padding_box.1);
         (overflows_x || overflows_y).then(|| {
             Rect::new(
                 x + column_left,

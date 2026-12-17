@@ -44,18 +44,30 @@ fn doc_parts(parts: &[Option<&str>]) -> (RinchDocument, u64) {
     (doc, p.0)
 }
 
-/// `x[box]abc RLO def PDF`, selected from the box (flat byte 1, the box's index) to
-/// "c": on a left-to-right line, and in Chrome 155 (`Range.getClientRects`
-/// reports the inline-block's box), the box at the selection's start is
-/// covered: `8.73..47.52`. The line holds a right-to-left run, so the PR's
-/// cluster walk skips the box and starts at "a" (28.73). Base: covered.
+/// `x[box]abc RLO def PDF`, selected from the box (flat byte 1, the box's
+/// index) to "c". The PR's cluster walk skipped the box where the left-to-right
+/// rule covered it (`Range.getClientRects` reports it, `8.73..47.52` in Chrome
+/// 155). Chrome 159 paints no highlight over an empty inline-block (#3839), so
+/// the read-only highlight starts at "a" (28.73) on both rules; the editor,
+/// naming the box selected (#1120), covers it from its left edge.
 #[test]
-fn an_inline_box_at_the_start_of_a_selection_on_a_bidi_line_is_covered() {
+fn an_inline_box_at_the_start_of_a_selection_on_a_bidi_line() {
     let (doc, p) = doc_parts(&[Some("x"), None, Some("abc \u{202E}def\u{202C}")]);
     let got = doc.query_selection_rects(p, 1, 3);
     assert_eq!(got.len(), 1, "{got:?}");
-    assert!((got[0].0 - 8.73).abs() < 0.5, "box not covered: {got:?}");
+    assert!((got[0].0 - 28.73).abs() < 0.5, "box covered: {got:?}");
     assert!((got[0].0 + got[0].2 - 47.52).abs() < 0.5, "{got:?}");
+    let span = rinch_dom::testing::query_selector(&doc.tree, "span")[0];
+    let got = doc.query_selection_rects_with_boxes(p, 1, 3, &[span]);
+    assert_eq!(
+        got.first().map(|r| (r.0 - 8.73).abs() < 0.5),
+        Some(true),
+        "{got:?}"
+    );
+    assert!(
+        (got.last().unwrap().0 + got.last().unwrap().2 - 47.52).abs() < 0.5,
+        "{got:?}"
+    );
 }
 
 /// `abc RLO def ghi PDF jkl`, RLO + "d" selected: Chrome 155 paints "d" only. The

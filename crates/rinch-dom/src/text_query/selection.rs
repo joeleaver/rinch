@@ -14,7 +14,7 @@ pub fn selection_rects_for_layout(
     a: usize,
     b: usize,
 ) -> Vec<(f32, f32, f32, f32)> {
-    selection_rects_impl(layout, a, b, None, &|_| None)
+    selection_rects_impl(layout, a, b, Boxes::Text(&|_| false), &|_| None)
 }
 
 /// [`selection_rects_for_layout`] over a text leaf's own layout
@@ -28,7 +28,7 @@ pub(crate) fn selection_rects_for_leaf(
     b: usize,
     content_area: Option<(f32, f32)>,
 ) -> Vec<(f32, f32, f32, f32)> {
-    selection_rects_impl(layout, a, b, None, &|_| content_area)
+    selection_rects_impl(layout, a, b, Boxes::Text(&|_| false), &|_| content_area)
 }
 
 /// [`selection_rects_with_boxes`] over a text leaf's own layout, measured as
@@ -40,7 +40,19 @@ pub(crate) fn selection_rects_with_boxes_for_leaf(
     selected: &[u64],
     content_area: Option<(f32, f32)>,
 ) -> Vec<(f32, f32, f32, f32)> {
-    selection_rects_impl(layout, a, b, Some(selected), &|_| content_area)
+    selection_rects_impl(layout, a, b, Boxes::Selected(selected), &|_| content_area)
+}
+
+/// [`selection_rects_for_layout`] over a text control's value, each rect
+/// with its line's index in `layout`: a control places each line on its own
+/// (`form_control::DeviceLines`), and a rect's line is not where it stands
+/// (#3842).
+pub(crate) fn field_selection_rects(
+    layout: &parley::layout::Layout<Brush>,
+    a: usize,
+    b: usize,
+) -> Vec<(usize, (f32, f32, f32, f32))> {
+    selection_rects_by_line(layout, a, b, Boxes::Text(&|_| false), &|_| None)
 }
 
 /// The content area of the primary font a text leaf's text is in
@@ -58,7 +70,9 @@ pub(crate) fn leaf_content_area<'a>(
 }
 
 /// [`selection_rects_for_layout`] over an IFC root's lines, each piece moved
-/// where its text is drawn by the relative inline elements around it (#1425):
+/// where its text is drawn by the relative inline elements around it (#1425).
+/// Of its inline boxes only an `<img>` in the range is highlighted
+/// (`Boxes::Text`, #3839):
 /// the range is cut at every relative span's edge inside it and each part is
 /// moved by the offset its first byte is drawn at. The same rects as
 /// [`selection_rects_for_layout`] when nothing in the IFC is relatively
@@ -70,8 +84,10 @@ pub fn selection_rects_for_inline(
 ) -> Vec<(f32, f32, f32, f32)> {
     let (a, b) = (a.min(b), a.max(b));
     let primary = |byte| inline.content_area_at(byte);
+    let image = |id: u64| inline.image_boxes.contains(&id);
+    let boxes = Boxes::Text(&image);
     if inline.relative_spans.is_empty() {
-        return selection_rects_impl(&inline.layout, a, b, None, &primary);
+        return selection_rects_impl(&inline.layout, a, b, boxes, &primary);
     }
     let mut cuts: Vec<usize> = inline
         .relative_spans
@@ -87,7 +103,7 @@ pub fn selection_rects_for_inline(
     for w in cuts.windows(2) {
         let (dx, dy) = inline.relative_offset_at(w[0]);
         out.extend(
-            selection_rects_impl(&inline.layout, w[0], w[1], None, &primary)
+            selection_rects_impl(&inline.layout, w[0], w[1], boxes, &primary)
                 .into_iter()
                 .map(|(x, y, width, height)| (x + dx, y + dy, width, height)),
         );
@@ -110,7 +126,7 @@ pub fn selection_rects_with_boxes_for_inline<'a>(
     let (a, b) = (a.min(b), a.max(b));
     let primary = |byte| inline.content_area_at(byte);
     if inline.relative_spans.is_empty() {
-        return selection_rects_impl(&inline.layout, a, b, Some(selected), &primary);
+        return selection_rects_impl(&inline.layout, a, b, Boxes::Selected(selected), &primary);
     }
     let mut cuts: Vec<usize> = inline
         .relative_spans
@@ -152,7 +168,7 @@ pub fn selection_rects_with_boxes_for_inline<'a>(
             .collect();
         let (dx, dy) = offset;
         out.extend(
-            selection_rects_impl(&inline.layout, w[0], w[1], Some(&mine), &primary)
+            selection_rects_impl(&inline.layout, w[0], w[1], Boxes::Selected(&mine), &primary)
                 .into_iter()
                 .map(|(x, y, width, height)| (x + dx, y + dy, width, height)),
         );
@@ -170,7 +186,9 @@ pub fn selection_rects_with_boxes_for_inline<'a>(
 /// view, from model positions) says so here: a line's highlight then starts
 /// past an unselected box at its start byte and ends before an unselected
 /// box at its end byte, takes in every selected box on the line, and a line
-/// holding a selected box and no selected byte is highlighted over the box.
+/// holding a selected box and no selected byte is highlighted over the box,
+/// each selected box the line box tall. An element's padding, border and
+/// margin between the text are left out (`Boxes::Selected`, #3839).
 /// Left-to-right lines as below; a line holding a right-to-left run is
 /// walked in visual order with the boxes `selected` names.
 pub fn selection_rects_with_boxes(
@@ -179,7 +197,7 @@ pub fn selection_rects_with_boxes(
     b: usize,
     selected: &[u64],
 ) -> Vec<(f32, f32, f32, f32)> {
-    selection_rects_impl(layout, a, b, Some(selected), &|_| None)
+    selection_rects_impl(layout, a, b, Boxes::Selected(selected), &|_| None)
 }
 
 /// The inline boxes on `line`, as `(id, index, left, right)`, layout-local.
@@ -201,25 +219,84 @@ fn line_inline_boxes(
         .collect()
 }
 
+/// What a line's highlight does with the inline boxes its range passes
+/// over: an element's edge boxes (its padding, border and margin,
+/// [`crate::ifc::is_edge_box`]) and its atomic inlines.
+#[derive(Clone, Copy)]
+pub(crate) enum Boxes<'a> {
+    /// Covered as the text around them is: a range's drawn extent, which
+    /// hit testing over a span's text reads (`text_query::inline`).
+    Covered,
+    /// A selection's highlight (#3839): it leaves out every edge box and
+    /// atomic inline between its text, except the atomic inlines `kept`
+    /// says are highlighted (an `<img>`), each the line box tall. Chrome 159
+    /// at `font: 20px/30px Inter`, `aaa<span style="padding: 0 10px">yyy
+    /// </span>bbb` all selected: `aaa` 0..34, `yyy` 44..77, `bbb` 87..124,
+    /// nothing over the padding; nothing over an empty 10px inline-block, an
+    /// `<svg>`, a `<canvas>`, an `<input>` or a `<button>`; a 10px `<img>`
+    /// 34..44, the line box tall.
+    Text(&'a dyn Fn(u64) -> bool),
+    /// The editor's selection (#1120): the atomic inlines named here are
+    /// selected and highlighted, the line box tall, and the rest are not;
+    /// edge boxes are left out, as in [`Boxes::Text`] (Chrome 159 leaves the
+    /// padding out in a `contenteditable` too).
+    Selected(&'a [u64]),
+}
+
+impl Boxes<'_> {
+    /// Whether the line's inline box `id` at text index `index` is
+    /// highlighted in the range `start..end`, `None` when it is covered
+    /// as the text around it is ([`Boxes::Covered`]).
+    fn highlights(&self, id: u64, index: usize, start: usize, end: usize) -> Option<bool> {
+        match self {
+            Boxes::Covered => None,
+            _ if crate::ifc::is_edge_box(id) => Some(false),
+            Boxes::Text(kept) => Some((start..end).contains(&index) && kept(id)),
+            Boxes::Selected(s) => Some(s.contains(&id)),
+        }
+    }
+}
+
 pub(super) fn selection_rects_impl(
     layout: &parley::layout::Layout<Brush>,
     a: usize,
     b: usize,
-    selected: Option<&[u64]>,
+    boxes_rule: Boxes<'_>,
     primary: &dyn Fn(usize) -> Option<(f32, f32)>,
 ) -> Vec<(f32, f32, f32, f32)> {
+    selection_rects_by_line(layout, a, b, boxes_rule, primary)
+        .into_iter()
+        .map(|(_, rect)| rect)
+        .collect()
+}
+
+/// [`selection_rects_impl`] with each rect's line: its index in `layout`.
+/// A text control reads the line from here rather than from where a rect
+/// stands (#3842: at a `line-height` much smaller than the font, a rect's
+/// midpoint can fall in the line above).
+fn selection_rects_by_line(
+    layout: &parley::layout::Layout<Brush>,
+    a: usize,
+    b: usize,
+    boxes_rule: Boxes<'_>,
+    primary: &dyn Fn(usize) -> Option<(f32, f32)>,
+) -> Vec<(usize, (f32, f32, f32, f32))> {
     let (a, b) = if a <= b { (a, b) } else { (b, a) };
+    let selected = match boxes_rule {
+        Boxes::Selected(s) => Some(s),
+        _ => None,
+    };
     let mut rects = Vec::new();
-    let mut lines = layout.lines().peekable();
-    while let Some(line) = lines.next() {
+    let mut lines = layout.lines().enumerate().peekable();
+    while let Some((line_index, line)) = lines.next() {
         let range = line.text_range();
         let start = a.max(range.start);
         let end = b.min(range.end);
-        // The line's inline boxes, when the caller says which are selected
-        // (#1120); none read otherwise.
-        let boxes = match selected {
-            Some(_) => line_inline_boxes(layout, &line),
-            None => Vec::new(),
+        // The line's inline boxes, read unless the range covers them as
+        // text (#1120, #3839).
+        let boxes = match boxes_rule {
+            Boxes::Covered => Vec::new(),
+            _ => line_inline_boxes(layout, &line),
         };
         let is_selected = |id: u64| selected.is_some_and(|s| s.contains(&id));
         let holds_selected_box = boxes.iter().any(|bx| is_selected(bx.0));
@@ -252,119 +329,184 @@ pub(super) fn selection_rects_impl(
         // (16px x 1.65: `0-26, 26-53, 53-79, 79-106`, which this reproduces).
         // Not under negative leading, where the rect is the content area and
         // overlapping the neighbours is what Chrome paints; and the last line
-        // keeps its own bottom.
+        // keeps its own bottom. The next line's *box*, not its text: where
+        // that line's text stands out above it (a 40px span in `20px/30px`),
+        // the next line's highlight reaches up over this one, and this one
+        // still ends at its own box's bottom (#3842; Chrome 159 paints both
+        // over the 10 rows they share, a text piece and an `<img>`'s alike).
         let bottom = match lines.peek() {
-            Some(next)
+            Some((_, next))
                 if metrics.line_height
                     >= crate::ifc::line_ascent(metrics) + crate::ifc::line_descent(metrics) =>
             {
-                crate::ifc::line_top_over(next, primary)
+                next.metrics().block_min_coord
             }
             _ => metrics.block_max_coord,
         };
         let extents = crate::ifc::line_text_extents(&line, primary);
-        let mut push = |l: f32, r: f32| line_pieces(&extents, l, r, top, bottom, &mut rects);
+        let mut line_rects = Vec::new();
+        let mut push = |l: f32, r: f32| line_pieces(&extents, l, r, top, bottom, &mut line_rects);
         // A line holding a right-to-left run is walked in visual order: a
         // logical range there is as many pieces as it has contiguous visual
         // stretches, and its logical end can stand left of its start (#1114).
         // A line with none — every line of left-to-right text — keeps the one
         // start-to-end rect below and pays one pass over its runs.
         if line.runs().any(|run| run.is_rtl()) {
-            let box_selected = |id: u64, index: usize| match selected {
-                Some(s) => s.contains(&id),
-                None => (start..end).contains(&index),
-            };
-            bidi_line_pieces(layout, &line, start, end, box_selected, &mut push);
-            continue;
-        }
-        if start >= end {
-            // Only selected boxes on this line (an image selected alone, or
-            // one that starts or ends a wrapped line): their span.
-            let l = boxes
-                .iter()
-                .filter(|bx| is_selected(bx.0))
-                .map(|bx| bx.2)
-                .fold(f32::INFINITY, f32::min);
-            let r = boxes
-                .iter()
-                .filter(|bx| is_selected(bx.0))
-                .map(|bx| bx.3)
-                .fold(f32::NEG_INFINITY, f32::max);
-            push(l, r);
-            continue;
-        }
-        let left = caret_x(layout, start, Affinity::Downstream);
-        // A range that runs to (or past) the line's end ends at the line's
-        // trailing edge: an *upstream* caret there. A downstream caret at a
-        // soft line break stands at the start of the NEXT line (x = 0), which
-        // made every wrapped line's highlight a 1px sliver (#1010).
-        //
-        // A line ended by a hard break (`<br>`, a preserved `\n`) holds the
-        // break in its range, and even the upstream caret after it stands at
-        // the next line's start. Such a line is highlighted to the caret
-        // before the break plus a newline's width, the rule Parley's own
-        // `Selection::geometry` uses (a quarter of ascent + descent) — Chrome
-        // 153 paints `abc<br>def` line 0 across `0..32`, "abc" being 28px.
-        let right = if end == range.end
-            && range.end > range.start
-            && line.break_reason() == parley::layout::BreakReason::Explicit
-        {
-            let before_break = crate::float_wrap::caret_box(
-                layout,
-                &Cursor::from_byte_index(layout, range.end - 1, Affinity::Downstream),
-            )
-            .x0 as f32;
-            before_break
-                + (crate::ifc::line_ascent(metrics) + crate::ifc::line_descent(metrics)) * 0.25
+            let highlights = |id: u64, index: usize| boxes_rule.highlights(id, index, start, end);
+            bidi_line_pieces(layout, &line, start, end, highlights, &mut push);
         } else {
-            let end_affinity = if end == range.end {
-                Affinity::Upstream
+            let (left, right) = if start >= end {
+                // Only selected boxes on this line (an image selected alone,
+                // or one that starts or ends a wrapped line): their span.
+                let mut span = (f32::INFINITY, f32::NEG_INFINITY);
+                for bx in boxes.iter().filter(|bx| is_selected(bx.0)) {
+                    span = (span.0.min(bx.2), span.1.max(bx.3));
+                }
+                span
             } else {
-                Affinity::Downstream
+                text_span(layout, &line, start, end, selected, &boxes)
             };
-            caret_x(layout, end, end_affinity)
-        };
-        let (mut left, mut right) = (left, right);
-        if selected.is_none() {
-            // An element's start padding, border or margin (an edge box) at
-            // the start byte is not text: the range starts after it, as
-            // Chrome's does (#2654: `Extra<span border-left:3px>&shy;…`'s
-            // soft hyphen is x 41.91, not 38.91, in Chrome 157). The start
-            // caret stands before every box at its byte.
-            let edges = layout
-                .inline_boxes()
-                .filter(|ib| ib.index == start && crate::ifc::edge_box_owner(ib.id).is_some());
-            for edge in edges {
-                for item in line.items() {
-                    if let parley::layout::PositionedLayoutItem::InlineBox(bx) = item
-                        && bx.id == edge.id
-                    {
-                        left = left.max(bx.x + bx.width);
+            // What the span holds that is not highlighted is left out, and
+            // what is highlighted with no text in it is a stretch of its own
+            // (#3839).
+            let mut cuts: Vec<(f32, f32, bool)> = boxes
+                .iter()
+                .filter_map(|&(id, index, x0, x1)| {
+                    let on = boxes_rule.highlights(id, index, start, end)?;
+                    (x0 < right && x1 > left && x1 > x0).then_some((x0, x1, on))
+                })
+                .collect();
+            if cuts.is_empty() {
+                push(left, right);
+            } else {
+                cuts.sort_by(|p, q| p.0.total_cmp(&q.0));
+                let mut x = left;
+                for (x0, x1, on) in cuts {
+                    let x0 = x0.max(x);
+                    if x0 > x {
+                        push(x, x0);
                     }
+                    let x1 = x1.min(right);
+                    if on && x1 > x0 {
+                        push(x0, x1);
+                    }
+                    x = x.max(x1);
+                }
+                if right > x {
+                    push(x, right);
                 }
             }
         }
-        if selected.is_some() {
-            // The byte carets stand before every box at their byte, so the
-            // range is moved past an unselected box at the start byte (the
-            // selection starts after it) and grown to the right edge of every
-            // selected box (one at the end byte is after the end caret; a
-            // selected box is never left of the start caret, which stands
-            // before every box at the start byte). An unselected box
-            // at the end byte is already outside: the end caret stands before
-            // it (measured at a paragraph's end, whose line's range ends at
-            // the box).
-            for &(id, index, _, br) in &boxes {
-                if is_selected(id) {
-                    right = right.max(br);
-                } else if index == start {
-                    left = left.max(br);
-                }
-            }
-        }
-        push(left, right);
+        rects.extend(
+            join_line_rects(line_rects)
+                .into_iter()
+                .map(|r| (line_index, r)),
+        );
     }
     rects
+}
+
+/// The left and right of the text of `start..end` (`start < end`) on
+/// `line`, left to right: from the caret before `start` to the caret at
+/// `end`, a soft wrap's trailing edge or past a hard break, moved past an
+/// edge box or an unselected box at `start`, and grown over every box
+/// `selected` names (#1120).
+fn text_span(
+    layout: &parley::layout::Layout<Brush>,
+    line: &parley::layout::Line<'_, Brush>,
+    start: usize,
+    end: usize,
+    selected: Option<&[u64]>,
+    boxes: &[(u64, usize, f32, f32)],
+) -> (f32, f32) {
+    let range = line.text_range();
+    let metrics = line.metrics();
+    let left = caret_x(layout, start, Affinity::Downstream);
+    // A range that runs to (or past) the line's end ends at the line's
+    // trailing edge: an *upstream* caret there. A downstream caret at a
+    // soft line break stands at the start of the NEXT line (x = 0), which
+    // made every wrapped line's highlight a 1px sliver (#1010).
+    //
+    // A line ended by a hard break (`<br>`, a preserved `\n`) holds the
+    // break in its range, and even the upstream caret after it stands at
+    // the next line's start. Such a line is highlighted to the caret
+    // before the break plus a newline's width, the rule Parley's own
+    // `Selection::geometry` uses (a quarter of ascent + descent) — Chrome
+    // 153 paints `abc<br>def` line 0 across `0..32`, "abc" being 28px.
+    let right = if end == range.end
+        && range.end > range.start
+        && line.break_reason() == parley::layout::BreakReason::Explicit
+    {
+        let before_break = crate::float_wrap::caret_box(
+            layout,
+            &Cursor::from_byte_index(layout, range.end - 1, Affinity::Downstream),
+        )
+        .x0 as f32;
+        before_break + (crate::ifc::line_ascent(metrics) + crate::ifc::line_descent(metrics)) * 0.25
+    } else {
+        let end_affinity = if end == range.end {
+            Affinity::Upstream
+        } else {
+            Affinity::Downstream
+        };
+        caret_x(layout, end, end_affinity)
+    };
+    let (mut left, mut right) = (left, right);
+    if selected.is_none() {
+        // An element's start padding, border or margin (an edge box) at
+        // the start byte is not text: the range starts after it, as
+        // Chrome's does (#2654: `Extra<span border-left:3px>&shy;…`'s
+        // soft hyphen is x 41.91, not 38.91, in Chrome 157). The start
+        // caret stands before every box at its byte.
+        let edges = layout
+            .inline_boxes()
+            .filter(|ib| ib.index == start && crate::ifc::edge_box_owner(ib.id).is_some());
+        for edge in edges {
+            for item in line.items() {
+                if let parley::layout::PositionedLayoutItem::InlineBox(bx) = item
+                    && bx.id == edge.id
+                {
+                    left = left.max(bx.x + bx.width);
+                }
+            }
+        }
+    }
+    if let Some(selected) = selected {
+        // The byte carets stand before every box at their byte, so the
+        // range is moved past an unselected box at the start byte (the
+        // selection starts after it) and grown to the right edge of every
+        // selected box (one at the end byte is after the end caret; a
+        // selected box is never left of the start caret, which stands
+        // before every box at the start byte). An unselected box
+        // at the end byte is already outside: the end caret stands before
+        // it (measured at a paragraph's end, whose line's range ends at
+        // the box).
+        for &(id, index, _, br) in boxes {
+            if selected.contains(&id) {
+                right = right.max(br);
+            } else if index == start {
+                left = left.max(br);
+            }
+        }
+    }
+    (left, right)
+}
+
+/// A line's highlight rects with neighbours that meet and are of one height
+/// joined: the stretches cut around its inline boxes (#3839) are one rect
+/// where nothing between them was left out.
+fn join_line_rects(rects: Vec<(f32, f32, f32, f32)>) -> Vec<(f32, f32, f32, f32)> {
+    const EPS: f32 = 0.01;
+    let mut out: Vec<(f32, f32, f32, f32)> = Vec::with_capacity(rects.len());
+    for r in rects {
+        match out.last_mut() {
+            Some(last) if (last.0 + last.2 - r.0).abs() < EPS && last.1 == r.1 && last.3 == r.3 => {
+                last.2 = r.0 + r.2 - last.0;
+            }
+            _ => out.push(r),
+        }
+    }
+    out
 }
 
 /// `(left, right, content area)`: a stretch of a line whose text has one
@@ -379,10 +521,10 @@ type Stretch = (f32, f32, Option<(f32, f32)>);
 /// 20px/10px Inter` holding `aaa` then `yyy` in Space Grotesk, the whole
 /// text selected: `-7..17` over `aaa` (Inter's 19 + 5 around the baseline,
 /// 12 down), `-8..18` over `yyy` (Space Grotesk's 20 + 6). A stretch holding
-/// no text (an inline box selected alone) is the line box; what lies between
-/// two pieces of text (an inline element's padding, an atomic inline) goes
-/// with the text before it (Chrome leaves a gap there, #3839). At least 1px
-/// wide, as a collapsed piece is drawn.
+/// no text (an `<img>` or a box the editor selected) is the line box; what
+/// lies between two pieces of text in one call goes with the text before it
+/// (a selection's caller cuts its inline boxes out first, [`Boxes`]). At
+/// least 1px wide, as a collapsed piece is drawn.
 fn line_pieces(
     extents: &[(f32, f32, f32, f32)],
     l: f32,
@@ -429,9 +571,10 @@ fn line_pieces(
 /// The visual pieces `(left, right)` of the byte range `[a, b)` on `line`,
 /// left to right: each contiguous stretch of clusters whose first byte is in
 /// the range, walked in visual order (Parley's `Selection::geometry_with`
-/// rule). An inline box (an image, an `inline-block`) is selected when
-/// `box_selected(id, index)` says so (its index in the range, or the
-/// caller's own list, #1120); a cluster with no advance (a bidi control, a zero-width
+/// rule). An inline box is as `highlights(id, index)` says
+/// ([`Boxes::highlights`]): highlighted, a piece of its own; not, a gap
+/// (#3839); `None`, an atomic inline is selected when its index is in the
+/// range and an edge box is neither selected nor a gap; a cluster with no advance (a bidi control, a zero-width
 /// space) adds no piece. A selected hard break (`<br>`, a preserved `\n`) that
 /// is in no cluster of the line is a newline's width (a quarter of ascent +
 /// descent) from the caret before it, joined to the piece it touches — what
@@ -443,7 +586,7 @@ fn bidi_line_pieces(
     line: &parley::layout::Line<'_, Brush>,
     a: usize,
     b: usize,
-    box_selected: impl Fn(u64, usize) -> bool,
+    highlights: impl Fn(u64, usize) -> Option<bool>,
     emit: &mut impl FnMut(f32, f32),
 ) {
     let mut pieces: Vec<(f32, f32)> = Vec::new();
@@ -452,24 +595,33 @@ fn bidi_line_pieces(
         let glyph_run = match item {
             parley::layout::PositionedLayoutItem::GlyphRun(g) => g,
             parley::layout::PositionedLayoutItem::InlineBox(bx) => {
-                // An inline element's padding (#1426) is neither selected nor
-                // a gap: a piece open across it runs on to the next selected
-                // cluster, and one that ends before it ends there.
-                if crate::ifc::is_edge_box(bx.id) {
-                    continue;
-                }
-                let index = layout
+                let Some(index) = layout
                     .inline_boxes()
                     .find(|ib| ib.id == bx.id)
-                    .map(|ib| ib.index);
-                if index.is_some_and(|i| box_selected(bx.id, i)) {
-                    let (x0, x1) = (bx.x, bx.x + bx.width);
-                    open = Some(match open {
-                        Some((l, _)) => (l, x1),
-                        None => (x0, x1),
-                    });
-                } else if let Some(piece) = open.take() {
-                    pieces.push(piece);
+                    .map(|ib| ib.index)
+                else {
+                    continue;
+                };
+                let (x0, x1) = (bx.x, bx.x + bx.width);
+                match highlights(bx.id, index) {
+                    // Covered: an inline element's padding (#1426) is neither
+                    // selected nor a gap, so a piece open across it runs on
+                    // to the next selected cluster, and an atomic inline in
+                    // the range runs the piece over it.
+                    None if crate::ifc::is_edge_box(bx.id) => {}
+                    None if (a..b).contains(&index) => {
+                        open = Some(match open {
+                            Some((l, _)) => (l, x1),
+                            None => (x0, x1),
+                        });
+                    }
+                    // Highlighted: a piece of its own, the line box tall.
+                    Some(true) => {
+                        pieces.extend(open.take());
+                        pieces.push((x0, x1));
+                    }
+                    // Not highlighted: a gap (#3839).
+                    _ => pieces.extend(open.take()),
                 }
                 continue;
             }
