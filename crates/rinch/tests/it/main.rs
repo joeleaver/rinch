@@ -117,6 +117,8 @@ mod gpu_registered_rgba_same_frame_2857;
 #[cfg(feature = "gpu-renderer")]
 mod gpu_rounded_corners_2321;
 #[cfg(feature = "gpu-renderer")]
+mod gpu_selected_image_3853;
+#[cfg(feature = "gpu-renderer")]
 mod gpu_soft_hyphen_2614;
 #[cfg(feature = "gpu-renderer")]
 mod gpu_subpixel_text_2286;

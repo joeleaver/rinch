@@ -52,6 +52,7 @@ mod parley_retained_bytes_tests;
 #[cfg(feature = "software-renderer")]
 mod primary_font_paths_3829_tests;
 #[cfg(feature = "software-renderer")]
+mod selected_image_3853_tests;
 mod selection_edges_3842_tests;
 mod selection_gaps_3839_tests;
 mod selection_pieces_3826_tests;

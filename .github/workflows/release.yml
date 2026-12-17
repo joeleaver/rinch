@@ -325,6 +325,10 @@ jobs:
           # (block and inline) and under its glyphs, and an unowned one under.
           run 2 -p rinch --features gpu,video --test it -- \
             --ignored gpu_highlight_owner_2666:: --test-threads=1
+          # #3853's selected <img>: tinted by the selection drawn over it, its
+          # column washed once, at 1x and 2x.
+          run 1 -p rinch --features gpu,video --test it -- \
+            --ignored gpu_selected_image_3853:: --test-threads=1
           # #549's fixed box escaping the clips above its stacking context.
           run 3 -p rinch --features gpu,video --test it -- \
             --ignored gpu_fixed_escape_549:: --test-threads=1

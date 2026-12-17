@@ -395,20 +395,6 @@ fn bisect(lo: &mut f32, hi: &mut f32, mut below: impl FnMut(f32) -> bool) {
     }
 }
 
-/// The index of `layout`'s line whose box holds `y` (layout units), else the
-/// nearest: the line a selection rect or a caret at `y` is on.
-pub fn line_index_at(layout: &parley::layout::Layout<peniko::Brush>, y: f32) -> usize {
-    let mut last = 0;
-    for (i, line) in layout.lines().enumerate() {
-        let m = line.metrics();
-        if y < m.block_max_coord {
-            return i;
-        }
-        last = i;
-    }
-    last
-}
-
 #[cfg(test)]
 #[path = "device_lines_tests.rs"]
 mod tests;
