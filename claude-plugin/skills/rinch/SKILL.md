@@ -111,6 +111,8 @@ TextInput { value_fn: move || text.get() }
 Button { variant: "filled" }
 ```
 
+**Exception:** a non-`on*` `Option<Rc<dyn Fn(...)>>` prop (e.g. `data_source`, `render_node`) still needs `Some(Rc::new(...))`, because `.into()` can't trigger Rust's unsizing coercion. An `on*` hook prop such as `on_key` takes the closure itself, with its argument types written: `on_key: move |k: &KeyEventData| ...`.
+
 ## Rule 4: Signal and Memo are Copy — never clone them
 
 ```rust
@@ -413,6 +415,36 @@ rsx! { section { {note} } }
 
 **"Render nothing"** — `rsx! {}` (empty) produces an empty node, so it's a valid "nothing" branch (`_ => rsx! {}` when a `match` is lifted out; inside an rsx `match`/`if`, an empty arm is just `""`). rsx also takes a **single root node** — wrap siblings in one parent.
 
+## Rule 18: Continuous drags use `Drag`, not `ondragstart` + `ondragend`
+
+There are two drag systems. The HTML5-port instinct of `draggable: true` + `ondragstart` + `ondragend` only fires at the endpoints and silently gives a working-but-wrong implementation for continuous tracking.
+
+- **Continuous tracking (sliders, panel dragging, resize handles, timeline scrubbers):** use `Drag::absolute()` or `Drag::percent()` started from inside an `onclick` (rinch dispatches click on mousedown). `.on_move(...)` fires every frame, `.on_end(...)` fires on mouseup.
+
+  ```rust
+  div { onclick: move || {
+      let ctx = get_click_context();
+      Drag::absolute()
+          .on_move(move |x, _y| preview.set(x))
+          .on_end(move |x, _y| commit(x))
+          .start();
+  } }
+  ```
+
+- **Element-to-element DnD (drag a card into a list):** use the data-attribute drag system. **`data-ondragmove` fires on the source every motion event**; **`data-ondragover` fires on the drop target every motion event** — both are per-frame, not just at endpoints. `data-ondragstart` / `data-ondragend` fire at endpoints; `data-ondragenter` / `data-ondragleave` fire on target boundary crossings.
+
+## Rule 19: An `if let` / `match` branch that binds a value is rebuilt when that value changes
+
+`if let Some(page) = state.page.get() { … {page.title} … }` follows the page: each time the scrutinee's reactive reads change while the pattern still matches, the branch is disposed and built again from the new value (issue #2105). A branch that binds nothing (`Some(_)`, `None`, `0 =>`, `_`, a plain `if`) is built once per selection. Consequences:
+
+- A rebuild drops the branch's local state (focus, scroll, an inner keyed `for`'s rows). **A branch whose own controls write its scrutinee (a form, a panel of sliders) must opt out with `#[once]`**, or every keystroke or slider tick rebuilds it and the control loses focus: `#[once] if let Some(info) = mat.get() { … }`, `#[once] match … { … }`, or `#[once]` on one match arm. `#[once]` keeps the build-once-per-selection behaviour; the branch keeps the value it bound when it was built, so read live values reactively inside it (`{|| …}`, `value_fn`).
+- There is no `PartialEq` check: `Signal::set` of an equal value rebuilds. Put the value behind a `Memo` (its equality cut-off stops the re-run) or write with `set_if_changed`.
+- An uppercase bare binding (`Some(N)`) is read as a constant or unit variant, so it is never rebuilt (as if `#[once]`). Name bindings in snake_case.
+
+## Rule 20: Only a PascalCase component can be invoked as an rsx element
+
+`rsx!` decides component-or-tag from the *case* of the name: a lowercase name is looked up as an HTML or SVG tag. Call a lowercase `#[component]` inline as `{ card(__scope) }`, or name it `Card` and write `Card { … }`. Getting this wrong is a compile error naming both fixes (issue #528).
+
 ## Iterating & Debugging: rinch-debug + MCP server
 
 Rinch ships a debug bridge that lets an AI assistant (or any external tool) **see and drive a running rinch app** — take screenshots, inspect the live DOM with computed styles and layout bounds, and inject input. Use it to visually verify changes instead of guessing.
@@ -492,7 +524,7 @@ fn main() {
 Before finishing any rinch code:
 
 - [ ] Every `.get()` in rsx is inside `{|| ...}` (unless intentionally one-shot)
-- [ ] No manual `Some()`, `Rc::new()`, `Callback::new()` in rsx props
+- [ ] No manual `Some()`, `Rc::new()`, `Callback::new()` in rsx props (except a non-`on*` `Option<Rc<dyn Fn(...)>>` prop, Rule 3)
 - [ ] No `.clone()` on Signals or Memos
 - [ ] String literals for text props
 - [ ] Controlled inputs have both `value_fn` and `oninput`
@@ -501,3 +533,5 @@ Before finishing any rinch code:
 - [ ] Non-`Copy` captures (`String`, `EditorHandle`, …) are cloned once per closure and never *consumed* inside a reactive/handler closure (Rule 16)
 - [ ] Custom enum/struct props derive `Default` (Rule 15)
 - [ ] `Option<NodeHandle>`/`Vec<NodeHandle>` children are embedded directly as `{node}`; `match` arms use `let` blocks inline where needed (Rule 17)
+- [ ] Continuous-drag handlers use `Drag::absolute()` / `Drag::percent()` (not `ondragstart` + `ondragend`) (Rule 18)
+- [ ] A branch whose own controls write its `if let`/`match` scrutinee is `#[once]` (Rule 19)

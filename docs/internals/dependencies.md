@@ -4,6 +4,21 @@ Read this page when your task touches: a Taffy, Parley, skrifa, Stylo, wgpu, Vel
 
 Moved verbatim from `CLAUDE.md` on 2026-10-22 (the index there points here). New mechanism notes for this area go on this page, not in `CLAUDE.md`. A code comment that cites a `CLAUDE.md` section by name means a section now on one of these pages: `grep -rn '<name>' docs/internals/`.
 
+## The pins at a glance
+
+Moved from `CLAUDE.md` on 2026-12-17, when that file was cut to the 8 KB limit (`~/.claude/rules/context-files.md`); a code comment or test that cites one of these CLAUDE.md section names means the section here.
+
+Load-bearing dependency facts (detail and history in `docs/internals/dependencies.md`):
+- **Taffy 0.14 from `joeleaver/taffy-fork` at a pinned rev** (#2080: a leaf's measure gets the float context, `compute_layout_with_block_measure`; a dependency, not a patch), declared in one place, `crates/rinch-dom/Cargo.toml`; its `[dependencies]` and `[dev-dependencies]` lines must agree, features included (four default features stay off, `float_layout` is on), except the dev-dependency's `taffy_tree`, for the test oracle only: rinch-dom keeps no `TaffyTree`. See `docs/internals/dependencies.md` "Taffy Fork".
+- **parley 0.12.0 from `joeleaver/parley-fork` at a pinned rev** (a dependency, not a patch; `rinch`'s `parlance` pins the same rev; see `docs/internals/dependencies.md` "Parley Fork") with `features = ["complex-scripts", "bytemuck"]`; `complex-scripts` must stay on (without it Thai/Lao/Khmer/Burmese text has no line breaks). `parley::Glyph::y` is Y-down.
+- **skrifa 0.44**, the version parley uses; move it with any parley bump.
+- **wgpu 30** (crates.io) and **Vello 0.11 from `joeleaver/vello-fork` at a pinned rev** (#1955, image-atlas fixes; a dependency, not a patch). Apps use `rinch::wgpu` and `rinch::vello`. See `docs/internals/app-and-windows.md` "Vello Fork".
+- **Stylo 0.22.0 (with `selectors` 0.41.0 and `servo_arc` 0.5.0) from `joeleaver/stylo-fork` at a pinned rev**, every Stylo-family crate from that one checkout (root `Cargo.toml`; `[patch.crates-io]` names only `selectors`, for css-inline). See `docs/internals/dependencies.md` "Stylo Fork".
+- **winit 0.31.0-beta.4 from `joeleaver/winit-fork` at a pinned rev** (#1962, the layer-shell role; a dependency, not a `[patch]`). See `docs/internals/app-and-windows.md` "winit Fork".
+- **yrs 0.28.2 from `joeleaver/yrs-fork` at a pinned rev** (#3485: deleting and garbage-collecting nested shared types iterate, so a peer's deep nesting cannot overflow the stack; a dependency, not a patch), one `[workspace.dependencies]` line. See `docs/internals/dependencies.md` "yrs Fork".
+- **tiny-skia 0.12.0 from `joeleaver/tiny-skia-fork` at a pinned rev** in `rinch-dom` (#3314, masks with an origin, so clip masks are clip-sized; a dependency, not a patch). resvg and sctk-adwaita keep crates.io's copy; no type crosses between the two. See `docs/internals/dependencies.md` "tiny-skia Fork".
+- **webrtc-rs 0.21.1 (`webrtc` and `rtc`) from `joeleaver/webrtc-fork` at a pinned rev**, whose `rtc` submodule is `joeleaver/rtc-fork` (#3267, a stopped transceiver on port 0; a dependency, not a patch). Both lines name the same repository and rev, so there is one `rtc`. See `docs/internals/dependencies.md` "webrtc-rs Forks".
+
 ## Project Overview
 
 Rinch is a lightweight cross-platform GUI library for Rust, built on rinch-dom, Taffy, Parley, and dual rendering backends (Vello for GPU, tiny-skia for software). The goal is to provide a reactive GUI framework using HTML/CSS for layout.
