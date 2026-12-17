@@ -5,6 +5,7 @@
 //! test program of its own until 2026-12-01, and this area a program of its own
 //! until 2026-12-03.
 
+mod abspos_stretch_room_3844_3845_tests;
 mod aspect_ratio_1286_tests;
 mod body_flex_basis_tests;
 mod box_sizing_1278_tests;

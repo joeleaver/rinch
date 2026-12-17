@@ -532,6 +532,12 @@ in a block, the alignment edge in a flex or grid container:
 `out_of_flow/static_anchor.rs`), and such a box joins `abs_static_fits`
 (`sizes_from_static_position`). Pins:
 `tests/it/block_flex_and_grid/min_max_sizing_keywords_edge_tests.rs`.
+A grid's absolute box is laid out at its size after its min and max, so
+content aligned inside a `min-height: stretch` box sits where it does in a
+block or flex parent (#3844, Taffy Fork item 45). The room under `safe`
+alignment is the bare keyword's, as in Chrome: a `safe center` child is sized
+in the centred room and only then started at the start edge if it overflows
+(#3845). Pins: `tests/it/block_flex_and_grid/abspos_stretch_room_3844_3845_tests.rs`.
 **Cost, in root computes**
 (pinned by `what_shrink_to_fit_costs_in_root_computes`): a box whose size does
 not depend on its containing block's, or one with a single inset in its own
