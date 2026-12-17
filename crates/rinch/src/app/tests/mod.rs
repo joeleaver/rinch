@@ -82,6 +82,7 @@ mod detach_damage_966_tests;
 mod device_pixel_ratio_tests;
 mod devtools_keys_2689_tests;
 mod dir_auto_field_2272_tests;
+mod disabled_click_3772_tests;
 mod disabled_input_tests;
 mod display_props_2207_tests;
 mod dnd_teardown_tests;

@@ -37,12 +37,14 @@ fn what_is_inside_a_clickable_wrapper_offers_click() {
 
 /// Chrome offers its click-ancestor action through `aria-disabled` and
 /// through a disabled fieldset (Chrome 159, `chrome://accessibility`), and a
-/// mouse click there reaches the handler. Only a natively disabled element
-/// stops it: a disabled control, where a mouse click dispatches nothing, or
-/// rinch's `data-disabled` (#3762). The disabled element itself offers
-/// nothing.
+/// mouse click there reaches the handler. Only a disabled form control stops
+/// it, where a mouse click dispatches nothing (#3762, #3772). rinch's
+/// `data-disabled` on a `<div>` does not: the browser does not know it, a
+/// mouse click inside reaches the handler, and the shell's pointer path
+/// (`rinch_dom::node_blocks_click`) runs it. The disabled element itself
+/// offers nothing.
 #[test]
-fn only_a_natively_disabled_element_between_stops_the_click() {
+fn only_a_disabled_form_control_between_stops_the_click() {
     let h = Harness::new(
         r#"<div data-rid="7"><button id="b" disabled><span id="s">Off</span></button></div>
            <div id="off" data-rid="8" data-disabled><span id="t">Also off</span></div>
@@ -51,12 +53,12 @@ fn only_a_natively_disabled_element_between_stops_the_click() {
            <div data-rid="11"><fieldset id="f" disabled><span id="fs">Body</span>
              <button id="fb"><span id="fbs">In a disabled fieldset's button</span></button></fieldset></div>"#,
     );
-    for sel in ["#u", "#v", "#f", "#fs"] {
+    for sel in ["#u", "#v", "#f", "#fs", "#t"] {
         assert!(clicks(&h, sel), "{sel}");
     }
     assert!(text_clicks(&h, "#u"));
     assert!(text_clicks(&h, "#fs"));
-    for sel in ["#ao", "#ab", "#b", "#s", "#off", "#t", "#fb", "#fbs"] {
+    for sel in ["#ao", "#ab", "#b", "#s", "#off", "#fb", "#fbs"] {
         assert!(!clicks(&h, sel), "{sel}");
     }
     assert!(!text_clicks(&h, "#s"));
@@ -65,7 +67,7 @@ fn only_a_natively_disabled_element_between_stops_the_click() {
 
 #[test]
 fn a_handler_arriving_or_leaving_on_an_ancestor_re_derives_its_descendants() {
-    let mut h = Harness::new(r#"<div id="w"><p><span id="s">Go</span></p></div>"#);
+    let mut h = Harness::new(r#"<button id="w"><span><span id="s">Go</span></span></button>"#);
     assert!(!clicks(&h, "#s"));
     h.set_attr("#w", "data-rid", "3");
     h.sync();
@@ -84,6 +86,42 @@ fn a_handler_arriving_or_leaving_on_an_ancestor_re_derives_its_descendants() {
     h.doc.remove_attribute(w, "data-rid");
     h.sync();
     assert!(!clicks(&h, "#s"));
+}
+
+/// A `data-rid` whose handler is freed (its scope disposed, the attribute
+/// left behind) is no handler: the tree passes it by and climbs on, as the
+/// shell's click walk does (`rinch_dom::live_click_handler`, #3770). Where
+/// nothing live is above, nothing offers `Click`; where a disabled control
+/// stands above the stale one, the climb stops there, and the shell's walk
+/// stops there too (#3772).
+#[test]
+fn a_stale_handler_is_passed_by() {
+    let mut h = Harness::new(
+        r#"<div id="lone" data-rid="1"><span id="t">Gone</span></div>
+           <div data-rid="2"><div id="mid" data-rid="3"><span id="m">Through</span></div></div>
+           <div data-rid="4"><button id="b" disabled><span id="stale" data-rid="5"><span id="s">In</span></span></button></div>"#,
+    );
+    assert!(clicks(&h, "#t") && clicks(&h, "#s"), "live before the free");
+    for sel in ["#lone", "#mid", "#stale"] {
+        h.free_handler(sel);
+    }
+    let live = |h: &Harness, sel: &str| rinch_a11y::click_is_live(&h.doc.tree, h.by_selector(sel));
+    // At action time, before the tree knows.
+    assert!(
+        !live(&h, "#s"),
+        "a disabled control above the stale handler"
+    );
+    assert!(live(&h, "#m"), "the live handler above the stale one");
+    // The tree re-derives an element whose gate changed with its next write.
+    for sel in ["#lone", "#mid", "#stale"] {
+        h.set_attr(sel, "class", "x");
+    }
+    h.sync();
+    for sel in ["#lone", "#t", "#stale", "#s"] {
+        assert!(!clicks(&h, sel), "{sel}");
+    }
+    assert!(!text_clicks(&h, "#t"));
+    assert!(clicks(&h, "#mid") && clicks(&h, "#m"));
 }
 
 #[test]

@@ -357,9 +357,17 @@ impl RinchApp {
                 {
                     click_link = Some(href.to_string());
                 }
-                if let Some(rid_str) = node.attributes().get("data-rid")
-                    && let Ok(handler_id) = rid_str.parse::<usize>()
-                    && events::has_click_handler(events::EventHandlerId(handler_id))
+                // A disabled form control swallows the click: it reaches no
+                // handler, its own or one above it (#3772, Chrome 159; the
+                // rule is `rinch_dom::node_blocks_click`, which the
+                // accessibility tree's click-ancestor and keyboard activation
+                // ask too). A `data-drag-window` above it does not take the
+                // press either: the press was on the control.
+                if rinch_dom::node_blocks_click(&d.tree, node_id) {
+                    break;
+                }
+                if let Some(events::EventHandlerId(handler_id)) =
+                    rinch_dom::live_click_handler(node)
                 {
                     let backdrop = node
                         .attributes()
@@ -522,7 +530,10 @@ impl RinchApp {
                     .is_some_and(|h| {
                         h == handler_id
                             && events::has_click_handler(events::EventHandlerId(handler_id))
-                    });
+                    })
+                    // The commit may have disabled the control the claim
+                    // is on (a submit button a field's `onchange` disables).
+                    && !rinch_dom::click_is_blocked(&d.tree, node_id);
                 if !still_valid {
                     return actions;
                 }

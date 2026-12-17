@@ -184,9 +184,9 @@ though Chrome does not, because rinch's focus machinery does). Then
 focusable element inside it, the nearest `true` or `false` above deciding;
 it never enables a natively disabled control. Nothing else inside a
 disabled fieldset is disabled (a link, a `tabindex` div, text), as in
-Chrome; rinch's runtime still refuses to focus those
-(`node_is_disabled_in_tree` holds every node inside disabled), so they
-offer no `Focus`, `SetValue` or stepping. What a node read above itself is
+Chrome, and rinch's runtime focuses those too since #3771
+(`node_is_disabled_in_tree` reaches only the fieldset's form controls), so
+they offer `Focus`. What a node read above itself is
 in its ancestors' `ClickGate` (below): a fieldset's, select's or
 optgroup's disabling, and every `aria-disabled`, so a change re-derives the
 subtree.
@@ -263,25 +263,35 @@ platform adapter (`accesskit_unix` on Linux, a no-op elsewhere, a fake under
     `A11yTree::editor_selection`.
 
   What a node offers (`actions.rs`): nothing when it is hidden; otherwise
-  every element `ScrollIntoView` and, unless disabled, `Focus` when it takes
+  every element `ScrollIntoView`, disabled or not (Chrome scrolls a disabled
+  control into view, and the shell checks only that the node is still there,
+  #3773), and, unless disabled, `Focus` when it takes
   focus (and rinch's runtime does not hold it disabled), `Click` for the
-  control roles, an own `data-rid`, or a `data-rid` on an ancestor with no
-  natively disabled element between (#3683: Chrome's "click ancestor", which
+  control roles, an own live `data-rid`, or a live `data-rid` on an ancestor
+  with no disabled form control between (#3683: Chrome's "click ancestor", which
   it offers on everything inside a clickable element, text nodes included,
   since AT-SPI's filter makes the generic wrapper itself unreachable).
   `aria-disabled` and a disabled fieldset stop nothing (#3762): Chrome
   offers click-ancestor through them and a mouse click there reaches the
-  handler. A disabled control does stop it, the one place rinch differs from
+  handler. Nor do a `data-disabled` element or a `<div disabled>`: the
+  browser does not know them, and a mouse click inside reaches the handler.
+  Both tests are rinch-dom's, shared with the shell's click walks:
+  `live_click_handler` (a `data-rid` whose handler was freed is passed by,
+  as the pointer path and Enter pass it, #3770) and `node_blocks_click` (a
+  disabled `<button>`, `<input>`, `<select>` or `<textarea>`, where the
+  pointer path and Enter stop too, #3772). A freed handler changes no
+  attribute, so the tree sees it at the element's next write; the shell's
+  check at action time sees it at once. A disabled control does stop it, the one place rinch differs from
   Chrome's tree: Chrome offers click-ancestor on the text inside a disabled
   button and carries it out as a scripted `click()`, which runs the disabled
   button's own `onclick`, while a mouse click there dispatches nothing. The
   shell checks a `Click` again by the same rules before it clicks
-  (`rinch_a11y::click_is_live`), and every other action by
-  `node_is_disabled_in_tree`. Editor content inside a
+  (`rinch_a11y::click_is_live`), a `ScrollIntoView` only for the node being
+  there, and every other action by `node_is_disabled_in_tree`. Editor content inside a
   `data-rid` container never inherits `Click`: the editor supplies its own
   nodes (`editor.rs`), and they offer what the editor's tree gives them.
-  Each element's `ClickGate` (a handler, natively disabled, a disabled
-  fieldset or optgroup, its `aria-disabled`) is kept as last derived
+  Each element's `ClickGate` (a live handler, a disabled form control, a
+  disabled fieldset or optgroup, its `aria-disabled`) is kept as last derived
   (`Sent::gate`); when a write changes it, its whole emitted subtree is
   derived again, as is a disabled fieldset's when its children change (its
   first legend may be another one now),

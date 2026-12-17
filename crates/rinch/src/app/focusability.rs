@@ -60,19 +60,20 @@ impl RinchApp {
     ///
     /// Tag-agnostic, like the rest of the focus machinery: a `<textarea>` is
     /// read-only by the same rule (pinned by
-    /// `disabled_input_tests::readonly_false_on_a_textarea_refuses_text_and_is_inert_on_a_select`),
+    /// `disabled_input_tests::fieldset_and_spellings::readonly_false_on_a_textarea_refuses_text_and_is_inert_on_a_select`),
     /// while a `<select>` never reaches this predicate at all — it takes
     /// `FocusTarget::Node`, never `focused_input_node_id`.
     pub(crate) fn node_is_readonly(node: &rinch_dom::Node) -> bool {
         node.attributes().contains_key("readonly")
     }
 
-    /// [`Self::node_is_disabled`] for the node itself, **or** an enclosing
-    /// `<fieldset disabled>`.
+    /// [`Self::node_is_disabled`] for the node itself, **or**, for a form
+    /// control, an enclosing `<fieldset disabled>`.
     ///
     /// `<fieldset>` is the one element whose `disabled` reaches past itself:
-    /// HTML disables every descendant control, which is the whole reason the
-    /// element exists. The exception HTML also carves — controls inside the
+    /// HTML disables every descendant form control, which is the whole reason
+    /// the element exists (a link or a `tabindex` element inside stays
+    /// enabled, #3771). The exception HTML also carves — controls inside the
     /// fieldset's **first `<legend>`** stay enabled, so a form can put its own
     /// "enable this section" checkbox there — is honoured too.
     ///
@@ -233,7 +234,7 @@ impl RinchApp {
             // rewrite reintroduced the self-only one, so this merge had to choose
             // deliberately: taking the self-only predicate deletes the guarantee
             // while compiling and passing everything else. Pinned by
-            // `a_press_on_a_focusable_inside_a_disabled_fieldset_claims_nothing`,
+            // `a_press_on_a_control_inside_a_disabled_fieldset_claims_nothing`,
             // which is the only test that separates the two predicates: a disabled
             // `<fieldset>` is the one shape where they disagree.
             if focusable.is_none()

@@ -1081,6 +1081,32 @@ removed in the turn the mouse leaves, or by a touch tap). And
 until its scope is disposed, its handlers, and heard `onmouseleave`. Pins:
 `rinch/src/app/tests/rehover_2766_tests.rs`.
 
+## A click on a disabled control (#3772)
+
+A click on a disabled `<button>`, `<input>`, `<select>` or `<textarea>`, or
+on anything inside one, runs no `data-rid`: neither the control's own nor
+one above it. Measured in Chrome 159 with a real mouse: no `click` is
+dispatched at all. A disabled `<fieldset>` is not such a control: a click
+on its box, its legend's text or the text in its body reaches its handlers
+and those above, and its first legend's controls are enabled. Neither is a
+`<div disabled>` or a `data-disabled` element.
+
+The rule is `rinch_dom::node_blocks_click` (one node) and
+`click_is_blocked` (the node and its ancestors), and every click walk asks
+it: the pointer path's claim (`click_handling.rs`, which also checks the
+claim again after a blurred field's commit, since that commit may disable
+the button), Enter and Space on a focused node (`activate_focused_node`),
+and the accessibility tree's click-ancestor (`rinch_a11y::click_is_live`,
+`ClickGate::stops`). The handler each walk stops at is
+`rinch_dom::live_click_handler`: a `data-rid` naming a handler still
+registered (a freed one, #141, is walked past). `rinch-web` runs a
+`data-rid` on `pointerdown`, which Chrome does dispatch on a disabled
+control, so `nearest_live_rid` answers nothing inside
+`button:disabled, input:disabled, select:disabled, textarea:disabled`, the
+browser's own `:disabled` for the same four tags (rinch's `data-disabled`
+has no web reader). Pins: `app/tests/disabled_click_3772_tests.rs`,
+`rinch-web/tests/it/pointer/disabled_click_3772.rs`.
+
 ## Double click (`ondblclick`, #3341)
 
 `rsx!` writes `ondblclick` to `data-ondblclick`, a `Fn()` handler.
