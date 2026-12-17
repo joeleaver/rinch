@@ -122,11 +122,14 @@ fn ex_ch(style: &str) -> (f32, f32) {
     (w[0], w[1])
 }
 
-/// Within Chrome's 1/64px layout unit. Chrome's widths are written as it
-/// reports them, which an `f32` holds exactly but clippy reads as too precise.
+/// Exactly Chrome's: the width rounded down to its 1/64px layout unit, the
+/// units read at Chrome's sizes (#3847; before, the axis face's `10ch` was
+/// 95, the hmtx fraction of 20px, where Chrome's is 94.984375). Chrome's
+/// widths are written as it reports them, which an `f32` holds exactly but
+/// clippy reads as too precise.
 #[track_caller]
 fn assert_chrome(got: (f32, f32), chrome: (f64, f64)) {
-    let near = |g: f32, c: f64| (f64::from(g) - c).abs() <= 0.02;
+    let near = |g: f32, c: f64| (f64::from(g) * 64.0).floor() == c * 64.0;
     assert!(
         near(got.0, chrome.0) && near(got.1, chrome.1),
         "(10ex, 10ch): got {got:?}, Chrome 159 {chrome:?}"

@@ -124,11 +124,25 @@ pub(super) enum Used {
 }
 
 impl Used {
-    /// The size the face's text is drawn at, and its line read at.
+    /// The size the face's text is drawn at, and its line read at. With no
+    /// adjustment that is the computed size: rinch shapes unadjusted text
+    /// there, not at Chrome's 1/64 px size (#3860), and its `normal` line
+    /// must stay the line that text is laid out in.
     pub(super) fn drawn(self) -> f32 {
         match self {
             Self::Computed(size) => size,
             Self::Adjusted(used) => used.size,
+        }
+    }
+
+    /// The sizes Chrome 159 reads the font-relative units at (#3847): with
+    /// no adjustment too, its font is made at the effective size (the
+    /// computed size in whole hundredths) and set at that in whole 1/64 px
+    /// (`UsedSize::made_at`, Parley Fork item 33).
+    pub(super) fn units(self) -> parley::style::UsedSize {
+        match self {
+            Self::Computed(size) => parley::style::UsedSize::made_at(size),
+            Self::Adjusted(used) => used,
         }
     }
 }
