@@ -2613,10 +2613,18 @@ point, Parley Fork item 30 has the measurements) and at the author's
 `font-variation-settings` (#3719: `"wght" 900` under `ch-width 0.5` reads the
 675-unit `0`), rounded down to 1/64 px; `em` keeps the computed size. parley
 finds that size (`parley::style::FontSizeAdjust::used_size`, Parley Fork items
-28 and 30). Each face keeps the used sizes it gave (`ResolvedFace::used`, up to
+28, 30 and 32), finding again a font an earlier step made as Chrome's caches
+do (#3834). Under the adjustment `ex` and `cap` read the face at the
+effective size (whole hundredths), `ch` and `ic` are `FreeType`'s linear
+advances at the drawn size (#3833, `font_metrics::scale`): 5289 of 5292 of
+Chrome's widths over #3832's matrix. Each face keeps the used sizes it gave (`ResolvedFace::used`, up to
 64, the least recently used dropped first, #3781), and so does the document's
 layout context for its layouts, since a search reads the face three times;
-`size_adjust_searches` counts what neither answered. The text
+`size_adjust_searches` counts what neither answered, in the frame the search
+was made in: every layout context that shapes text reports its own when its
+work ends (`PerfCounters::count_size_adjust_searches`: layout, paint, a text
+root shaped again after eviction, and the app's frame end for the hit-test
+context and the rest, #3835). The text
 is drawn at it too (#3700): `FontSettings` carries the computed value
 (`from_stylo::font_features::font_size_adjust`) and every builder pushes it
 with the rest (`push_to`, `span_props`, the IFC root), and parley sizes each

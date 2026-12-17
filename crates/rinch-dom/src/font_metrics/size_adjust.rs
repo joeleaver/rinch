@@ -11,11 +11,13 @@
 //!
 //! - The **aspect** (the metric over the size) depends on the size an `opsz`
 //!   face is read at under `font-optical-sizing: auto`. Chrome 159 takes
-//!   three steps of `factor * size / aspect(previous)` from the computed
+//!   three steps of `factor / aspect(previous) * size` from the computed
 //!   size, each reading the aspect at the optical size of the step before,
 //!   and uses the third: not the fixed point, which an aspect that moves
-//!   fast with the size is left short of (#3782; Parley Fork item 30 has the
-//!   rounding and the measurements). On the axis face at 20px `ch-width
+//!   fast with the size is left short of (#3782). A step finds again a font
+//!   an earlier step made when their effective sizes share a key, and reads
+//!   its aspect as Chrome reads a font's metrics (#3834; Parley Fork items
+//!   30 and 32 have the rounding and the measurements). On the axis face at 20px `ch-width
 //!   0.659` steps 27.73, 25.17, 25.94: the used size is 25.9375px and `10ch`
 //!   is 132.796875, where the fixed point gives 25.78 and 131.75. parley
 //!   finds it (`parley::style::FontSizeAdjust::used_size`, Parley Fork
@@ -33,12 +35,16 @@
 //!   does, so `10ex` is 80.84 (112.47 without the setting); with `"opsz"
 //!   72`, `font-size-adjust: 0.6` reads the x-height at `opsz` 72 (#3719;
 //!   #3687's table had these rows as if the setting were not there).
-//! - The used size is **whole 1/64 px, rounded down** (from whole
-//!   hundredths, Chrome's effective size): Inter's x-height is 0.545898 em,
-//!   so `0.6` at 20px is 21.98 and Chrome's is 21.96875 (a run of a thousand
-//!   `x`s is 11992.72px, a thousand of Inter's `x` advances at 21.96875px).
-//!   That is in **CSS** px whatever the device pixel ratio: Chrome's used
-//!   sizes are identical at ratios 1, 2 and 3 (#3717).
+//! - The used size is **two sizes** ([`Used`], #3833): the **effective**
+//!   size, whole hundredths of a px rounded down, and the **drawn** size,
+//!   that in whole 1/64 px, rounded down. Inter's x-height is 0.545898 em,
+//!   so `0.6` at 20px is 21.98 effective and 21.96875 drawn (a run of a
+//!   thousand `x`s is 11992.72px, a thousand of Inter's `x` advances at
+//!   21.96875px). Chrome reads the heights (`ex`, `cap`) at the effective
+//!   size, Inter's `10ex` 119.984375, and the advances (`ch`, `ic`) as
+//!   `FreeType`'s linear advances at the drawn size, its `10ch` 138.578125
+//!   (`super::scale`). Both are in **CSS** px whatever the device pixel
+//!   ratio: Chrome's used sizes are identical at ratios 1, 2 and 3 (#3717).
 //! - A metric the face lacks takes Chrome 159's fallback (#3717, measured on
 //!   the ink test faces, `font_size_adjust_fallbacks_3717_tests.rs`): the
 //!   **ascent** for the x-height of a face with no `x` glyph and for the cap
@@ -52,8 +58,10 @@
 //!   is half an em of the used size, `ic` with no `水` one computed em.
 //!
 //! The metrics of the face at that size are what the provider then scales,
-//! so a `width: 10ex` under `font-size-adjust: 0.6` at 20px is `120px`
-//! (Chrome: 119.9375).
+//! so a `width: 10ex` under `font-size-adjust: 0.6` at 20px on the axis face
+//! is Chrome's 119.9375. Over #3832's matrix on the axis face (1764 cases),
+//! 5289 of the 5292 `10ch`, `10ex` and `10cap` widths are Chrome's to the
+//! 1/64 px (`font_size_adjust_chrome_matrix_3833_tests.rs`).
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -106,6 +114,25 @@ impl UsedKey {
     }
 }
 
+/// The size a face's metrics apply at: the computed size, or under a
+/// `font-size-adjust` the used size it gives, whose effective size Chrome
+/// reads heights at and whose drawn size it reads advances at (#3833).
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Used {
+    Computed(f32),
+    Adjusted(parley::style::UsedSize),
+}
+
+impl Used {
+    /// The size the face's text is drawn at, and its line read at.
+    pub(super) fn drawn(self) -> f32 {
+        match self {
+            Self::Computed(size) => size,
+            Self::Adjusted(used) => used.size,
+        }
+    }
+}
+
 /// The face's metrics under `adjust`, and the used size they apply at, for
 /// `font` at `size` CSS px (module docs). A used size the face's memo does
 /// not hold is searched for, and adds one to `searches`.
@@ -116,7 +143,7 @@ pub(super) fn used_metrics(
     dpr: f32,
     adjust: parley::style::FontSizeAdjust,
     searches: &AtomicU64,
-) -> (EmMetrics, f32) {
+) -> (EmMetrics, Used) {
     use style::properties::longhands::font_optical_sizing::computed_value::T;
     let optical = matches!(font.font_optical_sizing, T::Auto);
     // The author's variations, which parley applies after the synthesis and
@@ -143,5 +170,10 @@ pub(super) fn used_metrics(
             .insert(key, used);
         used
     });
-    (face.metrics_located(font, used), used)
+    // At the optical size of the size the font was made for, which is not
+    // always the drawn size (Parley Fork item 32).
+    (
+        face.metrics_located(font, used.optical_size),
+        Used::Adjusted(used),
+    )
 }

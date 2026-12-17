@@ -76,6 +76,8 @@ pub fn paint_subtree_at(
         )
     });
     fold_span_line_visits(tree);
+    // Counted in this frame, as `paint_document` counts its own (#3835).
+    tree.perf.count_size_adjust_searches(layout_cx);
 }
 
 /// Where [`paint_subtree`] can draw for the same `root_node_id` and `scale`:

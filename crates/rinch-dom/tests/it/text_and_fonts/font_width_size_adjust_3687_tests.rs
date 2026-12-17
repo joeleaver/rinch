@@ -46,13 +46,13 @@
 //! 500 units). Text in `Wide` at `font-stretch: 75%` is Inter's: four `x`s are
 //! 43.671875px wide, the axis face's 40.
 //!
-//! Under an adjustment rinch's units are within 0.1px of Chrome's
-//! ([`assert_adjusted`]), not its 1/64px: Chrome reads them at a used size
-//! that is not always the one its text is drawn at (Inter's `10ex` at `0.6`
-//! is 119.984375, which is 10 x-heights at 21.982px, while its `10ch` and its
-//! text are at 21.96875px), in a way these measurements do not pin down.
-//! rinch reads both at the text's size, so the axis face's rows match to
-//! 1/64px and Inter's `10ex` is 0.06px short.
+//! Under an adjustment rinch's units are within 1/64px of Chrome's
+//! ([`assert_adjusted`]), as Chrome reads them (#3833): the heights at the
+//! effective size, whole hundredths of a px, and the advances as FreeType's
+//! linear advances at that size in whole 1/64 px, where the text is drawn.
+//! Inter's `10ex` at `0.6` is 119.984375, 10 x-heights at the effective
+//! 21.98px, while its `10ch` and its text are at 21.96875px. Reading every
+//! unit at the drawn size left Inter's `10ex` 0.06px short.
 
 use parley::fontique::{Blob, FontInfoOverride, FontWidth};
 use rinch_core::dom::{DomContent, DomLayout, DomTree, NodeId};
@@ -133,10 +133,11 @@ fn assert_chrome(got: (f32, f32), chrome: (f64, f64)) {
     );
 }
 
-/// Within 0.1px: the units under a `font-size-adjust` (module docs).
+/// Within 1/64px, the layout unit Chrome's lengths are rounded down to: the
+/// units under a `font-size-adjust` (module docs).
 #[track_caller]
 fn assert_adjusted(got: (f32, f32), chrome: (f64, f64)) {
-    let near = |g: f32, c: f64| (f64::from(g) - c).abs() <= 0.1;
+    let near = |g: f32, c: f64| (f64::from(g) - c).abs() <= 1.0 / 64.0;
     assert!(
         near(got.0, chrome.0) && near(got.1, chrome.1),
         "(10ex, 10ch): got {got:?}, Chrome 159 {chrome:?}"
@@ -299,15 +300,14 @@ fn the_aspect_is_read_at_the_used_optical_size() {
 /// first recorded for #3687 were the face without the setting.
 #[test]
 fn font_variation_settings_move_an_adjusted_size() {
-    // rinch reads both at the text's 17.125px: 10ex 119.875, 10ch 137.
-    // Chrome's 10ex is 0.09px over that (7 x 17.138px), its 10ch 0.016px
-    // under: as for Inter's `10ex` (module docs), Chrome reads the units at
-    // a size that is not quite its text's.
+    // The text is drawn at 17.125px, the effective size 17.14px: Chrome's
+    // 10ex is 7 x-heights at 17.14px, its 10ch FreeType's linear advance at
+    // 17.125px (module docs). Both read at 17.125px gave 119.875 and 137.
     let (ex, ch) = ex_ch(
         "font-family: AxisFace; font-size-adjust: 0.6; \
          font-variation-settings: \"opsz\" 72",
     );
-    assert!((f64::from(ex) - 119.96875).abs() <= 0.1, "10ex {ex}");
+    assert!((f64::from(ex) - 119.96875).abs() <= 1.0 / 64.0, "10ex {ex}");
     assert!((f64::from(ch) - 136.984375).abs() <= 0.02, "10ch {ch}");
     assert_adjusted(
         ex_ch(
@@ -353,12 +353,12 @@ fn each_basis_holds_its_own_metric() {
         "font-family: AxisFace; font-size-adjust: cap-height 0.9",
         &["cap"],
     );
-    // rinch reads the ascent at the text's used size, Chrome's 21.875px
-    // (#3782), where it is 822 units: 179.8125. Chrome's `10cap` is 0.11px
-    // over that, read at a size that is not quite its text's (module docs).
+    // The ascent (822 units) at the effective size, 21.89px: 179.936, which
+    // Chrome rounds down to the layout unit. At the drawn 21.875px it was
+    // 179.8125, 0.11px short (#3833).
     let chrome: f64 = 179.921875;
     assert!(
-        (f64::from(cap[0]) - chrome).abs() <= 0.12,
+        (f64::from(cap[0]) - chrome).abs() <= 1.0 / 64.0,
         "10cap {}, Chrome 159 {chrome}",
         cap[0]
     );

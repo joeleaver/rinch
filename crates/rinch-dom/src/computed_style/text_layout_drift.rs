@@ -50,17 +50,20 @@ impl ComputedStyle {
             let expected = match adjust {
                 None => self.font_size * scale,
                 Some(adjust) => {
-                    adjust.used_size(
-                        run.font(),
-                        run.synthesis(),
-                        self.font_settings.variations(),
-                        // As parley has it: the size scaled, then unscaled
-                        // (`ResolvedStyle::font_at`), which can be an ulp
-                        // off the CSS size and flip the 1/64 px floor.
-                        self.font_size * scale / scale,
-                        scale,
-                        optical,
-                    ) * scale
+                    adjust
+                        .used_size(
+                            run.font(),
+                            run.synthesis(),
+                            self.font_settings.variations(),
+                            // As parley has it: the size scaled, then unscaled
+                            // (`ResolvedStyle::font_at`), which can be an ulp
+                            // off the CSS size and flip the 1/64 px floor.
+                            self.font_size * scale / scale,
+                            scale,
+                            optical,
+                        )
+                        .size
+                        * scale
                 }
             };
             let actual = run.font_size();

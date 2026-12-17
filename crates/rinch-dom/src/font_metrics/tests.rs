@@ -137,11 +137,46 @@ fn scaling_keeps_os2_heights_unrounded() {
         zero_advance: Some(0.6309),
         ic_width: None,
         ascent: 0.96,
+        units_per_em: 2048,
         descent: 0.24,
         line_gap: 0.0,
     };
-    let f = scale(&m, 16.0, 1.0, false);
+    let at = super::size_adjust::Used::Computed(16.0);
+    let f = scale(&m, at, 1.0, false);
     assert_eq!(f.x_height, Some(Length::new(0.546 * 16.0)));
     assert_eq!(f.cap_height, Some(Length::new(0.7275 * 16.0)));
-    assert_eq!(scale(&m, 16.0, 1.0, true).zero_advance_measure, None);
+    assert_eq!(scale(&m, at, 1.0, true).zero_advance_measure, None);
+}
+
+/// Under a `font-size-adjust` the heights are read at the effective size
+/// and the advances as `FreeType`'s linear advances at the 1/64 px size
+/// (#3833): 0.5 em of the effective 25.95px is 12.975px, not the drawn
+/// 25.9375px's 12.96875, and an advance of 1000 units of 2048 is `FreeType`'s
+/// 830000 / 65536 (a 26.6 size of 1660, a 16.16 scale of 53120).
+#[test]
+fn an_adjusted_face_reads_heights_and_advances_at_chromes_sizes() {
+    let m = EmMetrics {
+        x_height: Some(0.5),
+        cap_height: None,
+        has_x: true,
+        measured: None,
+        zero_advance: Some(1000.0 / 2048.0),
+        ic_width: None,
+        ascent: 0.75,
+        units_per_em: 2048,
+        descent: 0.25,
+        line_gap: 0.0,
+    };
+    let used = parley::style::UsedSize {
+        size: 25.9375,
+        effective: 25.95,
+        optical_size: 25.953,
+    };
+    let f = scale(&m, super::size_adjust::Used::Adjusted(used), 1.0, false);
+    assert_eq!(f.x_height, Some(Length::new(0.5 * 25.95)));
+    assert_eq!(f.ascent, Length::new(0.75 * 25.95));
+    assert_eq!(
+        f.zero_advance_measure,
+        Some(Length::new(830_000.0 / 65_536.0))
+    );
 }

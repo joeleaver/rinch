@@ -34,7 +34,7 @@ pub fn paint_document(
 ) {
     begin_frame(tree, scale, viewport);
     paint_pass(tree, painter, scale, font_cx, layout_cx);
-    end_frame(tree, scale);
+    end_frame(tree, scale, layout_cx);
 }
 
 /// Paint a partial software frame: each of `damage`'s rects in a pass of its
@@ -87,7 +87,7 @@ pub fn paint_document_damage(
         painter.pop_layer();
     }
     set_dirty_rects(Some(damage.rects()));
-    end_frame(tree, scale);
+    end_frame(tree, scale, layout_cx);
     set_dirty_region(None);
 }
 
@@ -169,7 +169,10 @@ fn paint_pass(
 }
 
 /// What a painted frame does once after its last pass.
-fn end_frame(tree: &NodeTree, scale: f64) {
+fn end_frame(tree: &NodeTree, scale: f64, layout_cx: &mut parley::LayoutContext<Brush>) {
+    // What paint shaped itself is counted in this frame, not at the next
+    // layout (#3835).
+    tree.perf.count_size_adjust_searches(layout_cx);
     // Rasters kept for boxes now far from the window are dropped (#2719).
     if let Some(vp) = VIEWPORT.with(|v| v.get()) {
         raster_cache::sweep(tree, scale, vp.target);

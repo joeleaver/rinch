@@ -12,12 +12,14 @@
 //! - `text_cutoff`: a text write that keeps its box's size lays out nothing above it.
 //! - `text_only`: the pass that rebuilds lines when no box needs laying out.
 //! - `detach_styles`: style state reset when a subtree leaves the document.
+//! - `size_adjust_searches`: `font-size-adjust` searches counted in their frame.
 
 mod detach_styles;
 mod display_contents;
 mod invalidation;
 mod read_back;
 mod scroll_extents;
+mod size_adjust_searches;
 mod taffy_children;
 mod taffy_compute;
 mod text_cutoff;
@@ -101,9 +103,7 @@ impl RinchDocument {
         self.tree
             .perf
             .add(Counter::TimeLayoutNs, total.saturating_sub(style));
-        let searches = self.layout_cx.take_size_adjust_searches()
-            + self.device_params.font_metrics.take_size_adjust_searches();
-        self.tree.perf.add(Counter::SizeAdjustSearches, searches);
+        self.count_size_adjust_searches();
         // The boxes are final: settle the roots a query shaped again, and
         // drop the lines of text paint stopped drawing, if it painted since
         // the last pass (`crate::text_residency`).
