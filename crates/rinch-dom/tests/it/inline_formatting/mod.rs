@@ -46,6 +46,8 @@ mod inline_edge_space_offset_tests;
 mod inline_edge_space_tests;
 mod inline_flex_first_baseline_2580_tests;
 #[cfg(feature = "software-renderer")]
+mod inline_held_boxes_3850_tests;
+#[cfg(feature = "software-renderer")]
 mod inline_outline_2973_tests;
 #[cfg(feature = "software-renderer")]
 mod inline_outline_layered_3838_tests;
