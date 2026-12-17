@@ -2599,8 +2599,19 @@ at the used size in device pixels by skrifa's autohinter in light mode
 it matched Chrome 157 for Times New Roman, Arial, Georgia, Verdana, Courier New
 and DejaVu Sans/Serif/Mono at 11-24px. The unhinted top rounded to a pixel did
 not (Times New Roman 16px `10ex`: 70, Chrome 80). `ch`
-is the `0` advance and `ic` the `水` advance, unrounded, `None` when the face
-lacks the glyph. `line-height: normal`, which `lh` and `rlh` read (#3695), is
+is the `0` advance and `ic` the `水` advance, `None` when the face
+lacks the glyph. **Every unit is read at Chrome's sizes** (#3847, Parley Fork
+item 33), with or without a `font-size-adjust`: the heights at the
+effective size (the computed size in whole hundredths, truncated in `f32`),
+the advances as FreeType's linear advances with the face set at that in whole
+1/64 px (`parley::style::freetype_advance`), a missing `0` half an em of the
+effective size. Unadjusted, Inter's `10ch` at 10.11px is 63.671875 in Chrome
+159, where the hmtx fraction of 10.11px gave 63.78; over every size from 10
+to 64px that Stylo keeps (`font_units_chrome_3847_tests.rs`, axis face and
+Inter), 12680 of Chrome's 12681 `10ch`/`10ex`/`10cap` widths, from 2101
+before. Stylo quantizes a computed font size to 10 bits, which Chrome does not
+(`10.051px` computes to 10.046875 here, #3861), and unadjusted text is still
+shaped at the computed size rather than at Chrome's 1/64 px size (#3860). `line-height: normal`, which `lh` and `rlh` read (#3695), is
 the face's ascent, descent and line gap at the used size, each rounded to whole
 pixels (Chrome's line, and parley's), `1.2em` before the face is resolved; every other `normal` in rinch reads the same line (`FontMetricsCache::normal_line`, `ComputedStyle::normal_line`, #3731). The provider is `Sync` and cannot borrow the document's
 `font_cx`, so it answers from a per-document cache (`DeviceParams::font_metrics`)
@@ -2645,7 +2656,7 @@ at the element's own weight, width, style, optical sizing and variations, which 
 cascades before `font-size-adjust` (#3719, item 10). A face that lacks the metric is
 sized and measured as Chrome 159 does (#3717, `font_metrics/size_adjust.rs`): no `x`
 glyph reads the ascent as the x-height, an `x` with no ink sizes at an aspect of `1`
-(its `ex` is half a computed em), `ch` with no `0` is half an em of the used size.
+(its `ex` is half a computed em), `ch` with no `0` is half an em of the effective size (#3847).
 The used size is whole 1/64 CSS px at every device pixel ratio.
 A variable
 face also keeps its metrics per location asked for, keyed on what the
