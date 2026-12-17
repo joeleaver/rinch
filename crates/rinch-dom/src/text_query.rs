@@ -37,7 +37,8 @@ pub use lines::{
     visual_line_edges_for_node, visual_line_range, visual_line_range_for_node,
 };
 pub(crate) use selection::{
-    leaf_content_area, selection_rects_for_leaf, selection_rects_with_boxes_for_leaf,
+    field_selection_rects, leaf_content_area, selection_rects_for_leaf,
+    selection_rects_with_boxes_for_leaf,
 };
 pub use selection::{
     selection_rects_for_inline, selection_rects_for_layout, selection_rects_with_boxes,

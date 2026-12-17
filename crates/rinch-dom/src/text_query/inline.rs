@@ -1,7 +1,7 @@
 //! Queries over an IFC root's lines: drawn points, layered spans, text
 //! leaves, and the point queries of [`super::hit`] at the text's drawn place.
 
-use super::selection::selection_rects_impl;
+use super::selection::{Boxes, selection_rects_impl};
 use super::*;
 
 /// Where layout-local point `(x, y)` over `inline`'s **drawn** text is in
@@ -28,7 +28,7 @@ pub fn unmoved_point(inline: &crate::node::InlineLayout, x: f32, y: f32) -> (f32
             .iter()
             .filter(|t| t.start <= s.start && s.end <= t.end)
             .fold((0.0, 0.0), |(a, b), t| (a + t.dx, b + t.dy));
-        let holds = selection_rects_impl(&inline.layout, s.start, s.end, None, &|b| {
+        let holds = selection_rects_impl(&inline.layout, s.start, s.end, Boxes::Covered, &|b| {
             inline.content_area_at(b)
         })
         .into_iter()
@@ -77,9 +77,13 @@ pub fn layered_span_at(
     let (ox, oy) = crate::paint::ifc_root_content_origin(root);
     let (dx, dy) = inline.relative_offset_at(range.start);
     let (lx, ly) = (x - offset_x - ox - dx, y - offset_y - oy - dy);
-    selection_rects_impl(&inline.layout, range.start, range.end, None, &|b| {
-        inline.content_area_at(b)
-    })
+    selection_rects_impl(
+        &inline.layout,
+        range.start,
+        range.end,
+        Boxes::Covered,
+        &|b| inline.content_area_at(b),
+    )
     .into_iter()
     .any(|(rx, ry, w, h)| (rx..rx + w).contains(&lx) && (ry..ry + h).contains(&ly))
     .then_some(true)

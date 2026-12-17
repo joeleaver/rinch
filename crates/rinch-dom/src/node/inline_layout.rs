@@ -120,6 +120,11 @@ pub struct InlineLayout {
     /// content origin, `None` for a layout with no lines
     /// ([`Self::lines_x_reach_of`]). Read through [`Self::lines_x_reach`].
     pub(crate) lines_x_reach: Option<[f32; 2]>,
+    /// The atomic inlines that are `<img>` elements, in order: the only
+    /// inline boxes a read-only selection's highlight covers (#3839; Chrome
+    /// 159 paints its selection over a selected image, and over no other
+    /// atomic inline, `text_query::selection_rects_for_inline`).
+    pub(crate) image_boxes: Vec<RawNodeId>,
 }
 
 impl InlineLayout {

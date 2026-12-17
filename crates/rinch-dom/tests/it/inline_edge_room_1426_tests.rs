@@ -364,11 +364,15 @@ fn timing_every_word_in_a_padded_span() {
     }
 }
 
-/// A right-to-left selection across a padded span is one highlight: the
-/// padding inside the selected text is neither a gap nor a piece of its own
-/// (review of #1823: `bidi_line_pieces` closed the piece at it).
+/// A right-to-left selection across a padded span leaves the padding out:
+/// three pieces, the gaps between them the span's 6px edges, as in a
+/// left-to-right line (#3839; Chrome 159, `direction: rtl` at 20px,
+/// `אאא<span style="padding: 0 10px">בבב</span>גגג` all selected: 104..124,
+/// 134..161, 171..200, editable or not). Before #3839 it was one piece, and
+/// before #1823's review the piece was closed at the padding and not
+/// reopened.
 #[test]
-fn a_right_to_left_selection_across_a_padded_span_is_one_piece() {
+fn a_right_to_left_selection_across_a_padded_span_leaves_the_padding_out() {
     let c = Case::with(
         "direction: rtl;",
         "אבג <span style=\"padding: 0 6px\">דהו</span> זח",
@@ -376,7 +380,15 @@ fn a_right_to_left_selection_across_a_padded_span_is_one_piece() {
     let n = c.doc.tree.get(c.c).unwrap();
     let il = n.text_layout.as_ref().unwrap();
     let len = il.text_content.len();
-    // As the editor asks: naming the selected boxes (none).
-    let rects = rinch_dom::text_query::selection_rects_with_boxes(&il.layout, 0, len, &[]);
-    assert_eq!(rects.len(), 1, "one piece: {rects:?}");
+    // As the editor asks (naming no box), and as a read-only selection does.
+    for rects in [
+        rinch_dom::text_query::selection_rects_with_boxes(&il.layout, 0, len, &[]),
+        rinch_dom::text_query::selection_rects_for_inline(il, 0, len),
+    ] {
+        assert_eq!(rects.len(), 3, "three pieces: {rects:?}");
+        for w in rects.windows(2) {
+            let gap = w[1].0 - (w[0].0 + w[0].2);
+            assert!((gap - 6.0).abs() < 0.01, "a 6px gap: {rects:?}");
+        }
+    }
 }
