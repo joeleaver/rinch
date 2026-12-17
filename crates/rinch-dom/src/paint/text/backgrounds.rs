@@ -320,9 +320,11 @@ pub(super) fn inline_background_rects<'a>(
 /// [`inline_background_rects`] for the elements `spans` names: their fragments'
 /// border boxes, snapped as a background's are. `live` re-reads each recorded
 /// span from its owner's style as it is now (and skips an owner that no longer
-/// draws a background or border), as a recorded background span needs; `false`
-/// takes `spans` as they are, for spans built from the styles of this paint
-/// ([`inline_outline_spans`](super::outlines::inline_outline_spans)).
+/// draws a background or border) and skips a hidden one, as a recorded
+/// background span needs; `false` takes `spans` as they are, hidden or not,
+/// for spans built from the styles of this paint
+/// ([`inline_outline_spans`](super::outlines::inline_outline_spans), which
+/// leaves out a hidden outlined element itself).
 pub(super) fn span_box_rects<'a>(
     get: impl Fn(crate::node::RawNodeId) -> Option<&'a Node>,
     inline_layout: &crate::node::InlineLayout,
@@ -350,9 +352,12 @@ pub(super) fn span_box_rects<'a>(
         }
         // The background is the inline element's own visual, so it follows
         // that element's visibility — not the visibility of the text inside
-        // it, which a `visibility: visible` child can override (#829).
+        // it, which a `visibility: visible` child can override (#829). An
+        // outline's spans are the caller's to filter: a hidden element draws
+        // no outline, but a hidden layered descendant's fragments are still
+        // part of its ancestor's (#3851).
         let owner = get(bg_span.owner);
-        if owner.is_some_and(is_hidden) {
+        if live && owner.is_some_and(is_hidden) {
             continue;
         }
         // The rectangle is the element's as it is styled **now**: a
