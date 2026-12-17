@@ -1252,7 +1252,14 @@ describe `TaffyTree`, which only the test oracle builds now.
    Chrome 159, and Taffy's block and flex containers, put it at 280). The measured size is
    clamped before layout now (`compute/grid/item_alignment.rs`), except a table's measured
    height, its wrapper's with the captions, which the table's own min and max apply to its
-   table box, as in the block container. **#3845 needed no change:** an absolute flex child's
+   table box, as in the block container. That exception (`f3398f7a`) changes no geometry, and
+   no test can pin it (#3856): clamping the measured height by min then max never raises it
+   (it is at least the table's min height plus its captions), and a table laid out at any outer
+   height up to its measured one lays itself out exactly as at that height, since its rows are
+   never shorter than their content and its own min height still holds its table box. Laying
+   it out at a height of 1 instead changed none of 26 shapes (max and min heights, caption
+   sides, percentage rows and captions, borders, wrapping cells, `min-height: stretch`), in a
+   grid as in a block. Its `stretch` heights are wrong in another way, #3857. **#3845 needed no change:** an absolute flex child's
    `stretch`/`fit-content` room is the bare keyword's, `safe` or not
    (`flexbox/static_edge.rs`), which is Chrome 159's: under `align-self: safe center` it sizes
    the child in the centred room and only then starts one that overflows at the start edge.
