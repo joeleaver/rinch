@@ -7,8 +7,9 @@
 //! on the text in a disabled fieldset's body, on its first legend's button,
 //! or inside a `<div disabled>` or a `data-disabled` element (neither is a
 //! form control) reaches the handlers. The rule is
-//! `rinch_dom::node_blocks_click`, which keyboard activation and the
-//! accessibility tree's click-ancestor ask too.
+//! `rinch_dom::click_is_blocked`, asked of the press's start node, which
+//! keyboard activation and the accessibility tree's `Click` ask too: a
+//! handler *inside* the disabled control is not reached either.
 
 use super::*;
 use std::cell::{Cell, RefCell};
@@ -23,6 +24,8 @@ struct Ids {
     in_div_disabled: u64,
     in_data_disabled: u64,
     focusable_in_button: u64,
+    /// A focusable span inside a `data-rid` span inside the disabled button.
+    in_inner_handler: u64,
 }
 
 /// What ran, by name, in order.
@@ -47,7 +50,9 @@ fn mount() -> (RinchApp, Ids, Log) {
         let card = scope.create_element("div");
         card.set_attribute("data-rid", &handler(&log_in, "card"));
 
-        let button = el(scope, "button");
+        let button = scope.create_element("button");
+        // Its height is its three children's, so each is hit inside it.
+        button.set_attribute("style", "display: block; width: 200px; padding: 0");
         button.set_attribute("disabled", "");
         button.set_attribute("data-rid", &handler(&log_in, "button"));
         let in_button = el(scope, "span");
@@ -56,6 +61,12 @@ fn mount() -> (RinchApp, Ids, Log) {
         let focusable_in_button = el(scope, "span");
         focusable_in_button.set_attribute("tabindex", "0");
         button.append_child(&focusable_in_button);
+        let inner_handler = el(scope, "span");
+        inner_handler.set_attribute("data-rid", &handler(&log_in, "inner"));
+        let in_inner_handler = el(scope, "span");
+        in_inner_handler.set_attribute("tabindex", "0");
+        inner_handler.append_child(&in_inner_handler);
+        button.append_child(&inner_handler);
         card.append_child(&button);
 
         let fieldset = scope.create_element("fieldset");
@@ -93,6 +104,7 @@ fn mount() -> (RinchApp, Ids, Log) {
             in_div_disabled: in_div_disabled.node_id().0,
             in_data_disabled: in_data_disabled.node_id().0,
             focusable_in_button: focusable_in_button.node_id().0,
+            in_inner_handler: in_inner_handler.node_id().0,
         }));
         card
     });
@@ -148,6 +160,11 @@ fn a_click_on_or_inside_a_disabled_control_reaches_no_handler() {
         Vec::<&str>::new(),
         "an input a disabled fieldset disables"
     );
+    assert_eq!(
+        clicked(|i| i.in_inner_handler),
+        Vec::<&str>::new(),
+        "a handler inside the disabled button"
+    );
 }
 
 #[test]
@@ -181,6 +198,9 @@ fn keyboard_activation_inside_a_disabled_control_runs_nothing() {
     let (mut app, ids, log) = mount();
     app.activate_focused_node(ids.focusable_in_button, 800.0, 600.0);
     assert!(log.borrow().is_empty(), "ran {:?}", log.borrow());
+    // Nor one with a handler between it and the control.
+    app.activate_focused_node(ids.in_inner_handler, 800.0, 600.0);
+    assert!(log.borrow().is_empty(), "ran {:?}", log.borrow());
     // Positive control: the same walk from the fieldset's body text reaches
     // the card.
     app.activate_focused_node(ids.in_body, 800.0, 600.0);
@@ -189,19 +209,24 @@ fn keyboard_activation_inside_a_disabled_control_runs_nothing() {
 
 /// A control disabled by the press's own focus change (a blurred field's
 /// `onchange` disabling the submit button) is not clicked: the claim is
-/// checked again on the tree after the commit.
-#[test]
-fn a_button_the_blurred_fields_commit_disables_is_not_clicked() {
+/// checked again on the tree after the commit, from the node pressed, so a
+/// handler above the button is refused as well as the button's own.
+fn commit_disables_the_pressed_button(own_handler: bool) -> Vec<&'static str> {
     let log: Log = Rc::default();
     let ids: Rc<Cell<(u64, u64)>> = Rc::default();
     let (log_in, ids_in) = (log.clone(), ids.clone());
     let mut app = RinchApp::new(move |scope: &mut RenderScope| {
         let root = scope.create_element("div");
+        if !own_handler {
+            root.set_attribute("data-rid", &handler(&log_in, "card"));
+        }
         let field = scope.create_element("input");
         field.set_attribute("style", "display: block; width: 200px; height: 30px");
         let submit = scope.create_element("button");
         submit.set_attribute("style", "display: block; width: 200px; height: 30px");
-        submit.set_attribute("data-rid", &handler(&log_in, "submit"));
+        if own_handler {
+            submit.set_attribute("data-rid", &handler(&log_in, "submit"));
+        }
         let oninput = rinch_core::events::register_input_handler(
             rinch_core::events::InputCallback::new(|_: String| {}),
         );
@@ -234,10 +259,22 @@ fn a_button_the_blurred_fields_commit_disables_is_not_clicked() {
         (800, 600),
         1.0,
     );
+    // The press on the field ran the card's handler, if there is one.
+    log.borrow_mut().clear();
     click_center(&mut app, submit);
+    log.take()
+}
+
+#[test]
+fn a_button_the_blurred_fields_commit_disables_is_not_clicked() {
     assert_eq!(
-        *log.borrow(),
+        commit_disables_the_pressed_button(true),
         ["change"],
-        "the commit ran, the click did not"
+        "the commit ran, the button's own handler did not"
+    );
+    assert_eq!(
+        commit_disables_the_pressed_button(false),
+        ["change"],
+        "the commit ran, the card's handler above the button did not"
     );
 }

@@ -91,37 +91,52 @@ fn a_handler_arriving_or_leaving_on_an_ancestor_re_derives_its_descendants() {
 /// A `data-rid` whose handler is freed (its scope disposed, the attribute
 /// left behind) is no handler: the tree passes it by and climbs on, as the
 /// shell's click walk does (`rinch_dom::live_click_handler`, #3770). Where
-/// nothing live is above, nothing offers `Click`; where a disabled control
-/// stands above the stale one, the climb stops there, and the shell's walk
-/// stops there too (#3772).
+/// nothing live is above, nothing offers `Click`.
 #[test]
 fn a_stale_handler_is_passed_by() {
     let mut h = Harness::new(
         r#"<div id="lone" data-rid="1"><span id="t">Gone</span></div>
-           <div data-rid="2"><div id="mid" data-rid="3"><span id="m">Through</span></div></div>
-           <div data-rid="4"><button id="b" disabled><span id="stale" data-rid="5"><span id="s">In</span></span></button></div>"#,
+           <div data-rid="2"><div id="mid" data-rid="3"><span id="m">Through</span></div></div>"#,
     );
-    assert!(clicks(&h, "#t") && clicks(&h, "#s"), "live before the free");
-    for sel in ["#lone", "#mid", "#stale"] {
+    assert!(clicks(&h, "#t") && clicks(&h, "#m"), "live before the free");
+    for sel in ["#lone", "#mid"] {
         h.free_handler(sel);
     }
     let live = |h: &Harness, sel: &str| rinch_a11y::click_is_live(&h.doc.tree, h.by_selector(sel));
     // At action time, before the tree knows.
-    assert!(
-        !live(&h, "#s"),
-        "a disabled control above the stale handler"
-    );
     assert!(live(&h, "#m"), "the live handler above the stale one");
     // The tree re-derives an element whose gate changed with its next write.
-    for sel in ["#lone", "#mid", "#stale"] {
+    for sel in ["#lone", "#mid"] {
         h.set_attr(sel, "class", "x");
     }
     h.sync();
-    for sel in ["#lone", "#t", "#stale", "#s"] {
+    for sel in ["#lone", "#t"] {
         assert!(!clicks(&h, sel), "{sel}");
     }
     assert!(!text_clicks(&h, "#t"));
     assert!(clicks(&h, "#mid") && clicks(&h, "#m"));
+}
+
+/// Nothing on or inside a disabled form control is clicked, whether the
+/// live handler is above the control or inside it: a mouse click there
+/// dispatches no click at all (Chrome 159), and the shell's pointer path and
+/// keyboard activation ask the same of their start node
+/// (`rinch_dom::click_is_blocked`, #3772).
+#[test]
+fn nothing_inside_a_disabled_control_is_clicked() {
+    let h = Harness::new(
+        r#"<div data-rid="1"><button disabled><span id="inner" data-rid="2"><span id="s" tabindex="0">In</span></span></button></div>
+           <div data-rid="3"><button><span id="on" data-rid="4"><span id="o" tabindex="0">On</span></span></button></div>"#,
+    );
+    let live = |sel: &str| rinch_a11y::click_is_live(&h.doc.tree, h.by_selector(sel));
+    for sel in ["#inner", "#s"] {
+        assert!(!clicks(&h, sel), "{sel} offers no Click");
+        assert!(!live(sel), "{sel} refuses a Click at action time");
+    }
+    // Positive control: the same markup in an enabled button.
+    for sel in ["#on", "#o"] {
+        assert!(clicks(&h, sel) && live(sel), "{sel}");
+    }
 }
 
 #[test]

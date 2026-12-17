@@ -268,7 +268,7 @@ platform adapter (`accesskit_unix` on Linux, a no-op elsewhere, a fake under
   #3773), and, unless disabled, `Focus` when it takes
   focus (and rinch's runtime does not hold it disabled), `Click` for the
   control roles, an own live `data-rid`, or a live `data-rid` on an ancestor
-  with no disabled form control between (#3683: Chrome's "click ancestor", which
+  (#3683: Chrome's "click ancestor", which
   it offers on everything inside a clickable element, text nodes included,
   since AT-SPI's filter makes the generic wrapper itself unreachable).
   `aria-disabled` and a disabled fieldset stop nothing (#3762): Chrome
@@ -277,9 +277,11 @@ platform adapter (`accesskit_unix` on Linux, a no-op elsewhere, a fake under
   browser does not know them, and a mouse click inside reaches the handler.
   Both tests are rinch-dom's, shared with the shell's click walks:
   `live_click_handler` (a `data-rid` whose handler was freed is passed by,
-  as the pointer path and Enter pass it, #3770) and `node_blocks_click` (a
-  disabled `<button>`, `<input>`, `<select>` or `<textarea>`, where the
-  pointer path and Enter stop too, #3772). A freed handler changes no
+  as the pointer path and Enter pass it, #3770) and `click_is_blocked`
+  (the node is on or inside a disabled `<button>`, `<input>`, `<select>` or
+  `<textarea>`: then it offers no `Click` at all, whether the handler is
+  inside the control or above it, as a click there reaches neither from
+  the pointer or Enter, #3772). A freed handler changes no
   attribute, so the tree sees it at the element's next write; the shell's
   check at action time sees it at once. A disabled control does stop it, the one place rinch differs from
   Chrome's tree: Chrome offers click-ancestor on the text inside a disabled

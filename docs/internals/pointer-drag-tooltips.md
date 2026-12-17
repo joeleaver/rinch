@@ -1092,12 +1092,14 @@ and those above, and its first legend's controls are enabled. Neither is a
 `<div disabled>` or a `data-disabled` element.
 
 The rule is `rinch_dom::node_blocks_click` (one node) and
-`click_is_blocked` (the node and its ancestors), and every click walk asks
-it: the pointer path's claim (`click_handling.rs`, which also checks the
-claim again after a blurred field's commit, since that commit may disable
-the button), Enter and Space on a focused node (`activate_focused_node`),
-and the accessibility tree's click-ancestor (`rinch_a11y::click_is_live`,
-`ClickGate::stops`). The handler each walk stops at is
+`click_is_blocked` (the node and its ancestors), and every click path asks
+`click_is_blocked` of the node it starts from, before it looks for a
+handler, so a handler inside the disabled control is refused as well as
+one above it: the pointer path's claim (`click_handling.rs`, which asks
+again after a blurred field's commit, since that commit may disable the
+button), Enter and Space on a focused node (`activate_focused_node`), and
+the accessibility tree's `Click` (`rinch_a11y::click_is_live`, and the
+offer itself). The handler each walk stops at is
 `rinch_dom::live_click_handler`: a `data-rid` naming a handler still
 registered (a freed one, #141, is walked past). `rinch-web` runs a
 `data-rid` on `pointerdown`, which Chrome does dispatch on a disabled

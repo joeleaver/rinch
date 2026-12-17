@@ -36,6 +36,13 @@ impl RinchApp {
             return;
         }
         let d = doc.borrow();
+        // A disabled form control swallows the activation of anything on or
+        // inside it, wherever the handler is (`rinch_dom::click_is_blocked`,
+        // #3772): the pointer path and the accessibility tree's `Click`
+        // (`rinch_a11y::click_is_live`) ask the same of their start node.
+        if rinch_dom::click_is_blocked(&d.tree, node_id) {
+            return;
+        }
         let mut current = Some(node_id);
         // The link the walk goes through on its way to the handler, as the
         // pointer path records it (`events::click_link`): Enter on a focused
@@ -48,13 +55,6 @@ impl RinchApp {
                 && let Some(href) = node.attributes().get("href")
             {
                 link = Some(href.to_owned());
-            }
-            // A disabled form control stops the activation, as it stops a
-            // mouse click (`rinch_dom::node_blocks_click`, #3772): the walk
-            // and the pointer path's agree, and the accessibility tree's
-            // `Click` (`rinch_a11y::click_is_live`) asks the same.
-            if rinch_dom::node_blocks_click(&d.tree, nid) {
-                break;
             }
             if let Some(events::EventHandlerId(handler_id)) = rinch_dom::live_click_handler(node) {
                 // The same painted box the pointer path reports, through the

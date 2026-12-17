@@ -87,20 +87,21 @@ pub(crate) fn click_gate(tree: &NodeTree, node: &Node) -> ClickGate {
     }
 }
 
-/// Whether the nearest ancestor of `node` that decides its click has a
-/// click handler: the first one above it that is a disabled form control
-/// ([`ClickGate::stops`]: no) or has a live handler (yes). Nothing above
-/// either: no. The shell's walks (`click_handling.rs`,
-/// `keyboard_activation.rs`) stop and pass by on the same two tests.
+/// Whether a click on `node` reaches a click handler above it: no if `node`
+/// is on or inside a disabled form control (any [`ClickGate::stops`] from
+/// it up, `rinch_dom::click_is_blocked`), whether the handler is below that
+/// control or above it; otherwise whether an ancestor has a live handler
+/// ([`ClickGate::handler`]), and `None` if none has. The shell's pointer
+/// path (`click_handling.rs`) and keyboard activation
+/// (`keyboard_activation.rs`) ask the same of their start node.
 fn handler_above(tree: &NodeTree, node: &Node) -> Option<bool> {
+    if rinch_dom::click_is_blocked(tree, node.id) {
+        return Some(false);
+    }
     let mut cur = node.parent;
     while let Some(p) = cur {
         let n = tree.get(p)?;
-        let gate = click_gate(tree, n);
-        if gate.stops {
-            return Some(false);
-        }
-        if gate.handler {
+        if click_gate(tree, n).handler {
             return Some(true);
         }
         cur = n.parent;
@@ -108,10 +109,10 @@ fn handler_above(tree: &NodeTree, node: &Node) -> Option<bool> {
     None
 }
 
-/// Whether an ancestor of `node` has a live click handler, with no
-/// disabled form control between: Chrome's "click ancestor" action, which
-/// it offers on everything inside a clickable element, text included. A
-/// disabled fieldset stops nothing itself; only the disabled controls in
+/// Whether an ancestor of `node` has a live click handler, and `node` is not
+/// on or inside a disabled form control: Chrome's "click ancestor" action,
+/// which it offers on everything inside a clickable element, text included.
+/// A disabled fieldset stops nothing itself; only the disabled controls in
 /// it do ([`ClickGate::stops`]).
 pub(crate) fn inherits_click(tree: &NodeTree, node: &Node) -> bool {
     handler_above(tree, node) == Some(true)
@@ -119,8 +120,8 @@ pub(crate) fn inherits_click(tree: &NodeTree, node: &Node) -> bool {
 
 /// Whether an assistive technology's `Click` on `node` still goes ahead
 /// when it arrives: the node is there and not disabled now
-/// (`disabled::is_disabled`), and no disabled form control stands between
-/// it and the nearest live click handler above it. The tree offered the
+/// (`disabled::is_disabled`), and it is not on or inside a disabled form
+/// control (`rinch_dom::click_is_blocked`). The tree offered the
 /// click by the same rules; a handler may have changed them since.
 pub fn click_is_live(tree: &NodeTree, node: RawNodeId) -> bool {
     let Some(n) = tree.get(node) else {
@@ -153,9 +154,12 @@ pub(crate) fn add_actions(tree: &NodeTree, node: &Node, role: Role, ak: &mut AkN
     if focusable {
         ak.add_action(Action::Focus);
     }
-    if is_clickable(role)
-        || rinch_dom::live_click_handler(node).is_some()
-        || inherits_click(tree, node)
+    // Nothing on or inside a disabled form control is clicked, its own
+    // handler included (#3772).
+    if !rinch_dom::click_is_blocked(tree, node.id)
+        && (is_clickable(role)
+            || rinch_dom::live_click_handler(node).is_some()
+            || inherits_click(tree, node))
     {
         ak.add_action(Action::Click);
     }
