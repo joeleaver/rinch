@@ -101,8 +101,14 @@ impl ComputedStyle {
     /// metrics were read. Chrome 159 draws an inline element's background
     /// and its text's selection over this box around the element's
     /// baseline, beside a glyph a fallback face drew too (#3790), and an
-    /// editor's caret as tall as it (#3780).
+    /// editor's caret as tall as it (#3780). At `font-size: 0` it is empty,
+    /// `(0, 0)`, though no face is read at that size: Chrome 159 rings a
+    /// moved `font-size: 0` span holding an inline-block round the box
+    /// alone (#3838).
     pub fn content_area_px(&self) -> Option<(f32, f32)> {
+        if self.font_size == 0.0 {
+            return Some((0.0, 0.0));
+        }
         Some((
             self.normal_ascent_px()?.round(),
             self.normal_descent_px()?.round(),

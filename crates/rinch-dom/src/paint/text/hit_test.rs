@@ -1,9 +1,7 @@
 //! Which inline element of an IFC holds a point, and how far an inline box's
 //! padding and border reach.
 
-use super::backgrounds::{
-    FragmentLines, atomic_boxes_held, inline_border_widths, span_fragment_rects,
-};
+use super::backgrounds::{FragmentLines, boxes_held, inline_border_widths, span_fragment_rects};
 use super::ink_reach::{line_reach, lines_of_span};
 use super::is_hidden;
 use crate::node::Node;
@@ -310,7 +308,7 @@ pub fn inline_element_at_where<'a>(
         let on = lines_of_span(&lines.ranges, span.start, span.end, true);
         on.start < near.end && near.start < on.end
     });
-    let held = atomic_boxes_held(&get, &spans, &lines);
+    let held = boxes_held(&get, &spans, &lines);
     let mut over: HashSet<crate::node::RawNodeId> = HashSet::new();
     for span in &spans {
         let boxes = held.get(&span.owner).map_or(&[][..], Vec::as_slice);

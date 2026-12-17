@@ -32,16 +32,27 @@ use peniko::kurbo::Rect;
 /// generously while the root is not drawn, and exactly once paint shapes it
 /// again. An element the exact walk finds no fragment for (one whose text
 /// is all collapsed away) still gets a rect here: more ink, never less.
-pub(super) fn outline_reach<'a>(
+///
+/// `layers` are the elements with a paint layer of their own under it, whose
+/// fragments join its outline (#3838). In an evicted root those are only
+/// `position: sticky` ones (a relative or stacking-context span keeps its
+/// root resident, `relative_spans_resting`), which no offset moves; their
+/// fragments are on the same lines, so the reach grows by the largest
+/// padding and border among them and the element.
+pub(super) fn outline_reach<'a, 's>(
     get: impl Fn(RawNodeId) -> Option<&'a Node>,
     inline_layout: &crate::node::InlineLayout,
-    span: &crate::node::InlineBackgroundSpan,
+    span: &'s crate::node::InlineBackgroundSpan,
+    layers: impl Iterator<Item = &'s crate::node::InlineBackgroundSpan>,
     scale: f64,
 ) -> Option<Rect> {
-    let [bt, _, bb, _] =
-        get(span.owner).map_or([0.0; 4], |o| inline_border_widths(&o.computed_style));
-    let above = span.padding_top.max(0.0) as f64 + bt;
-    let below = span.padding_bottom.max(0.0) as f64 + bb;
+    let (mut above, mut below) = (0.0f64, 0.0f64);
+    for s in std::iter::once(span).chain(layers) {
+        let [bt, _, bb, _] =
+            get(s.owner).map_or([0.0; 4], |o| inline_border_widths(&o.computed_style));
+        above = above.max(s.padding_top.max(0.0) as f64 + bt);
+        below = below.max(s.padding_bottom.max(0.0) as f64 + bb);
+    }
     let mut reach: Option<Rect> = None;
     for m in &inline_layout.layout.lines_metrics() {
         let baseline = m.baseline as f64;
@@ -155,6 +166,12 @@ mod tests {
             (
                 ".big { font-size: 26px; }",
                 format!("a <span class=\"o big\">{long}</span> b"),
+            ),
+            // A sticky span's fragments join the outline round the span
+            // holding it (#3838), with its own vertical padding.
+            (
+                ".s { position: sticky; padding: 9px 0 7px; }",
+                format!("a <span class=\"o\">x <span class=\"s\">{long}</span> y</span> b"),
             ),
         ];
         for (css, html) in &cases {

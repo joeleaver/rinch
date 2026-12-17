@@ -351,7 +351,8 @@ inline's `layout` (so layout, paint, hit testing, `painted_border_box` and
 damage follow it with nothing of their own); `paint::text::draw_text` moves
 each glyph, and starts a new stretch where the offset changes so the
 underline and line-through move with their glyphs; `inline_background_rects`
-moves the element's background and border; the wavy underline moves with
+moves the element's background and border, and the outline of an inline
+element holding it takes in those moved fragments (#3838); the wavy underline moves with
 its first byte; `inline_ink_past_lines` counts the moved lines, so damage
 reaches them and a root that clips its overflow keeps its clip; the caret and
 `get_glyph_bounds` (`InlineLayout::glyph_offset_at`) and the selection

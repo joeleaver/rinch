@@ -2329,9 +2329,21 @@ inline under it (`text::outlines::atomic_border_boxes`; review of #2986),
 moved by the `position: relative` spans it is drawn under
 (`inline_box_relative_offset`, #3829), so
 a link holding an image and text has Chrome's stepped ring, the text's font
-box beside the taller image. Left out: an element holding neither text nor
-an atomic inline (an empty `<a>`), a split inline, and the fragment of a
-`position: relative` descendant where it is drawn (Chrome rings it, #3838). Nothing is looked for until some inline element has
+box beside the taller image. **A layered descendant's fragments are part of
+it** (#3838, Blink's `AddOutlineRectsForDescendant`): every inline element
+under it with a paint layer of its own (`position: relative` or `sticky`, or a
+static one with an `opacity`, a filter or a mask; `outlines::OutlineSpans::layers`)
+adds its own fragments where it draws them, so a relative one's are moved by
+its composed offset, and a resting 40px one adds its 40px font box. A
+descendant without a layer adds nothing beyond the outer's own fragment,
+which holds the inner elements' edge boxes (their padding, border and margin
+on the line, `backgrounds::boxes_held`, as it holds the atomic inlines; the
+same fragment is the background's and hit testing's). Chrome 159's rows are
+pinned in `inline_outline_layered_3838_tests.rs`. An evicted root's
+`outline_reach` grows by the largest vertical padding and border among the
+element and its layered descendants (only `sticky` ones can be in an evicted
+root: the others keep it resident). Left out: an element holding neither text nor
+an atomic inline (an empty `<a>`) and a split inline. Nothing is looked for until some inline element has
 computed an outline (`PaintFeatures::inline_outlines`, set by the cascade, sticky).
 
 Measured in Chrome 158 (`rinch-dom/tests/it/inline_formatting/inline_outline_2973_tests.rs`): a
