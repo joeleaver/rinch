@@ -64,7 +64,9 @@ fn inline_outline_edge_cases_match_chrome() {
 /// still in the outer's outline, where they are drawn, and an outlined
 /// relative span is still ringed: the ghost, painted where the box is,
 /// draws Chrome 159's rows for the page (`CHROME_1`'s first case, and
-/// `CHROME_2`'s sixth moved to this box).
+/// `CHROME_2`'s sixth moved to this box). The outline's geometry does not
+/// read `layered_entry_is_painted`; what this pins is that the root, drawing
+/// the spans itself, still draws their outlines and the moved fragments.
 #[test]
 fn a_ghosts_unpainted_layered_entries_are_in_the_outline() {
     const PAGE: &str = r#"
