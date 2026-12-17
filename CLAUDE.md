@@ -50,7 +50,7 @@ cargo build                                  # all crates
 cargo run -p ui-zoo-desktop                  # primary dev target (component zoo, editor)
 cargo clippy --workspace --all-targets -- -D warnings   # CI's lint set
 cargo fmt
-RINCH_TREE_CHECK=1 cargo test -p <crate>     # layout-tree invariants after every layout, debug builds; a violation fails the test (#584); CI runs it with --workspace
+RINCH_TREE_CHECK=1 cargo test -p <crate>     # layout-tree invariants after every layout, debug builds; a violation fails the test (#584); CI sets it
 ```
 
 rinch-web's browser tests run in Chrome and Firefox (CI runs both; test a web change in both): `CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner CHROMEDRIVER=… cargo test -p rinch-web --target wasm32-unknown-unknown` (or `GECKODRIVER=…`); see `docs/src/guide/wasm.md`.
