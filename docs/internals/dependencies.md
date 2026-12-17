@@ -1253,9 +1253,10 @@ describe `TaffyTree`, which only the test oracle builds now.
    clamped before layout now (`compute/grid/item_alignment.rs`), except a table's measured
    height, its wrapper's with the captions, which the table's own min and max apply to its
    table box, as in the block container. That exception (`f3398f7a`) changes no geometry, and
-   no test can pin it (#3856): clamping the measured height by min then max never raises it
-   (it is at least the table's min height plus its captions), and a table laid out at any outer
-   height up to its measured one lays itself out exactly as at that height, since its rows are
+   no test can pin it (#3856): clamping the measured height by its max and then its min never
+   raises it (measured with no height handed to it, the table grows its table box to its own min
+   height, so that height is at least the min plus the captions), and a table laid out at any
+   outer height up to its measured one lays itself out exactly as at its measured height, since its rows are
    never shorter than their content and its own min height still holds its table box. Laying
    it out at a height of 1 instead changed none of 26 shapes (max and min heights, caption
    sides, percentage rows and captions, borders, wrapping cells, `min-height: stretch`), in a
