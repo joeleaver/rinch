@@ -413,9 +413,14 @@ rect). Pins: `rinch/src/app/tests/inline_tab_stops_2963_tests.rs` (Chrome-measur
 order). The `:focus-visible` outline of an inline element is drawn round its
 line fragments (#2973; `paint-and-damage.md`, "Outlines of inline elements").
 
-A disabled `<fieldset>` disables its
-subtree (except its first `<legend>`); every other tag's `disabled` removes
-only the node from the Tab order, not its subtree. A **mouse press claims
+A disabled `<fieldset>` disables the form controls in its subtree
+(`<button>`, `<input>`, `<select>`, `<textarea>`, `<option>`, `<optgroup>`,
+a nested `<fieldset>`; `rinch_dom::tag_is_disableable`), except those in its
+first `<legend>`. A link, a `tabindex` element or a `data-oninput` control
+inside one stays a Tab stop and takes a press's focus, as in Chrome 159
+(#3771; `disabled_input_tests::fieldset_and_spellings::a_press_on_a_control_inside_a_disabled_fieldset_claims_nothing`).
+Every other tag's `disabled` removes only the node from the Tab order, not
+its subtree. A **mouse press claims
 the nearest focusable ancestor** of the element pressed (the inline element
 under the pointer in a paragraph's text, #2648), browser-style, so a clicked
 `tabindex` div owns Enter/Space immediately — with **any** button

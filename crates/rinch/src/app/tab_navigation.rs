@@ -252,7 +252,7 @@ impl RinchApp {
 
         // Walk DOM tree depth-first from `root`. The flag rides the stack
         // because `<fieldset disabled>` is the one element whose `disabled`
-        // reaches its whole subtree, and inheriting it downwards costs nothing
+        // reaches into its subtree (its form controls), and inheriting it downwards costs nothing
         // where an ancestor walk per node would be quadratic. It is seeded from
         // *above* `root`, which is a no-op for the whole-document walk and the
         // only way a trap inside a disabled fieldset stays disabled.
@@ -268,13 +268,16 @@ impl RinchApp {
             // A disabled or negative-tabindex node is not itself focusable, but
             // its children still are (web semantics remove only the node from
             // the Tab order, not its subtree — `<fieldset>` above is the sole
-            // exception). Same for zero-size or `visibility: hidden`
+            // exception, for the form controls in it). Same for zero-size or `visibility: hidden`
             // (invisible, unclickable) nodes. The tabindex test parses like the
             // focusable test below so `-2`, `-01`, … are negative too, not just
             // the literal string "-1".
+            // A disabled fieldset reaches only the form controls in it
+            // (`rinch_dom::node_is_disabled_in_tree`, #3771): a link or a
+            // `tabindex` element there is still a stop, as in Chrome.
             let self_disabled = Self::node_is_disabled(node);
             let skip_self = self_disabled
-                || inherited_disabled
+                || inherited_disabled && rinch_dom::tag_is_disableable(node.tag())
                 || Self::effective_tabindex(node).is_some_and(|v| v < 0)
                 || !Self::node_is_visible(node);
 
@@ -294,8 +297,8 @@ impl RinchApp {
                 }
             }
 
-            // A disabled `<fieldset>` disables its descendants — except those
-            // inside its first `<legend>`, which HTML keeps enabled so a form
+            // A disabled `<fieldset>` disables its descendant form controls —
+            // except those inside its first `<legend>`, which HTML keeps enabled so a form
             // can put the control that re-enables the section there.
             let is_disabling_fieldset = self_disabled && node.tag() == Some("fieldset");
             let disables_subtree = inherited_disabled || is_disabling_fieldset;

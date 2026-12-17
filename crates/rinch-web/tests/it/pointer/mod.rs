@@ -10,6 +10,7 @@ mod context_menu_repeat_press_3488;
 mod context_menu_suppression;
 mod context_menu_viewport_1761;
 mod dblclick_3341;
+mod disabled_click_3772;
 mod draggable_child_click_2133;
 mod drop_point_1822;
 mod element_wheel;

@@ -37,10 +37,12 @@ fn a_disabled_fieldset_disables_its_controls_not_itself() {
     }
     assert!(h.node("#l1").data().supports_action(Action::Focus));
     // Chrome reads a link or a `tabindex` element in a disabled fieldset as
-    // enabled; rinch's runtime still refuses to focus one
-    // (`node_is_disabled_in_tree`, #315), so it offers no `Focus`.
-    assert!(!h.node("#a").data().supports_action(Action::Focus));
-    assert!(!h.node("#rb").data().supports_action(Action::Focus));
+    // enabled and focuses it, and so does rinch's runtime since #3771
+    // (`node_is_disabled_in_tree` reaches only the fieldset's form
+    // controls), so they offer `Focus`.
+    assert!(h.node("#a").data().supports_action(Action::Focus));
+    assert!(h.node("#rb").data().supports_action(Action::Focus));
+    assert!(!h.node("#i").data().supports_action(Action::Focus));
 }
 
 #[test]

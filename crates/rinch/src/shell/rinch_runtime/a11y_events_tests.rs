@@ -246,3 +246,49 @@ fn a_click_inside_a_disabled_fieldset_reaches_the_cards_handler_except_through_i
     act(&mut runtime, request(Action::Click, button, None));
     assert_eq!(clicks.get(), 1);
 }
+
+thread_local! {
+    static SCROLL_NODES: Cell<(u64, u64)> = const { Cell::new((0, 0)) };
+}
+
+/// A scroller with a disabled button below its fold.
+fn disabled_below_the_fold(__scope: &mut RenderScope) -> NodeHandle {
+    let button = rsx! { button { disabled: true, style: "height: 20px", "Off" } };
+    let scroller = rsx! {
+        div {
+            style: "height: 100px; overflow: auto",
+            div { style: "height: 1000px" }
+        }
+    };
+    scroller.append_child(&button);
+    SCROLL_NODES.with(|n| n.set((scroller.node_id().0, button.node_id().0)));
+    scroller
+}
+
+/// `ScrollIntoView` does not depend on the disabled state (#3773): the tree
+/// offers it on a disabled control, and the shell scrolls it into view, as
+/// Chrome does.
+#[test]
+fn a_disabled_control_is_scrolled_into_view() {
+    let mut runtime = RinchRuntime::new("t", 640, 480, disabled_below_the_fold, &[]);
+    runtime.main.app.mount_component(640.0, 480.0);
+    runtime.main.app.resolve_and_repaint(640.0, 480.0);
+    runtime.main.a11y = Some(crate::a11y::WindowA11y::attached_for_tests(
+        1,
+        &runtime.main.app,
+    ));
+    let (scroller, button) = SCROLL_NODES.with(Cell::get);
+    let offset = |runtime: &RinchRuntime| {
+        runtime.main.app.doc.as_ref().unwrap().borrow().tree.nodes[scroller]
+            .scroll_offset
+            .1
+    };
+    assert_eq!(offset(&runtime), 0.0);
+    act(&mut runtime, request(Action::ScrollIntoView, button, None));
+    runtime.main.app.resolve_and_repaint(640.0, 480.0);
+    assert!(
+        offset(&runtime) > 900.0,
+        "scrolled to the button: {}",
+        offset(&runtime)
+    );
+}

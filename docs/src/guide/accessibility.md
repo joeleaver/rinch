@@ -58,7 +58,8 @@ When it leaves, the window goes back to costing nothing.
 - **Actions:** a screen reader can focus a control, click it, step a slider
   or spin button (rinch presses the arrow keys, so your `onkeydown` handles
   it), set a text field's value (your `oninput` fires, as for typing) and
-  scroll something into view. A disabled control offers none of these.
+  scroll something into view. A disabled control offers none of these but
+  the scroll.
   Everything inside an element with an `onclick` can be clicked, which runs
   that handler, as Chrome offers it; `aria-disabled` and a disabled fieldset
   do not stop that (a mouse click there reaches the handler too), but a
