@@ -96,10 +96,10 @@ pub(crate) use svg::{
 };
 pub(crate) use text::LayeredSpans;
 pub use text::paints_in_own_entry;
-pub(crate) use text::take_span_line_visits;
 use text::*;
 pub use text::{inline_box_reach, inline_element_at, inline_element_at_where};
 pub use text::{set_reference_text_walk, take_text_glyphs_collected, take_text_line_walks};
+pub(crate) use text::{take_held_box_visits, take_span_line_visits};
 pub use text_shadow::{
     TAP_GLYPH_BUDGET, TAP_GLYPHS_PER_SHADOW, clear_text_shadow_cache, force_tapped_text_shadows,
     text_shadow_scratch_size,
@@ -286,11 +286,16 @@ thread_local! {
 
 /// Add the inline-ink walks' (span, line) visits made on this thread since
 /// the last fold — by this paint, and by the damage computed for it — to
-/// `tree`'s `inline_span_line_visits` counter.
+/// `tree`'s `inline_span_line_visits` counter, and the held boxes they read
+/// to its `inline_held_box_visits`.
 pub(crate) fn fold_span_line_visits(tree: &NodeTree) {
     tree.perf.add(
         crate::perf::Counter::InlineSpanLineVisits,
         text::take_span_line_visits(),
+    );
+    tree.perf.add(
+        crate::perf::Counter::InlineHeldBoxVisits,
+        text::take_held_box_visits(),
     );
     tree.perf.add(
         crate::perf::Counter::TextLinesCulled,

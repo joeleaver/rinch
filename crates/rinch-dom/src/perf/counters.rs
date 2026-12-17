@@ -369,6 +369,13 @@ define_counters! {
     /// #1817): by paint, the clip proof, damage and the painted-state refresh.
     /// A span visits only the lines it is on.
     InlineSpanLineVisits = "inline_span_line_visits",
+    /// The boxes an inline element holds (the atomic inlines and inner
+    /// elements' edge boxes in it, `paint::text::backgrounds::boxes_held`)
+    /// read to measure its fragments, in the same walks as
+    /// [`Counter::InlineSpanLineVisits`]. Each line reads only the boxes on
+    /// it, so a span around a paragraph of padded pills costs its lines plus
+    /// its boxes, not their product (#3850).
+    InlineHeldBoxVisits = "inline_held_box_visits",
     /// Frames actually painted (a scene or pixel buffer rebuilt).
     PaintFrames = "paint_frames",
     /// Redraws served from the cached scene/pixels with nothing dirty.

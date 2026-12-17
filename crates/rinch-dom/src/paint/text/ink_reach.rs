@@ -13,6 +13,11 @@ thread_local! {
     /// ([`inline_background_rects`], [`inline_ink_past_lines`]), folded into
     /// a tree's `inline_span_line_visits` counter by [`take_span_line_visits`].
     static SPAN_LINE_VISITS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// The boxes an element holds that its fragments read, line by line, in
+    /// the same walks ([`span_box_rects`](super::backgrounds::span_box_rects),
+    /// #3850), folded into a tree's `inline_held_box_visits` counter by
+    /// [`take_held_box_visits`].
+    static HELD_BOX_VISITS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 /// The (span, line) pairs the inline-ink walks looked at on this thread since
@@ -24,6 +29,18 @@ pub(crate) fn take_span_line_visits() -> u64 {
 pub(super) fn note_span_line_visits(n: usize) {
     if n > 0 {
         SPAN_LINE_VISITS.with(|v| v.set(v.get() + n as u64));
+    }
+}
+
+/// The held boxes the inline-ink walks read on this thread since the last
+/// call, which it resets.
+pub(crate) fn take_held_box_visits() -> u64 {
+    HELD_BOX_VISITS.with(|v| v.replace(0))
+}
+
+pub(super) fn note_held_box_visits(n: usize) {
+    if n > 0 {
+        HELD_BOX_VISITS.with(|v| v.set(v.get() + n as u64));
     }
 }
 
