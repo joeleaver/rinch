@@ -729,3 +729,42 @@ worker at once, Chrome after its ~2 s forcible-termination delay (measured: a
 handler reached its end), `crates/rinch-web/tests/it/document/worker_start_failure_1772.rs`
 (a failed start before any mount). CI runs the desktop file through its own
 line in the feature-gated step (`[[test]] required-features = ["worker"]`).
+
+## App callbacks run untracked (#285, #931, #943)
+
+Moved from `CLAUDE.md` on 2026-12-17, when that file was cut to the 8 KB limit (`~/.claude/rules/context-files.md`); a code comment or test that cites one of these CLAUDE.md section names means the section here.
+
+**Every app-callback `invoke` runs untracked** (`Callback`, `ValueCallback`,
+`InputCallback`, `FileDropCallback`, `ScrollCallback`; issue #285): called from
+inside a component's own effect, the handler's signal reads subscribe no effect
+at any nesting depth (`reactive::untracked_handler`; since #3047 plain
+`untracked` hides every observer too, as each effect run and memo recompute is
+its own tracking frame).
+Batching and flushing are unchanged. So `onchange.invoke(v)` in a coordinating
+effect needs no hand-written `untracked`. **The other synchronously-run app
+callbacks go through the same function** (issue #931): the editor's `Hook::invoke`
+(`on_change`/`on_selection_change`/`on_caret_moved`/`on_key`) and its
+`on_link_click`/`on_link_hover`; the child observers (`dom::late_child::notify`,
+reached from inside every `for`/`if`/component-re-render effect); the selection
+and selection-sync callbacks; `dispatch_dismiss`; `Drag::cancel`'s `on_cancel`
+(which #942's superseding `Drag::start` also reaches); and the keyboard and paste
+interceptors (`dispatch_keyboard_event` / `dispatch_paste_event` are public).
+`rinch_core::untracked_handler` is public for any new slot that stores an app's
+callback — use it there, not `untracked`. Not wrapped, because nothing reaches
+them from inside an effect: the focus-registry callbacks and menu callbacks
+(both `pub(crate)`, run by the runtime from events or the deferred focus work),
+and Drag's `on_move`/`on_end` (pointer events). **Editor plugin code runs
+untracked too** (issue #943), by a different route: `EditorHandle`'s core guards
+(`CoreGuard`, `CoreMutGuard`) hold a `rinch_core::reactive::suspend_tracking()`
+guard — `untracked_handler` as a value — for as long as the core is borrowed, so
+`Plugin::apply`, `init_state`, `decorations` (the view's diff), `handle_paste`, a
+plugin's command (`command` and `can_run` alike) and an input rule are untracked
+wherever the handle itself runs them, including through `add_plugin`, a load and
+`collab_receive`; the two constructors wrap `EditorState::create` and the first
+projection in `untracked_handler`. A new internal site under the guard needs
+nothing. The collaboration `outbound` sink runs under the same guard and wraps
+itself in `untracked_handler` as well (#948). Deliberately **not** untracked: the
+`EditorHandle::update` `build` closure, the caller's own code — `dispatch_inner`
+lifts the suspension for that closure alone, so plugin code *it* calls
+(`update(|s| { s.apply(..); … })`) is tracked as the caller's. The guard type
+`TrackingSuspended` is `!Send`/`!Sync`: the tracking state it releases is thread-local.
