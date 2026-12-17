@@ -50,6 +50,7 @@ mod inline_held_boxes_3850_tests;
 #[cfg(feature = "software-renderer")]
 mod inline_outline_2973_tests;
 #[cfg(feature = "software-renderer")]
+mod inline_outline_edges_3851_tests;
 mod inline_outline_layered_3838_tests;
 mod inline_strut_1463_tests;
 mod inline_tests;

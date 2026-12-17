@@ -31,8 +31,8 @@ use rinch_core::dom::DomTree;
 use rinch_dom::RinchDocument;
 use rinch_dom::paint::skia_painter::TinySkiaPainter;
 
-const W: u32 = 320;
-const H: u32 = 420;
+pub(super) const W: u32 = 320;
+pub(super) const H: u32 = 420;
 
 const FACE: &[u8] = include_bytes!("../../../assets/fonts/Inter-Regular.ttf");
 
@@ -62,7 +62,7 @@ const PAGE_2: &str = r#"
 "#;
 
 /// The page's regions, `(x0, x1, y0, y1)`: two columns of 100px rows.
-const REGIONS: [(u32, u32, u32, u32); 8] = [
+pub(super) const REGIONS: [(u32, u32, u32, u32); 8] = [
     (0, 155, 0, 105),
     (155, 320, 0, 105),
     (0, 155, 105, 205),
@@ -73,13 +73,15 @@ const REGIONS: [(u32, u32, u32, u32); 8] = [
     (155, 320, 305, 420),
 ];
 
-type Changes = Vec<(u32, Vec<(u32, u32)>)>;
+pub(super) type Changes = Vec<(u32, Vec<(u32, u32)>)>;
 
 /// One case's Chrome rows: the index of its region in [`REGIONS`], and its
 /// dark runs where they change.
-type Case = (usize, &'static [(u32, &'static [(u32, u32)])]);
+pub(super) type Case = (usize, &'static [(u32, &'static [(u32, u32)])]);
 
-fn paint(markup: &str) -> Vec<[u8; 4]> {
+/// A document of `markup` over this file's `CSS`, with Inter registered as
+/// `ProbeFace`, laid out at the page's size.
+pub(super) fn document(markup: &str) -> RinchDocument {
     use parley::fontique::{Blob, FontInfoOverride};
     let mut doc = RinchDocument::new();
     let registered = doc.font_cx.collection.register_fonts(
@@ -94,6 +96,11 @@ fn paint(markup: &str) -> Vec<[u8; 4]> {
     let b = doc.body();
     doc.set_inner_html(b, markup);
     doc.resolve_layout(W as f32, H as f32);
+    doc
+}
+
+fn paint(markup: &str) -> Vec<[u8; 4]> {
+    let mut doc = document(markup);
     let mut painter = TinySkiaPainter::new(W, H);
     painter.fill_white();
     let mut cx: parley::LayoutContext<peniko::Brush> = parley::LayoutContext::new();
@@ -114,7 +121,7 @@ fn lum(p: [u8; 4]) -> u32 {
 
 /// The dark runs of region `(x0, x1, y0, y1)`, row by row, listed where
 /// they change.
-fn changes(px: &[[u8; 4]], (x0, x1, y0, y1): (u32, u32, u32, u32)) -> Changes {
+pub(super) fn changes(px: &[[u8; 4]], (x0, x1, y0, y1): (u32, u32, u32, u32)) -> Changes {
     let mut out: Changes = Vec::new();
     for y in y0..y1 {
         let mut runs: Vec<(u32, u32)> = Vec::new();
@@ -133,13 +140,13 @@ fn changes(px: &[[u8; 4]], (x0, x1, y0, y1): (u32, u32, u32, u32)) -> Changes {
     out
 }
 
-fn expected(table: &[(u32, &[(u32, u32)])]) -> Changes {
+pub(super) fn expected(table: &[(u32, &[(u32, u32)])]) -> Changes {
     table.iter().map(|&(y, r)| (y, r.to_vec())).collect()
 }
 
 /// Checks `page`'s cases (one per markup line) against `chrome`, each table
 /// with the index of its region in [`REGIONS`].
-fn check(page: &str, chrome: &[Case]) {
+pub(super) fn check(page: &str, chrome: &[Case]) {
     let px = paint(page);
     let cases: Vec<&str> = page.lines().filter(|l| !l.is_empty()).collect();
     assert_eq!(cases.len(), chrome.len(), "a table per case");

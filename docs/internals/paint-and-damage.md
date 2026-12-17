@@ -2339,7 +2339,20 @@ descendant without a layer adds nothing beyond the outer's own fragment,
 which holds the inner elements' edge boxes (their padding, border and margin
 on the line, `backgrounds::boxes_held`, as it holds the atomic inlines; the
 same fragment is the background's and hit testing's). Chrome 159's rows are
-pinned in `inline_outline_layered_3838_tests.rs`. An evicted root's
+pinned in `inline_outline_layered_3838_tests.rs`. A `visibility: hidden`
+layered descendant adds its fragments as a visible one does (Chrome 159), so
+`span_box_rects` skips a hidden owner only for recorded backgrounds (`live`);
+the outline's caller leaves out a hidden outlined element itself, which draws
+no outline (#3851). The other edges #3851 measured already agreed and are
+pinned in `inline_outline_edges_3851_tests.rs`: right-to-left lines (a moved
+relative span, a wrapped one, an inner element's edge boxes in a background),
+an unmoved `font-size: 0` span's background and outline (its padding and
+border round the baseline), and a drag ghost of a plain box, which draws its
+relative spans with their IFC root (`layered_entry_is_painted`) and rings
+them as the document does. Not yet matched: a padded inline element whose
+inline-end edge box closes a run of the other direction (an RTL line ending
+in Latin text), whose end box parley's bidi resolution places at the
+paragraph's level, on the far side of the run (#3870). An evicted root's
 `outline_reach` grows by the largest vertical padding and border among the
 element and its layered descendants (only `sticky` ones can be in an evicted
 root: the others keep it resident). Left out: an element holding neither text nor
