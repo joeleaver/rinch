@@ -38,7 +38,7 @@ fn cases() -> [(String, u32); 3] {
     [
         (format!("aa{IMG}bb"), 10),
         (
-            format!("aa<span style='position: relative; left: 0'>a{IMG}b</span>bb"),
+            format!("aa<span style='position: relative; left: 7px'>a{IMG}b</span>bb"),
             60,
         ),
         (format!("aa{REL_IMG}bb"), 110),
