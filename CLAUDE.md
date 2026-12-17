@@ -12,22 +12,22 @@ A lightweight cross-platform Rust GUI library on rinch-dom (an HTML/CSS DOM on S
 
 **Declarative UI, fine-grained reactivity:** a component function runs **once**; `rsx!` generates DOM construction code and `{|| expr}` closures become Effects that update single nodes. No re-renders.
 
-**Before writing or editing rinch UI code** (`rsx!`, `Signal`, `#[component]`, components, examples), load the `rinch:rinch` skill (source: `claude-plugin/skills/rinch/SKILL.md`). Violations compile and fail silently.
+**Before writing or editing rinch UI code** (`rsx!`, `Signal`, `#[component]`, components, examples), load the `rinch:rinch` skill (source: `claude-plugin/skills/rinch/SKILL.md`). Most violations compile and fail silently.
 
-Dependencies are rev-pinned forks under `joeleaver/` (taffy, parley, vello, stylo, winit, yrs, tiny-skia, webrtc-rs; wgpu 30 from crates.io): a dependency, never a `[patch]`, never upstreamed. Read `docs/internals/dependencies.md` "The pins at a glance" before touching any `Cargo.toml` dependency line.
+Dependencies are rev-pinned forks under `joeleaver/` (taffy, parley, vello, stylo, winit, yrs, tiny-skia, webrtc-rs; wgpu 30 from crates.io): each a dependency, not a `[patch]` (the one `[patch.crates-io]` entry is stylo-fork's `selectors`, for css-inline). Read `docs/internals/dependencies.md` "The pins at a glance" before touching any `Cargo.toml` dependency line.
 
 ## Read before you touch (`docs/internals/`)
 
-- `dependencies.md`: pins, line breaking, white space, tabs, justify, text-overflow
+- `dependencies.md`: pins, line breaking, white space, tabs, NBSP, justify, text-overflow
 - `component-model.md`: `Element`, `#[component]`, `Component` trait, prop wrapping, reactive rsx
 - `components.md`: Tabler icons, container defaults, child observers, `Slider`
-- `app-and-windows.md`: `App` builder, fonts, windows, borderless/overlay/layer shell, winit and Vello forks
-- `state-and-threading.md`: signals, memos, stores, batches, effects, cross-thread `send`, untracked callbacks
-- `menus.md`: menus, shortcuts, DOM menu bar
-- `editor.md`: the rich-text editor, its model, history, collab (yrs)
-- `pointer-drag-tooltips.md`: drag, touch, file drop, tooltips, button rules
-- `focus-and-keyboard.md`: focus, key handlers, selection, Tab order, dismiss stack
-- `paint-and-damage.md`: backends, damage, dirty regions, scrollbars
+- `app-and-windows.md`: `App` builder, app-bundled fonts, Wayland `app_id`, resize handles, activation tokens, windows, borderless/overlay/layer shell, winit and Vello forks
+- `state-and-threading.md`: signals, memos, stores, batches, effects, `note_host_change`, cross-thread `send`, the main-callback queue, untracked callbacks
+- `menus.md`: menus, checkbox/radio items, shortcut parsing, DOM menu bar
+- `editor.md`: the rich-text editor: model, steps, history, embeds, paste, links, input rules, collab (yrs)
+- `pointer-drag-tooltips.md`: DOM drag attributes, `Drag`, touch, auto-scroll, file drop, `title` tooltips, button rules
+- `focus-and-keyboard.md`: focus arbiter, key handlers, selection, Tab order, dismiss stack and key entries, `trap_focus`, `lock_scroll`, `data-nofocus`, key auto-repeat
+- `paint-and-damage.md`: renderer choice, named damage, GPU partial frames, dirty regions, scrollbars, viewport holes
 - `layout-and-style-invalidation.md`: layout/style invalidation, re-measure, text caches
 - `positioning.md`: absolute/fixed, containing blocks, static position
 - `clipping-stacking-hit-testing.md`: clipping, stacking, transforms, hit testing
@@ -50,7 +50,7 @@ cargo build                                  # all crates
 cargo run -p ui-zoo-desktop                  # primary dev target (component zoo, editor)
 cargo clippy --workspace --all-targets -- -D warnings   # CI's lint set
 cargo fmt
-RINCH_TREE_CHECK=1 cargo test -p <crate>     # layout-tree invariants after every layout, debug builds; a violation fails the test (#584); CI sets it
+RINCH_TREE_CHECK=1 cargo test -p <crate>     # layout-tree invariants after every layout, debug builds; a violation fails the test (#584); CI runs it with --workspace
 ```
 
 rinch-web's browser tests run in Chrome and Firefox (CI runs both; test a web change in both): `CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner CHROMEDRIVER=… cargo test -p rinch-web --target wasm32-unknown-unknown` (or `GECKODRIVER=…`); see `docs/src/guide/wasm.md`.
@@ -67,7 +67,7 @@ Branch from `develop` and open every PR into it (`git switch -c <branch> origin/
 - **Promotion:** fast-forward `main` to a `develop` commit whose landing run passed (`git push origin <sha>:main`, at least daily).
 - **Per release** (each promotion and nightly): `test-gpu (lavapipe)`, Perf (Callgrind, fails past +3%; a PR opts in with the `perf` label).
 
-A red `develop` comes first: revert the culprit's merge (`git revert -m 1 <merge>`) and send the failure to its author. "No checks" is never a pass. Traps (retargets, stacked PRs, conflicts): `ci.md`.
+A red `develop` comes first: revert the culprit's merge (`git revert -m 1 <merge>`) and send the failure to its author. An urgent fix to `main` is a PR into `main`, then merged back into `develop`. "No checks" is never a pass. Traps (retargets, stacked PRs, conflicts): `ci.md`.
 
 ## Rules for most work
 

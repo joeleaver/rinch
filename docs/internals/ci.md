@@ -1179,6 +1179,8 @@ those of a passing run before calling it a flake.
 
 ## The Rust toolchain pin
 
+Moved from `CLAUDE.md` on 2026-12-17, when that file was cut to the 8 KB limit (`~/.claude/rules/context-files.md`); a code comment or test that cites one of these CLAUDE.md section names means the section here.
+
 `rust-toolchain.toml` pins **one exact Rust version** (`channel = "1.99.0"`), and
 it is the compiler everywhere (#736). `cargo` in the repository uses it with no
 `+toolchain`; rustup downloads it (with `rustfmt`, `clippy` and the
@@ -1214,8 +1216,6 @@ repository to "match CI" any more; a `+toolchain` overrides the pin.
   job does not measure what a new compiler costs.
 
 
-Moved from `CLAUDE.md` on 2026-12-17, when that file was cut to the 8 KB limit (`~/.claude/rules/context-files.md`); a code comment or test that cites one of these CLAUDE.md section names means the section here.
-
 ## The CLAUDE.md summary of the tiers
 
 Moved from `CLAUDE.md` on 2026-12-17, when that file was cut to the 8 KB limit (`~/.claude/rules/context-files.md`); a code comment or test that cites one of these CLAUDE.md section names means the section here. The short form kept in `CLAUDE.md` is cut from this.
@@ -1238,5 +1238,5 @@ nightly. A red `develop` is the top priority: revert the culprit's merge
 fix to `main` is a PR into `main`, then merged back into `develop`. Details,
 required checks and the trigger traps (a retarget runs through
 `base-changed.yml`; retarget a stacked PR before deleting its base; a
-conflicting PR gets no run): `docs/internals/ci.md`. "No checks" is never a pass.
+conflicting PR gets no run): the sections above. "No checks" is never a pass.
 
