@@ -828,7 +828,7 @@ formatter), `value.rs` (`SliderRange`: clamping, snapping, the key map; pure),
   a range input and Mantine its Slider: Left steps up and Right down (Up and
   Down do not flip; `SliderRange::keyed_in`), a press and a drag read the
   fraction from the right edge, the thumb is translated from the anchor's
-  place at the wrapper's inline start (the column flex puts it at the right
+  place at the wrapper's inline end (the column flex puts it at the left
   edge), the marks' `left` is mirrored, and the root's `rinch-slider--rtl`
   class grows the bar from the right (from the left when `inverted`). The
   direction comes from `NodeHandle::computed_rtl` (`DomLayout::computed_rtl`:
@@ -852,6 +852,16 @@ formatter), `value.rs` (`SliderRange`: clamping, snapping, the key map; pure),
   nothing until the next input and read the direction on every value change.
   Not seen on the web: a flip only a CSSOM call makes (`insertRule`,
   `adoptedStyleSheets`), until the next DOM write or input.
+- **The thumb's wrapper overflows nothing.** It is as wide as the track (a
+  percentage `translateX` is of its own width) and stands one width before
+  the track's inline start, so the value moves its inline *end* edge along
+  the track and it never reaches past the track's end. It used to start on
+  the track, and at any value above the minimum a scroll container around
+  the slider got a horizontal bar for it
+  (`rinch/src/app/tests/slider_overflow_tests.rs`). What it covers before the
+  track is overflow at the inline start, which nothing scrolls to; a slider
+  whose direction is not its scroll container's still has it on the side that
+  scrolls.
 - **The label's visibility** is three classes: `--label-on-hover` gates the
   `:hover`, `:focus-visible` and `--dragging` rules, `--label-always-on`
   shows it always. The node exists only when one of the two props is on.
