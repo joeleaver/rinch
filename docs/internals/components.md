@@ -852,7 +852,8 @@ formatter), `value.rs` (`SliderRange`: clamping, snapping, the key map; pure),
   nothing until the next input and read the direction on every value change.
   Not seen on the web: a flip only a CSSOM call makes (`insertRule`,
   `adoptedStyleSheets`), until the next DOM write or input.
-- **The thumb's wrapper overflows nothing.** It is as wide as the track (a
+- **The thumb's wrapper is not scrollable overflow** (the thumb itself, centred on
+  the track's end at the maximum, still reaches half its width past it). It is as wide as the track (a
   percentage `translateX` is of its own width) and stands one width before
   the track's inline start, so the value moves its inline *end* edge along
   the track and it never reaches past the track's end. It used to start on

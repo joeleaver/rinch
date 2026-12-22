@@ -39,7 +39,7 @@ fn lay_out(abs_width: &str) -> (usize, u64) {
         .cached_text_parley
         .as_ref()
         .map_or(0, |layout| layout.len());
-    (lines, computes as u64)
+    (lines, computes)
 }
 
 #[test]
@@ -51,4 +51,33 @@ fn a_second_compute_keeps_the_lines_of_the_text_it_did_not_measure() {
     let (kept, computes) = lay_out("50%");
     assert!(computes > 1, "the box's size asks for another compute");
     assert_eq!(kept, lines, "the text keeps the lines its measure built");
+}
+
+/// The other side: a leaf the second compute does lay out again, at another
+/// width, has the lines of that width and not the first compute's.
+#[test]
+fn a_leaf_resized_by_a_second_compute_has_its_new_lines() {
+    let lines = |inner: &str| {
+        let mut doc = RinchDocument::new();
+        let body = doc.body();
+        let page = doc.create_element("div");
+        doc.set_attribute(page, "style", "position: relative; width: 400px");
+        let between = doc.create_element("div");
+        let abs = doc.create_element("div");
+        let style = format!("position: absolute; display: flex; width: {inner}");
+        doc.set_attribute(abs, "style", &style);
+        let text = doc.create_text(TEXT);
+        doc.append_child(abs, text);
+        doc.append_child(between, abs);
+        doc.append_child(page, between);
+        doc.append_child(body, page);
+        doc.resolve_layout(800.0, 600.0);
+        doc.tree.nodes[text.0]
+            .cached_text_parley
+            .as_ref()
+            .map_or(0, |layout| layout.len())
+    };
+    let own = lines("100px");
+    assert!(own > 5, "the control: a narrow box of many lines");
+    assert_eq!(lines("25%"), own);
 }
