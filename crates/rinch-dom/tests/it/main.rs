@@ -42,6 +42,7 @@ mod dom_lifecycle;
 mod forms_and_tables;
 mod images_and_svg;
 mod inline_formatting;
+mod leaf_layouts_across_computes_tests;
 mod line_breaking;
 mod paint_and_effects;
 mod positioning;

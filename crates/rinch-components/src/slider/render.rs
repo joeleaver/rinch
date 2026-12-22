@@ -132,9 +132,9 @@ impl Component for Slider {
         let bar = rinch_macros::rsx! { div { class: "rinch-slider__bar" } };
         track.append_child(&bar);
 
-        // The wrapper is the track's width; translateX(X%) of it puts its left
-        // edge at the value, and the zero-width anchor centres the thumb and
-        // label there.
+        // The wrapper is the track's width and stands just before it;
+        // translateX(X%) of it puts its end edge at the value, and the
+        // zero-width anchor centres the thumb and label there.
         let thumb_wrapper = rinch_macros::rsx! { div { class: "rinch-slider__thumb-wrapper" } };
         let thumb_anchor = rinch_macros::rsx! { div { class: "rinch-slider__thumb-anchor" } };
         let format = self.formatter();
@@ -207,8 +207,8 @@ impl Component for Slider {
             let f = range.fraction(current);
             let fill = if inverted { 1.0 - f } else { f };
             bar.set_style("transform", &format!("scaleX({fill})"));
-            // The anchor sits at the wrapper's inline start: the left edge,
-            // or the right one in a right-to-left slider.
+            // The anchor sits at the wrapper's inline end: the right edge,
+            // or the left one in a right-to-left slider.
             let shift = if rtl { -f } else { f };
             thumb_wrapper.set_style("transform", &format!("translateX({}%)", shift * 100.0));
             root.set_attribute("aria-valuenow", &format_value(current));

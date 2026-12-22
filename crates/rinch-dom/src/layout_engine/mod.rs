@@ -358,6 +358,11 @@ impl RinchDocument {
 
         self.tidy_tables();
         self.sync_float_avoidance();
+        // Every compute of this pass adds to it, a repeated width taking the
+        // newer layout: a later compute answers the leaves that stand from
+        // Taffy's cache and measures none of them, so the layouts the earlier
+        // ones built are those leaves' own. Replaced instead, they were lost,
+        // and paint broke that text again, at a width of its own.
         let mut text_layout_cache = self.run_taffy_compute(root_taffy, available_space);
 
         // #120: an inline-block with a percentage main size is pre-measured detached
@@ -377,7 +382,7 @@ impl RinchDocument {
         // no further pass, as before.
         let mut inline_rounds_left = crate::ifc::MAX_INLINE_ROUNDS;
         while inline_rounds_left > 0 && self.resolve_percentage_inline_blocks() {
-            text_layout_cache = self.run_taffy_compute(root_taffy, available_space);
+            text_layout_cache.extend(self.run_taffy_compute(root_taffy, available_space));
             inline_rounds_left -= 1;
             if !self.tree.atomic.atomic_contributions_changed {
                 break;
@@ -462,13 +467,14 @@ impl RinchDocument {
                     if calcs {
                         self.tree.perf.bump(Counter::CalcFixpointPasses);
                     }
-                    text_layout_cache = self.run_taffy_compute(root_taffy, available_space);
+                    text_layout_cache.extend(self.run_taffy_compute(root_taffy, available_space));
                     // The re-measure above sized a percentage atomic inline with no
                     // containing block, as the pass before the first compute does.
                     if absolutes || calcs_in_atomic || clamps {
                         let mut inline_rounds_left = crate::ifc::MAX_INLINE_ROUNDS;
                         while inline_rounds_left > 0 && self.resolve_percentage_inline_blocks() {
-                            text_layout_cache = self.run_taffy_compute(root_taffy, available_space);
+                            text_layout_cache
+                                .extend(self.run_taffy_compute(root_taffy, available_space));
                             inline_rounds_left -= 1;
                             if !self.tree.atomic.atomic_contributions_changed {
                                 break;

@@ -274,7 +274,14 @@ compute's (`measure_inline_blocks`, which keeps them in
 `AtomicInlineCaches::atomic_leaf_layouts` until `copy_cached_text_layouts`, filed under
 the width they were wrapped at and picked by the box's **unrounded** width) for
 an `inline-flex` / `inline-grid`; before #904 the latter kept none, and paint
-re-shaped every such label on every frame.
+re-shaped every such label on every frame. **A resolve that runs the root
+compute more than once keeps every compute's layouts** (the newest for a width
+built twice): a later compute answers the leaves that stand from Taffy's cache
+and builds nothing for them. `resolve_layout` used to keep the last compute's
+alone, so an absolute box sized from a positioned ancestor that is not its
+parent (the second compute) took the lines from every such leaf on the page,
+and paint's fallback broke the text again up to 2% wider than its box
+(`tests/it/leaf_layouts_across_computes_tests.rs`).
 
 **A text write whose box keeps its size lays out nothing above it (#3313;
 `layout_engine/text_cutoff.rs`).** A text write used to mark its box dirty in
