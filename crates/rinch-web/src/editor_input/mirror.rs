@@ -115,6 +115,20 @@ pub(super) fn text_diff(base: &str, now: &str) -> Option<(usize, usize, String)>
     Some((prefix, b.len() - suffix, inserted))
 }
 
+/// The text `now` adds to `base` at char offset `at`, if adding it there is all the
+/// difference between them.
+///
+/// [`text_diff`] cannot say where a repeated character went: an "l" typed between the
+/// two of "Hello" is an insertion before, between or after them. When the caret was at
+/// one of those places, that is where it was typed, and the place decides which marks
+/// it takes.
+pub(super) fn inserted_at(base: &str, now: &str, at: usize) -> Option<String> {
+    let at = base.char_indices().nth(at).map_or(base.len(), |(i, _)| i);
+    let (head, tail) = base.split_at(at);
+    let inserted = now.strip_prefix(head)?.strip_suffix(tail)?;
+    (!inserted.is_empty()).then(|| inserted.to_string())
+}
+
 /// Empty the capture textarea and drop the mirror **together**.
 ///
 /// The two must never disagree. A field emptied behind a live mirror is read by the next
@@ -210,7 +224,17 @@ pub(super) fn reconcile_mirror(handle: &EditorHandle) -> bool {
         sync_mirror(handle);
         return false;
     }
-    let Some((from_char, to_char, inserted)) = text_diff(&mirror.text, &ta.value()) else {
+    let before = handle.selection();
+    let caret = before
+        .is_empty()
+        .then(|| handle.textblock_offset(before.head()))
+        .flatten()
+        .filter(|(nid, _)| *nid == mirror.textblock_nid)
+        .map(|(_, offset)| offset);
+    let now = ta.value();
+    let typed = caret.and_then(|at| Some((at, at, inserted_at(&mirror.text, &now, at)?)));
+    let Some((from_char, to_char, inserted)) = typed.or_else(|| text_diff(&mirror.text, &now))
+    else {
         return false;
     };
     // The mirror has one char per model position, so a char offset is the model
@@ -221,11 +245,14 @@ pub(super) fn reconcile_mirror(handle: &EditorHandle) -> bool {
     ) else {
         return false;
     };
-    // Remember where the user actually was: moving the selection is how the edit is
-    // targeted, but an edit that then declines to apply must not leave the caret parked
-    // on the diff range it never touched.
-    let before = handle.selection();
-    handle.set_selection(Selection::text(from, to));
+    // Moving the selection is how the edit is targeted. Text written at the caret needs
+    // no move, and must not make one: setting the selection, even to where it is, drops
+    // the marks waiting for the next typed text (Bold pressed, then a composed word).
+    let target = Selection::text(from, to);
+    let moved = target != before;
+    if moved {
+        handle.set_selection(target);
+    }
     let applied = if inserted.is_empty() {
         handle.command("deleteSelection")
     } else {
@@ -235,7 +262,9 @@ pub(super) fn reconcile_mirror(handle: &EditorHandle) -> bool {
     };
     if applied {
         adopt_field_caret(handle, &ta, mirror.textblock_nid);
-    } else {
+    } else if moved {
+        // An edit that declines to apply must not leave the caret parked on the diff
+        // range it never touched.
         handle.set_selection(before);
     }
     applied
