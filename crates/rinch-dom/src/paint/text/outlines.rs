@@ -16,12 +16,15 @@ use crate::paint::painter::Painter;
 /// are found at paint rather than recorded with the lines' background spans.
 pub(super) struct OutlineSpans {
     /// The outlined elements ([`element_span`]). A split inline (#513, whose
-    /// blocks are boxes of their own) is left out.
+    /// blocks are boxes of their own) is left out, and so is a hidden one,
+    /// which draws no outline.
     pub(super) owners: Vec<crate::node::InlineBackgroundSpan>,
     /// The elements of these lines with a paint layer of their own
     /// ([`adds_own_outline_rects`]) that some outlined element holds: each
     /// one's fragments, moved by its relative offset, are part of the
-    /// outline round every outlined element it is in (#3838).
+    /// outline round every outlined element it is in (#3838), hidden or not
+    /// (Chrome 159 rings a `visibility: hidden` relative span's moved box
+    /// as it rings a visible one's, #3851).
     pub(super) layers: Vec<crate::node::InlineBackgroundSpan>,
 }
 
@@ -58,7 +61,11 @@ pub(super) fn inline_outline_spans<'a>(
             .filter(|n| n.is_element() && n.display_mode == crate::node::DisplayMode::Inline)
     };
     let owners: Vec<crate::node::InlineBackgroundSpan> = elements()
-        .filter(|n| !n.is_split_inline() && crate::ifc::has_outline(&n.computed_style))
+        .filter(|n| {
+            !n.is_split_inline()
+                && !super::is_hidden(n)
+                && crate::ifc::has_outline(&n.computed_style)
+        })
         .filter_map(|n| element_span(get, inline_layout, n))
         .collect();
     if owners.is_empty() {
