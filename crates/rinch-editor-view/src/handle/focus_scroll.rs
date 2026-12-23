@@ -129,8 +129,9 @@ impl EditorHandle {
     ///   signal write queued earlier in the same handler run first, as before
     ///   any `NodeHandle` call, so `open.set(false); editor.blur()` releases
     ///   after the closing overlay handed focus back. A composition in
-    ///   progress is dropped with the keyboard (the preedit is cleared, not
-    ///   committed).
+    ///   progress is committed as the keyboard goes, as on the web; for the text
+    ///   to be in the document when this returns, call
+    ///   [`finish_composition`](Self::finish_composition) first.
     /// - **Web** blurs the editor's hidden capture textarea on the spot, if
     ///   this editor is the focused one and the textarea is the document's
     ///   active element; focus goes to the page body, as a browser's own

@@ -51,10 +51,11 @@ pub use node_views::{
 #[cfg(feature = "collaboration")]
 pub use registry::collab_receive_for;
 pub use registry::{
-    any_overlay_pass_owed, begin_drag, drag_anchor, editor_for, editor_for_doc, end_drag,
-    image_hover_wanted, link_hover_wanted, overlay_pass_owed, reveal_owed, set_blur_handler,
-    set_focus_handler, set_image_hover, set_link_hover, set_overlay_pass_scheduler,
-    set_overlay_refresher, set_unregister_listener, unregister_editor, update_all_carets,
+    any_overlay_pass_owed, begin_drag, composition_left, drag_anchor, editor_for, editor_for_doc,
+    end_drag, image_hover_wanted, link_hover_wanted, overlay_pass_owed, reveal_owed,
+    set_blur_handler, set_focus_handler, set_image_hover, set_link_hover,
+    set_overlay_pass_scheduler, set_overlay_refresher, set_unregister_listener,
+    take_ended_composition, unregister_editor, update_all_carets, while_composition_left,
 };
 /// Which side of a soft wrap a caret is drawn on — see
 /// [`EditorHandle::set_selection_with_affinity`].
