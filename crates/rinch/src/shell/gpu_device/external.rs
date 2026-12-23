@@ -102,12 +102,13 @@ impl GpuSlot {
     pub(crate) fn replace_external(&self, gpu: ExternalGpu) {
         let old = {
             let mut external = self.external();
-            // Handed over, it is taken for alive again, unless its own
-            // reporter said it is lost.
+            // Handed over again, a device the deprecated call took for lost is
+            // alive after all. One that is alive keeps its life, which the
+            // windows on it share.
             let device = Arc::downgrade(&gpu.device);
             external
                 .lives
-                .retain(|k| k.reported || !k.device.ptr_eq(&device));
+                .retain(|k| k.reported || !k.life.is_lost() || !k.device.ptr_eq(&device));
             external.replacement.replace(gpu)
         };
         // Once the lock is released: dropping a device's last queue can run
@@ -156,8 +157,7 @@ impl ExternalGpuLossReporter {
     /// its device that drops those, as rinch does on its own device.
     pub fn report_lost(&self) {
         tracing::warn!(
-            "rinch: the app reported a GPU device lost; windows on it wait for \
-             replace_external_gpu"
+            "rinch: the app reported the loss of a GPU device; nothing more is drawn on it"
         );
         GPU.external_lost(&self.device);
     }

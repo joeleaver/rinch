@@ -211,6 +211,29 @@ fn a_loss_of_a_replacement_not_taken_up_yet_is_kept() {
     assert!(!take_up(slot, &a).is_lost(), "a live one ends it");
 }
 
+/// The device in use, handed over once more, has one life still: its loss
+/// reaches the windows drawing on it before the handover is dealt with.
+#[test]
+fn a_device_handed_over_again_keeps_its_life() {
+    let slot = leaked_slot();
+    let a = external();
+    report_losses(slot, &a);
+    let life = take_up(slot, &a);
+    slot.replace_external(a.clone());
+    lose(&a.device);
+    assert!(life.is_lost(), "what is drawn on now");
+    assert!(slot.external_source(&a).1.is_lost(), "and taken up next");
+}
+
+/// The public reporter reaches the process's slot.
+#[test]
+fn report_lost_marks_the_device_in_the_process_slot() {
+    let gpu = external();
+    assert!(!GPU.external_source(&gpu).1.is_lost());
+    gpu.loss_reporter().clone().report_lost();
+    assert!(GPU.external_source(&gpu).1.is_lost());
+}
+
 /// The first device's loss before any window asked for it (the callback is
 /// installed before `App::run`).
 #[test]
