@@ -240,9 +240,17 @@ the published `(Instance, GpuHandle)` behind an `RwLock`, a **generation** moved
 flag and an `announce` flag. `gpu_handle()` returns a clone (three `Arc`s) of what is published —
 it returned `Option<&'static GpuHandle>` from a `OnceLock` before, which could never change — and
 `GpuHandle::generation()` / `gpu_generation()` say which device it is. *Detection:*
-`WgpuRenderer::try_new_for` watches the device it published with `set_device_lost_callback`
-(`GpuSlot::watch`), capturing its generation; the callback (any thread) marks the slot due and
-wakes the loop through `GLOBAL_PROXY`, and a callback from a device already retired is ignored.
+rinch sets `set_device_lost_callback` on a device as soon as it has made it (`DeviceWatch`,
+`shell/gpu_device/watch.rs`); once the device is published (`GpuSlot::watch`) the callback (any
+thread) marks the slot due and wakes the loop through `GLOBAL_PROXY`, and a callback from a device
+already retired is ignored. *Lost during setup:* wgpu 30 drops an `ErrorType::DeviceLost` error
+before the error scopes see it, so the scopes around `surface.configure` and Vello's pipelines
+pass on a device that died there; the callback used to be set only after them, so that device was
+published as working and its next poll reported `Destroyed` with no message (wgpu's answer for any
+invalid device whose callback has not run). `lost_in_setup` (`desktop/construct.rs`) now asks the
+watch, and such a device is an `Err`, the GPU did not start, with the driver's reason: the startup
+rule at startup, a retry in a rebuild. A hidden window's own unpublished device is asked again at
+`attach_window`.
 A driver's loss calls it at once (wgpu-core's `Device::lose`); `Device::destroy` marks the device
 invalid at once but calls it (with `Destroyed`) only at a poll that finds the queue empty.
 *Between the loss and the replacement* every call on the device fails. wgpu drops the
@@ -289,7 +297,7 @@ is due once, a retired device's loss is ignored, a retire then a publish is anno
 new device, an external replacement is due and presented with; listeners), and
 `render_surface/device_loss_1788_tests.rs` (a surface's target and registered texture are
 dropped, and the next paint draws a frame unasked), and
-`gpu_device_errors_on_a_lost_device_do_not_panic_1788`. The runtime glue needs windows and has
+`gpu_device_errors_on_a_lost_device_do_not_panic_1788`. The rebuild of real windows has
 no test; it was checked live (Wayland, a Radeon 890M) by destroying the device from another
 thread under `gpu-device-config`'s `frames` mode: the listener heard generation 3 and the surface
 went on drawing at generation 3. An idle window (nothing drawing) notices a loss at its next
@@ -355,6 +363,20 @@ forgotten, published again, generation +2; an unmounted surface remounts with a 
 late stale registration is refused, and one slipped in is dropped at use), `device_loss/tests.rs`
 (an injected first failure retries and succeeds; a device that never comes ends with the startup
 rule at 5 s).
+
+*A device lost again and again:* `GpuRebuild`'s backoff and limit are for a renderer that will not
+start. One that starts and loses its device at once used to begin a new rebuild, tried at once,
+every time, several times a second without end. `device_loss/recovery.rs`'s `QuickLosses` counts
+the losses in a row that each came within `GPU_SETTLED_AFTER` (10 s) of the device's publish
+(`GpuSlot::uptime`): the first is replaced at once, the next after 500 ms, 1 s and 2 s, and the
+fifth (`GPU_QUICK_LOSS_LIMIT`; Windows stops the machine at the sixth TDR in a minute) gives up
+(`give_up_on_gpu`): the startup rule's panic, or `gpu_given_up()`, set for the session, which every
+path that would start a GPU renderer asks first, so a popup opened later makes no device either. A
+longer-lived device clears the count at its loss. `GpuSlot::take_due` says which it is, `Due::Loss`
+or `Due::Handover` (`replace_external_gpu`); a handover waits for nothing and does not touch the
+count. Pins: `device_loss/recovery_tests.rs`, through `settle_gpu_slot` on a slot of the test's
+own; `gpu_device_1788_tests.rs`'s `a_loss_before_the_publish_is_kept_and_reported` and, on
+test-gpu, `gpu_device_loss_during_setup_is_known_before_the_publish`.
 
 **The GPU render callback on the web (#1768 part 4).** Behind `rinch`'s off-by-default
 `web-gpu` feature (`dep:wgpu` with its default features, of which only `webgpu` builds on

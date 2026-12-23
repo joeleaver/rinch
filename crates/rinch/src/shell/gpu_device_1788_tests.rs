@@ -33,10 +33,62 @@ fn lose(device: &Device) {
 fn a_loss_is_due_once_and_a_stale_one_is_not() {
     let slot = leaked_slot();
     slot.lost(7, DeviceLostReason::Unknown, "not this slot's device");
-    assert!(!slot.take_due(), "a device of another generation");
+    assert_eq!(slot.take_due(), None, "a device of another generation");
     slot.lost(0, DeviceLostReason::Unknown, "driver reset");
-    assert!(slot.take_due(), "the current device's loss is due");
-    assert!(!slot.take_due(), "and due once");
+    assert_eq!(
+        slot.take_due(),
+        Some(Due::Loss),
+        "the current device's loss is due"
+    );
+    assert_eq!(slot.take_due(), None, "and due once");
+}
+
+/// A device lost before it is published: the watch keeps the driver's reason,
+/// for the setup that asks and for the slot it is published in all the same.
+#[test]
+fn a_loss_before_the_publish_is_kept_and_reported() {
+    let slot = leaked_slot();
+    let watch = DeviceWatch::unpublished();
+    watch.lost(DeviceLostReason::Unknown, "driver fault".into());
+    assert_eq!(slot.take_due(), None, "published nowhere yet");
+    watch.published(slot, 0);
+    assert_eq!(slot.take_due(), Some(Due::Loss));
+
+    let watch = DeviceWatch::unpublished();
+    watch.published(slot, 0);
+    assert_eq!(slot.take_due(), None);
+    watch.lost(DeviceLostReason::Unknown, "driver fault".into());
+    assert_eq!(slot.take_due(), Some(Due::Loss), "and one after it");
+}
+
+/// wgpu gives no error scope a device-lost error, so only the watch tells the
+/// setup of a renderer that its device died under it.
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn gpu_device_loss_during_setup_is_known_before_the_publish() {
+    let (_instance, handle) = new_device();
+    let watch = DeviceWatch::new(&handle.device);
+    assert_eq!(watch.loss(&handle.device), None);
+    let validation = handle
+        .device
+        .push_error_scope(wgpu::ErrorFilter::Validation);
+    let memory = handle
+        .device
+        .push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+    handle.device.destroy();
+    let _ = handle.device.create_texture(&wgpu::TextureDescriptor {
+        label: None,
+        size: wgpu::Extent3d::default(),
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    assert!(pollster::block_on(memory.pop()).is_none());
+    assert!(pollster::block_on(validation.pop()).is_none());
+    assert_eq!(watch.loss(&handle.device).as_deref(), Some("Destroyed"));
 }
 
 #[test]
@@ -65,8 +117,9 @@ fn gpu_device_loss_is_detected_and_the_device_replaced_1788() {
     let slot = leaked_slot();
     let (instance, first) = new_device();
     let device = first.device.clone();
+    let watch = DeviceWatch::new(&device);
     let generation = slot.publish(instance, first).expect("the first device");
-    slot.watch(&device, generation);
+    slot.watch(&device, &watch, generation);
     assert_eq!(generation, 1);
     assert!(
         slot.take_announcement().is_none(),
@@ -74,7 +127,11 @@ fn gpu_device_loss_is_detected_and_the_device_replaced_1788() {
     );
 
     lose(&device);
-    assert!(slot.take_due(), "the loss reached the slot");
+    assert_eq!(
+        slot.take_due(),
+        Some(Due::Loss),
+        "the loss reached the slot"
+    );
 
     slot.retire();
     assert!(slot.handle().is_none(), "the lost device is not handed out");
@@ -104,11 +161,16 @@ fn gpu_device_loss_of_a_retired_device_is_ignored_1788() {
     let slot = leaked_slot();
     let (instance, first) = new_device();
     let device = first.device.clone();
+    let watch = DeviceWatch::new(&device);
     let generation = slot.publish(instance, first).expect("the first device");
-    slot.watch(&device, generation);
+    slot.watch(&device, &watch, generation);
     slot.retire();
     lose(&device);
-    assert!(!slot.take_due(), "a device already replaced reports late");
+    assert_eq!(
+        slot.take_due(),
+        None,
+        "a device already replaced reports late"
+    );
 }
 
 #[test]
@@ -134,7 +196,11 @@ fn gpu_device_an_external_replacement_is_due_and_presented_with_1788() {
         device: handle.device,
         queue: handle.queue,
     });
-    assert!(slot.take_due(), "the app's replacement is due");
+    assert_eq!(
+        slot.take_due(),
+        Some(Due::Handover),
+        "the app's replacement is due, and is no loss"
+    );
     assert!(Arc::ptr_eq(
         &slot.external_source(&configured).device,
         &replacement
@@ -163,12 +229,14 @@ fn gpu_device_errors_on_a_lost_device_do_not_panic_1788() {
     let slot = leaked_slot();
     let (instance, first) = new_device();
     let device = first.device.clone();
+    let watch = DeviceWatch::new(&device);
     let generation = slot.publish(instance, first).expect("the first device");
-    slot.watch(&device, generation);
+    slot.watch(&device, &watch, generation);
     device.destroy();
     provoke_error(&device);
-    assert!(
+    assert_eq!(
         slot.take_due(),
+        Some(Due::Loss),
         "the handler's poll let the loss be reported"
     );
     provoke_error(&device);

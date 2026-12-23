@@ -329,6 +329,13 @@ What your app sees:
   hears `None`). A window shown or opened in those 5 seconds (a tray app's window, DevTools), or prepared
   then with `prepare_current_window`, waits with the others instead of taking that rule at once;
   a prepared window is prepared again on the new device.
+- **A device that keeps getting lost is given up on.** With a failing driver every new device can
+  be lost again at once. A loss within 10 seconds of the device's making counts as part of the
+  same recovery: rinch waits longer before each new device (500 ms, 1 s, 2 s), and at the fifth
+  such loss in a row the same startup rule decides, with one error in the log: the panic, or the
+  software renderer for every window, for the rest of the session. A device that ran for longer
+  and is then lost is replaced at once, however often that happens in a session. A device you hand
+  over with `replace_external_gpu` (below) is not a loss and is never counted.
 - **Textures registered with `GpuTextureRegistrar::set_texture_source` are dropped** (they belong
   to the dead device). Make your resources again on the new device and register the texture again,
   from the listener or when your render thread sees the generation move. A render thread that

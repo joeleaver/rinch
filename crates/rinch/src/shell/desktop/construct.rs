@@ -14,7 +14,21 @@ use super::{
     pacing_outcomes, publish_gpu_stack, request_rinch_device, retarget_present_mode,
     shared_gpu_stack, surface_configuration, window_surface,
 };
+use crate::shell::gpu_device::DeviceWatch;
 use crate::shell::renderer::{self, AdapterUse, Renderer};
+
+/// `Err` when `device` was lost while a renderer was being set up on it. The
+/// error scopes around the setup do not say: wgpu gives a device-lost error to
+/// none, only to the device-lost callback `watch` set. (`None`: a device that
+/// is shared already, whose loss the slot or the app hears of.)
+fn lost_in_setup(device: &wgpu::Device, watch: Option<&DeviceWatch>) -> Result<(), String> {
+    match watch.and_then(|w| w.loss(device)) {
+        Some(loss) => Err(format!(
+            "the GPU device was lost while it was being set up ({loss})"
+        )),
+        None => Ok(()),
+    }
+}
 
 impl WgpuRenderer {
     /// Create a new GPU renderer for the given window.
@@ -28,8 +42,9 @@ impl WgpuRenderer {
 
     /// Create a new GPU renderer for the given window, or say why the GPU
     /// cannot present to it: no window handle, no surface, no adapter that can
-    /// present to the surface, no device, or a validation error while
-    /// configuring the surface and building Vello's pipelines. Nothing is
+    /// present to the surface, no device, or a validation error or the
+    /// device's loss while configuring the surface and building Vello's
+    /// pipelines. Nothing is
     /// published through [`gpu_handle`](super::gpu_handle) unless it succeeds.
     ///
     /// # Panics
@@ -137,16 +152,18 @@ impl WgpuRenderer {
         // features the adapter has (#2085). On surfaces that only offer
         // Bgra8Unorm (X11 on NVIDIA, notably) `BGRA8UNORM_STORAGE` is added
         // where the adapter has it: any storage-texture use of the surface
-        // format needs it.
-        let (device, queue) = match (&shared, gpu_init) {
-            (Some((_, _, device, queue)), _) => (device.clone(), queue.clone()),
+        // format needs it. A device made here is watched for its loss from now
+        // on.
+        let (device, queue, watch) = match (&shared, gpu_init) {
+            (Some((_, _, device, queue)), _) => (device.clone(), queue.clone(), None),
             (None, other) => {
                 let config = match other {
                     Some(GpuInit::Config(cfg)) => Some(&**cfg),
                     _ => None,
                 };
                 let (raw_device, raw_queue) = request_rinch_device(&adapter, format, config)?;
-                (Arc::new(raw_device), Arc::new(raw_queue))
+                let watch = DeviceWatch::new(&raw_device);
+                (Arc::new(raw_device), Arc::new(raw_queue), Some(watch))
             }
         };
 
@@ -173,6 +190,7 @@ impl WgpuRenderer {
 
         let validation = pollster::block_on(validation_scope.pop());
         let out_of_memory = pollster::block_on(out_of_memory_scope.pop());
+        lost_in_setup(&device, watch.as_deref())?;
         if let Some(e) = validation.or(out_of_memory) {
             return Err(format!("the GPU device cannot present this window: {e}").into());
         }
@@ -180,7 +198,7 @@ impl WgpuRenderer {
 
         // Publish the shared GPU handle for external renderers, now that the
         // device is known to work.
-        publish_gpu_stack(&instance, &adapter, &device, &queue, external);
+        publish_gpu_stack(&instance, &adapter, &device, &queue, watch.as_deref());
 
         renderer::log_adapter(&info, format);
 
@@ -268,7 +286,10 @@ impl WgpuRenderer {
             .map(|(.., device, _)| Arc::ptr_eq(device, &self.device));
         let (instance, adapter) =
             match attach_stack(self.own_stack.is_some(), shared_device_is_ours) {
-                AttachStack::Own => self.own_stack.clone().expect("an own stack"),
+                AttachStack::Own => {
+                    let (instance, adapter, _) = self.own_stack.clone().expect("an own stack");
+                    (instance, adapter)
+                }
                 AttachStack::Shared => {
                     let (instance, adapter, ..) = shared.expect("a shared stack");
                     (instance, adapter)
@@ -289,6 +310,9 @@ impl WgpuRenderer {
         surface.configure(&self.device, &config);
         let validation = pollster::block_on(validation_scope.pop());
         let out_of_memory = pollster::block_on(out_of_memory_scope.pop());
+        // A device of its own may have been lost now, or while hidden.
+        let watch = self.own_stack.as_ref().map(|(.., watch)| &**watch);
+        lost_in_setup(&self.device, watch)?;
         if let Some(e) = validation.or(out_of_memory) {
             return Err(format!("the GPU device cannot present this window: {e}"));
         }
@@ -306,8 +330,8 @@ impl WgpuRenderer {
         // UI texture: the first frame on the new surface is a full one.
         self.ui_state = UiTextureState::default();
         // A device of its own now presents: it is the shared one (#2633).
-        if let Some((instance, adapter)) = self.own_stack.take() {
-            publish_gpu_stack(&instance, &adapter, &self.device, &self.queue, false);
+        if let Some((instance, adapter, watch)) = self.own_stack.take() {
+            publish_gpu_stack(&instance, &adapter, &self.device, &self.queue, Some(&watch));
         }
         Ok(())
     }
@@ -335,9 +359,8 @@ impl WgpuRenderer {
         let (width, height) = (width.max(1), height.max(1));
         let gpu_init = GPU_INIT.get();
         let shared = shared_gpu_stack(gpu_init);
-        let own = shared.is_none();
-        let (instance, adapter, device, queue) = match shared {
-            Some(stack) => stack,
+        let (instance, adapter, device, queue, watch) = match shared {
+            Some((instance, adapter, device, queue)) => (instance, adapter, device, queue, None),
             None => {
                 let instance = new_instance();
                 let adapter = Arc::new(
@@ -355,7 +378,14 @@ impl WgpuRenderer {
                 let (device, queue) =
                     request_rinch_device(&adapter, TextureFormat::Bgra8Unorm, config)?;
                 renderer::log_adapter(&info, TextureFormat::Rgba8Unorm);
-                (instance, adapter, Arc::new(device), Arc::new(queue))
+                let watch = DeviceWatch::new(&device);
+                (
+                    instance,
+                    adapter,
+                    Arc::new(device),
+                    Arc::new(queue),
+                    Some(watch),
+                )
             }
         };
         let out_of_memory_scope = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
@@ -366,6 +396,7 @@ impl WgpuRenderer {
             crate::gpu_init::new_renderer(&device, crate::gpu_antialiasing::scene_aa_support());
         let validation = pollster::block_on(validation_scope.pop());
         let out_of_memory = pollster::block_on(out_of_memory_scope.pop());
+        lost_in_setup(&device, watch.as_deref())?;
         if let Some(e) = validation.or(out_of_memory) {
             return Err(format!("the GPU device cannot render this window: {e}").into());
         }
@@ -393,7 +424,7 @@ impl WgpuRenderer {
             present_modes: Vec::new(),
             reconfigure: false,
             hands_over_frames: false,
-            own_stack: own.then_some((instance, adapter)),
+            own_stack: watch.map(|watch| (instance, adapter, watch)),
             pacing: Default::default(),
             presented: false,
             held: false,

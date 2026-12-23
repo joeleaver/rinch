@@ -4,7 +4,11 @@
 use std::time::{Duration, Instant};
 
 use super::*;
-use crate::shell::gpu_device::{self, GPU};
+use crate::shell::gpu_device::{self, Due, GPU, GpuSlot};
+
+mod recovery;
+use recovery::{AfterLoss, give_up_on_gpu};
+pub(super) use recovery::{QuickLosses, gpu_given_up};
 
 /// How long the windows' rebuild after a device loss keeps trying before the
 /// startup rule decides (a fallback to software, or a panic): a TDR or a
@@ -56,6 +60,8 @@ pub(super) struct GpuRebuild {
 }
 
 impl GpuRebuild {
+    /// A rebuild of a recovery that starts `now`, tried at once.
+    #[cfg(test)]
     pub(super) fn new(
         pending: Vec<WindowRole>,
         lost_frames: Vec<WindowRole>,
@@ -162,16 +168,21 @@ impl RinchRuntime {
     /// Called at every wake, before every redraw and in `AboutToWait`, so a
     /// loss is dealt with before the next frame is drawn on the dead device.
     pub(super) fn settle_gpu_device(&mut self) {
-        GPU.poll_published();
-        if GPU.take_due() {
-            self.replace_gpu_device();
+        self.settle_gpu_slot(&GPU, Instant::now());
+    }
+
+    /// [`Self::settle_gpu_device`] for the device in `slot`, at `now`.
+    fn settle_gpu_slot(&mut self, slot: &GpuSlot, now: Instant) {
+        slot.poll_published();
+        if let Some(due) = slot.take_due() {
+            self.replace_gpu_device(slot, due, now);
         }
-        self.adopt_waiting_windows(Instant::now());
-        self.run_gpu_rebuild(Instant::now());
+        self.adopt_waiting_windows(now);
+        self.run_gpu_rebuild(now);
         if self.gpu_rebuild.is_some() {
             return;
         }
-        if let Some(handle) = GPU.take_announcement() {
+        if let Some(handle) = slot.take_announcement() {
             gpu_device::announce(handle.as_ref());
         }
     }
@@ -231,7 +242,27 @@ impl RinchRuntime {
     /// ([`Self::run_gpu_rebuild`]), the first making (or adopting) the next
     /// device, which it publishes, and each hidden window prepared on the GPU
     /// builds one with no surface (#2891).
-    fn replace_gpu_device(&mut self) {
+    ///
+    /// A device lost soon after it was made is replaced after a wait, and
+    /// given up on after a few such losses in a row ([`recovery`]); a device
+    /// the app handed over is no loss, and is taken up at once.
+    fn replace_gpu_device(&mut self, slot: &GpuSlot, due: Due, now: Instant) {
+        let wait = match due {
+            Due::Handover => Duration::ZERO,
+            Due::Loss => match self.gpu_losses.note(slot.uptime(now)) {
+                AfterLoss::Replace(wait) => {
+                    tracing::info!("rinch: replacing the lost GPU device in {wait:?}");
+                    wait
+                }
+                AfterLoss::GiveUp => {
+                    give_up_on_gpu(
+                        crate::shell::renderer::resolved(),
+                        crate::shell::desktop::gpu_init_installed(),
+                    );
+                    Duration::ZERO
+                }
+            },
+        };
         // The shown windows that presented on the GPU, and every window
         // that had a frame on the old device (those and the hidden ones that
         // kept a renderer).
@@ -253,8 +284,8 @@ impl RinchRuntime {
         }
         // The renderers closed popups left are on the old device too (#2552).
         super::popups::drop_spare_renderers();
-        GPU.retire();
-        note_retired(Instant::now());
+        slot.retire();
+        note_retired(now);
         crate::render_surface::forget_gpu_device();
         // A rebuild still trying for the device before this one: its windows
         // are in this one's (their renderers are `None`, so not in `on_gpu`).
@@ -270,7 +301,7 @@ impl RinchRuntime {
                 }
             }
         }
-        self.gpu_rebuild = Some(GpuRebuild::new(on_gpu, lost_frames, Instant::now()));
+        self.gpu_rebuild = Some(GpuRebuild::since(on_gpu, lost_frames, now, now + wait));
     }
 
     /// Try the windows of the rebuild after a device loss, when it is time.
@@ -283,7 +314,9 @@ impl RinchRuntime {
     /// Only then does the startup rule decide: an app that chose the GPU or
     /// configured the device itself (`Renderer::Gpu`, `App::gpu_config`,
     /// `App::external_gpu`) panics, and any other presents with software for
-    /// the rest of the session. DevTools presents with software then.
+    /// the rest of the session. DevTools presents with software then. Once
+    /// rinch gave up on a device that kept getting lost ([`gpu_given_up`]) no
+    /// window tries the GPU, and each settles with software at once.
     ///
     /// Once every window is rebuilt, every frame on the old device is gone,
     /// as a frame Vello lost is (#2071), and each window draws again the way
@@ -321,10 +354,12 @@ impl RinchRuntime {
             w.app.mark_scene_dirty();
             w.redraw_lost_frame();
         }
-        tracing::info!(
-            "rinch: GPU device replaced (generation {})",
-            crate::shell::desktop::gpu_generation()
-        );
+        if !gpu_given_up() {
+            tracing::info!(
+                "rinch: GPU device replaced (generation {})",
+                crate::shell::desktop::gpu_generation()
+            );
+        }
     }
 
     /// Build window `role`'s renderer on the new device; `last`: by the
@@ -343,7 +378,7 @@ impl RinchRuntime {
         }
         let Some(window) = w.window.as_ref().map(|w| w.window.clone()) else {
             let choice = w.prepared_with;
-            return match w.rebuild_hidden_with(last, |physical| {
+            return match w.rebuild_hidden_with(last || gpu_given_up(), |physical| {
                 WgpuRenderer::try_new_offscreen(physical.0, physical.1, choice)
             }) {
                 Ok(renderer) => {
@@ -363,6 +398,9 @@ impl RinchRuntime {
             };
         };
         if role == WindowRole::DevTools {
+            if gpu_given_up() {
+                return true;
+            }
             // DevTools presents as it was opened: with `WgpuRenderer::try_new`.
             let size = window.surface_size();
             match WgpuRenderer::try_new(&*window, size.width.max(1), size.height.max(1)) {
@@ -436,5 +474,7 @@ impl ShellWindow {
     }
 }
 
+#[cfg(test)]
+mod recovery_tests;
 #[cfg(test)]
 mod tests;

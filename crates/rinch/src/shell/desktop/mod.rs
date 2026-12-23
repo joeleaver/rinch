@@ -107,7 +107,7 @@ pub struct GpuHandle {
     pub(crate) generation: u64,
 }
 
-use super::gpu_device::GPU;
+use super::gpu_device::{DeviceWatch, GPU};
 pub use super::gpu_device::{
     gpu_generation, gpu_handle, note_external_gpu_lost, on_gpu_device_replaced,
     replace_external_gpu,
@@ -322,21 +322,21 @@ fn new_instance() -> Instance {
 /// Publish a device that is known to work as the shared GPU handle, with
 /// the instance it came from. The first publish wins, until a device loss
 /// retires it (#1788): a window presenting with the one already published
-/// publishes nothing. rinch watches the device it made for its loss; the
-/// app's own (`external`) it leaves to the app, whose device-lost callback
-/// rinch's would replace.
+/// publishes nothing. `watch` is rinch's on a device it made; the app's own
+/// (`None`) it leaves to the app, whose device-lost callback rinch's would
+/// replace.
 fn publish_gpu_stack(
     instance: &Instance,
     adapter: &Arc<Adapter>,
     device: &Arc<Device>,
     queue: &Arc<Queue>,
-    external: bool,
+    watch: Option<&DeviceWatch>,
 ) {
     let handle = GpuHandle::new(device.clone(), queue.clone(), adapter.clone());
     if let Some(generation) = GPU.publish(instance.clone(), handle)
-        && !external
+        && let Some(watch) = watch
     {
-        GPU.watch(device, generation);
+        GPU.watch(device, watch, generation);
     }
 }
 
@@ -502,13 +502,13 @@ pub struct WgpuRenderer {
     /// `on_frame_composited` handlers (#2215): the app's window, not the
     /// DevTools window.
     pub(crate) hands_over_frames: bool,
-    /// The instance and adapter a renderer built with no window made for
-    /// itself (`try_new_offscreen`, #2633), not yet published: the adapter
+    /// The instance and adapter, and the watch on the device, that a renderer
+    /// built with no window made for itself (`try_new_offscreen`, #2633), not yet published: the adapter
     /// was chosen with no surface to ask, so it is published as the shared
     /// one only once it has presented to a window ([`Self::attach_window`]).
     /// Until then nothing is pinned, and a show it cannot present to builds
     /// a renderer on an adapter chosen for that window.
-    own_stack: Option<(Instance, Arc<Adapter>)>,
+    own_stack: Option<(Instance, Arc<Adapter>, Arc<DeviceWatch>)>,
     /// The window this renderer presents to and whether a frame callback is
     /// outstanding there (#2669): see [`super::frame_pacing`].
     pub(crate) pacing: super::frame_pacing::FramePacing,

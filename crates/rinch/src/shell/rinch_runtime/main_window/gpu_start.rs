@@ -4,11 +4,11 @@ use super::*;
 
 impl ShellWindow {
     /// [`Self::prepare_hidden`]'s GPU half: `false` when the window will not
-    /// present on the GPU (software chosen, a CPU adapter declined, or the
-    /// GPU would not start and the choice falls back), and the software
-    /// renderer is prepared instead.
+    /// present on the GPU (software chosen, a CPU adapter declined, the GPU
+    /// would not start and the choice falls back, or its device kept getting
+    /// lost), and the software renderer is prepared instead.
     #[cfg(feature = "gpu-renderer")]
-    pub(super) fn prepare_gpu(
+    pub(in crate::shell::rinch_runtime) fn prepare_gpu(
         &mut self,
         choice: super::renderer::Renderer,
         scale: f64,
@@ -16,7 +16,7 @@ impl ShellWindow {
     ) -> bool {
         use super::renderer::tries_gpu;
         let configured = super::desktop::gpu_init_installed();
-        if !tries_gpu(choice, configured) {
+        if super::device_loss::gpu_given_up() || !tries_gpu(choice, configured) {
             return false;
         }
         let physical = (
@@ -230,7 +230,8 @@ pub(in crate::shell::rinch_runtime) const VELLO_CHECK_INTERVAL: std::time::Durat
 /// software was chosen (and the app did not configure the GPU device itself,
 /// see `renderer::tries_gpu`), or when the GPU would not start under
 /// [`Renderer::Auto`](super::renderer::Renderer::Auto), a software adapter
-/// included (`renderer::adapter_use`, #2436). Also records which one
+/// included (`renderer::adapter_use`, #2436), or after its device kept getting
+/// lost (`device_loss::gpu_given_up`). Also records which one
 /// presents (`renderer::gpu_presenting`) and logs it. `parked`, the renderer
 /// a hidden window had, presents to `window` when it can (#2545), and a new
 /// one is built only when it cannot; the `bool` says whether one was built.
@@ -273,6 +274,10 @@ fn try_start_gpu_renderer(
     use super::desktop::GpuStartError;
     use super::renderer::{resolved, set_gpu_presenting, tries_gpu};
 
+    if super::device_loss::gpu_given_up() {
+        set_gpu_presenting(false);
+        return Ok((None, false));
+    }
     let choice = resolved();
     if !tries_gpu(choice, super::desktop::gpu_init_installed()) {
         set_gpu_presenting(false);
