@@ -26,5 +26,6 @@ mod sortable_2091;
 mod sortable_2154;
 mod sortable_async_focus_3071;
 mod surface_bind_element_2219;
+mod svg_click_ancestors;
 mod touch_deferral_1582_1588;
 mod touch_deferral_1609_review;

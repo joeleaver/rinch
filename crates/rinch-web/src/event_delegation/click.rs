@@ -15,7 +15,9 @@ fn click_ancestors_of(rid_el: &web_sys::Element) -> Vec<events::AncestorBounds> 
         ancestors.push(events::AncestorBounds {
             tag: p.tag_name().to_lowercase(),
             id: p.id(),
-            class: p.class_name(),
+            // Not `class_name()`: `className` is an `SVGAnimatedString` on an SVG
+            // element, and reading it as a string throws.
+            class: p.get_attribute("class").unwrap_or_default(),
             x: p_rect.x() as f32,
             y: p_rect.y() as f32,
             width: p_rect.width() as f32,
