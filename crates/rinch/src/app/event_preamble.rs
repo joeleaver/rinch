@@ -1,22 +1,23 @@
 //! The preamble of `handle_event_inner`: the work every event gets before
 //! it is routed by kind, and the interceptors that can consume it there.
 
+use super::event_dispatch::EventCx;
 use super::*;
 
 impl RinchApp {
     /// What `handle_event_inner` does with every event before routing it
     /// by kind: pointer lock, a deferred drag layout, the text menu's and
     /// an OS file drag's lifetimes, parked focus work, the missed-release
-    /// heal, the `title` tooltip, an open `<select>` popup and the runtime
+    /// heal, an editor's composition, the `title` tooltip, an open `<select>` popup and the runtime
     /// popups and text menu that intercept input. Answers whether the event
     /// was consumed here, in which case it goes no further.
     pub(super) fn event_preamble(
         &mut self,
         event: &PlatformEvent,
-        vp_w: f32,
-        vp_h: f32,
+        cx: EventCx,
         actions: &mut Vec<AppAction>,
     ) -> bool {
+        let EventCx { vp_w, vp_h, .. } = cx;
         // A fresh press drops any stale record of its key among the app-wide
         // key listeners, before anything below can consume it (#3062).
         if let PlatformEvent::KeyDown {
@@ -138,6 +139,10 @@ impl RinchApp {
         };
         if drained {
             actions.push(AppAction::RequestRedraw);
+        }
+        #[cfg(feature = "windowing")]
+        if self.end_composition_for(event, cx, actions) {
+            return true;
         }
         // Where the pointer is, before anything can take the move: the desktop
         // shell reads a press's position back out of `cursor_pos` (the move it

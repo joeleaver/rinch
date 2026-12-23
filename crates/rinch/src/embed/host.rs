@@ -193,8 +193,15 @@ impl RinchContext {
     /// window, so a host that applies every answer tracks the IME as a desktop window
     /// does. Composition comes back in through [`update`](Self::update) as
     /// `PlatformEvent::Ime` events, which go to the focused target.
+    ///
+    /// An editor that committed its composition itself (a press elsewhere, its
+    /// `finish_composition`) asks for a `Disable`, and the next call for the
+    /// `Enable`, so the input method drops what it was composing.
     pub fn take_ime_change(&mut self) -> Option<ImeChange> {
         let desired = self.app.ime_state();
+        if self.app.take_ime_restart() {
+            return self.ime_reported.restart_to(desired);
+        }
         self.ime_reported.change_to(desired)
     }
 

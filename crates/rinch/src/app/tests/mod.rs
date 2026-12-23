@@ -105,6 +105,8 @@ mod editor_caret_content_area_tests;
 #[cfg(feature = "windowing")]
 mod editor_code_newline_2993_tests;
 #[cfg(feature = "windowing")]
+mod editor_composition_end_tests;
+#[cfg(feature = "windowing")]
 mod editor_decoration_tests;
 mod editor_enter_scroll_tests;
 #[cfg(feature = "windowing")]

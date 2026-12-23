@@ -1185,7 +1185,9 @@ match ctx.take_ime_change() {
 
 `take_ime_change()` answers the change from what it last reported, so call it
 once per frame and apply every answer: it is the same decision the desktop
-shell makes for its window after every event-loop turn. `ime_state()` reads the
+shell makes for its window after every event-loop turn. An editor that commits a
+composition itself (a press elsewhere, `finish_composition`) answers a `Disable` and,
+on the next call, an `Enable`, so the input method drops the text. `ime_state()` reads the
 wanted state itself (`ImeState { enabled, cursor_area, .. }`) without consuming
 anything. The IME is on for a focused `<input>`/`<textarea>`, an editor that is
 not read-only, and a node registered with `FocusEntry::on_ime`; it is off for
