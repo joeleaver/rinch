@@ -95,7 +95,7 @@ impl LoopState {
     fn check_vello_frames(&mut self) {
         if let (Some(ctx), Some(s)) = (&mut self.gpu, &self.surface) {
             self.vello_check_in = None;
-            match ctx.renderer.check_frames(&s.device) {
+            match s.life.check_frames(&mut ctx.renderer, &s.device) {
                 vello::FrameCheck::Settled => {}
                 vello::FrameCheck::Pending => {
                     self.vello_check_in = Some(VELLO_CHECK_INTERVAL);
@@ -130,8 +130,15 @@ impl LoopState {
     /// gets a whole frame. A frame that *reached the glass* still gets
     /// `ZERO` when it overran, and should — that is catching up, not failing
     /// faster.
+    ///
+    /// Nothing is retried on a lost GPU device: no frame can reach the glass
+    /// until the next `InitWindow` replaces it, and that asks for one.
     fn retry_unpresented_frame(&mut self, attempted: bool) {
-        if android_frame::retry_owed_frame(attempted, self.presented) {
+        #[cfg(feature = "android-gpu")]
+        let can_present = !self.surface.as_ref().is_some_and(|s| s.life.is_lost());
+        #[cfg(not(feature = "android-gpu"))]
+        let can_present = true;
+        if android_frame::retry_owed_frame(attempted, self.presented, can_present) {
             REDRAW_PENDING.store(true, Ordering::Release);
             self.frame_start = Instant::now();
         }

@@ -1,8 +1,7 @@
 //! The GPU device, and what outlives any one window (`android-gpu`).
 
-use std::sync::atomic::{AtomicBool, Ordering};
-
 use super::gpu_surface::{AndroidWindow, GpuSurface};
+use crate::device_life::DeviceLife;
 
 /// The device, and everything standing on it that outlives any one window.
 ///
@@ -39,12 +38,6 @@ use super::gpu_surface::{AndroidWindow, GpuSurface};
 /// reused. One struct instead of two would have made every resume a
 /// 1.2-second black screen in exchange for throwing away a device Vulkan
 /// never invalidated.
-/// Set by the device-lost callback, cleared by [`GpuContext::attach`]. The
-/// callback is a plain `fn` with no access to the loop's bindings, so the flag
-/// is how it reaches them.
-#[cfg(feature = "android-gpu")]
-static DEVICE_LOST: AtomicBool = AtomicBool::new(false);
-
 #[cfg(feature = "android-gpu")]
 pub(super) struct GpuContext {
     /// Kept because a surface must be created by the same instance that will
@@ -57,6 +50,9 @@ pub(super) struct GpuContext {
     pub(super) adapter: wgpu::Adapter,
     pub(super) device: wgpu::Device,
     pub(super) queue: wgpu::Queue,
+    /// Whether `device` is lost, marked by its device-lost callback. Every
+    /// poll of the device goes through it: polling a lost one panics.
+    pub(super) life: DeviceLife,
     pub(super) renderer: vello::Renderer,
 }
 
@@ -73,17 +69,17 @@ impl GpuContext {
     /// windows is what makes a resume cheap, and it is also the one way this
     /// shell could hold a *dead* device for ever: the version of this file that
     /// built a device per window recovered from a device loss on the next
-    /// `InitWindow` without anyone noticing it was a recovery. `DEVICE_LOST`
-    /// keeps that property — the callback below can only log (it is handed no
-    /// state), so it records the loss and the next window throws the context
-    /// away and builds a fresh one.
+    /// `InitWindow` without anyone noticing it was a recovery. The device's
+    /// `life` keeps that property: the callback below marks it, and the next
+    /// window throws the context away and builds a fresh one. Until that window
+    /// comes nothing is drawn; a loss does not replace the device by itself.
     pub(super) fn attach(
         slot: &mut Option<GpuContext>,
         window: &ndk::native_window::NativeWindow,
         width: u32,
         height: u32,
     ) -> Option<GpuSurface> {
-        if DEVICE_LOST.swap(false, Ordering::AcqRel) && slot.is_some() {
+        if slot.as_ref().is_some_and(|ctx| ctx.life.is_lost()) {
             log::warn!("GPU: device was lost; rebuilding the context for this window");
             *slot = None;
         }
@@ -188,9 +184,11 @@ impl GpuContext {
         .map_err(|e| log::error!("GPU: device failed: {e}"))
         .ok()?;
 
-        device.set_device_lost_callback(|reason, msg| {
+        let life = DeviceLife::default();
+        let lost = life.clone();
+        device.set_device_lost_callback(move |reason, msg| {
+            lost.note_lost();
             log::error!("GPU DEVICE LOST: reason={reason:?} msg={msg}");
-            DEVICE_LOST.store(true, Ordering::Release);
         });
 
         // `use_cpu: false`, which is the whole point of having a device.
@@ -222,6 +220,7 @@ impl GpuContext {
             adapter,
             device,
             queue,
+            life,
             renderer,
         })
     }

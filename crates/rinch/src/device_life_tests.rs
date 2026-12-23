@@ -7,12 +7,12 @@ fn sources(dir: &Path, found: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        // Test code owns its devices; the Android shell has its own rules.
+        // Test code owns its devices.
         let test = name == "tests"
             || ["_test.rs", "_tests.rs", "_tests", "_oracle.rs"]
                 .iter()
                 .any(|end| name.ends_with(end));
-        if test || name == "tests.rs" || name == "android_runtime" {
+        if test || name == "tests.rs" {
             continue;
         }
         if path.is_dir() {
@@ -30,6 +30,12 @@ fn every_poll_goes_through_the_device_life() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut files = Vec::new();
     sources(&src, &mut files);
+    assert!(
+        files
+            .iter()
+            .any(|f| f.ends_with("android_runtime/present.rs")),
+        "the Android shell is not built for the host: only this scan sees it"
+    );
     let mut strays = Vec::new();
     let mut through_life = 0;
     for file in files {

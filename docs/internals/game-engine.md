@@ -385,7 +385,7 @@ but returns the error, so submissions are safe. Vello polls as well: `Renderer::
 every `render_to_texture`, while an earlier frame's counters are out. So each device has one
 `DeviceLife` (`device_life.rs`), marked by its `DeviceWatch` or, for an app's device, by
 `note_external_gpu_lost()`, and carried by the `GpuHandle` and by every renderer on the device,
-published or not. Its `poll`, `check_frames` and `render` are the only polls in the desktop shell,
+published or not. Its `poll`, `check_frames` and `render` are the only polls in the desktop and Android shells,
 `render_surface` and the embed overlay, and do nothing once the device is lost
 (`every_poll_goes_through_the_device_life` scans the sources for others). On a lost device a frame
 is dropped without an error; no Vello frame is pending; a window whose renderer's device is lost
@@ -398,8 +398,16 @@ check and the poll) still panics inside wgpu. The embed overlay is not told of t
 host's device, so the host must stop calling it. A loss an app reports while no device is published
 and its replacement already waits is taken for the old device's; one it reports for an old device
 after the replacement is published is taken for the new one's (`note_external_gpu_lost` names no
-device; the guide tells the app not to). The Android shell polls directly
-and has none of this.
+device; the guide tells the app not to).
+
+*On Android* (`android-gpu`) the `GpuContext` and its window's `GpuSurface` share the device's
+`DeviceLife`, marked by the device-lost callback, and their polls go through it too: the wait in
+`GpuSurface::drop` (pressing Home on a lost device used to be able to panic there), the frame
+(`present_scene`) and `check_vello_frames`. Since the shell does not build for the host, the source
+scan is what pins this; `retry_owed_frame`'s `can_present` is host-tested. What is left there: the
+device is replaced only at the next `InitWindow` (`GpuContext::attach`), so an app that loses it in
+the foreground keeps running with its last frame on the glass, and retries nothing, until its window
+is made again (Home and back). There is no limit on repeated losses either; each costs a new window.
 
 **The GPU render callback on the web (#1768 part 4).** Behind `rinch`'s off-by-default
 `web-gpu` feature (`dep:wgpu` with its default features, of which only `webgpu` builds on

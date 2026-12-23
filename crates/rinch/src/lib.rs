@@ -115,7 +115,7 @@ pub use gpu_antialiasing::{GpuAntialiasing, gpu_antialiasing, set_gpu_antialiasi
 /// Present pacing by Wayland frame callbacks (#2669).
 #[cfg(feature = "gpu-renderer")]
 pub use shell::frame_pacing::{WaylandFramePacing, set_wayland_frame_pacing};
-#[cfg(any(feature = "gpu-renderer", feature = "embed"))]
+#[cfg(any(feature = "gpu-renderer", feature = "embed", feature = "android-gpu"))]
 mod device_life;
 /// How many frames a GPU renderer lets the GPU work on at once (#2688).
 #[cfg(any(feature = "gpu-renderer", feature = "embed"))]

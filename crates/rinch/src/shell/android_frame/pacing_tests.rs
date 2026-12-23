@@ -239,7 +239,7 @@ fn iterate(
     // What `frame_start.elapsed()` will read at the top of the next
     // iteration.
     let mut clock = spent;
-    if retry_owed_frame(needs_paint, state.presented) {
+    if retry_owed_frame(needs_paint, state.presented, true) {
         state.redraw_pending = true;
         // `frame_start = Instant::now()` beside the store. The two are one
         // action in the loop and are one action here; see `BACK_EDGE`.
@@ -453,22 +453,27 @@ fn a_repeating_present_fault_is_reported_once_until_a_present_succeeds() {
 #[test]
 fn only_an_attempted_present_that_did_not_happen_arms_a_retry() {
     assert!(
-        retry_owed_frame(true, false),
+        retry_owed_frame(true, false, true),
         "the owed frame — #563, the whole point"
     );
     assert!(
-        !retry_owed_frame(true, true),
+        !retry_owed_frame(true, true, true),
         "a frame that reached the glass is paid for; `presented` paces the \
          next one and arming here would never clear"
     );
     assert!(
-        !retry_owed_frame(false, false),
+        !retry_owed_frame(false, false, true),
         "a still screen attempted nothing and owes nothing — arming here \
          is card K37's battery regression, which is the worse bug"
     );
     assert!(
-        !retry_owed_frame(false, true),
+        !retry_owed_frame(false, true, true),
         "the loop cannot reach this (it assigns `presented` only inside \
          the block `attempted` gates), and arming on it would never clear"
+    );
+    assert!(
+        !retry_owed_frame(true, false, false),
+        "the GPU device is lost: every retry fails until a new window \
+         replaces it, so arming would fail frames at the panel's rate"
     );
 }
