@@ -406,8 +406,9 @@ device; the guide tells the app not to).
 (`present_scene`) and `check_vello_frames`. Since the shell does not build for the host, the source
 scan is what pins this; `retry_owed_frame`'s `can_present` is host-tested. What is left there: the
 device is replaced only at an `InitWindow` (`GpuContext::attach`, which also replaces, once, one
-whose loss only setting up that window's swapchain brings out), so an app that loses it in the foreground keeps running with its last frame on the glass, and retries nothing, until its window
-is made again (Home and back). There is no limit on repeated losses either; each costs a new window.
+whose loss only setting up that window's swapchain brings out), so an app that loses it in the
+foreground keeps running with its last frame on the glass, and retries nothing, until its window is
+made again (Home and back). There is no limit on repeated losses across windows either.
 
 **The GPU render callback on the web (#1768 part 4).** Behind `rinch`'s off-by-default
 `web-gpu` feature (`dep:wgpu` with its default features, of which only `webgpu` builds on

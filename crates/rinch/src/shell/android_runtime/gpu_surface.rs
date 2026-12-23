@@ -407,8 +407,8 @@ impl GpuSurface {
                         log::info!("GPU: swapchain {e:?}, reconfiguring");
                     }
                     self.reconfigure();
-                    // A loss the reconfiguring found leaves the surface with
-                    // no configuration, and asking that one for an image is a
+                    // A loss the reconfiguring found can leave the surface
+                    // with no configuration, and asking that one for an image is a
                     // validation error, which panics.
                     if self.life.is_lost() {
                         return None;

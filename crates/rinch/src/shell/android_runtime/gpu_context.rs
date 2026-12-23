@@ -91,6 +91,7 @@ impl GpuContext {
         Self::attach_once(slot, window, width, height)
     }
 
+    /// [`attach`](Self::attach), without looking whether the device survived it.
     fn attach_once(
         slot: &mut Option<GpuContext>,
         window: &ndk::native_window::NativeWindow,
@@ -139,7 +140,7 @@ impl GpuContext {
     /// queue family that can actually present, and a device whose queue cannot
     /// present is a device that can draw the frame and not show it. The
     /// surface built here is a probe — it is dropped at the end of this
-    /// function and the real one is built by [`attach`](Self::attach) from the
+    /// function and the real one is built by `attach_once` from the
     /// instance this leaves behind.
     ///
     /// **The probe must not outlive this function.**
@@ -148,7 +149,7 @@ impl GpuContext {
     /// there, not at swapchain creation, and returns
     /// `VK_ERROR_NATIVE_WINDOW_IN_USE_KHR` for a second connect. So the probe
     /// and the real surface can only ever exist one at a time, and this works
-    /// because `probe` is a local that drops before `attach` creates the other
+    /// because `probe` is a local that drops before `attach_once` creates the other
     /// one. Do not hoist it into the returned struct.
     fn new(window: &ndk::native_window::NativeWindow) -> Option<Self> {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
