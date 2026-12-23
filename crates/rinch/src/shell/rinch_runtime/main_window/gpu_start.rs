@@ -113,7 +113,9 @@ impl ShellWindow {
     /// a window shown or made then (a tray app's window, DevTools) tries with
     /// `try_start`, and one whose GPU will not start yet answers `waiting`
     /// and waits for the rebuild ([`Self::awaits_gpu`]) instead of panicking
-    /// or falling back to software for good.
+    /// or falling back to software for good. It tries at once, also while the
+    /// rebuild waits after a quick loss: someone asked for the window now, and
+    /// a loss of the device it makes counts like any other.
     #[cfg(feature = "gpu-renderer")]
     pub(in crate::shell::rinch_runtime) fn start_renderer_with<R>(
         &mut self,

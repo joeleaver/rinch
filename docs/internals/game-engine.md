@@ -370,13 +370,19 @@ every time, several times a second without end. `device_loss/recovery.rs`'s `Qui
 the losses in a row that each came within `GPU_SETTLED_AFTER` (10 s) of the device's publish
 (`GpuSlot::uptime`): the first is replaced at once, the next after 500 ms, 1 s and 2 s, and the
 fifth (`GPU_QUICK_LOSS_LIMIT`; Windows stops the machine at the sixth TDR in a minute) gives up
-(`give_up_on_gpu`): the startup rule's panic, or `gpu_given_up()`, set for the session, which every
-path that would start a GPU renderer asks first, so a popup opened later makes no device either. A
+(`give_up_on_gpu`): the startup rule's panic, or `gpu_given_up()`, set for the session, which
+`try_start_gpu_renderer`, `prepare_gpu` and `rebuild_window` ask first, so a popup opened later makes
+no device either (`open_devtools` need not ask: it tries the GPU only when the main window has it). A
 longer-lived device clears the count at its loss. `GpuSlot::take_due` says which it is, `Due::Loss`
 or `Due::Handover` (`replace_external_gpu`); a handover waits for nothing and does not touch the
 count. Pins: `device_loss/recovery_tests.rs`, through `settle_gpu_slot` on a slot of the test's
 own; `gpu_device_1788_tests.rs`'s `a_loss_before_the_publish_is_kept_and_reported` and, on
 test-gpu, `gpu_device_loss_during_setup_is_known_before_the_publish`.
+
+*Never poll a device known to be lost.* wgpu's `Device::poll` panics (`handle_error_fatal`) when the
+driver answers with "device lost", which Vulkan's semaphore query may do. So `poll_published` and
+`present` skip the poll once the loss is known, and `DeviceWatch::loss` does not poll at all. A loss
+the driver first reports to a poll still panics inside wgpu; rinch cannot prevent that.
 
 **The GPU render callback on the web (#1768 part 4).** Behind `rinch`'s off-by-default
 `web-gpu` feature (`dep:wgpu` with its default features, of which only `webgpu` builds on

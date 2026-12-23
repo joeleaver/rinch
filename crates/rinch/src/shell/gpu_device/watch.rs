@@ -63,10 +63,11 @@ impl DeviceWatch {
         }
     }
 
-    /// How `device`, the one watched, was lost, if it was. Polls it first,
-    /// without waiting: a destroyed device reports its loss only at a poll.
-    pub(crate) fn loss(&self, device: &Device) -> Option<String> {
-        let _ = device.poll(wgpu::PollType::Poll);
+    /// How the device was lost, if it was. It is not polled for this: wgpu
+    /// panics when the driver answers a poll with "device lost", and calls the
+    /// callback with no poll for every loss but `Device::destroy`, which
+    /// nobody calls on a device that was handed to no one yet.
+    pub(crate) fn loss(&self) -> Option<String> {
         match &*self.0.lock().unwrap_or_else(|e| e.into_inner()) {
             State::Lost(reason, message) => Some(describe(*reason, message)),
             _ => None,

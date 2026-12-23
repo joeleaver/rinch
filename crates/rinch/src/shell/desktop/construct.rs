@@ -17,12 +17,12 @@ use super::{
 use crate::shell::gpu_device::DeviceWatch;
 use crate::shell::renderer::{self, AdapterUse, Renderer};
 
-/// `Err` when `device` was lost while a renderer was being set up on it. The
+/// `Err` when the device was lost while a renderer was being set up on it. The
 /// error scopes around the setup do not say: wgpu gives a device-lost error to
 /// none, only to the device-lost callback `watch` set. (`None`: a device that
 /// is shared already, whose loss the slot or the app hears of.)
-fn lost_in_setup(device: &wgpu::Device, watch: Option<&DeviceWatch>) -> Result<(), String> {
-    match watch.and_then(|w| w.loss(device)) {
+fn lost_in_setup(watch: Option<&DeviceWatch>) -> Result<(), String> {
+    match watch.and_then(DeviceWatch::loss) {
         Some(loss) => Err(format!(
             "the GPU device was lost while it was being set up ({loss})"
         )),
@@ -190,7 +190,7 @@ impl WgpuRenderer {
 
         let validation = pollster::block_on(validation_scope.pop());
         let out_of_memory = pollster::block_on(out_of_memory_scope.pop());
-        lost_in_setup(&device, watch.as_deref())?;
+        lost_in_setup(watch.as_deref())?;
         if let Some(e) = validation.or(out_of_memory) {
             return Err(format!("the GPU device cannot present this window: {e}").into());
         }
@@ -312,7 +312,7 @@ impl WgpuRenderer {
         let out_of_memory = pollster::block_on(out_of_memory_scope.pop());
         // A device of its own may have been lost now, or while hidden.
         let watch = self.own_stack.as_ref().map(|(.., watch)| &**watch);
-        lost_in_setup(&self.device, watch)?;
+        lost_in_setup(watch)?;
         if let Some(e) = validation.or(out_of_memory) {
             return Err(format!("the GPU device cannot present this window: {e}"));
         }
@@ -396,7 +396,7 @@ impl WgpuRenderer {
             crate::gpu_init::new_renderer(&device, crate::gpu_antialiasing::scene_aa_support());
         let validation = pollster::block_on(validation_scope.pop());
         let out_of_memory = pollster::block_on(out_of_memory_scope.pop());
-        lost_in_setup(&device, watch.as_deref())?;
+        lost_in_setup(watch.as_deref())?;
         if let Some(e) = validation.or(out_of_memory) {
             return Err(format!("the GPU device cannot render this window: {e}").into());
         }

@@ -68,7 +68,7 @@ fn a_loss_before_the_publish_is_kept_and_reported() {
 fn gpu_device_loss_during_setup_is_known_before_the_publish() {
     let (_instance, handle) = new_device();
     let watch = DeviceWatch::new(&handle.device);
-    assert_eq!(watch.loss(&handle.device), None);
+    assert_eq!(watch.loss(), None);
     let validation = handle
         .device
         .push_error_scope(wgpu::ErrorFilter::Validation);
@@ -88,7 +88,23 @@ fn gpu_device_loss_during_setup_is_known_before_the_publish() {
     });
     assert!(pollster::block_on(memory.pop()).is_none());
     assert!(pollster::block_on(validation.pop()).is_none());
-    assert_eq!(watch.loss(&handle.device).as_deref(), Some("Destroyed"));
+    // A destroyed device reports itself at a poll; a driver's loss needs none.
+    let _ = handle.device.poll(wgpu::PollType::Poll);
+    assert_eq!(watch.loss().as_deref(), Some("Destroyed"));
+}
+
+/// wgpu panics when a driver answers a poll with "device lost", so the event
+/// loop does not poll a device that reported its loss.
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn gpu_device_known_to_be_lost_is_not_polled() {
+    let slot = leaked_slot();
+    let (instance, handle) = new_device();
+    let generation = slot.publish(instance, handle).expect("the first device");
+    assert!(slot.live_handle().is_some());
+    slot.lost(generation, DeviceLostReason::Unknown, "driver fault");
+    assert!(slot.live_handle().is_none());
+    assert!(slot.handle().is_some(), "published until it is replaced");
 }
 
 #[test]

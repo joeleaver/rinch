@@ -4,7 +4,8 @@
 //! device-lost callback calls.
 use super::recovery::*;
 use super::*;
-use crate::shell::renderer::Renderer;
+use crate::render_surface::compositor_routing_tests::presenting_lock;
+use crate::shell::renderer::{Renderer, gpu_presenting, set_gpu_presenting};
 
 fn component(scope: &mut RenderScope) -> NodeHandle {
     scope.create_element("div")
@@ -73,6 +74,8 @@ fn ms(v: u64) -> Duration {
 /// software, one prepared or shown later too, and none makes another device.
 #[test]
 fn a_device_lost_at_once_each_time_is_given_up_on() {
+    let _p = presenting_lock();
+    set_gpu_presenting(true);
     let mut d = Driver::new();
     let waits: Vec<_> = (1..GPU_QUICK_LOSS_LIMIT)
         .map(|_| d.lose_after(QUICK))
@@ -86,6 +89,7 @@ fn a_device_lost_at_once_each_time_is_given_up_on() {
     d.rt.main.awaits_gpu = true;
     assert_eq!(d.lose_after(QUICK), ms(0));
     assert!(gpu_given_up());
+    assert!(!gpu_presenting(), "surfaces go the software way");
     assert!(d.rt.gpu_rebuild.is_none(), "nothing left to try");
     assert!(d.rt.main.parked_renderer.is_none(), "none on the GPU");
     assert!(

@@ -205,6 +205,16 @@ impl GpuSlot {
         generation != 0 && self.lost.load(Ordering::Acquire) == generation
     }
 
+    /// The published device, unless it is known to be lost: one to poll.
+    /// wgpu panics when the driver answers a poll with "device lost", so a
+    /// device that reported its loss is not polled again.
+    pub(crate) fn live_handle(&self) -> Option<GpuHandle> {
+        if self.current_is_lost() {
+            return None;
+        }
+        self.handle()
+    }
+
     /// Give the published device a poll, without waiting: a device that was
     /// destroyed reports its loss only at a poll that finds its queue empty,
     /// so the event loop polls before it decides whether to replace it.
@@ -215,7 +225,7 @@ impl GpuSlot {
         if super::desktop::external_gpu_configured() {
             return;
         }
-        if let Some(handle) = self.handle() {
+        if let Some(handle) = self.live_handle() {
             let _ = handle.device.poll(wgpu::PollType::Poll);
         }
     }

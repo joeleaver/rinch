@@ -3,7 +3,7 @@
 //! A rebuild that succeeds says little when the device is lost again at once
 //! (a failing driver, a session with no screen): replacing it each time went
 //! on for as long as the app ran, several times a second. So a loss soon after
-//! the device was made belongs to the recovery of the loss before it: the next
+//! the device was published belongs to the recovery of the loss before it: the next
 //! device waits longer, and after [`GPU_QUICK_LOSS_LIMIT`] such losses the
 //! startup rule decides, as it does for a GPU that never comes back. A device
 //! that ran for [`GPU_SETTLED_AFTER`] ends the recovery; losing it later is a
@@ -12,14 +12,14 @@
 use std::cell::Cell;
 use std::time::Duration;
 
-use crate::shell::renderer::{OnGpuFailure, Renderer, on_gpu_failure};
+use crate::shell::renderer::{OnGpuFailure, Renderer, on_gpu_failure, set_gpu_presenting};
 
 /// How long a device must have run for its loss to be a new one, not the last
 /// one's recovery failing. More than a Windows TDR takes to be noticed (2 s
 /// by default), so a frame that hangs every new device counts as one recovery.
 pub(in crate::shell::rinch_runtime) const GPU_SETTLED_AFTER: Duration = Duration::from_secs(10);
 /// How many losses in a row, each within [`GPU_SETTLED_AFTER`] of the device's
-/// making, end the recovery. Windows stops the whole machine when a sixth TDR
+/// publish, end the recovery. Windows stops the whole machine when a sixth TDR
 /// comes within a minute (`TdrLimitCount`, `TdrLimitTime`).
 pub(in crate::shell::rinch_runtime) const GPU_QUICK_LOSS_LIMIT: u32 = 5;
 /// The wait before the device after the second loss in a row is made; each
@@ -77,7 +77,7 @@ pub(in crate::shell::rinch_runtime) fn gpu_given_up() -> bool {
 pub(in crate::shell::rinch_runtime) fn give_up_on_gpu(choice: Renderer, app_configured_gpu: bool) {
     let why = format!(
         "the GPU device was lost {GPU_QUICK_LOSS_LIMIT} times in a row, each time within \
-         {} s of being made",
+         {} s of its first use",
         GPU_SETTLED_AFTER.as_secs()
     );
     match on_gpu_failure(choice, app_configured_gpu) {
@@ -86,6 +86,9 @@ pub(in crate::shell::rinch_runtime) fn give_up_on_gpu(choice: Renderer, app_conf
                 "rinch: {why}; presenting with the software renderer for the rest of the session"
             );
             GAVE_UP.with(|g| g.set(true));
+            // Before any window settles: with only hidden ones to prepare, none
+            // starts a renderer that would say so.
+            set_gpu_presenting(false);
         }
         OnGpuFailure::Panic => panic!("{why}"),
     }
