@@ -396,7 +396,9 @@ callbacks may never run, so do not block on one afterwards. Pins: `device_life_t
 What is left: a loss that a poll is the first to report (or that another thread causes between the
 check and the poll) still panics inside wgpu. The embed overlay is not told of the loss of its
 host's device, so the host must stop calling it. A loss an app reports while no device is published
-and its replacement already waits is taken for the old device's. The Android shell polls directly
+and its replacement already waits is taken for the old device's; one it reports for an old device
+after the replacement is published is taken for the new one's (`note_external_gpu_lost` names no
+device; the guide tells the app not to). The Android shell polls directly
 and has none of this.
 
 **The GPU render callback on the web (#1768 part 4).** Behind `rinch`'s off-by-default

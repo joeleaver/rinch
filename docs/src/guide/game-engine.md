@@ -368,13 +368,19 @@ the loss made invalid, so install a `device.on_uncaptured_error` handler that dr
 the device is lost (rinch installs one like it on its own device). Then make a new stack and hand
 it over with `replace_external_gpu(ExternalGpu { … })`, from any thread: rinch rebuilds its windows
 on it and calls the listeners as above. It works with no loss too, to move the app to another
-GPU.
+GPU. `note_external_gpu_lost()` speaks of the device rinch draws on now, so do not call it for one
+you have replaced: a device can report its loss late, or when you destroy it after the move, and
+rinch would then take the new device for lost and leave the windows blank.
 
 ```rust
 let lost = Arc::new(AtomicBool::new(false));
-let l = lost.clone();
+let replaced = Arc::new(AtomicBool::new(false)); // set it before you call replace_external_gpu
+let (l, r) = (lost.clone(), replaced.clone());
 device.set_device_lost_callback(move |_reason, _message| {
     l.store(true, Ordering::Release);
+    if r.load(Ordering::Acquire) {
+        return; // rinch draws on its successor
+    }
     note_external_gpu_lost();
     // tell your engine to make a new stack, then call replace_external_gpu
 });

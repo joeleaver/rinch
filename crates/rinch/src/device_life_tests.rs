@@ -8,7 +8,11 @@ fn sources(dir: &Path, found: &mut Vec<PathBuf>) {
         let path = entry.unwrap().path();
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         // Test code owns its devices; the Android shell has its own rules.
-        if name.contains("test") || name.contains("oracle") || name == "android_runtime" {
+        let test = name == "tests"
+            || ["_test.rs", "_tests.rs", "_tests", "_oracle.rs"]
+                .iter()
+                .any(|end| name.ends_with(end));
+        if test || name == "tests.rs" || name == "android_runtime" {
             continue;
         }
         if path.is_dir() {

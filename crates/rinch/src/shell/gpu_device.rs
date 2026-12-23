@@ -262,10 +262,16 @@ impl GpuSlot {
     /// The app's replacement for the device it gave
     /// [`App::external_gpu`](crate::App::external_gpu).
     pub(crate) fn replace_external(&self, gpu: ExternalGpu) {
-        *self.external.lock().unwrap_or_else(|e| e.into_inner()) = External {
-            replacement: Some(gpu),
-            life: None,
-        };
+        let old = std::mem::replace(
+            &mut *self.external.lock().unwrap_or_else(|e| e.into_inner()),
+            External {
+                replacement: Some(gpu),
+                life: None,
+            },
+        );
+        // Once the lock is released: dropping a device's last queue can run
+        // the app's device-lost callback, which takes the lock.
+        drop(old);
         self.mark_due(Due::Handover);
     }
 
@@ -405,6 +411,11 @@ pub fn replace_external_gpu(gpu: ExternalGpu) {
 /// validation error from a resource the loss made invalid: the app installs
 /// an `on_uncaptured_error` handler on its device that drops those, as rinch
 /// does on its own device.
+///
+/// It speaks of the device rinch draws on now. Do not call it for a device
+/// already replaced (one that reports its loss late, or that the app destroys
+/// after the move): rinch would take its successor for lost, and the windows
+/// would stay blank until another replacement.
 ///
 /// Ignored in an app that did not start with `App::external_gpu`: rinch
 /// watches its own device itself.

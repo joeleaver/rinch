@@ -12,7 +12,7 @@
 //! each window's renderer, shown, parked or not published yet). Every poll of
 //! the desktop shell and of the embed overlay, and every Vello call that
 //! polls, is one of the methods here, which do nothing on a lost device. A
-//! test below fails when one is written anywhere else.
+//! test (`device_life_tests.rs`) fails when one is written anywhere else.
 //!
 //! A loss that a poll is the *first* to report still panics inside wgpu:
 //! nothing says so beforehand.
