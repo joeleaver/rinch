@@ -154,12 +154,18 @@ struct EditorCore {
     /// [`CoreMutGuard`]: guards::CoreMutGuard
     on_selection_change: Option<SelectionHook>,
     /// A change of selection is owed to [`Self::on_selection_change`]: set by
-    /// [`Self::note_selection`] when the stored selection changed and a
+    /// [`Self::note_change`] when the stored selection changed and a
     /// callback is registered, taken by [`CoreMutGuard`]'s drop once the
     /// borrow is released. Never set while no callback is registered.
     ///
     /// [`CoreMutGuard`]: guards::CoreMutGuard
     selection_owed: bool,
+    /// Told when the marks waiting for the next typed text change — see
+    /// [`EditorHandle::on_stored_marks_change`]. Owed and called as
+    /// [`Self::on_selection_change`] is.
+    on_stored_marks_change: Option<StoredMarksHook>,
+    /// See [`Self::selection_owed`].
+    stored_marks_owed: bool,
     /// Told when the caret pass moved the overlays — see
     /// [`EditorHandle::on_caret_moved`]. Called by [`CoreMutGuard`]'s drop.
     ///
@@ -319,6 +325,7 @@ impl WeakHandle {
 /// [`CoreMutGuard`]: guards::CoreMutGuard
 struct Owed {
     selection: Option<(SelectionHook, Selection)>,
+    stored_marks: Option<(StoredMarksHook, Option<Vec<Mark>>)>,
     caret_moved: Option<Hook<dyn Fn()>>,
     node_views: Vec<node_views::Work>,
     /// The spellchecker has newly dirty words to check after the pause.
@@ -328,7 +335,8 @@ struct Owed {
 /// An app callback and the component that registered it (#147/#183).
 ///
 /// The owner is the ambient scope at registration — the component rendering
-/// when `on_change`/`on_key`/`on_selection_change`/`on_caret_moved` was called,
+/// when `on_change`/`on_key`/`on_selection_change`/`on_stored_marks_change`/
+/// `on_caret_moved` was called,
 /// whose signals the closure most likely captured. Once that scope is disposed
 /// the callback is **not called** any more, because the handle can outlive the
 /// component: an app-level `EditorHandle` handed to a note view that registers
@@ -399,6 +407,8 @@ type KeyHook = Hook<dyn Fn(&EditorKey<'_>) -> bool>;
 type ImageInputHook = Hook<dyn Fn(ImageInput) -> Option<(String, String)>>;
 /// See [`EditorHandle::on_selection_change`].
 type SelectionHook = Hook<dyn Fn(&Selection)>;
+/// See [`EditorHandle::on_stored_marks_change`].
+type StoredMarksHook = Hook<dyn Fn(Option<&[Mark]>)>;
 
 /// Whether a [`EditorCore::commit`] should bring the caret into view.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

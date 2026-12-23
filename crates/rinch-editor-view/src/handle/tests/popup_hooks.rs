@@ -32,6 +32,28 @@ fn selection_callback_stops_when_its_scope_is_disposed() {
     );
 }
 
+/// The stored-marks callback too.
+#[test]
+fn stored_marks_callback_stops_when_its_scope_is_disposed() {
+    use rinch_core::reactive::{Scope, Signal};
+    let h = two_paragraphs().handle;
+    let scope = Scope::new();
+    let fired = Rc::new(Cell::new(0u32));
+    scope.run(|| {
+        let sig = Signal::new(0u32);
+        let fired = fired.clone();
+        h.on_stored_marks_change(move |_| {
+            fired.set(fired.get() + 1);
+            let _ = sig.get();
+        });
+    });
+    assert!(h.command("toggleBold"));
+    assert_eq!(fired.get(), 1, "control: live");
+    scope.dispose();
+    assert!(h.command("toggleBold"));
+    assert_eq!(fired.get(), 1);
+}
+
 /// `on_change` and `on_key` follow the same owner rule; a callback
 /// registered outside any scope keeps app lifetime.
 #[test]
@@ -161,6 +183,16 @@ fn an_owned_hook_run_from_an_effect_subscribes_nobody() {
     assert_hook_untracked(
         |reads| scope.run(|| h.on_selection_change(move |_| reads())),
         move || driven.set_selection(next()),
+    );
+}
+
+#[test]
+fn the_stored_marks_hook_run_from_an_effect_subscribes_nobody() {
+    let h = two_paragraphs().handle;
+    let driven = h.clone();
+    assert_hook_untracked(
+        |reads| h.on_stored_marks_change(move |_| reads()),
+        move || assert!(driven.command("toggleBold")),
     );
 }
 
@@ -529,4 +561,45 @@ fn a_remote_edit_that_moves_the_caret_reports_it() {
     deliver();
     assert_eq!(block_text(&guest, 0), ">hello!");
     assert_eq!(*seen.borrow(), vec![Selection::cursor(Pos(4))]);
+}
+
+/// The stored-marks callback hears a mark command at a caret, which no other
+/// callback does, and the marks being used or dropped; nothing else.
+#[test]
+fn the_stored_marks_callback_fires_when_the_waiting_marks_change() {
+    let h = two_paragraphs().handle;
+    h.set_selection(Selection::cursor(Pos(3)));
+    let selections = record(&h);
+    let seen: Rc<RefCell<Vec<Option<Vec<String>>>>> = Rc::default();
+    h.on_stored_marks_change({
+        let (seen, h) = (seen.clone(), h.clone());
+        move |marks| {
+            // Nothing is borrowed: what a toolbar does here.
+            assert_eq!(
+                marks.is_some_and(|m| !m.is_empty()),
+                h.is_mark_active("bold")
+            );
+            let names = |m: &[Mark]| m.iter().map(|m| m.type_name().to_string()).collect();
+            seen.borrow_mut().push(marks.map(names));
+        }
+    });
+    let taken = || std::mem::take(&mut *seen.borrow_mut());
+    let bold = || Some(vec!["bold".to_string()]);
+
+    assert!(h.command("toggleBold"));
+    assert_eq!(taken(), [bold()], "Bold at a caret");
+    assert!(
+        selections.borrow().is_empty(),
+        "the selection hears nothing"
+    );
+    assert!(h.command("toggleBold"));
+    assert_eq!(taken(), [Some(vec![])], "and off again: explicitly none");
+
+    h.set_selection(Selection::cursor(Pos(4)));
+    assert_eq!(taken(), [None], "a caret move drops them");
+    h.set_selection(Selection::cursor(Pos(5)));
+    assert!(h.insert_text("x"));
+    h.set_selection(Selection::text(Pos(1), Pos(3)));
+    assert!(h.command("toggleBold"));
+    assert_eq!(taken(), [], "nothing waited, nothing waits");
 }

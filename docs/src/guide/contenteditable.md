@@ -1558,7 +1558,7 @@ from the browser's own `Range` rectangles.
 
 ### Autocomplete popups: keys, selection and caret geometry
 
-Four handle methods are what an app needs to run a popup off the editor, like a
+These handle methods are what an app needs to run a popup off the editor, like a
 `[[` link picker or an `@` mention list. They are the same on desktop and on the
 web.
 
@@ -1566,6 +1566,7 @@ web.
 |--------|--------------|
 | `on_key(\|key: &EditorKey\| -> bool)` | Offered every key press **before** the editor moves the caret, runs a binding or types. `true` consumes it: the editor does nothing (on the web the `keydown` is `preventDefault`ed and stopped). `false` leaves it to the editor. |
 | `on_selection_change(\|sel: &Selection\|)` | Called after every change that leaves the selection different: typing, deleting, clicks, arrows, commands, app transactions, a load that resets it, a peer's edit that maps it. Not called when the selection is unchanged. |
+| `on_stored_marks_change(\|marks: Option<&[Mark]>\|)` | Called when the marks waiting for the next typed text change: Bold pressed with nothing selected, then the character typed. For a toolbar rather than a popup; see below. |
 | `on_caret_moved(\|\|)` | Called once the runtime has placed the focused editor's caret somewhere new, **after layout**. The moment to position the popup. |
 | `caret_rect(pos) -> Option<ElementBounds>` | Where a caret at `pos` is on screen (zero width), whether or not the caret is there: logical window pixels on desktop, client pixels on the web. The frame of a `position: fixed` popup. It is the text position, as a collapsed `Range`'s rect is in a browser: after spaces hanging past a line's end it is out past the block, where the drawn caret is kept at the block's edge (below). Beside text it is as tall as the text, as a browser's caret is (its font's ascent and descent around the baseline), so under a `line-height` taller than the font it is shorter than the line and below its top: 16px text in 48px lines gives a 20px caret 14px down. |
 
@@ -1621,6 +1622,23 @@ synchronously, and the popup's own signals a callback reads do not become that
 effect's dependencies. Each is one callback per handle (a second registration replaces the
 first), like `on_change`, and costs nothing while none is registered.
 
+**A toolbar listens to `on_selection_change` and `on_stored_marks_change`.** Bold
+pressed at a caret changes neither the document nor the selection, only what
+`is_mark_active("bold")` answers, so a button that refreshes on
+`on_selection_change` alone stays unlit until something is typed:
+
+```rust
+let refresh = {
+    let editor = editor.clone();
+    move || bold_on.set(editor.is_mark_active("bold"))
+};
+editor.on_selection_change({
+    let refresh = refresh.clone();
+    move |_| refresh()
+});
+editor.on_stored_marks_change(move |_| refresh());
+```
+
 **Why `on_caret_moved` and not `on_selection_change` for geometry.** On the web the
 browser lays out on demand, so `caret_rect` is always current. The desktop runtime
 lays out once per input event, after the editor has handled it, so from
@@ -1651,8 +1669,8 @@ or the DOM menu bar). `on_key` comes **before** the document-wide
 in the browser alike. So a popup that claims Escape closes itself and leaves a `Modal`
 around the editor open; an Escape it does not claim goes on and closes the modal.
 
-**Callbacks follow their component.** `on_key`, `on_selection_change`, `on_caret_moved`
-and `on_change` remember the component that was rendering when they were registered,
+**Callbacks follow their component.** `on_key`, `on_selection_change`,
+`on_stored_marks_change`, `on_caret_moved` and `on_change` remember the component that was rendering when they were registered,
 and stop being called once it unmounts, even if the `EditorHandle` lives on (an
 app-level handle handed to a view that comes and goes). A live callback runs inside
 that component, so a signal it creates belongs to it. A callback registered outside
