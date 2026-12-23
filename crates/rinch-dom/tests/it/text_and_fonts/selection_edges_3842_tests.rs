@@ -7,10 +7,12 @@
 //!   line's text stands out above that line's box.
 //! - A text control's selection rect is placed on the line it came from,
 //!   not on the line its midpoint stands in.
+//! - #3854: a text control's caret is drawn on the line its byte names.
 //!
 //! Every expected value is Chrome 159's (Linux, headless, through
 //! Playwright), Inter loaded with `@font-face` as `InterT`, each element
-//! absolutely placed at (20, 20), rows read off a screenshot.
+//! absolutely placed at (20, 20), rows read off a screenshot (device rows at 1.25x and 2x, through a
+//! context's `deviceScaleFactor`).
 
 use parley::fontique::{Blob, FontInfoOverride};
 use rinch_core::dom::{DomContent, DomLayout, DomTree, NodeId};
@@ -201,4 +203,113 @@ fn a_line_ends_at_its_own_box_where_the_next_lines_text_stands_out() {
         );
         assert_eq!(line1, [(20, 69)], "{body}: {got:?}");
     }
+}
+
+/// #3854: a text control's caret is drawn on the line its byte and affinity
+/// name, read as an index, not found from where it stands: neither its
+/// midpoint (paint moved it with the line holding that) nor its line's top
+/// (`field_caret_position` took the first line whose top equalled it) names
+/// the line once a `line-height` of a few pixels makes the lines' boxes
+/// overlap. Chrome 159 (only the caret drawn: the text filled transparent),
+/// a textarea in 20px `"Rinch Axis Test", Inter` (`b` is Inter's), the
+/// caret's device rows. Each row of the table was wrong before: by the
+/// midpoint (`aaa\nbbb` after `bbb` at 1.25x and 0.5px gave 51..75, `bbb\naaa`
+/// at its start at 2x 81..120) or by the top (after `bbb` at 3px, 51..76 and
+/// 82..121, line 0's). Every caret of both texts at 0.5, 1, 1.5, 2 and 3px,
+/// at 1.25x and 2x, matches Chrome.
+#[test]
+fn a_text_controls_caret_stays_on_its_line() {
+    let cases = [
+        (1.25, "aaa\nbbb", 7, "0.5px", (51, 76)),
+        (1.25, "aaa\nbbb", 7, "3px", (55, 79)),
+        (2.0, "aaa\nbbb", 7, "3px", (88, 127)),
+        (2.0, "bbb\naaa", 0, "0.5px", (80, 119)),
+        (2.0, "bbb\naaa", 3, "0.5px", (80, 119)),
+        (2.0, "aaa\nbbb", 3, "0.5px", (80, 119)),
+    ];
+    let mut bad = Vec::new();
+    for (scale, text, at, lh, want) in cases {
+        let got = caret_rows(scale, text, lh, at, None);
+        if got != Some(want) {
+            bad.push(format!(
+                "{scale}x {text:?} @{at} {lh}: {got:?}, Chrome {want:?}"
+            ));
+        }
+    }
+    assert!(bad.is_empty(), "\n{}", bad.join("\n"));
+}
+
+/// #3854: a composition's underline is drawn on the line of the caret at
+/// its first byte, ending on that caret's last device row (#3784), read from the
+/// byte as the caret's line is: each of these was a row off, or on line 0,
+/// before. The rows are Chrome 159's caret's on that line
+/// ([`a_text_controls_caret_stays_on_its_line`]); Chrome draws a composition
+/// it is sent through DevTools as a highlight, not an underline.
+#[test]
+fn a_composition_underline_stays_on_its_caret_line() {
+    let cases = [
+        (1.25, "aaa\nbbb", 7, "0.5px", 76),
+        (1.25, "aaa\nbbb", 7, "3px", 79),
+        (2.0, "aaa\nbbb", 7, "3px", 127),
+        (2.0, "bbb\naaa", 0, "0.5px", 119),
+    ];
+    let mut bad = Vec::new();
+    for (scale, text, at, lh, want) in cases {
+        let got = caret_rows(scale, text, lh, at, Some("bb"));
+        // `scale` device px thick, ending on that row.
+        if got.map(|r| r.1) != Some(want) {
+            bad.push(format!(
+                "{scale}x {text:?} @{at} {lh}: {got:?}, to end on row {want}"
+            ));
+        }
+    }
+    assert!(bad.is_empty(), "\n{}", bad.join("\n"));
+}
+
+/// The device rows `(first, last)` at `scale` of what a focused textarea in
+/// 20px/`lh` `"Rinch Axis Test", Inter` holding `text`, its text filled
+/// transparent, draws in black left of where a scrollbar could stand: its
+/// caret at `at`, or, composing `preedit` there, only that composition's
+/// underline (the caret hidden).
+fn caret_rows(
+    scale: f64,
+    text: &str,
+    lh: &str,
+    at: usize,
+    preedit: Option<&str>,
+) -> Option<(i32, i32)> {
+    let style = format!(
+        "font: 20px/{lh} AxisFace, InterT; border: 0; padding: 30px 0; display: block; \
+         width: 150px; height: 20px; background: #fff; color: #000; \
+         -webkit-text-fill-color: transparent"
+    );
+    let (mut d, _) = scene(
+        "",
+        &format!("<textarea id=f style=\"{style}\">{text}</textarea>"),
+    );
+    let f = NodeId(rinch_dom::testing::query_selector(&d.tree, "#f")[0]);
+    set_focus(&mut d, f, Some((at, at)));
+    let shown = if preedit.is_some() { "false" } else { "true" };
+    d.set_attribute(f, "data-cursor-visible", shown);
+    if let Some(p) = preedit {
+        d.set_attribute(f, "data-preedit", p);
+    }
+    d.resolve_layout(W as f32, H as f32);
+    let (w, h) = ((W as f64 * scale) as u32, (H as f64 * scale) as u32);
+    let mut painter = TinySkiaPainter::new(w, h);
+    painter.fill_white();
+    let mut cx: parley::LayoutContext<peniko::Brush> = parley::LayoutContext::new();
+    rinch_dom::paint::paint_document(
+        &d.tree,
+        &mut painter,
+        scale,
+        (W as f32, H as f32),
+        &mut d.font_cx,
+        &mut cx,
+    );
+    let px = painter.pixels().as_chunks::<4>().0.to_vec();
+    let row_hit = |y: u32| (0..(130.0 * scale) as u32).any(|x| px[(y * w + x) as usize][0] < 240);
+    let first = (0..h).find(|&y| row_hit(y))?;
+    let last = (0..h).rev().find(|&y| row_hit(y))?;
+    Some((first as i32, last as i32))
 }

@@ -122,6 +122,14 @@ pub(super) fn paint_inline_layout(
         },
         (Some(_), _) => return,
     };
+    // The tints over the `<img>`s the root's read-only selection holds,
+    // drawn over each image after it (#3853): by whichever paint draws the
+    // image, the root's or a layered span's.
+    let image_tints = if root_hidden {
+        Vec::new()
+    } else {
+        super::contenteditable::selected_image_tints(root, inline_layout)
+    };
     // A span's paint draws nothing of the root's own.
     let root_hidden = root_hidden || !scope.shows_root();
     // Which of the laid-out text is `visibility: hidden` (#829). `None` — the
@@ -366,6 +374,13 @@ pub(super) fn paint_inline_layout(
                     tree, child_id, painter, scale, parent_x, parent_y, font_cx, layout_cx,
                     transform,
                 );
+                let tints = image_tints.iter().filter(|t| t.0 == child_id);
+                let rects: Vec<_> = tints.map(|t| t.1).collect();
+                if !rects.is_empty() && image_shown(tree, child_id) {
+                    super::contenteditable::paint_selection_rects(
+                        painter, transform, rects, parent_x, parent_y, scale,
+                    );
+                }
             }
         }
     }
@@ -384,6 +399,17 @@ pub(super) fn paint_inline_layout(
             scope,
         );
     }
+}
+
+/// Whether atomic inline `id` is drawn: a `visibility: hidden` image is not,
+/// and neither is its selection's tint (#3853).
+fn image_shown(tree: &NodeTree, id: RawNodeId) -> bool {
+    tree.get_live(id).is_some_and(|n| {
+        !matches!(
+            n.computed_style.visibility,
+            VisibilityValue::Hidden | VisibilityValue::Collapse
+        )
+    })
 }
 
 /// Draw the "…" of every line a `text-overflow: ellipsis` cut ends (#1100):

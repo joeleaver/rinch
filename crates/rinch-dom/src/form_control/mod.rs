@@ -69,7 +69,7 @@ mod text_geometry;
 mod value;
 mod width;
 
-pub use device_lines::{DeviceLines, line_index_at};
+pub use device_lines::DeviceLines;
 pub(crate) use device_lines::{
     FieldLines, break_at_field_lines, field_lines, field_text_key, keep_field_lines,
 };
