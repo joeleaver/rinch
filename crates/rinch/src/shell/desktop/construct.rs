@@ -154,8 +154,10 @@ impl WgpuRenderer {
         // where the adapter has it: any storage-texture use of the surface
         // format needs it. A device made here is watched for its loss from now
         // on.
-        let (device, queue, watch) = match (&shared, gpu_init) {
-            (Some((_, _, device, queue)), _) => (device.clone(), queue.clone(), None),
+        let (device, queue, life, watch) = match (&shared, gpu_init) {
+            (Some((_, _, device, queue, life)), _) => {
+                (device.clone(), queue.clone(), life.clone(), None)
+            }
             (None, other) => {
                 let config = match other {
                     Some(GpuInit::Config(cfg)) => Some(&**cfg),
@@ -163,7 +165,8 @@ impl WgpuRenderer {
                 };
                 let (raw_device, raw_queue) = request_rinch_device(&adapter, format, config)?;
                 let watch = DeviceWatch::new(&raw_device);
-                (Arc::new(raw_device), Arc::new(raw_queue), Some(watch))
+                let life = watch.life().clone();
+                (Arc::new(raw_device), Arc::new(raw_queue), life, Some(watch))
             }
         };
 
@@ -198,7 +201,14 @@ impl WgpuRenderer {
 
         // Publish the shared GPU handle for external renderers, now that the
         // device is known to work.
-        publish_gpu_stack(&instance, &adapter, &device, &queue, watch.as_deref());
+        publish_gpu_stack(
+            &instance,
+            &adapter,
+            &device,
+            &queue,
+            &life,
+            watch.as_deref(),
+        );
 
         renderer::log_adapter(&info, format);
 
@@ -227,6 +237,7 @@ impl WgpuRenderer {
             pacing: Default::default(),
             presented: false,
             held: false,
+            life,
             in_flight: Default::default(),
             #[cfg(test)]
             stand_in: None,
@@ -283,7 +294,7 @@ impl WgpuRenderer {
         let shared = shared_gpu_stack(GPU_INIT.get());
         let shared_device_is_ours = shared
             .as_ref()
-            .map(|(.., device, _)| Arc::ptr_eq(device, &self.device));
+            .map(|(_, _, device, ..)| Arc::ptr_eq(device, &self.device));
         let (instance, adapter) =
             match attach_stack(self.own_stack.is_some(), shared_device_is_ours) {
                 AttachStack::Own => {
@@ -331,7 +342,14 @@ impl WgpuRenderer {
         self.ui_state = UiTextureState::default();
         // A device of its own now presents: it is the shared one (#2633).
         if let Some((instance, adapter, watch)) = self.own_stack.take() {
-            publish_gpu_stack(&instance, &adapter, &self.device, &self.queue, Some(&watch));
+            publish_gpu_stack(
+                &instance,
+                &adapter,
+                &self.device,
+                &self.queue,
+                &self.life,
+                Some(&watch),
+            );
         }
         Ok(())
     }
@@ -359,8 +377,10 @@ impl WgpuRenderer {
         let (width, height) = (width.max(1), height.max(1));
         let gpu_init = GPU_INIT.get();
         let shared = shared_gpu_stack(gpu_init);
-        let (instance, adapter, device, queue, watch) = match shared {
-            Some((instance, adapter, device, queue)) => (instance, adapter, device, queue, None),
+        let (instance, adapter, device, queue, life, watch) = match shared {
+            Some((instance, adapter, device, queue, life)) => {
+                (instance, adapter, device, queue, life, None)
+            }
             None => {
                 let instance = new_instance();
                 let adapter = Arc::new(
@@ -384,6 +404,7 @@ impl WgpuRenderer {
                     adapter,
                     Arc::new(device),
                     Arc::new(queue),
+                    watch.life().clone(),
                     Some(watch),
                 )
             }
@@ -428,10 +449,19 @@ impl WgpuRenderer {
             pacing: Default::default(),
             presented: false,
             held: false,
+            life,
             in_flight: Default::default(),
             #[cfg(test)]
             stand_in: None,
         })
+    }
+
+    /// Whether this renderer's device, one it made for itself and no window
+    /// has presented with yet, is lost. The event loop hears of the loss of
+    /// the published device only, so nothing replaces this one but whoever
+    /// needs the renderer next.
+    pub(crate) fn lost_its_own_device(&self) -> bool {
+        self.own_stack.is_some() && self.life.is_lost()
     }
 
     /// Size the UI texture of a renderer with no surface (a hidden window's,
@@ -463,6 +493,7 @@ impl WgpuRenderer {
                 .expect("vello");
         let render_texture =
             Self::create_render_texture(&device, TextureFormat::Rgba8Unorm, width, height);
+        let life = Default::default();
         Self {
             renderer,
             render_texture,
@@ -488,6 +519,7 @@ impl WgpuRenderer {
             pacing: Default::default(),
             presented: false,
             held: false,
+            life,
             in_flight: Default::default(),
             #[cfg(test)]
             stand_in: None,

@@ -7,6 +7,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use super::*;
+use crate::device_life::probe;
 
 fn leaked_slot() -> &'static GpuSlot {
     Box::leak(Box::new(GpuSlot::new()))
@@ -57,8 +58,10 @@ fn a_loss_before_the_publish_is_kept_and_reported() {
     let watch = DeviceWatch::unpublished();
     watch.published(slot, 0);
     assert_eq!(slot.take_due(), None);
+    assert!(!watch.life().is_lost());
     watch.lost(DeviceLostReason::Unknown, "driver fault".into());
     assert_eq!(slot.take_due(), Some(Due::Loss), "and one after it");
+    assert!(watch.life().is_lost(), "what draws on it is told as well");
 }
 
 /// wgpu gives no error scope a device-lost error, so only the watch tells the
@@ -94,17 +97,68 @@ fn gpu_device_loss_during_setup_is_known_before_the_publish() {
 }
 
 /// wgpu panics when a driver answers a poll with "device lost", so the event
-/// loop does not poll a device that reported its loss.
+/// loop does not poll a device that reported its loss, by the callback rinch
+/// set on it.
 #[test]
 #[ignore = "needs a GPU adapter"]
 fn gpu_device_known_to_be_lost_is_not_polled() {
     let slot = leaked_slot();
     let (instance, handle) = new_device();
+    let watch = DeviceWatch::new(&handle.device);
+    let handle = handle.with_life(watch.life().clone());
+    let (device, queue) = (handle.device.clone(), handle.queue.clone());
     let generation = slot.publish(instance, handle).expect("the first device");
-    assert!(slot.live_handle().is_some());
-    slot.lost(generation, DeviceLostReason::Unknown, "driver fault");
-    assert!(slot.live_handle().is_none());
+    slot.watch(&device, &watch, generation);
+    let polled = probe::polled(&device, &queue);
+    slot.poll_published();
+    assert!(polled.load(Ordering::SeqCst), "a live device is polled");
+    let polled = probe::polled(&device, &queue);
+    watch.lost(DeviceLostReason::Unknown, "driver fault".into());
+    slot.poll_published();
+    assert!(!polled.load(Ordering::SeqCst), "a lost one is not");
     assert!(slot.handle().is_some(), "published until it is replaced");
+}
+
+/// `note_external_gpu_lost` marks the device the app's windows draw on:
+/// the published one, or the one configured while none is published (a hidden
+/// window's renderer draws on it all the same). Never a replacement that
+/// waits to be taken up, whose predecessor may report late.
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn gpu_device_an_app_reports_lost_is_the_one_drawn_on() {
+    let external = || {
+        let (instance, handle) = new_device();
+        ExternalGpu {
+            instance,
+            adapter: handle.adapter,
+            device: handle.device,
+            queue: handle.queue,
+        }
+    };
+    let publish = |slot: &GpuSlot, gpu: ExternalGpu, life: &DeviceLife| {
+        let handle = GpuHandle::new(gpu.device, gpu.queue, gpu.adapter).with_life(life.clone());
+        slot.publish(gpu.instance, handle).expect("none published");
+    };
+    let configured = external();
+
+    let slot = leaked_slot();
+    let (_, life) = slot.external_source(&configured);
+    slot.note_external_lost();
+    assert!(life.is_lost(), "drawn on, though not published");
+
+    let slot = leaked_slot();
+    let (gpu, life) = slot.external_source(&configured);
+    publish(slot, gpu, &life);
+    slot.replace_external(external());
+    slot.note_external_lost();
+    assert!(life.is_lost(), "the published one");
+    slot.retire();
+    let (gpu, next) = slot.external_source(&configured);
+    slot.note_external_lost();
+    assert!(!next.is_lost(), "a late report of the one before");
+    publish(slot, gpu, &next);
+    slot.note_external_lost();
+    assert!(next.is_lost(), "published now");
 }
 
 #[test]
@@ -201,7 +255,7 @@ fn gpu_device_an_external_replacement_is_due_and_presented_with_1788() {
         queue: handle.queue,
     };
     assert!(Arc::ptr_eq(
-        &slot.external_source(&configured).device,
+        &slot.external_source(&configured).0.device,
         &configured.device
     ));
     let (instance, handle) = new_device();
@@ -218,7 +272,7 @@ fn gpu_device_an_external_replacement_is_due_and_presented_with_1788() {
         "the app's replacement is due, and is no loss"
     );
     assert!(Arc::ptr_eq(
-        &slot.external_source(&configured).device,
+        &slot.external_source(&configured).0.device,
         &replacement
     ));
 }

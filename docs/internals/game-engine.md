@@ -356,8 +356,8 @@ device, else by the startup rule. Any other hidden window is settled at once, as
 and on test-gpu
 `gpu_device_loss_a_prepared_hidden_window_is_prepared_again_on_its_rebuilt_renderer_2891`
 (every window hidden, so only the parked renderer can carry the preparation). **External devices:**
-`note_external_gpu_lost()` marks the published generation lost (not due: the replacement is the
-app's), so `paint_frame` stops presenting; `poll_published` no longer polls an app's device. Pins:
+`note_external_gpu_lost()` marks the device's `DeviceLife` lost (not due: the replacement is the
+app's), so its windows draw nothing until then; `poll_published` no longer polls an app's device. Pins:
 `render_surface/device_loss_1788_tests.rs` (the replacement done on the test device itself: retired,
 forgotten, published again, generation +2; an unmounted surface remounts with a fresh target; a
 late stale registration is refused, and one slipped in is dropped at use), `device_loss/tests.rs`
@@ -380,9 +380,24 @@ own; `gpu_device_1788_tests.rs`'s `a_loss_before_the_publish_is_kept_and_reporte
 test-gpu, `gpu_device_loss_during_setup_is_known_before_the_publish`.
 
 *Never poll a device known to be lost.* wgpu's `Device::poll` panics (`handle_error_fatal`) when the
-driver answers with "device lost", which Vulkan's semaphore query may do. So `poll_published` and
-`present` skip the poll once the loss is known, and `DeviceWatch::loss` does not poll at all. A loss
-the driver first reports to a poll still panics inside wgpu; rinch cannot prevent that.
+driver answers with "device lost", which Vulkan's semaphore query may do. A submission polls too,
+but returns the error, so submissions are safe. Vello polls as well: `Renderer::check_frames`, and
+every `render_to_texture`, while an earlier frame's counters are out. So each device has one
+`DeviceLife` (`device_life.rs`), marked by its `DeviceWatch` or, for an app's device, by
+`note_external_gpu_lost()`, and carried by the `GpuHandle` and by every renderer on the device,
+published or not. Its `poll`, `check_frames` and `render` are the only polls in the desktop shell,
+`render_surface` and the embed overlay, and do nothing once the device is lost
+(`every_poll_goes_through_the_device_life` scans the sources for others). On a lost device a frame
+is dropped without an error; no Vello frame is pending; a window whose renderer's device is lost
+waits like one in a rebuild (`awaits_gpu`: no paint, no redraw requests); and `prepare_gpu` drops a
+parked renderer whose own unpublished device died and builds another. Skipping a poll means its
+callbacks may never run, so do not block on one afterwards. Pins: `device_life_tests.rs`, and
+`gpu_device_*` in `gpu_device_1788_tests.rs` and `device_loss/tests.rs`.
+What is left: a loss that a poll is the first to report (or that another thread causes between the
+check and the poll) still panics inside wgpu. The embed overlay is not told of the loss of its
+host's device, so the host must stop calling it. A loss an app reports while no device is published
+and its replacement already waits is taken for the old device's. The Android shell polls directly
+and has none of this.
 
 **The GPU render callback on the web (#1768 part 4).** Behind `rinch`'s off-by-default
 `web-gpu` feature (`dep:wgpu` with its default features, of which only `webgpu` builds on

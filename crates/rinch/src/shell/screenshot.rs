@@ -6,6 +6,9 @@ use wgpu::{
     TextureFormat,
 };
 
+#[cfg(feature = "gpu-renderer")]
+use crate::device_life::DeviceLife;
+
 /// Capture a screenshot from a GPU texture, returning raw RGBA bytes.
 ///
 /// The caller is responsible for encoding to PNG.
@@ -18,6 +21,27 @@ pub fn capture_texture_rgba(
     height: u32,
     format: TextureFormat,
 ) -> Result<Vec<u8>, String> {
+    // The caller's own device, whose loss rinch is not told of.
+    let life = DeviceLife::default();
+    capture_live_texture_rgba(&life, device, queue, texture, width, height, format)
+}
+
+/// [`capture_texture_rgba`] on a device whose `life` is known: an error when
+/// it is lost, before the copy or by it.
+#[cfg(feature = "gpu-renderer")]
+pub(crate) fn capture_live_texture_rgba(
+    life: &DeviceLife,
+    device: &Device,
+    queue: &Queue,
+    texture: &Texture,
+    width: u32,
+    height: u32,
+    format: TextureFormat,
+) -> Result<Vec<u8>, String> {
+    const LOST: &str = "the GPU device is lost";
+    if life.is_lost() {
+        return Err(LOST.into());
+    }
     let bytes_per_pixel = 4u32;
     // wgpu requires rows to be aligned to 256 bytes
     let unpadded_row = width * bytes_per_pixel;
@@ -65,8 +89,8 @@ pub fn capture_texture_rgba(
     slice.map_async(wgpu::MapMode::Read, move |result| {
         let _ = tx.send(result);
     });
-    device
-        .poll(wgpu::PollType::wait_indefinitely())
+    life.poll(device, wgpu::PollType::wait_indefinitely())
+        .ok_or(LOST)?
         .map_err(|e| format!("GPU poll failed: {:?}", e))?;
     rx.recv()
         .map_err(|e| format!("Channel recv failed: {}", e))?

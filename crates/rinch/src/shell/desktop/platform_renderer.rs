@@ -30,9 +30,17 @@ impl PlatformRenderer for WgpuRenderer {
         height: u32,
         base_color: Color,
     ) -> Result<(), RenderError> {
-        let encoder = self.begin_frame();
-        self.render_ui(scene, width, height, base_color)?;
-        self.present(base_color, encoder, true)
+        let Some(encoder) = self.begin_frame() else {
+            return Ok(()); // a lost device: see `paint_frame`
+        };
+        let ui = self.render_ui(scene, width, height, base_color);
+        ui.and_then(|()| {
+            if self.life.is_lost() {
+                return Ok(());
+            }
+            self.present(base_color, encoder, true)
+        })
+        .or_else(|e| self.unless_lost(e))
     }
 
     fn set_composite_layers(&mut self, layers: Vec<CompositeLayer>) {
@@ -68,7 +76,8 @@ impl PlatformRenderer for WgpuRenderer {
             // screen was correct.
             let fmt = tex.format();
 
-            let rgba = crate::shell::screenshot::capture_texture_rgba(
+            let rgba = crate::shell::screenshot::capture_live_texture_rgba(
+                &self.life,
                 &self.device,
                 &self.queue,
                 tex,
@@ -98,12 +107,15 @@ impl WgpuRenderer {
     }
 
     /// Apply a painted frame's split change (#1865): render the new slices.
+    /// On a lost device they are not, which is no error ([`Self::paint_frame`]).
     pub fn apply_split(
         &mut self,
         change: crate::shell::split_frame::SplitChange,
     ) -> Result<(), String> {
+        let (device, queue) = (&self.device, &self.queue);
         self.split
-            .apply(&self.device, &self.queue, &mut self.renderer, change)
+            .apply(&self.life, device, queue, &mut self.renderer, change)
+            .or_else(|e| self.unless_lost(e))
     }
 
     /// The split surfaces whose texture changed size under their slice.

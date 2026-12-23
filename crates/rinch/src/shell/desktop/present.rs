@@ -7,7 +7,6 @@ use wgpu::CommandEncoderDescriptor;
 use wgpu::{Extent3d, Texture, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages};
 
 use super::{PresentStep, WgpuRenderer, present_step, presented_frame};
-use crate::shell::gpu_device::GPU;
 
 impl WgpuRenderer {
     /// Present the UI texture (over the composite layers, if any) to the
@@ -73,10 +72,7 @@ impl WgpuRenderer {
             Current::Validation => {
                 // A destroyed device reports its loss only at a poll (#1788);
                 // a frame that cannot be acquired never reaches the one below.
-                // One known to be lost is not polled: wgpu can panic then.
-                if !GPU.current_is_lost() {
-                    let _ = self.device.poll(wgpu::PollType::Poll);
-                }
+                let _ = self.life.poll(&self.device, wgpu::PollType::Poll);
                 unpresented(self, encoder)?;
                 return Err(RenderError::Internal(
                     "get_current_texture: validation error".to_string(),
@@ -89,16 +85,11 @@ impl WgpuRenderer {
         self.pacing.before_present(step);
         self.queue.present(surface_texture);
         self.presented = true;
-        // Lost by this very frame: wgpu can panic on a poll then, and the
-        // event loop replaces the device next.
-        if GPU.current_is_lost() {
-            return Ok(());
+        // Not when this very frame lost the device.
+        match self.life.poll(&self.device, wgpu::PollType::Poll) {
+            Some(Err(e)) => Err(RenderError::Internal(format!("GPU poll failed: {e:?}"))),
+            Some(Ok(_)) | None => Ok(()),
         }
-        self.device
-            .poll(wgpu::PollType::Poll)
-            .map_err(|e| RenderError::Internal(format!("GPU poll failed: {:?}", e)))?;
-
-        Ok(())
     }
 
     /// The rest of [`Self::present`] for a stand-in swapchain (tests,

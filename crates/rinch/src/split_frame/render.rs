@@ -8,6 +8,7 @@ use wgpu::{
 
 use super::KeptCoverage;
 use super::cost::scratch_step;
+use crate::device_life::DeviceLife;
 use crate::split_compositor::Coverage;
 
 /// Render `scene` (encoded in window coordinates) where the window draws it,
@@ -18,6 +19,7 @@ use crate::split_compositor::Coverage;
 /// curve's edge flips under a translation, and under either mode the tiles a
 /// path is binned into move.
 pub(super) fn render_slice(
+    life: &DeviceLife,
     device: &Device,
     queue: &Queue,
     renderer: &mut Renderer,
@@ -44,20 +46,20 @@ pub(super) fn render_slice(
         }));
     }
     let target = scratch.as_ref().expect("created above");
-    renderer
-        .render_to_texture(
-            device,
-            queue,
-            scene,
-            &target.create_view(&TextureViewDescriptor::default()),
-            &RenderParams {
-                base_color: Color::TRANSPARENT,
-                width: want_w,
-                height: want_h,
-                antialiasing_method: crate::gpu_antialiasing::scene_aa(),
-            },
-        )
-        .map_err(|e| format!("split slice render: {e:?}"))?;
+    life.render(
+        renderer,
+        device,
+        queue,
+        scene,
+        &target.create_view(&TextureViewDescriptor::default()),
+        &RenderParams {
+            base_color: Color::TRANSPARENT,
+            width: want_w,
+            height: want_h,
+            antialiasing_method: crate::gpu_antialiasing::scene_aa(),
+        },
+    )
+    .map_err(|e| format!("split slice render: {e}"))?;
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("split slice"),
         size: wgpu::Extent3d {

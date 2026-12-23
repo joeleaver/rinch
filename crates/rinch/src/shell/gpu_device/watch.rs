@@ -13,9 +13,14 @@ use std::sync::{Arc, Mutex};
 use wgpu::{Device, DeviceLostReason};
 
 use super::GpuSlot;
+use crate::device_life::DeviceLife;
 
 /// What rinch's device-lost callback on one device found, and whom it tells.
-pub(crate) struct DeviceWatch(Mutex<State>);
+pub(crate) struct DeviceWatch {
+    /// What everyone drawing on the device asks before a poll.
+    life: DeviceLife,
+    state: Mutex<State>,
+}
 
 enum State {
     /// Being set up, or kept by a hidden window's renderer: published nowhere,
@@ -38,13 +43,22 @@ impl DeviceWatch {
 
     /// A watch on no device yet: [`Self::lost`] is what the callback calls.
     pub(super) fn unpublished() -> Self {
-        Self(Mutex::new(State::Unpublished))
+        Self {
+            life: DeviceLife::default(),
+            state: Mutex::new(State::Unpublished),
+        }
+    }
+
+    /// The device's life, marked lost by the callback.
+    pub(crate) fn life(&self) -> &DeviceLife {
+        &self.life
     }
 
     /// The device was lost.
     pub(super) fn lost(&self, reason: DeviceLostReason, message: String) {
+        self.life.note_lost();
         let before = {
-            let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
             std::mem::replace(&mut *state, State::Lost(reason, message.clone()))
         };
         if let State::Published(slot, generation) = before {
@@ -55,7 +69,7 @@ impl DeviceWatch {
     /// The device is published in `slot` at `generation`: `slot` hears of its
     /// loss, one that came before this call included.
     pub(super) fn published(&self, slot: &'static GpuSlot, generation: u64) {
-        let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if let State::Lost(reason, message) = &*state {
             slot.lost(generation, *reason, message);
         } else {
@@ -68,7 +82,7 @@ impl DeviceWatch {
     /// callback with no poll for every loss but `Device::destroy`, which
     /// nobody calls on a device that was handed to no one yet.
     pub(crate) fn loss(&self) -> Option<String> {
-        match &*self.0.lock().unwrap_or_else(|e| e.into_inner()) {
+        match &*self.state.lock().unwrap_or_else(|e| e.into_inner()) {
             State::Lost(reason, message) => Some(describe(*reason, message)),
             _ => None,
         }

@@ -286,7 +286,13 @@ impl Window {
             && fault != Fault::StaleSlices
         {
             self.split
-                .apply(&gpu.device, &gpu.queue, &mut self.vello, change)
+                .apply(
+                    &Default::default(),
+                    &gpu.device,
+                    &gpu.queue,
+                    &mut self.vello,
+                    change,
+                )
                 .expect("apply");
         }
         let uploads = self
@@ -1968,7 +1974,13 @@ fn split_runtime_scratch_cost_probe() {
             };
             let t = std::time::Instant::now();
             frame
-                .apply(&gpu.device, &gpu.queue, &mut vello, change)
+                .apply(
+                    &Default::default(),
+                    &gpu.device,
+                    &gpu.queue,
+                    &mut vello,
+                    change,
+                )
                 .unwrap();
             gpu.device
                 .poll(wgpu::PollType::wait_indefinitely())

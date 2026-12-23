@@ -23,7 +23,10 @@ impl ShellWindow {
             (size.0 as f64 * scale).round() as u32,
             (size.1 as f64 * scale).round() as u32,
         );
-        let mut renderer = match self.parked_renderer.take() {
+        // One whose own device was lost since the last preparation draws no
+        // more, and only this window knows of it: another is built.
+        let parked = self.parked_renderer.take();
+        let mut renderer = match parked.filter(|r| !r.lost_its_own_device()) {
             Some(renderer) => renderer,
             None => match self.start_offscreen_with(
                 std::time::Instant::now(),

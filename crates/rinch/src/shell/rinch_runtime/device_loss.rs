@@ -193,8 +193,10 @@ impl RinchRuntime {
         self.gpu_rebuild.as_ref().map(GpuRebuild::next)
     }
 
-    /// Whether window `role` waits for its renderer after a device loss: it
-    /// paints nothing until then, and asks for no redraws.
+    /// Whether window `role` waits for its renderer after a device loss, or
+    /// presents with one whose device is lost (an app's own, until the app
+    /// hands over a replacement): it paints nothing until it has a new one,
+    /// and asks for no redraws, which no present would pace.
     pub(super) fn awaits_gpu(&self, role: WindowRole) -> bool {
         if self.gpu_rebuild.as_ref().is_some_and(|r| r.awaits(role)) {
             return true;
@@ -204,7 +206,8 @@ impl RinchRuntime {
             WindowRole::DevTools => self.devtools.as_ref(),
             WindowRole::Other(id) => self.others.iter().find(|w| w.handle == id),
         };
-        window.is_some_and(|w| w.awaits_gpu)
+        window
+            .is_some_and(|w| w.awaits_gpu || w.renderer.as_ref().is_some_and(|r| r.life.is_lost()))
     }
 
     /// Hand the rebuild the windows shown or made during the recovery whose

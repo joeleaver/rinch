@@ -115,6 +115,9 @@ pub use gpu_antialiasing::{GpuAntialiasing, gpu_antialiasing, set_gpu_antialiasi
 /// Present pacing by Wayland frame callbacks (#2669).
 #[cfg(feature = "gpu-renderer")]
 pub use shell::frame_pacing::{WaylandFramePacing, set_wayland_frame_pacing};
+/// Whether a GPU device is known to be lost, and the one way to poll it (#1788).
+#[cfg(any(feature = "gpu-renderer", feature = "embed"))]
+mod device_life;
 /// How many frames a GPU renderer lets the GPU work on at once (#2688).
 #[cfg(any(feature = "gpu-renderer", feature = "embed"))]
 pub mod gpu_frames_in_flight;
