@@ -405,8 +405,8 @@ device; the guide tells the app not to).
 `GpuSurface::drop` (pressing Home on a lost device used to be able to panic there), the frame
 (`present_scene`) and `check_vello_frames`. Since the shell does not build for the host, the source
 scan is what pins this; `retry_owed_frame`'s `can_present` is host-tested. What is left there: the
-device is replaced only at the next `InitWindow` (`GpuContext::attach`), so an app that loses it in
-the foreground keeps running with its last frame on the glass, and retries nothing, until its window
+device is replaced only at an `InitWindow` (`GpuContext::attach`, which also replaces, once, one
+whose loss only setting up that window's swapchain brings out), so an app that loses it in the foreground keeps running with its last frame on the glass, and retries nothing, until its window
 is made again (Home and back). There is no limit on repeated losses either; each costs a new window.
 
 **The GPU render callback on the web (#1768 part 4).** Behind `rinch`'s off-by-default

@@ -203,6 +203,8 @@ struct LoopState {
     presented: bool,
     /// Its `REDRAW_PENDING`.
     redraw_pending: bool,
+    /// The surface's GPU device is lost.
+    device_lost: bool,
 }
 
 /// One iteration of that state machine, in the order
@@ -239,7 +241,7 @@ fn iterate(
     // What `frame_start.elapsed()` will read at the top of the next
     // iteration.
     let mut clock = spent;
-    if retry_owed_frame(needs_paint, state.presented, true) {
+    if retry_owed_frame(needs_paint, state.presented, !state.device_lost) {
         state.redraw_pending = true;
         // `frame_start = Instant::now()` beside the store. The two are one
         // action in the loop and are one action here; see `BACK_EDGE`.
@@ -447,6 +449,24 @@ fn a_repeating_present_fault_is_reported_once_until_a_present_succeeds() {
         "a window that recovers and breaks again must shout the second \
          time — the limiter is per fault, not per process"
     );
+}
+
+/// A lost GPU device fails every frame until a new window replaces it, so the
+/// loop sleeps instead of failing one per display frame, and the new window's
+/// own redraw request starts it again.
+#[test]
+fn a_lost_device_puts_the_loop_to_sleep_until_a_new_window() {
+    let spent = Duration::from_millis(4);
+    let mut state = LoopState {
+        redraw_pending: true,
+        device_lost: true,
+        ..LoopState::default()
+    };
+    assert_eq!(iterate(&mut state, true, false, spent), None);
+    // `InitWindow`: another device, and `REDRAW_PENDING` stored.
+    state.device_lost = false;
+    state.redraw_pending = true;
+    assert_eq!(iterate(&mut state, false, true, spent), Some(FRAME - spent));
 }
 
 /// The truth table, because each wrong cell is a different bug.

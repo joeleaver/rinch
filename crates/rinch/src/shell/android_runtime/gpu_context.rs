@@ -79,6 +79,24 @@ impl GpuContext {
         width: u32,
         height: u32,
     ) -> Option<GpuSurface> {
+        let surface = Self::attach_once(slot, window, width, height);
+        // A device that died while the app was in the background is found out
+        // only now, by the first call on it: this window gets another. Once: if
+        // that one is lost too, the next window tries again.
+        if !slot.as_ref().is_some_and(|ctx| ctx.life.is_lost()) {
+            return surface;
+        }
+        // Gone first: a window takes one swapchain at a time.
+        drop(surface);
+        Self::attach_once(slot, window, width, height)
+    }
+
+    fn attach_once(
+        slot: &mut Option<GpuContext>,
+        window: &ndk::native_window::NativeWindow,
+        width: u32,
+        height: u32,
+    ) -> Option<GpuSurface> {
         if slot.as_ref().is_some_and(|ctx| ctx.life.is_lost()) {
             log::warn!("GPU: device was lost; rebuilding the context for this window");
             *slot = None;
