@@ -290,8 +290,9 @@ impl SplitFrame {
     }
 
     /// Apply `change`: drop what it replaces, render what it adds.
-    pub fn apply(
+    pub(crate) fn apply(
         &mut self,
+        life: &crate::device_life::DeviceLife,
         device: &Device,
         queue: &Queue,
         renderer: &mut Renderer,
@@ -311,6 +312,7 @@ impl SplitFrame {
                 Ok(match c {
                     SliceCoverage::Rect(r) => KeptCoverage::Rect(r),
                     SliceCoverage::Mask(scene) => KeptCoverage::Mask(render_slice(
+                        life,
                         device,
                         queue,
                         renderer,
@@ -325,7 +327,15 @@ impl SplitFrame {
             let mut above = |scene: Option<Scene>| {
                 scene
                     .map(|scene| {
-                        render_slice(device, queue, renderer, &mut self.scratch, &scene, s.region)
+                        render_slice(
+                            life,
+                            device,
+                            queue,
+                            renderer,
+                            &mut self.scratch,
+                            &scene,
+                            s.region,
+                        )
                     })
                     .transpose()
             };
@@ -339,6 +349,7 @@ impl SplitFrame {
                     match clear {
                         SliceCoverage::Rect(r) => KeptCoverage::Rect(r),
                         SliceCoverage::Mask(scene) => KeptCoverage::Mask(render_slice(
+                            life,
                             device,
                             queue,
                             renderer,

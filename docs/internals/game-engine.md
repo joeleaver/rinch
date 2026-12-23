@@ -240,9 +240,17 @@ the published `(Instance, GpuHandle)` behind an `RwLock`, a **generation** moved
 flag and an `announce` flag. `gpu_handle()` returns a clone (three `Arc`s) of what is published —
 it returned `Option<&'static GpuHandle>` from a `OnceLock` before, which could never change — and
 `GpuHandle::generation()` / `gpu_generation()` say which device it is. *Detection:*
-`WgpuRenderer::try_new_for` watches the device it published with `set_device_lost_callback`
-(`GpuSlot::watch`), capturing its generation; the callback (any thread) marks the slot due and
-wakes the loop through `GLOBAL_PROXY`, and a callback from a device already retired is ignored.
+rinch sets `set_device_lost_callback` on a device as soon as it has made it (`DeviceWatch`,
+`shell/gpu_device/watch.rs`); once the device is published (`GpuSlot::watch`) the callback (any
+thread) marks the slot due and wakes the loop through `GLOBAL_PROXY`, and a callback from a device
+already retired is ignored. *Lost during setup:* wgpu 30 drops an `ErrorType::DeviceLost` error
+before the error scopes see it, so the scopes around `surface.configure` and Vello's pipelines
+pass on a device that died there; the callback used to be set only after them, so that device was
+published as working and its next poll reported `Destroyed` with no message (wgpu's answer for any
+invalid device whose callback has not run). `lost_in_setup` (`desktop/construct.rs`) now asks the
+watch, and such a device is an `Err`, the GPU did not start, with the driver's reason: the startup
+rule at startup, a retry in a rebuild. A hidden window's own unpublished device is asked again at
+`attach_window`.
 A driver's loss calls it at once (wgpu-core's `Device::lose`); `Device::destroy` marks the device
 invalid at once but calls it (with `Destroyed`) only at a poll that finds the queue empty.
 *Between the loss and the replacement* every call on the device fails. wgpu drops the
@@ -289,7 +297,7 @@ is due once, a retired device's loss is ignored, a retire then a publish is anno
 new device, an external replacement is due and presented with; listeners), and
 `render_surface/device_loss_1788_tests.rs` (a surface's target and registered texture are
 dropped, and the next paint draws a frame unasked), and
-`gpu_device_errors_on_a_lost_device_do_not_panic_1788`. The runtime glue needs windows and has
+`gpu_device_errors_on_a_lost_device_do_not_panic_1788`. The rebuild of real windows has
 no test; it was checked live (Wayland, a Radeon 890M) by destroying the device from another
 thread under `gpu-device-config`'s `frames` mode: the listener heard generation 3 and the surface
 went on drawing at generation 3. An idle window (nothing drawing) notices a loss at its next
@@ -348,13 +356,50 @@ device, else by the startup rule. Any other hidden window is settled at once, as
 and on test-gpu
 `gpu_device_loss_a_prepared_hidden_window_is_prepared_again_on_its_rebuilt_renderer_2891`
 (every window hidden, so only the parked renderer can carry the preparation). **External devices:**
-`note_external_gpu_lost()` marks the published generation lost (not due: the replacement is the
-app's), so `paint_frame` stops presenting; `poll_published` no longer polls an app's device. Pins:
+`note_external_gpu_lost()` marks the device's `DeviceLife` lost (not due: the replacement is the
+app's), so its windows draw nothing until then; `poll_published` no longer polls an app's device. Pins:
 `render_surface/device_loss_1788_tests.rs` (the replacement done on the test device itself: retired,
 forgotten, published again, generation +2; an unmounted surface remounts with a fresh target; a
 late stale registration is refused, and one slipped in is dropped at use), `device_loss/tests.rs`
 (an injected first failure retries and succeeds; a device that never comes ends with the startup
 rule at 5 s).
+
+*A device lost again and again:* `GpuRebuild`'s backoff and limit are for a renderer that will not
+start. One that starts and loses its device at once used to begin a new rebuild, tried at once,
+every time, several times a second without end. `device_loss/recovery.rs`'s `QuickLosses` counts
+the losses in a row that each came within `GPU_SETTLED_AFTER` (10 s) of the device's publish
+(`GpuSlot::uptime`): the first is replaced at once, the next after 500 ms, 1 s and 2 s, and the
+fifth (`GPU_QUICK_LOSS_LIMIT`; Windows stops the machine at the sixth TDR in a minute) gives up
+(`give_up_on_gpu`): the startup rule's panic, or `gpu_given_up()`, set for the session, which
+`try_start_gpu_renderer`, `prepare_gpu` and `rebuild_window` ask first, so a popup opened later makes
+no device either (`open_devtools` need not ask: it tries the GPU only when the main window has it). A
+longer-lived device clears the count at its loss. `GpuSlot::take_due` says which it is, `Due::Loss`
+or `Due::Handover` (`replace_external_gpu`); a handover waits for nothing and does not touch the
+count. Pins: `device_loss/recovery_tests.rs`, through `settle_gpu_slot` on a slot of the test's
+own; `gpu_device_1788_tests.rs`'s `a_loss_before_the_publish_is_kept_and_reported` and, on
+test-gpu, `gpu_device_loss_during_setup_is_known_before_the_publish`.
+
+*Never poll a device known to be lost.* wgpu's `Device::poll` panics (`handle_error_fatal`) when the
+driver answers with "device lost", which Vulkan's semaphore query may do. A submission polls too,
+but returns the error, so submissions are safe. Vello polls as well: `Renderer::check_frames`, and
+every `render_to_texture`, while an earlier frame's counters are out. So each device has one
+`DeviceLife` (`device_life.rs`), marked by its `DeviceWatch` or, for an app's device, by
+`note_external_gpu_lost()`, and carried by the `GpuHandle` and by every renderer on the device,
+published or not. Its `poll`, `check_frames` and `render` are the only polls in the desktop shell,
+`render_surface` and the embed overlay, and do nothing once the device is lost
+(`every_poll_goes_through_the_device_life` scans the sources for others). On a lost device a frame
+is dropped without an error; no Vello frame is pending; a window whose renderer's device is lost
+waits like one in a rebuild (`awaits_gpu`: no paint, no redraw requests); and `prepare_gpu` drops a
+parked renderer whose own unpublished device died and builds another. Skipping a poll means its
+callbacks may never run, so do not block on one afterwards. Pins: `device_life_tests.rs`, and
+`gpu_device_*` in `gpu_device_1788_tests.rs` and `device_loss/tests.rs`.
+What is left: a loss that a poll is the first to report (or that another thread causes between the
+check and the poll) still panics inside wgpu. The embed overlay is not told of the loss of its
+host's device, so the host must stop calling it. A loss an app reports while no device is published
+and its replacement already waits is taken for the old device's; one it reports for an old device
+after the replacement is published is taken for the new one's (`note_external_gpu_lost` names no
+device; the guide tells the app not to). The Android shell polls directly
+and has none of this.
 
 **The GPU render callback on the web (#1768 part 4).** Behind `rinch`'s off-by-default
 `web-gpu` feature (`dep:wgpu` with its default features, of which only `webgpu` builds on

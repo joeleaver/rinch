@@ -58,6 +58,9 @@ pub struct RinchOverlayRenderer {
     /// The submissions that ended the recent frames, for the limit on
     /// frames in flight (#2688): see [`crate::gpu_frames_in_flight()`].
     pub(crate) in_flight: crate::gpu_frames_in_flight::FramesInFlight,
+    /// Never marked lost: the device is the host's, and so is hearing of its
+    /// loss. The host stops calling this renderer then, and makes another.
+    life: crate::device_life::DeviceLife,
 }
 
 /// What became of the frames a [`RinchOverlayRenderer`] rendered, from
@@ -110,6 +113,7 @@ impl RinchOverlayRenderer {
             below: None,
             render_owed: false,
             host_images: HostTextureImages::new(),
+            life: Default::default(),
             in_flight: Default::default(),
         }
     }
@@ -126,7 +130,7 @@ impl RinchOverlayRenderer {
     ///
     /// Do not call it after a device loss: see [`vello::Renderer::check_frames`].
     pub fn check_frames(&mut self, device: &Device) -> OverlayCheck {
-        let check = self.renderer.check_frames(device);
+        let check = self.life.check_frames(&mut self.renderer, device);
         if check == vello::FrameCheck::Lost {
             // A stamp no frame has: the next `render` paints the slices again.
             self.fed = 0;
@@ -204,7 +208,7 @@ impl RinchOverlayRenderer {
         ctx: &mut RinchContext,
     ) -> TextureView {
         let limit = self.in_flight.limit();
-        self.in_flight.begin(device, limit);
+        self.in_flight.begin(device, &self.life, limit);
         self.check_frames(device);
         self.render_owed = false;
         // Host textures (#2082) first: a change to what the scene draws
@@ -218,6 +222,7 @@ impl RinchOverlayRenderer {
         if let Some((stamp, slices)) = sliced {
             self.fed = stamp;
             if let Err(e) = self.split.apply(
+                &self.life,
                 device,
                 queue,
                 &mut self.renderer,
@@ -273,8 +278,9 @@ impl RinchOverlayRenderer {
             None
         };
 
-        self.renderer
-            .render_to_texture(
+        self.life
+            .render(
+                &mut self.renderer,
                 device,
                 queue,
                 scene,

@@ -221,3 +221,70 @@ fn made_on_current_device_follows_the_generation() {
     assert!(!made_on_current_device(current + 1));
     assert_eq!(made_on_current_device(0), current <= 1);
 }
+
+/// A surface's texture is not read back from a lost device, and the wait for
+/// the copy is not begun when the copy is what lost it.
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn gpu_device_loss_stops_the_texture_readback() {
+    use crate::device_life::{DeviceLife, probe};
+    let _p = presenting_lock();
+    test_gpu();
+    let gpu = GPU.handle().expect("the test device is published");
+    let texture = || {
+        let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("read back"),
+            size: wgpu::Extent3d {
+                width: 4,
+                height: 4,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&Default::default());
+        (texture, view)
+    };
+    // Two, so that a loss in the first is also one before the second.
+    let surfaces = [create_render_surface(), create_render_surface()];
+    for surface in &surfaces {
+        SURFACE_REGISTRY.with(|reg| {
+            let mut reg = reg.borrow_mut();
+            if !reg.iter().any(|s| s.id == surface.id) {
+                reg.push(surface.clone());
+            }
+        });
+        let (texture, view) = texture();
+        surface
+            .gpu_registrar()
+            .set_texture_source(texture, view, 4, 4);
+    }
+    let ids = surfaces.each_ref().map(|s| s.id());
+    let read = || {
+        surfaces
+            .iter()
+            .filter(|s| !std::mem::take(&mut s.buffer.lock().unwrap().pixels).is_empty())
+            .count()
+    };
+    let on = |life: &DeviceLife| readback_on(&gpu.clone().with_life(life.clone()), &ids);
+
+    let life = DeviceLife::default();
+    on(&life);
+    let live = read();
+    let after = probe::lose_at(1, &gpu.device, &gpu.queue, &life);
+    on(&life);
+    let (partway, waited) = (read(), after.load(Ordering::SeqCst));
+    let polled = probe::polled(&gpu.device, &gpu.queue);
+    on(&life);
+    let (lost, touched) = (read(), polled.load(Ordering::SeqCst));
+    for surface in &surfaces {
+        unregister_render_surface(surface.id());
+    }
+    assert_eq!(live, 2, "both are read from a live device");
+    assert_eq!((partway, waited), (0, false), "lost by the first copy");
+    assert_eq!((lost, touched), (0, false), "lost before");
+}

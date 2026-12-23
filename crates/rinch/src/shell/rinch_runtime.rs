@@ -160,6 +160,10 @@ pub struct RinchRuntime {
     /// loss, trying again while the driver recovers (#1788).
     #[cfg(feature = "gpu-renderer")]
     gpu_rebuild: Option<device_loss::GpuRebuild>,
+    /// The device losses that each came soon after the device was made: what
+    /// bounds the replacements of a device that keeps getting lost.
+    #[cfg(feature = "gpu-renderer")]
+    gpu_losses: device_loss::QuickLosses,
     // ── DevTools ─────────────────────────────────────────────────
     /// Shared DevTools store (persists across open/close cycles).
     devtools_store: Option<super::devtools_store::DevToolsStore>,

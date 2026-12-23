@@ -329,6 +329,13 @@ What your app sees:
   hears `None`). A window shown or opened in those 5 seconds (a tray app's window, DevTools), or prepared
   then with `prepare_current_window`, waits with the others instead of taking that rule at once;
   a prepared window is prepared again on the new device.
+- **A device that keeps getting lost is given up on.** With a failing driver every new device can
+  be lost again at once. A loss within 10 seconds of the device's first use counts as part of the
+  same recovery: rinch waits longer before each new device (500 ms, 1 s, 2 s), and at the fifth
+  such loss in a row the same startup rule decides, and the log says so once: the panic, or the
+  software renderer for every window, for the rest of the session. A device that ran for longer
+  and is then lost is replaced at once, however often that happens in a session. A device you hand
+  over with `replace_external_gpu` (below) is not a loss and is never counted.
 - **Textures registered with `GpuTextureRegistrar::set_texture_source` are dropped** (they belong
   to the dead device). Make your resources again on the new device and register the texture again,
   from the listener or when your render thread sees the generation move. A render thread that
@@ -361,13 +368,19 @@ the loss made invalid, so install a `device.on_uncaptured_error` handler that dr
 the device is lost (rinch installs one like it on its own device). Then make a new stack and hand
 it over with `replace_external_gpu(ExternalGpu { … })`, from any thread: rinch rebuilds its windows
 on it and calls the listeners as above. It works with no loss too, to move the app to another
-GPU.
+GPU. `note_external_gpu_lost()` speaks of the device rinch draws on now, so do not call it for one
+you have replaced: a device can report its loss late, or when you destroy it after the move, and
+rinch would then take the new device for lost and leave the windows blank.
 
 ```rust
 let lost = Arc::new(AtomicBool::new(false));
-let l = lost.clone();
+let replaced = Arc::new(AtomicBool::new(false)); // set it before you call replace_external_gpu
+let (l, r) = (lost.clone(), replaced.clone());
 device.set_device_lost_callback(move |_reason, _message| {
     l.store(true, Ordering::Release);
+    if r.load(Ordering::Acquire) {
+        return; // rinch draws on its successor
+    }
     note_external_gpu_lost();
     // tell your engine to make a new stack, then call replace_external_gpu
 });

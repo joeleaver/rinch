@@ -72,7 +72,7 @@ impl WgpuRenderer {
             Current::Validation => {
                 // A destroyed device reports its loss only at a poll (#1788);
                 // a frame that cannot be acquired never reaches the one below.
-                let _ = self.device.poll(wgpu::PollType::Poll);
+                let _ = self.life.poll(&self.device, wgpu::PollType::Poll);
                 unpresented(self, encoder)?;
                 return Err(RenderError::Internal(
                     "get_current_texture: validation error".to_string(),
@@ -85,11 +85,11 @@ impl WgpuRenderer {
         self.pacing.before_present(step);
         self.queue.present(surface_texture);
         self.presented = true;
-        self.device
-            .poll(wgpu::PollType::Poll)
-            .map_err(|e| RenderError::Internal(format!("GPU poll failed: {:?}", e)))?;
-
-        Ok(())
+        // Not when this very frame lost the device.
+        match self.life.poll(&self.device, wgpu::PollType::Poll) {
+            Some(Err(e)) => Err(RenderError::Internal(format!("GPU poll failed: {e:?}"))),
+            Some(Ok(_)) | None => Ok(()),
+        }
     }
 
     /// The rest of [`Self::present`] for a stand-in swapchain (tests,

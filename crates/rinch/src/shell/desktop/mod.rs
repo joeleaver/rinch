@@ -105,16 +105,21 @@ pub struct GpuHandle {
     pub adapter: Arc<Adapter>,
     /// Stamped when the handle is published ([`GpuSlot::publish`](super::gpu_device::GpuSlot::publish)).
     pub(crate) generation: u64,
+    /// Whether the device is known to be lost, which a poll asks first.
+    pub(crate) life: DeviceLife,
 }
 
-use super::gpu_device::GPU;
+use crate::device_life::DeviceLife;
+
+use super::gpu_device::{DeviceWatch, GPU};
 pub use super::gpu_device::{
     gpu_generation, gpu_handle, note_external_gpu_lost, on_gpu_device_replaced,
     replace_external_gpu,
 };
 
-/// An instance and the adapter, device and queue made from it.
-type GpuStack = (Instance, Arc<Adapter>, Arc<Device>, Arc<Queue>);
+/// An instance, the adapter, device and queue made from it, and the device's
+/// life.
+type GpuStack = (Instance, Arc<Adapter>, Arc<Device>, Arc<Queue>, DeviceLife);
 
 /// The GPU stack a new window must present with, when one is already shared:
 /// the one published for the windows before it (rinch's own, or the
@@ -123,12 +128,13 @@ type GpuStack = (Instance, Arc<Adapter>, Arc<Device>, Arc<Queue>);
 /// window, and after a device loss until a window makes the next device.
 fn shared_gpu_stack(gpu_init: Option<&GpuInit>) -> Option<GpuStack> {
     if let Some((instance, handle)) = GPU.stack() {
-        return Some((instance, handle.adapter, handle.device, handle.queue));
+        let h = handle;
+        return Some((instance, h.adapter, h.device, h.queue, h.life));
     }
     match gpu_init {
         Some(GpuInit::External(configured)) => {
-            let g = GPU.external_source(configured);
-            Some((g.instance, g.adapter, g.device, g.queue))
+            let (g, life) = GPU.external_source(configured);
+            Some((g.instance, g.adapter, g.device, g.queue, life))
         }
         _ => None,
     }
@@ -176,7 +182,13 @@ impl GpuHandle {
             queue,
             adapter,
             generation: 0,
+            life: DeviceLife::default(),
         }
+    }
+
+    /// This handle with the `life` its device has already.
+    pub(crate) fn with_life(self, life: DeviceLife) -> Self {
+        Self { life, ..self }
     }
 
     /// Which device this is (#1788): `1` for the first one published, higher
@@ -322,21 +334,23 @@ fn new_instance() -> Instance {
 /// Publish a device that is known to work as the shared GPU handle, with
 /// the instance it came from. The first publish wins, until a device loss
 /// retires it (#1788): a window presenting with the one already published
-/// publishes nothing. rinch watches the device it made for its loss; the
-/// app's own (`external`) it leaves to the app, whose device-lost callback
-/// rinch's would replace.
+/// publishes nothing. `watch` is rinch's on a device it made; the app's own
+/// (`None`) it leaves to the app, whose device-lost callback rinch's would
+/// replace.
 fn publish_gpu_stack(
     instance: &Instance,
     adapter: &Arc<Adapter>,
     device: &Arc<Device>,
     queue: &Arc<Queue>,
-    external: bool,
+    life: &DeviceLife,
+    watch: Option<&DeviceWatch>,
 ) {
-    let handle = GpuHandle::new(device.clone(), queue.clone(), adapter.clone());
+    let handle =
+        GpuHandle::new(device.clone(), queue.clone(), adapter.clone()).with_life(life.clone());
     if let Some(generation) = GPU.publish(instance.clone(), handle)
-        && !external
+        && let Some(watch) = watch
     {
-        GPU.watch(device, generation);
+        GPU.watch(device, watch, generation);
     }
 }
 
@@ -502,13 +516,13 @@ pub struct WgpuRenderer {
     /// `on_frame_composited` handlers (#2215): the app's window, not the
     /// DevTools window.
     pub(crate) hands_over_frames: bool,
-    /// The instance and adapter a renderer built with no window made for
-    /// itself (`try_new_offscreen`, #2633), not yet published: the adapter
+    /// The instance and adapter, and the watch on the device, that a renderer
+    /// built with no window made for itself (`try_new_offscreen`, #2633), not yet published: the adapter
     /// was chosen with no surface to ask, so it is published as the shared
     /// one only once it has presented to a window ([`Self::attach_window`]).
     /// Until then nothing is pinned, and a show it cannot present to builds
     /// a renderer on an adapter chosen for that window.
-    own_stack: Option<(Instance, Arc<Adapter>)>,
+    own_stack: Option<(Instance, Arc<Adapter>, Arc<DeviceWatch>)>,
     /// The window this renderer presents to and whether a frame callback is
     /// outstanding there (#2669): see [`super::frame_pacing`].
     pub(crate) pacing: super::frame_pacing::FramePacing,
@@ -520,6 +534,9 @@ pub struct WgpuRenderer {
     /// callback (#2669): the frame goes out at the redraw that follows, and a
     /// region staged for it waits for that commit (#2741).
     pub(crate) held: bool,
+    /// Whether [`Self::device`] is known to be lost. Every poll goes through
+    /// it, and nothing more is drawn once it is lost.
+    pub(crate) life: DeviceLife,
     /// The submissions that ended this renderer's recent frames, for the
     /// limit on frames in flight (#2688): see [`crate::gpu_frames_in_flight()`].
     pub(crate) in_flight: crate::gpu_frames_in_flight::FramesInFlight,

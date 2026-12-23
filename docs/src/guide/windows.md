@@ -2446,7 +2446,7 @@ App::new(app)
 
 | `Renderer` | What it does |
 |------------|--------------|
-| `Auto` (default) | Presents on the GPU. When the GPU will not start (no adapter, no surface, no device, or a validation error while setting them up), or the only adapter that can present is a software driver, logs a warning and presents with the software renderer instead |
+| `Auto` (default) | Presents on the GPU. When the GPU will not start (no adapter, no surface, no device, or a validation error or a lost device while setting them up), or the only adapter that can present is a software driver, logs a warning and presents with the software renderer instead |
 | `Gpu` | Presents on the GPU, on whatever adapter can present (a software driver included), and panics when the GPU will not start |
 | `Software` | Presents with the software renderer without touching the GPU |
 

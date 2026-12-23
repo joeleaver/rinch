@@ -9,6 +9,7 @@ use wgpu::CommandEncoderDescriptor;
 use wgpu::{Device, Extent3d, Queue, Texture, TextureFormat};
 
 use super::WgpuRenderer;
+use crate::device_life::DeviceLife;
 
 /// A partial frame's target grows in steps of this many device pixels, so a
 /// hover that moves a few pixels reuses it (#1718).
@@ -123,6 +124,7 @@ pub(crate) fn render_partial(
         label: Some("rinch-dom partial frame copy"),
     });
     render_partial_into(
+        &DeviceLife::default(),
         device,
         queue,
         renderer,
@@ -143,7 +145,9 @@ pub(crate) fn render_partial(
 ///
 /// The copies are recorded into `encoder`, which the caller submits after
 /// this returns (Vello's render is submitted here).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn render_partial_into(
+    life: &DeviceLife,
     device: &Device,
     queue: &Queue,
     renderer: &mut VelloRenderer,
@@ -178,20 +182,20 @@ pub(crate) fn render_partial_into(
     // grown for an earlier, larger frame may exceed.
     let (tw, th) = (want_w, want_h);
     let view = target.create_view(&wgpu::TextureViewDescriptor::default());
-    renderer
-        .render_to_texture(
-            device,
-            queue,
-            scene,
-            &view,
-            &RenderParams {
-                base_color: base,
-                width: tw,
-                height: th,
-                antialiasing_method: crate::gpu_antialiasing::scene_aa(),
-            },
-        )
-        .map_err(|e| RenderError::Internal(format!("render_to_texture failed: {:?}", e)))?;
+    life.render(
+        renderer,
+        device,
+        queue,
+        scene,
+        &view,
+        &RenderParams {
+            base_color: base,
+            width: tw,
+            height: th,
+            antialiasing_method: crate::gpu_antialiasing::scene_aa(),
+        },
+    )
+    .map_err(RenderError::Internal)?;
     for &(x, y, rw, rh) in rects {
         // Clamped to both textures: the surface may have been resized
         // between the app's frame and this render.

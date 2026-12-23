@@ -435,7 +435,7 @@ impl RinchRuntime {
     /// when to look again, `None` once every frame is accounted for: a window
     /// with no frames out costs a call that returns at once, and arms nothing.
     #[cfg(feature = "gpu-renderer")]
-    fn check_vello_frames(&mut self) -> Option<std::time::Instant> {
+    pub(super) fn check_vello_frames(&mut self) -> Option<std::time::Instant> {
         self.look_at_frames(ShellWindow::check_vello_frames)
             .pending
             .then(|| std::time::Instant::now() + VELLO_CHECK_INTERVAL)

@@ -22,13 +22,17 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use crate::device_life::DeviceLife;
+
 /// The frames a GPU renderer lets be in flight at once unless the app or
 /// `RINCH_GPU_FRAMES_IN_FLIGHT` says otherwise: the frame being recorded and
 /// the one before it, so the CPU encodes a frame while the GPU draws the last.
 pub const DEFAULT_GPU_FRAMES_IN_FLIGHT: usize = 2;
 
 /// How long a frame waits for an earlier one before it goes ahead anyway: a
-/// GPU that hangs (or a lost device) must not hang the app's thread with it.
+/// GPU that hangs must not hang the app's thread with it. It is no help
+/// against a lost device: wgpu panics when a wait is the first to report the
+/// loss, and one known to be lost is not waited for ([`DeviceLife`]).
 const WAIT_LIMIT: Duration = Duration::from_secs(1);
 
 /// The app's choice, `usize::MAX` for none.
@@ -110,24 +114,29 @@ impl FramesInFlight {
     /// Before a frame's first GPU work: wait until at most `limit - 1` earlier
     /// frames are unfinished (`0`, no limit, does not wait), then poll, so
     /// every finished frame's command encoders are back in wgpu's free list
-    /// for this frame to take. Returns whether it waited.
-    pub(crate) fn begin(&mut self, device: &wgpu::Device, limit: usize) -> bool {
+    /// for this frame to take. Returns whether it waited. A device lost by
+    /// its `life` is neither waited for nor polled, and its frames are
+    /// forgotten: they never finish.
+    pub(crate) fn begin(&mut self, device: &wgpu::Device, life: &DeviceLife, limit: usize) -> bool {
         let mut waited = false;
-        if limit == 0 {
+        if limit == 0 || life.is_lost() {
             self.ends.clear();
         } else {
             while self.ends.len() >= limit {
                 let end = self.ends.pop_front().expect("len >= limit >= 1");
-                // A timeout or an error goes ahead: see `WAIT_LIMIT`.
-                let _ = device.poll(wgpu::PollType::Wait {
-                    submission_index: Some(end),
-                    timeout: Some(WAIT_LIMIT),
-                });
+                // A timeout goes ahead: see `WAIT_LIMIT`.
+                let _ = life.poll(
+                    device,
+                    wgpu::PollType::Wait {
+                        submission_index: Some(end),
+                        timeout: Some(WAIT_LIMIT),
+                    },
+                );
                 waited = true;
             }
         }
         if !waited {
-            let _ = device.poll(wgpu::PollType::Poll);
+            let _ = life.poll(device, wgpu::PollType::Poll);
         }
         waited
     }

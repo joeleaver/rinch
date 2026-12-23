@@ -141,7 +141,7 @@ fn gpu_render_callback_unset_pacing_is_on_demand() {
 #[ignore = "needs a GPU adapter"]
 fn a_later_window_presents_with_the_shared_device() {
     let gpu = test_gpu();
-    let (_, adapter, device, queue) =
+    let (_, adapter, device, queue, _) =
         crate::shell::desktop::shared_gpu_stack_for_tests().expect("a shared stack");
     assert!(Arc::ptr_eq(&device, &gpu.device), "the same device");
     assert!(Arc::ptr_eq(&queue, &gpu.queue), "the same queue");

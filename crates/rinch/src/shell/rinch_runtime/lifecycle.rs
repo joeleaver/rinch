@@ -76,6 +76,8 @@ impl RinchRuntime {
             devtools: None,
             #[cfg(feature = "gpu-renderer")]
             gpu_rebuild: None,
+            #[cfg(feature = "gpu-renderer")]
+            gpu_losses: Default::default(),
             devtools_closing: false,
             devtools_prev_hovered: None,
             others: Vec::new(),

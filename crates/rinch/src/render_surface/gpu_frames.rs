@@ -16,15 +16,26 @@ use super::*;
 /// Only the surfaces in `ids`, the painting window's
 /// (`RinchApp::window_surface_ids`,
 /// #2416): another window's are left, flags and frames, for its own paint.
+///
+/// Nothing is read from a lost device (#1788), nor waited for on one lost by
+/// a copy made here.
 #[cfg(feature = "gpu-renderer")]
 pub fn readback_gpu_textures(ids: &[usize]) {
     let Some(gpu) = crate::shell::desktop::gpu_handle() else {
         return;
     };
+    readback_on(&gpu, ids);
+}
 
+/// [`readback_gpu_textures`] on the published device, `gpu`.
+#[cfg(feature = "gpu-renderer")]
+pub(super) fn readback_on(gpu: &crate::shell::desktop::GpuHandle, ids: &[usize]) {
     SURFACE_REGISTRY.with(|reg| {
         let reg = reg.borrow();
         for surface in reg.iter() {
+            if gpu.life.is_lost() {
+                return;
+            }
             if !ids.contains(&surface.id) {
                 continue;
             }
@@ -94,7 +105,12 @@ pub fn readback_gpu_textures(ids: &[usize]) {
             buffer_slice.map_async(wgpu::MapMode::Read, move |result| {
                 let _ = tx.send(result);
             });
-            let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+            // On a device lost by now the answer may never come: `recv` below
+            // would block for good.
+            let wait = wgpu::PollType::wait_indefinitely();
+            let Some(Ok(_)) = gpu.life.poll(&gpu.device, wait) else {
+                continue;
+            };
 
             if rx.recv().ok().and_then(|r| r.ok()).is_some() {
                 let data = buffer_slice

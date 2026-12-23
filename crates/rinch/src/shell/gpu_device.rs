@@ -9,10 +9,14 @@
 //! textures apps registered) goes with it.
 //!
 //! **Detection.** rinch watches the device it made with
-//! `Device::set_device_lost_callback` ([`GpuSlot::watch`]). The callback runs
-//! on whichever thread wgpu notices the loss on; it marks the slot due and
-//! wakes the event loop. A callback from a device the slot no longer holds
-//! (one already replaced) is ignored. An app's own device is never watched:
+//! `Device::set_device_lost_callback`, from its creation ([`DeviceWatch`]): one
+//! lost while a renderer is being set up on it is a GPU that would not start,
+//! and is never published. Once it is published ([`GpuSlot::watch`]) the
+//! callback, on whichever thread wgpu notices the loss on, marks the slot due
+//! and wakes the event loop. A callback from a device the slot no longer holds
+//! (one already replaced) is ignored. What draws on a device, published or
+//! not, asks its [`DeviceLife`] whether it is lost: never the slot, which
+//! knows only of the published one. An app's own device is never watched:
 //! wgpu keeps one callback per device, and setting rinch's would take the
 //! app's away. The app watches it, and hands rinch the replacement with
 //! [`replace_external_gpu`].
@@ -23,7 +27,9 @@
 //! and registered texture (`render_surface::forget_gpu_device`), and builds
 //! each window's renderer again, as at startup: the first one makes (or
 //! adopts) the new device and [publishes](GpuSlot::publish) it. Each publish
-//! and each retirement moves the [generation](gpu_generation) on.
+//! and each retirement moves the [generation](gpu_generation) on. Devices lost
+//! again soon after they were made are replaced after growing waits, and only
+//! so many times (`device_loss::recovery`).
 //!
 //! **Telling the app.** Once the windows are rebuilt the listeners
 //! [`on_gpu_device_replaced`] registered are called with the new handle (or
@@ -34,10 +40,24 @@
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
+use std::time::{Duration, Instant};
 
 use wgpu::{Device, DeviceLostReason, Instance};
 
 use super::desktop::{ExternalGpu, GpuHandle};
+use crate::device_life::DeviceLife;
+
+mod watch;
+pub(crate) use watch::DeviceWatch;
+
+/// Why the shared device must be replaced.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Due {
+    /// It was lost.
+    Loss,
+    /// The app handed over another ([`replace_external_gpu`]).
+    Handover,
+}
 
 /// The shared device, its generation, and what is owed about it.
 pub(crate) struct GpuSlot {
@@ -48,17 +68,24 @@ pub(crate) struct GpuSlot {
     /// Moved on by every publish and every retirement: `0` before the first
     /// device.
     generation: AtomicU64,
-    /// The device must be replaced: it was lost, or the app handed over
-    /// another ([`Self::replace_external`]).
-    due: AtomicBool,
-    /// The generation of the last device reported lost (`0`: none).
-    lost: AtomicU64,
+    /// The device must be replaced, and why.
+    due: Mutex<Option<Due>>,
+    /// When the last device was published.
+    published_at: Mutex<Option<Instant>>,
     /// The device changed since the app was last told: a retirement, or a
     /// publish after the first.
     announce: AtomicBool,
-    /// The device an app given [`App::external_gpu`](crate::App::external_gpu)
-    /// handed over to replace its first one.
-    replacement: Mutex<Option<ExternalGpu>>,
+    /// The device of an app given [`App::external_gpu`](crate::App::external_gpu).
+    external: Mutex<External>,
+}
+
+/// The app's own device, as rinch would present with it next.
+struct External {
+    /// The one it handed over to replace its first one.
+    replacement: Option<ExternalGpu>,
+    /// The life of that one, or else of the one it configured, made when
+    /// first asked for.
+    life: Option<DeviceLife>,
 }
 
 /// The process's shared device.
@@ -69,10 +96,13 @@ impl GpuSlot {
         Self {
             shared: RwLock::new(None),
             generation: AtomicU64::new(0),
-            due: AtomicBool::new(false),
-            lost: AtomicU64::new(0),
+            due: Mutex::new(None),
+            published_at: Mutex::new(None),
             announce: AtomicBool::new(false),
-            replacement: Mutex::new(None),
+            external: Mutex::new(External {
+                replacement: None,
+                life: None,
+            }),
         }
     }
 
@@ -105,11 +135,25 @@ impl GpuSlot {
         let generation = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
         handle.generation = generation;
         *shared = Some((instance, handle));
+        self.note_published(Instant::now());
         // The first device is not news; every later one replaces one.
         if generation > 1 {
             self.announce.store(true, Ordering::Release);
         }
         Some(generation)
+    }
+
+    /// A device was published at `at`.
+    pub(crate) fn note_published(&self, at: Instant) {
+        *self.published_at.lock().unwrap_or_else(|e| e.into_inner()) = Some(at);
+    }
+
+    /// How long before `now` the last device was published.
+    pub(crate) fn uptime(&self, now: Instant) -> Duration {
+        self.published_at
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .map_or(Duration::ZERO, |at| now.saturating_duration_since(at))
     }
 
     /// Stop handing out the published device: the next window makes (or
@@ -125,8 +169,8 @@ impl GpuSlot {
         drop(old);
     }
 
-    /// Watch `device`, published at `generation`, for its loss, and keep the
-    /// loss from panicking the app.
+    /// Hear of the loss of `device`, published at `generation`, from `watch`,
+    /// and keep the loss from panicking the app.
     ///
     /// Once a device is lost every call on it fails, until the event loop
     /// replaces it: a frame being drawn, the app's render thread. wgpu drops
@@ -143,19 +187,20 @@ impl GpuSlot {
     /// this handler and takes on those errors; one that sets its own
     /// `set_device_lost_callback` on it replaces rinch's, and rinch no longer
     /// learns of the device's loss (wgpu keeps one per device).
-    pub(crate) fn watch(&'static self, device: &Arc<Device>, generation: u64) {
-        device.set_device_lost_callback(move |reason, message| {
-            self.lost(generation, reason, &message);
-        });
+    pub(crate) fn watch(&'static self, device: &Arc<Device>, watch: &DeviceWatch, generation: u64) {
+        watch.published(self, generation);
         let weak = Arc::downgrade(device);
+        let life = watch.life().clone();
         let logged = AtomicBool::new(false);
         device.on_uncaptured_error(Arc::new(move |error: wgpu::Error| {
-            if !self.is_gone(generation) {
+            // Lost, or replaced already.
+            let is_gone = || life.is_lost() || self.generation() != generation;
+            if !is_gone() {
                 if let Some(device) = weak.upgrade() {
-                    let _ = device.poll(wgpu::PollType::wait_indefinitely());
+                    let _ = life.poll(&device, wgpu::PollType::wait_indefinitely());
                 }
             }
-            if !self.is_gone(generation) {
+            if !is_gone() {
                 panic!("wgpu error: {error}");
             }
             if !logged.swap(true, Ordering::Relaxed) {
@@ -165,13 +210,6 @@ impl GpuSlot {
                 );
             }
         }));
-    }
-
-    /// Whether the published device is known to be lost (and not replaced
-    /// yet): what is left of a frame is not drawn on it.
-    pub(crate) fn current_is_lost(&self) -> bool {
-        let generation = self.generation();
-        generation != 0 && self.lost.load(Ordering::Acquire) == generation
     }
 
     /// Give the published device a poll, without waiting: a device that was
@@ -185,13 +223,8 @@ impl GpuSlot {
             return;
         }
         if let Some(handle) = self.handle() {
-            let _ = handle.device.poll(wgpu::PollType::Poll);
+            let _ = handle.life.poll(&handle.device, wgpu::PollType::Poll);
         }
-    }
-
-    /// Whether the device published at `generation` was lost or replaced.
-    fn is_gone(&self, generation: u64) -> bool {
-        self.lost.load(Ordering::Acquire) == generation || self.generation() != generation
     }
 
     /// The device published at `generation` was lost. Ignored when the slot
@@ -200,50 +233,71 @@ impl GpuSlot {
         if self.generation() != generation {
             return;
         }
-        self.lost.store(generation, Ordering::Release);
         tracing::error!(
-            "rinch: the GPU device was lost ({reason:?}{}{message}); replacing it",
-            if message.is_empty() { "" } else { ": " }
+            "rinch: the GPU device was lost ({})",
+            watch::describe(reason, message)
         );
-        self.mark_due();
+        self.mark_due(Due::Loss);
     }
 
-    /// The published device is lost, as the app that owns it says
-    /// ([`note_external_gpu_lost`]): what is left of a frame is not drawn on
-    /// it. Not due: the replacement comes when the app hands one over.
-    pub(crate) fn note_current_lost(&self) {
-        let generation = self.generation();
-        if self.handle().is_some() {
-            self.lost.store(generation, Ordering::Release);
+    /// The app's device is lost, as the app says
+    /// ([`note_external_gpu_lost`]): nothing more is drawn on it. Not due: the
+    /// replacement comes when the app hands one over.
+    ///
+    /// It is the published device; with none published (every window hidden,
+    /// or none made yet), the one the app configured. A replacement not
+    /// published yet is left alone: the loss may be its predecessor's,
+    /// reported late.
+    pub(crate) fn note_external_lost(&self) {
+        if let Some(handle) = self.handle() {
+            handle.life.note_lost();
+            return;
+        }
+        let mut external = self.external.lock().unwrap_or_else(|e| e.into_inner());
+        if external.replacement.is_none() {
+            external.life.get_or_insert_default().note_lost();
         }
     }
 
     /// The app's replacement for the device it gave
     /// [`App::external_gpu`](crate::App::external_gpu).
     pub(crate) fn replace_external(&self, gpu: ExternalGpu) {
-        *self.replacement.lock().unwrap_or_else(|e| e.into_inner()) = Some(gpu);
-        self.mark_due();
+        let old = std::mem::replace(
+            &mut *self.external.lock().unwrap_or_else(|e| e.into_inner()),
+            External {
+                replacement: Some(gpu),
+                life: None,
+            },
+        );
+        // Once the lock is released: dropping a device's last queue can run
+        // the app's device-lost callback, which takes the lock.
+        drop(old);
+        self.mark_due(Due::Handover);
     }
 
     /// The app's device a new window presents with: its replacement, when it
-    /// handed one over, else the one it configured.
-    pub(crate) fn external_source(&self, configured: &ExternalGpu) -> ExternalGpu {
-        self.replacement
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
-            .unwrap_or_else(|| configured.clone())
+    /// handed one over, else the one it configured; and its life.
+    pub(crate) fn external_source(&self, configured: &ExternalGpu) -> (ExternalGpu, DeviceLife) {
+        let mut external = self.external.lock().unwrap_or_else(|e| e.into_inner());
+        let life = external.life.get_or_insert_default().clone();
+        let gpu = external.replacement.as_ref().unwrap_or(configured);
+        (gpu.clone(), life)
     }
 
-    fn mark_due(&self) {
-        if !self.due.swap(true, Ordering::AcqRel) {
+    pub(crate) fn mark_due(&self, due: Due) {
+        let before = self
+            .due
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .replace(due);
+        if before.is_none() {
             wake_event_loop();
         }
     }
 
-    /// Whether the device must be replaced now; clears the request.
-    pub(crate) fn take_due(&self) -> bool {
-        self.due.swap(false, Ordering::AcqRel)
+    /// Why the device must be replaced now, if it must; clears the request.
+    pub(crate) fn take_due(&self) -> Option<Due> {
+        self.due.lock().unwrap_or_else(|e| e.into_inner()).take()
     }
 
     /// The device to tell the app about, when it changed since it was last
@@ -358,6 +412,11 @@ pub fn replace_external_gpu(gpu: ExternalGpu) {
 /// an `on_uncaptured_error` handler on its device that drops those, as rinch
 /// does on its own device.
 ///
+/// It speaks of the device rinch draws on now. Do not call it for a device
+/// already replaced (one that reports its loss late, or that the app destroys
+/// after the move): rinch would take its successor for lost, and the windows
+/// would stay blank until another replacement.
+///
 /// Ignored in an app that did not start with `App::external_gpu`: rinch
 /// watches its own device itself.
 pub fn note_external_gpu_lost() {
@@ -369,7 +428,7 @@ pub fn note_external_gpu_lost() {
         return;
     }
     tracing::error!("rinch: the app's GPU device was lost; frames wait for replace_external_gpu");
-    GPU.note_current_lost();
+    GPU.note_external_lost();
 }
 
 type Listener = Box<dyn FnMut(Option<&GpuHandle>)>;
