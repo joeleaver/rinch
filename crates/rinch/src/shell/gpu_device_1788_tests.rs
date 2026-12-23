@@ -1,21 +1,28 @@
 //! #1788: the shared device's slot, on slots of the tests' own (the process's
 //! is shared by every GPU test). The loss itself is real: `Device::destroy`
 //! loses a device, and wgpu calls its device-lost callback at the next poll.
-//! The GPU tests are `#[ignore]`d: they need an adapter (lavapipe will do,
+//! An app's own devices are no-op ones. The other GPU tests are `#[ignore]`d:
+//! they need an adapter (lavapipe will do,
 //! `cargo test -p rinch --features gpu --lib -- --ignored gpu_device`).
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use super::*;
+use crate::device_life::DeviceLife;
 use crate::device_life::probe;
+use crate::shell::desktop::ExternalGpu;
 
 fn leaked_slot() -> &'static GpuSlot {
     Box::leak(Box::new(GpuSlot::new()))
 }
 
 fn new_device() -> (Instance, GpuHandle) {
-    let instance =
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    device_of(Instance::new(
+        wgpu::InstanceDescriptor::new_without_display_handle_from_env(),
+    ))
+}
+
+fn device_of(instance: Instance) -> (Instance, GpuHandle) {
     let adapter =
         pollster::block_on(instance.request_adapter(&Default::default())).expect("a GPU adapter");
     let (device, queue) =
@@ -119,46 +126,168 @@ fn gpu_device_known_to_be_lost_is_not_polled() {
     assert!(slot.handle().is_some(), "published until it is replaced");
 }
 
-/// `note_external_gpu_lost` marks the device the app's windows draw on:
+/// An app's stack, from an instance of its own, on wgpu's no-op backend: it is
+/// destroyed, and reports it, as any device, and needs no adapter.
+fn external() -> ExternalGpu {
+    let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
+    descriptor.backends = wgpu::Backends::NOOP;
+    descriptor.backend_options.noop.enable = true;
+    let (instance, handle) = device_of(Instance::new(descriptor));
+    ExternalGpu {
+        instance,
+        adapter: handle.adapter,
+        device: handle.device,
+        queue: handle.queue,
+    }
+}
+
+/// Publish the app's next device, as its first window does; its life.
+fn take_up(slot: &GpuSlot, configured: &ExternalGpu) -> DeviceLife {
+    let (gpu, life) = slot.external_source(configured);
+    publish(slot, gpu, &life);
+    life
+}
+
+fn publish(slot: &GpuSlot, gpu: ExternalGpu, life: &DeviceLife) {
+    let handle = GpuHandle::new(gpu.device, gpu.queue, gpu.adapter).with_life(life.clone());
+    slot.publish(gpu.instance, handle).expect("none published");
+}
+
+/// Have wgpu report the loss of `gpu`'s device to `slot`, as the callback an
+/// app installs reports it to rinch.
+fn report_losses(slot: &'static GpuSlot, gpu: &ExternalGpu) {
+    let reporter = gpu.loss_reporter();
+    gpu.device
+        .set_device_lost_callback(move |_, _| slot.external_lost(&reporter.device));
+}
+
+/// The app moves from A to B, then destroys A: B is drawn on still. The two
+/// come from two instances, whose devices wgpu's `==` takes for one.
+#[test]
+fn a_late_loss_of_a_replaced_device_spares_its_successor() {
+    let slot = leaked_slot();
+    let (a, b) = (external(), external());
+    assert!(*a.device == *b.device, "told apart by their `Arc`s only");
+    report_losses(slot, &a);
+    report_losses(slot, &b);
+    let life_a = take_up(slot, &a);
+
+    slot.replace_external(b.clone());
+    lose(&a.device);
+    assert!(life_a.is_lost(), "drawn on until the move");
+    slot.retire();
+    let life_b = take_up(slot, &a);
+    assert!(!life_b.is_lost(), "A's loss, before B was taken up");
+    slot.external_lost(&a.loss_reporter().device);
+    assert!(!life_b.is_lost(), "and after");
+
+    lose(&b.device);
+    assert!(life_b.is_lost(), "its own");
+}
+
+/// A replacement lost before rinch takes it up, and one lost before the app
+/// even hands it over, are known to be lost when they are taken up.
+#[test]
+fn a_loss_of_a_replacement_not_taken_up_yet_is_kept() {
+    let slot = leaked_slot();
+    let (a, b, c) = (external(), external(), external());
+    report_losses(slot, &b);
+    report_losses(slot, &c);
+    let life_a = take_up(slot, &a);
+
+    slot.replace_external(b.clone());
+    lose(&b.device);
+    assert!(!life_a.is_lost(), "A is still drawn on");
+    slot.retire();
+    assert!(take_up(slot, &a).is_lost(), "handed over, then lost");
+
+    lose(&c.device);
+    slot.replace_external(c);
+    slot.retire();
+    assert!(take_up(slot, &a).is_lost(), "lost, then handed over");
+
+    slot.replace_external(external());
+    slot.retire();
+    assert!(!take_up(slot, &a).is_lost(), "a live one ends it");
+}
+
+/// The first device's loss before any window asked for it (the callback is
+/// installed before `App::run`).
+#[test]
+fn a_loss_before_the_first_window_is_kept() {
+    let slot = leaked_slot();
+    let configured = external();
+    report_losses(slot, &configured);
+    lose(&configured.device);
+    assert!(slot.external_source(&configured).1.is_lost());
+}
+
+/// The callback's reporter does not keep its device alive, and a device that
+/// is gone is forgotten.
+#[test]
+fn a_reporter_holds_no_device() {
+    let slot = leaked_slot();
+    let a = external();
+    let reporter = a.loss_reporter();
+    report_losses(slot, &a);
+    slot.external_lost(&reporter.device);
+    drop(a);
+    assert_eq!(reporter.device.strong_count(), 0);
+    slot.external_source(&external());
+    let known = slot.external.lock().unwrap().known_devices();
+    assert_eq!(known, 1, "the live one only");
+}
+
+/// Building a renderer on a device already lost reports no error (wgpu gives
+/// a device-lost one to no scope): a lost replacement is taken up, its windows
+/// wait on it for the next one, and the startup rule does not panic.
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn gpu_device_a_renderer_starts_on_a_lost_device() {
+    let (_instance, gpu) = new_device();
+    lose(&gpu.device);
+    let memory = gpu.device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+    let validation = gpu.device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let renderer =
+        crate::gpu_init::new_renderer(&gpu.device, crate::gpu_antialiasing::scene_aa_support());
+    let validation = pollster::block_on(validation.pop());
+    let memory = pollster::block_on(memory.pop());
+    assert!(renderer.is_ok(), "{:?}", renderer.err());
+    assert!(validation.is_none(), "{validation:?}");
+    assert!(memory.is_none(), "{memory:?}");
+}
+
+/// The deprecated `note_external_gpu_lost` marks the device the app's windows draw on:
 /// the published one, or the one configured while none is published (a hidden
 /// window's renderer draws on it all the same). Never a replacement that
 /// waits to be taken up, whose predecessor may report late.
 #[test]
-#[ignore = "needs a GPU adapter"]
 fn gpu_device_an_app_reports_lost_is_the_one_drawn_on() {
-    let external = || {
-        let (instance, handle) = new_device();
-        ExternalGpu {
-            instance,
-            adapter: handle.adapter,
-            device: handle.device,
-            queue: handle.queue,
-        }
-    };
-    let publish = |slot: &GpuSlot, gpu: ExternalGpu, life: &DeviceLife| {
-        let handle = GpuHandle::new(gpu.device, gpu.queue, gpu.adapter).with_life(life.clone());
-        slot.publish(gpu.instance, handle).expect("none published");
-    };
     let configured = external();
 
     let slot = leaked_slot();
     let (_, life) = slot.external_source(&configured);
-    slot.note_external_lost();
+    slot.note_external_lost(&configured);
     assert!(life.is_lost(), "drawn on, though not published");
 
     let slot = leaked_slot();
     let (gpu, life) = slot.external_source(&configured);
     publish(slot, gpu, &life);
     slot.replace_external(external());
-    slot.note_external_lost();
+    slot.note_external_lost(&configured);
     assert!(life.is_lost(), "the published one");
     slot.retire();
     let (gpu, next) = slot.external_source(&configured);
-    slot.note_external_lost();
+    slot.note_external_lost(&configured);
     assert!(!next.is_lost(), "a late report of the one before");
-    publish(slot, gpu, &next);
-    slot.note_external_lost();
+    publish(slot, gpu.clone(), &next);
+    slot.note_external_lost(&configured);
     assert!(next.is_lost(), "published now");
+
+    // It may have been another's loss: handed over again, it is drawn on.
+    slot.replace_external(gpu);
+    slot.retire();
+    assert!(!take_up(slot, &configured).is_lost());
 }
 
 #[test]

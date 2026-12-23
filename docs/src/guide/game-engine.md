@@ -361,35 +361,40 @@ on_gpu_device_replaced(move |gpu| {
 
 **With `App::external_gpu` the device is yours, so the loss is too.** rinch does not watch it
 (wgpu keeps one device-lost callback per device, and rinch's would take yours away). Watch it with
-`device.set_device_lost_callback`, and from that callback call `note_external_gpu_lost()`: rinch
-then stops presenting frames on the lost device. Until you hand over a replacement every call on
+`device.set_device_lost_callback`, and from that callback report the loss with the stack's
+`loss_reporter()`: rinch then stops presenting frames on the lost device. Until you hand over a replacement every call on
 the device fails, and wgpu's default error handler panics on a validation error from a resource
 the loss made invalid, so install a `device.on_uncaptured_error` handler that drops errors once
 the device is lost (rinch installs one like it on its own device). Then make a new stack and hand
 it over with `replace_external_gpu(ExternalGpu { … })`, from any thread: rinch rebuilds its windows
 on it and calls the listeners as above. It works with no loss too, to move the app to another
-GPU. `note_external_gpu_lost()` speaks of the device rinch draws on now, so do not call it for one
-you have replaced: a device can report its loss late, or when you destroy it after the move, and
-rinch would then take the new device for lost and leave the windows blank.
+GPU. Give each device a callback with its own reporter, made from the `ExternalGpu` you hand over:
+it names that device, so a device that reports its loss late, or that you destroy after the move,
+leaves its successor alone, and a replacement lost before rinch takes it up is not drawn on.
+The reporter knows the device by the `Arc` in `ExternalGpu::device`, so hand rinch that stack or a
+clone of it, not one with the device in a new `Arc`. It does not keep the device alive.
 
 ```rust
+// For every stack: the one given App::external_gpu, and each replacement.
+let gpu = ExternalGpu { instance, adapter, device, queue };
+let loss = gpu.loss_reporter();
 let lost = Arc::new(AtomicBool::new(false));
-let replaced = Arc::new(AtomicBool::new(false)); // set it before you call replace_external_gpu
-let (l, r) = (lost.clone(), replaced.clone());
-device.set_device_lost_callback(move |_reason, _message| {
+let l = lost.clone();
+gpu.device.set_device_lost_callback(move |_reason, _message| {
     l.store(true, Ordering::Release);
-    if r.load(Ordering::Acquire) {
-        return; // rinch draws on its successor
-    }
-    note_external_gpu_lost();
-    // tell your engine to make a new stack, then call replace_external_gpu
+    loss.report_lost();
+    // if this is the stack you use now, tell your engine to make a new one,
+    // then call replace_external_gpu
 });
-device.on_uncaptured_error(Arc::new(move |error| {
+gpu.device.on_uncaptured_error(Arc::new(move |error| {
     if !lost.load(Ordering::Acquire) {
         panic!("wgpu error: {error}");
     }
 }));
 ```
+
+`note_external_gpu_lost()`, which this replaces, is deprecated: it names no device, so rinch takes
+it to mean the one it draws on now, even when the report is a replaced device's.
 
 The embed API is unaffected: there the host owns the device and the `RinchOverlayRenderer`, and
 makes them again itself.

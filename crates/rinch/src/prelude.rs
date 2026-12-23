@@ -203,8 +203,11 @@ pub use crate::web_gpu::{ExternalGpu, RinchGpuConfig};
 
 // Shared GPU handle + device-sharing entry points for zero-copy compositing
 #[cfg(feature = "gpu-renderer")]
+#[allow(deprecated)]
+pub use crate::shell::desktop::note_external_gpu_lost;
+#[cfg(feature = "gpu-renderer")]
 pub use crate::shell::desktop::{
-    ExternalGpu, GpuHandle, RinchGpuConfig, gpu_generation, gpu_handle, note_external_gpu_lost,
+    ExternalGpu, ExternalGpuLossReporter, GpuHandle, RinchGpuConfig, gpu_generation, gpu_handle,
     on_gpu_device_replaced, replace_external_gpu,
 };
 #[cfg(feature = "gpu-renderer")]
