@@ -53,13 +53,14 @@ impl<B: std::ops::Deref<Target = EditorCore>> std::ops::Deref for CoreGuard<B> {
 
 /// A **mutable** borrow of an editor's core: [`CoreGuard`]'s flush rules, plus
 /// the calls a mutable borrow can owe on its way out — the
-/// [`on_selection_change`](EditorHandle::on_selection_change) call, and the
+/// [`on_selection_change`](EditorHandle::on_selection_change) and
+/// [`on_stored_marks_change`](EditorHandle::on_stored_marks_change) calls, and the
 /// [`on_caret_moved`](EditorHandle::on_caret_moved) one (owed by
 /// [`EditorHandle::update_caret`]).
 ///
-/// Every change to the stored selection happens under one of these (local
+/// Every change to the stored state happens under one of these (local
 /// changes in [`EditorCore::commit`], remote ones in the collaboration
-/// integrate), and [`EditorCore::note_selection`] records it there. The drop
+/// integrate), and [`EditorCore::note_change`] records it there. The drop
 /// releases the borrow and the flush suppression **first**, then makes the
 /// call, so the callback may re-enter the handle freely — read the document,
 /// move the selection again (which owes, and makes, a call of its own), or run
@@ -111,6 +112,9 @@ impl Drop for CoreMutGuard<'_> {
         }
         if let Some((cb, selection)) = owed.selection {
             cb.invoke(|cb| cb(&selection));
+        }
+        if let Some((cb, marks)) = owed.stored_marks {
+            cb.invoke(|cb| cb(marks.as_deref()));
         }
         if let Some(cb) = owed.caret_moved {
             cb.invoke(|cb| cb());

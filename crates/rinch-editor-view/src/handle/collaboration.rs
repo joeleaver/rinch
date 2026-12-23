@@ -166,7 +166,7 @@ impl EditorHandle {
                 if !prev.doc.same_ref(&next.doc) {
                     core.carry_caret_hint(&prev, &next);
                 }
-                core.note_selection(&prev.selection, &next.selection);
+                core.note_change(&prev, &next);
                 core.state = next.clone();
                 if let Some(view) = core.view.as_mut() {
                     view.set_kept(kept);
@@ -441,7 +441,7 @@ impl EditorHandle {
         if !prev.doc.same_ref(&next.doc) {
             core.carry_anchors_remote(&prev, &next.doc);
             core.carry_caret_hint(&prev, &next);
-            core.note_selection(&prev.selection, &next.selection);
+            core.note_change(&prev, &next);
             core.state = next.clone();
             if let Some(view) = core.view.as_mut() {
                 view.update_dom(&prev, &next);

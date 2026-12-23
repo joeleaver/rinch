@@ -10,8 +10,10 @@ impl Transaction {
     // -- selection-aware gestures ----------------------------------------
 
     /// Type `text` at the current selection: replace the selected range with a text
-    /// node carrying the transaction's `stored_marks` (or the marks inherited at the
-    /// insertion point), then place the cursor after it. The typing path.
+    /// node carrying the transaction's `stored_marks`, else the marks inherited at a
+    /// caret ([`ResolvedPos::marks`](crate::pos::ResolvedPos::marks)) or those of the
+    /// text replaced ([`marks_across`](crate::pos::ResolvedPos::marks_across)), then
+    /// place the cursor after it. The typing path.
     pub fn insert_text(&mut self, text: &str) -> Result<&mut Self, StepError> {
         if text.is_empty() {
             return Ok(self);
@@ -23,7 +25,15 @@ impl Transaction {
             .doc
             .resolve(Pos(from))
             .map_err(|e| StepError::new(e.to_string()))?;
-        let marks = self.stored_marks.clone().unwrap_or_else(|| r.marks());
+        let marks = match &self.stored_marks {
+            Some(stored) => stored.clone(),
+            None if from == to => r.marks(),
+            None => {
+                let end = self.doc.resolve(Pos(to));
+                let end = end.map_err(|e| StepError::new(e.to_string()))?;
+                r.marks_across(&end).unwrap_or_else(|| r.marks())
+            }
+        };
         self.with_table_repair(from, to, false, Some(r), |tr, spot| {
             tr.insert_text_inner(from, to, text, marks, spot)
         })?;
