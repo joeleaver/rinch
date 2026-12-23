@@ -23,6 +23,11 @@ impl RinchDomEditorView {
         self.preedit.is_some()
     }
 
+    /// The composition being shown, if any.
+    pub(crate) fn preedit(&self) -> Option<&str> {
+        self.preedit.as_deref()
+    }
+
     /// Resolve a model [`Pos`] to the host caret address `(textblock element, flat
     /// UTF-8 byte offset)` for the Parley layout query (the A15 char→byte IFC map).
     /// `None` when the position is not inside a textblock.

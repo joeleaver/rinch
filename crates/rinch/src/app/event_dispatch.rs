@@ -336,7 +336,7 @@ impl RinchApp {
     }
 
     #[allow(clippy::too_many_lines)]
-    fn handle_event_inner(
+    pub(super) fn handle_event_inner(
         &mut self,
         event: PlatformEvent,
         window_size: (u32, u32),
@@ -417,9 +417,6 @@ impl RinchApp {
         {
             actions.push(AppAction::RequestRedraw);
         }
-        if self.event_preamble(&event, vp_w, vp_h, &mut actions) {
-            return actions;
-        }
         let cx = EventCx {
             vp_w,
             vp_h,
@@ -427,6 +424,9 @@ impl RinchApp {
             window_size,
             scale_factor,
         };
+        if self.event_preamble(&event, cx, &mut actions) {
+            return actions;
+        }
 
         match event {
             PlatformEvent::Resumed => {

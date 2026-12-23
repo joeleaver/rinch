@@ -84,6 +84,17 @@ impl ImeState {
         None
     }
 
+    /// [`change_to`](Self::change_to), for an input method that must drop what it
+    /// is composing: if it is on and stays on, the answer is `Disable`, and the
+    /// next `change_to` is the `Enable` that brings it back.
+    pub(crate) fn restart_to(&mut self, desired: ImeState) -> Option<ImeChange> {
+        if self.enabled && desired.enabled {
+            *self = ImeState::default();
+            return Some(ImeChange::Disable);
+        }
+        self.change_to(desired)
+    }
+
     /// `cursor_area` as `(x, y, w, h)`, for the crate's own tests.
     #[cfg(test)]
     pub(crate) fn cursor_tuple(&self) -> Option<(f32, f32, f32, f32)> {
@@ -102,6 +113,16 @@ fn bounds(area: (f32, f32, f32, f32)) -> ElementBounds {
 }
 
 impl RinchApp {
+    /// Whether an editor ended a composition itself since this was last asked
+    /// ([`EditorHandle::finish_composition`](crate::editor::EditorHandle::finish_composition)):
+    /// the input method still believes it is composing, so whoever drives it
+    /// switches it off and on again.
+    pub(crate) fn take_ime_restart(&mut self) -> bool {
+        #[cfg(feature = "windowing")]
+        self.collect_ended_composition();
+        std::mem::take(&mut self.ime_restart)
+    }
+
     /// The IME state the focused target wants — enable + caret rect for a text
     /// target, disabled otherwise. The runtime applies it via the window. This is
     /// the single bridge from focus → the platform IME surface (see

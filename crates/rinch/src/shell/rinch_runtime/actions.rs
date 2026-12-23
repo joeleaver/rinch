@@ -517,11 +517,18 @@ impl ShellWindow {
     /// last-applied state so it only issues a `request_ime_update` on a real
     /// change. This is the single place the winit IME surface is touched; every
     /// text target (editor, `<input>`, …) feeds it through [`RinchApp::ime_state`].
+    ///
+    /// An editor that ended a composition itself has the input method switched off
+    /// and on again, which is how winit has every platform drop what it composes.
     pub(super) fn sync_ime(&mut self) {
         use winit::window::{ImeCapabilities, ImeEnableRequest, ImeRequest, ImeRequestData};
 
         let Some(w) = &self.window else { return };
         let desired = self.app.ime_state();
+        if self.app.take_ime_restart() && self.ime_applied.enabled && desired.enabled {
+            self.ime_applied.restart_to(desired);
+            let _ = w.window.request_ime_update(ImeRequest::Disable);
+        }
 
         // The caret's box is in CSS pixels; winit's logical units are the
         // display's, which the app's zoom makes larger.

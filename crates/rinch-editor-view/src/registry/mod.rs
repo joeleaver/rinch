@@ -27,9 +27,12 @@ use crate::handle::EditorHandle;
 use crate::images::ImageHover;
 use crate::links::LinkSpan;
 
+mod composition;
 mod hooks;
 mod hover;
 
+pub(crate) use composition::note_composition_ended;
+pub use composition::{composition_left, take_ended_composition, while_composition_left};
 pub use hooks::{
     NodeViewHostListener, UnregisterListener, any_overlay_pass_owed, overlay_pass_owed,
     owe_overlay_pass_for, reveal_owed, set_blur_handler, set_focus_handler,
