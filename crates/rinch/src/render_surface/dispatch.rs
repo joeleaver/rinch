@@ -51,6 +51,13 @@ pub(crate) fn current_pointer(down: bool) -> SurfacePointer {
         .unwrap_or(SurfacePointer::mouse(down))
 }
 
+/// The pointer the runtime named for the event being handled, if it named one:
+/// `None` on a shell that does not tell pointers apart.
+#[cfg(any(feature = "windowing", feature = "android", feature = "embed"))]
+pub(crate) fn named_pointer() -> Option<SurfacePointer> {
+    CURRENT_POINTER.with(Cell::get)
+}
+
 /// Whether surface `id` is registered (created and not yet unregistered —
 /// an unmounted `RenderSurface` unregisters itself).
 #[cfg(any(feature = "windowing", feature = "android", feature = "embed"))]
