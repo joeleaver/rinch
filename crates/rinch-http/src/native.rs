@@ -48,6 +48,9 @@ pub fn fetch(request: Request, on_done: impl HttpCallback) {
 /// worker thread that wants to share the process-wide agent — its cookie jar,
 /// connection pool and timeouts. rinch's `NetworkImageLoader` uses this so image
 /// loads reuse the app's session instead of a fresh, cookie-less agent per call.
+///
+/// The response body is read whole into memory, with no size limit (as on web);
+/// the agent's timeouts still apply.
 pub fn fetch_blocking(request: Request) -> Result<Response, HttpError> {
     match request.credentials {
         // `Omit`: use a throwaway agent with its own empty cookie jar, so no
@@ -146,8 +149,12 @@ fn do_request(agent: &ureq::Agent, request: Request) -> Result<Response, HttpErr
         })
         .collect();
 
+    // The whole body, whatever its size, as the web backend reads it.
+    // `Body::read_to_vec` would stop at ureq's 10 MB default;
+    // `into_with_config` starts with no limit.
     let body = response
         .into_body()
+        .into_with_config()
         .read_to_vec()
         .map_err(|e| HttpError::Body(e.to_string()))?;
 
