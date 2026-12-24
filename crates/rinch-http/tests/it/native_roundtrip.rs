@@ -16,7 +16,7 @@ use std::net::TcpListener;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use rinch_http::{HttpError, Request, Response, fetch};
+use rinch_http::{HttpError, Request, Response, fetch, fetch_blocking};
 
 use crate::support::main_thread::{init, pump};
 
@@ -247,4 +247,19 @@ fn native_roundtrip_delivers_on_main_thread() {
 
     // Session cookies must survive across requests (shared agent = shared jar).
     cookie_jar_persists_across_requests();
+}
+
+/// A body larger than ureq's 10 MB default arrives whole, in a success and in an
+/// error reply alike (the web backend has no size limit either).
+#[test]
+fn a_body_over_ten_megabytes_arrives_whole() {
+    const LEN: usize = 11 * 1024 * 1024;
+    for (status_line, status) in [("200 OK", 200), ("500 Internal Server Error", 500)] {
+        let body = "x".repeat(LEN);
+        let url = serve_once(response_str(status_line, &body));
+        let resp = fetch_blocking(Request::get(url)).expect("large body must be read");
+        assert_eq!(resp.status, status);
+        assert_eq!(resp.body.len(), LEN);
+        assert!(resp.body.iter().all(|&b| b == b'x'));
+    }
 }
