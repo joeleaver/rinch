@@ -15,8 +15,8 @@
 //! callback, on whichever thread wgpu notices the loss on, marks the slot due
 //! and wakes the event loop. A callback from a device the slot no longer holds
 //! (one already replaced) is ignored. What draws on a device, published or
-//! not, asks its [`DeviceLife`] whether it is lost: never the slot, which
-//! knows only of the published one. An app's own device is never watched:
+//! not, asks its [`DeviceLife`](crate::device_life::DeviceLife) whether it is
+//! lost: never the slot, which knows only of the published one. An app's own device is never watched:
 //! wgpu keeps one callback per device, and setting rinch's would take the
 //! app's away. The app watches it, reports its loss through an
 //! [`ExternalGpuLossReporter`], which names the device ([`external`]), and

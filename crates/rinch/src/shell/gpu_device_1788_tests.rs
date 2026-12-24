@@ -225,7 +225,8 @@ fn a_device_handed_over_again_keeps_its_life() {
     assert!(slot.external_source(&a).1.is_lost(), "and taken up next");
 }
 
-/// The public reporter reaches the process's slot.
+/// The public reporter reaches the process's slot. Safe beside the other GPU
+/// tests: it only lists a device of its own there.
 #[test]
 fn report_lost_marks_the_device_in_the_process_slot() {
     let gpu = external();
