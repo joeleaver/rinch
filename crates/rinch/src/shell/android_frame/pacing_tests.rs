@@ -203,6 +203,8 @@ struct LoopState {
     presented: bool,
     /// Its `REDRAW_PENDING`.
     redraw_pending: bool,
+    /// The surface's GPU device is lost.
+    device_lost: bool,
 }
 
 /// One iteration of that state machine, in the order
@@ -239,7 +241,7 @@ fn iterate(
     // What `frame_start.elapsed()` will read at the top of the next
     // iteration.
     let mut clock = spent;
-    if retry_owed_frame(needs_paint, state.presented) {
+    if retry_owed_frame(needs_paint, state.presented, !state.device_lost) {
         state.redraw_pending = true;
         // `frame_start = Instant::now()` beside the store. The two are one
         // action in the loop and are one action here; see `BACK_EDGE`.
@@ -449,26 +451,49 @@ fn a_repeating_present_fault_is_reported_once_until_a_present_succeeds() {
     );
 }
 
+/// A lost GPU device fails every frame until a new window replaces it, so the
+/// loop sleeps instead of failing one per display frame, and the new window's
+/// own redraw request starts it again.
+#[test]
+fn a_lost_device_puts_the_loop_to_sleep_until_a_new_window() {
+    let spent = Duration::from_millis(4);
+    let mut state = LoopState {
+        redraw_pending: true,
+        device_lost: true,
+        ..LoopState::default()
+    };
+    assert_eq!(iterate(&mut state, true, false, spent), None);
+    // `InitWindow`: another device, and `REDRAW_PENDING` stored.
+    state.device_lost = false;
+    state.redraw_pending = true;
+    assert_eq!(iterate(&mut state, false, true, spent), Some(FRAME - spent));
+}
+
 /// The truth table, because each wrong cell is a different bug.
 #[test]
 fn only_an_attempted_present_that_did_not_happen_arms_a_retry() {
     assert!(
-        retry_owed_frame(true, false),
+        retry_owed_frame(true, false, true),
         "the owed frame — #563, the whole point"
     );
     assert!(
-        !retry_owed_frame(true, true),
+        !retry_owed_frame(true, true, true),
         "a frame that reached the glass is paid for; `presented` paces the \
          next one and arming here would never clear"
     );
     assert!(
-        !retry_owed_frame(false, false),
+        !retry_owed_frame(false, false, true),
         "a still screen attempted nothing and owes nothing — arming here \
          is card K37's battery regression, which is the worse bug"
     );
     assert!(
-        !retry_owed_frame(false, true),
+        !retry_owed_frame(false, true, true),
         "the loop cannot reach this (it assigns `presented` only inside \
          the block `attempted` gates), and arming on it would never clear"
+    );
+    assert!(
+        !retry_owed_frame(true, false, false),
+        "the GPU device is lost: every retry fails until a new window \
+         replaces it, so arming would fail frames at the panel's rate"
     );
 }

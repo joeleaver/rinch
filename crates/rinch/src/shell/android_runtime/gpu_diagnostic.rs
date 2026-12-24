@@ -1,5 +1,16 @@
 //! A bring-up diagnostic, run by hand (`android-gpu`, #372).
 
+use crate::device_life::DeviceLife;
+
+/// Wait for the GPU. `false` when the device is lost (it is not polled then)
+/// or the wait failed: what was waited for did not happen.
+fn wait(life: &DeviceLife, device: &wgpu::Device) -> bool {
+    matches!(
+        life.poll(device, wgpu::PollType::wait_indefinitely()),
+        Some(Ok(_))
+    )
+}
+
 pub fn run_tests() {
     log::info!("=== GPU DIAGNOSTIC TESTS ===");
 
@@ -50,30 +61,36 @@ pub fn run_tests() {
                 return;
             }
         };
+    let life = DeviceLife::default();
+    let lost = life.clone();
+    device.set_device_lost_callback(move |reason, msg| {
+        lost.note_lost();
+        log::error!("TEST: device lost: reason={reason:?} msg={msg}");
+    });
     log::info!("TEST 1 PASS: Device created");
 
     // 2. Test basic compute shader (write to storage buffer)
-    test_compute_buffer(&device, &queue);
+    test_compute_buffer(&life, &device, &queue);
 
     // 3. Test storage texture write (what Vello does)
-    test_storage_texture(&device, &queue, 256, 256);
+    test_storage_texture(&life, &device, &queue, 256, 256);
 
     // 4. Test storage texture at larger sizes
-    test_storage_texture(&device, &queue, 1008, 2244);
+    test_storage_texture(&life, &device, &queue, 1008, 2244);
 
     // 5. Test Vello renderer creation
     test_vello_renderer(&device);
 
     // 6. Test Vello render to small texture
-    test_vello_render(&device, &queue, 256, 256);
+    test_vello_render(&life, &device, &queue, 256, 256);
 
     // 7. Test Vello render to full-size texture
-    test_vello_render(&device, &queue, 1008, 2244);
+    test_vello_render(&life, &device, &queue, 1008, 2244);
 
     log::info!("=== GPU DIAGNOSTIC TESTS COMPLETE ===");
 }
 
-fn test_compute_buffer(device: &wgpu::Device, queue: &wgpu::Queue) {
+fn test_compute_buffer(life: &DeviceLife, device: &wgpu::Device, queue: &wgpu::Queue) {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("test compute"),
         source: wgpu::ShaderSource::Wgsl(
@@ -150,10 +167,10 @@ fn test_compute_buffer(device: &wgpu::Device, queue: &wgpu::Queue) {
 
     let slice = buffer.slice(..);
     slice.map_async(wgpu::MapMode::Read, |_| {});
-    let _ = device.poll(wgpu::PollType::Wait {
-        submission_index: None,
-        timeout: None,
-    });
+    if !wait(life, device) {
+        log::error!("TEST 2 FAIL: the wait for the compute shader failed");
+        return;
+    }
     let data = slice.get_mapped_range().expect("the buffer is mapped");
     let vals: &[u32] = bytemuck::cast_slice(&data);
     if vals[0] == 42 && vals[1] == 43 {
@@ -169,7 +186,13 @@ fn test_compute_buffer(device: &wgpu::Device, queue: &wgpu::Queue) {
     buffer.unmap();
 }
 
-fn test_storage_texture(device: &wgpu::Device, queue: &wgpu::Queue, w: u32, h: u32) {
+fn test_storage_texture(
+    life: &DeviceLife,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    w: u32,
+    h: u32,
+) {
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: None,
         size: wgpu::Extent3d {
@@ -256,10 +279,10 @@ fn test_storage_texture(device: &wgpu::Device, queue: &wgpu::Queue, w: u32, h: u
         pass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
     }
     queue.submit(std::iter::once(encoder.finish()));
-    let _ = device.poll(wgpu::PollType::Wait {
-        submission_index: None,
-        timeout: None,
-    });
+    if !wait(life, device) {
+        log::error!("TEST 3 FAIL: the wait for the {w}x{h} storage texture failed");
+        return;
+    }
     log::info!("TEST 3 PASS: Storage texture {w}x{h} compute completed");
 }
 
@@ -278,7 +301,13 @@ fn test_vello_renderer(device: &wgpu::Device) {
     }
 }
 
-fn test_vello_render(device: &wgpu::Device, queue: &wgpu::Queue, w: u32, h: u32) {
+fn test_vello_render(
+    life: &DeviceLife,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    w: u32,
+    h: u32,
+) {
     let mut renderer = match vello::Renderer::new(
         device,
         vello::RendererOptions {
@@ -326,7 +355,8 @@ fn test_vello_render(device: &wgpu::Device, queue: &wgpu::Queue, w: u32, h: u32)
         &Rect::new(0.0, 0.0, w as f64, h as f64),
     );
 
-    match renderer.render_to_texture(
+    match life.render(
+        &mut renderer,
         device,
         queue,
         &scene,
@@ -340,14 +370,12 @@ fn test_vello_render(device: &wgpu::Device, queue: &wgpu::Queue, w: u32, h: u32)
     ) {
         Ok(_) => {
             log::info!("TEST 6/7: Vello submit OK for {w}x{h}, polling...");
-            match device.poll(wgpu::PollType::Wait {
-                submission_index: None,
-                timeout: None,
-            }) {
-                Ok(_) => log::info!("TEST 6/7 PASS: poll OK for {w}x{h}"),
-                Err(e) => log::error!("TEST 6/7 FAIL: poll failed for {w}x{h}: {e}"),
+            if wait(life, device) {
+                log::info!("TEST 6/7 PASS: poll OK for {w}x{h}");
+            } else {
+                log::error!("TEST 6/7 FAIL: poll failed for {w}x{h}");
             }
         }
-        Err(e) => log::error!("TEST 6/7 FAIL: Vello render_to_texture {w}x{h} failed: {e}"),
+        Err(e) => log::error!("TEST 6/7 FAIL: Vello {w}x{h}: {e}"),
     }
 }

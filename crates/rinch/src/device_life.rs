@@ -9,8 +9,9 @@
 //! Every device rinch draws on has one [`DeviceLife`], shared by whoever
 //! learns of the loss (the device-lost callback, or the app that owns the
 //! device) and everyone that draws on the device (the published `GpuHandle`,
-//! each window's renderer, shown, parked or not published yet). Every poll of
-//! the desktop shell and of the embed overlay, and every Vello call that
+//! each window's renderer, shown, parked or not published yet, and on Android
+//! the `GpuContext` and its window's surface). Every poll of the desktop
+//! shell, the Android shell and the embed overlay, and every Vello call that
 //! polls, is one of the methods here, which do nothing on a lost device. A
 //! test (`device_life_tests.rs`) fails when one is written anywhere else.
 //!
@@ -31,7 +32,10 @@ pub(crate) struct DeviceLife(Arc<AtomicBool>);
 impl DeviceLife {
     /// The device was lost: it is not polled from now on.
     // The embed overlay's host owns its device and does not tell rinch.
-    #[cfg_attr(not(feature = "gpu-renderer"), allow(dead_code))]
+    #[cfg_attr(
+        not(any(feature = "gpu-renderer", feature = "android-gpu")),
+        allow(dead_code)
+    )]
     pub(crate) fn note_lost(&self) {
         self.0.store(true, Ordering::Release);
     }
