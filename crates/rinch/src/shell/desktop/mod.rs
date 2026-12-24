@@ -111,9 +111,11 @@ pub struct GpuHandle {
 
 use crate::device_life::DeviceLife;
 
+#[allow(deprecated)] // re-exported for the apps that still call it
+pub use super::gpu_device::note_external_gpu_lost;
 use super::gpu_device::{DeviceWatch, GPU};
 pub use super::gpu_device::{
-    gpu_generation, gpu_handle, note_external_gpu_lost, on_gpu_device_replaced,
+    ExternalGpuLossReporter, gpu_generation, gpu_handle, on_gpu_device_replaced,
     replace_external_gpu,
 };
 
@@ -140,9 +142,13 @@ fn shared_gpu_stack(gpu_init: Option<&GpuInit>) -> Option<GpuStack> {
     }
 }
 
-/// Whether the app started with [`App::external_gpu`](crate::App::external_gpu).
-pub(crate) fn external_gpu_configured() -> bool {
-    matches!(GPU_INIT.get(), Some(GpuInit::External(_)))
+/// The stack the app gave [`App::external_gpu`](crate::App::external_gpu), if
+/// it started with one.
+pub(crate) fn configured_external_gpu() -> Option<&'static ExternalGpu> {
+    match GPU_INIT.get() {
+        Some(GpuInit::External(gpu)) => Some(gpu),
+        _ => None,
+    }
 }
 
 /// [`shared_gpu_stack`] as a window made with rinch's own device sees it.

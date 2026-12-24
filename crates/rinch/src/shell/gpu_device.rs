@@ -15,11 +15,12 @@
 //! callback, on whichever thread wgpu notices the loss on, marks the slot due
 //! and wakes the event loop. A callback from a device the slot no longer holds
 //! (one already replaced) is ignored. What draws on a device, published or
-//! not, asks its [`DeviceLife`] whether it is lost: never the slot, which
-//! knows only of the published one. An app's own device is never watched:
+//! not, asks its [`DeviceLife`](crate::device_life::DeviceLife) whether it is
+//! lost: never the slot, which knows only of the published one. An app's own device is never watched:
 //! wgpu keeps one callback per device, and setting rinch's would take the
-//! app's away. The app watches it, and hands rinch the replacement with
-//! [`replace_external_gpu`].
+//! app's away. The app watches it, reports its loss through an
+//! [`ExternalGpuLossReporter`], which names the device ([`external`]), and
+//! hands rinch the replacement with [`replace_external_gpu`].
 //!
 //! **Replacement.** The event loop, at its next wake or redraw
 //! (`RinchRuntime::settle_gpu_device`), drops every window's renderer,
@@ -44,10 +45,14 @@ use std::time::{Duration, Instant};
 
 use wgpu::{Device, DeviceLostReason, Instance};
 
-use super::desktop::{ExternalGpu, GpuHandle};
-use crate::device_life::DeviceLife;
+use super::desktop::GpuHandle;
 
+mod external;
 mod watch;
+use external::External;
+#[allow(deprecated)] // re-exported for the apps that still call it
+pub use external::note_external_gpu_lost;
+pub use external::{ExternalGpuLossReporter, replace_external_gpu};
 pub(crate) use watch::DeviceWatch;
 
 /// Why the shared device must be replaced.
@@ -79,15 +84,6 @@ pub(crate) struct GpuSlot {
     external: Mutex<External>,
 }
 
-/// The app's own device, as rinch would present with it next.
-struct External {
-    /// The one it handed over to replace its first one.
-    replacement: Option<ExternalGpu>,
-    /// The life of that one, or else of the one it configured, made when
-    /// first asked for.
-    life: Option<DeviceLife>,
-}
-
 /// The process's shared device.
 pub(crate) static GPU: GpuSlot = GpuSlot::new();
 
@@ -99,10 +95,7 @@ impl GpuSlot {
             due: Mutex::new(None),
             published_at: Mutex::new(None),
             announce: AtomicBool::new(false),
-            external: Mutex::new(External {
-                replacement: None,
-                life: None,
-            }),
+            external: Mutex::new(External::new()),
         }
     }
 
@@ -219,7 +212,7 @@ impl GpuSlot {
     /// Not an app's own device ([`App::external_gpu`](crate::App::external_gpu)):
     /// polling it is the app's, which may be waiting on it from its own thread.
     pub(crate) fn poll_published(&self) {
-        if super::desktop::external_gpu_configured() {
+        if super::desktop::configured_external_gpu().is_some() {
             return;
         }
         if let Some(handle) = self.handle() {
@@ -238,50 +231,6 @@ impl GpuSlot {
             watch::describe(reason, message)
         );
         self.mark_due(Due::Loss);
-    }
-
-    /// The app's device is lost, as the app says
-    /// ([`note_external_gpu_lost`]): nothing more is drawn on it. Not due: the
-    /// replacement comes when the app hands one over.
-    ///
-    /// It is the published device; with none published (every window hidden,
-    /// or none made yet), the one the app configured. A replacement not
-    /// published yet is left alone: the loss may be its predecessor's,
-    /// reported late.
-    pub(crate) fn note_external_lost(&self) {
-        if let Some(handle) = self.handle() {
-            handle.life.note_lost();
-            return;
-        }
-        let mut external = self.external.lock().unwrap_or_else(|e| e.into_inner());
-        if external.replacement.is_none() {
-            external.life.get_or_insert_default().note_lost();
-        }
-    }
-
-    /// The app's replacement for the device it gave
-    /// [`App::external_gpu`](crate::App::external_gpu).
-    pub(crate) fn replace_external(&self, gpu: ExternalGpu) {
-        let old = std::mem::replace(
-            &mut *self.external.lock().unwrap_or_else(|e| e.into_inner()),
-            External {
-                replacement: Some(gpu),
-                life: None,
-            },
-        );
-        // Once the lock is released: dropping a device's last queue can run
-        // the app's device-lost callback, which takes the lock.
-        drop(old);
-        self.mark_due(Due::Handover);
-    }
-
-    /// The app's device a new window presents with: its replacement, when it
-    /// handed one over, else the one it configured; and its life.
-    pub(crate) fn external_source(&self, configured: &ExternalGpu) -> (ExternalGpu, DeviceLife) {
-        let mut external = self.external.lock().unwrap_or_else(|e| e.into_inner());
-        let life = external.life.get_or_insert_default().clone();
-        let gpu = external.replacement.as_ref().unwrap_or(configured);
-        (gpu.clone(), life)
     }
 
     pub(crate) fn mark_due(&self, due: Due) {
@@ -374,61 +323,6 @@ pub fn gpu_generation() -> u64 {
 /// thread is never called. A render thread watches [`gpu_generation`] instead.
 pub fn on_gpu_device_replaced(listener: impl FnMut(Option<&GpuHandle>) + 'static) {
     LISTENERS.with(|l| l.borrow_mut().push(Box::new(listener)));
-}
-
-/// Hand rinch a new device to replace the one given
-/// [`App::external_gpu`](crate::App::external_gpu), from any thread (#1788).
-///
-/// rinch does not watch an app's own device for its loss: wgpu keeps one
-/// device-lost callback per device, and rinch's would replace the app's. The
-/// app watches it (`Device::set_device_lost_callback`), calls
-/// [`note_external_gpu_lost`] from that callback, makes a new stack, and calls
-/// this. At the event loop's next turn rinch rebuilds every window on
-/// `gpu` (the adapter must be able to present to them, or that panics as at
-/// startup), drops the surfaces' GPU targets and registered textures, and
-/// calls the [`on_gpu_device_replaced`] listeners. It also serves to move the
-/// app to another GPU with no loss at all.
-///
-/// Ignored, with a warning, in an app that did not start with
-/// `App::external_gpu`: rinch owns that device and replaces it itself.
-pub fn replace_external_gpu(gpu: ExternalGpu) {
-    if !super::desktop::external_gpu_configured() {
-        tracing::warn!(
-            "rinch: replace_external_gpu ignored: the app did not start with App::external_gpu, \
-             and rinch replaces its own device itself"
-        );
-        return;
-    }
-    GPU.replace_external(gpu);
-}
-
-/// Tell rinch that the device given [`App::external_gpu`](crate::App::external_gpu)
-/// was lost, from any thread (#1788): call it from the app's own
-/// `Device::set_device_lost_callback`. rinch then stops presenting frames on
-/// it, as it does on a loss of its own device, until the app hands over a
-/// replacement with [`replace_external_gpu`]. Until then every call on the
-/// lost device fails, and wgpu's default error handler panics on a
-/// validation error from a resource the loss made invalid: the app installs
-/// an `on_uncaptured_error` handler on its device that drops those, as rinch
-/// does on its own device.
-///
-/// It speaks of the device rinch draws on now. Do not call it for a device
-/// already replaced (one that reports its loss late, or that the app destroys
-/// after the move): rinch would take its successor for lost, and the windows
-/// would stay blank until another replacement.
-///
-/// Ignored in an app that did not start with `App::external_gpu`: rinch
-/// watches its own device itself.
-pub fn note_external_gpu_lost() {
-    if !super::desktop::external_gpu_configured() {
-        tracing::warn!(
-            "rinch: note_external_gpu_lost ignored: the app did not start with \
-             App::external_gpu, and rinch watches its own device itself"
-        );
-        return;
-    }
-    tracing::error!("rinch: the app's GPU device was lost; frames wait for replace_external_gpu");
-    GPU.note_external_lost();
 }
 
 type Listener = Box<dyn FnMut(Option<&GpuHandle>)>;

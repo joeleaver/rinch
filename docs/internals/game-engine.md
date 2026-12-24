@@ -356,8 +356,8 @@ device, else by the startup rule. Any other hidden window is settled at once, as
 and on test-gpu
 `gpu_device_loss_a_prepared_hidden_window_is_prepared_again_on_its_rebuilt_renderer_2891`
 (every window hidden, so only the parked renderer can carry the preparation). **External devices:**
-`note_external_gpu_lost()` marks the device's `DeviceLife` lost (not due: the replacement is the
-app's), so its windows draw nothing until then; `poll_published` no longer polls an app's device. Pins:
+the app reports the loss through `ExternalGpu::loss_reporter()`, which marks that device's
+`DeviceLife` lost (not due: the replacement is the app's; see *Which external device* below), so its windows draw nothing until then; `poll_published` no longer polls an app's device. Pins:
 `render_surface/device_loss_1788_tests.rs` (the replacement done on the test device itself: retired,
 forgotten, published again, generation +2; an unmounted surface remounts with a fresh target; a
 late stale registration is refused, and one slipped in is dropped at use), `device_loss/tests.rs`
@@ -384,7 +384,7 @@ driver answers with "device lost", which Vulkan's semaphore query may do. A subm
 but returns the error, so submissions are safe. Vello polls as well: `Renderer::check_frames`, and
 every `render_to_texture`, while an earlier frame's counters are out. So each device has one
 `DeviceLife` (`device_life.rs`), marked by its `DeviceWatch` or, for an app's device, by
-`note_external_gpu_lost()`, and carried by the `GpuHandle` and by every renderer on the device,
+its `ExternalGpuLossReporter`, and carried by the `GpuHandle` and by every renderer on the device,
 published or not. Its `poll`, `check_frames` and `render` are the only polls in the desktop and Android shells,
 `render_surface` and the embed overlay, and do nothing once the device is lost
 (`every_poll_goes_through_the_device_life` scans the sources for others). On a lost device a frame
@@ -395,10 +395,7 @@ callbacks may never run, so do not block on one afterwards. Pins: `device_life_t
 `gpu_device_*` in `gpu_device_1788_tests.rs` and `device_loss/tests.rs`.
 What is left: a loss that a poll is the first to report (or that another thread causes between the
 check and the poll) still panics inside wgpu. The embed overlay is not told of the loss of its
-host's device, so the host must stop calling it. A loss an app reports while no device is published
-and its replacement already waits is taken for the old device's; one it reports for an old device
-after the replacement is published is taken for the new one's (`note_external_gpu_lost` names no
-device; the guide tells the app not to).
+host's device, so the host must stop calling it.
 
 *On Android* (`android-gpu`) the `GpuContext` and its window's `GpuSurface` share the device's
 `DeviceLife`, marked by the device-lost callback, and their polls go through it too: the wait in
@@ -409,6 +406,20 @@ device is replaced only at an `InitWindow` (`GpuContext::attach`, which also rep
 whose loss only setting up that window's swapchain brings out), so an app that loses it in the
 foreground keeps running with its last frame on the glass, and retries nothing, until its window is
 made again (Home and back). There is no limit on repeated losses across windows either.
+
+*Which external device was lost* (`shell/gpu_device/external.rs`). `ExternalGpu::loss_reporter()`
+gives an `ExternalGpuLossReporter`, a `Weak` of the stack's `Arc<Device>`, so the device's own lost
+callback can hold it without a cycle. `GpuSlot`'s `External::lives` maps each device handed over or
+reported to its one `DeviceLife`, whatever the order: a report marks that entry only, so a late one
+from a replaced device leaves its successor alone, and one that comes before the handover, or before
+the replacement is published, is found by `external_source` when the device is taken up. A renderer
+does start on a lost device (wgpu gives device-lost errors to no error scope), so such a replacement
+is published and its windows wait on it, blank, for the next one. Devices are compared by
+`Weak::ptr_eq`, **never by `Device`'s `==`**: wgpu 30 compares ids that each `Instance` counts for
+itself, so the first devices of two instances are equal. The deprecated `note_external_gpu_lost()`
+names no device and keeps its old guess: the published device, or the configured one while nothing is
+published and no replacement waits. A loss laid by it is dropped when the same device is handed over
+again, as it may have been another's; a reported one is kept. Pins: `gpu_device_1788_tests.rs`.
 
 **The GPU render callback on the web (#1768 part 4).** Behind `rinch`'s off-by-default
 `web-gpu` feature (`dep:wgpu` with its default features, of which only `webgpu` builds on

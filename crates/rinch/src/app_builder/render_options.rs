@@ -200,6 +200,9 @@ where
     /// features and limits: letting rinch own device creation guarantees
     /// surface compatibility.
     ///
+    /// rinch does not watch this device for its loss: the app does, and says so
+    /// with [`ExternalGpu::loss_reporter`](crate::shell::desktop::ExternalGpu::loss_reporter).
+    ///
     /// # Panics
     ///
     /// [`run`](App::run) panics if the supplied adapter cannot present to
