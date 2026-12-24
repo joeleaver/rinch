@@ -448,6 +448,27 @@ fn a_platform_pointer_cancel_ends_the_surfaces_press() {
     assert!(!got.iter().any(|e| e.starts_with("pmove")), "{got:?}");
 }
 
+/// A `PointerCancel` from a runtime that names the finger taken away ends that
+/// finger's press only: another holding the surface goes on.
+#[test]
+fn a_named_pointers_cancel_leaves_another_fingers_press() {
+    let (mut app, surface, seen) = app_with_surface();
+    surface.set_pointer_events(true);
+    set_current_pointer(Some(finger(10, true)));
+    down(&mut app, (100.0, 100.0));
+    set_current_pointer(Some(finger(11, true)));
+    down(&mut app, (150.0, 100.0));
+    seen.borrow_mut().clear();
+    set_current_pointer(Some(finger(11, false)));
+    ev(&mut app, PlatformEvent::PointerCancel);
+    assert_eq!(names(&seen), ["pcancel 11"]);
+    seen.borrow_mut().clear();
+    set_current_pointer(Some(finger(10, true)));
+    moved(&mut app, (450.0, 300.0));
+    set_current_pointer(None);
+    assert_eq!(names(&seen), ["pmove 400,250 Touch 0.5"]);
+}
+
 /// Ctrl+wheel zoom direction. On desktop `delta_y` is winit's sign: a
 /// positive delta scrolls a container UP (`old_y - delta_y`), i.e. the wheel
 /// turned away from the user, which zooms IN in every browser (where it is a

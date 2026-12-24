@@ -123,6 +123,8 @@ mod release_watch_381_tests;
 #[cfg(test)]
 mod text_only_key_2848_tests;
 #[cfg(test)]
+mod touch_cancel_tests;
+#[cfg(test)]
 mod zoom_tests;
 
 pub(crate) use app_identity::*;

@@ -376,7 +376,8 @@ impl RinchRuntime {
             } => PlatformEvent::MouseLeft,
             // A touch the system stopped tracking without a release (the
             // window lost focus, a palm was rejected): the press it held is
-            // cancelled.
+            // cancelled, in a surface and in the document alike. A finger that
+            // lifted leaves too, after its release: it holds nothing by then.
             WindowEvent::PointerLeft {
                 kind: winit::event::PointerKind::Touch(finger_id),
                 ..
@@ -392,7 +393,9 @@ impl RinchRuntime {
                     primary: false,
                 };
                 self.w(role).app.cancel_surface_pointer(pointer);
-                return;
+                // Named, so only this finger's surface press is ended.
+                crate::render_surface::set_current_pointer(Some(pointer));
+                PlatformEvent::PointerCancel
             }
             // A trackpad pinch (macOS, iOS, Wayland): a `Pinch` for a
             // surface with pointer events under the cursor.

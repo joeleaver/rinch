@@ -472,7 +472,11 @@ impl RinchApp {
                 delta_y,
             } => self.on_mouse_wheel(x, y, delta_x, delta_y, &mut actions),
             PlatformEvent::PointerCancel => {
-                if self.cancel_pointer_interaction(vp_w, vp_h) {
+                let cancelled = match crate::render_surface::named_pointer() {
+                    Some(pointer) => self.cancel_named_pointer(pointer.id, vp_w, vp_h),
+                    None => self.cancel_pointer_interaction(vp_w, vp_h),
+                };
+                if cancelled {
                     actions.push(AppAction::RequestRedraw);
                 }
             }
