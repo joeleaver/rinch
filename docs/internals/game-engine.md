@@ -385,7 +385,7 @@ but returns the error, so submissions are safe. Vello polls as well: `Renderer::
 every `render_to_texture`, while an earlier frame's counters are out. So each device has one
 `DeviceLife` (`device_life.rs`), marked by its `DeviceWatch` or, for an app's device, by
 its `ExternalGpuLossReporter`, and carried by the `GpuHandle` and by every renderer on the device,
-published or not. Its `poll`, `check_frames` and `render` are the only polls in the desktop shell,
+published or not. Its `poll`, `check_frames` and `render` are the only polls in the desktop and Android shells,
 `render_surface` and the embed overlay, and do nothing once the device is lost
 (`every_poll_goes_through_the_device_life` scans the sources for others). On a lost device a frame
 is dropped without an error; no Vello frame is pending; a window whose renderer's device is lost
@@ -395,8 +395,17 @@ callbacks may never run, so do not block on one afterwards. Pins: `device_life_t
 `gpu_device_*` in `gpu_device_1788_tests.rs` and `device_loss/tests.rs`.
 What is left: a loss that a poll is the first to report (or that another thread causes between the
 check and the poll) still panics inside wgpu. The embed overlay is not told of the loss of its
-host's device, so the host must stop calling it. The Android shell polls directly
-and has none of this.
+host's device, so the host must stop calling it.
+
+*On Android* (`android-gpu`) the `GpuContext` and its window's `GpuSurface` share the device's
+`DeviceLife`, marked by the device-lost callback, and their polls go through it too: the wait in
+`GpuSurface::drop` (pressing Home on a lost device used to be able to panic there), the frame
+(`present_scene`) and `check_vello_frames`. Since the shell does not build for the host, the source
+scan is what pins this; `retry_owed_frame`'s `can_present` is host-tested. What is left there: the
+device is replaced only at an `InitWindow` (`GpuContext::attach`, which also replaces, once, one
+whose loss only setting up that window's swapchain brings out), so an app that loses it in the
+foreground keeps running with its last frame on the glass, and retries nothing, until its window is
+made again (Home and back). There is no limit on repeated losses across windows either.
 
 *Which external device was lost* (`shell/gpu_device/external.rs`). `ExternalGpu::loss_reporter()`
 gives an `ExternalGpuLossReporter`, a `Weak` of the stack's `Arc<Device>`, so the device's own lost

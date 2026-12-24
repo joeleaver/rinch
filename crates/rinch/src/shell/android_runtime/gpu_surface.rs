@@ -1,6 +1,7 @@
 //! One window's swapchain and vello's render target (`android-gpu`).
 
 use super::gpu_context::GpuContext;
+use crate::device_life::DeviceLife;
 use crate::shell::android_frame;
 
 /// One window's swapchain, and the texture vello is allowed to draw into.
@@ -183,6 +184,8 @@ pub(super) struct GpuSurface {
     /// worth of scratch buffers in it and there must only ever be one.
     pub(super) device: wgpu::Device,
     queue: wgpu::Queue,
+    /// The context's, whose device this is.
+    pub(super) life: DeviceLife,
     width: u32,
     height: u32,
     /// Keeps a hard GPU fault from becoming ~120 `error` lines a second now
@@ -310,6 +313,7 @@ impl GpuSurface {
             blitter: wgpu::util::TextureBlitter::new(&ctx.device, format),
             device: ctx.device.clone(),
             queue: ctx.queue.clone(),
+            life: ctx.life.clone(),
             width,
             height,
             faults: android_frame::PresentFaultLog::default(),
@@ -403,7 +407,15 @@ impl GpuSurface {
                         log::info!("GPU: swapchain {e:?}, reconfiguring");
                     }
                     self.reconfigure();
+                    // A loss the reconfiguring found can leave the surface
+                    // with no configuration, and asking that one for an image is a
+                    // validation error, which panics.
+                    if self.life.is_lost() {
+                        return None;
+                    }
                 }
+                // The device-lost callback has logged it, and no retry follows.
+                _ if self.life.is_lost() => return None,
                 e => {
                     if self.faults.failed() {
                         log::error!(
@@ -454,7 +466,8 @@ impl GpuSurface {
         renderer: &mut vello::Renderer,
         scene: &vello::Scene,
     ) -> bool {
-        if let Err(e) = renderer.render_to_texture(
+        if let Err(e) = self.life.render(
+            renderer,
             &self.device,
             &self.queue,
             scene,
@@ -466,6 +479,10 @@ impl GpuSurface {
                 antialiasing_method: vello::AaConfig::Area,
             },
         ) {
+            // The device-lost callback has logged it, and no retry follows.
+            if self.life.is_lost() {
+                return false;
+            }
             if self.faults.failed() {
                 log::error!(
                     "GPU render failed: {e}. The frame is owed, so the loop retries it \
@@ -513,11 +530,13 @@ impl Drop for GpuSurface {
     /// thread is still blocked waiting for this loop to acknowledge the
     /// event — is the one moment where the wait is both safe and free of
     /// anything to race against.
+    ///
+    /// A lost device is not waited for: the poll would panic, and take the
+    /// app down on the press of Home whose return replaces the device.
     fn drop(&mut self) {
-        let _ = self.device.poll(wgpu::PollType::Wait {
-            submission_index: None,
-            timeout: None,
-        });
+        let _ = self
+            .life
+            .poll(&self.device, wgpu::PollType::wait_indefinitely());
     }
 }
 
