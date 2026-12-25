@@ -437,6 +437,15 @@ pub fn mark_dom_tag(mark: &Mark) -> Option<String> {
     }
 }
 
+/// The opening `<span>` of an app's own mark, its attributes escaped.
+pub(in crate::serialize) fn span_tag(attrs: &[(&'static str, String)]) -> String {
+    let attrs: String = attrs
+        .iter()
+        .map(|(name, value)| format!(" {name}=\"{}\"", escape_attr(value)))
+        .collect();
+    format!("<span{attrs}>")
+}
+
 /// The attributes of the `<span>` an app's own mark is shown as
 /// ([`MarkSpan::write`](crate::schema::MarkSpan::write)); `None` for a mark that is not
 /// shown so, or whose value the app does not show.
@@ -511,14 +520,7 @@ pub(in crate::serialize::html) fn wrap_mark(mark: &Mark, inner: &str) -> String 
             }
         }
         _ if mark.typ.spec().span.is_some() => match mark_span_attrs(mark) {
-            Some(attrs) => {
-                let mut s = "<span".to_string();
-                for (name, value) in attrs {
-                    s.push_str(&format!(" {name}=\"{}\"", escape_attr(&value)));
-                }
-                s.push_str(&format!(">{inner}</span>"));
-                s
-            }
+            Some(attrs) => format!("{}{inner}</span>", span_tag(&attrs)),
             None => inner.to_string(),
         },
         _ => match mark.typ.spec().parse_html_tags.first() {
