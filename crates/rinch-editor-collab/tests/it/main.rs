@@ -30,6 +30,7 @@ mod parked;
 mod poison;
 mod projection_cost;
 mod remote_attr_steps;
+mod remote_caret;
 mod replace_all_2526;
 mod review3_1595_plain;
 mod review4_1595_plain;
@@ -46,5 +47,5 @@ mod undo_among_peers_1249;
 
 #[test]
 fn every_file_is_a_module() {
-    rinch_core::test_program::assert_every_file_is_a_module(env!("CARGO_MANIFEST_DIR"), 32);
+    rinch_core::test_program::assert_every_file_is_a_module(env!("CARGO_MANIFEST_DIR"), 33);
 }
