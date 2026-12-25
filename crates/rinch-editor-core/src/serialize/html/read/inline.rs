@@ -373,16 +373,24 @@ impl<'a> HtmlParser<'a> {
     /// each as the mark the schema reads `<b>`, `<em>`, `<u>`, `<s>`,
     /// `<sub>` and `<sup>` as. A known source's default text colour was
     /// taken out of its copy before this reads it (`html_sources`, #3096).
-    /// Returns the new active mark set, or `None` for a span with no style.
+    /// The marks of an app's own that read the span come first ([`MarkSpan`](crate::schema::MarkSpan)).
+    /// Returns the new active mark set, or `None` for a span that says nothing.
     pub(in crate::serialize::html) fn span_marks(
         &self,
         attributes: &[(String, String)],
         active: &[Mark],
     ) -> Result<Option<Vec<Mark>>, ReadError> {
-        let Some(style) = attr(attributes, "style") else {
-            return Ok(None);
-        };
         let mut next = active.to_vec();
+        // The app's own marks (`MarkSpan`), in name order: a mark set is a list.
+        for mt in &self.span_marks {
+            let read = mt.spec().span.map(|span| span.read);
+            if let Some(attrs) = read.and_then(|read| read(attributes)) {
+                next = with_mark(&next, Mark::new((*mt).clone(), mt.compute_attrs(&attrs)?));
+            }
+        }
+        let Some(style) = attr(attributes, "style") else {
+            return Ok((next != active).then_some(next));
+        };
         if let (Some(color), Some(mt)) = (
             parse_style(style, "color").filter(|c| is_safe_css_color(c)),
             self.schema.mark_type("text_color"),

@@ -48,6 +48,8 @@ pub(in crate::serialize) struct HtmlParser<'a> {
     pub(in crate::serialize::html) inline_leaf: HashMap<&'a str, &'a NodeType>,
     /// Inline HTML tag → mark type (`strong`/`b`→bold, `a`→link, `mark`→highlight, …).
     pub(in crate::serialize::html) marks: HashMap<&'a str, &'a MarkType>,
+    /// The mark types an app shows as a `<span>`, by name.
+    pub(in crate::serialize::html) span_marks: Vec<&'a MarkType>,
     pub(in crate::serialize::html) paragraph: &'a NodeType,
     pub(in crate::serialize::html) list_item: &'a NodeType,
     pub(in crate::serialize::html) tables: Option<TableTypes<'a>>,
@@ -168,6 +170,13 @@ impl<'a> HtmlParser<'a> {
                 marks.insert(tag.as_str(), mt);
             }
         }
+        let mut span_marks: Vec<&MarkType> = schema
+            .marks
+            .iter()
+            .filter(|(_, spec)| spec.span.is_some())
+            .filter_map(|(name, _)| schema.mark_type(name))
+            .collect();
+        span_marks.sort_by_key(|mt| mt.name());
         let paragraph = schema
             .node_type("paragraph")
             .ok_or_else(|| EditorError::HtmlParse("schema has no 'paragraph' type".into()))?;
@@ -196,6 +205,7 @@ impl<'a> HtmlParser<'a> {
             block,
             inline_leaf,
             marks,
+            span_marks,
             paragraph,
             list_item,
             tables,

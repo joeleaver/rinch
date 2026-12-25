@@ -1,11 +1,31 @@
 //! Mark types and specifications.
 
 use super::node::AttrSpec;
+use crate::model::Attrs;
 use std::collections::BTreeMap;
 
 // NOTE: the old dyn `Mark` trait was dropped in the rearchitecture (M0). The
 // concrete `Mark` value type lives in `crate::model` (M1); the schema only deals
 // in `MarkSpec` (the *specification* of a mark type), never a mark instance.
+
+/// How a mark type of an app's own is shown and copied: as a `<span>` with the
+/// attributes `write` gives, read back by `read` (ProseMirror's `toDOM` and
+/// `parseDOM`). The editor's view, the copied HTML and `node_to_html` all write it, so
+/// they agree. Function pointers, so a spec stays `Clone` and `Debug`.
+///
+/// Both ends see values nobody checked (a `DocNode`, a collaboration peer, a page's
+/// markup), so both refuse what they do not know.
+#[derive(Debug, Clone, Copy)]
+pub struct MarkSpan {
+    /// The attributes of the `<span>` for a mark with these attributes (`style` is the
+    /// declarations as text), or `None` for a value that is not shown: its text is then
+    /// written without the mark, which the document keeps. Values are escaped by the
+    /// writer; that a `style` holds only the CSS meant is up to this function.
+    pub write: fn(&Attrs) -> Option<Vec<(&'static str, String)>>,
+    /// The mark a pasted or loaded `<span>` with these attributes (names lower-case)
+    /// makes, or `None`. One `<span>` may make several marks.
+    pub read: fn(&[(String, String)]) -> Option<Attrs>,
+}
 
 /// Specification for a mark type in the schema.
 #[derive(Debug, Clone)]
@@ -36,10 +56,16 @@ pub struct MarkSpec {
     /// None = excludes nothing.
     /// Some("") = excludes all other marks.
     /// Some("bold italic") = excludes specific marks (space-separated).
+    /// A mark type with attributes that names itself here can be on a text once only:
+    /// adding it with other attributes replaces the one that is there.
     pub excludes: Option<String>,
 
     /// HTML tags to parse as this mark (e.g., ["strong", "b"])
     pub parse_html_tags: Vec<String>,
+
+    /// How a mark type of an app's own is shown and copied. `None` for the marks this
+    /// crate knows, and for one shown as the first of [`Self::parse_html_tags`].
+    pub span: Option<MarkSpan>,
 }
 
 impl MarkSpec {
@@ -52,6 +78,7 @@ impl MarkSpec {
             inclusive: true,
             excludes: None,
             parse_html_tags: Vec::new(),
+            span: None,
         }
     }
 
@@ -64,6 +91,7 @@ impl MarkSpec {
             inclusive: true,
             excludes: None,
             parse_html_tags: Vec::new(),
+            span: None,
         }
     }
 
@@ -105,6 +133,12 @@ impl MarkSpecBuilder {
     /// Set HTML tags that parse to this mark.
     pub fn parse_html(mut self, tags: Vec<String>) -> Self {
         self.spec.parse_html_tags = tags;
+        self
+    }
+
+    /// Show and copy this mark as a `<span>` (see [`MarkSpan`]).
+    pub fn span(mut self, span: MarkSpan) -> Self {
+        self.spec.span = Some(span);
         self
     }
 

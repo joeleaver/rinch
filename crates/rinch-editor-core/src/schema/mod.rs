@@ -15,7 +15,7 @@ pub use data_attrs::{
     RESERVED_DATA_ATTR_PREFIXES, RESERVED_DATA_ATTRS, app_data_attrs, is_app_data_attr,
     is_data_attr_name, is_reserved_data_attr, kept_data_attrs,
 };
-pub use mark::{MarkSpec, MarkSpecBuilder};
+pub use mark::{MarkSpan, MarkSpec, MarkSpecBuilder};
 pub use node::{AttrSpec, MarkSet, NodeSpec, NodeSpecBuilder};
 
 use crate::model::AttrValue;

@@ -30,8 +30,8 @@ pub mod text;
 #[cfg(feature = "serde")]
 pub use doc_json::{DocMark, DocNode, JsonAttr};
 pub use html::{
-    CLIPBOARD_MARK, HtmlFallbackGuard, PasteEnd, clipboard_slice, mark_dom_tag, node_dom_tag,
-    node_to_html, set_html_fallback, slice_from_html, slice_from_pasted_html,
+    CLIPBOARD_MARK, HtmlFallbackGuard, PasteEnd, clipboard_slice, mark_dom_tag, mark_span_attrs,
+    node_dom_tag, node_to_html, set_html_fallback, slice_from_html, slice_from_pasted_html,
     slice_from_pasted_html_ending, slice_to_html,
 };
 #[doc(hidden)]
