@@ -55,7 +55,8 @@ pub fn fetch(request: Request, on_done: impl HttpCallback) {
 /// connection pool and timeouts. rinch's `NetworkImageLoader` uses this so image
 /// loads reuse the app's session instead of a fresh, cookie-less agent per call.
 ///
-/// The limits on silence apply (see the [module docs](self)).
+/// Only silence is limited: a request that stops moving fails within a minute, one that
+/// keeps moving takes the time it needs.
 pub fn fetch_blocking(request: Request) -> Result<Response, HttpError> {
     match request.credentials {
         // `Omit`: use a throwaway agent with its own empty cookie jar, so no
