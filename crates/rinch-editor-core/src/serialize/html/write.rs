@@ -449,7 +449,7 @@ pub(in crate::serialize) fn span_tag(attrs: &[(&'static str, String)]) -> String
 /// The attributes of the `<span>` an app's own mark is shown as
 /// ([`MarkSpan::write`](crate::schema::MarkSpan::write)); `None` for a mark that is not
 /// shown so, or whose value the app does not show.
-pub fn mark_span_attrs(mark: &Mark) -> Option<Vec<(&'static str, String)>> {
+pub fn mark_span_attrs(mark: &Mark) -> Option<crate::schema::SpanAttrs> {
     (mark.typ.spec().span?.write)(&mark.attrs)
 }
 

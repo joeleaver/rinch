@@ -8,6 +8,9 @@ use std::collections::BTreeMap;
 // concrete `Mark` value type lives in `crate::model` (M1); the schema only deals
 // in `MarkSpec` (the *specification* of a mark type), never a mark instance.
 
+/// The attributes of a `<span>`, by name: what [`MarkSpan::write`] gives.
+pub type SpanAttrs = Vec<(&'static str, String)>;
+
 /// How a mark type of an app's own is shown and copied: as a `<span>` with the
 /// attributes `write` gives, read back by `read` (ProseMirror's `toDOM` and
 /// `parseDOM`). The editor's view, the copied HTML and `node_to_html` all write it, so
@@ -21,7 +24,7 @@ pub struct MarkSpan {
     /// declarations as text), or `None` for a value that is not shown: its text is then
     /// written without the mark, which the document keeps. Values are escaped by the
     /// writer; that a `style` holds only the CSS meant is up to this function.
-    pub write: fn(&Attrs) -> Option<Vec<(&'static str, String)>>,
+    pub write: fn(&Attrs) -> Option<SpanAttrs>,
     /// The mark a pasted or loaded `<span>` with these attributes (names lower-case)
     /// makes, or `None`. One `<span>` may make several marks.
     pub read: fn(&[(String, String)]) -> Option<Attrs>,
