@@ -430,8 +430,27 @@ pub fn mark_dom_tag(mark: &Mark) -> Option<String> {
         "link" => Some("a".to_string()),
         "text_color" => Some("span".to_string()),
         "highlight" => Some("mark".to_string()),
-        _ => mark.typ.spec().parse_html_tags.first().cloned(),
+        _ => match mark.typ.spec().span {
+            Some(_) => mark_span_attrs(mark).map(|_| "span".to_string()),
+            None => mark.typ.spec().parse_html_tags.first().cloned(),
+        },
     }
+}
+
+/// The opening `<span>` of an app's own mark, its attributes escaped.
+pub(in crate::serialize) fn span_tag(attrs: &[(&'static str, String)]) -> String {
+    let attrs: String = attrs
+        .iter()
+        .map(|(name, value)| format!(" {name}=\"{}\"", escape_attr(value)))
+        .collect();
+    format!("<span{attrs}>")
+}
+
+/// The attributes of the `<span>` an app's own mark is shown as
+/// ([`MarkSpan::write`](crate::schema::MarkSpan::write)); `None` for a mark that is not
+/// shown so, or whose value the app does not show.
+pub fn mark_span_attrs(mark: &Mark) -> Option<crate::schema::SpanAttrs> {
+    (mark.typ.spec().span?.write)(&mark.attrs)
 }
 
 /// The HTML tag a node type serializes to: its first `parse_html_tags` entry, or
@@ -500,6 +519,10 @@ pub(in crate::serialize::html) fn wrap_mark(mark: &Mark, inner: &str) -> String 
                 )
             }
         }
+        _ if mark.typ.spec().span.is_some() => match mark_span_attrs(mark) {
+            Some(attrs) => format!("{}{inner}</span>", span_tag(&attrs)),
+            None => inner.to_string(),
+        },
         _ => match mark.typ.spec().parse_html_tags.first() {
             Some(tag) => format!("<{tag}>{inner}</{tag}>"),
             None => inner.to_string(),

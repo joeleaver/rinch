@@ -176,7 +176,12 @@ pub(super) fn apply_mark_attrs(dom: &NodeHandle, mark: &Mark) {
                 dom.set_style("background-color", color);
             }
         }
-        _ => {}
+        // An app's own mark (`MarkSpan`).
+        _ => {
+            for (name, value) in mark_span_attrs(mark).unwrap_or_default() {
+                dom.set_attribute(name, &value);
+            }
+        }
     }
 }
 

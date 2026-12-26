@@ -179,7 +179,7 @@ pub use crate::render_surface::{
 pub use crate::editor::{
     CaretFrom, Editor, EditorHandle, EditorKey, ImageHover, LinkClick, LinkHover, LinkSpan,
     MarginAnchor, MarginAssoc, MarginAt, MarginLine, NodeViewCtx, NodeViewRegistration,
-    NodeViewSpec, ScrollAlign, create_editor,
+    NodeViewSpec, ScrollAlign, create_editor, create_editor_with_schema,
 };
 
 // Collaborative editing (M9): the editor's collab error type + the thread-safe
