@@ -16,7 +16,7 @@
 //! have its parent's inherited values, whatever the others show.
 //!
 //! A failure prints the shortest script found that still fails. By hand, more
-//! seeds: `SPARSE_TICK_SEEDS=<first>..<end>`.
+//! seeds: `SPARSE_TICK_SEEDS=<first>:<end>`.
 //!
 //! **Left out**, being known and separate:
 //! - #3914, keyframe stops relative to the parent under an animated parent:
