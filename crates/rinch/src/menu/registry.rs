@@ -291,7 +291,8 @@ pub(crate) fn dispatch_menu_event(menu_id: &str) -> bool {
 /// The one copy of "only reclaim what is still yours", shared by
 /// [`prune_callback`] and [`MenuRegistration::drop`]. Menu ids come from
 /// several sources (`rinch-menu-{N}`, the ksni backend's `ksni-{N}`) into one map,
-/// so identity — not the key — is the discriminator: without it an earlier release would clobber a later registration.
+/// so identity — not the key — is the discriminator: without it
+/// an earlier release would clobber a later registration.
 pub(super) fn take_callback_if_ours(
     map: &mut HashMap<String, Rc<MenuCallback>>,
     menu_id: &str,
