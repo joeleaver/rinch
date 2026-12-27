@@ -52,9 +52,10 @@ that never returns.
    on the GPU delays every later submit, the surface's included.
 6. **A device lost while the interface is stuck.** The interface rebuilds the
    device, so the picture stays at its last frame until it returns.
-7. **Layer-shell windows** on the GPU renderer: no presenter, and no interface
-   thread, without a winit fork change
-   ([why](#who-may-commit-a-wayland-surface)).
+7. **Layer-shell windows** on the GPU renderer (panels, wallpapers and, on
+   Wayland, `non_activating` overlays): they get no presenter, and an app with an
+   interface thread cannot open them, without a winit fork change
+   ([why, and what happens instead](#who-may-commit-a-wayland-surface)).
 
 ## What was measured
 
@@ -201,14 +202,16 @@ queue, so `set_visible(true)` then a question about the window keeps its order.
 ```rust
 enum ToPresenter {              // one mailbox slot each; the newest replaces
     Ui(UiFrame),                // from the interface
-    SurfaceFrame(SurfaceId, TextureSource),     // from any thread, through the registrar
+    SurfaceFrame(SurfaceId),    // from any thread: the surface's slot holds a newer frame
     Os { size, scale, visible },                // from the event thread
     Vsync(PresentMode), Pace(Option<SurfaceId>),
     Commit,                     // apply state the event thread staged (Wayland)
+    Composited { copies: bool, hooks: Arc<[FrameHook]> }, // who wants composited frames
     Capture(Sender<Pixels>), Stop,
 }
 enum FromPresenter {            // to the interface's queue
     Taken(UiSlot),              // paint the next one
+    Composited,                 // a copy waits in the composited queue
     DeviceLost(Generation), Status(SurfaceId, SurfaceStatus), Ended,
 }
 ```
@@ -229,7 +232,7 @@ interface has handled, so facts and events always agree.
 | `vsync`, `presentation` | interface state; `set_vsync` posts to the presenter |
 | `set_window_title`, size, position, cursor, minimise and all other setters; IME area; input region | posted |
 | Move and resize drags (`drag_window`) | posted. The OS wants the press still held, so a stuck interface starts none |
-| `open_window`, `open_popup` | the handle is answered at once as today (the window is made later in the loop); making it is a round trip |
+| `open_window`, `open_popup` | the handle is answered at once as today (the window is made later in the loop); making it is a round trip. A [refused layer window](#who-may-commit-a-wayland-surface) closes its handle then |
 | Clipboard | unchanged: it has its own thread, with blocking, timed and asynchronous forms |
 | `open_url`, notifications | unchanged (worker threads); on macOS and iOS notifications are posted |
 | File and message dialogs, blocking form | round trip. The event thread shows the dialog without waiting and answers when it closes; where the platform's dialog runs a nested loop on that thread (Windows, macOS), that loop still dispatches window events |
@@ -266,7 +269,7 @@ pub(crate) struct UiFrame {
     slot: UiSlot, base_color: Color, transparent: bool,
     split: Option<SplitSnapshot>,       // SplitFrame's Kept regions, shared textures
     layers: Vec<LayerSnapshot>,         // composite layers, as set_composite_layers
-    surfaces: Vec<SurfacePlace>,        // id, rect, clip, wanted size, base or split
+    surfaces: Vec<SurfacePlace>,        // id, its slot (Arc), rect, clip, wanted size, base or split
 }
 ```
 
@@ -295,16 +298,39 @@ pub struct SurfaceTexture { pub texture: wgpu::Texture, pub view: wgpu::TextureV
                             pub size: (u32, u32), pub generation: u64, pub token: u64 }
 ```
 
-**A texture is free when it has been replaced and the last composite that reads
-it has been submitted**, or when it was replaced before being shown. No wait for
-the GPU is needed: one queue runs submissions in order, so whatever the producer
-submits next runs after that composite. `token` is the app's own number. When
-the surface unmounts, its window closes or hides, or the device is lost, the
-texture shown last is freed as well. A texture given through `set_texture_source` never appears in `take_free`.
+**The newest texture belongs to the surface, not to the presenter.** Each surface
+has a slot, shared by its handle, its registrars and the frames that place it.
+The slot keeps the newest texture until another replaces it. Everyone who reads
+it (the presenter, an in-line composite, a read-back, an interface paint that
+draws it in its scene) takes a *hold* from the slot: a counted reference, kept
+until the submission that reads the texture has been made.
 
-`publish` takes only its own mailbox's lock. Today's `readback_on` holds
-`texture_source` locked while it waits for the GPU (`render_surface/gpu_frames.rs`);
-P2 makes it clone the texture out first, so no caller waits for that.
+**A texture is free when it has been replaced and no hold on it is left.** One
+replaced before anything read it is free at once. No wait for the GPU is needed:
+one queue runs submissions in order, so whatever the producer submits next runs
+after the last read. `token` is the app's own number. A texture given through
+`set_texture_source` never appears in `take_free`, but it does replace a
+published one.
+
+| Event | The newest texture | Textures already replaced |
+|---|---|---|
+| Hide, then show | **stays in the slot, not free**; the new presenter shows it | free when the old presenter has dropped its holds |
+| Unmount, or the window closes | stays: the app may mount the handle again, as today | the same |
+| The last `RenderSurfaceHandle` is dropped | free: nothing can show it again | the same |
+| The device is replaced | free, with its old generation, to be dropped | the same |
+
+So a producer that publishes only when something changes need not publish again
+after a hide, an unmount or a new window. It must after a lost device, as today.
+A new presenter needs no special start: its first `UiFrame` places the surfaces,
+and it takes the newest texture from each one's slot.
+
+`publish` and `take_free` take only the slot's lock, for a swap; the presenter
+takes a hold under it and lets go of the lock before using wgpu. Today's
+`readback_on` holds `texture_source` locked while it waits for the GPU
+(`render_surface/gpu_frames.rs`). P2 makes it take a hold first and release the
+lock. The hold ends when the copy is submitted, not when the lock is released: until
+then the texture counts as in use, though it may have been replaced. It need not
+last through the wait for the mapped buffer.
 
 A producer that writes one texture over and over and calls `notify_frame_ready`
 still works: the presenter shows its content as of the composite.
@@ -362,7 +388,15 @@ Wayland. So hiding is `Stop`, `Ended`, then destroying the window, and showing
 makes a new window, `wgpu::Surface` and presenter; the renderer is kept, as today
 (`parked_renderer`). Where the interface is the event thread the old window waits
 for `Ended` in a list of closing windows, and a show meanwhile does not wait for
-it. Without a presenter, a timer on the interface frees textures at the rate below.
+it.
+
+Hiding does not touch the surfaces' slots, as `hide_window` leaves
+`texture_source` alone today. The old presenter drops its holds before `Ended`; the
+newest textures stay, and the new presenter shows them. A frame painted while
+hidden (`prepare_current_window`) finds them too. A texture published while the
+window is hidden replaces the newest one, and the replaced one is freed by a timer
+on the interface, at the rate below. The same timer serves an unmounted surface.
+`is_visible()` is false for both.
 
 **A minimised or occluded window** keeps its presenter. The event thread reports
 the state straight to it, and it parks. While parked:
@@ -378,13 +412,16 @@ the fifo barrier); the presenter then waits on that alone, which blocks nobody.
 
 ### A lost device
 
-The presenter stops acquiring, reports `DeviceLost`, and drops its textures of
-that generation. The interface rebuilds as today (`rinch_runtime/device_loss.rs`).
-The old presenter ends first, dropping its surface, since a window can have only
-one. The new `wgpu::Surface` is made on the event thread and handed to a new
-presenter. Textures and frames of the old generation are refused by number.
-Producers learn through `gpu_generation()` as today, and textures in their pool
-come back from `take_free` with the old generation so they can be dropped.
+The presenter stops acquiring, reports `DeviceLost`, and drops its holds and
+textures of that generation. The interface rebuilds as today
+(`rinch_runtime/device_loss.rs`). The old presenter ends first, dropping its
+surface, since a window can have only one. The new `wgpu::Surface` is made on the
+event thread and handed to a new presenter. Textures and frames of the old
+generation are refused by number. Producers learn through `gpu_generation()` as
+today. A slot gives up its newest texture when that is of a replaced device, mounted
+or not, so all of a producer's textures come back from `take_free` with the old
+generation and can be dropped. The surface is empty until the producer publishes on
+the new device.
 
 ### Who may commit a Wayland surface
 
@@ -406,12 +443,55 @@ making it in two cases:
 - **Layer-shell windows**, from many places: the setters (`window/mod.rs:515`,
   `window/state.rs:587`, `:595`) and winit's own handling of a configure and of size
   markers (`layer_step`, `window/state.rs:651`), which runs on the event thread
-  whenever the compositor likes. rinch cannot order those against a present on
-  another thread. So **a layer window has no presenter** (P3, P4), and with an
-  interface thread a GPU layer window is refused: `try_run_on_interface_thread`
-  returns `RunError::Unsupported` for a main window with that role, and
-  `open_window` fails as it does for a role the platform lacks. Lifting this takes a
-  fork change that leaves the commit to rinch; it is a follow-up, not a stage.
+  whenever the compositor likes. rinch cannot order those against a GPU present on
+  another thread. So a layer window on the GPU renderer must be presented on the
+  event thread, or not exist.
+
+**Which windows are layer windows.** Those for which `uses_layer_shell`
+(`shell/layer_shell.rs`) says so: on Wayland, `wayland_layer`,
+`wayland_layer_shell: Some(true)`, and **`non_activating` overlays**, unless they
+set `wayland_layer_shell: Some(false)`. Where the compositor has no layer shell
+(GNOME) they become toplevels, as today, and count as toplevels below.
+
+**With the presenter thread (P3, P4)** a layer window works as today: it is
+presented in line, on the event thread, and that is logged once. The choice is made
+for each OS window when it is made, from the role it got (`surface_kind_of`).
+
+`set_current_window_layer` can turn a toplevel into a layer window. Today
+`set_layer_surface` hides and shows it in one call. A window with a presenter does
+it in steps: send `Stop`; on `Ended` destroy the old window; then make the layer
+window, in line. The event loop does not wait meanwhile. A second call only replaces
+the stored configuration, and a hide cancels the making. If `Ended` has not come in
+2 s, the old window is leaked as in [Closing](#closing-and-shutdown) and the new one
+is made. On a hidden window the configuration is stored, and the next show makes a
+layer window without a presenter.
+
+**With an interface thread (E4)** a layer window on the GPU renderer is
+**refused**. It must not become a toplevel instead: a wallpaper or panel would
+cover the desktop. The refusal applies when `uses_layer_shell` is true, the
+compositor offers the layer shell, and `renderer::resolved()` is not `Software`. An
+`Auto` that would fall back to software is refused too, so the answer is the same
+on every machine. Until E5, layer windows on the software renderer are refused as
+well. One function decides, before any OS window is made:
+
+| Asked through | What happens |
+|---|---|
+| The main window's props, also with `visible: false` | `try_run_on_interface_thread` returns `RunError::Unsupported` (a new variant); `run_on_interface_thread` logs it and exits with status 1, as `App::run` does with a `RunError` |
+| `open_window`, the `Window` element | The handle is returned as today. When its turn to be made comes, the window is not made and its content is never built: an error is logged, and `window_handle::note_closed` runs. So `is_open()` turns false, it leaves `windows()`, `on_closed` runs once where there is one (the `Window` element), and `on_close_requested` is not asked. This is what `refuse_stale_output` (`open_windows.rs`) does today for an output that is gone |
+| `set_current_window_layer`, `WindowHandle::set_layer` | An error is logged and nothing else changes: the window stays the toplevel it is, shown or hidden. The check comes before the configuration is stored, or the next show would make a layer window, and before the check for an output that is gone, which closes the window |
+
+The error names the window, the reason and the ways out: `App::run`,
+`App::renderer(Renderer::Software)` (from E5), and for an overlay
+`wayland_layer_shell: Some(false)` (a toplevel, which can take the keyboard) or
+`App::prefer_x11(true)`.
+
+`window_roles().layer_shell` answers `false` wherever layer windows are refused, since
+a window that asks for a layer surface does not get one. An app that asks first, as
+the docs of `window_roles` tell wallpapers to, then opens nothing. The refusal itself reads the compositor's own
+list, not this answer.
+
+Lifting the limit takes a fork change that leaves the commit to rinch; it is a
+follow-up, not a stage.
 
 Viewports and window geometry set by the event thread are state that the
 presenter's next commit applies. An input region staged for a frame (#2741) is set
@@ -424,20 +504,35 @@ Its handlers (`composited_frame.rs`) are `Rc` closures in a thread-local, called
 the interface thread with each composited frame just before its present. On the
 presenter's thread that list is empty, so a recorder would silently stop. Instead:
 
-- **While a handler is registered,** the presenter copies each composited frame
-  into one of three textures and posts it. The interface calls the handlers with it,
-  in order, as today, but after the present and not before it. If the interface
-  falls three frames behind, the oldest is dropped and a counter says so. With no
-  handler nothing is copied.
+- **The presenter is told.** The interface sends `Composited { copies: true, .. }`
+  when the first handler is registered, `copies: false` when the last one goes, and
+  the current value to each new presenter, so a hide and show keeps the handlers.
+  With `copies: false` nothing is copied.
+- **The frame comes back through a queue.** The presenter copies each composited
+  frame into one of three textures, puts it in a small queue both threads can
+  reach, with its size, format, alpha kind and device, and sends `Composited` as a
+  wake. The interface takes the frames out one at a time, in order, and calls the
+  handlers with each. This is after the present and not before it.
+- **A copy is never overwritten while a handler uses it.** A copy the interface has
+  taken is in use until the handlers have returned and their `encoder` has been
+  submitted. If no copy is unused, the presenter takes back the oldest one *still in
+  the queue*, drops that frame, and a counter says so. The interface has at most one
+  taken, so there is always one to use, and the presenter never waits.
+- **At the end** (`Ended`) the interface delivers what is still queued. After a lost
+  device it drops it.
 - **An added `Send` form,** `on_frame_composited_on_presenter`, runs on the
-  presenter's thread before the present and misses none (P4). Without a presenter it
-  runs where the other does.
+  presenter's thread before the present and misses none (P4). Its handlers are the
+  `hooks` of the message. Without a presenter it runs where the other does.
 
 ### Software renderer, embedding, Android
 
 The software renderer has no presenter; `presenter_thread(true)` logs once and
-changes nothing. In E4 it presents on the interface thread, which is then the
-window's only committer. On Wayland its frame callback (`shell/soft_pacing.rs`)
+changes nothing. In E4 it presents on the interface thread. The event thread may
+still commit the same `wl_surface`: for an input region, and in winit's own code for
+a layer window (E5). That is safe here, unlike on the GPU: shared-memory buffers
+carry no sync points, so no commit can part a buffer from them. At worst such a
+commit shows a finished buffer a moment before the interface's own commit gives its
+damage. On Wayland its frame callback (`shell/soft_pacing.rs`)
 comes today from winit's `pre_present_notify`; posted to another thread, that
 request could miss the commit it belongs to. So E4 uses the presenter's own
 callback queue there too. `RinchContext` hosts present for themselves. Android keeps its
@@ -643,10 +738,12 @@ E2 ─► E3 ────────────────────┘
 E1, P2 ─► W1
 ```
 
-**In parallel:** P2, E1 and E2 can start now, in different files. P1 starts when
-#3891 has merged (it moves the code that calls #3891's `configure` and `submit`).
-P1 and E2 both touch `rinch_runtime/paint.rs` and `lifecycle.rs`, so whichever
-lands second merges `develop` first. E4 also waits for #3895.
+**In parallel:** P2, E1 and E2 can start now. P1 starts when #3891 has merged (it
+moves the code that calls #3891's `configure` and `submit`). P1 and E2 both touch
+`rinch_runtime/paint.rs` and `lifecycle.rs`, and P1 and P2 both touch
+`shell/desktop/present.rs`, `split_frame/mod.rs` and `paint/gpu.rs` (P2 only to
+carry holds), so whichever lands second merges `develop` first. E4 also waits for
+#3895.
 
 Each stage is one PR (E4 and E5 may be two), adds to `docs/internals/` and the
 guide, and leaves every perf baseline unchanged unless stated.
@@ -654,7 +751,7 @@ guide, and leaves every perf baseline unchanged unless stated.
 ### P1. Separate painting from presenting, on one thread
 
 - **Files:** new `shell/presenter/{mod,ui_frame,present}.rs`; `shell/desktop/
-  {mod,present,paint,partial_frame}.rs`; `rinch_runtime/paint.rs`;
+  {mod,present,paint,partial_frame}.rs`; `rinch_runtime/paint.rs` and `paint/gpu.rs`;
   `split_frame/mod.rs` (a `SplitSnapshot` of `Arc`ed slices).
 - **What:** `WindowPresenter` owns surface, configuration, compositor and
   composited texture. The renderer produces a `UiFrame`; `present(UiFrame)` is
@@ -667,34 +764,47 @@ guide, and leaves every perf baseline unchanged unless stated.
 
 ### P2. Free answers from the registrar
 
-- **Files:** `render_surface/{gpu_types,frames,registry,redraw}.rs`, new
-  `render_surface/texture_slots.rs`.
-- **What:** `publish`, `take_free`, `on_free`, `is_visible`, working with today's
-  in-line present. **Usable by itself:** an app can keep two or three textures
-  safely from any thread.
-- **Tests:** free only after the replacing composite's submit; replaced unseen is
-  free at once; old generation refused; `on_free` may call `publish`; hidden
-  windows free one a second; the four calls from another thread.
+- **Files:** `render_surface/{gpu_types,gpu_frames,frames,handle,registry,redraw}.rs`,
+  new `render_surface/texture_slots.rs`; `rinch_runtime/paint/gpu.rs`,
+  `split_frame/mod.rs` and `shell/desktop/present.rs` (a `GameViewport`'s hold goes
+  with its view until the composite is submitted, also when the present is held).
+- **What:** the slot and its holds; `publish`, `take_free`, `on_free`, `is_visible`,
+  working with today's in-line present; the read-back without the lock. **Usable by
+  itself:** an app can keep two or three textures safely from any thread.
+- **Tests:** a replaced texture is free only after the last submit that reads it;
+  one replaced between a read-back's hold and its submit is not free yet; replaced
+  unseen is free at once; **one texture published, then hide and show, or unmount and
+  mount: it is never reported free and is drawn again**; dropping the last handle
+  frees it; old generation refused, and the newest returned after a loss; `on_free`
+  may call `publish`; hidden windows free one replaced texture a second; the four
+  calls from another thread.
 - **Done when:** `examples/gpu-surface` runs a three-texture producer.
 - **API:** additions only.
 
 ### P3. The presenter thread
 
 - **Files:** `shell/presenter/{thread,mailbox,ui_ring,pacing,size}.rs`;
-  `app_builder/window_options.rs`; `rinch_runtime/{lifecycle,window_events,
-  device_loss,input_region}.rs`; `rinch_runtime/main_window/appearance.rs` (hide and
-  show); `render_surface/{frames,gpu_types,redraw}.rs`; `split_compositor.rs` (sizes);
-  `composited_frame.rs`; `shell/frame_pacing.rs` (the callback queue).
+  `app_builder/window_options.rs`;
+  `rinch_runtime/{lifecycle,window_events,device_loss,input_region}.rs`;
+  `rinch_runtime/main_window/{appearance,layer_surface}.rs` (hide, show, a new
+  role); `render_surface/{frames,gpu_types,redraw}.rs`; `split_compositor.rs`
+  (sizes); `composited_frame.rs`; `shell/frame_pacing.rs` (the callback queue).
 - **What:** `App::presenter_thread(true)` for toplevel windows on the GPU
   renderer, opaque or transparent. Size, hiding, loss, input
   regions, `on_frame_composited` and closing as above. Popups,
-  overlays and layer windows stay in line. `RenderSurface` textures from a
+  overlays and layer windows stay in line; a toplevel that becomes a layer window
+  ends its presenter first. `RenderSurface` textures from a
   registrar take the split route instead of today's CPU read-back
   (`render_surface/frames.rs::surface_route`).
 - **This is the first stage with the result,** for the picture.
 - **Tests:** with a fake target (no GPU, landing tier): mailbox order, ring damage,
   size rules, minimised, hide then show before `Ended`, stop during each wait, no
-  `commit: true` from a window with a presenter. On lavapipe under Xvfb: the [stuck
+  `commit: true` from a window with a presenter; a surface that published once is in
+  the new presenter's first frame after a show; `set_current_window_layer` makes the
+  layer window only after `Ended`, and without a presenter; a composited copy held by
+  a handler is not written while more than three frames pass, and the drops are
+  counted; a handler registered after the presenter started, and one kept over a hide
+  and show, get frames. On lavapipe under Xvfb: the [stuck
   test](#the-test-of-the-result), picture half; pixels equal to in-line presenting; a texture of
   another size fills its slot with no interface repaint; a composited-frame handler
   gets every frame of a slow run.
@@ -705,15 +815,33 @@ guide, and leaves every perf baseline unchanged unless stated.
 
 ### P4. Pace, status, remaining windows
 
-- **Files:** `shell/presenter/{pacing,uploads}.rs`, `render_surface/{component,writer}.rs`,
-  `split_frame/mod.rs`, `composited_frame.rs`, `rinch_runtime/{popups,debug}.rs`.
+- **Files:** `shell/presenter/{pacing,uploads}.rs`,
+  `render_surface/{component,writer,frames}.rs`, `split_frame/mod.rs`,
+  `rinch-dom/src/paint/surface_frames.rs`, `app/render_surfaces.rs`,
+  `rinch_runtime/paint/gpu.rs`, `composited_frame.rs`,
+  `rinch_runtime/{popups,debug}.rs`.
 - **What:** `set_pace`, `SurfaceStatus { Presented, InScene(reason), Hidden }`,
-  popups and overlays, screenshots, `on_frame_composited_on_presenter`. **CPU
-  frames:** `SurfaceWriter` and video frames go to the presenter's mailbox and it
-  uploads them (`split_frame`'s `upload_split_frames` moves there), so they too stop
-  depending on the interface.
+  popups, overlays that are not layer windows, screenshots,
+  `on_frame_composited_on_presenter`.
+- **CPU frames** stop depending on the interface too. The presenter reads the newest
+  frame from the surface's own buffer, which like a texture slot outlives a hide, and
+  uploads it when its serial is new. The work:
+  - *Video and `GameViewport`* are split already. `upload_split_frames` moves to the
+    presenter.
+  - *A `RenderSurface` fed by a `SurfaceWriter`* is not: `paint_surface_frame`
+    offers only GPU images to `split_surface`, and paints CPU pixels in line. In a
+    window with a presenter it must offer the CPU frame too, with its size and
+    `straight_alpha: true` (which also counts the upload towards the memory cap). If
+    refused, it is painted in line as today. Once split, a new frame is no damage
+    (`paint/gpu.rs` marks every collected one today); a new size is, so that the
+    slice is made again.
+  - `SurfaceWriter::submit_frame` copies the pixels while holding the buffer's lock.
+    It must fill a spare buffer first and swap it in, or the presenter waits for the
+    copy.
 - **Tests:** ride-along and the 100 ms fallback on a fake clock; a refused surface
-  reports why; `SurfaceWriter` frames go on with the interface stuck.
+  reports why; `SurfaceWriter` frames of a `RenderSurface` and of a `GameViewport` go
+  on with the interface stuck; a split CPU frame has the pixels of the in-line one,
+  half-transparent texels included.
 - **Done when:** ui-zoo-desktop runs wholly on it, screenshots equal to in-line.
 - **API:** additions only.
 
@@ -756,14 +884,21 @@ guide, and leaves every perf baseline unchanged unless stated.
 ### E4. The interface thread, on Linux
 
 - **Files:** new `shell/interface_thread/{mod,relay,run,shutdown}.rs`;
-  `app_builder/launch.rs`; `rinch_runtime/{entry,app_handler,wake}.rs`;
+  `app_builder/launch.rs`; `rinch_runtime/{entry,app_handler,wake,open_windows,
+  native_events}.rs`, `shell/run_error.rs` and `window_roles.rs` (the refusal);
   `shell/soft_pacing.rs`.
 - **What:** `run_on_interface_thread`, one or more toplevel windows, X11 and
   Wayland, both renderers, raw input on the event thread, `on_unresponsive`,
-  shutdown. On other systems it returns `RunError::Unsupported` until E6.
+  shutdown, and the [refusal of layer windows](#who-may-commit-a-wayland-surface). On
+  other systems it returns `RunError::Unsupported` until E6.
+  `open_popup` answers `PopupError::Unsupported` until E5.
 - **Tests:** the [stuck test](#the-test-of-the-result), whole; closing while an
   update runs, while the presenter waits and with a dialog open; a panic on the
-  interface thread; `ask_event_thread` on the event thread fails its assertion.
+  interface thread; `ask_event_thread` on the event thread fails its assertion. The
+  refusal, each way of asking: `wayland_layer` and `non_activating`, as main window
+  and through `open_window` (no OS window made, `on_closed` once), and
+  `set_current_window_layer` on a shown and a hidden toplevel (still a toplevel after
+  the next show); no refusal on X11 or without a layer shell.
 - **Done when:** they pass, and ui-zoo-desktop and `gpu-surface` run on it on Xvfb,
   KWin and sway.
 - **API:** additions only (`RunError` is `#[non_exhaustive]`).
@@ -771,7 +906,8 @@ guide, and leaves every perf baseline unchanged unless stated.
 ### E5. Parity on Linux
 
 - **What:** popups, overlays, software layer windows, file drops, IME,
-  accessibility, activation, tray and hotkeys from the interface thread.
+  accessibility, activation, tray and hotkeys from the interface thread. Layer windows
+  on the GPU renderer stay refused.
 - **Files:** `rinch_runtime/{popups,a11y_events,activation,file_dialogs}.rs`,
   `shell/os_file_drag.rs`, `shell/event_host/`.
 - **Done when:** the live tests that `scripts/isolated-session.sh` runs pass with
