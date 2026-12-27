@@ -21,8 +21,10 @@ pub(super) fn take(calls: &Calls) -> Vec<&'static str> {
 }
 
 #[derive(Debug, Default)]
-pub(super) struct TestWindow {
+pub(crate) struct TestWindow {
     pub(super) calls: Calls,
+    /// What the calls with arguments were given, as `Debug` prints it.
+    pub(super) given: Arc<Mutex<Vec<String>>>,
 }
 
 impl TestWindow {
@@ -31,6 +33,10 @@ impl TestWindow {
             .lock()
             .unwrap()
             .push((name, std::thread::current().id()));
+    }
+
+    fn given(&self, arguments: &dyn std::fmt::Debug) {
+        self.given.lock().unwrap().push(format!("{arguments:?}"));
     }
 }
 
@@ -53,8 +59,9 @@ impl Window for TestWindow {
         self.asked("positioner");
         WindowPositioner::default()
     }
-    fn set_positioner(&self, _positioner: WindowPositioner) {
+    fn set_positioner(&self, positioner: WindowPositioner) {
         self.asked("set_positioner");
+        self.given(&positioner);
     }
     fn id(&self) -> WindowId {
         self.asked("id");
@@ -81,15 +88,17 @@ impl Window for TestWindow {
         self.asked("outer_position");
         Ok(PhysicalPosition::new(5, 6))
     }
-    fn set_outer_position(&self, _position: Position) {
+    fn set_outer_position(&self, position: Position) {
         self.asked("set_outer_position");
+        self.given(&position);
     }
     fn surface_size(&self) -> PhysicalSize<u32> {
         self.asked("surface_size");
         PhysicalSize::new(640, 480)
     }
-    fn request_surface_size(&self, _size: Size) -> Option<PhysicalSize<u32>> {
+    fn request_surface_size(&self, size: Size) -> Option<PhysicalSize<u32>> {
         self.asked("request_surface_size");
+        self.given(&size);
         Some(PhysicalSize::new(700, 500))
     }
     fn outer_size(&self) -> PhysicalSize<u32> {
@@ -100,85 +109,101 @@ impl Window for TestWindow {
         self.asked("safe_area");
         PhysicalInsets::new(1, 2, 3, 4)
     }
-    fn set_min_surface_size(&self, _min_size: Option<Size>) {
+    fn set_min_surface_size(&self, min_size: Option<Size>) {
         self.asked("set_min_surface_size");
+        self.given(&min_size);
     }
-    fn set_max_surface_size(&self, _max_size: Option<Size>) {
+    fn set_max_surface_size(&self, max_size: Option<Size>) {
         self.asked("set_max_surface_size");
+        self.given(&max_size);
     }
     fn surface_resize_increments(&self) -> Option<PhysicalSize<u32>> {
         self.asked("surface_resize_increments");
         None
     }
-    fn set_surface_resize_increments(&self, _increments: Option<Size>) {
+    fn set_surface_resize_increments(&self, increments: Option<Size>) {
         self.asked("set_surface_resize_increments");
+        self.given(&increments);
     }
-    fn set_title(&self, _title: &str) {
+    fn set_title(&self, title: &str) {
         self.asked("set_title");
+        self.given(&title);
     }
-    fn set_transparent(&self, _transparent: bool) {
+    fn set_transparent(&self, transparent: bool) {
         self.asked("set_transparent");
+        self.given(&transparent);
     }
-    fn set_blur(&self, _blur: bool) {
+    fn set_blur(&self, blur: bool) {
         self.asked("set_blur");
+        self.given(&blur);
     }
-    fn set_visible(&self, _visible: bool) {
+    fn set_visible(&self, visible: bool) {
         self.asked("set_visible");
+        self.given(&visible);
     }
     fn is_visible(&self) -> Option<bool> {
         self.asked("is_visible");
         Some(true)
     }
-    fn set_resizable(&self, _resizable: bool) {
+    fn set_resizable(&self, resizable: bool) {
         self.asked("set_resizable");
+        self.given(&resizable);
     }
     fn is_resizable(&self) -> bool {
         self.asked("is_resizable");
         true
     }
-    fn set_enabled_buttons(&self, _buttons: WindowButtons) {
+    fn set_enabled_buttons(&self, buttons: WindowButtons) {
         self.asked("set_enabled_buttons");
+        self.given(&buttons);
     }
     fn enabled_buttons(&self) -> WindowButtons {
         self.asked("enabled_buttons");
         WindowButtons::CLOSE
     }
-    fn set_minimized(&self, _minimized: bool) {
+    fn set_minimized(&self, minimized: bool) {
         self.asked("set_minimized");
+        self.given(&minimized);
     }
     fn is_minimized(&self) -> Option<bool> {
         self.asked("is_minimized");
         Some(false)
     }
-    fn set_maximized(&self, _maximized: bool) {
+    fn set_maximized(&self, maximized: bool) {
         self.asked("set_maximized");
+        self.given(&maximized);
     }
     fn is_maximized(&self) -> bool {
         self.asked("is_maximized");
         true
     }
-    fn set_fullscreen(&self, _fullscreen: Option<Fullscreen>) {
+    fn set_fullscreen(&self, fullscreen: Option<Fullscreen>) {
         self.asked("set_fullscreen");
+        self.given(&fullscreen);
     }
     fn fullscreen(&self) -> Option<Fullscreen> {
         self.asked("fullscreen");
         None
     }
-    fn set_decorations(&self, _decorations: bool) {
+    fn set_decorations(&self, decorations: bool) {
         self.asked("set_decorations");
+        self.given(&decorations);
     }
     fn is_decorated(&self) -> bool {
         self.asked("is_decorated");
         true
     }
-    fn set_window_level(&self, _level: WindowLevel) {
+    fn set_window_level(&self, level: WindowLevel) {
         self.asked("set_window_level");
+        self.given(&level);
     }
-    fn set_window_icon(&self, _window_icon: Option<Icon>) {
+    fn set_window_icon(&self, window_icon: Option<Icon>) {
         self.asked("set_window_icon");
+        self.given(&window_icon);
     }
-    fn request_ime_update(&self, _request: ImeRequest) -> Result<(), ImeRequestError> {
+    fn request_ime_update(&self, request: ImeRequest) -> Result<(), ImeRequestError> {
         self.asked("request_ime_update");
+        self.given(&request);
         Ok(())
     }
     fn ime_capabilities(&self) -> Option<ImeCapabilities> {
@@ -192,50 +217,60 @@ impl Window for TestWindow {
         self.asked("has_focus");
         true
     }
-    fn request_user_attention(&self, _request_type: Option<UserAttentionType>) {
+    fn request_user_attention(&self, request_type: Option<UserAttentionType>) {
         self.asked("request_user_attention");
+        self.given(&request_type);
     }
-    fn set_theme(&self, _theme: Option<Theme>) {
+    fn set_theme(&self, theme: Option<Theme>) {
         self.asked("set_theme");
+        self.given(&theme);
     }
     fn theme(&self) -> Option<Theme> {
         self.asked("theme");
         Some(Theme::Dark)
     }
-    fn set_content_protected(&self, _protected: bool) {
+    fn set_content_protected(&self, protected: bool) {
         self.asked("set_content_protected");
+        self.given(&protected);
     }
     fn title(&self) -> String {
         self.asked("title");
         "made".into()
     }
-    fn set_cursor(&self, _cursor: Cursor) {
+    fn set_cursor(&self, cursor: Cursor) {
         self.asked("set_cursor");
+        self.given(&cursor);
     }
-    fn set_cursor_position(&self, _position: Position) -> Result<(), RequestError> {
+    fn set_cursor_position(&self, position: Position) -> Result<(), RequestError> {
         self.asked("set_cursor_position");
+        self.given(&position);
         refused()
     }
-    fn set_cursor_grab(&self, _mode: CursorGrabMode) -> Result<(), RequestError> {
+    fn set_cursor_grab(&self, mode: CursorGrabMode) -> Result<(), RequestError> {
         self.asked("set_cursor_grab");
+        self.given(&mode);
         refused()
     }
-    fn set_cursor_visible(&self, _visible: bool) {
+    fn set_cursor_visible(&self, visible: bool) {
         self.asked("set_cursor_visible");
+        self.given(&visible);
     }
     fn drag_window(&self) -> Result<(), RequestError> {
         self.asked("drag_window");
         refused()
     }
-    fn drag_resize_window(&self, _direction: ResizeDirection) -> Result<(), RequestError> {
+    fn drag_resize_window(&self, direction: ResizeDirection) -> Result<(), RequestError> {
         self.asked("drag_resize_window");
+        self.given(&direction);
         refused()
     }
-    fn show_window_menu(&self, _position: Position) {
+    fn show_window_menu(&self, position: Position) {
         self.asked("show_window_menu");
+        self.given(&position);
     }
-    fn set_cursor_hittest(&self, _hittest: bool) -> Result<(), RequestError> {
+    fn set_cursor_hittest(&self, hittest: bool) -> Result<(), RequestError> {
         self.asked("set_cursor_hittest");
+        self.given(&hittest);
         refused()
     }
     fn current_monitor(&self) -> Option<MonitorHandle> {

@@ -132,6 +132,7 @@ impl ActiveEventLoop for FakeLoop {
         self.asked.windows.lock().unwrap().push(attrs);
         Ok(Box::new(TestWindow {
             calls: self.asked.calls.clone(),
+            given: Default::default(),
         }))
     }
     fn create_custom_cursor(
@@ -384,4 +385,46 @@ fn a_loop_that_ended_makes_no_window() {
     assert!(event_loop.data_transfer(DRAG).is_err());
     assert!(asked.windows.lock().unwrap().is_empty());
     assert_eq!(take(&asked.calls), [""; 0]);
+}
+
+macro_rules! loop_methods {
+    ($list:ident: $($method:ident)+) => {
+        const $list: &[&str] = &[$(stringify!($method)),+];
+        /// Does not compile for a name that is not `ActiveEventLoop`'s.
+        const _: fn() = || {
+            $(let _ = <HostLoop as ActiveEventLoop>::$method;)+
+        };
+    };
+}
+
+// Every method of `ActiveEventLoop`. One that winit adds with a default body
+// must be put in one of the two by hand when the pinned winit changes.
+loop_methods! { ANSWERED: create_proxy create_window create_custom_cursor available_monitors
+primary_monitor listen_device_events system_theme set_control_flow control_flow exit exiting
+owned_display_handle rwh_06_handle fetch_data_transfer data_transfer set_valid_dnd_actions }
+loop_methods! { UNSUPPORTED: start_drag clipboard set_clipboard primary_selection_ext }
+
+/// The stand-in defines the first list; the crate's own code calls nothing of
+/// the second, whose defaults would refuse what the real loop can do.
+#[test]
+fn the_loops_methods_are_answered_or_never_used() {
+    let source = include_str!("event_loop.rs");
+    let body = &source[source.find("impl ActiveEventLoop for HostLoop {").unwrap()..];
+    let body = &body[..body.find("\n}\n").unwrap()];
+    let mut defined: Vec<&str> = body
+        .lines()
+        .filter_map(|line| line.strip_prefix("    fn ")?.split('(').next())
+        .collect();
+    let mut answered = ANSWERED.to_vec();
+    defined.sort_unstable();
+    answered.sort_unstable();
+    assert_eq!(defined, answered);
+    let used = super::source_tests::covered_sources()
+        .into_iter()
+        .find(|text| {
+            UNSUPPORTED
+                .iter()
+                .any(|name| text.contains(&format!("event_loop.{name}(")))
+        });
+    assert_eq!(used, None);
 }

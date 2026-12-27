@@ -593,8 +593,8 @@ GPU windows.
   `Arc<dyn Window>` and takes the raw handles itself, so E4 must give the software
   renderer handles taken on the event thread.
 - `Window` and `ActiveEventLoop` have methods with default bodies, which a stand-in
-  would answer wrongly without a compile error. The list in
-  `event_host/window_tests.rs` is compared with the stand-in's source; a winit bump
+  would answer wrongly without a compile error. The lists in
+  `event_host/{window_tests,loop_tests}.rs` are compared with the stand-in's source; a winit bump
   must be read for new ones.
 
 `request_redraw` is local to the interface loop: a flag, delivered as

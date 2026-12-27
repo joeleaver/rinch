@@ -716,7 +716,7 @@ is believed and the wait is `Done`, which has no deadline, so the wake is not
 armed again. Residue: a maximize done in two resizes of different sizes before
 the property is set ends the wait at the second. Pins:
 `window_geometry::tests`, `rinch_runtime::main_window::window_restore_tests`. **On
-X11 the frame position is read by rinch** (`overlay_window::outer_position`:
+X11 the frame position is read by rinch** (`event_host::platform::outer_position`:
 the client's root coordinates less `_NET_FRAME_EXTENTS`), because winit's
 `outer_position` subtracts extents cached before the window manager wrote
 them, which under KWin moved the window down by its title bar on every

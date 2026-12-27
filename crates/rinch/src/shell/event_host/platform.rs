@@ -355,7 +355,7 @@ pub(crate) fn reposition_popup(window: &dyn Window, positioner: WindowPositioner
     #[cfg(freedesktop)]
     {
         if let Some(stand_in) = window.cast_ref::<HostWindow>() {
-            stand_in.post(move |w| {
+            stand_in.reposition(positioner, move |w| {
                 reposition_here(w, positioner);
             });
             return stand_in.system() == WindowSystem::Wayland;

@@ -115,6 +115,18 @@ impl HostWindow {
         });
     }
 
+    /// [`Self::post`] for a popup's new place, which [`Window::positioner`]
+    /// answers from now on.
+    #[cfg(freedesktop)]
+    pub(super) fn reposition(
+        &self,
+        positioner: WindowPositioner,
+        f: impl FnOnce(&dyn Window) + Send + 'static,
+    ) {
+        self.state().settings.positioner = positioner;
+        self.post(f);
+    }
+
     /// [`Self::post`], waiting for the answer.
     pub(super) fn ask<R: Send + 'static>(
         &self,

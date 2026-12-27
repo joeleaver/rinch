@@ -154,3 +154,28 @@ fn the_event_threads_own_posts_run_in_place() {
     on_event_thread(move |_| *inner.lock().unwrap() = true);
     assert!(*ran.lock().unwrap());
 }
+
+/// A command that panics takes the event thread's loop with it: who waits
+/// behind it, and who asks later, is answered and does not hang.
+#[test]
+fn a_command_that_panics_closes_the_queue() {
+    let (made, queue) = mpsc::channel();
+    let (woken, wake) = mpsc::channel();
+    let events = std::thread::spawn(move || {
+        let queue = Queue::new(move || {
+            let _ = woken.send(());
+        });
+        made.send(queue).unwrap();
+        // The panic and the question behind it.
+        for _ in 0..2 {
+            wake.recv().unwrap();
+        }
+        run(queue);
+    });
+    let queue: &'static Queue = queue.recv().unwrap();
+    let _role = As::role(Role::Interface(queue));
+    on_event_thread(|_| panic!("expected by this test"));
+    assert_eq!(ask_event_thread(|_| 1), Err(LoopGone), "behind it");
+    assert!(events.join().is_err(), "the panic is not swallowed");
+    assert_eq!(ask_event_thread(|_| 2), Err(LoopGone), "after it");
+}

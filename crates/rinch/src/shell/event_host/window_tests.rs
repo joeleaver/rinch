@@ -82,18 +82,25 @@ fn settle() {
     ask_event_thread(|_| ()).expect("the event thread runs");
 }
 
+/// A positioner that is not the default one.
+fn below() -> WindowPositioner {
+    let mut positioner = WindowPositioner::default();
+    positioner.offset = PhysicalPosition::new(0, 7).into();
+    positioner
+}
+
 /// Call the method `name` of `w`; for one with a result that can say no,
 /// whether it did.
 fn call(w: &dyn Window, name: &str) -> Option<bool> {
     let at = PhysicalPosition::new(1, 2).into();
     let size = PhysicalSize::new(10, 20).into();
     match name {
-        "set_positioner" => w.set_positioner(WindowPositioner::default()),
+        "set_positioner" => w.set_positioner(below()),
         "request_redraw" => w.request_redraw(),
         "pre_present_notify" => w.pre_present_notify(),
         "reset_dead_keys" => w.reset_dead_keys(),
         "set_outer_position" => w.set_outer_position(at),
-        "request_surface_size" => assert_eq!(w.request_surface_size(size), None),
+        "request_surface_size" => drop(w.request_surface_size(size)),
         "set_min_surface_size" => w.set_min_surface_size(Some(size)),
         "set_max_surface_size" => w.set_max_surface_size(Some(size)),
         "set_surface_resize_increments" => w.set_surface_resize_increments(Some(size)),
@@ -111,8 +118,8 @@ fn call(w: &dyn Window, name: &str) -> Option<bool> {
         "set_window_icon" => w.set_window_icon(None),
         "request_ime_update" => w.request_ime_update(ImeRequest::Disable).unwrap(),
         "focus_window" => w.focus_window(),
-        "request_user_attention" => w.request_user_attention(None),
-        "set_theme" => w.set_theme(None),
+        "request_user_attention" => w.request_user_attention(Some(UserAttentionType::Critical)),
+        "set_theme" => w.set_theme(Some(Theme::Dark)),
         "set_content_protected" => w.set_content_protected(true),
         "set_cursor" => w.set_cursor(Cursor::Icon(CursorIcon::Text)),
         "set_cursor_visible" => w.set_cursor_visible(false),
@@ -190,12 +197,16 @@ fn what_the_stand_in_knows_it_does_not_ask() {
 }
 
 /// Every other method reaches the same method of the window, once, on the
-/// event thread. A posted one says it was sent; a round trip brings back the
+/// event thread, with the arguments a call without the stand-in brings. A posted one says it was sent; a round trip brings back the
 /// window's refusal.
 #[test]
 fn every_change_reaches_the_window_on_its_own_thread() {
     let _host = TestHost::start();
-    let (window, calls) = stand_in();
+    let direct = TestWindow::default();
+    let window = TestWindow::default();
+    let (calls, given) = (window.calls.clone(), window.given.clone());
+    let window = os_window(Box::new(window));
+    take(&calls);
     let event_thread = ask_event_thread(|_| std::thread::current().id()).unwrap();
     assert_ne!(event_thread, std::thread::current().id());
     for (answer, ok) in [(Posted, true), (RoundTrip, false)] {
@@ -205,6 +216,12 @@ fn every_change_reaches_the_window_on_its_own_thread() {
             settle();
             assert_eq!(*calls.lock().unwrap(), [(name, event_thread)]);
             take(&calls);
+            call(&direct, name);
+            assert_eq!(
+                std::mem::take(&mut *given.lock().unwrap()),
+                std::mem::take(&mut *direct.given.lock().unwrap()),
+                "{name}'s arguments"
+            );
         }
     }
 }
@@ -256,12 +273,17 @@ fn a_setting_is_answered_as_it_was_last_asked() {
     let _host = TestHost::start();
     let (window, _) = stand_in();
     window.set_title("new");
+    window.set_positioner(below());
     window.set_resizable(false);
     window.set_decorations(false);
     window.set_enabled_buttons(WindowButtons::MAXIMIZE);
     // Logical px, answered in physical ones at the window's 2x.
     window.set_surface_resize_increments(Some(LogicalSize::new(8, 16).into()));
     assert_eq!(window.title(), "new");
+    assert_eq!(window.positioner(), below());
+    platform::reposition_popup(&*window, WindowPositioner::default());
+    #[cfg(freedesktop)]
+    assert_eq!(window.positioner(), WindowPositioner::default());
     assert!(!window.is_resizable());
     assert!(!window.is_decorated());
     assert_eq!(window.enabled_buttons(), WindowButtons::MAXIMIZE);

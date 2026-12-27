@@ -46,7 +46,7 @@ mod source_tests;
 #[cfg(all(test, feature = "windowing"))]
 pub(crate) mod test_host;
 #[cfg(all(test, feature = "windowing"))]
-mod test_window;
+pub(crate) mod test_window;
 #[cfg(all(test, feature = "windowing"))]
 mod window_tests;
 

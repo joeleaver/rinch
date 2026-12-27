@@ -73,6 +73,17 @@ fn sources(dir: &Path, into: &mut Vec<PathBuf>) {
     }
 }
 
+/// The text of every file the rule is for.
+pub(super) fn covered_sources() -> Vec<String> {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    sources(&src, &mut files);
+    files.retain(|file| is_covered(file.strip_prefix(&src).unwrap()));
+    assert!(files.len() > 100, "only {} files read", files.len());
+    let read = |file| std::fs::read_to_string(file).expect("a source file");
+    files.into_iter().map(read).collect()
+}
+
 #[test]
 fn no_platform_cast_is_left_outside_the_seam() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");

@@ -96,7 +96,22 @@ impl Queue {
 
     /// Run everything queued, and what is queued meanwhile. On the event
     /// thread, at its loop's wake.
+    ///
+    /// A command that panics ends the loop with it, so the queue is closed on
+    /// the way out: nothing would run what others wait for.
     pub(crate) fn run(&self, side: &mut EventSide<'_>) {
+        struct CloseOnPanic<'a>(&'a Queue);
+        impl Drop for CloseOnPanic<'_> {
+            fn drop(&mut self) {
+                self.0.close();
+            }
+        }
+        let unwinding = CloseOnPanic(self);
+        self.run_all(side);
+        std::mem::forget(unwinding);
+    }
+
+    fn run_all(&self, side: &mut EventSide<'_>) {
         loop {
             // Taken in a statement of its own: the lock is not held while the
             // command runs.

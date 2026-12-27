@@ -133,6 +133,10 @@ fn create_here(
     Ok(parts)
 }
 
+// winit's own drags, clipboard and primary selection (`start_drag`,
+// `clipboard`, `set_clipboard`, `primary_selection_ext`) keep their default
+// bodies, which say "not supported": rinch uses none of them, and
+// `loop_tests` lists them.
 impl ActiveEventLoop for HostLoop {
     fn create_proxy(&self) -> EventLoopProxy {
         self.facts.borrow().proxy.clone()
