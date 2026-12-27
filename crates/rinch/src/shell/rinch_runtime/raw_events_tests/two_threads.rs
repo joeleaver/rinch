@@ -23,7 +23,6 @@ over_host_window!(
     a_finger_is_a_touch_and_not_a_button,
     a_key_lost_to_a_blur_does_not_keep_a_removed_handler,
     composition_is_not_in_the_stream,
-    injected_text_keeps_the_modifiers,
 );
 
 /// What the event thread owns of the page.

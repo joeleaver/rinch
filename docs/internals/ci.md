@@ -1079,7 +1079,8 @@ same before and after (as `<file>::<test>`), plus one `every_file_is_a_module` p
   environment, the tracing subscriber, the reduced-motion preference, fontconfig's one
   initialisation, a `OnceLock` it needs unset), needs a process where nothing was made before it
   (`exit_before_run_3015`, `embed_timer_due_during_mount_1032`, `embed_cross_thread`), re-runs
-  its own binary (`start_without_display_2761`, `init_logging_1773`), or whose failure is the
+  its own binary (`start_without_display_2761`, `init_logging_1773`), runs a real app
+  (`raw_input_stuck_3893`), or whose failure is the
   process's exit (`video_sink_thread_exit`). Being named by `--test` in CI is not a reason.
 
 Shared helpers are modules of the program: `it/support/` (declared once in `it/support/mod.rs`

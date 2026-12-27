@@ -343,8 +343,10 @@ jobs:
       # - xvfb: the held-buttons tests (`shell/held_buttons/x11_tests.rs`,
       #   #3661) each start a private Xvfb and press buttons on it through
       #   XTEST, so the X11 query itself is tested, not only its arithmetic.
-      #   The `unit` shard runs them, and `RINCH_REQUIRE_XVFB` below makes
-      #   them fail there rather than skip without Xvfb.
+      #   The `unit` shard runs them, an integration shard runs
+      #   `tests/raw_input_stuck_3893.rs`, which types into an app on one, and
+      #   `RINCH_REQUIRE_XVFB` below makes them fail rather than skip without
+      #   Xvfb.
       - name: Install system dependencies
         uses: ./.github/actions/apt-install
         with:
@@ -397,7 +399,7 @@ jobs:
           RINCH_REQUIRE_LIBMPV: '1'
           RINCH_REQUIRE_LIBPIPEWIRE: '1'
           RINCH_REQUIRE_VALGRIND: ${{ matrix.shard == 'unit' && '1' || '' }}
-          RINCH_REQUIRE_XVFB: ${{ matrix.shard == 'unit' && '1' || '' }}
+          RINCH_REQUIRE_XVFB: '1'
         run: ${{ matrix.run }}
 
       # How much of the disk the job used, so we can learn whether "Free disk

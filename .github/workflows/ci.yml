@@ -166,7 +166,8 @@ jobs:
       # The landing shards' packages (landing.yml explains each).
       # libpipewire is the run-time library rinch-screen-capture loads (#3325).
       # dbus-daemon is the D-Bus client tests' private bus (#3393).
-      # xvfb is the held-buttons tests' private X server (#3661).
+      # xvfb is the held-buttons tests' private X server (#3661), and
+      # tests/raw_input_stuck_3893.rs's.
       - name: Install system dependencies
         if: steps.select.outputs.run == 'true'
         uses: ./.github/actions/apt-install
@@ -205,7 +206,7 @@ jobs:
           RINCH_REQUIRE_LIBMPV: '1'
           RINCH_REQUIRE_LIBPIPEWIRE: '1'
           RINCH_REQUIRE_VALGRIND: ${{ matrix.shard == 'unit' && '1' || '' }}
-          RINCH_REQUIRE_XVFB: ${{ matrix.shard == 'unit' && '1' || '' }}
+          RINCH_REQUIRE_XVFB: '1'
         run: |
           set -euo pipefail
           # One cargo command per line, made by changed_crates.py from package

@@ -663,39 +663,3 @@ fn composition_is_not_in_the_stream() {
     p.turn();
     p.expect(&[]);
 }
-
-/// Text without a key (an on-screen keyboard's) leaves the modifiers as they
-/// are.
-#[test]
-fn injected_text_keeps_the_modifiers() {
-    let mut p = page();
-    let seen = Arc::new(Mutex::new(Vec::new()));
-    let log = seen.clone();
-    p.surface
-        .set_raw_input_handler(RawInputOptions::default(), move |input| match input {
-            RawInput::Key { modifiers, .. } | RawInput::Button { modifiers, .. } => {
-                log.lock().unwrap().push(modifiers.ctrl);
-            }
-            _ => {}
-        });
-    p.click(ON);
-    p.ctrl(true);
-    seen.lock().unwrap().clear();
-    let packet = Key::Unidentified(winit::keyboard::NativeKey::Windows(0xE7));
-    p.event(WindowEvent::KeyboardInput {
-        device_id: None,
-        event: KeyEvent {
-            physical_key: PhysicalKey::Unidentified(winit::keyboard::NativeKeyCode::Windows(0)),
-            logical_key: packet.clone(),
-            text: Some("x".into()),
-            location: KeyLocation::Standard,
-            state: Pressed,
-            repeat: false,
-            text_with_all_modifiers: Some("x".into()),
-            key_without_modifiers: packet,
-        },
-        is_synthetic: false,
-    });
-    p.button(Pressed, ON);
-    assert_eq!(*seen.lock().unwrap(), [true, true, true]);
-}

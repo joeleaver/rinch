@@ -10,6 +10,7 @@ crate::shell::event_host::test_host::over_host_window!(
     the_touch_that_closes_a_select_list_under_a_lock_is_heard,
     a_drag_onto_the_surface_is_the_ordinary_handlers,
     events_handed_to_the_app_itself_are_routed,
+    injected_text_keeps_the_modifiers,
 );
 
 /// Where the `<select>` and the draggable box of the page are.
@@ -198,4 +199,40 @@ fn events_handed_to_the_app_itself_are_routed() {
     p.rt.main.app.handle_event(lines, (800, 600), 1.0);
     p.expect(&["wheel 0,-40 at 10,20"]);
     p.ordinary_heard_nothing();
+}
+
+/// Text without a key (an on-screen keyboard's) leaves the modifiers as they
+/// are.
+#[test]
+fn injected_text_keeps_the_modifiers() {
+    let mut p = page();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let log = seen.clone();
+    p.surface
+        .set_raw_input_handler(RawInputOptions::default(), move |input| match input {
+            RawInput::Key { modifiers, .. } | RawInput::Button { modifiers, .. } => {
+                log.lock().unwrap().push(modifiers.ctrl);
+            }
+            _ => {}
+        });
+    p.click(ON);
+    p.ctrl(true);
+    seen.lock().unwrap().clear();
+    let packet = Key::Unidentified(winit::keyboard::NativeKey::Windows(0xE7));
+    p.event(WindowEvent::KeyboardInput {
+        device_id: None,
+        event: KeyEvent {
+            physical_key: PhysicalKey::Unidentified(winit::keyboard::NativeKeyCode::Windows(0)),
+            logical_key: packet.clone(),
+            text: Some("x".into()),
+            location: KeyLocation::Standard,
+            state: Pressed,
+            repeat: false,
+            text_with_all_modifiers: Some("x".into()),
+            key_without_modifiers: packet,
+        },
+        is_synthetic: false,
+    });
+    p.button(Pressed, ON);
+    assert_eq!(*seen.lock().unwrap(), [true, true, true]);
 }

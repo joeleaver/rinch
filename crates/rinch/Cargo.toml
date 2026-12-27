@@ -283,7 +283,7 @@ wasm-bindgen-futures = "0.4"
 
 # Test-only: the live X11 hotkey test types through XTEST (`hotkey::backend::x11`),
 # and the held-buttons tests press buttons through it (`shell/held_buttons`,
-# Linux and the BSDs).
+# Linux and the BSDs); so does `tests/raw_input_stuck_3893.rs`.
 [target.'cfg(any(target_os = "linux", target_os = "freebsd", target_os = "dragonfly", target_os = "netbsd", target_os = "openbsd"))'.dev-dependencies]
 x11rb = { version = "0.13", features = ["xinput", "xtest"] }
 # Test-only: the colour-scheme portal reader's fake portal (#3277) is told what
@@ -585,6 +585,14 @@ worker = []
 # that builds the event loop on its main thread, as winit requires.
 [[test]]
 name = "start_without_display_2761"
+harness = false
+required-features = ["windowing"]
+
+# Issue #3893: an app on a private Xvfb whose interface thread hangs. Its own
+# `main`: winit's event loop wants the process's main thread, and there is one
+# interface thread in a process.
+[[test]]
+name = "raw_input_stuck_3893"
 harness = false
 required-features = ["windowing"]
 
