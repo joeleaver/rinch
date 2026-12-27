@@ -27,6 +27,8 @@ use super::split_compositor::SplitCompositor;
 use crate::device_life::DeviceLife;
 
 mod compose;
+#[cfg(test)]
+mod cpu_frame_tests;
 mod frame_copies;
 mod handle;
 mod mailbox;

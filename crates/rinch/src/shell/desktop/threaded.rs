@@ -1,11 +1,15 @@
 //! A renderer whose frames another thread presents (#3894).
 
+use std::collections::{HashMap, HashSet};
 use std::ops::Deref;
 use std::sync::Arc;
 
 use peniko::Color;
+use rinch_dom::paint::SurfacePixelData;
 
 use super::WgpuRenderer;
+#[cfg(test)]
+use crate::render_surface::read_probe;
 use crate::render_surface::{PlaceSource, PlacedPixels, Placement};
 use crate::shell::presenter::{
     Painted, PlacedAt, PresenterThread, StoppingPresenter, SurfacePlace, UiFrame, UiRing,
@@ -74,6 +78,40 @@ impl WgpuRenderer {
         self.thread.take().map(|t| t.thread.stop())
     }
 
+    /// Start a paint's [`Self::pixel_places`] with the `RenderSurface` frames
+    /// it collected. Answers the surfaces it may split; none in line.
+    pub(crate) fn start_pixel_places(
+        &mut self,
+        frames: &HashMap<usize, SurfacePixelData>,
+    ) -> HashSet<usize> {
+        self.pixel_places.clear();
+        if self.thread.is_none() {
+            return HashSet::new();
+        }
+        let side = 1..=self.device.limits().max_texture_dimension_2d;
+        let places = frames
+            .iter()
+            .filter(|(id, px)| {
+                side.contains(&px.width)
+                    && side.contains(&px.height)
+                    && crate::render_surface::pixel_buffer_of(**id).is_some()
+            })
+            .map(|(id, px)| PixelPlace {
+                id: *id,
+                size: (px.width, px.height),
+                layer: None,
+            });
+        self.pixel_places.extend(places);
+        self.pixel_places.iter().map(|place| place.id).collect()
+    }
+
+    /// Whether surface `id` is split already, for CPU frames of this `size`: a
+    /// new one is then no damage.
+    pub(crate) fn keeps_split_pixels(&self, id: usize, size: (u32, u32)) -> bool {
+        self.split.kept_extents(id) == Some(size)
+            && self.split.kept_straight_alpha(id) == Some(true)
+    }
+
     /// Give the presenter thread the UI texture as it is now: copy what
     /// `painted` changed there, submitted with the frame's `encoder`.
     pub(super) fn hand_to_thread(
@@ -101,7 +139,11 @@ impl WgpuRenderer {
         self.in_flight.end(end);
         frame.ui = slot.texture().clone();
         frame.slot = Some(slot);
-        threaded.thread.put_frame(frame);
+        #[cfg(test)]
+        read_probe::at(read_probe::Point::Painted);
+        for surface in threaded.thread.put_frame(frame) {
+            crate::render_surface::repaint_window(surface);
+        }
         // The frame reads the textures from their slots.
         self.texture_holds.clear();
         self.image_holds.clear();

@@ -188,7 +188,7 @@ pub(super) fn surface_shown(surface: usize) -> bool {
 
 /// Request a repaint of the window that shows `surface`.
 #[cfg(feature = "windowing")]
-pub(super) fn repaint_window(surface: usize) {
+pub(crate) fn repaint_window(surface: usize) {
     // Suppress during invoke_render_callbacks — the paint cycle is already
     // in progress, so requesting another redraw would create an infinite loop.
     if IN_RENDER_CALLBACK.with(|f| f.get()) {

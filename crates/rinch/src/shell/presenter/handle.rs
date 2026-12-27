@@ -99,11 +99,12 @@ impl PresenterThread {
         &self.reports
     }
 
-    /// Show `frame`, numbered here.
-    pub(crate) fn put_frame(&mut self, mut frame: UiFrame) {
+    /// Show `frame`, numbered here. Answers the surfaces to paint again for:
+    /// see [`Mailbox::put_frame`].
+    pub(crate) fn put_frame(&mut self, mut frame: UiFrame) -> Vec<usize> {
         self.serial += 1;
         frame.serial = self.serial;
-        self.mailbox.put_frame(frame);
+        self.mailbox.put_frame(frame)
     }
 
     /// The number of the last frame given to [`Self::put_frame`].

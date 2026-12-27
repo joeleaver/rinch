@@ -96,24 +96,7 @@ impl ShellWindow {
         // After readback, this includes both pure-CPU and readback-GPU surfaces.
         let surface_pixels = crate::render_surface::collect_surface_pixels_by_id(&read);
         // Those a presenter thread can show without the interface (#3894).
-        renderer.pixel_places.clear();
-        let mut splits_pixels = std::collections::HashSet::new();
-        if renderer.thread.is_some() {
-            let side = 1..=renderer.device.limits().max_texture_dimension_2d;
-            for (id, px) in &surface_pixels {
-                if side.contains(&px.width)
-                    && side.contains(&px.height)
-                    && crate::render_surface::pixel_buffer_of(*id).is_some()
-                {
-                    splits_pixels.insert(*id);
-                    renderer.pixel_places.push(PixelPlace {
-                        id: *id,
-                        size: (px.width, px.height),
-                        layer: None,
-                    });
-                }
-            }
-        }
+        let splits_pixels = renderer.start_pixel_places(&surface_pixels);
         // Every surface this paint draws, CPU frame or GPU texture: one that
         // leaves (or joins) the set is damage (#1387), noted once both are in.
         let mut drawn_surfaces: std::collections::HashSet<usize> =
@@ -126,7 +109,7 @@ impl ShellWindow {
                 .iter()
                 .filter(|(id, px)| {
                     !splits_pixels.contains(id)
-                        || renderer.split.kept_extents(**id) != Some((px.width, px.height))
+                        || !renderer.keeps_split_pixels(**id, (px.width, px.height))
                 })
                 .map(|(id, _)| *id)
                 .collect();
@@ -168,15 +151,19 @@ impl ShellWindow {
                 image.alpha_type = peniko::ImageAlphaType::Alpha;
             }
         }
+        let mut stale = renderer.split_stale_ids();
+        // A slice made for the surface's CPU frames is not this image's.
+        stale.extend(gpu_images.iter().filter_map(|(id, image)| {
+            let straight = image.alpha_type == peniko::ImageAlphaType::Alpha;
+            let kept = renderer.split.kept_straight_alpha(*id)?;
+            (kept != straight).then_some(*id)
+        }));
         drawn_surfaces.extend(gpu_images.keys().copied());
         self.app.note_render_surface_ids(drawn_surfaces);
         // A surface the window composites split (#1865) is not damage: its new
         // frame is composited from the kept slices, with no repaint.
-        self.app.mark_fresh_surfaces(
-            &fresh,
-            &renderer.split_surface_ids(),
-            &renderer.split_stale_ids(),
-        );
+        self.app
+            .mark_fresh_surfaces(&fresh, &renderer.split_surface_ids(), &stale);
         if !gpu_images.is_empty() {
             rinch_dom::paint::set_surface_gpu_images(Some(gpu_images));
         }

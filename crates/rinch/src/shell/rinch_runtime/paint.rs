@@ -3,6 +3,8 @@
 use super::*;
 
 #[cfg(all(test, feature = "gpu-renderer"))]
+mod cpu_frames_3894_tests;
+#[cfg(all(test, feature = "gpu-renderer"))]
 mod free_answers_3894_tests;
 mod gpu;
 #[cfg(test)]

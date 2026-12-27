@@ -63,6 +63,23 @@ struct Placed {
     size: (u32, u32),
 }
 
+/// What the newest frame places, and what was said of it.
+#[derive(Default)]
+struct Places {
+    surfaces: Vec<Placed>,
+    /// The surfaces that have had news since that frame was given.
+    news: Vec<(usize, FrameKind)>,
+}
+
+impl Places {
+    fn find(&self, surface: usize, kind: FrameKind) -> Option<(NewsSource, (u32, u32))> {
+        self.surfaces
+            .iter()
+            .find(|p| p.id == surface && p.source.kind() == kind)
+            .map(|p| (p.source.clone(), p.size))
+    }
+}
+
 /// The way to one presenter thread.
 #[derive(Default)]
 pub(crate) struct Mailbox {
@@ -70,7 +87,7 @@ pub(crate) struct Mailbox {
     changed: Condvar,
     /// Wakes a presenter that waits for something besides this mailbox.
     waker: OnceLock<Wake>,
-    placed: Mutex<Vec<Placed>>,
+    placed: Mutex<Places>,
     /// The event thread said the window cannot be seen.
     unseen: AtomicBool,
 }
@@ -91,8 +108,14 @@ impl Mailbox {
     }
 
     /// Show `frame` from now on, in place of one not taken yet.
-    pub(crate) fn put_frame(&self, frame: UiFrame) {
-        let placed = frame
+    ///
+    /// Answers the surfaces the interface has to paint again for. One may have
+    /// had news while `frame` was painted, after its paint looked at it:
+    /// [`Self::surface_frame`] answered that for the frame before, and this one
+    /// may not place it, or place it for another size or kind.
+    #[must_use]
+    pub(crate) fn put_frame(&self, frame: UiFrame) -> Vec<usize> {
+        let surfaces = frame
             .surfaces
             .iter()
             .map(|place| Placed {
@@ -101,10 +124,27 @@ impl Mailbox {
                 size: place.painted_for,
             })
             .collect();
-        let before = std::mem::replace(&mut *lock(&self.placed), placed);
+        let places = Places {
+            surfaces,
+            news: Vec::new(),
+        };
+        let before = std::mem::replace(&mut *lock(&self.placed), places);
         let mut replaced = None;
         self.tell(|inbox| replaced = inbox.frame.replace(frame));
+        // News from here on is answered for `frame`.
+        let mut stale: Vec<usize> = before
+            .news
+            .iter()
+            .filter(|(id, kind)| {
+                let found = lock(&self.placed).find(*id, *kind);
+                found.is_none_or(|(source, size)| source.newest_size() != Some(size))
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        stale.sort_unstable();
+        stale.dedup();
         drop((before, replaced));
+        stale
     }
 
     /// Whether the presenter has not taken the newest frame yet.
@@ -126,10 +166,14 @@ impl Mailbox {
     /// for one of another size: then the interface has to paint, though the
     /// presenter shows one of another size meanwhile.
     pub(crate) fn surface_frame(&self, surface: usize, kind: FrameKind) -> bool {
-        let found = lock(&self.placed)
-            .iter()
-            .find(|p| p.id == surface && p.source.kind() == kind)
-            .map(|p| (p.source.clone(), p.size));
+        let found = {
+            let mut placed = lock(&self.placed);
+            let found = placed.find(surface, kind);
+            if found.is_some() && !placed.news.contains(&(surface, kind)) {
+                placed.news.push((surface, kind));
+            }
+            found
+        };
         let Some((source, painted_for)) = found else {
             return false;
         };
@@ -140,6 +184,7 @@ impl Mailbox {
     /// The texture slots the newest frame places.
     pub(super) fn placed_slots(&self) -> Vec<Arc<TextureSlot>> {
         lock(&self.placed)
+            .surfaces
             .iter()
             .filter_map(|p| p.source.slot().cloned())
             .collect()

@@ -33,19 +33,15 @@ pub(crate) struct SplitSnapshot {
     pub(super) kept: Vec<Arc<Kept>>,
     /// Registered `RenderSurface` textures, premultiplied, by id.
     pub(super) textures: HashMap<usize, Texture>,
-    /// Uploaded CPU frames, by id. A texture is written again only once no
-    /// snapshot has it (`SplitFrame::upload_split_frames`).
-    pub(super) pixels: HashMap<usize, Arc<Texture>>,
+    /// Uploaded CPU frames, by id. The next frame of one is written into the
+    /// same texture (`SplitFrame::upload_split_frames`); a presenter thread
+    /// has its own.
+    pub(super) pixels: HashMap<usize, Texture>,
     /// `GameViewport` textures, by id.
     pub(super) base_views: HashMap<usize, TextureView>,
 }
 
 impl SplitSnapshot {
-    #[cfg(test)]
-    pub(crate) fn pixels_of(&self, id: usize) -> Option<&Texture> {
-        self.pixels.get(&id).map(|t| &**t)
-    }
-
     /// Show the `GameViewport`s and the surfaces `ids` only with the textures
     /// given to [`Self::composite`], not with the ones painted with: nothing
     /// holds those for this snapshot.
@@ -111,7 +107,7 @@ impl SplitSnapshot {
                     live.get(&k.surface_id)
                         .map(|(view, _)| view.clone())
                         .or_else(|| self.textures.get(&k.surface_id).map(plain))
-                        .or_else(|| self.pixels.get(&k.surface_id).map(|t| plain(t)))
+                        .or_else(|| self.pixels.get(&k.surface_id).map(plain))
                         .or_else(|| self.base_views.get(&k.surface_id).cloned()),
                     view(&k.own),
                     view(&k.ancestors),

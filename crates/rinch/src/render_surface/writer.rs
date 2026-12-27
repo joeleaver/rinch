@@ -131,7 +131,7 @@ impl SurfaceWriter {
 
 /// Tests only: whether the buffer was free while a placed frame was copied.
 #[cfg(test)]
-pub(super) mod copy_probe {
+pub(crate) mod copy_probe {
     use super::*;
 
     thread_local! {

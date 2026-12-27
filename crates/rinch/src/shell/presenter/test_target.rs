@@ -11,7 +11,7 @@ use super::picture::{Lease, Picture};
 use super::thread::{Presented, Target};
 use super::{Painted, PlacedAt, SurfacePlace, UiFrame, UiRing};
 use crate::composited_frame::FrameAlpha;
-use crate::render_surface::{PlaceSource, Placement, TextureSlot};
+use crate::render_surface::{PlaceSource, PlacedPixels, Placement, TextureSlot, pixel_buffer_of};
 use crate::shell::desktop::{GpuHandle, gpu_generation};
 
 /// Longer than anything here takes: a test that waits for more is stuck.
@@ -83,7 +83,13 @@ impl Target for LedTarget {
     fn present(&mut self, frame: &UiFrame) -> Presented {
         let held = frame.hold_textures();
         let answer = self.answers.lock().unwrap().presented;
-        let sizes = held.sizes();
+        let mut sizes = held.sizes();
+        sizes.extend(frame.surfaces.iter().filter_map(|place| {
+            let PlaceSource::Pixels(pixels) = &place.source else {
+                return None;
+            };
+            Some(pixels.newest(None).1?.size)
+        }));
         drop(held);
         self.say(Did::Present(frame.serial, sizes, answer == Presented::Yes));
         answer
@@ -214,6 +220,17 @@ pub(super) fn frame(gpu: &GpuHandle, size: (u32, u32), slots: &[Arc<TextureSlot>
                 at: PlacedAt::Split,
             })
             .collect(),
+    }
+}
+
+/// Surface `id`'s CPU frames as a frame painted for one of 4×4 places them.
+pub(super) fn pixel_place(id: usize) -> SurfacePlace {
+    let buffer = pixel_buffer_of(id).expect("shown by its pixels");
+    SurfacePlace {
+        id,
+        source: PlaceSource::Pixels(PlacedPixels::new(buffer)),
+        painted_for: (4, 4),
+        at: PlacedAt::Split,
     }
 }
 
