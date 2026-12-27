@@ -225,6 +225,7 @@ impl WgpuRenderer {
             renderer,
             render_texture,
             presenter,
+            thread: None,
             device,
             queue,
             composite_layers: Default::default(),
@@ -232,6 +233,7 @@ impl WgpuRenderer {
             split: Default::default(),
             gpu_layers: Default::default(),
             texture_holds: Vec::new(),
+            image_holds: Vec::new(),
             ui_state: UiTextureState::default(),
             partial_target: None,
             partial_target_idle: PartialTargetIdle::default(),
@@ -266,6 +268,7 @@ impl WgpuRenderer {
         self.partial_target = None;
         // A present that was held will not go out.
         self.texture_holds.clear();
+        self.image_holds.clear();
     }
 
     /// Present to `window` with this renderer, which [`Self::detach_surface`]
@@ -431,6 +434,7 @@ impl WgpuRenderer {
             renderer,
             render_texture,
             presenter,
+            thread: None,
             device,
             queue,
             composite_layers: Default::default(),
@@ -438,6 +442,7 @@ impl WgpuRenderer {
             split: Default::default(),
             gpu_layers: Default::default(),
             texture_holds: Vec::new(),
+            image_holds: Vec::new(),
             ui_state: UiTextureState::default(),
             partial_target: None,
             partial_target_idle: PartialTargetIdle::default(),
@@ -496,6 +501,7 @@ impl WgpuRenderer {
             renderer,
             render_texture,
             presenter,
+            thread: None,
             device,
             queue,
             composite_layers: Default::default(),
@@ -503,6 +509,7 @@ impl WgpuRenderer {
             split: Default::default(),
             gpu_layers: Default::default(),
             texture_holds: Vec::new(),
+            image_holds: Vec::new(),
             ui_state: UiTextureState::default(),
             partial_target: None,
             partial_target_idle: PartialTargetIdle::default(),
@@ -521,6 +528,9 @@ impl WgpuRenderer {
     /// Vello has in flight are not touched, and the next present shows the
     /// UI texture as it is.
     pub fn set_vsync(&mut self, on: bool) -> crate::window::Presentation {
+        if let Some(thread) = &self.thread {
+            thread.mailbox().set_vsync(on);
+        }
         self.presenter.set_vsync(on)
     }
 

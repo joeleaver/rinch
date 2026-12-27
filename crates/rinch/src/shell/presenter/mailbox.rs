@@ -1,0 +1,341 @@
+//! What a presenter thread is told, and what it answers.
+//!
+//! Each message has one place, and a newer one replaces it: nothing queues up
+//! behind a slow presenter, and nobody waits for room. A lock is held only to
+//! swap a value. What a swap throws out is dropped after it, since dropping a
+//! frame may call the app (`on_free`).
+
+use std::any::Any;
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
+
+use super::UiFrame;
+use super::picture::Picture;
+use crate::render_surface::TextureSlot;
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    // Only swaps happen under these locks: a panic leaves no half state.
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A callback of any thread's.
+pub(crate) type Wake = Box<dyn Fn() + Send + Sync>;
+
+/// The messages a presenter has not taken.
+#[derive(Default)]
+pub(super) struct Inbox {
+    /// The newest interface frame.
+    pub(super) frame: Option<UiFrame>,
+    /// A surface the frames place has a new texture.
+    pub(super) surface: bool,
+    /// The window's size, as the event thread last heard it.
+    pub(super) size: Option<(u32, u32)>,
+    /// Whether the window can be seen.
+    pub(super) visible: Option<bool>,
+    pub(super) vsync: Option<bool>,
+    /// Commit what the event thread staged on the Wayland surface.
+    pub(super) commit: bool,
+    pub(super) captures: Vec<Sender<Picture>>,
+    pub(super) stop: bool,
+}
+
+impl Inbox {
+    fn is_empty(&self, with_frame: bool) -> bool {
+        !(with_frame && self.frame.is_some()
+            || self.surface
+            || self.size.is_some()
+            || self.visible.is_some()
+            || self.vsync.is_some()
+            || self.commit
+            || !self.captures.is_empty()
+            || self.stop)
+    }
+}
+
+/// A surface of the newest frame, as [`Mailbox::surface_frame`] looks for it.
+struct Placed {
+    id: usize,
+    slot: Arc<TextureSlot>,
+    /// The texture size the frame was painted for.
+    size: (u32, u32),
+}
+
+/// The way to one presenter thread.
+#[derive(Default)]
+pub(crate) struct Mailbox {
+    inbox: Mutex<Inbox>,
+    changed: Condvar,
+    /// Wakes a presenter that waits for something besides this mailbox.
+    waker: OnceLock<Wake>,
+    placed: Mutex<Vec<Placed>>,
+    /// The event thread said the window cannot be seen.
+    unseen: AtomicBool,
+}
+
+impl Mailbox {
+    fn tell(&self, message: impl FnOnce(&mut Inbox)) {
+        message(&mut lock(&self.inbox));
+        self.changed.notify_all();
+        if let Some(wake) = self.waker.get() {
+            wake();
+        }
+    }
+
+    /// Call `wake` too for every message. Set once, by the presenter.
+    #[cfg(freedesktop)]
+    pub(super) fn set_waker(&self, wake: Wake) {
+        let _ = self.waker.set(wake);
+    }
+
+    /// Show `frame` from now on, in place of one not taken yet.
+    pub(crate) fn put_frame(&self, frame: UiFrame) {
+        let placed = frame
+            .surfaces
+            .iter()
+            .map(|place| Placed {
+                id: place.id,
+                slot: place.placement.slot().clone(),
+                size: place.painted_for,
+            })
+            .collect();
+        let before = std::mem::replace(&mut *lock(&self.placed), placed);
+        let mut replaced = None;
+        self.tell(|inbox| replaced = inbox.frame.replace(frame));
+        drop((before, replaced));
+    }
+
+    /// Whether the presenter has not taken the newest frame yet.
+    pub(crate) fn frame_waits(&self) -> bool {
+        lock(&self.inbox).frame.is_some()
+    }
+
+    /// Take back the frame the presenter has not taken.
+    pub(crate) fn withdraw_frame(&self) {
+        drop(self.take_frame());
+    }
+
+    pub(super) fn take_frame(&self) -> Option<UiFrame> {
+        lock(&self.inbox).frame.take()
+    }
+
+    /// `surface` has a new texture. `false` when the newest frame does not
+    /// place it, or was painted for one of another size: then the interface
+    /// has to paint, though the presenter shows the texture meanwhile.
+    pub(crate) fn surface_frame(&self, surface: usize) -> bool {
+        let found = lock(&self.placed)
+            .iter()
+            .find(|p| p.id == surface)
+            .map(|p| (p.slot.clone(), p.size));
+        let Some((slot, painted_for)) = found else {
+            return false;
+        };
+        self.tell(|inbox| inbox.surface = true);
+        slot.newest_size() == Some(painted_for)
+    }
+
+    /// The slots the newest frame places.
+    pub(super) fn placed_slots(&self) -> Vec<Arc<TextureSlot>> {
+        lock(&self.placed).iter().map(|p| p.slot.clone()).collect()
+    }
+
+    pub(crate) fn set_size(&self, width: u32, height: u32) {
+        self.tell(|inbox| inbox.size = Some((width, height)));
+    }
+
+    /// The window can be seen, or not (minimised, covered).
+    pub(crate) fn set_visible(&self, visible: bool) {
+        self.unseen.store(!visible, Ordering::Release);
+        self.tell(|inbox| inbox.visible = Some(visible));
+    }
+
+    pub(crate) fn is_visible(&self) -> bool {
+        !self.unseen.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn set_vsync(&self, on: bool) {
+        self.tell(|inbox| inbox.vsync = Some(on));
+    }
+
+    pub(crate) fn commit(&self) {
+        self.tell(|inbox| inbox.commit = true);
+    }
+
+    /// Whether the presenter has yet to hear of a [`Self::commit`].
+    #[cfg(test)]
+    pub(crate) fn commit_waits(&self) -> bool {
+        lock(&self.inbox).commit
+    }
+
+    /// Send the picture the window shows, with the newest frame, to `to`.
+    /// Nothing is sent, and `to` dropped, when there is none.
+    #[cfg(any(feature = "debug", test))]
+    pub(crate) fn capture(&self, to: Sender<Picture>) {
+        self.tell(|inbox| inbox.captures.push(to));
+    }
+
+    pub(crate) fn stop(&self) {
+        self.tell(|inbox| inbox.stop = true);
+    }
+
+    /// Everything said since the last call; the frame only `with_frame`, or
+    /// for a capture.
+    pub(super) fn take(&self, with_frame: bool) -> Inbox {
+        let mut inbox = lock(&self.inbox);
+        let mut taken = std::mem::take(&mut *inbox);
+        if !with_frame && taken.captures.is_empty() {
+            inbox.frame = taken.frame.take();
+        }
+        taken
+    }
+
+    /// Whether [`Self::take`] would answer something.
+    pub(super) fn has_mail(&self, with_frame: bool) -> bool {
+        !lock(&self.inbox).is_empty(with_frame)
+    }
+
+    /// Wait until [`Self::take`] answers something, or `until`.
+    pub(super) fn wait(&self, with_frame: bool, until: Option<Instant>) {
+        let mut inbox = lock(&self.inbox);
+        while inbox.is_empty(with_frame) {
+            let Some(until) = until else {
+                inbox = self
+                    .changed
+                    .wait(inbox)
+                    .unwrap_or_else(PoisonError::into_inner);
+                continue;
+            };
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return;
+            }
+            inbox = self
+                .changed
+                .wait_timeout(inbox, left)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
+    }
+}
+
+/// How a presenter thread ended.
+pub(crate) enum End {
+    /// It was told to stop.
+    Stopped,
+    /// It panicked, with this payload.
+    Panicked(Box<dyn Any + Send>),
+}
+
+#[derive(Default)]
+struct Answers {
+    /// The newest frame's serial that the presenter took.
+    taken: u64,
+    lost: bool,
+    /// Composited frames for `on_frame_composited`, oldest first.
+    copies: VecDeque<Picture>,
+    copies_dropped: u64,
+    end: Option<End>,
+    ended: bool,
+}
+
+/// What a presenter thread answers.
+pub(crate) struct Reports {
+    answers: Mutex<Answers>,
+    changed: Condvar,
+    /// Has the interface look here.
+    wake: Wake,
+}
+
+impl Reports {
+    pub(crate) fn new(wake: Wake) -> Self {
+        Self {
+            answers: Mutex::default(),
+            changed: Condvar::new(),
+            wake,
+        }
+    }
+
+    fn answer(&self, f: impl FnOnce(&mut Answers)) {
+        f(&mut lock(&self.answers));
+        self.changed.notify_all();
+        (self.wake)();
+    }
+
+    pub(super) fn note_taken(&self, serial: u64) {
+        self.answer(|a| a.taken = serial);
+    }
+
+    pub(super) fn note_lost(&self) {
+        self.answer(|a| a.lost = true);
+    }
+
+    pub(super) fn note_ended(&self, end: End) {
+        self.answer(|a| {
+            a.end = Some(end);
+            a.ended = true;
+        });
+    }
+
+    pub(super) fn add_copy(&self, copy: Picture) {
+        self.answer(|a| a.copies.push_back(copy));
+    }
+
+    /// Give up the oldest frame the interface has not taken, for its texture.
+    pub(super) fn drop_oldest_copy(&self) -> bool {
+        let oldest = {
+            let mut a = lock(&self.answers);
+            let oldest = a.copies.pop_front();
+            a.copies_dropped += u64::from(oldest.is_some());
+            oldest
+        };
+        oldest.is_some()
+    }
+
+    /// The serial of the newest frame the presenter took; 0 before the first.
+    pub(crate) fn taken(&self) -> u64 {
+        lock(&self.answers).taken
+    }
+
+    #[cfg(test)]
+    pub(crate) fn lost(&self) -> bool {
+        lock(&self.answers).lost
+    }
+
+    pub(crate) fn next_copy(&self) -> Option<Picture> {
+        lock(&self.answers).copies.pop_front()
+    }
+
+    /// The composited frames dropped since this was last asked.
+    pub(crate) fn take_copies_dropped(&self) -> u64 {
+        std::mem::take(&mut lock(&self.answers).copies_dropped)
+    }
+
+    pub(crate) fn has_ended(&self) -> bool {
+        lock(&self.answers).ended
+    }
+
+    /// How the thread ended, answered once.
+    pub(crate) fn take_end(&self) -> Option<End> {
+        lock(&self.answers).end.take()
+    }
+
+    /// Wait, at most `limit`, for the thread to end.
+    pub(crate) fn wait_ended(&self, limit: Duration) -> bool {
+        let until = Instant::now() + limit;
+        let mut answers = lock(&self.answers);
+        while !answers.ended {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return false;
+            }
+            answers = self
+                .changed
+                .wait_timeout(answers, left)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
+        true
+    }
+}

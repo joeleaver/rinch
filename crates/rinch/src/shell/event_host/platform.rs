@@ -453,6 +453,39 @@ pub(crate) fn gpu_surface(
     .unwrap_or_else(|gone| Err(gone.to_string()))
 }
 
+/// A Wayland window's display and surface, for the presenter thread's own
+/// queue on the connection (#3894): see [`super::super::presenter`].
+#[cfg(all(freedesktop, feature = "gpu-renderer"))]
+#[derive(Clone, Copy)]
+pub(crate) struct WaylandSurface {
+    pub(crate) display: std::ptr::NonNull<std::ffi::c_void>,
+    pub(crate) surface: std::ptr::NonNull<std::ffi::c_void>,
+}
+
+// SAFETY: Two pointers to objects of libwayland, which locks its connection:
+// any thread may use them while the window lives.
+#[cfg(all(freedesktop, feature = "gpu-renderer"))]
+unsafe impl Send for WaylandSurface {}
+
+/// `window`'s [`WaylandSurface`]; `None` for an X11 one.
+#[cfg(all(freedesktop, feature = "gpu-renderer"))]
+pub(crate) fn wayland_surface(window: &dyn Window) -> Option<WaylandSurface> {
+    ask_window(window, |window| {
+        use winit::raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
+        let display = window.display_handle().ok()?.as_raw();
+        let surface = window.window_handle().ok()?.as_raw();
+        match (display, surface) {
+            (RawDisplayHandle::Wayland(d), RawWindowHandle::Wayland(s)) => Some(WaylandSurface {
+                display: d.display,
+                surface: s.surface,
+            }),
+            _ => None,
+        }
+    })
+    .ok()
+    .flatten()
+}
+
 /// `rects` in the two units [`set_input_region`] takes, at the window's
 /// `scale` and the thread's zoom (which the event thread's is not).
 pub(crate) fn region_px(

@@ -232,9 +232,8 @@ impl LayerCompositor {
         );
     }
 
-    /// Copy `source` to the whole of `target` (the window surface),
-    /// converting its alpha encoding as `alpha` says. Every pixel is
-    /// written, so nothing an earlier frame left in the target survives.
+    /// [`Self::present_at_top_left`] into a `target` of `source`'s size.
+    #[cfg(test)]
     pub fn present(
         &self,
         device: &Device,
@@ -242,6 +241,24 @@ impl LayerCompositor {
         source: &Texture,
         target: &TextureView,
         alpha: PresentAlpha,
+    ) {
+        let clear = wgpu::Color::TRANSPARENT;
+        self.present_at_top_left(device, encoder, source, target, alpha, clear);
+    }
+
+    /// Copy `source` to `target` (the window surface), converting its alpha
+    /// encoding as `alpha` says. `target` may be of another size (#3894):
+    /// `source` is drawn pixel for pixel from the top left corner, and what
+    /// it does not reach is `uncovered`. Every pixel is written, so nothing an
+    /// earlier frame left in the target survives.
+    pub fn present_at_top_left(
+        &self,
+        device: &Device,
+        encoder: &mut CommandEncoder,
+        source: &Texture,
+        target: &TextureView,
+        alpha: PresentAlpha,
+        uncovered: wgpu::Color,
     ) {
         let pipeline = &self.present_pipelines[match alpha {
             PresentAlpha::Straight => 0,
@@ -254,7 +271,7 @@ impl LayerCompositor {
             source,
             target,
             pipeline,
-            wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+            wgpu::LoadOp::Clear(uncovered),
         );
     }
 
@@ -317,6 +334,9 @@ impl LayerCompositor {
         });
 
         pass.set_pipeline(pipeline);
+        // Pixel for pixel, whatever the target's size.
+        let (w, h) = (ui_texture.width() as f32, ui_texture.height() as f32);
+        pass.set_viewport(0.0, 0.0, w, h, 0.0, 1.0);
         pass.set_bind_group(0, &bind_group, &[]);
         pass.draw(0..3, 0..1);
     }

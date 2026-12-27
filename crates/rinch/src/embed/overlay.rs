@@ -309,6 +309,7 @@ impl RinchOverlayRenderer {
                 &below,
                 &view,
                 (self.width, self.height),
+                &Default::default(),
                 true,
             );
             let end = crate::gpu_submit::submit(queue, Some(encoder.finish()));

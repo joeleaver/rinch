@@ -147,9 +147,7 @@ mod window_impl {
         fn set_blur(&self, blur: bool) {
             unimplemented!("FakeOsWindow::set_blur")
         }
-        fn set_visible(&self, visible: bool) {
-            unimplemented!("FakeOsWindow::set_visible")
-        }
+        fn set_visible(&self, _: bool) {}
         fn is_visible(&self) -> Option<bool> {
             Some(true)
         }

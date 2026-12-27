@@ -20,9 +20,15 @@
 //! made with `TEXTURE_BINDING | COPY_SRC`. A partial frame (#1718) updates
 //! the UI texture in place, so it always holds the whole frame. A window with
 //! no handler registered pays one thread-local check per frame.
+//!
+//! A window presented by a thread of its own (`App::presenter_thread`, #3894)
+//! is the exception: its frame belongs to that thread, so while a handler is
+//! registered it is copied, and the handlers run here after the present.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// How a [`CompositedFrame`]'s colour values carry their alpha.
 ///
@@ -94,6 +100,8 @@ type FrameHandler = Rc<RefCell<dyn FnMut(&mut CompositedFrame<'_>)>>;
 
 thread_local! {
     static HANDLERS: RefCell<Vec<(u64, FrameHandler)>> = const { RefCell::new(Vec::new()) };
+    /// Whether [`HANDLERS`] has any, for a presenter thread (#3894).
+    static WANTED: Arc<AtomicBool> = Arc::new(AtomicBool::new(false));
     static NEXT_HANDLER: Cell<u64> = const { Cell::new(1) };
 }
 
@@ -130,7 +138,15 @@ impl Drop for FrameSubscription {
 }
 
 fn remove_handler(id: u64) {
-    let _ = HANDLERS.try_with(|h| h.borrow_mut().retain(|(i, _)| *i != id));
+    let removed = HANDLERS.try_with(|h| {
+        let mut handlers = h.borrow_mut();
+        let at = handlers.iter().position(|(i, _)| *i == id)?;
+        let removed = handlers.remove(at);
+        note_wanted(!handlers.is_empty());
+        Some(removed)
+    });
+    // Its captures are dropped with the list free.
+    drop(removed);
 }
 
 /// Hear every frame the window presents: `handler` gets the finished,
@@ -144,6 +160,11 @@ fn remove_handler(id: u64) {
 ///   so a recorder that wants a steady rate repeats its last frame across a
 ///   gap. A window that is hidden, or whose surface is not available this
 ///   frame (occluded, timed out), presents nothing and hands nothing over.
+/// - **With [`App::presenter_thread`](crate::App::presenter_thread).** The
+///   frame is composited and presented by another thread, which gives the
+///   handler a copy of it: after its present, and in order. A handler slower
+///   than the window presents misses frames (`composited_frames_dropped` in
+///   the perf counters says how many).
 /// - **Which window.** The app's window. The DevTools window is not handed
 ///   over. A window re-created by hide and show keeps its handlers.
 /// - **Resize.** The frame's `size` follows the window, and the texture is a
@@ -153,7 +174,7 @@ fn remove_handler(id: u64) {
 ///   [`Unsupported`](crate::window::Presentation::Unsupported) there, which
 ///   an app can check. Nor on the web, Android or in a native embed (the
 ///   host owns the frame there).
-/// - **Cost.** No copy is added for it, registered or not: the texture is the
+/// - **Cost.** Without a presenter thread, no copy is added for it, registered or not: the texture is the
 ///   one the window presents from. With a handler registered, one command
 ///   encoder per frame is created and submitted for the handlers' work.
 ///
@@ -192,8 +213,19 @@ pub fn on_frame_composited(
     });
     let handler: FrameHandler = Rc::new(RefCell::new(handler));
     HANDLERS.with(|h| h.borrow_mut().push((id, handler)));
+    note_wanted(true);
     let owned = rinch_core::reactive::on_cleanup(move || remove_handler(id));
     FrameSubscription { id, owned }
+}
+
+fn note_wanted(wanted: bool) {
+    let _ = WANTED.try_with(|w| w.store(wanted, Ordering::Release));
+}
+
+/// Whether this thread has any handler, as it changes: what the main
+/// window's presenter thread copies its frames by (#3894).
+pub(crate) fn handlers_wanted() -> Arc<AtomicBool> {
+    WANTED.with(Arc::clone)
 }
 
 /// Whether any [`on_frame_composited`] handler is registered on this thread.

@@ -3,6 +3,7 @@
 
 use std::time::{Duration, Instant};
 
+use super::presenting::SurfaceIs;
 use super::*;
 use crate::shell::gpu_device::{self, Due, GPU, GpuSlot};
 
@@ -272,6 +273,7 @@ impl RinchRuntime {
         let (mut on_gpu, mut lost_frames) = (Vec::new(), Vec::new());
         for role in self.roles() {
             let w = self.w(role);
+            w.presenter_lost_its_device(now);
             let parked = w.parked_renderer.take().is_some();
             let shown = w.renderer.take().is_some();
             // A hidden window the app prepared on the GPU is rebuilt too, so
@@ -400,6 +402,18 @@ impl RinchRuntime {
                 }
             };
         };
+        // A window has one surface: the old presenter thread's goes first
+        // (#3894).
+        match w.surface_is_free(Instant::now()) {
+            SurfaceIs::Free => {}
+            SurfaceIs::Held => return false,
+            // Its OS window is given up with it, and another one made.
+            SurfaceIs::Stuck => {
+                self.hide_role(role);
+                self.w(role).show_when_closed();
+                return true;
+            }
+        }
         if role == WindowRole::DevTools {
             if gpu_given_up() {
                 return true;
@@ -436,6 +450,7 @@ impl RinchRuntime {
         let (renderer, built) = started;
         w.note_renderer_built(built);
         w.renderer_started(renderer);
+        w.start_presenting();
         true
     }
 }

@@ -19,7 +19,7 @@ use crate::shell::gpu_device::GPU;
 /// The window these tests show surfaces in: no other test's.
 const WINDOW: Option<u64> = Some(3_894);
 
-fn noop_gpu() -> GpuHandle {
+pub(crate) fn noop_gpu() -> GpuHandle {
     let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
     descriptor.backends = wgpu::Backends::NOOP;
     descriptor.backend_options.noop.enable = true;

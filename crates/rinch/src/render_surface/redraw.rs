@@ -1,6 +1,8 @@
 //! Direct window redraws: which window a surface's frame repaints.
 
 use super::*;
+#[cfg(feature = "gpu-renderer")]
+use crate::shell::presenter::Mailbox;
 
 // ── Direct redraw callback ──────────────────────────────────────────────────
 
@@ -129,16 +131,53 @@ fn window_of_surface(surface: usize) -> Option<Option<u64>> {
         .map(|&(_, w)| w)
 }
 
+/// The mailbox of each window's presenter thread (#3894), for the windows
+/// that have one.
+#[cfg(feature = "gpu-renderer")]
+static PRESENTERS: Mutex<Vec<(Option<u64>, Arc<Mailbox>)>> = Mutex::new(Vec::new());
+
+/// `window` is presented by the thread that reads `mailbox` from now on, or
+/// (`None`) in line.
+#[cfg(feature = "gpu-renderer")]
+pub(crate) fn set_presenter(window: Option<u64>, mailbox: Option<Arc<Mailbox>>) {
+    let mut presenters = PRESENTERS.lock().unwrap();
+    presenters.retain(|(w, _)| *w != window);
+    presenters.extend(mailbox.map(|m| (window, m)));
+}
+
+#[cfg(feature = "gpu-renderer")]
+fn presenter_of(window: Option<u64>) -> Option<Arc<Mailbox>> {
+    PRESENTERS
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|(w, _)| *w == window)
+        .map(|(_, m)| m.clone())
+}
+
+/// Have the presenter thread of the window that shows `surface` show its new
+/// texture. `false` when the window has to be painted for it: it has no
+/// presenter thread, its frames do not place the surface, or place it for a
+/// texture of another size (shown stretched until that paint).
+#[cfg(feature = "gpu-renderer")]
+pub(super) fn present_texture(surface: usize) -> bool {
+    window_of_surface(surface)
+        .and_then(presenter_of)
+        .is_some_and(|presenter| presenter.surface_frame(surface))
+}
+
 /// Whether the window whose last paint showed `surface` is shown: a hidden
-/// one has no redraw callback.
+/// one has no redraw callback, and one with a presenter thread is not shown
+/// while the system says it is minimised or covered.
 #[cfg(feature = "gpu-renderer")]
 pub(super) fn surface_shown(surface: usize) -> bool {
     window_of_surface(surface).is_some_and(|window| {
-        REDRAW_CALLBACKS
+        let has_window = REDRAW_CALLBACKS
             .lock()
             .unwrap()
             .iter()
-            .any(|(w, _)| *w == window)
+            .any(|(w, _)| *w == window);
+        has_window && presenter_of(window).is_none_or(|p| p.is_visible())
     })
 }
 

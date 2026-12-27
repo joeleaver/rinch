@@ -9,7 +9,7 @@ use wgpu::{
 };
 
 use super::{PartialFrame, WgpuRenderer, render_partial_into, ui_base_color};
-use crate::shell::presenter::{FrameWork, Outcome, UiFrame};
+use crate::shell::presenter::{FrameWork, Outcome, Painted, UiFrame};
 
 impl WgpuRenderer {
     pub(super) fn create_render_texture(
@@ -132,6 +132,11 @@ impl WgpuRenderer {
         if self.partial_target_idle.note_frame(partial) {
             self.partial_target = None;
         }
+        let painted = match &frame {
+            GpuFrame::Full(_) => Painted::All,
+            GpuFrame::Partial { rects, .. } => Painted::Rects(rects.to_vec()),
+            GpuFrame::Unchanged => Painted::Rects(Vec::new()),
+        };
         match frame {
             GpuFrame::Full(scene) => self.render_ui(scene, w, h, base_color).map(|()| true),
             GpuFrame::Partial { scene, size, rects } => self
@@ -144,7 +149,7 @@ impl WgpuRenderer {
             if self.life.is_lost() {
                 return Ok(());
             }
-            self.present(base_color, encoder, rendered)
+            self.present(base_color, encoder, rendered, painted)
         })
         .or_else(|e| self.unless_lost(e))
         .map_err(|e| format!("{e}"))
@@ -159,6 +164,10 @@ impl WgpuRenderer {
             gpu_layers: self.gpu_layers.clone(),
             split: (!self.split.is_empty())
                 .then(|| self.split.snapshot(self.surface_images.textures())),
+            serial: 0,
+            generation: 0,
+            slot: None,
+            surfaces: Vec::new(),
         }
     }
 
@@ -167,17 +176,22 @@ impl WgpuRenderer {
     /// has already rendered into it: a frame that is not presented is still
     /// there for the next present. `rendered`: this frame submitted GPU work
     /// (and may have recorded copies into `encoder`), which ends the frame
-    /// whether or not it is presented.
+    /// whether or not it is presented. `painted`: what it changed there.
     pub(super) fn present(
         &mut self,
         base_color: Color,
         encoder: wgpu::CommandEncoder,
         rendered: bool,
+        painted: Painted,
     ) -> Result<(), RenderError> {
+        if self.thread.is_some() {
+            self.hand_to_thread(base_color, encoder, &painted);
+            return Ok(());
+        }
         let frame = self.ui_frame(base_color);
         let done = self
             .presenter
-            .present(frame, FrameWork { encoder, rendered });
+            .present(&frame, FrameWork { encoder, rendered });
         if let Some(end) = done.end {
             self.in_flight.end(end);
         }

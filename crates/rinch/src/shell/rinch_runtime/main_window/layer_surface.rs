@@ -376,7 +376,16 @@ impl ShellWindow {
             // A toplevel asked for (becomes a layer surface), or given for a
             // layer surface (GNOME: stays one).
             if !was_layer && backend == Backend::Wayland {
+                #[cfg(feature = "gpu-renderer")]
+                let threaded = self.is_presented_by_a_thread();
                 self.hide_window(native_menu);
+                // Its surface is a presenter thread's until that ends: the
+                // new window is made then (#3894), as whatever is stored.
+                #[cfg(feature = "gpu-renderer")]
+                if threaded {
+                    self.show_when_closed();
+                    return;
+                }
                 self.show_window(event_loop, native_menu);
             }
             return;
