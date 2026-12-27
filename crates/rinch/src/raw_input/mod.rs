@@ -32,6 +32,8 @@
 //! desktop shell's `rinch_runtime/raw_events.rs`, and `web.rs` in the browser.
 
 #[cfg(any(feature = "windowing", feature = "android", feature = "embed"))]
+pub(crate) mod feed;
+#[cfg(any(feature = "windowing", feature = "android", feature = "embed"))]
 pub(crate) mod map;
 #[cfg_attr(not(raw_host), allow(dead_code))]
 pub(crate) mod route;

@@ -92,6 +92,7 @@ mod popups;
 #[cfg(feature = "gpu-renderer")]
 mod presenting;
 mod raw_events;
+pub(super) mod raw_translate;
 mod registered_fonts;
 mod release_watch;
 mod size_limits;
