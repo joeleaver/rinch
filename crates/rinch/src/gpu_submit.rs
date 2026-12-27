@@ -4,12 +4,13 @@
 //! `wgpu::Surface::configure` waits for the queue to be empty, once. A
 //! submission another thread makes during that wait leaves work in flight at
 //! its end, which wgpu 30 reports as a validation error (`GpuWaitTimeout`):
-//! by default a panic. So every configure in rinch is [`configure`] here, and
+//! by default a panic. So every configure in rinch is `configure` here, and
 //! it does two things:
 //!
-//! - It holds the process's [`Gate`] alone, which waits for every
+//! - It holds the process's gate (`gate.rs`) alone, which waits for every
 //!   [`GpuSubmitGuard`] and keeps new ones out. With each thread's submits
-//!   under a guard the error cannot happen.
+//!   (and the calls that flush pending writes) under a guard the error does
+//!   not happen.
 //! - Submits made without a guard can still cause it. wgpu then has changed
 //!   nothing (the surface keeps the swapchain it had, or none), so it is
 //!   configured again, for a bounded time: a thread that always has work in
@@ -18,7 +19,7 @@
 //!
 //! A failed configure also drops, uncalled, the callbacks (`map_async`,
 //! `on_submitted_work_done`) of the work that finished during its wait. Vello
-//! would wait for its own for good, so [`call_finished`] has them called
+//! would wait for its own for good, so `call_finished` has them called
 //! before each try.
 //!
 //! In the browser wgpu's configure waits for nothing and cannot fail this
@@ -84,6 +85,8 @@ impl std::fmt::Debug for GpuSubmitGuard {
 /// then shows its last frame until the thread pauses. wgpu can also lose the
 /// `map_async` and `on_submitted_work_done` callbacks of unguarded work.
 ///
+/// - **`Queue::on_submitted_work_done` and `Buffer::map_async`** can submit
+///   too (writes wgpu has yet to send): call them under the guard as well.
 /// - **Any number of threads** hold a guard at once; they do not wait for
 ///   each other. A thread that holds one can take another.
 /// - **It waits** only while a surface is being configured, which includes
@@ -93,7 +96,8 @@ impl std::fmt::Debug for GpuSubmitGuard {
 /// - **Keep it short.** rinch waits for the guards before it configures, up
 ///   to a quarter of a second, and then goes ahead as if there were none. Do
 ///   not hold one while waiting for the interface thread or for another
-///   thread that submits.
+///   thread that submits, nor take one while holding a mutex that a wgpu
+///   callback locks: rinch may be running that callback.
 /// - **Inside rinch's own callbacks** (a surface's GPU render callback,
 ///   `on_frame_composited`) none is needed. Taking one there is allowed, and
 ///   so is taking one in a callback wgpu runs.
@@ -159,8 +163,11 @@ mod configuring {
     const RETRY_FOR: Duration = Duration::from_millis(20);
 
     /// How long [`call_finished`] waits for the work given to the GPU so far.
-    /// Configuring waits for that work anyway, without a limit.
-    const FINISH_LIMIT: Duration = Duration::from_secs(1);
+    /// Configuring waits for that work anyway, without a limit: this one is
+    /// for an app's device that was destroyed before its life heard of it,
+    /// which calls nothing back. wgpu offers no way to ask (mapping a buffer
+    /// panics there), and the next frame's poll reports the loss.
+    const FINISH_LIMIT: Duration = Duration::from_millis(250);
 
     /// Configure `surface` for `config` on `device`, whose life and queue
     /// these are, while no guarded thread submits. Any error but the one
@@ -212,8 +219,8 @@ mod configuring {
             None => true,
             Some(e) if queue_was_busy(&e) => false,
             Some(_) => {
-                // Not about other threads: it fails the same way again, now
-                // reported to whoever would have heard of it.
+                // Not about other threads: try once more, now reporting to
+                // whoever would have heard of it.
                 surface.configure(device, config);
                 true
             }

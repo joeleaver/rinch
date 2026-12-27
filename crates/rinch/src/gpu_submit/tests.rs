@@ -32,7 +32,7 @@ fn guards_do_not_wait_for_each_other() {
         drop(other.enter());
         start.elapsed()
     });
-    assert!(took.recv().unwrap() < CONFIGURE_WAIT);
+    assert!(took.recv().unwrap() < ENTER_WAIT);
 }
 
 #[test]
@@ -192,7 +192,12 @@ fn everything_goes_through_the_gate() {
             .filter(|l| !l.trim_start().starts_with("//"))
             .flat_map(str::split_whitespace)
             .collect();
-        for call in ["surface.configure(", "queue.submit(", "queue().submit("] {
+        for call in [
+            "surface.configure(",
+            ".configure(&",
+            "queue.submit(",
+            "queue().submit(",
+        ] {
             if code.contains(call) {
                 strays.push(format!("{}: {call}", file.display()));
             }

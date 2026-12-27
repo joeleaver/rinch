@@ -355,8 +355,30 @@ fn gpu_configure_3891_calls_back_for_earlier_work() {
             seen.store(r.is_ok(), Ordering::SeqCst)
         });
         let _ = f.configure();
-        assert!(mapped.load(Ordering::SeqCst), "configure {n} lost it");
+        // The submitting thread's own poll may be the one that calls it.
+        let start = Instant::now();
+        while !mapped.load(Ordering::SeqCst) {
+            assert!(
+                start.elapsed() < Duration::from_secs(2),
+                "configure {n} lost it"
+            );
+            std::thread::yield_now();
+        }
     }
+}
+
+/// An app's device destroyed before rinch hears of it: nothing is called back
+/// on it any more, and a configure does not wait long for that.
+#[test]
+#[ignore = "needs a GPU adapter and Xvfb"]
+fn gpu_configure_3891_goes_on_with_a_destroyed_device() {
+    let f = Fixture::new();
+    assert!(f.configure());
+    f.device.destroy();
+    let start = Instant::now();
+    f.configure();
+    let took = start.elapsed();
+    assert!(took < Duration::from_millis(800), "waited {took:?}");
 }
 
 /// The desktop renderer, resized while a thread submits without a guard: it

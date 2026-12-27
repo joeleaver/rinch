@@ -241,7 +241,8 @@ before it touches the swapchain, so configuring again is safe, but `wgpu::Surfac
 the new size, so no frame may be acquired until a configure succeeds. Everything goes through
 `src/gpu_submit.rs`:
 - `gpu_submit_guard()` (public) is a shared hold on one process-wide gate (`gpu_submit/gate.rs`);
-  `gpu_submit::configure` takes the gate alone. Guarded submits can never cause the error.
+  `gpu_submit::configure` takes the gate alone. Guarded submits never cause the error; `on_submitted_work_done` and
+  `map_async` flush pending writes, which submits, so they belong under the guard too.
 - For unguarded ones `configure` tries again for 20 ms. A retry alone is not enough: a thread that
   always has work in flight never leaves the queue empty. It then answers `false`: the desktop
   renderer sets `reconfigure` and `configure_failed`, presents nothing, and `check_frames` answers
@@ -249,7 +250,8 @@ the new size, so no frame may be acquired until a configure succeeds. Everything
   its loop retries anyway. Opening a window does not fail for it either.
 - A failed configure drops, uncalled, the callbacks of work that finished in its wait, Vello's
   counter readbacks among them. `call_finished` has them called first, by submitting nothing until
-  the queue's earlier work is done (`Device::poll` would panic on a loss).
+  the queue's earlier work is done (`Device::poll` would panic on a loss). It waits
+  250 ms at most: a destroyed device whose loss rinch has not heard of yet calls nothing back.
 - *No deadlock:* a thread's own holds never keep it waiting (a guard in a guard, a configure under
   a guard, a guard in a callback wgpu runs while configuring); a thread waiting to configure does
   not hold up another configure with its guards; a waiting configure goes before new guards; and

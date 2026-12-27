@@ -258,15 +258,19 @@ wgpu configures a window's surface (when the window opens, is resized, or change
 while the queue is empty, and fails if another thread submits in the meantime. While you hold the
 guard rinch does not configure, and while rinch configures `gpu_submit_guard()` waits.
 
+- `Queue::on_submitted_work_done` and `Buffer::map_async` can submit too (writes wgpu has not sent
+  yet), so call them under the guard as well.
 - Any number of threads can hold a guard at once, and one thread can take several.
 - **Keep it short**, around the `submit` alone. The guard can wait for the GPU to finish its work
   (a second at most), so take it on your render thread, not on the interface thread. Do not hold
   it while you wait for the interface thread or for another thread that submits: rinch waits a
-  quarter of a second for a guard, then configures anyway.
+  quarter of a second for a guard, then configures anyway. Do not take it while you hold a mutex
+  that one of your wgpu callbacks locks: rinch may be running that callback.
 - You need none inside rinch's callbacks (`set_gpu_render_callback`, `on_frame_composited`).
 - **Without the guard** the app keeps running (before #3891 it panicked), but a window can keep
   showing its last frame for as long as other threads keep the queue busy, and wgpu can lose the
-  `map_async` and `on_submitted_work_done` callbacks of that work. rinch logs a warning once.
+  `map_async` and `on_submitted_work_done` callbacks of that work. Each try costs the interface thread 20 ms or
+  more, so the app also feels slow until then. rinch logs a warning once.
 - **On the web** the guard does nothing and never waits, so the same code runs on the page's main
   thread. A browser configures a canvas without waiting for the queue, and a WebGPU device
   belongs to one thread, so there is nothing to guard against.
