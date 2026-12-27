@@ -241,7 +241,6 @@ enum WindowRole {
 }
 
 impl RinchRuntime {
-    /// The window winit's `id` names, if it is one of the runtime's.
     /// New facts of the window `id`, from the event thread, before the event
     /// they came with (#3893).
     pub(crate) fn update_window_facts(
@@ -261,6 +260,7 @@ impl RinchRuntime {
         }
     }
 
+    /// The window winit's `id` names, if it is one of the runtime's.
     fn role_of(&self, id: WindowId) -> Option<WindowRole> {
         let is = |w: &ShellWindow| w.window.as_ref().is_some_and(|w| w.window.id() == id);
         if is(&self.main) {

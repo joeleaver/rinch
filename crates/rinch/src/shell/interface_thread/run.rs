@@ -23,7 +23,10 @@ use crate::shell::rinch_runtime::RinchRuntime;
 pub(crate) fn run(started: &Started, mut runtime: RinchRuntime) -> Result<(), RunError> {
     let mut event_loop: Option<HostLoop> = None;
     loop {
-        let turn = started.mail.take(deadline(event_loop.as_ref()));
+        let turn = started.mail.take(
+            deadline(event_loop.as_ref()),
+            event_loop.as_ref().map(HostLoop::redraws),
+        );
         if turn.over {
             return Ok(());
         }
@@ -38,9 +41,6 @@ pub(crate) fn run(started: &Started, mut runtime: RinchRuntime) -> Result<(), Ru
 fn deadline(event_loop: Option<&HostLoop>) -> Option<Instant> {
     // Nothing runs before the loop's facts have come.
     let event_loop = event_loop?;
-    if event_loop.redraws().is_waiting() {
-        return Some(Instant::now());
-    }
     match event_loop.control_flow() {
         ControlFlow::Wait => None,
         ControlFlow::Poll => Some(Instant::now()),
@@ -63,7 +63,10 @@ fn turn_of(
                 if let Some(event_loop) = slot {
                     event_loop.update(*facts);
                 } else {
-                    *slot = Some(HostLoop::new(started.queue, *facts));
+                    let made = HostLoop::new(started.queue, *facts);
+                    let mail = started.mail.clone();
+                    made.redraws().wake_with(move || mail.look_again());
+                    *slot = Some(made);
                 }
                 let event_loop = slot.as_ref().expect("made above");
                 runtime.can_create_surfaces(event_loop);

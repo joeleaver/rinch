@@ -136,14 +136,14 @@ impl Watch {
         let this = self.clone();
         let spawned = std::thread::Builder::new()
             .name("rinch-unresponsive".into())
-            .spawn(move || this.ask());
+            .spawn(move || this.ask(window));
         if let Err(e) = spawned {
             tracing::error!("rinch: no thread to ask about an unresponsive interface: {e}");
             self.asking.store(false, Ordering::Release);
         }
     }
 
-    fn ask(&self) {
+    fn ask(&self, window: WindowId) {
         let action = {
             // Only this thread takes it: `asking` admits one.
             let handler = self.handler.lock().unwrap_or_else(PoisonError::into_inner);
@@ -154,6 +154,11 @@ impl Watch {
             }
         };
         match action {
+            // The interface answered while the app thought: it is well, and
+            // what it has not saved is not to be lost.
+            Unresponsive::Exit if !self.closes.is_waiting(window) => {
+                tracing::warn!("rinch: the interface answers again; the process goes on");
+            }
             Unresponsive::Exit => {
                 tracing::error!("rinch: the interface does not answer; the process ends");
                 (self.exit)();

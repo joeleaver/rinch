@@ -11,11 +11,16 @@ use std::time::Instant;
 use winit::event::{DeviceEvent, DeviceId, PointerSource, WindowEvent};
 use winit::window::WindowId;
 
-use crate::shell::event_host::{LoopFacts, WindowFacts, raw::RawTold};
+use crate::shell::event_host::{LoopFacts, Redraws, WindowFacts, raw::RawTold};
 
 /// From here on a run of moves of one pointer becomes its last one: an
 /// interface that is stuck must not take memory without end.
 const MANY: usize = 10_000;
+
+/// How far back in a run of moves the one to merge with is looked for: a mouse
+/// says each move twice (where it is, how far it went), and there may be a
+/// few.
+const RUN: usize = 8;
 
 #[derive(Debug)]
 pub(super) enum ToInterface {
@@ -74,16 +79,15 @@ impl Mail {
         let replaced = {
             let mut state = self.state();
             let full = state.queue.len() >= many;
-            match state.queue.back_mut().filter(|_| full) {
-                Some(last) => match merged(last, message) {
-                    Ok(old) => Some(old),
-                    Err(message) => {
-                        state.queue.push_back(*message);
-                        None
-                    }
-                },
-                None => {
-                    state.queue.push_back(message);
+            let merged = if full {
+                merged_into_run(&mut state.queue, message)
+            } else {
+                Err(Box::new(message))
+            };
+            match merged {
+                Ok(old) => Some(old),
+                Err(message) => {
+                    state.queue.push_back(*message);
                     None
                 }
             }
@@ -104,15 +108,23 @@ impl Mail {
         self.came.notify_one();
     }
 
+    /// Whoever waits looks at its [`Redraws`] again. Through the lock, so that
+    /// one asked for between the look and the wait is not missed.
+    pub(super) fn look_again(&self) {
+        drop(self.state());
+        self.came.notify_one();
+    }
+
     /// Everything that came, waiting for it until `until` (`None`: as long
-    /// as it takes).
-    pub(super) fn take(&self, until: Option<Instant>) -> Turn {
+    /// as it takes), or until a redraw is asked for.
+    pub(super) fn take(&self, until: Option<Instant>, redraws: Option<&Redraws>) -> Turn {
         let mut state = self.state();
         loop {
             // Only the loop's facts start the interface: a wake before them
             // is kept.
             let woken = state.woken && state.started;
-            if !state.queue.is_empty() || woken || state.over {
+            let redraw = redraws.is_some_and(Redraws::is_waiting);
+            if !state.queue.is_empty() || woken || redraw || state.over {
                 break;
             }
             state = match until {
@@ -142,6 +154,36 @@ impl Mail {
             over: state.over,
         }
     }
+}
+
+/// `next` merged into the latest of its kind in the run of moves that ends
+/// `queue`: it passes other moves only, never anything else.
+fn merged_into_run(
+    queue: &mut VecDeque<ToInterface>,
+    mut next: ToInterface,
+) -> Result<ToInterface, Box<ToInterface>> {
+    let run = queue.iter_mut().rev().take(RUN);
+    for last in run.take_while(|m| is_move(m)) {
+        match merged(last, next) {
+            Ok(old) => return Ok(old),
+            Err(back) => next = *back,
+        }
+    }
+    Err(Box::new(next))
+}
+
+fn is_move(message: &ToInterface) -> bool {
+    matches!(
+        message,
+        ToInterface::Window(
+            _,
+            WindowEvent::PointerMoved {
+                source: PointerSource::Mouse,
+                ..
+            },
+            _
+        ) | ToInterface::Device(_, DeviceEvent::PointerMotion { .. })
+    )
 }
 
 /// `next` merged into `last`, answering what it replaced; `next` back when the
@@ -238,7 +280,7 @@ mod tests {
         mail.send_past(motion(2.0), 3);
         mail.send_past(motion(3.0), 3);
         assert_eq!(
-            told(mail.take(None)),
+            told(mail.take(None, None)),
             ["at 0", "at 1", "at 3", "focus false", "at 5", "by 5 2"]
         );
     }
@@ -249,14 +291,14 @@ mod tests {
     fn a_wake_is_taken_once_and_the_end_stays() {
         let mail = Mail::default();
         mail.wake();
-        assert!(!mail.take(Some(Instant::now())).woken);
+        assert!(!mail.take(Some(Instant::now()), None).woken);
         mail.state().started = true;
         mail.wake();
-        assert!(mail.take(None).woken);
-        assert!(!mail.take(Some(Instant::now())).woken);
+        assert!(mail.take(None, None).woken);
+        assert!(!mail.take(Some(Instant::now()), None).woken);
         mail.end();
-        assert!(mail.take(None).over);
-        assert!(mail.take(None).over);
+        assert!(mail.take(None, None).over);
+        assert!(mail.take(None, None).over);
     }
 
     /// A wait with nothing queued ends when another thread sends.
@@ -265,7 +307,53 @@ mod tests {
         let mail = std::sync::Arc::new(Mail::default());
         let sender = mail.clone();
         let sending = std::thread::spawn(move || sender.send(moved(7.0)));
-        assert_eq!(told(mail.take(None)), ["at 7"]);
+        assert_eq!(told(mail.take(None, None)), ["at 7"]);
         sending.join().unwrap();
+    }
+
+    /// A mouse says each move twice, in turn. Both runs are merged, and a
+    /// press between two moves still parts them.
+    #[test]
+    fn a_long_queue_merges_a_mouses_two_kinds_of_moves() {
+        let mail = Mail::default();
+        for x in 0..50 {
+            mail.send_past(motion(1.0), 2);
+            mail.send_past(moved(x as f64), 2);
+        }
+        mail.send_past(
+            ToInterface::Window(WindowId::from_raw(1), WindowEvent::Focused(true), None),
+            2,
+        );
+        mail.send_past(motion(1.0), 2);
+        assert_eq!(
+            told(mail.take(None, None)),
+            ["by 50 50", "at 49", "focus true", "by 1 1"]
+        );
+    }
+
+    /// #3893: a worker that asks for a redraw wakes an interface with nothing
+    /// to do.
+    #[test]
+    fn a_redraw_asked_for_on_another_thread_ends_the_wait() {
+        let mail = std::sync::Arc::new(Mail::default());
+        let redraws = Redraws::default();
+        let nudged = mail.clone();
+        redraws.wake_with(move || nudged.look_again());
+        let (turned, turns) = std::sync::mpsc::channel();
+        let (interface, theirs) = (mail.clone(), redraws.clone());
+        std::thread::spawn(move || {
+            for _ in 0..2 {
+                interface.take(None, Some(&theirs));
+                let _ = turned.send(theirs.take());
+            }
+        });
+        let window = WindowId::from_raw(1);
+        for _ in 0..2 {
+            let early = turns.recv_timeout(std::time::Duration::from_millis(100));
+            assert!(early.is_err(), "it did not wait");
+            redraws.ask(window);
+            let taken = turns.recv_timeout(std::time::Duration::from_secs(60));
+            assert_eq!(taken.expect("the interface wakes"), [window]);
+        }
     }
 }

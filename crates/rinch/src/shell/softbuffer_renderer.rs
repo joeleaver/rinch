@@ -244,6 +244,18 @@ impl SoftSurface {
             presented: VecDeque::new(),
         }
     }
+
+    /// Have the present reach the X server. softbuffer leaves it in the
+    /// buffer of the connection it shares with winit, whose loop flushes it
+    /// before it sleeps. From an interface thread that loop is asleep already
+    /// (#3893), so it is woken: the last frame before an idle time would stay
+    /// unseen until something else happened. softbuffer flushes Wayland's
+    /// itself.
+    fn send_off(&self) {
+        if !self.retains && super::interface_thread::is_here() {
+            super::event_host::on_window(&*self.window, |_| {});
+        }
+    }
 }
 
 impl PresentTarget for SoftSurface {
@@ -316,5 +328,6 @@ impl PresentTarget for SoftSurface {
                 .unwrap(),
             _ => buffer.present().unwrap(),
         }
+        self.send_off();
     }
 }

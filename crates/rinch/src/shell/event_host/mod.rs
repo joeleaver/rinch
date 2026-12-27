@@ -45,6 +45,8 @@ mod window;
 
 #[cfg(all(test, feature = "windowing"))]
 pub(crate) mod loop_tests;
+#[cfg(all(test, feature = "gpu-renderer"))]
+mod presenters_tests;
 #[cfg(test)]
 mod queue_tests;
 #[cfg(all(test, feature = "windowing"))]
@@ -65,7 +67,7 @@ pub(crate) use queue::Queue;
 #[cfg(feature = "windowing")]
 pub(crate) use {
     event_loop::HostLoop,
-    facts::{LoopFacts, WindowFacts},
+    facts::{LoopFacts, Redraws, WindowFacts},
     window::HostWindow,
 };
 
@@ -167,10 +169,42 @@ impl EventHost {
 
     /// The real window `id` goes, with what was kept for it.
     fn remove_window(&mut self, id: WindowId) {
-        #[cfg(feature = "gpu-renderer")]
-        self.presenters.window_gone(id);
         self.raw.window_gone(id, &self.windows);
-        drop(self.windows.remove(&id));
+        let window = self.windows.remove(&id);
+        #[cfg(feature = "gpu-renderer")]
+        {
+            if self.presenters.uses(id) {
+                leak(window);
+            } else {
+                drop(window);
+            }
+            self.presenters.window_gone(id);
+        }
+        #[cfg(not(feature = "gpu-renderer"))]
+        drop(window);
+    }
+}
+
+/// `window` stays for good: a presenter thread the GPU driver holds still uses
+/// its surface.
+#[cfg(feature = "gpu-renderer")]
+fn leak(window: Option<Box<dyn Window>>) {
+    if let Some(window) = window {
+        window.set_visible(false);
+        std::mem::forget(window);
+    }
+}
+
+#[cfg(feature = "gpu-renderer")]
+impl Drop for EventHost {
+    /// The program is over. The interface gave up on these windows
+    /// (`rinch_runtime/closing.rs`), but only on its stand-ins for them.
+    fn drop(&mut self) {
+        for (id, window) in self.windows.drain() {
+            if self.presenters.uses(id) {
+                leak(Some(window));
+            }
+        }
     }
 }
 

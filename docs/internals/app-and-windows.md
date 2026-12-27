@@ -1449,6 +1449,17 @@ and wakes the event loop, which runs what is left in the queue and exits. A pani
 the same way and is resumed on the main thread. If winit's loop ends first, it waits 5 s
 for the interface, then leaks the windows.
 
+**A presenter the driver holds.** The interface gives up on it after 2 s and leaks its
+stand-in; the event thread, which has the real window, keeps each presenter's
+`Reports` until it has ended, and hides and leaks a window still in use
+(`Presenters::uses`), when it is closed and when the program ends.
+
+**A redraw from another thread** (`Redraws::ask`, a worker's `submit_frame`) wakes the
+interface's loop through its mail, as winit's `request_redraw` would. On X11 a software
+present also wakes the event loop, which flushes the connection the two share: softbuffer
+does not, and an idle app's last frame would stay in the buffer
+(`softbuffer_renderer.rs::send_off`).
+
 **An unresponsive end.** A second close request 5 s after an unanswered one starts
 `rinch-unresponsive`, which asks the app. On `Exit` it posts to the event thread: stop
 every presenter's mailbox, hide the windows. It waits for the presenters'
@@ -1466,7 +1477,8 @@ commit it belongs to. So there the monitor's interval paces the frames, as on X1
 Accepted: a frame can be a refresh late, and a window out of sight goes on drawing.
 
 **Tests.** `crates/rinch/tests/interface_thread_ends_3893.rs` (a real app on a private
-Xvfb: stuck, busy, in a blocking dialog, panicking) and `raw_input_stuck_3893.rs` (raw
+Xvfb: stuck, busy, in a blocking dialog, panicking, and idle until a worker submits a
+frame) and `raw_input_stuck_3893.rs` (raw
 input and the lock with the interface stuck), both `harness = false`; the unit tests are
 beside the code, and `raw_events_tests/two_threads.rs` runs the raw input table over a
 `TestHost`. By hand on 2026-12-27, on lavapipe: `gpu-surface --interface-thread

@@ -262,8 +262,8 @@ where
             #[cfg(feature = "windowing")]
             devtools: crate::app::DEVTOOLS_DEFAULT,
             #[cfg(feature = "windowing")]
-            #[cfg(feature = "windowing")]
             on_unresponsive: None,
+            #[cfg(feature = "windowing")]
             debug_interface: false,
             #[cfg(feature = "windowing")]
             vsync: None,

@@ -205,7 +205,11 @@ where
     ///
     /// `Exit` stops the threads that present, waits for them for 2 seconds at
     /// most, and ends the process without running destructors or `atexit`
-    /// handlers. A close request made while a file or message dialog blocks
+    /// handlers. If the interface has answered by then, it goes on instead.
+    /// The app is asked once at a time: while the handler runs, further close
+    /// requests change nothing, so it must return in the end.
+    ///
+    /// A close request made while a file or message dialog blocks
     /// the interface is not counted.
     ///
     /// ```ignore

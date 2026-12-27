@@ -59,6 +59,25 @@ fn the_apps_handler_decides_and_holds_nobody_up() {
     exited.recv_timeout(LONG).expect("the process ends");
 }
 
+/// An interface that came back while the app thought is not killed.
+#[test]
+fn an_exit_that_comes_too_late_is_dropped() {
+    let (asked, was_asked) = channel();
+    let (answer, answers) = channel();
+    let (watch, exited) = watch(Some(Box::new(move || {
+        asked.send(()).unwrap();
+        answers.recv().unwrap()
+    })));
+    close_twice(&watch, Dialogs::none());
+    was_asked.recv_timeout(LONG).expect("the app is asked");
+    watch.closes.answered(WINDOW);
+    answer.send(Unresponsive::Exit).unwrap();
+    while watch.asking.load(Ordering::Acquire) {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(exited.try_recv().is_err(), "an interface that is well");
+}
+
 #[test]
 fn a_handler_that_panics_ends_the_process() {
     let (watch, exited) = watch(Some(Box::new(|| panic!("the test's own panic"))));

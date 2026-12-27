@@ -4,7 +4,7 @@
 //! and never contradicts it.
 
 use std::borrow::Cow;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use winit::dpi::{LogicalPosition, LogicalSize, PhysicalInsets, PhysicalPosition, PhysicalSize};
 use winit::event_loop::{ActiveEventLoop, EventLoopProxy, OwnedDisplayHandle};
@@ -151,20 +151,45 @@ impl SharedMonitors {
 }
 
 /// The windows the interface wants painted. Its own loop delivers each as a
-/// `RedrawRequested`, so that asking is no trip to the event thread.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct Redraws(Arc<Mutex<Vec<WindowId>>>);
+/// `RedrawRequested`, so that asking is no trip to the event thread. Any
+/// thread may ask, as with winit's own windows: a worker does that has drawn a
+/// surface's frame. So asking wakes the loop ([`Redraws::wake_with`]).
+#[derive(Clone, Default)]
+pub(crate) struct Redraws(Arc<RedrawsInner>);
+
+#[derive(Default)]
+struct RedrawsInner {
+    asked: Mutex<Vec<WindowId>>,
+    wake: OnceLock<Box<dyn Fn() + Send + Sync>>,
+}
+
+impl std::fmt::Debug for Redraws {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Redraws").field(&*self.lock()).finish()
+    }
+}
 
 impl Redraws {
     fn lock(&self) -> MutexGuard<'_, Vec<WindowId>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.0.asked.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// What wakes the loop that delivers them. Called with nothing locked.
+    pub(crate) fn wake_with(&self, wake: impl Fn() + Send + Sync + 'static) {
+        let _ = self.0.wake.set(Box::new(wake));
     }
 
     /// `window` is to be painted, once however often it is asked.
     pub(crate) fn ask(&self, window: WindowId) {
-        let mut asked = self.lock();
-        if !asked.contains(&window) {
+        {
+            let mut asked = self.lock();
+            if asked.contains(&window) {
+                return;
+            }
             asked.push(window);
+        }
+        if let Some(wake) = self.0.wake.get() {
+            wake();
         }
     }
 

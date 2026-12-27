@@ -24,6 +24,8 @@ struct Presenter {
 #[derive(Default)]
 pub(super) struct Presenters {
     running: HashMap<WindowId, Presenter>,
+    /// The ones told to stop: a surface is in use until its thread has ended.
+    stopping: HashMap<WindowId, Vec<Arc<Reports>>>,
     /// The windows the system last said cannot be seen.
     unseen: HashSet<WindowId>,
 }
@@ -43,30 +45,60 @@ impl Presenters {
         self.running.insert(id, presenter);
     }
 
+    #[cfg(test)]
+    pub(super) fn start_with(
+        &mut self,
+        id: WindowId,
+        window: Option<&dyn Window>,
+        mailbox: &Arc<Mailbox>,
+        reports: Arc<Reports>,
+    ) {
+        let mailbox = mailbox.clone();
+        self.start(id, window, Presenter { mailbox, reports });
+    }
+
     /// The presenter of `mailbox` is told no more. A newer one's stays.
-    fn stop(&mut self, id: WindowId, mailbox: &Arc<Mailbox>) {
+    pub(super) fn stop(&mut self, id: WindowId, mailbox: &Arc<Mailbox>) {
         if self
             .running
             .get(&id)
             .is_some_and(|now| Arc::ptr_eq(&now.mailbox, mailbox))
         {
-            self.running.remove(&id);
+            let presenter = self.running.remove(&id).expect("just found");
+            self.is_stopping(id, presenter.reports);
         }
+    }
+
+    fn is_stopping(&mut self, id: WindowId, reports: Arc<Reports>) {
+        let of_window = self.stopping.entry(id).or_default();
+        of_window.retain(|r| !r.has_ended());
+        of_window.push(reports);
+    }
+
+    /// Whether a thread may still draw on window `id`'s surface, which must
+    /// not outlive the window.
+    pub(super) fn uses(&self, id: WindowId) -> bool {
+        let running = self.running.get(&id).map(|p| &p.reports);
+        let stopping = self.stopping.get(&id).into_iter().flatten();
+        running.into_iter().chain(stopping).any(|r| !r.has_ended())
     }
 
     /// Tell every presenter to stop, without the interface. What is answered
     /// says when each has.
     pub(super) fn stop_all(&mut self) -> Vec<Arc<Reports>> {
-        let all = self.running.drain();
-        all.map(|(_, presenter)| {
-            presenter.mailbox.stop();
-            presenter.reports
-        })
-        .collect()
+        let all = std::mem::take(&mut self.running);
+        all.into_iter()
+            .map(|(id, presenter)| {
+                presenter.mailbox.stop();
+                self.is_stopping(id, presenter.reports.clone());
+                presenter.reports
+            })
+            .collect()
     }
 
     pub(super) fn window_gone(&mut self, id: WindowId) {
         self.running.remove(&id);
+        self.stopping.remove(&id);
         self.unseen.remove(&id);
     }
 

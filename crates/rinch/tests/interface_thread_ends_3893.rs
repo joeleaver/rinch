@@ -1,6 +1,6 @@
 //! #3893: how an app with an interface thread ends, in a real app on a
 //! **private** Xvfb: with its interface stuck, busy, in a blocking dialog, or
-//! panicking.
+//! panicking. And that a frame a worker submits wakes an idle one.
 //!
 //! Each case is a process of its own: this program starts itself again as the
 //! app, tells it what to do on its standard input, and asks its window to close
@@ -20,11 +20,13 @@ mod linux {
     use std::io::{BufRead, BufReader, Write};
     use std::path::PathBuf;
     use std::process::{Child, ChildStdin, Command, Stdio};
+    use std::sync::OnceLock;
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::sync::mpsc::{Receiver, channel};
     use std::time::{Duration, Instant};
 
     use rinch::prelude::*;
+    use rinch::render_surface::{RenderSurface, SurfaceWriter, create_render_surface};
     use x11rb::connection::Connection;
     use x11rb::protocol::xproto::{self, ConnectionExt as _};
     use x11rb::rust_connection::RustConnection;
@@ -49,14 +51,35 @@ mod linux {
         let _ = std::io::stdout().flush();
     }
 
+    /// What another thread draws the page's surface with.
+    static WRITER: OnceLock<SurfaceWriter> = OnceLock::new();
+    /// A colour nothing else has.
+    const DRAWN: [u8; 4] = [18, 201, 77, 255];
+
     #[component]
     fn page() -> NodeHandle {
-        rsx! { div { style: "width: 100vw; height: 100vh;", "an app" } }
+        let surface = create_render_surface();
+        let _ = WRITER.set(surface.writer());
+        rsx! {
+            div { style: "width: 100vw; height: 100vh;",
+                "an app"
+                div { style: "position: absolute; inset: 40px;",
+                    RenderSurface { surface: surface }
+                }
+            }
+        }
     }
 
     fn app() {
         std::thread::spawn(|| {
             for line in std::io::stdin().lines().map_while(Result::ok) {
+                if line == "draw" {
+                    // From this thread: nothing else happens in the app.
+                    let writer = WRITER.get().expect("the page is up");
+                    writer.submit_frame(&DRAWN.repeat(64), 8, 8);
+                    say(&line);
+                    continue;
+                }
                 run_on_main_thread(move || {
                     say(&line);
                     match line.as_str() {
@@ -185,6 +208,16 @@ mod linux {
                 .unwrap();
         }
 
+        /// The colour in the middle of the window, as RGB.
+        fn middle(&self) -> [u8; 3] {
+            let size = self.x.get_geometry(self.window).unwrap().reply().unwrap();
+            let (x, y) = (size.width as i16 / 2, size.height as i16 / 2);
+            let format = xproto::ImageFormat::Z_PIXMAP;
+            let image = self.x.get_image(format, self.window, x, y, 1, 1, !0);
+            let data = image.unwrap().reply().unwrap().data;
+            [data[2], data[1], data[0]]
+        }
+
         /// The status the process ends with.
         fn status(&mut self) -> Option<i32> {
             let since = Instant::now();
@@ -250,6 +283,29 @@ mod linux {
         assert_eq!(app.status(), Some(0));
     }
 
+    /// #3893: an interface with nothing to do sleeps, and a frame from another
+    /// thread wakes it. No event of the desktop's helps here.
+    fn idle() {
+        let Some(mut app) = Running::start(None) else {
+            return;
+        };
+        // Past the first frames and what they leave to do.
+        app.says_nothing_for(Duration::from_secs(3));
+        assert_ne!(app.middle(), DRAWN[..3], "drawn already");
+        app.have_it("draw");
+        let since = Instant::now();
+        while app.middle() != DRAWN[..3] {
+            assert!(
+                since.elapsed() < Duration::from_secs(20),
+                "the worker's frame is not shown"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        app.ask_to_close();
+        app.expect("returned");
+        assert_eq!(app.status(), Some(0));
+    }
+
     fn panicking() {
         let Some(mut app) = Running::start(None) else {
             return;
@@ -306,6 +362,7 @@ mod linux {
         let cases: &[(&str, fn())] = &[
             ("stuck", stuck),
             ("busy", busy),
+            ("idle", idle),
             ("panicking", panicking),
             #[cfg(feature = "file-dialogs")]
             ("in_a_dialog", in_a_dialog),

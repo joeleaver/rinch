@@ -22,8 +22,8 @@ Then, while the interface is slow or even stuck for good:
 - a [raw input handler](game-engine.md#raw-input-one-ordered-stream) hears the mouse and keyboard at
   once, and the pointer lock is taken and released at once.
 
-What does not go on is the interface: its text, hover, animations, ordinary event handlers and
-`set_gpu_render_callback`.
+What does not go on is the interface: its text, hover, animations, ordinary event handlers,
+`set_gpu_render_callback`, and pictures the interface draws itself (a surface's CPU frames, a `Video`).
 
 **When to use it.** For an app with a live picture beside the interface: a game or an engine's editor,
 a 3D or video view driven by its own thread. An app that is only interface gains little: move the slow
@@ -86,7 +86,8 @@ App::new(app).on_unresponsive(|| {
   destructors and no `atexit` handlers run, and what the interface had not saved is lost.
 - `Unresponsive::Wait` goes on; the next request 5 seconds later asks again.
 
-The handler runs on a thread of its own and may take its time. It cannot read signals or the document,
+The handler runs on a thread of its own and may take its time, but must return: until it does, further
+close requests change nothing. If the interface has answered meanwhile, `Exit` is not carried out. It cannot read signals or the document,
 which belong to the stuck interface: share what it needs through an `Arc<Mutex<_>>`.
 
 A file or message dialog that blocks its caller (`pick_file`, `confirm`, …) is not a stuck interface:

@@ -41,6 +41,11 @@ impl Closes {
         self.lock().remove(&window);
     }
 
+    /// Whether the request to close `window` is still unanswered.
+    pub(super) fn is_waiting(&self, window: WindowId) -> bool {
+        self.lock().contains_key(&window)
+    }
+
     /// The app chose to wait at `now`: patience starts again for every
     /// window still unanswered.
     pub(super) fn wait_on(&self, now: Instant) {
