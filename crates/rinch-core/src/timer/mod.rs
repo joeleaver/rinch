@@ -12,8 +12,8 @@
 //!   [`clear_timeout`] takes the timer out of the heap, so a cleared timer
 //!   wakes neither that thread nor the main thread at its deadline (#2832).
 //! - **Web** has no threads, so the web runtime installs a backend
-//!   ([`set_timer_backend_with_cancel`]) that drives `window.setTimeout` and,
-//!   on a clear, `window.clearTimeout`:
+//!   ([`set_timer_backend_with_cancel`]) that drives `setTimeout` and,
+//!   on a clear, `clearTimeout`:
 //!   `rinch::install_web_runtime`, called by every `rinch_web` mount and by
 //!   `rinch::embed::RinchContext::new` on wasm32.
 //!
@@ -51,7 +51,7 @@ pub struct TimeoutHandle(MainCallbackId);
 
 /// Install the platform's timer scheduler. Called by the runtime at startup;
 /// on wasm32 the web runtime (`rinch::install_web_runtime`, called by every
-/// `rinch_web` mount and by `RinchContext::new`) installs a `window.setTimeout`
+/// `rinch_web` mount and by `RinchContext::new`) installs a `setTimeout`
 /// backend. On native a built-in shared-thread scheduler is used when no
 /// backend is installed.
 ///
@@ -65,7 +65,7 @@ pub fn set_timer_backend(backend: TimerBackend) {
 
 /// [`set_timer_backend`], plus `cancel`, which [`clear_timeout`] calls with
 /// the id it scheduled so the backend withdraws the wake (the web backend
-/// calls `window.clearTimeout`). `cancel` may get an id that has already
+/// calls `clearTimeout`). `cancel` may get an id that has already
 /// fired, or one it never saw; it ignores both.
 pub fn set_timer_backend_with_cancel(backend: TimerBackend, cancel: TimerCancel) {
     BACKEND_CANCEL.set(Some(cancel));
@@ -156,7 +156,7 @@ pub fn yield_now(cb: impl FnOnce() + 'static) -> TimeoutHandle {
 /// This drops the parked callback and withdraws the timer from its scheduler,
 /// so nothing wakes at its deadline: on native the timer thread re-arms for the
 /// next deadline (or sleeps until a timer is set, when this was the last) and
-/// posts nothing to the main thread; on the web it is a `window.clearTimeout`
+/// posts nothing to the main thread; on the web it is a `clearTimeout`
 /// (#2832). A backend installed with plain [`set_timer_backend`] has no way to
 /// withdraw it, so there the wake still comes and finds nothing to run.
 ///

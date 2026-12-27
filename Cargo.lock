@@ -5818,6 +5818,7 @@ dependencies = [
  "rinch-editor-view",
  "rinch-graph-view",
  "rinch-http",
+ "rinch-storage",
  "rinch-web-test-macro",
  "tracing",
  "wasm-bindgen",

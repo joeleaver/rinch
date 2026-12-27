@@ -95,7 +95,38 @@ fn agent_config() -> ureq::config::Config {
         .build()
 }
 
+/// Issue `request` with the agent its credentials mode asks for, and return
+/// once the status and headers are in; the body is read from the answer.
+pub(crate) fn start(request: Request) -> Result<ureq::http::Response<ureq::Body>, HttpError> {
+    match request.credentials {
+        Credentials::Omit => start_with(&ureq::Agent::new_with_config(agent_config()), request),
+        Credentials::SameOrigin | Credentials::Include => start_with(agent(), request),
+    }
+}
+
 fn do_request(agent: &ureq::Agent, request: Request) -> Result<Response, HttpError> {
+    let response = start_with(agent, request)?;
+
+    let status = response.status().as_u16();
+
+    let headers = collect_headers(&response);
+
+    let body = response
+        .into_body()
+        .read_to_vec()
+        .map_err(|e| HttpError::Body(e.to_string()))?;
+
+    Ok(Response {
+        status,
+        headers,
+        body,
+    })
+}
+
+fn start_with(
+    agent: &ureq::Agent,
+    request: Request,
+) -> Result<ureq::http::Response<ureq::Body>, HttpError> {
     let url = request.url.as_str();
 
     // `get`/`delete` produce a bodyless builder (`.call()`); `post`/`put`/`patch`
@@ -131,11 +162,11 @@ fn do_request(agent: &ureq::Agent, request: Request) -> Result<Response, HttpErr
         }
     };
 
-    let response = response.map_err(map_ureq_error)?;
+    response.map_err(map_ureq_error)
+}
 
-    let status = response.status().as_u16();
-
-    let headers = response
+pub(crate) fn collect_headers<B>(response: &ureq::http::Response<B>) -> Vec<(String, String)> {
+    response
         .headers()
         .iter()
         .map(|(name, value)| {
@@ -144,18 +175,7 @@ fn do_request(agent: &ureq::Agent, request: Request) -> Result<Response, HttpErr
                 value.to_str().unwrap_or_default().to_string(),
             )
         })
-        .collect();
-
-    let body = response
-        .into_body()
-        .read_to_vec()
-        .map_err(|e| HttpError::Body(e.to_string()))?;
-
-    Ok(Response {
-        status,
-        headers,
-        body,
-    })
+        .collect()
 }
 
 /// Map a ureq error to [`HttpError`].

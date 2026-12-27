@@ -341,7 +341,7 @@ stayed in a min-heap: the thread woke at its deadline and posted a
 `fire_timeout` that found nothing parked (deskrinch measured 7 wakes against 3
 in an idle 10 s). The web backend is installed with
 `set_timer_backend_with_cancel`: `rinch/src/web_runtime/mod.rs` keeps each
-pending `window.setTimeout` handle and `clearTimeout`s it. A backend installed
+pending `setTimeout` handle and `clearTimeout`s it. A backend installed
 with plain `set_timer_backend` (the tests' manual backends, a WASI guest's) has
 no cancel, so its wake still comes and no-ops. The test harness's virtual clock
 drops a cleared timer too. Not covered: a timeout that is never cleared but
@@ -352,7 +352,7 @@ counting the thread's deadline wakes and its posts to the main thread).
 ### The web runtime without a root (#1956)
 
 The browser's three scheduling halves live in `rinch/src/web_runtime/`
-(wasm32 only): the `window.setTimeout` timer backend (`set_timer_backend_with_cancel`),
+(wasm32 only): the `setTimeout` timer backend (`set_timer_backend_with_cancel`),
 the `queueMicrotask` task scheduler (`set_task_scheduler`) and the poll drain
 above. They are in `rinch`, not `rinch-web`, because `rinch-web` depends on
 `rinch` and an embed-on-web app depends on `rinch` alone. Three callers:
@@ -369,6 +369,12 @@ above. They are in `rinch`, not `rinch-web`, because `rinch-web` depends on
   frame, and the rAF drain on top would sample an `EveryFrame` poll twice. Without
   it an embed-only page's timers never fired, and its tasks were polled only by
   the next `update()`'s main-queue drain.
+
+**None of them names `window`** (#3896): `web_runtime/global.rs` binds the
+browser's functions with no object, so JavaScript finds them on the global scope
+the code runs in, a page's or a web worker's. A shared or service worker has no
+`requestAnimationFrame`, so an every-frame poll drains there on a 16 ms timeout. A
+fourth caller, `install_worker_scheduling`, is under "Background workers".
 
 A `set_timeout` armed before any install is lost (the backend-less branch of
 `timer::schedule` warns and drops it); a task spawned before is picked up.
@@ -569,12 +575,13 @@ callbacks are kept there: menus, the tray, hotkeys, notifications, activation
 tokens, `rinch-rtc` peers and media, and `post_remote_delta`. Use them from that
 thread.
 
-**For an interface in a web worker** (not built; #3896 is the browser services it
-needs): the context's `update` is one step that returns, timers there fire on the
-thread that armed them, and nothing above waits. The picture store, the
-render-surface registry's shared parts and the image-scheme table still use
-mutexes, held briefly and never contended while a page has one thread; a build
-with shared memory has to look at those first.
+**For an interface in a web worker** (not built; the browser services it needs,
+timers, tasks, HTTP and storage, work there since #3896): the context's `update`
+is one step that returns, timers there fire on the thread that armed them, and
+nothing above waits. The picture store, the render-surface registry's shared
+parts and the image-scheme table still use mutexes, held briefly and never
+contended while a page has one thread; a build with shared memory has to look at
+those first.
 
 What an app with one interface thread pays: a `send` reads two atomics more and
 allocates one queue entry; a surface's frame tries an empty waker slot. Pins:
@@ -675,13 +682,10 @@ nobody may call) until the next `on_event`. `next()` keeps a list of wakers,
 all woken per event. `Worker::spawn` inside a worker (`is_worker()`) returns an
 already-ended worker holding one `Error`: on the web the app's start function
 re-runs in every instance and would otherwise spawn itself recursively. A
-worker thread and a worker instance call `rinch_core::task::__enter_worker_context`
-(desktop: at thread start; web: in `__rinch_worker_run`), after which
-`spawn_local`, `set_timeout` and `set_interval` panic (`refuse_in_worker`) — nothing drives
-tasks or timers there (on the desktop the task table and timer queue are the
-UI thread's; a web worker instance has no `window`, so even an
-`install_web_runtime` the app's start function re-runs there schedules
-nothing).
+desktop worker thread calls `rinch_core::task::__enter_worker_context` at its
+start, after which `spawn_local`, `set_timeout` and `set_interval` panic
+(`refuse_in_worker`): nothing drives tasks or timers there, and making the thread
+an interface thread would change what `run_on_main_thread` means in a handler.
 A startup failure on the web is reported from a `queueMicrotask`, not a rinch
 task: before the web runtime is installed (the first mount, a
 `RinchContext`, or `install_web_runtime`) no task scheduler is installed. Ending unlists the id first, so a reply already on its way is
@@ -715,14 +719,70 @@ decodes and calls the handler. Bytes travel as transferred `ArrayBuffer`s; a
 decode failure posts `{rinchError}`, a thrown call (a panic traps the instance)
 or a failed start posts `{rinchFailed}` and closes the worker, and the worker's
 `error` event (the loader itself refused, e.g. by a CSP without `blob:`) is
-`Failed` too. `terminate` is `Worker.terminate()`: Firefox stops a busy
-worker at once, Chrome after its ~2 s forcible-termination delay (measured: a
-1.5 s busy loop runs to its end, a 5 s one does not). Pins:
+`Failed` too. The loader listens to its own `error` event as well, for a panic in
+a timer or task a handler left (below): it closes the worker there and then, so
+nothing more runs in the trapped instance while the page hears of it. `terminate`
+is `Worker.terminate()`: Firefox stops a busy worker at once, Chrome after its
+~2 s forcible-termination delay (measured: a 1.5 s busy loop runs to its end, a
+5 s one does not). Pins:
 `crates/rinch/tests/main_thread/worker_1772.rs` (desktop), `crates/rinch-web/tests/it/document/worker_1772.rs`
 (Chrome 155 and Firefox 155; a `BroadcastChannel` shows whether a terminated
 handler reached its end), `crates/rinch-web/tests/it/document/worker_start_failure_1772.rs`
 (a failed start before any mount). CI runs the desktop file through its own
 line in the feature-gated step (`[[test]] required-features = ["worker"]`).
+
+**Browser services in a web worker (#3896).** `__rinch_worker_run` calls
+`install_worker_scheduling` before the first message: the timer, yield and task
+backends, not the poll drain (an app that polls signals there calls
+`install_web_runtime`). It installs the scheduler with
+`task::set_scheduler_for_new_tasks`, which leaves waiting tasks waiting: the
+app's start function has run in the instance, its mount returned early, and a task
+it spawned for the page must not run once more in every worker. For the same
+reason `install_web_runtime` does nothing in an instance before its first message
+(`starting_a_worker`, which reads the loader's mark, below): a page with no root
+calls it in its start function, and the timers armed there are the page's.
+`rinch-http` and `rinch-storage` read the mark too and answer with an error until
+then, since `fetch` runs on wasm-bindgen's own task queue: a POST in the start
+function would otherwise be sent again by every worker.
+
+That queue is microtasks, and so is what follows the loader's `await init`: a
+message already waiting could run, and set `started`, before a request the start
+function had made was looked at. So the loader waits for a browser task
+(`setTimeout`) between `init` and the first message. Every microtask has run by
+then, so an `async` start function has got as far as its first wait for the
+browser. After such a wait (a timer, a response) its code may resume when messages
+are being handled, and nothing tells it from what a handler left behind: it is not
+refused, and an app leaves it out with `is_worker()`.
+
+- **HTTP** (`rinch-http/src/wasm.rs`) takes `fetch` from the global scope. The
+  loader leaves `self.__rinchWorkerScope = { base, started }`: the page's
+  `document.baseURI`, and whether a message has come (`mark_started`).
+  `absolute_url` resolves against `base`: the worker's own is its `blob:` URL,
+  against which no relative URL resolves. The loader, `rinch-http`,
+  `rinch-storage` and `web_runtime` agree on that name; the crates share no code.
+- **`fetch_stream`** is in `rinch-http/src/stream.rs`, a backend per target.
+  Web: a `ReadableStreamDefaultReader`, and an `AbortController` aborted by a
+  drop. The pending read lives in the body, not in `chunk`'s future, so a dropped
+  `chunk` loses nothing. Native: a thread per request and a queue of four pieces
+  of 64 KiB; the thread waits for room, never the reader's thread, and the waker
+  is called outside the lock. The end is told by a drop guard, so a panic there is
+  an error and not a wait for ever.
+- **Storage** stays IndexedDB. It is the only storage a worker has that the page
+  shares, a transaction is atomic across both, and a failed write is an error;
+  `localStorage` is missing in workers and blocks the page. The `Settle` future
+  detaches its event handlers on drop: an event reaching a dropped closure
+  throws, and an uncaught error ends a worker.
+- **The end.** `Worker.terminate()` and `close()` discard the instance's timers,
+  microtasks and requests, so rinch keeps no list. No destructor runs.
+- **Shared memory** (`+atomics`): each thread has its own tables, timers and
+  scheduler (thread-locals), and none of this takes a lock. Not covered: a task
+  woken from *another* wasm thread runs the waking thread's scheduler, which
+  looks for the task in the wrong table (#3907).
+
+Pins: `rinch-web/tests/it/document/worker_services_3896.rs` and
+`worker_start_tasks_3896.rs` (the real loader, on glue given an `async` start
+function), `rinch-storage/tests/idb_worker.rs`,
+`rinch-http/tests/it/stream_3896.rs`.
 
 ## App callbacks run untracked (#285, #931, #943)
 
