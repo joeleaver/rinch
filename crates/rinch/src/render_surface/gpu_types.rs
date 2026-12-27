@@ -139,6 +139,8 @@ pub struct GpuTextureRegistrar {
     pub(super) layout_size: Arc<Mutex<(u32, u32)>>,
     /// The surface's id: which window a wake redraws (#2416).
     pub(super) surface_id: usize,
+    /// The interface thread the surface is on.
+    pub(super) home: rinch_core::HostThread,
 }
 
 #[cfg(feature = "gpu-renderer")]
@@ -200,7 +202,7 @@ impl GpuTextureRegistrar {
             _hold: None,
         });
         self.needs_redraw.store(true, Ordering::Release);
-        request_repaint(self.surface_id);
+        request_repaint(self.surface_id, self.home);
         true
     }
 
@@ -296,7 +298,7 @@ impl GpuTextureRegistrar {
     /// directly without routing through the event loop queue.
     pub fn notify_frame_ready(&self) {
         self.needs_redraw.store(true, Ordering::Release);
-        request_repaint(self.surface_id);
+        request_repaint(self.surface_id, self.home);
     }
 
     /// Get the current layout size in physical pixels.

@@ -150,14 +150,15 @@ pub use counters::{
 pub(crate) use counters::{count_effect_run, count_signal_notify};
 pub use host_thread::HostThread;
 use main_thread::is_host_tag;
+pub use main_thread::{
+    HostWaker, add_host_waker, claim_main_thread, clear_main_callbacks, dispatch_main_callback,
+    drain_main_callbacks, is_main_thread, main_callbacks_pending, mark_host_thread,
+    queue_main_callback, register_main_thread, run_on_main_thread, set_cross_thread_dispatcher,
+    set_cross_thread_dispatcher_if_unset,
+};
 pub(crate) use main_thread::{
     WriteRoute, WriteThread, dispatch_main_callback_for, dispatch_to_main_thread_for, route_write,
     signal_owner, write_thread,
-};
-pub use main_thread::{
-    clear_main_callbacks, dispatch_main_callback, drain_main_callbacks, is_main_thread,
-    main_callbacks_pending, mark_host_thread, queue_main_callback, register_main_thread,
-    run_on_main_thread, set_cross_thread_dispatcher, set_cross_thread_dispatcher_if_unset,
 };
 #[cfg(test)]
 pub(crate) use store::free_signal_for_tests;
@@ -167,6 +168,7 @@ pub(crate) use store::{free_memo, free_signal, mark_memos_stale};
 use std::cell::RefCell;
 use std::collections::{HashSet, VecDeque};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 // ============================================================================
 // Runtime Context
@@ -219,9 +221,6 @@ pub(crate) struct Runtime {
     /// Whether we're currently in a batch
     pub(crate) batching: bool,
 
-    /// Counter for generating unique IDs
-    next_id: usize,
-
     /// Stack of scopes that own newly created resources.
     ///
     /// Deliberately separate from `observer`: that one answers "who
@@ -256,7 +255,6 @@ impl Runtime {
             pending_effects_set: HashSet::default(),
             definite_effects: HashSet::default(),
             batching: false,
-            next_id: 0,
             owner_stack: Vec::new(),
             on_signal_change: Vec::new(),
             next_signal_change_sub: 0,
@@ -264,10 +262,12 @@ impl Runtime {
         }
     }
 
+    /// The next id. One counter for the process, not one per thread, so a
+    /// `Copy` handle ([`Effect`]) used on another thread names nothing there
+    /// rather than one of that thread's own (#3895).
     pub(crate) fn next_id(&mut self) -> usize {
-        let id = self.next_id;
-        self.next_id += 1;
-        id
+        static NEXT_ID: AtomicUsize = AtomicUsize::new(0);
+        NEXT_ID.fetch_add(1, Ordering::Relaxed)
     }
 }
 

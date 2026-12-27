@@ -18,7 +18,7 @@
 //! because it registers the process-global dispatcher and main thread.
 //!
 //! **A program of its own**: it installs the process's cross-thread dispatcher
-//! (one that counts its wakes) and registers the main thread.
+//! (one that counts its wakes) and claims the main thread.
 #![cfg(feature = "windowing")]
 
 use std::sync::Arc;
@@ -48,10 +48,9 @@ fn surfaces_named(name: &str) -> usize {
 /// the wake count at zero.
 fn setup() -> std::sync::MutexGuard<'static, ()> {
     let guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    rinch_core::register_main_thread();
-    // Each test runs on its own libtest thread and only the first registers as
-    // the main thread; only the main thread or a host thread drains (#2637).
-    rinch_core::mark_host_thread();
+    // Each test runs on its own libtest thread, and the one before may still be
+    // ending: this one takes the main role from it.
+    rinch_core::claim_main_thread();
     rinch_core::set_cross_thread_dispatcher(waking_dispatcher);
     rinch_core::drain_main_callbacks();
     WAKES.store(0, Ordering::SeqCst);

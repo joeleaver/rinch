@@ -67,12 +67,16 @@ pub use ink::inkless_chars;
 /// [`App::font_defaults`](crate::App::font_defaults) (#2255).
 pub use rinch_core::font_defaults::FontDefaults;
 
-/// Set this thread's [`FontDefaults`], for an embedder that builds its
-/// context itself (`App::font_defaults` does this for an app). Call it on
-/// the thread that lays out, before the first context is created.
+/// Set the [`FontDefaults`], for an embedder that builds its context itself
+/// (`App::font_defaults` does this for an app). Call it before the first
+/// context is created.
+///
+/// They are this thread's, and those of every thread that lays out for the
+/// first time after this call without setting its own, so a process with
+/// several interface threads sets them once (#3895).
 #[cfg(any(feature = "windowing", feature = "android", feature = "embed"))]
 pub fn set_font_defaults(defaults: FontDefaults) {
-    rinch_dom::fonts::set_font_defaults(defaults);
+    rinch_dom::fonts::set_process_font_defaults(defaults);
 }
 
 /// Scan the installed fonts again, so text drawn from here on sees fonts
@@ -96,9 +100,9 @@ pub fn refresh_system_fonts() {
     {
         let refresh = || {
             rinch_dom::fonts::refresh_system_fonts();
-            // Wake the event loop: an empty main-thread callback is a
-            // `ReRender`, and a frame adopts the new scan.
-            rinch_core::dispatch_main_callback(Box::new(|| {}));
+            // Wake every interface thread: each adopts the new scan in its next
+            // frame (an empty callback is a `ReRender` to the desktop shell).
+            rinch_core::HostThread::run_on_all(|| {});
         };
         if std::thread::Builder::new()
             .name("rinch-font-refresh".into())

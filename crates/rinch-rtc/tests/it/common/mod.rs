@@ -8,7 +8,7 @@
 //!   beside another would run (and so lose) the other's events. So a test
 //!   takes its turn: [`init`] returns a [`MainThread`] the test holds for its
 //!   whole body, makes the test thread a host of its own
-//!   ([`rinch_core::mark_host_thread`]), and puts back what an earlier test
+//!   ([`rinch_core::claim_main_thread`]), and puts back what an earlier test
 //!   may have changed about new peers (the `testing` overrides).
 //! - [`LitePeer`] (in `lite.rs`, shared with `examples/lite_echo.rs`): the
 //!   interop target, shaped like Playweft's hosted game server.
@@ -23,7 +23,7 @@ use std::task::{Context, Poll, Waker};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use rinch_core::{mark_host_thread, register_main_thread, set_cross_thread_dispatcher};
+use rinch_core::{claim_main_thread, set_cross_thread_dispatcher};
 
 pub type MainJob = Box<dyn FnOnce() + Send>;
 
@@ -48,10 +48,9 @@ pub fn init() -> MainThread {
     // A test that failed still hands the turn on.
     let turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
     SETUP.call_once(|| {
-        register_main_thread();
         set_cross_thread_dispatcher(dispatcher);
     });
-    mark_host_thread();
+    claim_main_thread();
     reset_hooks();
     rinch_rtc::testing::set_bind_addrs(&["127.0.0.1:0"]);
     // Whatever an earlier test left queued is for peers that are gone: drop

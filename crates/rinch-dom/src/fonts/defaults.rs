@@ -3,15 +3,41 @@ use super::substitute::{SystemMatcher, installed_family, system_matcher};
 #[cfg(doc)]
 use super::{alternate_family_name, new_font_context};
 use parley::fontique::{Collection, FamilyId, GenericFamily};
+use std::sync::atomic::{AtomicPtr, Ordering};
 
 pub use rinch_core::font_defaults::FontDefaults;
 
+/// What a thread that sets no [`FontDefaults`] starts from
+/// ([`set_process_font_defaults`]); null until one is set.
+///
+/// A pointer that is never freed rather than a lock: the browser's main thread
+/// may not wait for one. A process sets its defaults once or a few times.
+static PROCESS_DEFAULTS: AtomicPtr<FontDefaults> = AtomicPtr::new(std::ptr::null_mut());
+
+fn process_defaults() -> Option<&'static FontDefaults> {
+    // SAFETY: null, or a leaked box nothing writes to after it is published.
+    unsafe { PROCESS_DEFAULTS.load(Ordering::Acquire).as_ref() }
+}
+
 thread_local! {
     /// This thread's [`FontDefaults`]. Per thread, like the stack cache: the
-    /// thread that lays out is the one that reads it (the UI thread, which
-    /// `App::run` sets it on).
+    /// thread that lays out is the one that reads it. The process's when the
+    /// thread first looks, and its own from then on, as the caches made from
+    /// them are.
     pub(super) static FONT_DEFAULTS: std::cell::RefCell<FontDefaults> =
-        std::cell::RefCell::new(FontDefaults::default());
+        std::cell::RefCell::new(process_defaults().cloned().unwrap_or_default());
+}
+
+/// [`set_font_defaults`], also for every thread that first lays out after this
+/// and sets none of its own (#3895): an app sets its fonts once, whichever
+/// threads its interfaces run on. The last call counts for those threads.
+pub fn set_process_font_defaults(defaults: FontDefaults) {
+    // Not leaked again for the same value (a context made per document, say).
+    if process_defaults() != Some(&defaults) {
+        let shared = Box::into_raw(Box::new(defaults.clone()));
+        PROCESS_DEFAULTS.store(shared, Ordering::Release);
+    }
+    set_font_defaults(defaults);
 }
 
 /// Set this thread's [`FontDefaults`]. `standard` applies to every layout

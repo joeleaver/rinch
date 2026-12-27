@@ -2,32 +2,33 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use crate::reactive::run_on_main_thread;
+use crate::reactive::{HostThread, run_on_main_thread};
 
 #[derive(Default)]
 struct Pending {
     /// Ordered by deadline; ties broken by id.
     by_deadline: BTreeSet<(Instant, u64)>,
-    /// Each pending id's deadline, to find it in `by_deadline` on a cancel.
-    deadlines: HashMap<u64, Instant>,
+    /// Each pending id's deadline, to find it in `by_deadline` on a cancel, and
+    /// the thread that set it, where its callback is parked (#3895).
+    deadlines: HashMap<u64, (Instant, HostThread)>,
 }
 
 pub(super) struct Scheduler {
     pending: Mutex<Pending>,
     wake: Condvar,
-    /// Hands a due id to the main thread.
-    post: Box<dyn Fn(u64) + Send + Sync>,
+    /// Hands a due id to the interface thread that set the timer.
+    post: Box<dyn Fn(u64, HostThread) + Send + Sync>,
     /// How many times the thread woke because a deadline came.
     #[cfg(test)]
     pub(super) deadline_wakes: std::sync::atomic::AtomicUsize,
-    /// How many ids it handed to the main thread.
+    /// How many ids it handed to an interface thread.
     #[cfg(test)]
     pub(super) main_wakes: std::sync::atomic::AtomicUsize,
 }
 
 impl Scheduler {
     /// A scheduler with its own thread, living for the rest of the process.
-    fn start(post: Box<dyn Fn(u64) + Send + Sync>) -> &'static Scheduler {
+    fn start(post: Box<dyn Fn(u64, HostThread) + Send + Sync>) -> &'static Scheduler {
         let sched: &'static Scheduler = Box::leak(Box::new(Scheduler {
             pending: Mutex::new(Pending::default()),
             wake: Condvar::new(),
@@ -62,7 +63,7 @@ impl Scheduler {
     fn schedule_at(&self, id: u64, deadline: Instant) {
         let mut p = self.pending.lock().unwrap();
         p.by_deadline.insert((deadline, id));
-        p.deadlines.insert(id, deadline);
+        p.deadlines.insert(id, (deadline, HostThread::current()));
         // Wake the thread only if this is now the nearest deadline: it is
         // sleeping until a later one, or indefinitely.
         if p.by_deadline.first() == Some(&(deadline, id)) {
@@ -72,7 +73,7 @@ impl Scheduler {
 
     pub(super) fn cancel(&self, id: u64) {
         let mut p = self.pending.lock().unwrap();
-        let Some(deadline) = p.deadlines.remove(&id) else {
+        let Some((deadline, _)) = p.deadlines.remove(&id) else {
             return;
         };
         let was_nearest = p.by_deadline.first() == Some(&(deadline, id));
@@ -88,21 +89,32 @@ impl Scheduler {
         let mut p = self.pending.lock().unwrap();
         loop {
             let now = Instant::now();
-            // Hand every timer whose deadline has passed to the main thread.
+            let mut due = Vec::new();
             while let Some(&(deadline, id)) = p.by_deadline.first() {
                 if deadline > now {
                     break;
                 }
                 p.by_deadline.pop_first();
-                p.deadlines.remove(&id);
-                #[cfg(test)]
-                self.main_wakes
-                    .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                // Called with the scheduler's mutex held: the cross-thread
-                // dispatcher behind `post` must not block (it queues the
-                // id and wakes the event loop), or every `set_timeout` and
-                // `clear_timeout` on the main thread waits behind it.
-                (self.post)(id);
+                if let Some((_, home)) = p.deadlines.remove(&id) {
+                    due.push((id, home));
+                }
+            }
+            if !due.is_empty() {
+                // Posted with the mutex released: a dispatcher or a host's
+                // waker is the host's code, and one that is slow, or sets a
+                // timer itself, must not hold up every interface thread's
+                // `set_timeout` and `clear_timeout`. A timer cleared meanwhile
+                // finds nothing parked when its post arrives.
+                drop(p);
+                for (id, home) in due {
+                    #[cfg(test)]
+                    self.main_wakes
+                        .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    (self.post)(id, home);
+                }
+                p = self.pending.lock().unwrap();
+                // Others may have come due, or been set, while it was.
+                continue;
             }
             // Sleep until the next deadline, or indefinitely if none,
             // unless woken because the nearest deadline changed.
@@ -128,8 +140,16 @@ static SCHEDULER: OnceLock<&'static Scheduler> = OnceLock::new();
 fn scheduler() -> &'static Scheduler {
     SCHEDULER.get_or_init(|| {
         // `fire_timeout` resumes the parked (cancel-aware) callback there.
-        Scheduler::start(Box::new(|id| {
-            run_on_main_thread(move || super::fire_timeout(id))
+        Scheduler::start(Box::new(|id, home| {
+            let fire = move || super::fire_timeout(id);
+            if home == HostThread::default() {
+                // Set before a host made its thread an interface thread (in
+                // `main()`, ahead of `App::run`): the main one's.
+                run_on_main_thread(fire);
+            } else if home.is_live() {
+                home.run(fire);
+            }
+            // Else the thread that set it has ended, and the callback with it.
         }))
     })
 }
@@ -169,7 +189,7 @@ pub(super) fn install_test_scheduler() -> (
 ) {
     let (tx, rx) = std::sync::mpsc::channel();
     let tx = Mutex::new(tx);
-    let sched = Scheduler::start(Box::new(move |id| {
+    let sched = Scheduler::start(Box::new(move |id, _home| {
         let _ = tx.lock().unwrap().send((id, Instant::now()));
     }));
     TEST_SCHEDULER.with(|s| s.set(Some(sched)));

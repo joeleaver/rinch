@@ -1,5 +1,3 @@
-use std::collections::VecDeque;
-
 use super::tag_pool::TagPool;
 use super::*;
 use crate::reactive::Signal;
@@ -10,18 +8,44 @@ use crate::reactive::Signal;
 /// past the last tag, threads go untagged.
 #[test]
 fn a_reused_thread_tag_continues_its_generation_counter() {
-    let mut pool = TagPool {
-        fresh: 1,
-        free: VecDeque::new(),
-    };
+    let pool = TagPool::new();
     assert_eq!(pool.claim(), (1, 1));
     assert_eq!(pool.claim(), (2, 1));
     pool.release(1, 40);
     pool.release(0, 99); // untagged: nothing to give back
+    // A tag just given back is the last to be taken again.
+    for tag in 3..=MAX_THREAD_TAG {
+        assert_eq!(pool.claim(), (tag, 1));
+    }
     assert_eq!(pool.claim(), (1, 40), "tag 1 again, counting on from 40");
-    assert_eq!(pool.claim(), (3, 1));
-    pool.fresh = MAX_THREAD_TAG + 1;
     assert_eq!(pool.claim(), (0, 1), "no tag left");
+    pool.release(7, 5);
+    assert_eq!(pool.claim(), (7, 5), "one was given back");
+}
+
+/// Threads that claim at once each get a tag of their own (#3895).
+#[test]
+fn threads_claiming_at_once_get_different_tags() {
+    let pool = TagPool::new();
+    let start = std::sync::Barrier::new(8);
+    let mut tags: Vec<u32> = std::thread::scope(|s| {
+        let threads: Vec<_> = (0..8)
+            .map(|_| {
+                s.spawn(|| {
+                    start.wait();
+                    (0..30).map(|_| pool.claim().0).collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        threads
+            .into_iter()
+            .flat_map(|t| t.join().unwrap())
+            .collect()
+    });
+    assert!(!tags.contains(&0), "there were enough for all");
+    tags.sort_unstable();
+    tags.dedup();
+    assert_eq!(tags.len(), 240, "no tag was given out twice");
 }
 
 /// #2778: a signal's id names the thread whose store holds it, and a

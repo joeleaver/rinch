@@ -94,13 +94,20 @@ impl SignalStore {
         let _ = QUEUE_THREAD.try_with(|q| q.tag.set(tag));
     }
 
-    pub(crate) fn alloc<T: 'static>(&mut self, value: T) -> (u32, u32) {
+    /// This thread's tag bits, and the next generation of its counter, which
+    /// its signals and its memos share.
+    fn next_generation(&mut self) -> (u32, u32) {
         self.claim_tag();
         let generation = self.next_gen;
         self.next_gen = self.next_gen.wrapping_add(1);
         if self.next_gen == 0 {
             self.next_gen = 1; // Skip 0
         }
+        (self.tag_bits, generation)
+    }
+
+    pub(crate) fn alloc<T: 'static>(&mut self, value: T) -> (u32, u32) {
+        let (_, generation) = self.next_generation();
 
         let slot = SignalSlot {
             inner: Rc::new(SignalCell {
@@ -192,7 +199,6 @@ impl Drop for SignalStore {
     /// continues its generation counter (see [`claim_thread_tag`]).
     fn drop(&mut self) {
         if self.tag_bits != 0 {
-            let _ = QUEUE_THREAD.try_with(|q| q.tag.set(0));
             release_thread_tag(self.tag_bits >> TAG_SHIFT, self.next_gen);
         }
     }
@@ -245,10 +251,15 @@ struct MemoSlot {
     generation: u32,
 }
 
+/// A memo's id is `tag_bits | slot` and its generation comes from its thread's
+/// counter, both as a signal's are ([`SignalStore`]): a memo handle used on
+/// another thread names nothing there, rather than that thread's memo in the
+/// same slot (#3895).
 pub(crate) struct MemoStore {
     slots: Vec<Option<MemoSlot>>,
     free_list: Vec<u32>,
-    next_gen: u32,
+    /// This thread's tag bits, once it has a memo.
+    tag_bits: u32,
 }
 
 impl MemoStore {
@@ -256,8 +267,14 @@ impl MemoStore {
         Self {
             slots: Vec::new(),
             free_list: Vec::new(),
-            next_gen: 1,
+            tag_bits: 0,
         }
+    }
+
+    /// The slot index `id` names in this store, or `None` when it is another
+    /// thread's.
+    fn slot_of(&self, id: u32) -> Option<usize> {
+        (id & !SLOT_MASK == self.tag_bits).then_some((id & SLOT_MASK) as usize)
     }
 
     pub(crate) fn alloc(
@@ -267,11 +284,9 @@ impl MemoStore {
         observer: ObserverId,
         subscribers: Rc<RefCell<BTreeSet<ObserverId>>>,
     ) -> (u32, u32) {
-        let generation = self.next_gen;
-        self.next_gen = self.next_gen.wrapping_add(1);
-        if self.next_gen == 0 {
-            self.next_gen = 1;
-        }
+        let (tag_bits, generation) =
+            SIGNAL_STORE.with(|store| store.borrow_mut().next_generation());
+        self.tag_bits = tag_bits;
 
         let slot = MemoSlot {
             inner,
@@ -283,17 +298,22 @@ impl MemoStore {
 
         if let Some(idx) = self.free_list.pop() {
             self.slots[idx as usize] = Some(slot);
-            (idx, generation)
+            (tag_bits | idx, generation)
         } else {
             let idx = self.slots.len() as u32;
+            assert!(
+                idx <= SLOT_MASK,
+                "more than {} memos alive at once on one thread",
+                SLOT_MASK as u64 + 1
+            );
             self.slots.push(Some(slot));
-            (idx, generation)
+            (tag_bits | idx, generation)
         }
     }
 
     pub(crate) fn get_inner(&self, id: u32, generation: u32) -> Option<Rc<dyn Any>> {
         self.slots
-            .get(id as usize)?
+            .get(self.slot_of(id)?)?
             .as_ref()
             .filter(|s| s.generation == generation)
             .map(|s| Rc::clone(&s.inner))
@@ -303,7 +323,7 @@ impl MemoStore {
     /// still holds the memo the caller recorded.
     pub(crate) fn get_node(&self, id: u32, generation: u32) -> Option<Rc<dyn memo::MemoNode>> {
         self.slots
-            .get(id as usize)?
+            .get(self.slot_of(id)?)?
             .as_ref()
             .filter(|s| s.generation == generation)
             .map(|s| Rc::clone(&s.node))
@@ -317,9 +337,8 @@ impl MemoStore {
     /// shared with the slot rather than living only inside `MemoInner`.
     pub(crate) fn unsubscribe(&self, id: u32, generation: u32, observer: ObserverId) {
         if let Some(slot) = self
-            .slots
-            .get(id as usize)
-            .and_then(|s| s.as_ref())
+            .slot_of(id)
+            .and_then(|index| self.slots.get(index)?.as_ref())
             .filter(|s| s.generation == generation)
         {
             slot.subscribers.borrow_mut().remove(&observer);
@@ -334,12 +353,13 @@ impl MemoStore {
     /// Freeing the slot alone does **not** release the memo. Use
     /// [`free_memo`], which also removes the marker effect's registry entry.
     pub(crate) fn free(&mut self, id: u32, generation: u32) -> Option<(Rc<dyn Any>, ObserverId)> {
-        let slot = self.slots.get_mut(id as usize)?;
+        let index = self.slot_of(id)?;
+        let slot = self.slots.get_mut(index)?;
         if !slot.as_ref().is_some_and(|s| s.generation == generation) {
             return None;
         }
         let taken = slot.take();
-        self.free_list.push(id);
+        self.free_list.push(index as u32);
         taken.map(|s| (s.inner, s.observer))
     }
 }

@@ -482,6 +482,49 @@ fn a_hidden_window_frees_one_replaced_texture_a_second() {
     assert!(at(9000).is_empty(), "5 is the newest");
 }
 
+/// A surface on an interface thread beside the main one (#3895): `publish`
+/// from a worker wakes that thread, and its timer, no other's, frees what was
+/// replaced, `on_free` running there.
+#[test]
+fn a_surface_on_a_second_interface_thread_is_served_by_that_thread() {
+    use rinch_core::timer::{fire_timeout, virtual_time};
+    let _p = presenting_lock();
+    let gpu = noop_gpu();
+    std::thread::spawn(move || {
+        // Never the main one, which only `register_main_thread` makes.
+        rinch_core::mark_host_thread();
+        virtual_time::install();
+        let wakes = Arc::new(AtomicUsize::new(0));
+        let w = wakes.clone();
+        let _waker = rinch_core::add_host_waker(move || {
+            w.fetch_add(1, Ordering::SeqCst);
+        });
+        let surface = create_render_surface();
+        assert!(!surface.home.is_main());
+        let registrar = surface.gpu_registrar();
+        let (freed, wait) = channel();
+        registrar.on_free(move || {
+            let _ = freed.send(std::thread::current().id());
+        });
+        let g = gpu.clone();
+        elsewhere(&registrar, move |r| publish(r, texture(&g, 1)));
+        assert_eq!(wakes.load(Ordering::SeqCst), 1, "told of the new texture");
+        rinch_core::drain_main_callbacks();
+        elsewhere(&registrar, move |r| publish(r, texture(&gpu, 2)));
+        rinch_core::drain_main_callbacks();
+        assert_eq!(wait.try_recv(), Err(TryRecvError::Empty), "in a second");
+        let due = virtual_time::elapsed().unwrap() + Duration::from_secs(1);
+        let id = virtual_time::take_due(due, u64::MAX).expect("the timer is this thread's");
+        fire_timeout(id);
+        rinch_core::drain_main_callbacks();
+        assert_eq!(wait.try_recv(), Ok(std::thread::current().id()));
+        assert_eq!(tokens(registrar.take_free()), [1]);
+        virtual_time::uninstall();
+    })
+    .join()
+    .unwrap();
+}
+
 /// The four calls from a thread, the surface's own thread waiting outside
 /// every one of them.
 #[test]

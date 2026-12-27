@@ -1026,13 +1026,73 @@ created the context and apply it at the top of the **next `update()`** — befor
 the events of that frame, so a queued write and an event handler are absorbed by
 the same layout pass. Everything that rides that transport comes with it:
 `set_timeout`, `rinch-http` completions, `rinch-ws` events. `Signal::set()` and
-`Signal::update()` still panic off the main thread — only the `_send` variants
+`Signal::update()` still panic off that thread — only the `_send` variants
 marshal.
 
-The queue is process-global, so a `RinchContext` you drive drains work queued
-against *any* context on the thread. That is fine: the payload writes its own
-signals, signals are thread-local rather than per-document, and the document it
+The queue is the thread's, so a `RinchContext` you drive drains work queued
+against *any* context on that thread. That is fine: the payload writes its own
+signals, signals belong to a thread rather than a document, and the document it
 touches is still repainted by its own `update()`.
+
+**Contexts on several threads.** A context may live on a thread of its own,
+beside a rinch window (`App::run`) or other contexts. Create it there, and call
+`update()` there: it never moves. Each such *interface thread* runs by itself,
+with its own signals, timers, pictures and queue, so a slow frame or a blocked
+handler on one delays no other.
+
+```rust
+std::thread::spawn(|| {
+    let mut ctx = RinchContext::new(config, panel);
+    let me = std::thread::current();
+    ctx.set_waker(move || me.unpark()); // something arrived for this thread
+    loop {
+        for action in ctx.update(&next_events()) {
+            // draw on RequestRedraw, …
+        }
+        if !ctx.needs_update() {
+            std::thread::park();
+        }
+    }
+});
+```
+
+`set_waker` is for a host that sleeps between frames: it is called, on whichever
+thread the news came from, when a timer comes due, a `send` or a worker's answer
+arrives, a picture has loaded or a `RenderSurface` gets a frame. Have it only
+nudge your thread. A host that calls `update()` every frame does not need it.
+(The caret's blink is not an arrival: sleep no longer than
+[`next_wake()`](#rinchcontext) says.)
+
+What crosses threads:
+
+- `signal.send(..)` and `signal.update_send(..)` go to the thread that made the
+  signal. Writing or reading another interface thread's signal directly panics,
+  with a message that says so.
+- A worker's `run_on_main_thread(..)` goes to the **main** interface thread: the
+  window's, or the first context's where there is no window. To answer another
+  one, take a `HostThread` on it before the work starts:
+
+```rust
+let home = rinch::HostThread::current(); // on the context's thread
+std::thread::spawn(move || {
+    let answer = slow_work();
+    home.run(move || show(answer)); // runs in that context's next update()
+});
+```
+
+- Timers, `spawn_local`, `rinch-http`, `rinch-ws`, `rinch::worker`, the clipboard
+  and pictures answer on the thread that asked, with nothing to do.
+- Font defaults set once (`rinch::font::set_font_defaults`) hold on every thread
+  that starts laying out afterwards.
+- Menus, the tray, hotkeys, notifications and `rinch-rtc` are the main interface
+  thread's: use them there.
+
+Beside `App::run`, start timers, tasks and `run_on_main_thread` work in the root
+component, not in `main()` before `run()`: until the app starts, that work goes to
+a context that is already running.
+
+When an interface thread ends, its timers stop and what is still on its way to it
+is dropped.
 
 > Before issue #172 an embedded context registered the main thread but no
 > dispatcher, and a background-thread `send()` panicked on the calling thread.
@@ -1825,7 +1885,8 @@ PlatformEvent::Resized { width: 1920, height: 1080 }
 | `ime_state() -> ImeState` | Whether the focused target wants the platform IME, and its caret area (logical px) — see [Input methods](#input-methods-ime) |
 | `take_ime_change() -> Option<ImeChange>` | The `Enable` / `Update` / `Disable` that takes the host's IME from what it last reported to `ime_state()` |
 | `take_window_requests() -> Vec<WindowRequest>` | What the context's code asked of its window since the last call (title, show/hide, size, exit, …), oldest first, for the host to honour — see [Window requests](#window-requests). `windowing` feature |
-| `needs_update() -> bool` | True if UI needs repaint (including a due `next_wake`, a new `RenderSurface` frame, or a wheel glide still running, #2287) |
+| `set_waker(impl Fn() + Send + Sync)` | Called, from any thread, when something arrives for the context's thread, for a host that sleeps between frames — see [Contexts on several threads](#rinchcontext) |
+| `needs_update() -> bool` | True if UI needs repaint (including work queued for the thread, a due `next_wake`, a new `RenderSurface` frame, or a wheel glide still running, #2287) |
 | `next_wake() -> Option<Instant>` | When to call `update()` again with no input (the caret blink), or `None` |
 | `register_font(data)` | Register font data for text rendering after the mount: `&'static [u8]` or owned bytes (`Vec<u8>`, `Arc<[u8]>`, `Blob<u8>`; see [Fonts](#fonts)) |
 | `register_app_font(AppFont)` | Register a face **and the generics it claims** (`AppFont::sans_serif`, `.with_generics(..)`), ahead of the platform's mapping |

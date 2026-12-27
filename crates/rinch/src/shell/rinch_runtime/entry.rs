@@ -62,7 +62,9 @@ where
     // and panic. In this order it is still unregistered there, and its write
     // is queued through the dispatcher (#1541).
     rinch_core::set_cross_thread_dispatcher(dispatch_to_main_thread);
-    rinch_core::register_main_thread();
+    // The app's own interface is the main one, though a `RinchContext` may
+    // have started before it on another thread (#3895).
+    rinch_core::claim_main_thread();
 
     // Set up signal change notification
     rinch_core::set_on_signal_change(move || {
@@ -217,7 +219,9 @@ where
     // and panic. In this order it is still unregistered there, and its write
     // is queued through the dispatcher (#1541).
     rinch_core::set_cross_thread_dispatcher(dispatch_to_main_thread);
-    rinch_core::register_main_thread();
+    // The app's own interface is the main one, though a `RinchContext` may
+    // have started before it on another thread (#3895).
+    rinch_core::claim_main_thread();
 
     rinch_core::set_on_signal_change(move || {
         send_native_event(RinchNativeEvent::ReRender);

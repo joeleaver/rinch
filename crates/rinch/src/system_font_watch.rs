@@ -160,7 +160,7 @@ fn run() {
     STATE.lock().unwrap_or_else(PoisonError::into_inner).wake = Some(watch.waker());
     let mut rescan = || {
         rinch_dom::fonts::refresh_system_fonts();
-        rinch_core::dispatch_main_callback(Box::new(|| {}));
+        rinch_core::HostThread::run_on_all(|| {});
         rinch_dom::fonts::system_font_paths()
     };
     // The start-up scan is the first document's, on its own thread: the watch

@@ -388,6 +388,30 @@ its disposal has finished does nothing. A cleanup that removes another during th
 same disposal keeps it from running, if it has not run yet. With no live ambient
 owner, `on_cleanup_removable` registers nothing and returns `None`.
 
+## Signals and Threads
+
+A signal belongs to the thread that made it, and so do the memos and effects that
+read it. `get`, `set` and `update` work on that thread only and panic elsewhere.
+From any other thread, send the write:
+
+```rust
+let status = Signal::new(String::new());
+std::thread::spawn(move || {
+    status.send(slow_work());             // replaces the value
+    status.update_send(|s| s.push('!'));  // or changes it
+});
+```
+
+The write is applied on the signal's own thread, at its next turn, in order.
+
+Most apps have one such thread, the UI thread. A program that also runs a
+`RinchContext` on a thread of its own has several, and `send` still finds the
+right one. A closure is different: `run_on_main_thread` from a worker goes to the
+main interface thread, whoever started the worker. To run one on the thread that
+did, take `rinch::HostThread::current()` there and call `home.run(..)` from the
+worker. See
+[Contexts on several threads](./game-engine.md#rinchcontext).
+
 ## Next Steps
 
 - [Signals](./signals.md) - Reactive state containers

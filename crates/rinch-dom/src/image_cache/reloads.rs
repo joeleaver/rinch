@@ -38,6 +38,34 @@ impl ReloadQueue {
     }
 }
 
+/// What the process knows of a live document.
+#[derive(Default)]
+pub(super) struct LiveDocument {
+    /// The interface thread it lives on, where an answer for it wakes a frame.
+    pub(super) home: rinch_core::HostThread,
+    /// The sources its cache holds, `data:` ones aside.
+    pub(super) held: HashSet<Arc<str>>,
+}
+
+/// Wake each of `homes` once, for something its documents take at their next
+/// layout.
+///
+/// The desktop event loop runs on `ControlFlow::Wait`, so without this a decode
+/// sits in the queue until some other input happens to arrive: an `<img src>`
+/// set while the app is otherwise idle stays 0x0 and unpainted, in practice
+/// forever. An empty callback is the cheapest thing that goes through the
+/// platform's wake. Called with no lock held: it runs the host's waker.
+///
+/// *Promptness only*, never the correctness guarantee: an embedded host may
+/// have no waker (its game loop is already turning), and the desktop coalesces
+/// its wakes. What guarantees the drain is [`has_pending`], which every host's
+/// "is there anything to do?" gate consults.
+pub(super) fn wake_homes(homes: HashSet<rinch_core::HostThread>) {
+    for home in homes {
+        home.wake();
+    }
+}
+
 /// The `doc_key` of every live [`RinchDocument`](crate::RinchDocument), with
 /// the sources its [`ImageCache`] holds (`data:` ones aside), so a reload asked
 /// for from any thread reaches each document that knows the source, and no
@@ -50,7 +78,7 @@ impl ReloadQueue {
 /// each reload, to find nothing to do. A source joins the set the first time
 /// the cache records it and leaves it when a sweep drops the cache's entry
 /// for it ([`forget_held`], `ImageCache::sweep`) or the document drops.
-pub(super) static LIVE_DOCUMENTS: LazyLock<Mutex<HashMap<u64, HashSet<Arc<str>>>>> =
+pub(super) static LIVE_DOCUMENTS: LazyLock<Mutex<HashMap<u64, LiveDocument>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// Ask every document to load `src` again: the way a picture that failed to
@@ -67,8 +95,8 @@ pub(super) static LIVE_DOCUMENTS: LazyLock<Mutex<HashMap<u64, HashSet<Arc<str>>>
 /// every window, picks the picture up: its box takes the decoded size and it
 /// is painted, as for a first load.
 ///
-/// Callable from **any thread**; it queues the request and wakes the UI
-/// thread, and each document acts on it at its next layout. What happens per
+/// Callable from **any thread**; it queues the request and wakes those
+/// documents' threads, and each document acts on it at its next layout. What happens per
 /// document depends on what it knew ([`ImageCache::begin_reload`]): a failed
 /// source is loaded again; a decoded one is loaded again and keeps showing its
 /// old pixels until the new ones land; one whose load is still in flight (a
@@ -90,18 +118,20 @@ pub fn reload_image(src: &str) {
     // The next request loads it fresh, so the documents' reloads below share
     // one new load (#2757).
     forget_shared(src);
+    let mut homes = HashSet::new();
     {
         let live = LIVE_DOCUMENTS.lock().unwrap_or_else(|e| e.into_inner());
         let mut reloads = PENDING_RELOADS.lock().unwrap_or_else(|e| e.into_inner());
-        for (&doc_key, held) in live.iter() {
-            if held.contains(src) {
+        for (&doc_key, doc) in live.iter() {
+            if doc.held.contains(src) {
+                homes.insert(doc.home);
                 reloads.entry(doc_key).or_default().push(src);
             }
         }
     }
     // Promptness only, as for a finished decode: `has_pending` is what makes
     // every host's frame gate come round to the drain.
-    rinch_core::run_on_main_thread(|| {});
+    wake_homes(homes);
 }
 
 thread_local! {
@@ -155,14 +185,14 @@ pub(super) fn forget_held(doc_key: u64, released: &[String]) {
         return;
     }
     let mut live = LIVE_DOCUMENTS.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(held) = live.get_mut(&doc_key) {
+    if let Some(doc) = live.get_mut(&doc_key) {
         for src in released {
-            held.remove(src.as_str());
+            doc.held.remove(src.as_str());
         }
     }
 }
 
-/// Note a document as live, so [`reload_image`] reaches it. Undone by
+/// Note a document as live, on this thread, so [`reload_image`] reaches it. Undone by
 /// [`purge_pending`] when the document drops.
 pub(crate) fn register_document(doc_key: u64) {
     // The first document also makes this backend answer the cross-target
@@ -176,7 +206,8 @@ pub(crate) fn register_document(doc_key: u64) {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .entry(doc_key)
-        .or_default();
+        .or_default()
+        .home = rinch_core::HostThread::current();
 }
 
 #[cfg(test)]
@@ -202,7 +233,7 @@ mod reload_queue_tests {
         /// that holds the source (#1493).
         fn holding(self, srcs: &[&str]) -> Self {
             let mut live = LIVE_DOCUMENTS.lock().unwrap_or_else(|e| e.into_inner());
-            let held = live.get_mut(&self.0).expect("registered");
+            let held = &mut live.get_mut(&self.0).expect("registered").held;
             for src in srcs {
                 held.insert(Arc::from(*src));
             }

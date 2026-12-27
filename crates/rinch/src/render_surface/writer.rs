@@ -30,14 +30,9 @@ pub(crate) struct SurfaceBuffer {
 pub struct SurfaceWriter {
     pub(super) buffer: Arc<Mutex<SurfaceBuffer>>,
     pub(super) needs_redraw: Arc<AtomicBool>,
-    #[cfg_attr(
-        not(any(
-            feature = "windowing",
-            all(target_arch = "wasm32", target_os = "unknown")
-        )),
-        allow(dead_code)
-    )]
     pub(super) surface_id: usize,
+    /// The interface thread the surface is on.
+    pub(super) home: rinch_core::HostThread,
 }
 
 impl SurfaceWriter {
@@ -77,13 +72,10 @@ impl SurfaceWriter {
 
         self.needs_redraw.store(true, Ordering::Release);
 
-        #[cfg(feature = "windowing")]
-        {
-            // Request a repaint directly — calls window.request_redraw() without
-            // routing through the event loop queue. This eliminates a full
-            // event-loop round-trip of latency for high-performance surfaces.
-            request_repaint(self.surface_id);
-        }
+        // Request a repaint directly — calls window.request_redraw() without
+        // routing through the event loop queue. This eliminates a full
+        // event-loop round-trip of latency for high-performance surfaces.
+        request_repaint(self.surface_id, self.home);
 
         #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
         {

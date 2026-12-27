@@ -203,7 +203,7 @@ fn a_finished_load_holds_nothing_once_its_answer_is_queued() {
 
     // The load's own loader, as its thread holds it.
     let picture = DecodedImage::new(vec![0; 4], 1, 1);
-    assert!(finish_load(flight, src, loader.clone(), Ok(picture)));
+    assert!(!finish_load(flight, src, loader.clone(), Ok(picture)).is_empty());
 
     assert_eq!(
         *seen.lock().unwrap(),
