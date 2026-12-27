@@ -155,7 +155,8 @@ module**: no second build, no extra file. What that requires and implies:
   (there is no `document`), and `install_web_runtime` installs nothing, so timers
   and tasks the start function begins do not run there. Until a worker's first
   message `rinch_http` and `rinch_storage` answer with an error, so a request the
-  start function makes, or a store it opens, is the page's alone. A
+  start function makes, or a store it opens, is the page's alone. Do not `unwrap`
+  that answer there: a panic in the start function ends the worker. A
   `Worker::spawn` in the start function is refused in the worker instances
   (above), so it does not spawn itself in each of them.
 
