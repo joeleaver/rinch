@@ -81,12 +81,23 @@ Pins: `render_surface/free_answers_3894_tests.rs` (wgpu's no-op backend) and
   (`defers_paint`).
 - **A frame** (`UiFrame`) has the interface in a texture of the `UiRing`: three, each written only
   while no frame has it, and only where it lacks something. `Painted` must name every pixel a
-  paint wrote. Uploaded video frames rest the same way (`SplitFrame::upload_split_frames`).
+  paint wrote.
 - **Textures:** the frame carries a `Placement` per surface, not a texture. Each present takes the
   newest from the slot, holds it through its submission, and stretches one of another size
   (`split_frame/snapshot.rs::fitted`). `redraw.rs::present_texture` wakes the thread from `publish`.
   A slot that is closed keeps its newest texture while something places it. A registrar's
   `RenderSurface` texture is composited like this too when `draws_as_image` accepts it.
+- **CPU frames** (`SurfaceWriter`; video, `GameViewport`, `RenderSurface`) are placed too. A
+  `SurfacePlace` names its source, `PlaceSource::Texture` or `Pixels` (`render_surface/placed_pixels.rs`),
+  fixed at paint: a frame of the other `FrameKind`, or of another size, asks for a paint. The thread
+  clones the buffer's `Arc` under its lock and uploads outside it, only for a new `serial`, into one
+  texture per surface (`shell/presenter/uploads.rs`). The interface uploads none of them. A
+  `RenderSurface`'s CPU frame is offered to `split_surface` in such a window only
+  (`rinch_dom::paint::set_surface_split_ids`), and then a new one of the same size is no damage. In the
+  layered fallback the frame's `CompositeLayer` has no pixels (`PlacedAt::PixelLayer`). While a
+  surface is placed by its pixels, `submit_frame` copies outside the lock into a spare buffer; the
+  last `PlacedPixels` drops the spare. A surface drawn in the scene (refused) still takes a paint
+  for each frame, as does a texture that is read back.
 - **Not seen** (`WindowEvent::Occluded`, minimised): nothing is presented or taken, `is_visible()` is
   false, and the thread itself frees one waiting texture of each surface a second.
 - **Closing** (`rinch_runtime/closing.rs`): hide and close send `Stop` and keep the OS window in a list
