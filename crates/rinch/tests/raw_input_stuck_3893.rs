@@ -16,13 +16,16 @@
 //! the process's main thread, and a process has one interface thread.
 
 #[cfg(all(target_os = "linux", feature = "windowing"))]
+mod private_x;
+
+#[cfg(all(target_os = "linux", feature = "windowing"))]
 mod linux {
-    use std::io::{BufRead, BufReader};
-    use std::process::{Child, Command, Stdio};
+    use std::process::Command;
     use std::sync::Mutex;
     use std::sync::mpsc::{Receiver, Sender, channel};
     use std::time::Duration;
 
+    use super::private_x::PrivateX;
     use rinch::prelude::*;
     use rinch::raw_input::{RawInput, RawInputControl, RawInputOptions};
     use rinch::render_surface::{RenderSurface, create_render_surface};
@@ -64,54 +67,6 @@ mod linux {
                 style: "width: 100vw; height: 100vh;",
                 RenderSurface { surface: Some(surface) }
             }
-        }
-    }
-
-    /// A private Xvfb, killed on drop.
-    pub struct PrivateX {
-        child: Child,
-        pub display: String,
-    }
-
-    impl Drop for PrivateX {
-        fn drop(&mut self) {
-            let _ = self.child.kill();
-            let _ = self.child.wait();
-        }
-    }
-
-    impl PrivateX {
-        /// `None`, and why, without Xvfb.
-        pub fn start() -> Option<Self> {
-            let xvfb = std::env::var_os("RINCH_XVFB").unwrap_or_else(|| "Xvfb".into());
-            let spawned = Command::new(&xvfb)
-                .args(["-displayfd", "1", "-nolisten", "tcp", "-screen", "0"])
-                .args(["800x600x24", "-noreset"])
-                .stdin(Stdio::null())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::null())
-                .spawn();
-            let mut child = match spawned {
-                Ok(child) => child,
-                Err(e) => {
-                    assert!(
-                        std::env::var_os("RINCH_REQUIRE_XVFB").is_none_or(|v| v.is_empty()),
-                        "RINCH_REQUIRE_XVFB is set and {xvfb:?} does not start: {e}"
-                    );
-                    eprintln!("raw_input_stuck_3893: no {xvfb:?} ({e}), not run");
-                    return None;
-                }
-            };
-            let mut line = String::new();
-            BufReader::new(child.stdout.take().expect("piped"))
-                .read_line(&mut line)
-                .expect("Xvfb's display number");
-            let number = line.trim();
-            assert!(!number.is_empty(), "Xvfb did not start");
-            Some(Self {
-                display: format!(":{number}"),
-                child,
-            })
         }
     }
 
@@ -303,7 +258,7 @@ mod linux {
     }
 
     pub fn main() {
-        let Some(x) = PrivateX::start() else {
+        let Some(x) = PrivateX::start("raw_input_stuck_3893") else {
             return;
         };
         let display = x.display.clone();
@@ -329,7 +284,7 @@ mod linux {
         let (give, control) = channel();
         *HEARD.lock().unwrap() = Some(to_test);
         *CONTROL.lock().unwrap() = Some(give);
-        let server = x.child.id();
+        let server = x.pid();
         std::thread::spawn(move || {
             let passed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 test(&display, heard, control);

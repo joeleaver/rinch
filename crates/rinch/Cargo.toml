@@ -284,6 +284,7 @@ wasm-bindgen-futures = "0.4"
 # Test-only: the live X11 hotkey test types through XTEST (`hotkey::backend::x11`),
 # and the held-buttons tests press buttons through it (`shell/held_buttons`,
 # Linux and the BSDs); so does `tests/raw_input_stuck_3893.rs`.
+# `tests/interface_thread_ends_3893.rs` asks its windows to close.
 [target.'cfg(any(target_os = "linux", target_os = "freebsd", target_os = "dragonfly", target_os = "netbsd", target_os = "openbsd"))'.dev-dependencies]
 x11rb = { version = "0.13", features = ["xinput", "xtest"] }
 # Test-only: the colour-scheme portal reader's fake portal (#3277) is told what
@@ -593,6 +594,13 @@ required-features = ["windowing"]
 # interface thread in a process.
 [[test]]
 name = "raw_input_stuck_3893"
+harness = false
+required-features = ["windowing"]
+
+# How an app with an interface thread ends, stuck or not: each case is a
+# process of its own, which this program starts again as the app.
+[[test]]
+name = "interface_thread_ends_3893"
 harness = false
 required-features = ["windowing"]
 
