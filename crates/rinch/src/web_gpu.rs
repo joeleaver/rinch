@@ -441,7 +441,7 @@ pub(crate) fn draw_frame(
     if (config.width, config.height) != target || canvas_size != target {
         config.width = target.0;
         config.height = target.1;
-        canvas_surface.configure(&gpu.device, config);
+        crate::gpu_submit::configure_canvas(canvas_surface, &gpu.device, config);
     }
     let frame = match acquire_texture(canvas_surface, &gpu.device, config) {
         Some(frame) => frame,
@@ -480,7 +480,9 @@ fn acquire_texture(
     for _ in 0..2 {
         match surface.get_current_texture() {
             Current::Success(t) | Current::Suboptimal(t) => return Some(t),
-            Current::Outdated | Current::Lost => surface.configure(device, config),
+            Current::Outdated | Current::Lost => {
+                crate::gpu_submit::configure_canvas(surface, device, config)
+            }
             _ => return None,
         }
     }
@@ -524,7 +526,7 @@ fn configure_canvas(
         alpha_mode: wgpu::CompositeAlphaMode::PreMultiplied,
         view_formats: if srgb == format { vec![] } else { vec![srgb] },
     };
-    surface.configure(&gpu.device, &config);
+    crate::gpu_submit::configure_canvas(&surface, &gpu.device, &config);
     CanvasGpu::Ready {
         surface,
         config,

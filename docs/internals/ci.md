@@ -797,7 +797,8 @@ cargo test -p rinch --features gpu,video --test it -- gpu_gradient_mask_1798:: -
 cargo test -p rinch-dom --no-default-features --test it -- --ignored background_tiling_embed_tests::gpu:: --test-threads=1
 ```
 
-(The ICD file is `lvp_icd.x86_64.json` on some Mesa packages.) Leave
+(The ICD file is `lvp_icd.x86_64.json` on some Mesa packages. `gpu_configure_3891_*` also needs
+Xvfb, on `PATH` or named by `RINCH_XVFB`.) Leave
 `VK_ICD_FILENAMES` out to run them on the host's own GPU. Not in the job:
 `gpu_hover_probe`, a timing printout, the other `*_probe*` ones the first line skips, and
 `hide_show_geometry::gpu_a_show_after_a_hide_keeps_the_renderer`, which needs an X server.

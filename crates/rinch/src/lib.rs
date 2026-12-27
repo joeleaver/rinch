@@ -120,6 +120,16 @@ pub use gpu_antialiasing::{GpuAntialiasing, gpu_antialiasing, set_gpu_antialiasi
 pub use shell::frame_pacing::{WaylandFramePacing, set_wayland_frame_pacing};
 #[cfg(any(feature = "gpu-renderer", feature = "embed", feature = "android-gpu"))]
 mod device_life;
+/// Submitting to the shared device's queue while a surface is configured (#3891).
+#[cfg(any(
+    feature = "gpu-renderer",
+    feature = "embed",
+    feature = "android-gpu",
+    web_gpu
+))]
+mod gpu_submit;
+#[cfg(surface_gpu)]
+pub use gpu_submit::{GpuSubmitGuard, gpu_submit_guard};
 /// How many frames a GPU renderer lets the GPU work on at once (#2688).
 #[cfg(any(feature = "gpu-renderer", feature = "embed"))]
 pub mod gpu_frames_in_flight;

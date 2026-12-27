@@ -92,7 +92,7 @@ pub(super) fn render_slice(
             depth_or_array_layers: 1,
         },
     );
-    queue.submit(Some(encoder.finish()));
+    crate::gpu_submit::submit(queue, Some(encoder.finish()));
     Ok(texture)
 }
 

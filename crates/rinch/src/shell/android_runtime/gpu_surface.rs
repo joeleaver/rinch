@@ -186,6 +186,10 @@ pub(super) struct GpuSurface {
     queue: wgpu::Queue,
     /// The context's, whose device this is.
     pub(super) life: DeviceLife,
+    /// Whether `surface` is configured at `config`. Not when threads that
+    /// submit without a guard kept it from being (#3891): `acquire` then
+    /// configures it before it asks for an image.
+    configured: bool,
     width: u32,
     height: u32,
     /// Keeps a hard GPU fault from becoming ~120 `error` lines a second now
@@ -301,7 +305,8 @@ impl GpuSurface {
             view_formats: vec![],
             color_space: wgpu::SurfaceColorSpace::Auto,
         };
-        surface.configure(&ctx.device, &config);
+        let configured =
+            crate::gpu_submit::configure(&ctx.life, &surface, &ctx.device, &ctx.queue, &config);
 
         let (target, target_view) = Self::make_target(&ctx.device, width, height);
 
@@ -314,6 +319,7 @@ impl GpuSurface {
             device: ctx.device.clone(),
             queue: ctx.queue.clone(),
             life: ctx.life.clone(),
+            configured,
             width,
             height,
             faults: android_frame::PresentFaultLog::default(),
@@ -356,14 +362,20 @@ impl GpuSurface {
         // old swapchain images; the intermediate has to grow to match or the
         // blit would stretch a window-sized frame across a differently sized
         // window, which on a rotation is not a subtle artefact.
-        self.surface.configure(&self.device, &self.config);
+        self.reconfigure();
         let (target, view) = Self::make_target(&self.device, w, h);
         self.target = target;
         self.target_view = view;
     }
 
     fn reconfigure(&mut self) {
-        self.surface.configure(&self.device, &self.config);
+        self.configured = crate::gpu_submit::configure(
+            &self.life,
+            &self.surface,
+            &self.device,
+            &self.queue,
+            &self.config,
+        );
     }
 
     /// Take the next swapchain image, rebuilding the swapchain if the window
@@ -391,7 +403,15 @@ impl GpuSurface {
     /// be dead code as written, and live code that rebuilt the whole swapchain
     /// and paid two vsync waits on **every** frame in landscape.
     fn acquire(&mut self) -> Option<wgpu::SurfaceTexture> {
+        if !self.configured {
+            self.reconfigure();
+        }
         for attempt in 0..2 {
+            // Submissions of other threads kept it from being configured
+            // (#3891): the frame is owed, and the next one tries again.
+            if !self.configured {
+                return None;
+            }
             match self.surface.get_current_texture() {
                 wgpu::CurrentSurfaceTexture::Success(frame)
                 | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => return Some(frame),
@@ -509,7 +529,7 @@ impl GpuSurface {
             });
         self.blitter
             .copy(&self.device, &mut encoder, &self.target_view, &view);
-        self.queue.submit(std::iter::once(encoder.finish()));
+        crate::gpu_submit::submit(&self.queue, Some(encoder.finish()));
         self.queue.present(frame);
         self.faults.presented();
         true

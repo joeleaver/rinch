@@ -1,0 +1,265 @@
+//! Submitting to the shared device's queue and configuring a window's surface
+//! from different threads (#3891).
+//!
+//! `wgpu::Surface::configure` waits for the queue to be empty, once. A
+//! submission another thread makes during that wait leaves work in flight at
+//! its end, which wgpu 30 reports as a validation error (`GpuWaitTimeout`):
+//! by default a panic. So every configure in rinch is `configure` here, and
+//! it does two things:
+//!
+//! - It holds the process's gate (`gate.rs`) alone, which waits for every
+//!   [`GpuSubmitGuard`] and keeps new ones out. With each thread's submits
+//!   (and the calls that flush pending writes) under a guard the error does
+//!   not happen.
+//! - Submits made without a guard can still cause it. wgpu then has changed
+//!   nothing (the surface keeps the swapchain it had, or none), so it is
+//!   configured again, for a bounded time: a thread that always has work in
+//!   flight never leaves the queue empty. After that the caller is told
+//!   (`false`), must not acquire a frame, and configures at a later one.
+//!
+//! A failed configure also drops, uncalled, the callbacks (`map_async`,
+//! `on_submitted_work_done`) of the work that finished during its wait. Vello
+//! would wait for its own for good, so `call_finished` has them called
+//! before each try.
+//!
+//! In the browser wgpu's configure waits for nothing and cannot fail this
+//! way, and the page's main thread may not block: there is no gate there, and
+//! a guard does nothing.
+//!
+//! A test (`gpu_submit/tests.rs`) fails when a configure or a submit is
+//! written past this module.
+
+use std::marker::PhantomData;
+
+#[cfg(not(target_arch = "wasm32"))]
+mod gate;
+#[cfg(all(test, feature = "gpu-renderer", target_os = "linux"))]
+mod surface_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests;
+
+#[cfg(not(target_arch = "wasm32"))]
+use gate::Gate;
+
+/// One gate for the process, not one for each device: a thread can take it
+/// before rinch has published a device, and across a device's replacement.
+#[cfg(not(target_arch = "wasm32"))]
+static GATE: Gate = Gate::new();
+
+/// Held around a thread's own submissions to the device it shares with rinch:
+/// see [`gpu_submit_guard`].
+#[must_use = "the guard is given back when it is dropped"]
+pub struct GpuSubmitGuard {
+    #[cfg(not(target_arch = "wasm32"))]
+    _hold: gate::Hold<'static>,
+    /// It belongs to the thread that took it.
+    _not_send: PhantomData<*const ()>,
+}
+
+impl std::fmt::Debug for GpuSubmitGuard {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("GpuSubmitGuard")
+    }
+}
+
+/// Keep rinch from configuring a window's surface while this thread submits
+/// to the wgpu queue it shares with rinch (issue #3891).
+///
+/// An app that submits from a thread of its own takes the guard around each
+/// `queue.submit`, and drops it right after:
+///
+/// ```ignore
+/// std::thread::spawn(move || loop {
+///     let commands = record(&gpu.device);
+///     let guard = rinch::gpu_submit_guard();
+///     gpu.queue.submit([commands]);
+///     drop(guard);
+///     registrar.notify_frame_ready();
+/// });
+/// ```
+///
+/// wgpu configures a surface (when a window opens, is resized, or changes its
+/// vsync) only while the queue is empty, and fails when another thread
+/// submits meanwhile. Without the guard rinch tries again, but a thread that
+/// always has work in flight can keep it from ever succeeding, and the window
+/// then shows its last frame until the thread pauses. wgpu can also lose the
+/// `map_async` and `on_submitted_work_done` callbacks of unguarded work.
+///
+/// - **`Queue::on_submitted_work_done` and `Buffer::map_async`** can submit
+///   too (writes wgpu has yet to send): call them under the guard as well.
+/// - **Any number of threads** hold a guard at once; they do not wait for
+///   each other. A thread that holds one can take another.
+/// - **It waits** only while a surface is being configured, which includes
+///   the GPU finishing what it was given: so call it on a render thread
+///   rather than the interface thread. The wait is limited (a second), so
+///   that no mistake in its use can lock up the app for good.
+/// - **Keep it short.** rinch waits for the guards before it configures, up
+///   to a quarter of a second, and then goes ahead as if there were none. Do
+///   not hold one while waiting for the interface thread or for another
+///   thread that submits, nor take one while holding a mutex that a wgpu
+///   callback locks: rinch may be running that callback.
+/// - **Inside rinch's own callbacks** (a surface's GPU render callback,
+///   `on_frame_composited`) none is needed. Taking one there is allowed, and
+///   so is taking one in a callback wgpu runs.
+/// - **It is not a lock on the queue:** wgpu's queue already takes
+///   submissions from several threads.
+///
+/// **On the web** the guard does nothing and never waits, so the same code
+/// runs there, on the page's main thread too: a browser configures a canvas
+/// without waiting for the queue.
+pub fn gpu_submit_guard() -> GpuSubmitGuard {
+    GpuSubmitGuard {
+        #[cfg(not(target_arch = "wasm32"))]
+        _hold: GATE.enter(),
+        _not_send: PhantomData,
+    }
+}
+
+/// rinch's own `queue.submit`, under a guard: a window may be configured on
+/// another thread.
+// The web's `web-gpu` half submits nothing itself.
+#[cfg(any(feature = "gpu-renderer", feature = "embed", feature = "android-gpu"))]
+pub(crate) fn submit<I: IntoIterator<Item = wgpu::CommandBuffer>>(
+    queue: &wgpu::Queue,
+    commands: I,
+) -> wgpu::SubmissionIndex {
+    let _guard = gpu_submit_guard();
+    queue.submit(commands)
+}
+
+/// Configure a canvas's surface: the browser waits for nothing.
+#[cfg(web_gpu)]
+pub(crate) fn configure_canvas(
+    surface: &wgpu::Surface<'_>,
+    device: &wgpu::Device,
+    config: &wgpu::SurfaceConfiguration,
+) {
+    surface.configure(device, config);
+}
+
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    any(feature = "gpu-renderer", feature = "android-gpu")
+))]
+pub(crate) use configuring::configure;
+
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    any(feature = "gpu-renderer", feature = "android-gpu")
+))]
+mod configuring {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, Instant};
+
+    use wgpu::wgc::present::ConfigureSurfaceError;
+    use wgpu::{Device, Queue, Surface, SurfaceConfiguration};
+
+    use super::GATE;
+    use crate::device_life::DeviceLife;
+
+    /// How long one [`configure`] tries again while other threads submit
+    /// without a guard. The window's thread waits meanwhile.
+    const RETRY_FOR: Duration = Duration::from_millis(20);
+
+    /// How long [`call_finished`] waits for the work given to the GPU so far.
+    /// Configuring waits for that work anyway, without a limit: this one is
+    /// for an app's device that was destroyed before its life heard of it,
+    /// which calls nothing back; the next frame's poll reports the loss
+    /// (#3901).
+    const FINISH_LIMIT: Duration = Duration::from_millis(250);
+
+    /// Configure `surface` for `config` on `device`, whose life and queue
+    /// these are, while no guarded thread submits. Any error but the one
+    /// below is reported as `Surface::configure` reports it (an error scope
+    /// of the caller's, or the device's error handler).
+    ///
+    /// `false`: threads that submit without a guard kept the queue busy. The
+    /// surface is as it was, not at `config`, so no frame may be acquired
+    /// from it until a later call answers `true`.
+    #[must_use = "an unconfigured surface must not be asked for a frame"]
+    pub(crate) fn configure(
+        life: &DeviceLife,
+        surface: &Surface<'_>,
+        device: &Device,
+        queue: &Queue,
+        config: &SurfaceConfiguration,
+    ) -> bool {
+        let _alone = GATE.configure();
+        let give_up = Instant::now() + RETRY_FOR;
+        loop {
+            call_finished(life, queue);
+            if configured(surface, device, config) {
+                return true;
+            }
+            if Instant::now() >= give_up {
+                static WARNED: AtomicBool = AtomicBool::new(false);
+                if !WARNED.swap(true, Ordering::Relaxed) {
+                    tracing::warn!(
+                        "a window's surface cannot be configured while another thread keeps \
+                         submitting to the shared GPU queue; its frames wait. Hold \
+                         rinch::gpu_submit_guard() around those submits"
+                    );
+                }
+                return false;
+            }
+        }
+    }
+
+    /// `surface.configure`; `false` when submissions made meanwhile failed it.
+    pub(super) fn configured(
+        surface: &Surface<'_>,
+        device: &Device,
+        config: &SurfaceConfiguration,
+    ) -> bool {
+        // Error scopes are per thread: this takes no other thread's errors.
+        let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        surface.configure(device, config);
+        match pollster::block_on(scope.pop()) {
+            None => true,
+            Some(e) if queue_was_busy(&e) => false,
+            Some(_) => {
+                // Not about other threads: try once more, now reporting to
+                // whoever would have heard of it.
+                surface.configure(device, config);
+                true
+            }
+        }
+    }
+
+    /// Whether `error` is wgpu's "work was submitted while I waited".
+    fn queue_was_busy(error: &wgpu::Error) -> bool {
+        let mut cause: Option<&(dyn std::error::Error + 'static)> = match error {
+            wgpu::Error::Validation { source, .. } => Some(&**source),
+            _ => None,
+        };
+        while let Some(e) = cause {
+            if let Some(e) = e.downcast_ref::<ConfigureSurfaceError>() {
+                return matches!(e, ConfigureSurfaceError::GpuWaitTimeout);
+            }
+            cause = e.source();
+        }
+        false
+    }
+
+    /// Wait for the work given to the GPU so far and have wgpu call its
+    /// callbacks. Not with `Device::poll`, which panics when it is the first
+    /// to learn that the device is lost: a submission also calls them, and
+    /// tells the device-lost callback instead.
+    fn call_finished(life: &DeviceLife, queue: &Queue) {
+        if life.is_lost() {
+            return;
+        }
+        let finished = Arc::new(AtomicBool::new(false));
+        let seen = finished.clone();
+        queue.on_submitted_work_done(move || seen.store(true, Ordering::Release));
+        let give_up = Instant::now() + FINISH_LIMIT;
+        loop {
+            queue.submit([]);
+            if finished.load(Ordering::Acquire) || life.is_lost() || Instant::now() >= give_up {
+                return;
+            }
+            std::thread::sleep(Duration::from_micros(100));
+        }
+    }
+}

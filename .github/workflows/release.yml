@@ -108,14 +108,15 @@ jobs:
 
       - name: Install system dependencies
         # The desktop stack's packages, plus lavapipe (mesa-vulkan-drivers)
-        # and vulkaninfo (vulkan-tools).
+        # and vulkaninfo (vulkan-tools). xvfb: a real surface to configure
+        # (`gpu_configure_3891_*`).
         uses: ./.github/actions/apt-install
         with:
           packages: >-
             libgtk-3-dev libglib2.0-dev libatk1.0-dev libcairo2-dev
             libpango1.0-dev libgdk-pixbuf-2.0-dev
             libasound2-dev
-            mesa-vulkan-drivers vulkan-tools
+            mesa-vulkan-drivers vulkan-tools xvfb
 
       - name: Check the Vulkan device is lavapipe
         run: |
@@ -213,8 +214,9 @@ jobs:
           # publish, not polled, no screenshot, readback or pending frames, a
           # frame lost partway dropped, a window waiting for the app's
           # replacement, a prepared window's own device (9, #3879), and a
-          # renderer started on one (1, #3883).
-          run 149 -p rinch --features gpu,video --lib -- \
+          # renderer started on one (1, #3883), and a surface configured on a
+          # private Xvfb while threads submit (5, #3891).
+          run 154 -p rinch --features gpu,video --lib -- \
             --ignored gpu_ --skip gpu_hover_probe --skip text_aa_cost_probe_2286 --skip lcd_cost_probe_2286 \
             --skip probe_2688 --test-threads=1
           # #2688's limit on the embed overlay's frames in flight (1; the

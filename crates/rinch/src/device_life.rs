@@ -79,6 +79,8 @@ impl DeviceLife {
         if self.is_lost() {
             return Err("the GPU device is lost".into());
         }
+        // Vello submits in there.
+        let _guard = crate::gpu_submit::gpu_submit_guard();
         renderer
             .render_to_texture(device, queue, scene, target, params)
             .map_err(|e| format!("render_to_texture failed: {e:?}"))
@@ -88,6 +90,29 @@ impl DeviceLife {
 #[cfg(test)]
 #[path = "device_life_tests.rs"]
 mod tests;
+
+/// The crate's own source files under `dir`, tests left out, for the tests
+/// that no call goes past a module.
+#[cfg(test)]
+pub(crate) fn sources(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        // Test code owns its devices.
+        let test = name == "tests"
+            || ["_test.rs", "_tests.rs", "_tests", "_oracle.rs"]
+                .iter()
+                .any(|end| name.ends_with(end));
+        if test || name == "tests.rs" {
+            continue;
+        }
+        if path.is_dir() {
+            sources(&path, found);
+        } else if name.ends_with(".rs") {
+            found.push(path);
+        }
+    }
+}
 
 /// Watching the polls of a device whose loss a test only pretends (a real
 /// driver fault cannot be asked for): wgpu runs an idle queue's
@@ -100,7 +125,7 @@ pub(crate) mod probe {
     /// included: a callback registered then waits for no work, only for the
     /// next poll.
     fn idle(device: &Device, queue: &Queue) {
-        queue.submit([]);
+        crate::gpu_submit::submit(queue, []);
         device.poll(PollType::wait_indefinitely()).unwrap();
     }
 
