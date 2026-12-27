@@ -48,12 +48,16 @@ mod availability;
 #[cfg(freedesktop)]
 mod bounded;
 mod builder;
+#[cfg(any(not(freedesktop), test))]
+mod host;
 mod icon;
 mod image;
 #[cfg(freedesktop)]
 mod item;
 #[cfg(freedesktop)]
 mod menu;
+#[cfg(not(freedesktop))]
+mod native;
 #[cfg(any(not(freedesktop), test))]
 mod reentry;
 #[cfg(freedesktop)]

@@ -102,7 +102,7 @@ fn a_menu_callback_runs_under_the_document_and_root_its_item_was_made_in() {
 
 /// A disabled item fires nothing, so its chord must not be armed — else the
 /// keystroke runs the callback the greyed-out item refuses to run, *and* is
-/// swallowed on the way. `build_muda_item` has always applied this rule; the
+/// swallowed on the way. `Planned::item` has always applied this rule; the
 /// DOM bar's registration has to apply it too.
 #[test]
 fn register_menu_shortcuts_skips_a_disabled_item_and_one_with_no_callback() {
