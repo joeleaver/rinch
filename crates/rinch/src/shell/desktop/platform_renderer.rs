@@ -154,6 +154,22 @@ impl WgpuRenderer {
     ) -> std::collections::HashMap<usize, vello::peniko::ImageData> {
         self.surface_images.sync(&mut self.renderer, frames)
     }
+
+    /// Hold the app's textures `frames` draws ([`Self::image_holds`]).
+    /// Answers the surfaces that show another texture than at the last paint.
+    pub(crate) fn hold_images(
+        &mut self,
+        frames: Vec<(usize, crate::render_surface::TextureSource)>,
+    ) -> Vec<usize> {
+        let shown = &self.surface_images.by_surface;
+        let changed = frames
+            .iter()
+            .filter(|(id, t)| shown.get(id).is_none_or(|(was, _)| *was != t.texture))
+            .map(|(id, _)| *id)
+            .collect();
+        self.image_holds = frames;
+        changed
+    }
 }
 
 /// The texture a window is presented from, which a debug screenshot reads:

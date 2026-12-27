@@ -164,6 +164,24 @@ impl StoppingPresenter {
     }
 }
 
+/// Tests: ends the thread of a [`StoppingPresenter::led`], with a panic's
+/// payload if there is one.
+#[cfg(test)]
+pub(crate) type EndIt = Box<dyn Fn(Option<Box<dyn std::any::Any + Send>>)>;
+
+#[cfg(test)]
+impl StoppingPresenter {
+    /// One whose thread ends when the test says so.
+    pub(crate) fn led() -> (Self, EndIt) {
+        let reports = Arc::new(Reports::new(Box::new(|| {})));
+        let ended = reports.clone();
+        let end = move |panic: Option<_>| {
+            ended.note_ended(panic.map_or(End::Stopped, End::Panicked));
+        };
+        (Self(reports), Box::new(end))
+    }
+}
+
 /// Go on, on the interface thread, with the panic a presenter ended with.
 /// It is rinch's bug or an app's `on_free`, and in line it would have been a
 /// panic here.

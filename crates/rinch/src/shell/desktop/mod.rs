@@ -418,6 +418,10 @@ pub struct WgpuRenderer {
     /// The app textures the next composite reads (`gpu_layers`' and the split
     /// base slices' views), held until its submission has been made (#3894).
     pub(crate) texture_holds: Vec<(usize, crate::render_surface::TextureSource)>,
+    /// The app textures this paint draws as images of the scene, or composites
+    /// split between its slices, with a presenter thread (#3894): held until
+    /// the paint is submitted.
+    pub(crate) image_holds: Vec<(usize, crate::render_surface::TextureSource)>,
     /// `RenderSurface` GPU frames registered with `renderer`, by surface id:
     /// the texture and the image it was registered as (#1768).
     surface_images: SurfaceImages,

@@ -63,7 +63,7 @@ pub(super) fn paint_surface_frame(
             clip_to_content,
             image_transform,
             extents: (image.width, image.height),
-            straight_alpha: false,
+            straight_alpha: image.alpha_type == peniko::ImageAlphaType::Alpha,
             ink,
             base: None,
         }) == painter::SplitVerdict::Split

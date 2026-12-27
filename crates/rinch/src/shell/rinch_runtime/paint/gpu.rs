@@ -77,11 +77,22 @@ impl ShellWindow {
 
         // Read back GPU textures to CPU for inline-paint RenderSurface components.
         // This must happen before collect_surface_pixels_by_id().
-        crate::render_surface::readback_gpu_textures(&surfaces);
+        // Not the textures a presenter thread's window draws as they are (#3894).
+        let registered = if renderer.thread.is_some() {
+            crate::render_surface::collect_registered_images(&surfaces)
+        } else {
+            Vec::new()
+        };
+        let read: Vec<usize> = surfaces
+            .iter()
+            .copied()
+            .filter(|id| !registered.iter().any(|(drawn, ..)| drawn == id))
+            .collect();
+        crate::render_surface::readback_gpu_textures(&read);
 
         // Collect CPU surface pixel data for inline painting (RenderSurface path).
         // After readback, this includes both pure-CPU and readback-GPU surfaces.
-        let surface_pixels = crate::render_surface::collect_surface_pixels_by_id(&surfaces);
+        let surface_pixels = crate::render_surface::collect_surface_pixels_by_id(&read);
         // Every surface this paint draws, CPU frame or GPU texture: one that
         // leaves (or joins) the set is damage (#1387), noted once both are in.
         let mut drawn_surfaces: std::collections::HashSet<usize> =
@@ -101,13 +112,31 @@ impl ShellWindow {
         // the damage. Always synced, so a surface that stopped drawing (or
         // left) has its texture unregistered.
         let gpu_frames = crate::render_surface::collect_gpu_surface_frames(&surfaces);
-        let fresh: Vec<usize> = gpu_frames
+        let mut fresh: Vec<usize> = gpu_frames
             .iter()
             .filter(|(_, _, fresh)| *fresh)
             .map(|(id, ..)| *id)
             .collect();
-        let gpu_images = renderer
-            .sync_surface_images(gpu_frames.into_iter().map(|(id, texture, _)| (id, texture)));
+        fresh.extend(registered.iter().filter(|r| r.2).map(|r| r.0));
+        let registered: Vec<_> = registered.into_iter().map(|(id, t, _)| (id, t)).collect();
+        let straight: Vec<(usize, wgpu::Texture)> = registered
+            .iter()
+            .map(|(id, t)| (*id, t.texture.clone()))
+            .collect();
+        fresh.extend(renderer.hold_images(registered));
+        let straight_ids: Vec<usize> = straight.iter().map(|(id, _)| *id).collect();
+        let mut gpu_images = renderer.sync_surface_images(
+            gpu_frames
+                .into_iter()
+                .map(|(id, texture, _)| (id, texture))
+                .chain(straight),
+        );
+        // As the read-back reads them.
+        for id in straight_ids {
+            if let Some(image) = gpu_images.get_mut(&id) {
+                image.alpha_type = peniko::ImageAlphaType::Alpha;
+            }
+        }
         drawn_surfaces.extend(gpu_images.keys().copied());
         self.app.note_render_surface_ids(drawn_surfaces);
         // A surface the window composites split (#1865) is not damage: its new
@@ -424,18 +453,35 @@ impl ShellWindow {
         // The input region of this frame's layout, staged for the commit its
         // present makes (#2741); committed alone if nothing is presented. Before `last_gpu_frame`,
         // which holds the app; nothing between here and the present commits.
-        let region_staged = super::input_region::send_region(
+        // A presenter thread's window is given it once that has the frame.
+        let threaded = renderer.thread.is_some();
+        let mode = if self.click_through {
+            rinch_core::element::InputRegion::None
+        } else {
+            self.input_region
+        };
+        let next_region = super::input_region::next_region(
             self.window.as_ref(),
             &self.app,
-            if self.click_through {
-                rinch_core::element::InputRegion::None
-            } else {
-                self.input_region
-            },
+            mode,
             &mut self.input_region_state,
             &mut self.applied_region,
-            false,
         );
+        let (region_staged, kept_region) = if threaded {
+            (false, next_region)
+        } else {
+            let staged = next_region.is_some_and(|next| {
+                super::input_region::give(
+                    self.window.as_ref(),
+                    &self.app,
+                    next,
+                    &mut self.applied_region,
+                    false,
+                );
+                true
+            });
+            (staged, None)
+        };
         let frame = self.app.last_gpu_frame();
         let has_layers = renderer.has_composite_layers();
 
@@ -475,6 +521,13 @@ impl ShellWindow {
         #[cfg(not(debug_assertions))]
         let _ = before;
         renderer.paint_frame(frame, transparent)?;
+        if let Some(thread) = &mut renderer.thread {
+            let copied = thread.take_copied();
+            self.presenting
+                .keep_region(thread.last_serial(), kept_region);
+            self.app
+                .perf_add(rinch_dom::perf::Counter::PresenterPixelsCopied, copied);
+        }
         // A held present goes out at the redraw it asked for, and the
         // staged region with it; any other frame not presented commits it now.
         if region_staged && !renderer.presented && !renderer.held {

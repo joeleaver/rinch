@@ -94,6 +94,7 @@ impl WgpuRenderer {
         threaded.thread.put_frame(frame);
         // The frame reads the textures from their slots.
         self.texture_holds.clear();
+        self.image_holds.clear();
     }
 
     /// Have `frame` show the app's textures from their slots, the newest at
@@ -102,24 +103,35 @@ impl WgpuRenderer {
         frame.generation = self
             .texture_holds
             .iter()
+            .chain(&self.image_holds)
             .map(|(_, t)| t.generation)
             .find(|g| *g != 0)
             .unwrap_or_else(crate::shell::desktop::gpu_generation);
         let layered = !self.gpu_layers.is_empty();
-        frame.surfaces = self
-            .texture_holds
+        let viewports = self.texture_holds.iter().enumerate().map(|(index, held)| {
+            let at = if layered {
+                PlacedAt::Layer(index)
+            } else {
+                PlacedAt::Split
+            };
+            (held, at)
+        });
+        // One drawn in the scene is in the UI texture: its next texture takes
+        // a paint.
+        let split = self.split_surface_ids();
+        let images = self
+            .image_holds
             .iter()
-            .enumerate()
-            .filter_map(|(index, (id, texture))| {
+            .filter(|(id, _)| split.contains(id))
+            .map(|held| (held, PlacedAt::Split));
+        frame.surfaces = viewports
+            .chain(images)
+            .filter_map(|((id, texture), at)| {
                 Some(SurfacePlace {
                     id: *id,
                     placement: Placement::new(crate::render_surface::texture_slot_of(*id)?),
                     painted_for: (texture.width, texture.height),
-                    at: if layered {
-                        PlacedAt::Layer(index)
-                    } else {
-                        PlacedAt::Split
-                    },
+                    at,
                 })
             })
             .collect();

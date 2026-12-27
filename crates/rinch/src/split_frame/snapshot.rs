@@ -41,6 +41,11 @@ pub(crate) struct SplitSnapshot {
 }
 
 impl SplitSnapshot {
+    #[cfg(test)]
+    pub(crate) fn pixels_of(&self, id: usize) -> Option<&Texture> {
+        self.pixels.get(&id).map(|t| &**t)
+    }
+
     /// Show the `GameViewport`s only with the textures given to
     /// [`Self::composite`], not with the ones painted with.
     #[cfg(feature = "gpu-renderer")]
@@ -152,5 +157,25 @@ impl SplitSnapshot {
         } else {
             compositor.composite(device, encoder, below, target, size, &draws);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fitted;
+
+    /// Every corner of the new image lands where the old one's did.
+    #[test]
+    fn an_image_of_another_size_fills_the_same_place() {
+        // Turned, scaled and moved.
+        let m = [0.0, 2.0, -3.0, 0.5, 7.0, 9.0];
+        let at =
+            |m: [f64; 6], x: f64, y: f64| (m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]);
+        let new = fitted(m, (40, 10), (20, 80));
+        for (x, y) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
+            assert_eq!(at(m, x * 40.0, y * 10.0), at(new, x * 20.0, y * 80.0));
+        }
+        assert_eq!(fitted(m, (40, 10), (40, 10)), m);
+        assert_eq!(fitted(m, (40, 10), (0, 10)), m, "no image");
     }
 }

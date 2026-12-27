@@ -113,8 +113,11 @@ impl Mailbox {
 
     /// Take back the frame the presenter has not taken.
     pub(crate) fn withdraw_frame(&self) {
-        let frame = lock(&self.inbox).frame.take();
-        drop(frame);
+        drop(self.take_frame());
+    }
+
+    pub(super) fn take_frame(&self) -> Option<UiFrame> {
+        lock(&self.inbox).frame.take()
     }
 
     /// `surface` has a new texture. `false` when the newest frame does not
@@ -287,6 +290,7 @@ impl Reports {
         lock(&self.answers).taken
     }
 
+    #[cfg(test)]
     pub(crate) fn lost(&self) -> bool {
         lock(&self.answers).lost
     }

@@ -33,6 +33,8 @@ pub(crate) mod content_sizing;
 // A window's surface and what presents to it (#3894).
 #[cfg(feature = "gpu-renderer")]
 pub(crate) mod presenter;
+// Whether the app asked for presenter threads (#3894).
+pub(crate) mod presenter_choice;
 // Whether a mouse button is held, by the OS's account (#381).
 #[cfg(feature = "windowing")]
 pub(crate) mod held_buttons;

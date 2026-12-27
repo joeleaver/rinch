@@ -149,7 +149,11 @@ impl WindowPresenter {
         });
         let end = self.compose_into(encoder, &target, frame);
         self.pacing.before_present(step);
-        self.stand_in.get_or_insert_with(Vec::new).push(target);
+        match &self.shown_to {
+            // The test may be over.
+            Some(to) => drop(to.send(target)),
+            None => self.stand_in.get_or_insert_with(Vec::new).push(target),
+        }
         Done {
             outcome: Outcome::Presented,
             end: Some(end),

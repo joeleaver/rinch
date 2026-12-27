@@ -155,6 +155,23 @@ pub(super) fn surface_route(surface: &RenderSurfaceHandle, gpu_images: bool) -> 
     SurfaceRoute::Pixels
 }
 
+/// Whether `texture`, given to an inline surface by a registrar, is drawn as
+/// it is in a window that a presenter thread presents (#3894): as the GPU
+/// render callback's texture is ([`SurfaceRoute::GpuImage`]), so that thread
+/// can show the next one alone. Any other texture, and every one in a window
+/// presented in line, is read back and painted from the pixels.
+#[cfg(feature = "gpu-renderer")]
+pub(super) fn draws_as_image(texture: &wgpu::Texture) -> bool {
+    use wgpu::TextureUsages as U;
+    let side = VELLO_ATLAS_SIDE;
+    texture.format() == DESKTOP_GPU_FRAME_FORMAT
+        && texture.dimension() == wgpu::TextureDimension::D2
+        && texture.sample_count() == 1
+        && (1..=side).contains(&texture.width())
+        && (1..=side).contains(&texture.height())
+        && texture.usage().contains(U::TEXTURE_BINDING | U::COPY_SRC)
+}
+
 /// Whether a GPU compositor presents the window: never on a desktop build
 /// without `gpu-renderer`, and on a `gpu-renderer` build whenever the GPU
 /// renderer started (`shell::renderer`), which is a run-time question since a

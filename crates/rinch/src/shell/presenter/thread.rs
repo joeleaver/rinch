@@ -104,7 +104,7 @@ impl<T: Target> Presenter<T> {
             // The newest frame is left in its place until it can be shown:
             // the interface paints no other meanwhile.
             let takes_frame = self.lost || (self.visible && ready);
-            let mail = self.mailbox.take(takes_frame);
+            let mut mail = self.mailbox.take(takes_frame);
             if mail.stop {
                 return;
             }
@@ -119,6 +119,10 @@ impl<T: Target> Presenter<T> {
             }
             if let Some(visible) = mail.visible {
                 self.set_visible(visible, now);
+                if self.visible && ready && mail.frame.is_none() {
+                    // What waited while the window could not be seen.
+                    mail.frame = self.mailbox.take_frame();
+                }
             }
             if let Some(frame) = mail.frame {
                 self.take_frame(frame, now);

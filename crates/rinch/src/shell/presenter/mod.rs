@@ -32,10 +32,18 @@ mod handle;
 mod mailbox;
 mod picture;
 mod present;
+#[cfg(test)]
+mod ring_tests;
+#[cfg(test)]
+mod stuck_tests;
 mod surface;
+#[cfg(test)]
+mod test_target;
 #[cfg(test)]
 mod tests;
 mod thread;
+#[cfg(test)]
+mod thread_tests;
 mod ui_frame;
 mod ui_ring;
 #[cfg(freedesktop)]
@@ -43,13 +51,14 @@ mod wayland;
 mod window_target;
 
 use frame_copies::FrameCopier;
+#[cfg(test)]
+pub(crate) use handle::EndIt;
 pub(crate) use handle::{PRESENTER_LIMIT, PresenterThread, StoppingPresenter, resume_panic};
-pub(crate) use mailbox::{Mailbox, Reports};
-pub(crate) use picture::Picture;
+pub(crate) use mailbox::Mailbox;
 pub(crate) use present::{FrameWork, Outcome};
 pub(crate) use surface::{detached_configuration, surface_configuration};
 pub(crate) use ui_frame::{PlacedAt, SurfacePlace, UiFrame};
-pub(crate) use ui_ring::{Painted, PixelRect, UiRing, UiSlot};
+pub(crate) use ui_ring::{Painted, UiRing};
 
 /// A window's surface, its configuration, and what composites frames for it.
 ///
@@ -97,6 +106,10 @@ pub(crate) struct WindowPresenter {
     /// swapchain's (#2669).
     #[cfg(test)]
     pub(crate) stand_in: Option<Vec<Texture>>,
+    /// Tests only: where the stand-in's textures go instead, as they are
+    /// presented: a presenter thread's [`Self::stand_in`] is out of reach.
+    #[cfg(test)]
+    pub(crate) shown_to: Option<std::sync::mpsc::SyncSender<Texture>>,
 }
 
 impl WindowPresenter {
@@ -127,6 +140,8 @@ impl WindowPresenter {
             pacing: FramePacing::default(),
             #[cfg(test)]
             stand_in: None,
+            #[cfg(test)]
+            shown_to: None,
         }
     }
 

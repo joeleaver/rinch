@@ -260,7 +260,13 @@ impl SplitFrame {
             .flatten()
             .map(bytes)
             .sum();
-        kept + self.pixels.values().map(|t| bytes(t)).sum::<u64>()
+        let resting = self.resting.iter().map(|(_, t)| t);
+        kept + self
+            .pixels
+            .values()
+            .chain(resting)
+            .map(|t| bytes(t))
+            .sum::<u64>()
             + self.scratch.as_ref().map_or(0, bytes)
     }
 

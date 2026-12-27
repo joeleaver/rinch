@@ -246,6 +246,12 @@ impl RinchRuntime {
                 if self.awaits_gpu(role) {
                     return;
                 }
+                // Nor while its presenter thread has a frame to take: it is
+                // painted after that (#3894).
+                #[cfg(feature = "gpu-renderer")]
+                if self.w(role).defers_paint() {
+                    return;
+                }
                 // A software present moves the window's next frame on a
                 // refresh (#3317).
                 let presents_before = self.w(role).soft_presents();
@@ -568,6 +574,8 @@ impl RinchRuntime {
             // that shows it catches its animations up.
             WindowEvent::Occluded(occluded) => {
                 self.w(role).set_occluded(occluded);
+                #[cfg(feature = "gpu-renderer")]
+                self.w(role).tell_presenter_visible(!occluded);
                 self.w(role).app.set_occluded(occluded);
                 return;
             }

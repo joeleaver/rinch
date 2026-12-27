@@ -78,6 +78,16 @@ impl HeldTextures {
             .collect()
     }
 
+    #[cfg(test)]
+    pub(super) fn sizes(&self) -> Vec<(u32, u32)> {
+        self.0.iter().map(|(.., t)| (t.width, t.height)).collect()
+    }
+
+    #[cfg(test)]
+    pub(super) fn textures(&self) -> Vec<Texture> {
+        self.0.iter().map(|(.., t)| t.texture.clone()).collect()
+    }
+
     fn layer(&self, index: usize) -> Option<&wgpu::TextureView> {
         self.0
             .iter()

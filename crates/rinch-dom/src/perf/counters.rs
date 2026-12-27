@@ -600,6 +600,13 @@ define_counters! {
     /// compositor. One per new frame of a video the window composites split,
     /// after paint; a video drawn in the scene uploads none here.
     SplitFrameUploads = "split_frame_uploads",
+    /// GPU window with a presenter thread (#3894): pixels of the UI texture
+    /// copied for it, what this paint changed and what the copy it wrote into
+    /// had missed. 0 without `App::presenter_thread`.
+    PresenterPixelsCopied = "presenter_pixels_copied",
+    /// GPU window with a presenter thread (#3894): composited frames that
+    /// `on_frame_composited` handlers were too slow for, and missed.
+    CompositedFramesDropped = "composited_frames_dropped",
     /// GPU window, split path (#1865 S4): kept regions a partial frame did
     /// not re-render below over, because every change in them was painted
     /// after the surface (into its above slices).

@@ -489,6 +489,11 @@ impl TextureSlot {
         self.state().newest = Some(source);
     }
 
+    /// Whether a presenter thread's frame places the surface.
+    pub(crate) fn is_placed(&self) -> bool {
+        self.state().placed > 0
+    }
+
     /// Whether the slot has no texture, a stale one counting as one.
     pub(crate) fn is_empty(&self) -> bool {
         self.state().newest.is_none()
