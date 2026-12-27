@@ -76,7 +76,7 @@ impl Mail {
                 Some(last) => match merged(last, message) {
                     Ok(old) => Some(old),
                     Err(message) => {
-                        state.queue.push_back(message);
+                        state.queue.push_back(*message);
                         None
                     }
                 },
@@ -144,7 +144,7 @@ impl Mail {
 
 /// `next` merged into `last`, answering what it replaced; `next` back when the
 /// two are not one pointer's run of moves.
-fn merged(last: &mut ToInterface, next: ToInterface) -> Result<ToInterface, ToInterface> {
+fn merged(last: &mut ToInterface, next: ToInterface) -> Result<ToInterface, Box<ToInterface>> {
     match (&mut *last, next) {
         (
             ToInterface::Window(
@@ -177,7 +177,7 @@ fn merged(last: &mut ToInterface, next: ToInterface) -> Result<ToInterface, ToIn
                 DeviceEvent::PointerMotion { delta: more },
             ))
         }
-        (_, next) => Err(next),
+        (_, next) => Err(Box::new(next)),
     }
 }
 

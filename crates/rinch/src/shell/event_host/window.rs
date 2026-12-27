@@ -176,7 +176,7 @@ impl Drop for HostWindow {
         self.queue.post(move |side| {
             // The real window goes here, on its own thread, and after
             // everything that was asked of it.
-            drop(side.host.windows.remove(&id));
+            side.host.remove_window(id);
         });
     }
 }

@@ -5,6 +5,7 @@ use std::time::Instant;
 
 use super::closing::{self, Closing};
 use super::*;
+use crate::shell::event_host::presenters;
 use crate::shell::presenter::{PRESENTER_LIMIT, StoppingPresenter, resume_panic};
 use crate::shell::presenter_choice::{InLine, note_in_line, presenter_threads_wanted};
 
@@ -71,10 +72,11 @@ impl ShellWindow {
         });
         renderer.start_presenter(Some(&*window.window), copies, wake);
         let mailbox = renderer.thread.as_ref().map(|t| t.mailbox().clone());
-        if let Some(mailbox) = &mailbox
-            && self.app.is_hidden()
-        {
-            mailbox.set_visible(false);
+        if let Some(mailbox) = &mailbox {
+            if self.app.is_hidden() && !presenters::event_thread_tells_presenters() {
+                mailbox.set_visible(false);
+            }
+            presenters::presenter_started(&*window.window, mailbox);
         }
         crate::render_surface::set_presenter(self.facts_key, mailbox);
     }
@@ -85,6 +87,12 @@ impl ShellWindow {
         crate::render_surface::set_presenter(self.facts_key, None);
         self.presenting.paint_owed = false;
         self.presenting.region = None;
+        if let (Some(window), Some(thread)) = (
+            &self.window,
+            self.renderer.as_ref().and_then(|r| r.thread.as_ref()),
+        ) {
+            presenters::presenter_stopped(&*window.window, thread.mailbox());
+        }
         let stopping = self
             .renderer
             .as_mut()
@@ -131,9 +139,12 @@ impl ShellWindow {
         waits
     }
 
-    /// The system says whether the window can be seen.
+    /// The system says whether the window can be seen. Nothing where the event
+    /// thread has told the presenter itself.
     pub(super) fn tell_presenter_visible(&self, visible: bool) {
-        if let Some(thread) = self.renderer.as_ref().and_then(|r| r.thread.as_ref()) {
+        if !presenters::event_thread_tells_presenters()
+            && let Some(thread) = self.renderer.as_ref().and_then(|r| r.thread.as_ref())
+        {
             thread.mailbox().set_visible(visible);
         }
     }

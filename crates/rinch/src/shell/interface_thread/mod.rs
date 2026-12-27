@@ -46,7 +46,7 @@ struct StartLoop {
 /// The event loop a runtime runs on: this thread's own, or the event
 /// thread's.
 pub(crate) enum AppLoop {
-    Here(EventLoop),
+    Here(Box<EventLoop>),
     There(Started),
 }
 
@@ -55,7 +55,7 @@ impl AppLoop {
     pub(crate) fn start() -> Result<Self, RunError> {
         match start_loop() {
             Some(started) => started.map(Self::There),
-            None => crate::shell::overlay_window::new_event_loop().map(Self::Here),
+            None => crate::shell::overlay_window::new_event_loop().map(|l| Self::Here(Box::new(l))),
         }
     }
 

@@ -42,7 +42,8 @@ fn changes_facts(event: &WindowEvent) -> bool {
 }
 
 impl Relay {
-    fn send_window_event(&self, id: WindowId, event: WindowEvent) {
+    fn send_window_event(&mut self, id: WindowId, event: WindowEvent) {
+        self.host.tell_presenter(id, &event);
         let facts = changes_facts(&event)
             .then(|| self.host.window(id))
             .flatten()

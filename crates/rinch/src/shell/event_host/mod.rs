@@ -34,6 +34,8 @@ mod event_loop;
 mod facts;
 #[cfg(feature = "windowing")]
 pub(crate) mod platform;
+#[cfg(feature = "gpu-renderer")]
+pub(crate) mod presenters;
 #[cfg(feature = "windowing")]
 mod window;
 
@@ -139,6 +141,9 @@ pub(crate) struct EventHost {
     /// answered, must be sent one for each ([`EventHost::take_resized`]).
     #[cfg(feature = "windowing")]
     resized: Vec<(WindowId, PhysicalSize<u32>)>,
+    /// The windows a thread of their own presents.
+    #[cfg(feature = "gpu-renderer")]
+    presenters: presenters::Presenters,
 }
 
 #[cfg(feature = "windowing")]
@@ -159,6 +164,20 @@ impl EventHost {
     /// The real window `id`.
     pub(crate) fn window(&self, id: WindowId) -> Option<&dyn Window> {
         self.windows.get(&id).map(|w| &**w)
+    }
+
+    /// Window `id` has `event`: tell its presenter thread what concerns it.
+    #[cfg_attr(not(feature = "gpu-renderer"), allow(unused_variables))]
+    pub(crate) fn tell_presenter(&mut self, id: WindowId, event: &winit::event::WindowEvent) {
+        #[cfg(feature = "gpu-renderer")]
+        self.presenters.window_event(id, event);
+    }
+
+    /// The real window `id` goes, with what was kept for it.
+    fn remove_window(&mut self, id: WindowId) {
+        #[cfg(feature = "gpu-renderer")]
+        self.presenters.window_gone(id);
+        drop(self.windows.remove(&id));
     }
 }
 
@@ -199,6 +218,12 @@ impl<'a> EventSide<'a> {
 
 #[cfg(feature = "windowing")]
 impl EventSide<'_> {
+    /// [`EventHost::tell_presenter`], as the relay calls it.
+    #[cfg(test)]
+    pub(crate) fn tell_presenter(&mut self, id: WindowId, event: &winit::event::WindowEvent) {
+        self.host.tell_presenter(id, event);
+    }
+
     /// Hide every real window: the process is about to end without the
     /// interface.
     pub(crate) fn hide_windows(&self) {
