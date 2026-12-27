@@ -46,7 +46,9 @@ extern "C" {
 ///
 /// `__rinchWorkerScope` marks the scope as one of ours, and `base` is the page's base
 /// URL: the worker's own is a `blob:`, which no relative URL can be read
-/// against. `rinch-http` reads it.
+/// against. `rinch-http` reads it. `started` is set by the first message
+/// ([`mark_started`]): until then the instance has only run the app's start
+/// function, and what that begins is the page's work.
 const LOADER: &str = r#"
 let glue = null;
 let entry = null;
@@ -72,7 +74,7 @@ self.onmessage = async (event) => {
   const data = event.data;
   if (entry === null) {
     entry = data;
-    self.__rinchWorkerScope = { base: entry.base };
+    self.__rinchWorkerScope = { base: entry.base, started: false };
     try {
       const g = await import(entry.glue);
       await g.default({ module_or_path: entry.module });
@@ -98,6 +100,16 @@ self.onmessage = async (event) => {
 thread_local! {
     /// The loader's `blob:` URL, made once per page and never revoked.
     static LOADER_URL: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+/// Note on the loader's mark that a message has come: timers, tasks, requests
+/// and storage work from here on.
+fn mark_started() {
+    if let Ok(mark) = js_sys::Reflect::get(&js_sys::global(), &"__rinchWorkerScope".into())
+        && mark.is_object()
+    {
+        let _ = js_sys::Reflect::set(&mark, &"started".into(), &JsValue::TRUE);
+    }
 }
 
 pub(super) fn is_worker() -> bool {
@@ -293,6 +305,7 @@ fn run_shim<In: WorkerMessage, Out: WorkerMessage>(handler: usize, bytes: Vec<u8
 #[wasm_bindgen]
 pub fn __rinch_worker_run(shim: usize, handler: usize, bytes: Vec<u8>) {
     // `spawn_local`, `set_timeout` and `sleep` work in a handler (idempotent).
+    mark_started();
     install_worker_scheduling();
     // SAFETY: `shim` is the address of a `run_shim::<In, Out>` posted by
     // `start` in an instance of this same module.

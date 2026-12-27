@@ -124,9 +124,27 @@ impl IdbStore {
     }
 }
 
+/// Whether this is a `rinch::worker` instance that has had no message yet, by the
+/// mark its loader leaves (`rinch/src/worker/web.rs`). It has run the app's start
+/// function, as every instance does; what that saves is the page's to save.
+fn starting_a_worker() -> bool {
+    js_sys::Reflect::get(&js_sys::global(), &"__rinchWorkerScope".into())
+        .ok()
+        .filter(JsValue::is_object)
+        .and_then(|mark| js_sys::Reflect::get(&mark, &"started".into()).ok())
+        .is_some_and(|started| started.is_falsy())
+}
+
 /// The global scope's `indexedDB`: a page's or a worker's. Reading it may throw
 /// (an opaque origin, a privacy mode).
 fn indexed_db() -> StorageResult<IdbFactory> {
+    if starting_a_worker() {
+        return Err(StorageError::Unavailable(
+            "a rinch::worker opens no store before its first message: the app's \
+             start function runs there too, and its storage is the page's"
+                .to_string(),
+        ));
+    }
     let factory = js_sys::Reflect::get(&js_sys::global(), &"indexedDB".into())
         .map_err(|e| StorageError::Backend(js_err(&e)))?;
     if factory.is_undefined() || factory.is_null() {

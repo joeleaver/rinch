@@ -62,7 +62,8 @@ A handler runs to completion for each message. What it can leave behind differs:
 - **Web**: timers, tasks, requests and storage work in a worker as they do on
   the page: `set_timeout`, `set_interval`, `spawn_local`, `sleep`,
   `rinch_http::fetch_async` and `fetch_stream`, and `rinch_storage`. There is
-  nothing to install. `Replies` is `Clone`, so the work can reply later:
+  nothing to install (only `poll_signal` needs a call to
+  `rinch::install_web_runtime()` in the handler). `Replies` is `Clone`, so the work can reply later:
 
   ```rust
   fn load(url: String, replies: &Replies<String>) {
@@ -151,14 +152,15 @@ module**: no second build, no extra file. What that requires and implies:
 - The app's start function runs again in every worker. `rinch_web::mount`,
   `mount_with_menu_bar` and the web `App::run` return without mounting there
   (there is no `document`), and `install_web_runtime` installs nothing, so timers
-  and tasks the start function begins do not run there; code that runs before them and needs the page
-  should check `is_worker()` first. A `Worker::spawn` in the start function is
+  and tasks the start function begins do not run there. Until a worker's first
+  message `rinch_http` and `rinch_storage` answer with an error, so a request or
+  a save made in the start function happens once, on the page. Other code there
+  that needs the page should check `is_worker()` first. A `Worker::spawn` in the start function is
   refused in the worker instances (above), so it does not spawn itself in
   each of them.
 - Each worker is a separate instance with its own memory: statics start at
   their initial values, and nothing is shared with the page. Each costs the
   module's initial memory; the compiled module itself is shared.
-
 - A worker has no `window` and no document. What needs the page stays there: the
   DOM, message dialogs and file pickers, the clipboard, notifications, opening
   a URL, the color scheme, render surfaces, sound, camera, screen capture, video

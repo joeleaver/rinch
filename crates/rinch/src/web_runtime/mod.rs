@@ -85,12 +85,15 @@ pub(crate) fn install_worker_scheduling() {
 }
 
 /// Whether this is a `rinch::worker` instance still running the app's start
-/// function, before its first message. The worker's loader (`worker/web.rs`)
-/// makes the mark.
+/// function, before its first message. The worker's loader makes the mark, and
+/// the first message adds `started` to it (`worker/web.rs`). `rinch-http` and
+/// `rinch-storage` read the same mark, to refuse the page's work there.
 fn starting_a_worker() -> bool {
-    !SCHEDULING_INSTALLED.with(Cell::get)
-        && js_sys::Reflect::get(&js_sys::global(), &"__rinchWorkerScope".into())
-            .is_ok_and(|mark| !mark.is_undefined())
+    js_sys::Reflect::get(&js_sys::global(), &"__rinchWorkerScope".into())
+        .ok()
+        .filter(wasm_bindgen::JsValue::is_object)
+        .and_then(|mark| js_sys::Reflect::get(&mark, &"started".into()).ok())
+        .is_some_and(|started| started.is_falsy())
 }
 
 /// Install the timer and yield backends. `false` when scheduling is installed

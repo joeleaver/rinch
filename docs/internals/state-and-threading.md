@@ -737,14 +737,17 @@ backends, not the poll drain (an app that polls signals there calls
 app's start function has run in the instance, its mount returned early, and a task
 it spawned for the page must not run once more in every worker. For the same
 reason `install_web_runtime` does nothing in an instance before its first message
-(`starting_a_worker`, which reads the loader's mark): a page with no root calls it
-in its start function, and the timers armed there are the page's.
+(`starting_a_worker`, which reads the loader's mark, below): a page with no root
+calls it in its start function, and the timers armed there are the page's.
+`rinch-http` and `rinch-storage` read the mark too and answer with an error until
+then, since `fetch` runs on wasm-bindgen's own task queue: a POST in the start
+function would otherwise be sent again by every worker.
 
 - **HTTP** (`rinch-http/src/wasm.rs`) takes `fetch` from the global scope. The
-  loader leaves `self.__rinchWorkerScope = { base }`, the page's `document.baseURI`,
-  and `absolute_url` resolves against it: the worker's own base is its `blob:`
-  URL, against which no relative URL resolves. The loader and `rinch-http` agree
-  on that name; the crates share no code.
+  loader leaves `self.__rinchWorkerScope = { base, started }`: the page's
+  `document.baseURI`, and whether a message has come (`mark_started`); and `absolute_url` resolves against it: the worker's own base is its `blob:`
+  URL, against which no relative URL resolves. The loader, `rinch-http` and
+  `rinch-storage` agree on that name; the crates share no code.
 - **`fetch_stream`** is in `rinch-http/src/stream.rs`, a backend per target.
   Web: a `ReadableStreamDefaultReader`, and an `AbortController` aborted by a
   drop. The pending read lives in the body, not in `chunk`'s future, so a dropped

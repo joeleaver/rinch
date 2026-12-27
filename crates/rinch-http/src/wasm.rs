@@ -57,6 +57,13 @@ pub(crate) async fn send(
     request: Request,
     signal: Option<&AbortSignal>,
 ) -> Result<WebResponse, HttpError> {
+    if starting_a_worker() {
+        return Err(HttpError::Network(
+            "a rinch::worker makes no requests before its first message: the \
+             app's start function runs there too, and its requests are the page's"
+                .to_string(),
+        ));
+    }
     let init = RequestInit::new();
     init.set_method(request.method.as_str());
     init.set_credentials(match request.credentials {
@@ -106,15 +113,29 @@ fn global_fetch(request: &WebRequest) -> Result<js_sys::Promise, HttpError> {
         .map_err(|_| HttpError::Network("fetch did not return a Promise".to_string()))
 }
 
+/// A field of the mark `rinch::worker`'s loader leaves on the global scope
+/// (`rinch/src/worker/web.rs`). `None` anywhere but in such a worker.
+fn worker_mark(field: &str) -> Option<JsValue> {
+    let get = |of: &JsValue, key: &str| js_sys::Reflect::get(of, &key.into()).ok();
+    get(&js_sys::global(), "__rinchWorkerScope")
+        .filter(JsValue::is_object)
+        .and_then(|mark| get(&mark, field))
+}
+
+/// Whether this is a `rinch::worker` instance that has had no message yet. It
+/// has run the app's start function, as every instance does; a request made
+/// there would be sent once more by every worker.
+fn starting_a_worker() -> bool {
+    worker_mark("started").is_some_and(|started| started.is_falsy())
+}
+
 /// `url` as the page would read it.
 ///
 /// A `rinch::worker` runs from a `blob:` URL, against which a relative URL
 /// (`/api/projects`) resolves to nothing. Its loader leaves the page's base URL
 /// in `__rinchWorkerScope.base`; anywhere else the browser resolves `url` itself.
 fn absolute_url(url: &str) -> String {
-    let get = |of: &JsValue, key: &str| js_sys::Reflect::get(of, &key.into()).ok();
-    get(&js_sys::global(), "__rinchWorkerScope")
-        .and_then(|worker| get(&worker, "base"))
+    worker_mark("base")
         .and_then(|base| base.as_string())
         .and_then(|base| web_sys::Url::new_with_base(url, &base).ok())
         // An invalid `url` is left for `Request` to refuse.
