@@ -37,13 +37,6 @@ pub(crate) struct HostLoop {
     exiting: Cell<bool>,
 }
 
-#[cfg_attr(
-    not(test),
-    allow(
-        dead_code,
-        reason = "made by the interface thread from #3893's stage E4 on"
-    )
-)]
 impl HostLoop {
     pub(crate) fn new(queue: &'static Queue, facts: LoopFacts) -> Self {
         let monitors = SharedMonitors::default();

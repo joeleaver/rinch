@@ -1,5 +1,5 @@
 //! An event thread for the tests: the calling thread becomes the interface
-//! thread of a program with two, as #3893's stage E4 will make it.
+//! thread of a program with two, as `run_on_interface_thread` makes it.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};

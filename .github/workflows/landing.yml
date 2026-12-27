@@ -345,6 +345,7 @@ jobs:
       #   XTEST, so the X11 query itself is tested, not only its arithmetic.
       #   The `unit` shard runs them, an integration shard runs
       #   `tests/raw_input_stuck_3893.rs`, which types into an app on one, and
+      #   `tests/interface_thread_ends_3893.rs`, which closes one, and
       #   `RINCH_REQUIRE_XVFB` below makes them fail rather than skip without
       #   Xvfb.
       - name: Install system dependencies

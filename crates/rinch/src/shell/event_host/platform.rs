@@ -10,8 +10,7 @@
 //!
 //! The one exception outside is `softbuffer`, which takes the window itself
 //! as its handle (`softbuffer_renderer`): it draws only where the real window
-//! is, until its surface is made and presented on the event thread (#3893,
-//! stage E4).
+//! is, and is given raw handles taken on the event thread otherwise (#3893).
 
 use peniko::kurbo::Rect;
 use winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize};

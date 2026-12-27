@@ -85,13 +85,6 @@ impl HostWindow {
     }
 
     /// The facts that came with an event, before the event is handled.
-    #[cfg_attr(
-        not(test),
-        allow(
-            dead_code,
-            reason = "the interface's loop calls it from #3893's stage E4 on"
-        )
-    )]
     pub(crate) fn update(&self, facts: WindowFacts) {
         self.state().facts = facts;
     }

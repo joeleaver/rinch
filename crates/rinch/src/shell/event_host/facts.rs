@@ -189,13 +189,6 @@ pub(crate) struct LoopFacts {
     pub(super) display: OwnedDisplayHandle,
 }
 
-#[cfg_attr(
-    not(test),
-    allow(
-        dead_code,
-        reason = "read by the event thread's relay from #3893's stage E4 on"
-    )
-)]
 impl LoopFacts {
     /// Read the real `event_loop`, on the event thread.
     pub(crate) fn read(event_loop: &dyn ActiveEventLoop) -> Self {

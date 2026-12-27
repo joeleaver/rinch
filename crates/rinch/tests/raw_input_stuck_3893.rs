@@ -16,6 +16,7 @@
 //! the process's main thread, and a process has one interface thread.
 
 #[cfg(all(target_os = "linux", feature = "windowing"))]
+#[path = "support/private_x.rs"]
 mod private_x;
 
 #[cfg(all(target_os = "linux", feature = "windowing"))]

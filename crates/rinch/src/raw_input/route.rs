@@ -4,9 +4,9 @@
 //! It holds only plain data. What the interface knows and this needs is
 //! handed in: [`Facts`] (the surfaces, the keyboard, the lock) and a
 //! [`Place`] (what is where). It gives back an ordered list of deliveries,
-//! run by the caller once nothing is borrowed. So it can move to the event
-//! thread as it is (stage E4 of `docs/design/interface-threads.md`), where
-//! the same facts arrive by message.
+//! run by the caller once nothing is borrowed. So with an interface
+//! thread it runs on the event thread as it is (`shell/event_host/raw.rs`),
+//! where the same facts arrive by message.
 //!
 //! The router keeps two things apart: what is so (`keyboard`, `lock`, the
 //! pointer) and what each surface has been *told* ([`Surface`]).

@@ -27,7 +27,7 @@
 //! **The pieces.** `route` holds the router: which surface each event is for,
 //! from plain data the interface publishes (`Facts`, and on the desktop the
 //! `map` of what is where). It knows no document, signal or thread-local, so
-//! it can move to the event thread (stage E4). `state` holds the handler's
+//! it runs on the event thread where the interface has one of its own. `state` holds the handler's
 //! slot, which is `Send`. The hosts feed it: `app/raw_host.rs` with the
 //! desktop shell's `rinch_runtime/raw_events.rs`, and `web.rs` in the browser.
 

@@ -31,13 +31,6 @@ impl std::fmt::Debug for Queue {
     }
 }
 
-#[cfg_attr(
-    not(test),
-    allow(
-        dead_code,
-        reason = "made and run by the event thread from #3893's stage E4 on"
-    )
-)]
 impl Queue {
     /// The queue of the calling thread, which is the event thread. It lives
     /// as long as the process: a thread-local dropped at any thread's end may

@@ -203,6 +203,11 @@ where
     /// once. It cannot read signals or the document, which are the stuck
     /// interface's. A panic in it counts as `Exit`.
     ///
+    /// `Exit` stops the threads that present, waits for them for 2 seconds at
+    /// most, and ends the process without running destructors or `atexit`
+    /// handlers. A close request made while a file or message dialog blocks
+    /// the interface is not counted.
+    ///
     /// ```ignore
     /// App::new(app).on_unresponsive(|| {
     ///     save_emergency_copy();

@@ -63,13 +63,6 @@ use winit::{dpi::PhysicalSize, window::Window, window::WindowId};
 
 pub(crate) use queue::Queue;
 #[cfg(feature = "windowing")]
-#[cfg_attr(
-    not(test),
-    allow(
-        unused_imports,
-        reason = "made by the interface thread (#3893, stage E4); the tests drive them until then"
-    )
-)]
 pub(crate) use {
     event_loop::HostLoop,
     facts::{LoopFacts, WindowFacts},
@@ -88,13 +81,6 @@ impl std::fmt::Display for LoopGone {
 
 /// What a thread is to the seam.
 #[derive(Clone, Copy)]
-#[cfg_attr(
-    not(test),
-    allow(
-        dead_code,
-        reason = "only the tests have two threads until #3893's stage E4"
-    )
-)]
 pub(crate) enum Role {
     /// The interface and the event loop share this thread, or it is neither
     /// (a worker the app started): closures run in place.
@@ -135,13 +121,6 @@ pub(crate) fn role_for_test() -> Role {
 }
 
 /// Make the calling thread `role`.
-#[cfg_attr(
-    not(test),
-    allow(
-        dead_code,
-        reason = "only the tests have two threads until #3893's stage E4"
-    )
-)]
 pub(crate) fn set_role(role: Role) {
     ROLE.with(|r| r.set(role));
 }
@@ -167,13 +146,6 @@ pub(crate) struct EventHost {
 }
 
 #[cfg(feature = "windowing")]
-#[cfg_attr(
-    not(test),
-    allow(
-        dead_code,
-        reason = "the event thread's relay reads it from #3893's stage E4 on"
-    )
-)]
 impl EventHost {
     /// The sizes granted at once since the last call: each is to reach the
     /// interface as a `SurfaceResized`.

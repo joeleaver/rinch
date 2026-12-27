@@ -60,7 +60,7 @@ fn the_control_is_send_and_sync_and_events_can_be_sent() {
     send_sync::<RawInputControl>();
     send_sync::<RawInput>();
     fn send<T: Send>() {}
-    // What moves to the event thread in stage E4.
+    // What is on the event thread with an interface thread.
     send::<Router>();
     send::<Facts>();
     #[cfg(any(feature = "windowing", feature = "android", feature = "embed"))]

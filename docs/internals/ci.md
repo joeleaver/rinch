@@ -1080,14 +1080,14 @@ same before and after (as `<file>::<test>`), plus one `every_file_is_a_module` p
   initialisation, a `OnceLock` it needs unset), needs a process where nothing was made before it
   (`exit_before_run_3015`, `embed_timer_due_during_mount_1032`, `embed_cross_thread`), re-runs
   its own binary (`start_without_display_2761`, `init_logging_1773`), runs a real app
-  (`raw_input_stuck_3893`), or whose failure is the
+  (`interface_thread_ends_3893`, which does both; `raw_input_stuck_3893`), or whose failure is the
   process's exit (`video_sink_thread_exit`). Being named by `--test` in CI is not a reason.
 
 Shared helpers are modules of the program: `it/support/` (declared once in `it/support/mod.rs`
 and named from a module with `use crate::support::<it> as <name>;`, as one file loaded as two
 modules is clippy's `duplicate_mod`), and `main_thread/ui_thread.rs`. `tests/support/` keeps the
 files a merged program and a program of its own both use (`font_variants.rs`,
-`parallel_send.rs`), reached with `#[path = "../support/…"]`; `fixtures/` stays where it was, so
+`parallel_send.rs`) or two programs do (`private_x.rs`), reached with `#[path = "../support/…"]`; `fixtures/` stays where it was, so
 a module's `include_bytes!("../…")` became `"../../…"`. `every_file_is_a_module` in each
 `main.rs` (`rinch_core::test_program`) fails for a file under the program's directory
 that no `mod` line reaches, which cargo would otherwise skip without a word.

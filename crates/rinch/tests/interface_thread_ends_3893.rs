@@ -12,6 +12,7 @@
 //! `RINCH_REQUIRE_XVFB` is set and not empty.
 
 #[cfg(all(target_os = "linux", feature = "windowing"))]
+#[path = "support/private_x.rs"]
 mod private_x;
 
 #[cfg(all(target_os = "linux", feature = "windowing"))]
