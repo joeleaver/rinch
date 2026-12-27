@@ -239,3 +239,18 @@ fn the_release_tier_runs_every_gpu_module() {
          --test-threads=1` line"
     );
 }
+
+/// The count on each of that job's lines is the number of tests the line
+/// runs, so a pull request that adds or removes a GPU test fails here and not
+/// in the release tier after it merged. No adapter needed: the program lists
+/// its tests, and runs none. `main_thread` and the library's tests make the
+/// same check of their own lines. Under the `cfg` of the `gpu_*` modules.
+#[cfg(all(feature = "gpu-renderer", target_os = "linux"))]
+#[test]
+fn the_release_tier_counts_match() {
+    rinch_core::test_program::assert_release_tier_counts(
+        env!("CARGO_MANIFEST_DIR"),
+        "../../.github/workflows/release.yml",
+        "-p rinch --features gpu,video --test it",
+    );
+}
