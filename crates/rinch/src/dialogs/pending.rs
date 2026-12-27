@@ -291,7 +291,7 @@ impl Parent for WinitParent<'_> {
 type SetParent<'a> = &'a dyn Fn(rfd::AsyncFileDialog) -> rfd::AsyncFileDialog;
 
 /// Begin `request`'s dialog, on the event thread: rfd's asynchronous one, or
-/// a test's own ([`backend::set`]). `None` when the backend panicked, which is
+/// a test's own (`backend::set`). `None` when the backend panicked, which is
 /// not to end that thread.
 fn begin(request: &Request, set_parent: SetParent<'_>) -> Option<DialogFuture> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match backend::get() {

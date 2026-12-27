@@ -229,7 +229,7 @@ pub(crate) fn position_margins(position: (f64, f64)) -> LayerMargins {
 /// What places a layer surface's top-left at `position` (logical, on its
 /// output): anchored top-left, with the position as its margins. The same
 /// change [`margins`] and a top-left anchor make one setter at a time, as
-/// sets for one commit ([`send_layer_turn`]).
+/// sets for one commit ([`send_layer_turn`](super::event_host::platform::send_layer_turn)).
 pub(crate) fn placement_sets(position: (f64, f64)) -> [LayerSet; 2] {
     [
         LayerSet::Anchor(LayerAnchor {
@@ -335,7 +335,7 @@ pub(crate) enum LayerSet {
 /// What `set_current_window_layer` does to a live layer surface (#2413).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum LayerUpdate {
-    /// The changes, all in one commit ([`send_layer_turn`]).
+    /// The changes, all in one commit ([`send_layer_turn`](super::event_host::platform::send_layer_turn)).
     Apply(Vec<LayerSet>),
     /// Make the surface again: the output changed, which the protocol fixes
     /// when the surface is made (`get_layer_surface`).
@@ -345,7 +345,7 @@ pub(crate) enum LayerUpdate {
 /// The update from the live surface's configuration `was` (with the output
 /// it is on) to `new`. Pure, so the rule is tested without a compositor.
 /// Every change but the output goes to the fork together, in one commit
-/// ([`send_layer_turn`]); it cannot be a protocol error, since the fork
+/// ([`send_layer_turn`](super::event_host::platform::send_layer_turn)); it cannot be a protocol error, since the fork
 /// sends the size 0 only on an axis anchored to both edges in that commit.
 pub(crate) fn layer_update(was: &LayerSurface, new: &LayerSurface) -> LayerUpdate {
     if was.output != new.output || was.output_id != new.output_id {
