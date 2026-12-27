@@ -63,7 +63,8 @@ A handler runs to completion for each message. What it can leave behind differs:
   the page: `set_timeout`, `set_interval`, `spawn_local`, `sleep`,
   `rinch_http::fetch_async` and `fetch_stream`, and `rinch_storage`. There is
   nothing to install (only `poll_signal` needs a call to
-  `rinch::install_web_runtime()` in the handler). `Replies` is `Clone`, so the work can reply later:
+  `rinch::install_web_runtime()` in the handler). `Replies` is `Clone`, so the
+  work can reply later:
 
   ```rust
   fn load(url: String, replies: &Replies<String>) {
@@ -153,11 +154,28 @@ module**: no second build, no extra file. What that requires and implies:
   `mount_with_menu_bar` and the web `App::run` return without mounting there
   (there is no `document`), and `install_web_runtime` installs nothing, so timers
   and tasks the start function begins do not run there. Until a worker's first
-  message `rinch_http` and `rinch_storage` answer with an error, so a request or
-  a save made in the start function happens once, on the page. Other code there
-  that needs the page should check `is_worker()` first. A `Worker::spawn` in the start function is
-  refused in the worker instances (above), so it does not spawn itself in
-  each of them.
+  message `rinch_http` and `rinch_storage` answer with an error, so a request the
+  start function makes, or a store it opens, is the page's alone. A
+  `Worker::spawn` in the start function is refused in the worker instances
+  (above), so it does not spawn itself in each of them.
+
+  **This does not cover an `async` start function after it has waited for the
+  browser** (`.await` on a response, a timer, any promise not already settled). By
+  then the worker may be handling messages, rinch cannot tell the two apart, and
+  what the start function does next happens in every worker too. Return early
+  there, as in any start code that needs the page or must run only once:
+
+  ```rust
+  #[wasm_bindgen(start)]
+  async fn main() {
+      rinch_web::mount(Default::default(), app);
+      if rinch::worker::is_worker() {
+          return; // the page's work is below
+      }
+      let config = load_config().await;
+      report_visit(config); // sent once, by the page
+  }
+  ```
 - Each worker is a separate instance with its own memory: statics start at
   their initial values, and nothing is shared with the page. Each costs the
   module's initial memory; the compiled module itself is shared.

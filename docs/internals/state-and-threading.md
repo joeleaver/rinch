@@ -576,11 +576,12 @@ tokens, `rinch-rtc` peers and media, and `post_remote_delta`. Use them from that
 thread.
 
 **For an interface in a web worker** (not built; the browser services it needs,
-timers, tasks, HTTP and storage, work there since #3896): the context's `update` is one step that returns, timers there fire on the
-thread that armed them, and nothing above waits. The picture store, the
-render-surface registry's shared parts and the image-scheme table still use
-mutexes, held briefly and never contended while a page has one thread; a build
-with shared memory has to look at those first.
+timers, tasks, HTTP and storage, work there since #3896): the context's `update`
+is one step that returns, timers there fire on the thread that armed them, and
+nothing above waits. The picture store, the render-surface registry's shared
+parts and the image-scheme table still use mutexes, held briefly and never
+contended while a page has one thread; a build with shared memory has to look at
+those first.
 
 What an app with one interface thread pays: a `send` reads two atomics more and
 allocates one queue entry; a surface's frame tries an empty waker slot. Pins:
@@ -720,9 +721,10 @@ or a failed start posts `{rinchFailed}` and closes the worker, and the worker's
 `error` event (the loader itself refused, e.g. by a CSP without `blob:`) is
 `Failed` too. The loader listens to its own `error` event as well, for a panic in
 a timer or task a handler left (below): it closes the worker there and then, so
-nothing more runs in the trapped instance while the page hears of it. `terminate` is `Worker.terminate()`: Firefox stops a busy
-worker at once, Chrome after its ~2 s forcible-termination delay (measured: a
-1.5 s busy loop runs to its end, a 5 s one does not). Pins:
+nothing more runs in the trapped instance while the page hears of it. `terminate`
+is `Worker.terminate()`: Firefox stops a busy worker at once, Chrome after its
+~2 s forcible-termination delay (measured: a 1.5 s busy loop runs to its end, a
+5 s one does not). Pins:
 `crates/rinch/tests/main_thread/worker_1772.rs` (desktop), `crates/rinch-web/tests/it/document/worker_1772.rs`
 (Chrome 155 and Firefox 155; a `BroadcastChannel` shows whether a terminated
 handler reached its end), `crates/rinch-web/tests/it/document/worker_start_failure_1772.rs`
@@ -743,11 +745,21 @@ calls it in its start function, and the timers armed there are the page's.
 then, since `fetch` runs on wasm-bindgen's own task queue: a POST in the start
 function would otherwise be sent again by every worker.
 
+That queue is microtasks, and so is what follows the loader's `await init`: a
+message already waiting could run, and set `started`, before a request the start
+function had made was looked at. So the loader waits for a browser task
+(`setTimeout`) between `init` and the first message. Every microtask has run by
+then, so an `async` start function has got as far as its first wait for the
+browser. After such a wait (a timer, a response) its code may resume when messages
+are being handled, and nothing tells it from what a handler left behind: it is not
+refused, and an app leaves it out with `is_worker()`.
+
 - **HTTP** (`rinch-http/src/wasm.rs`) takes `fetch` from the global scope. The
   loader leaves `self.__rinchWorkerScope = { base, started }`: the page's
-  `document.baseURI`, and whether a message has come (`mark_started`); and `absolute_url` resolves against it: the worker's own base is its `blob:`
-  URL, against which no relative URL resolves. The loader, `rinch-http` and
-  `rinch-storage` agree on that name; the crates share no code.
+  `document.baseURI`, and whether a message has come (`mark_started`).
+  `absolute_url` resolves against `base`: the worker's own is its `blob:` URL,
+  against which no relative URL resolves. The loader, `rinch-http`,
+  `rinch-storage` and `web_runtime` agree on that name; the crates share no code.
 - **`fetch_stream`** is in `rinch-http/src/stream.rs`, a backend per target.
   Web: a `ReadableStreamDefaultReader`, and an `AbortController` aborted by a
   drop. The pending read lives in the body, not in `chunk`'s future, so a dropped
@@ -768,7 +780,8 @@ function would otherwise be sent again by every worker.
   looks for the task in the wrong table (#3907).
 
 Pins: `rinch-web/tests/it/document/worker_services_3896.rs` and
-`worker_start_tasks_3896.rs`, `rinch-storage/tests/idb_worker.rs`,
+`worker_start_tasks_3896.rs` (the real loader, on glue given an `async` start
+function), `rinch-storage/tests/idb_worker.rs`,
 `rinch-http/tests/it/stream_3896.rs`.
 
 ## App callbacks run untracked (#285, #931, #943)

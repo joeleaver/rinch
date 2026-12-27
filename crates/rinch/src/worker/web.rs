@@ -49,6 +49,12 @@ extern "C" {
 /// against. `rinch-http` reads it. `started` is set by the first message
 /// ([`mark_started`]): until then the instance has only run the app's start
 /// function, and what that begins is the page's work.
+///
+/// An `async` start function is only spawned by `init`, and wasm-bindgen's tasks
+/// are microtasks, as is what follows `await init`. So the loader takes no message
+/// before a browser task of its own: by then every microtask has run, and with
+/// them all of the start function up to its first wait for the browser (a timer, a
+/// response). What it does after such a wait cannot be told from a handler's work.
 const LOADER: &str = r#"
 let glue = null;
 let entry = null;
@@ -78,6 +84,8 @@ self.onmessage = async (event) => {
     try {
       const g = await import(entry.glue);
       await g.default({ module_or_path: entry.module });
+      // The rest of the start function, before any message: see above.
+      await new Promise((resolve) => setTimeout(resolve));
       glue = g;
     } catch (err) {
       fail(err);

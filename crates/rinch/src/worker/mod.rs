@@ -162,7 +162,9 @@ impl<Out: WorkerMessage> Replies<Out> {
 ///
 /// On the web the app's start function runs again in every worker; code there
 /// that needs a page (anything before `rinch_web::mount`) can return early when
-/// this is `true`.
+/// this is `true`. So should an `async` start function before it waits for the
+/// browser (a response, a timer): what it does afterwards is not held back in a
+/// worker, and would happen there too.
 pub fn is_worker() -> bool {
     backend::is_worker()
 }

@@ -86,7 +86,8 @@ pub(crate) fn install_worker_scheduling() {
 
 /// Whether this is a `rinch::worker` instance still running the app's start
 /// function, before its first message. The worker's loader makes the mark, and
-/// the first message adds `started` to it (`worker/web.rs`). `rinch-http` and
+/// the first message sets `started` in it (`worker/web.rs`, which says how far
+/// into an `async` start function that reaches). `rinch-http` and
 /// `rinch-storage` read the same mark, to refuse the page's work there.
 fn starting_a_worker() -> bool {
     js_sys::Reflect::get(&js_sys::global(), &"__rinchWorkerScope".into())
