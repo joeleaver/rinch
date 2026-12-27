@@ -1,0 +1,126 @@
+//! The event thread's `ApplicationHandler` when the interface has a thread
+//! of its own: it owns the real windows, runs what the interface posts, and
+//! passes winit's events on. It never waits for the interface.
+
+use std::sync::Arc;
+use std::time::Instant;
+
+use winit::application::ApplicationHandler;
+use winit::event::{DeviceEvent, DeviceId, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, ControlFlow};
+use winit::window::WindowId;
+
+use super::ending::{Ending, Watch};
+use super::mail::{Mail, ToInterface};
+use crate::shell::event_host::{EventHost, EventSide, LoopFacts, Queue, WindowFacts};
+
+pub(super) struct Relay {
+    pub(super) host: EventHost,
+    pub(super) queue: &'static Queue,
+    pub(super) mail: Arc<Mail>,
+    pub(super) ending: Arc<Ending>,
+    pub(super) watch: Arc<Watch>,
+}
+
+/// Whether `event` can come with a change of the window's facts. Reading them
+/// is several round trips to an X server, so input does not.
+fn changes_facts(event: &WindowEvent) -> bool {
+    !matches!(
+        event,
+        WindowEvent::PointerMoved { .. }
+            | WindowEvent::PointerEntered { .. }
+            | WindowEvent::PointerLeft { .. }
+            | WindowEvent::PointerButton { .. }
+            | WindowEvent::MouseWheel { .. }
+            | WindowEvent::KeyboardInput { .. }
+            | WindowEvent::ModifiersChanged(_)
+            | WindowEvent::Ime(_)
+            | WindowEvent::RedrawRequested
+            | WindowEvent::ActivationTokenDone { .. }
+            | WindowEvent::Destroyed
+    )
+}
+
+impl Relay {
+    fn send_window_event(&self, id: WindowId, event: WindowEvent) {
+        let facts = changes_facts(&event)
+            .then(|| self.host.window(id))
+            .flatten()
+            .map(|window| Box::new(WindowFacts::read(window)));
+        self.mail.send(ToInterface::Window(id, event, facts));
+    }
+
+    fn run_queue(&mut self, event_loop: &dyn ActiveEventLoop) {
+        self.queue
+            .run(&mut EventSide::new(&mut self.host, Some(event_loop)));
+        for (id, size) in self.host.take_resized() {
+            self.send_window_event(id, WindowEvent::SurfaceResized(size));
+        }
+    }
+}
+
+impl ApplicationHandler for Relay {
+    fn can_create_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
+        event_loop.set_control_flow(ControlFlow::Wait);
+        let facts = Box::new(LoopFacts::read(event_loop));
+        self.mail.send(ToInterface::SurfacesReady(facts));
+    }
+
+    fn proxy_wake_up(&mut self, event_loop: &dyn ActiveEventLoop) {
+        self.run_queue(event_loop);
+        // The interface's thread is over, its thread-locals dropped, and
+        // what they posted has run.
+        if self.ending.is_over() {
+            self.run_queue(event_loop);
+            event_loop.exit();
+        }
+    }
+
+    fn monitors_changed(&mut self, event_loop: &dyn ActiveEventLoop) {
+        let facts = Box::new(LoopFacts::read(event_loop));
+        self.mail.send(ToInterface::Outputs(facts));
+    }
+
+    fn window_event(
+        &mut self,
+        event_loop: &dyn ActiveEventLoop,
+        window_id: WindowId,
+        event: WindowEvent,
+    ) {
+        match &event {
+            WindowEvent::CloseRequested => {
+                self.watch.close_requested(window_id, Instant::now());
+            }
+            // The desktop's theme is one of the loop's facts too.
+            WindowEvent::ThemeChanged(_) => self.monitors_changed(event_loop),
+            _ => {}
+        }
+        self.send_window_event(window_id, event);
+    }
+
+    fn device_event(
+        &mut self,
+        _event_loop: &dyn ActiveEventLoop,
+        device_id: Option<DeviceId>,
+        event: DeviceEvent,
+    ) {
+        self.mail.send(ToInterface::Device(device_id, event));
+    }
+}
+
+impl Drop for Relay {
+    /// The event loop is over, on its own or because the interface ended.
+    /// The real windows go only once nothing of the interface can draw on
+    /// them any more.
+    fn drop(&mut self) {
+        self.queue.close();
+        self.mail.end();
+        if !self.ending.wait_over(super::ending::LATE) {
+            tracing::error!(
+                "rinch: the interface thread did not end after the event loop had; its \
+                 windows are left as they are"
+            );
+            std::mem::forget(std::mem::take(&mut self.host));
+        }
+    }
+}

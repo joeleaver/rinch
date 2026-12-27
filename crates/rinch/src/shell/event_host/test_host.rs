@@ -8,7 +8,7 @@ use std::thread::JoinHandle;
 use winit::event_loop::ActiveEventLoop;
 use winit::window::Window;
 
-use super::facts::SharedMonitors;
+use super::facts::{Redraws, SharedMonitors};
 use super::window::Parts;
 use super::{EventHost, EventSide, HostWindow, Queue, Role, role, set_role};
 
@@ -100,7 +100,12 @@ pub(crate) fn os_window(window: Box<dyn Window>) -> Box<dyn Window> {
             parts
         })
         .expect("the event thread runs");
-    Box::new(HostWindow::new(queue, parts, SharedMonitors::default()))
+    Box::new(HostWindow::new(
+        queue,
+        parts,
+        SharedMonitors::default(),
+        Redraws::default(),
+    ))
 }
 
 /// The OS changed the window behind `window`: send its facts, as the event

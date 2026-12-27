@@ -10,7 +10,7 @@ use winit::monitor::{Fullscreen, MonitorHandle};
 use winit::raw_window_handle as rwh_06;
 use winit::window::*;
 
-use super::facts::{Identity, Settings, SharedMonitors, WindowFacts, real_fullscreen};
+use super::facts::{Identity, Redraws, Settings, SharedMonitors, WindowFacts, real_fullscreen};
 use super::platform::WindowSystem;
 use super::{LoopGone, Queue};
 use crate::shell::layer_shell::WindowSurfaceKind;
@@ -32,6 +32,7 @@ pub(crate) struct HostWindow {
     queue: &'static Queue,
     identity: Identity,
     monitors: SharedMonitors,
+    redraws: Redraws,
     state: Mutex<State>,
 }
 
@@ -61,11 +62,17 @@ impl Parts {
 }
 
 impl HostWindow {
-    pub(super) fn new(queue: &'static Queue, parts: Parts, monitors: SharedMonitors) -> Self {
+    pub(super) fn new(
+        queue: &'static Queue,
+        parts: Parts,
+        monitors: SharedMonitors,
+        redraws: Redraws,
+    ) -> Self {
         Self {
             queue,
             identity: parts.identity,
             monitors,
+            redraws,
             state: Mutex::new(State {
                 facts: parts.facts,
                 settings: parts.settings,
@@ -192,7 +199,7 @@ impl Window for HostWindow {
         self.state().facts.scale
     }
     fn request_redraw(&self) {
-        self.post(|w| w.request_redraw());
+        self.redraws.ask(self.identity.id);
     }
     fn pre_present_notify(&self) {
         self.post(|w| w.pre_present_notify());

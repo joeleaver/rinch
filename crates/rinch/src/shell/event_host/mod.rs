@@ -197,6 +197,17 @@ impl<'a> EventSide<'a> {
     }
 }
 
+#[cfg(feature = "windowing")]
+impl EventSide<'_> {
+    /// Hide every real window: the process is about to end without the
+    /// interface.
+    pub(crate) fn hide_windows(&self) {
+        for window in self.host.windows.values() {
+            window.set_visible(false);
+        }
+    }
+}
+
 /// Run `f` here and now, for a thread that need not send it anywhere.
 #[cfg_attr(
     not(test),
@@ -252,6 +263,15 @@ pub(crate) fn ask_event_thread<R: Send + 'static>(
             Ok(in_place(f))
         }
         Role::Interface(queue) => queue.ask(f),
+    }
+}
+
+/// `window`'s new facts, which came with an event: before the event is
+/// handled. Nothing for a real window, which knows them.
+#[cfg(feature = "windowing")]
+pub(crate) fn update_facts(window: &dyn Window, facts: WindowFacts) {
+    if let Some(stand_in) = window.cast_ref::<window::HostWindow>() {
+        stand_in.update(facts);
     }
 }
 

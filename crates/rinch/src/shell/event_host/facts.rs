@@ -150,6 +150,33 @@ impl SharedMonitors {
     }
 }
 
+/// The windows the interface wants painted. Its own loop delivers each as a
+/// `RedrawRequested`, so that asking is no trip to the event thread.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Redraws(Arc<Mutex<Vec<WindowId>>>);
+
+impl Redraws {
+    fn lock(&self) -> MutexGuard<'_, Vec<WindowId>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// `window` is to be painted, once however often it is asked.
+    pub(crate) fn ask(&self, window: WindowId) {
+        let mut asked = self.lock();
+        if !asked.contains(&window) {
+            asked.push(window);
+        }
+    }
+
+    pub(crate) fn is_waiting(&self) -> bool {
+        !self.lock().is_empty()
+    }
+
+    pub(crate) fn take(&self) -> Vec<WindowId> {
+        std::mem::take(&mut *self.lock())
+    }
+}
+
 /// What the interface knows of the event loop.
 #[derive(Clone, Debug)]
 pub(crate) struct LoopFacts {

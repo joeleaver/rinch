@@ -255,6 +255,8 @@ where
             #[cfg(feature = "windowing")]
             devtools: self.devtools,
             #[cfg(feature = "windowing")]
+            #[cfg(feature = "windowing")]
+            on_unresponsive: self.on_unresponsive,
             debug_interface: self.debug_interface,
             #[cfg(feature = "windowing")]
             vsync: self.vsync,

@@ -59,6 +59,12 @@ impl Queue {
         self.push(Box::new(f));
     }
 
+    /// [`Self::post`] from a thread that is neither the interface nor the
+    /// event thread.
+    pub(crate) fn post_from_anywhere(&self, f: impl FnOnce(&mut EventSide<'_>) + Send + 'static) {
+        self.push(Box::new(f));
+    }
+
     fn push(&self, command: Command) {
         let refused = {
             let mut state = self.state();

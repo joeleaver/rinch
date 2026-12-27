@@ -20,6 +20,7 @@ use softbuffer::AlphaMode;
 use winit::window::Window;
 
 use self::damage::Changes;
+use super::event_host::platform::RawHandles;
 
 #[path = "softbuffer_damage.rs"]
 pub(crate) mod damage;
@@ -44,7 +45,9 @@ pub struct SoftbufferRenderer {
 /// A softbuffer surface on a window: a desktop window's [`PresentTarget`].
 /// Its buffers live as long as it does.
 pub(crate) struct SoftSurface {
-    surface: softbuffer::Surface<Arc<dyn Window>, Arc<dyn Window>>,
+    surface: softbuffer::Surface<RawHandles, RawHandles>,
+    /// The window drawn on, which must outlive `surface`: declared after it.
+    window: Arc<dyn Window>,
     width: u32,
     height: u32,
     /// Whether the surface was actually configured with premultiplied alpha (i.e.
@@ -93,9 +96,19 @@ impl SoftbufferRenderer {
         idle_trim: IdleTrim,
     ) -> Self {
         let retains = retains_contents(&*window);
-        let context = softbuffer::Context::new(window.clone()).unwrap();
+        // SAFETY: `make` and each surface it makes hold the window.
+        let handles = unsafe { RawHandles::take(&*window) }.unwrap();
+        let context = softbuffer::Context::new(handles).unwrap();
         let make = move |w: u32, h: u32| {
-            SoftSurface::new(&context, window.clone(), w, h, transparent, retains)
+            SoftSurface::new(
+                &context,
+                handles,
+                window.clone(),
+                w,
+                h,
+                transparent,
+                retains,
+            )
         };
         // The first surface is made now, as it always was: a window that
         // cannot have one fails here rather than at its first frame. Later
@@ -106,7 +119,9 @@ impl SoftbufferRenderer {
             inner: IdleTrimmed::new(Presenter::new(retains, idle_trim.period(), make)),
             // A Wayland surface (the one that retains its buffer) is paced
             // by frame callbacks.
-            paced_by_interval: !retains,
+            // Not from an interface thread: winit's callback, asked for on
+            // another thread, could miss the commit it belongs to.
+            paced_by_interval: !retains || super::interface_thread::is_here(),
         }
     }
 
@@ -190,7 +205,8 @@ impl SoftSurface {
     /// A surface on `window`, configured at `width` x `height`. Its buffers
     /// are allocated by its first present.
     fn new(
-        context: &softbuffer::Context<Arc<dyn Window>>,
+        context: &softbuffer::Context<RawHandles>,
+        handles: RawHandles,
         window: Arc<dyn Window>,
         width: u32,
         height: u32,
@@ -198,7 +214,7 @@ impl SoftSurface {
         retains: bool,
     ) -> Self {
         let (width, height) = (width.max(1), height.max(1));
-        let mut surface = softbuffer::Surface::new(context, window).unwrap();
+        let mut surface = softbuffer::Surface::new(context, handles).unwrap();
 
         // Honor transparency only if the backend actually supports premultiplied
         // alpha; otherwise fall back to Opaque. Remember the *resolved* choice so
@@ -220,6 +236,7 @@ impl SoftSurface {
 
         Self {
             surface,
+            window,
             width,
             height,
             premultiplied,
@@ -251,7 +268,10 @@ impl PresentTarget for SoftSurface {
     /// the compositor answers, once a refresh, so frames are paced to the
     /// display. softbuffer asks for none of its own. Nothing elsewhere.
     fn request_frame_callback(&self) {
-        self.surface.window().pre_present_notify();
+        // Paced by the interval instead on an interface thread.
+        if !super::interface_thread::is_here() {
+            self.window.pre_present_notify();
+        }
     }
 
     /// Present RGBA8 pixels to the window.

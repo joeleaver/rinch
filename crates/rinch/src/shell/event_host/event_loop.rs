@@ -16,7 +16,7 @@ use winit::monitor::MonitorHandle;
 use winit::raw_window_handle::HasDisplayHandle;
 use winit::window::{Theme, Window, WindowAttributes, WindowId};
 
-use super::facts::{LoopFacts, SharedMonitors, real_fullscreen};
+use super::facts::{LoopFacts, Redraws, SharedMonitors, real_fullscreen};
 use super::window::Parts;
 use super::{EventSide, HostWindow, LoopGone, Queue, platform};
 use crate::shell::overlay_window::Backend;
@@ -31,6 +31,7 @@ pub(crate) struct HostLoop {
     queue: &'static Queue,
     facts: RefCell<LoopFacts>,
     monitors: SharedMonitors,
+    redraws: Redraws,
     display: OwnedDisplayHandle,
     control_flow: Cell<ControlFlow>,
     exiting: Cell<bool>,
@@ -52,9 +53,15 @@ impl HostLoop {
             display: facts.display.clone(),
             facts: RefCell::new(facts),
             monitors,
+            redraws: Redraws::default(),
             control_flow: Cell::new(ControlFlow::Wait),
             exiting: Cell::new(false),
         }
+    }
+
+    /// The redraws the windows made here ask for.
+    pub(crate) fn redraws(&self) -> &Redraws {
+        &self.redraws
     }
 
     /// New facts from the event thread: a monitor came or went, or the
@@ -89,6 +96,7 @@ impl HostLoop {
             self.queue,
             parts,
             self.monitors.clone(),
+            self.redraws.clone(),
         )))
     }
 

@@ -240,9 +240,15 @@ fn app() -> NodeHandle {
 }
 
 fn main() {
-    App::new(app)
-        .title("GPU RenderSurface")
-        .size(760, 480)
-        .presenter_thread(option("--presenter-thread"))
-        .run();
+    let build = || {
+        App::new(app)
+            .title("GPU RenderSurface")
+            .size(760, 480)
+            .presenter_thread(option("--presenter-thread"))
+    };
+    if option("--interface-thread") {
+        rinch::run_on_interface_thread(build);
+    } else {
+        build().run();
+    }
 }
