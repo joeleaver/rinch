@@ -193,7 +193,7 @@ pub use crate::editor::{CollabError, OversizedTable, collab_receive_for, post_re
 
 // Desktop-only GPU types for render surfaces
 #[cfg(feature = "gpu-renderer")]
-pub use crate::render_surface::{GpuTextureRegistrar, TextureSource};
+pub use crate::render_surface::{GpuTextureRegistrar, SurfaceTexture, TextureSource};
 // The GPU render callback's frame, desktop and web (#1768)
 #[cfg(surface_gpu)]
 pub use crate::render_surface::GpuSurfaceFrame;

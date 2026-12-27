@@ -21,7 +21,7 @@ Rinch owns the window. Your renderer submits frames into a `RenderSurface` compo
 | `RenderSurfaceHandle` | Main handle — `writer()`, `gpu_registrar()`, `set_event_handler()`, `set_key_handler()`, `set_pointer_events()`, `set_render_callback()`, `set_continuous()`, `request_frame()`, `layout_rect()` |
 | `RenderSurface` | Component — `RenderSurface { surface: Some(handle) }` |
 | `SurfaceWriter` | Thread-safe CPU pixel submission (`Send + Sync + Clone`) |
-| `GpuTextureRegistrar` | Thread-safe GPU texture registration (`Send + Sync + Clone`) |
+| `GpuTextureRegistrar` | Thread-safe GPU texture hand-over (`Send + Sync + Clone`): `publish`/`take_free`/`on_free`/`is_visible`, or `set_texture_source` |
 | `SurfaceEvent` | Input events dispatched to surface handler (with `set_pointer_events(true)`: `PointerDown/Move/Up/Cancel` carrying a `SurfacePointer { id, kind, pressure, primary }`, and `Pinch`, instead of `MouseDown/Move/Up`) |
 | `create_render_surface()` | Factory function |
 
@@ -42,6 +42,31 @@ registrar.notify_frame_ready();
 
 rsx! { RenderSurface { surface: Some(surface), style: "flex: 1;" } }
 ```
+
+**Published textures and free answers** (#3894, stage P2 of `docs/design/interface-threads.md`;
+desktop GPU renderer only). Each surface has a `TextureSlot` (`render_surface/texture_slots.rs`),
+shared by its handle's clones (`Rc<SlotOwner>`, whose drop closes it) and its registrars. It keeps
+the newest texture through a hide, an unmount or a new window. A reader takes a *hold*
+(`TextureSlot::hold`: a `TextureSource` with an `Arc<TextureHold>`) and drops it after the
+submission that reads the texture; the slot's own entry is one too, so a published texture is
+free at the drop of the last `TextureHold`, and one queue's order makes waiting for the GPU
+needless. The readers:
+- the window's composite: `paint_gpu_at` gives the frame's holds to `WgpuRenderer::hold_textures`,
+  beside the layers and split base views that read them; `compose_into` drops them once
+  submitted. A held or unacquired present keeps them, the next paint replaces them, and
+  `detach_surface` and a paint with no surface drop them. A new composite path must do the same.
+- `readback_on` (inline `RenderSurface`s), until its copy is submitted, not through the map wait.
+
+*Not visible* (unmounted, no window has painted it, or its window has no redraw callback, which a
+hide clears): replaced textures queue in `waiting`, and a timer on the surface's own interface
+thread frees one a second; `note_window_surfaces` frees the rest at the first paint that shows
+it. A minimised or occluded window counts as visible until stage P3. *A lost device:*
+`forget_gpu_device` walks every slot (`SLOTS`), mounted or not, after the generation has moved,
+and `publish` checks the generation under the slot's lock, so no old texture stays behind.
+`on_free` runs with no lock held and not from inside itself (`CALLING`). Never drop a hold with a
+slot's lock, the registry or `REDRAW_CALLBACKS`/`SURFACE_WINDOWS` borrowed: the drop calls the app.
+Pins: `render_surface/free_answers_3894_tests.rs` (wgpu's no-op backend) and
+`shell/rinch_runtime/paint/free_answers_3894_tests.rs` (`gpu_`, lavapipe).
 
 **A press on a surface keeps the pointer** (#1502), on desktop and the web: its moves
 and releases go to that surface wherever they are, until the release of the button that
@@ -173,7 +198,7 @@ with another renderer panics in Vello). A future split-layer fast path (the UI r
 and above the surface, the compositor applying clip, radius, opacity and transform) is meant to
 be another variant there, behind the same callbacks. `draw_gpu_frame` draws into the surface's
 own `gpu_target` (`Rgba8Unorm`, `RENDER_ATTACHMENT | TEXTURE_BINDING | COPY_SRC | COPY_DST`,
-`Rgba8UnormSrgb` view), never the app's `texture_source` (review of #1861, D3), reallocating
+`Rgba8UnormSrgb` view), never the app's `texture_slot` (review of #1861, D3), reallocating
 it when the size moves, and sets `gpu_frame_fresh`. `paint_gpu` then takes
 `collect_gpu_surface_frames(&ids)` for its window's surfaces (#2416),
 has `WgpuRenderer::sync_surface_images` register each target
@@ -270,7 +295,7 @@ device is known lost after Vello's render; and `present` polls when it cannot ac
 app that sets its own `on_uncaptured_error` on rinch's device replaces the handler. *Replacement:* `RinchRuntime::settle_gpu_device`
 (`shell/rinch_runtime/device_loss.rs`), called at the top of `proxy_wake_up` and before every
 `RedrawRequested` paint, drops every window's renderer and parked renderer, retires the device,
-calls `render_surface::forget_gpu_device` (every surface's `gpu_target` and `texture_source`:
+calls `render_surface::forget_gpu_device` (every surface's `gpu_target` and registered texture:
 drawing either on the new device would be a device-mismatch validation error, which panics),
 then builds each window that presented on the GPU again exactly as at startup
 (`ShellWindow::start_gpu_renderer`; DevTools with `WgpuRenderer::try_new`) — the first makes and
@@ -309,8 +334,8 @@ redraw, when `settle_gpu_device`'s poll reports it.
 generation of the device they were made on (`TextureSource::generation`, `GpuTarget::generation`),
 and `render_surface::made_on_current_device` says whether that is the current one (`0`, a texture
 an external-device app registered before rinch published, counts as the first device). Every use
-goes through it: `live_texture_source` (each `texture_source` reader, `has_texture_source`, the
-shell's `paint.rs` layer loop) drops a stale texture under the lock; `invoke_window_render_callbacks`
+goes through it: `TextureSlot::with_live` (each reader of a surface's slot, `has_texture_source`
+among them) drops a stale texture; `invoke_window_render_callbacks`
 treats a stale target as a resize and `draw_gpu_frame` makes a new one; `collect_gpu_surface_frames`
 skips one. So a surface unmounted during the replacement (not in `SURFACE_REGISTRY`, which
 `forget_gpu_device` walks) and a texture a render thread registers after `forget_gpu_device` are

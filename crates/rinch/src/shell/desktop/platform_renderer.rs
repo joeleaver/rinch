@@ -106,6 +106,13 @@ impl WgpuRenderer {
         self.gpu_layers = layers;
     }
 
+    /// Hold the app textures this frame's layers and base slices read, in
+    /// place of the last frame's, until the composite that reads them is
+    /// submitted: past a present held for a frame callback too (#3894).
+    pub(crate) fn hold_textures(&mut self, holds: Vec<crate::render_surface::TextureSource>) {
+        self.texture_holds = holds;
+    }
+
     /// Apply a painted frame's split change (#1865): render the new slices.
     /// On a lost device they are not, which is no error ([`Self::paint_frame`]).
     pub fn apply_split(

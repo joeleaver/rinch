@@ -226,6 +226,7 @@ impl WgpuRenderer {
             split: Default::default(),
             split_compositor: None,
             gpu_layers: Vec::new(),
+            texture_holds: Vec::new(),
             composited_texture: None,
             ui_state: UiTextureState::default(),
             partial_target: None,
@@ -269,6 +270,8 @@ impl WgpuRenderer {
         self.split_compositor = None;
         self.composited_texture = None;
         self.partial_target = None;
+        // A present that was held will not go out.
+        self.texture_holds.clear();
     }
 
     /// Present to `window` with this renderer, which [`Self::detach_surface`]
@@ -438,6 +441,7 @@ impl WgpuRenderer {
             split: Default::default(),
             split_compositor: None,
             gpu_layers: Vec::new(),
+            texture_holds: Vec::new(),
             composited_texture: None,
             ui_state: UiTextureState::default(),
             partial_target: None,
@@ -508,6 +512,7 @@ impl WgpuRenderer {
             split: Default::default(),
             split_compositor: None,
             gpu_layers: Vec::new(),
+            texture_holds: Vec::new(),
             composited_texture: None,
             ui_state: UiTextureState::default(),
             partial_target: None,

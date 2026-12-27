@@ -6,13 +6,20 @@
 //! background is beneath it, like any element's. The surface runs every frame while "Animate" is on (`set_continuous(true)`) and
 //! only on request otherwise. Under the software renderer
 //! (`RINCH_RENDERER=cpu`) the ordinary render callback draws a CPU fallback.
+//!
+//! Beside it, a `GameViewport` shows what a thread draws with three textures
+//! of its own ([`producer`]).
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use rinch::prelude::*;
-use rinch::render_surface::{GpuSurfaceFrame, RenderSurface, create_render_surface};
+use rinch::render_surface::{
+    GpuSurfaceFrame, RenderSurface, create_render_surface, create_render_surface_with_name,
+};
 use rinch::wgpu;
+
+mod producer;
 
 const SHADER: &str = r#"
 struct U { angle: f32, _p0: f32, _p1: f32, _p2: f32 };
@@ -134,6 +141,7 @@ impl Gpu {
 #[component]
 fn app() -> NodeHandle {
     let surface = create_render_surface();
+    producer::start(create_render_surface_with_name("producer").gpu_registrar());
     let animate = Signal::new(true);
     let frames = Signal::new(0u64);
     surface.set_continuous(true);
@@ -187,6 +195,10 @@ fn app() -> NodeHandle {
             div {
                 style: "flex: 1; margin: 0 12px 12px; border-radius: 8px; overflow: hidden;",
                 RenderSurface { surface: Some(surface) }
+            }
+            div {
+                style: "display: flex; height: 120px; margin: 0 12px 12px;",
+                GameViewport { name: "producer", style: "flex: 1;" }
             }
         }
     }

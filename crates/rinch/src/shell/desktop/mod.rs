@@ -493,6 +493,9 @@ pub struct WgpuRenderer {
     pub(crate) composite_layers: Vec<CompositeLayer>,
     /// Active GPU texture layers for zero-copy compositing.
     pub(crate) gpu_layers: Vec<GpuTextureLayer>,
+    /// The app textures the next composite reads (`gpu_layers`' and the split
+    /// base slices' views), held until its submission has been made (#3894).
+    pub(crate) texture_holds: Vec<crate::render_surface::TextureSource>,
     /// `RenderSurface` GPU frames registered with `renderer`, by surface id:
     /// the texture and the image it was registered as (#1768).
     surface_images: SurfaceImages,

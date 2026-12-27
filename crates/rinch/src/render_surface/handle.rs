@@ -14,9 +14,10 @@ pub struct RenderSurfaceHandle {
     pub(crate) id: usize,
     /// Shared pixel buffer (CPU path).
     pub(crate) buffer: Arc<Mutex<SurfaceBuffer>>,
-    /// GPU texture source for zero-copy compositing (replaces pixel path when set).
+    /// The surface's GPU texture (it replaces the pixel path when set) and the
+    /// textures its producer may draw into again; closed by the last handle.
     #[cfg(feature = "gpu-renderer")]
-    pub(crate) texture_source: Arc<Mutex<Option<TextureSource>>>,
+    pub(crate) texture_slot: std::rc::Rc<SlotOwner>,
     /// Dirty flag (set by writer, cleared by frame collector).
     pub(crate) needs_redraw: Arc<AtomicBool>,
     /// Event handler (main-thread only).
@@ -94,7 +95,7 @@ pub struct RenderSurfaceHandle {
     #[cfg(web_gpu)]
     pub(crate) web_gpu_canvas: std::rc::Rc<RefCell<Option<crate::web_gpu::CanvasGpu>>>,
     /// The texture the GPU render callback draws into, the surface's own:
-    /// never the app's `texture_source`, so the two APIs cannot mix up their
+    /// never the app's `texture_slot`, so the two APIs cannot mix up their
     /// textures (review of #1861).
     #[cfg(feature = "gpu-renderer")]
     pub(crate) gpu_target: std::rc::Rc<RefCell<Option<GpuTarget>>>,
@@ -333,12 +334,13 @@ impl RenderSurfaceHandle {
         width: u32,
         height: u32,
     ) {
-        *self.texture_source.lock().unwrap() = Some(TextureSource {
+        self.texture_slot.set(TextureSource {
             texture,
             view,
             width,
             height,
             generation: crate::shell::desktop::gpu_generation(),
+            _hold: None,
         });
         self.needs_redraw.store(true, Ordering::Release);
         request_repaint(self.id);
@@ -347,7 +349,7 @@ impl RenderSurfaceHandle {
     /// Check if this surface has a GPU texture source set.
     #[cfg(feature = "gpu-renderer")]
     pub fn has_texture_source(&self) -> bool {
-        live_texture_source(&self.texture_source).is_some()
+        self.texture_slot.has_texture()
     }
 
     /// Get the current layout size in physical pixels.
@@ -392,12 +394,12 @@ impl RenderSurfaceHandle {
     /// Get a `Send + Sync` handle for registering GPU textures from background threads.
     ///
     /// This extracts the `Send`-able parts of `RenderSurfaceHandle` so a background
-    /// renderer (e.g., a game engine on a worker thread) can call `set_texture_source`
-    /// without holding the main-thread `Rc<RefCell<...>>` event handler field.
+    /// renderer (e.g., a game engine on a worker thread) can call
+    /// [`publish`](GpuTextureRegistrar::publish) or `set_texture_source` without holding the main-thread `Rc<RefCell<...>>` event handler field.
     #[cfg(feature = "gpu-renderer")]
     pub fn gpu_registrar(&self) -> GpuTextureRegistrar {
         GpuTextureRegistrar {
-            texture_source: self.texture_source.clone(),
+            texture_slot: self.texture_slot.shared(),
             needs_redraw: self.needs_redraw.clone(),
             layout_size: self.layout_size.clone(),
             surface_id: self.id,

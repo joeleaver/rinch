@@ -81,7 +81,7 @@ fn gpu_device_loss_gives_surfaces_a_fresh_target_and_a_frame_1788() {
 
     let after = replace_test_device();
     let target_gone = surface.gpu_target.borrow().is_none();
-    let texture_gone = surface.texture_source.lock().unwrap().is_none();
+    let texture_gone = surface.texture_slot.is_empty();
     let surfaces = paint_like_paint_gpu(&mut app, 1.0);
     let frames = collect_gpu_surface_frames(&surfaces);
     let drawn = generations.borrow().clone();
@@ -180,22 +180,23 @@ fn gpu_device_loss_a_texture_of_the_old_device_registered_late_is_dropped_1788()
     // The slot itself, not `has_texture_source` (which drops a stale texture
     // too): the registration's own check refuses it.
     let accepted = registrar.set_texture_source_on(held, late, late_view, 4, 4);
-    let refused = !accepted && surface.texture_source.lock().unwrap().is_none();
+    let refused = !accepted && surface.texture_slot.is_empty();
 
     // One that slipped in before the check is dropped where it is used.
     let (slipped, slipped_view) = app_texture(&gpu.device);
-    *surface.texture_source.lock().unwrap() = Some(TextureSource {
+    surface.texture_slot.put_unchecked(TextureSource {
         texture: slipped,
         view: slipped_view,
         width: 4,
         height: 4,
         generation: held,
+        _hold: None,
     });
-    let dropped_at_use = live_texture_source(&surface.texture_source).is_none();
+    let dropped_at_use = surface.texture_slot.hold().is_none();
 
     let (fresh, fresh_view) = app_texture(&gpu.device);
     let registered = registrar.set_texture_source_on(after, fresh, fresh_view, 4, 4)
-        && surface.texture_source.lock().unwrap().is_some();
+        && !surface.texture_slot.is_empty();
     // Without a generation: the device `gpu_handle` has now.
     let (plain, plain_view) = app_texture(&gpu.device);
     registrar.set_texture_source(plain, plain_view, 4, 4);

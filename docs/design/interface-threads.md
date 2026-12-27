@@ -1,7 +1,7 @@
 # Interface, event and presenter threads (#3893, #3894)
 
-**Status:** design, 2026-12-27. Nothing here is built yet. Implementation starts
-from [Stages](#stages).
+**Status:** design, 2026-12-27. Stage P2 is built; the rest is not yet. See
+[Stages](#stages).
 
 Related: #3891 (a guard around configure and submit) and #3895 (several
 interface threads), both being built now; `windowing-layer.md` (stage 0's seam);
@@ -312,6 +312,11 @@ after the last read. `token` is the app's own number. A texture given through
 `set_texture_source` never appears in `take_free`, but it does replace a
 published one.
 
+**One `on_free` callback a surface.** It is not called from inside itself: what its
+own `publish` frees is there for `take_free` when it returns, since two textures
+would otherwise free each other without end. After the last handle is dropped and
+every texture has come back, the slot drops the callback, which may own a registrar.
+
 | Event | The newest texture | Textures already replaced |
 |---|---|---|
 | Hide, then show | **stays in the slot, not free**; the new presenter shows it | free when the old presenter has dropped its holds |
@@ -325,10 +330,9 @@ A new presenter needs no special start: its first `UiFrame` places the surfaces,
 and it takes the newest texture from each one's slot.
 
 `publish` and `take_free` take only the slot's lock, for a swap; the presenter
-takes a hold under it and lets go of the lock before using wgpu. Today's
-`readback_on` holds `texture_source` locked while it waits for the GPU
-(`render_surface/gpu_frames.rs`). P2 makes it take a hold first and release the
-lock. The hold ends when the copy is submitted, not when the lock is released: until
+takes a hold under it and lets go of the lock before using wgpu. The
+read-back (`readback_on`, `render_surface/gpu_frames.rs`) takes a hold too, where
+before P2 it kept the texture locked while it waited for the GPU. The hold ends when the copy is submitted, not when the lock is released: until
 then the texture counts as in use, though it may have been replaced. It need not
 last through the wait for the mapped buffer.
 
@@ -390,20 +394,21 @@ makes a new window, `wgpu::Surface` and presenter; the renderer is kept, as toda
 for `Ended` in a list of closing windows, and a show meanwhile does not wait for
 it.
 
-Hiding does not touch the surfaces' slots, as `hide_window` leaves
-`texture_source` alone today. The old presenter drops its holds before `Ended`; the
+Hiding does not touch the surfaces' slots. The old presenter drops its holds before `Ended`; the
 newest textures stay, and the new presenter shows them. A frame painted while
 hidden (`prepare_current_window`) finds them too. A texture published while the
 window is hidden replaces the newest one, and the replaced one is freed by a timer
 on the interface, at the rate below. The same timer serves an unmounted surface.
-`is_visible()` is false for both.
+`is_visible()` is false for both, and before a window's first paint of the surface.
+What still waits is freed at the first paint that shows the surface again.
 
 **A minimised or occluded window** keeps its presenter. The event thread reports
 the state straight to it, and it parks. While parked:
 
 - newest-wins still holds, and a replaced texture is free, but at most one a
   second is freed, so a producer waiting for free textures slows down instead of
-  spinning. `is_visible()` lets it stop.
+  spinning. `is_visible()` lets it stop. (From P3: with P2 alone such a window
+  counts as shown.)
 - the interface gets no `Taken`, so animations stop as they do today.
 - on waking it presents the newest of everything at once.
 
@@ -675,7 +680,7 @@ event thread keeps the time of the first unanswered request. A second request 5 
 or more later calls `App::on_unresponsive(impl Fn() -> Unresponsive + Send)`,
 which answers `Wait` or `Exit`; the default is `Exit`. `Exit` stops the
 presenters, hides the windows and ends the process with status 1 without joining
-the interface thread. See [Decisions needed](#decisions-needed).
+the interface thread. See [Decisions](#decisions).
 
 A panic on the interface thread ends its loop: the event thread closes the
 windows and resumes the panic, so the process ends as it does today.
@@ -687,7 +692,9 @@ From the study posted on #3891 and the checks above:
 - A DOM interface stays on the page's thread, and one `GPUDevice` serves one
   thread. So there is no interface thread, no presenter and no guard on the web.
 - `presenter_thread`, `set_pace` and `publish` exist there and do the natural
-  thing: a texture published is drawn to the canvas and free at once.
+  thing: a texture published is drawn to the canvas and free at once. The registrar
+  and its calls are desktop-only until W1 brings them, as `GpuTextureRegistrar`
+  itself is today.
   `run_on_interface_thread(f)` runs `f` on the page.
 - Raw handlers run on the page's thread and may not wait, which is why `RawInput`
   is plain data, the handler returns nothing, and all mailboxes the handler can
@@ -746,7 +753,7 @@ E1, P2 ─► W1
 **In parallel:** P2, E1 and E2 can start now. P1 starts when #3891 has merged (it
 moves the code that calls #3891's `configure` and `submit`). P1 and E2 both touch
 `rinch_runtime/paint.rs` and `lifecycle.rs`, and P1 and P2 both touch
-`shell/desktop/present.rs`, `split_frame/mod.rs` and `paint/gpu.rs` (P2 only to
+`shell/desktop/present.rs` and `paint/gpu.rs` (P2 only to
 carry holds), so whichever lands second merges `develop` first. E4 also waits for
 #3895.
 
@@ -769,10 +776,12 @@ guide, and leaves every perf baseline unchanged unless stated.
 
 ### P2. Free answers from the registrar
 
+- **Built.** `docs/internals/game-engine.md`, "Published textures and free answers".
 - **Files:** `render_surface/{gpu_types,gpu_frames,frames,handle,registry,redraw}.rs`,
-  new `render_surface/texture_slots.rs`; `rinch_runtime/paint/gpu.rs`,
-  `split_frame/mod.rs` and `shell/desktop/present.rs` (a `GameViewport`'s hold goes
-  with its view until the composite is submitted, also when the present is held).
+  new `render_surface/texture_slots.rs`; `rinch_runtime/paint/gpu.rs` and
+  `shell/desktop/{mod,construct,platform_renderer,present}.rs` (the renderer keeps a
+  `GameViewport`'s hold, for its layer and its split base alike, until the composite
+  is submitted, also when the present is held).
 - **What:** the slot and its holds; `publish`, `take_free`, `on_free`, `is_visible`,
   working with today's in-line present; the read-back without the lock. **Usable by
   itself:** an app can keep two or three textures safely from any thread.
@@ -784,7 +793,7 @@ guide, and leaves every perf baseline unchanged unless stated.
   may call `publish`; hidden windows free one replaced texture a second; the four
   calls from another thread.
 - **Done when:** `examples/gpu-surface` runs a three-texture producer.
-- **API:** additions only.
+- **API:** additions only, on the desktop's GPU renderer.
 
 ### P3. The presenter thread
 
@@ -931,7 +940,8 @@ guide, and leaves every perf baseline unchanged unless stated.
 
 ### W1. A surface worker, desktop and web
 
-- **Files:** new `surface_worker/{mod,native,web}.rs`; `render_surface/web.rs`;
+- **Files:** new `surface_worker/{mod,native,web}.rs`; `render_surface/web.rs` (with
+  the registrar and P2's calls);
   `rinch::worker` for the web side.
 - **Tests:** one worker, both targets, same input stream and messages; a browser
   test that frames go on while the page's thread is busy.
@@ -962,9 +972,9 @@ It counts and compares; it does not time, so a loaded runner cannot fail it.
    updates as in the same time with it idle. This one compares rates, so it runs
    three times and passes on the best.
 
-## Decisions needed
+## Decisions
 
-Each has a default that implementation uses until Joe says otherwise.
+All four recommendations were taken on 2026-12-27.
 
 1. **Opt-in or default?** Recommended: opt-in for both.
 2. **Closing a window whose interface is stuck.** Recommended: a second close

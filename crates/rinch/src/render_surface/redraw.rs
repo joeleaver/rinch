@@ -57,6 +57,10 @@ pub(crate) fn note_window_surfaces(window: Option<u64>, ids: &[usize]) {
         shown.extend(ids.iter().map(|&id| (id, window)));
         shared
     };
+    #[cfg(feature = "gpu-renderer")]
+    if !ids.is_empty() {
+        free_waiting_of_shown(ids);
+    }
     if !shared.is_empty() {
         warn_viewports_in_two_windows(window, &shared);
     }
@@ -123,6 +127,19 @@ fn window_of_surface(surface: usize) -> Option<Option<u64>> {
         .iter()
         .find(|&&(id, _)| id == surface)
         .map(|&(_, w)| w)
+}
+
+/// Whether the window whose last paint showed `surface` is shown: a hidden
+/// one has no redraw callback.
+#[cfg(feature = "gpu-renderer")]
+pub(super) fn surface_shown(surface: usize) -> bool {
+    window_of_surface(surface).is_some_and(|window| {
+        REDRAW_CALLBACKS
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(w, _)| *w == window)
+    })
 }
 
 /// Request a repaint of the window that shows `surface`, directly, bypassing

@@ -35,6 +35,8 @@ impl WgpuRenderer {
         #[cfg(test)]
         let has_surface = has_surface || self.stand_in.is_some();
         if !has_surface {
+            // Nothing will composite this frame's textures.
+            self.texture_holds.clear();
             return unpresented(self, encoder);
         }
         // A Wayland surface whose last frame's callback is outstanding is
@@ -412,8 +414,12 @@ impl WgpuRenderer {
             }
         }
 
+        #[cfg(test)]
+        crate::render_surface::read_probe::at(crate::render_surface::read_probe::Point::Held);
         let end = self.queue.submit(Some(encoder.finish()));
         self.in_flight.end(end);
+        // The reads of the app's textures are submitted: they may come free.
+        self.texture_holds.clear();
         // The app's handlers get the texture the window is presented from,
         // after the frame's commands and before the present (#2215). No copy
         // is made for them: the UI texture is the whole frame (a partial
