@@ -63,6 +63,30 @@ fn the_press_that_closes_a_select_list_is_the_surfaces() {
     p.ordinary_heard_nothing();
 }
 
+/// Under a lock that press is the surface's from the start, so it is not told
+/// again when the list has closed.
+#[test]
+fn the_press_that_closes_a_select_list_under_a_lock_is_heard_once() {
+    let mut p = page();
+    test_host::install(Ok(Some(PointerLockMode::Locked)));
+    let control = p.listen(RawInputOptions::default());
+    p.click(SELECT);
+    assert!(p.rt.main.app.open_select.is_some());
+    control.request_lock();
+    p.turn();
+    assert!(crate::window::pointer_lock().is_some());
+    p.heard();
+    p.button(Pressed, ON);
+    assert!(p.rt.main.app.open_select.is_none());
+    let heard = p.heard();
+    let buttons: Vec<_> = heard
+        .iter()
+        .filter(|l| l.starts_with("down") || l.starts_with("up"))
+        .collect();
+    assert_eq!(buttons.len(), 1, "{heard:?}");
+    crate::window::set_pointer_lock_host(None);
+}
+
 /// Drags are not in the stream, so the ordinary handler still has them.
 #[test]
 fn a_drag_onto_the_surface_is_the_ordinary_handlers() {

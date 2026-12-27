@@ -145,11 +145,7 @@ impl RawSlot {
             return;
         }
         let slot = self.clone();
-        self.home.run(move || {
-            slot.detach();
-            #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
-            super::web::sync();
-        });
+        self.at_home(move || slot.detach());
     }
 
     /// The surface let go of this slot, on its own thread: the handler is
@@ -164,10 +160,22 @@ impl RawSlot {
     /// Wake the surface's thread for a turn, at whose end the wishes and
     /// removals are acted on.
     pub(crate) fn wake(&self) {
-        self.home.run(|| {
-            #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
-            super::web::sync();
-        });
+        self.at_home(|| ());
+    }
+
+    /// Run `f` on the surface's thread, in a turn of its own that then acts
+    /// on the wishes.
+    fn at_home(&self, f: impl FnOnce() + Send + 'static) {
+        // Nothing runs a page's queue, so its own timer does. A worker has
+        // none to give the page: there the next event finds the wish.
+        #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+        if web_sys::window().is_some() {
+            return super::web::later(move || {
+                f();
+                super::web::sync();
+            });
+        }
+        self.home.run(f);
     }
 
     fn deliver(&self, input: &RawInput) {

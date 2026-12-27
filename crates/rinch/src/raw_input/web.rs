@@ -165,6 +165,15 @@ fn wishes(members: &[Member]) {
     apply_raw_wishes(members, |id| ROUTER.with(|r| r.borrow().holds(id)));
 }
 
+/// Run `f` when the event in hand is over: a timer's turn, as a microtask
+/// would run between two of its listeners.
+pub(super) fn later(f: impl FnOnce() + 'static) {
+    let f = Closure::once_into_js(f);
+    if let Some(window) = web_sys::window() {
+        let _ = window.set_timeout_with_callback(f.unchecked_ref());
+    }
+}
+
 /// Something of the page's changed outside an input event: tell the surfaces,
 /// and act on what their controls asked for. From inside a handler, once the
 /// event it hears is over: until the page's own listeners have had it, the
@@ -174,8 +183,7 @@ pub(crate) fn sync() {
         return;
     }
     if ROUTING.with(Cell::get) {
-        rinch_core::HostThread::current().run(sync);
-        return;
+        return later(sync);
     }
     wishes(&publish(&Page::default()));
 }

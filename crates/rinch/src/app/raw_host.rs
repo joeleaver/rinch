@@ -329,7 +329,9 @@ impl RinchApp {
         window_size: (u32, u32),
         scale: f64,
     ) {
+        // Under a lock the surface had it already, whatever was over it.
         if crate::raw_input::in_use()
+            && crate::pointer_lock::lock_for(self.doc_key()).is_none()
             && let Some(raw) = raw_event_of(press)
         {
             self.route_raw(raw, window_size, scale);

@@ -11,6 +11,8 @@
 //!   cargo test -p rinch-web --target wasm32-unknown-unknown --test it -- pointer::raw_input_3893::
 //! ```
 
+mod lock;
+
 use std::sync::{Arc, Mutex};
 
 use crate::page_frame::page_test;
@@ -301,6 +303,53 @@ async fn a_removed_handler_gives_the_surface_its_ordinary_events_back() {
     m.teardown();
 }
 
+/// Past the timers that are due.
+async fn a_turn() {
+    let promise = js_sys::Promise::new(&mut |resolve, _| {
+        window().set_timeout_with_callback(&resolve).unwrap();
+    });
+    wasm_bindgen_futures::JsFuture::from(promise).await.unwrap();
+}
+
+/// The focus a handler moved, with no event to follow.
+#[page_test]
+async fn a_focus_moved_inside_a_handler_is_told_when_the_event_is_over() {
+    let focus_field: Act = ("keydown KeyT t", |_| {
+        let field = document().get_element_by_id("raw-field").unwrap();
+        field
+            .dyn_into::<web_sys::HtmlElement>()
+            .unwrap()
+            .focus()
+            .unwrap();
+        // A browser window in the background fires none of its own.
+        document()
+            .active_element()
+            .unwrap()
+            .dispatch_event(&web_sys::FocusEvent::new("focus").unwrap())
+            .unwrap();
+    });
+    let m = mount_with(RawInputOptions::default(), "", Some(focus_field)).await;
+    let field = document().create_element("input").unwrap();
+    field.set_id("raw-field");
+    body().append_child(&field).unwrap();
+    m.press();
+    mouse("pointerup", (60, 70)).buttons(0, 0).at(&m.canvas);
+    // Past the canvas's first size, whose telling reads the page as well.
+    let frame = js_sys::Promise::new(&mut |resolve, _| {
+        window().request_animation_frame(&resolve).unwrap();
+    });
+    wasm_bindgen_futures::JsFuture::from(frame).await.unwrap();
+    a_turn().await;
+    m.heard();
+    key("keydown", "KeyT", "t");
+    assert_eq!(m.heard(), ["keydown KeyT t"]);
+    a_turn().await;
+    assert_eq!(m.heard(), ["keyup KeyT", "KeyboardLost"]);
+
+    field.remove();
+    m.teardown();
+}
+
 /// Every step of a coalesced move, in the surface's own pixels under a
 /// `scale`.
 #[page_test]
@@ -537,120 +586,5 @@ async fn fingers_are_touches() {
             "touch 11 Cancelled 250,20",
         ]
     );
-    m.teardown();
-}
-
-/// Play the browser: `document.pointerLockElement` answers `element`, and a
-/// `pointerlockchange` says it changed.
-fn browser_holds(element: Option<&web_sys::Element>) {
-    let held = element.map_or(JsValue::NULL, |e| e.into());
-    let getter = Closure::<dyn Fn() -> JsValue>::new(move || held.clone());
-    let descriptor = js_sys::Object::new();
-    js_sys::Reflect::set(&descriptor, &"get".into(), getter.as_ref()).unwrap();
-    js_sys::Reflect::set(&descriptor, &"configurable".into(), &JsValue::TRUE).unwrap();
-    js_sys::Object::define_property(&document(), &"pointerLockElement".into(), &descriptor);
-    getter.forget();
-    let ev = web_sys::Event::new("pointerlockchange").unwrap();
-    document().dispatch_event(&ev).unwrap();
-}
-
-fn mouse_motion(target: &web_sys::Element, dx: i32, dy: i32) {
-    let init = web_sys::MouseEventInit::new();
-    init.set_bubbles(true);
-    init.set_movement_x(dx);
-    init.set_movement_y(dy);
-    let ev = web_sys::MouseEvent::new_with_mouse_event_init_dict("mousemove", &init).unwrap();
-    target.dispatch_event(&ev).unwrap();
-}
-
-/// The lock asked for from the handler, inside the press (the browser grants
-/// one only then), granted, moved under, and ended by the browser's Escape.
-#[page_test]
-async fn a_lock_asked_for_on_a_press_moves_and_ends_with_escape() {
-    let asked = Arc::new(Mutex::new(Vec::<String>::new()));
-    let m = mount_with(
-        RawInputOptions::default(),
-        "",
-        Some(("down Right 10,20", RawInputControl::request_lock)),
-    )
-    .await;
-    // The request reaches the browser before the page's own listeners run.
-    let (sink, log) = (asked.clone(), m.log.clone());
-    let spy = Closure::<dyn Fn()>::new(move || {
-        let mut log = log.lock().unwrap();
-        sink.lock().unwrap().append(&mut log);
-    });
-    js_sys::Reflect::set(&m.canvas, &"requestPointerLock".into(), spy.as_ref()).unwrap();
-    mouse("pointerdown", (60, 70)).buttons(2, 2).at(&m.canvas);
-    assert_eq!(
-        *asked.lock().unwrap(),
-        ["Entered", "KeyboardGained", "down Right 10,20"],
-        "asked once, inside the event"
-    );
-    m.take();
-
-    browser_holds(Some(&m.canvas));
-    mouse_motion(&m.canvas, 7, -3);
-    mouse("pointermove", (60, 70)).buttons(-1, 2).at(&m.canvas);
-    assert_eq!(
-        m.heard(),
-        ["LockGained", "motion 7,-3"],
-        "no positions under a lock"
-    );
-    key("keydown", "KeyW", "w");
-    m.take();
-
-    browser_holds(None);
-    assert_eq!(m.heard(), ["up Right 10,20", "LockLost"]);
-    key("keyup", "KeyW", "w");
-    assert_eq!(m.heard(), ["keyup KeyW"], "the keyboard is still its own");
-    js_sys::Reflect::delete_property(&document(), &"pointerLockElement".into()).unwrap();
-    m.teardown();
-}
-
-/// An Escape the page does hear under a lock (the browser's own never gets
-/// here) ends the lock, and is no key of the surface's.
-#[page_test]
-async fn an_escape_the_page_hears_ends_the_lock() {
-    let m = mount().await;
-    m.press();
-    mouse("pointerup", (60, 70)).buttons(0, 0).at(&m.canvas);
-    let noop = Closure::<dyn Fn()>::new(|| ());
-    js_sys::Reflect::set(&m.canvas, &"requestPointerLock".into(), noop.as_ref()).unwrap();
-    let exit = Closure::<dyn Fn()>::new(|| browser_holds(None));
-    js_sys::Reflect::set(&document(), &"exitPointerLock".into(), exit.as_ref()).unwrap();
-    m.control.request_lock();
-    // From outside an event it is asked for at the page's next turn.
-    mouse("pointermove", (60, 70)).at(&m.canvas);
-    browser_holds(Some(&m.canvas));
-    assert_eq!(m.heard().last().unwrap(), "LockGained");
-    key("keydown", "Escape", "Escape");
-    key("keyup", "Escape", "Escape");
-    assert_eq!(m.heard(), ["LockLost"]);
-    assert!(document().pointer_lock_element().is_none());
-    key("keydown", "Escape", "Escape");
-    assert_eq!(m.heard(), ["keydown Escape -"], "with no lock it is a key");
-    for name in ["exitPointerLock", "pointerLockElement"] {
-        js_sys::Reflect::delete_property(&document(), &name.into()).unwrap();
-    }
-    m.teardown();
-}
-
-/// Unmounted with a button and a key down: both come up, the keyboard goes,
-/// and nothing comes after.
-#[page_test]
-async fn a_surface_removed_while_it_holds_input_is_told() {
-    let mut m = mount().await;
-    m.press();
-    key("keydown", "KeyW", "w");
-    m.take();
-    m.root.take().unwrap().unmount();
-    let mut heard = m.heard();
-    assert_eq!(heard.pop().as_deref(), Some("Left"));
-    heard.sort();
-    assert_eq!(heard, ["KeyboardLost", "keyup KeyW", "up Left 10,20"]);
-    mouse("pointerup", (60, 70)).buttons(0, 0).at(&body());
-    key("keyup", "KeyW", "w");
-    assert_eq!(m.heard(), [""; 0]);
     m.teardown();
 }

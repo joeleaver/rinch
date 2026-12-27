@@ -1620,7 +1620,8 @@ surface's unmount, an open text menu and a menu window that has the keys
 - **An exclusive key's release** stays the surface's after the keyboard is gone:
   the interface never saw it go down. The handler heard the made-up release at
   `KeyboardLost`, so not this one. A window blur forgets the key altogether: its
-  release may go to another window, and the record must not outlive it.
+  release may go to another window, and the record must not outlive it. Should it
+  come after all, the interface hears a release without its press.
 - **A key with no `code`** is told apart by its `key`.
 - **IME** is off while a surface has the keyboard, as ever. On the web a
   `keydown` that `isComposing`, or whose `key` is `"Process"`, is not offered.
