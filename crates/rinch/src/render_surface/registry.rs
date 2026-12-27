@@ -21,6 +21,7 @@ pub fn create_render_surface() -> RenderSurfaceHandle {
 fn new_surface_handle(id: usize, viewport_name: String, is_video: bool) -> RenderSurfaceHandle {
     RenderSurfaceHandle {
         id,
+        home: rinch_core::HostThread::current(),
         buffer: Arc::new(Mutex::new(SurfaceBuffer {
             pixels: Arc::new(Vec::new()),
             width: 0,
@@ -112,6 +113,7 @@ pub fn create_video_frame_sink(viewport_id: &str) -> VideoFrameSink {
     let lease = SurfaceLease {
         id: handle.id,
         thread: std::thread::current().id(),
+        home: handle.home,
     };
     Arc::new(move |pixels: &[u8], w: u32, h: u32| {
         let _ = &lease; // owned by the closure: released with its last clone
@@ -122,10 +124,10 @@ pub fn create_video_frame_sink(viewport_id: &str) -> VideoFrameSink {
 /// Unregisters a surface when dropped.
 ///
 /// The registry is thread-local, so a drop on another thread cannot reach it:
-/// that release is queued for the main thread instead (the sink is `Send`, even
-/// though every player in the workspace drops it on the main thread), and runs
-/// at the next drain of the main-thread queue. It is queued through the host's
-/// dispatcher ([`rinch_core::dispatch_main_callback`]), so a host that wakes
+/// that release is queued for the surface's own thread instead (the sink is
+/// `Send`, even though every player in the workspace drops it where it was
+/// made), and runs at that thread's next drain. It is queued through
+/// [`HostThread::run`](rinch_core::HostThread::run), so a host that wakes
 /// for queued work wakes for it, and it never takes the wake of a closure
 /// queued behind it (issue #1035). Not `run_on_main_thread`: that panics where
 /// no dispatcher is registered, which a `Drop` must not risk, and on the main
@@ -138,6 +140,8 @@ pub fn create_video_frame_sink(viewport_id: &str) -> VideoFrameSink {
 struct SurfaceLease {
     id: usize,
     thread: std::thread::ThreadId,
+    /// The same thread, as somewhere to send the release to.
+    home: rinch_core::HostThread,
 }
 
 impl Drop for SurfaceLease {
@@ -155,7 +159,7 @@ impl Drop for SurfaceLease {
         if std::thread::current().id() == self.thread && registry_free {
             unregister_render_surface(id);
         } else {
-            rinch_core::dispatch_main_callback(Box::new(move || unregister_render_surface(id)));
+            self.home.run(move || unregister_render_surface(id));
         }
     }
 }
@@ -205,7 +209,7 @@ pub fn unregister_render_surface(id: usize) {
     });
     #[cfg(feature = "windowing")]
     if removed {
-        request_repaint(id);
+        request_repaint(id, rinch_core::HostThread::current());
     }
     #[cfg(not(feature = "windowing"))]
     let _ = removed;

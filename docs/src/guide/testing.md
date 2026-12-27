@@ -311,7 +311,7 @@ std::thread::spawn(move || {
 It is the same for a callback parked with `park_main_callback`: resume it with
 `home.run(move || resume_main_callback(id, answer))`. `home.run` always queues,
 even when called on that thread, and needs no running event loop: the closure
-runs at the app's next turn (`settle()` runs one). In an app with one main
+runs at the app's next turn (`settle()` runs one). In an app with one interface
 thread it does what `rinch::run_on_main_thread` does. A `HostThread` whose
 thread has ended (its test finished) drops what is sent to it, with a warning.
 rinch's own workers answer this way: `rinch_http::fetch` and the wake of a

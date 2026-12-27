@@ -40,10 +40,9 @@ type Job = Box<dyn FnOnce() + Send>;
 /// Run `f` on the single shared "UI" worker thread and propagate its panic (if
 /// any) back to the calling test thread.
 ///
-/// `RinchContext::new` calls `rinch_core::register_main_thread()`, a
-/// process-wide `OnceLock`: the first test thread to create a context becomes
-/// "the main thread" forever. libtest gives each `#[test]` its own thread, so
-/// all bodies are marshalled onto one long-lived worker (which also serializes
+/// The thread of the first `RinchContext` is the main interface thread, where a
+/// worker's `run_on_main_thread` goes, until it ends. libtest gives
+/// each `#[test]` its own thread, so all bodies are marshalled onto one long-lived worker (which also serializes
 /// them). Same reasoning — and same helper — as `tests/main_thread/multi_context.rs` and
 /// `tests/main_thread/input_routing.rs`.
 fn on_ui_thread<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {

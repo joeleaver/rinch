@@ -25,7 +25,7 @@ impl WgpuRenderer {
         // Not presented: the frame ends with what is in `encoder`.
         let unpresented = |r: &mut Self, encoder: wgpu::CommandEncoder| {
             if rendered {
-                let end = r.queue.submit(Some(encoder.finish()));
+                let end = crate::gpu_submit::submit(&r.queue, Some(encoder.finish()));
                 r.in_flight.end(end);
             }
             Ok(())
@@ -51,18 +51,23 @@ impl WgpuRenderer {
         if self.surface.is_none() {
             return self.present_to_stand_in(base_color, step, encoder);
         }
-        let surface = self.surface.as_ref().expect("checked above");
         // A new present mode (#2095), configured while this window holds no
-        // frame of the surface's.
-        if std::mem::take(&mut self.reconfigure) {
-            surface.configure(&self.device, &self.surface_config);
+        // frame of the surface's; or a configure that did not go through.
+        if self.reconfigure && !self.configure_surface() {
+            return unpresented(self, encoder);
         }
-        let surface_texture = match surface.get_current_texture() {
+        let acquire = |r: &Self| {
+            let surface = r.surface.as_ref().expect("checked above");
+            surface.get_current_texture()
+        };
+        let surface_texture = match acquire(self) {
             Current::Success(t) | Current::Suboptimal(t) => t,
             // Swapchain went stale (resize/DPI/occlusion/GPU reset) — recreate it and retry once.
             Current::Outdated | Current::Lost => {
-                surface.configure(&self.device, &self.surface_config);
-                match surface.get_current_texture() {
+                if !self.configure_surface() {
+                    return unpresented(self, encoder);
+                }
+                match acquire(self) {
                     Current::Success(t) | Current::Suboptimal(t) => t,
                     _ => return unpresented(self, encoder), // try again on the next redraw
                 }
@@ -90,6 +95,25 @@ impl WgpuRenderer {
             Some(Err(e)) => Err(RenderError::Internal(format!("GPU poll failed: {e:?}"))),
             Some(Ok(_)) | None => Ok(()),
         }
+    }
+
+    /// Configure the window's surface at `surface_config`. `false` when
+    /// threads that submit without a guard kept it from being configured
+    /// (#3891): no frame may be acquired, the next present tries again, and
+    /// [`Self::check_frames`] has the event loop ask for one.
+    pub(super) fn configure_surface(&mut self) -> bool {
+        let configured = self.surface.as_ref().is_none_or(|surface| {
+            crate::gpu_submit::configure(
+                &self.life,
+                surface,
+                &self.device,
+                &self.queue,
+                &self.surface_config,
+            )
+        });
+        self.reconfigure = !configured;
+        self.configure_failed |= !configured;
+        configured
     }
 
     /// The rest of [`Self::present`] for a stand-in swapchain (tests,
@@ -412,7 +436,7 @@ impl WgpuRenderer {
             }
         }
 
-        let end = self.queue.submit(Some(encoder.finish()));
+        let end = crate::gpu_submit::submit(&self.queue, Some(encoder.finish()));
         self.in_flight.end(end);
         // The app's handlers get the texture the window is presented from,
         // after the frame's commands and before the present (#2215). No copy

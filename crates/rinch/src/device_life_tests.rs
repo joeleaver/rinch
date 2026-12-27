@@ -1,27 +1,9 @@
 //! [`super::DeviceLife`]: every poll goes through it, and none reaches a lost
 //! device.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-fn sources(dir: &Path, found: &mut Vec<PathBuf>) {
-    for entry in std::fs::read_dir(dir).unwrap() {
-        let path = entry.unwrap().path();
-        let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        // Test code owns its devices.
-        let test = name == "tests"
-            || ["_test.rs", "_tests.rs", "_tests", "_oracle.rs"]
-                .iter()
-                .any(|end| name.ends_with(end));
-        if test || name == "tests.rs" {
-            continue;
-        }
-        if path.is_dir() {
-            sources(&path, found);
-        } else if name.ends_with(".rs") {
-            found.push(path);
-        }
-    }
-}
+use super::sources;
 
 /// A poll, or a Vello call that polls, outside this file would not ask
 /// whether the device is lost.

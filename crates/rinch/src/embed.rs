@@ -185,6 +185,8 @@ pub struct RinchContext {
     /// The GPU textures the host registered for `data-host-texture`
     /// elements, by name (#2082).
     host_textures: crate::host_texture::HostTextures,
+    /// The host's waker, while it has one ([`RinchContext::set_waker`]).
+    waker: Option<rinch_core::HostWaker>,
     /// This context's signal-change subscription. Multi-subscriber: several
     /// concurrent contexts (plus a mounted shell/web root) each hold their own,
     /// and dropping this context detaches only its own callback — creating or
@@ -192,11 +194,11 @@ pub struct RinchContext {
     _signal_change_sub: rinch_core::SignalChangeSubscription,
 }
 
-/// Cross-thread dispatcher for an embedded context: queue only, no wake.
+/// Cross-thread dispatcher for an embedded context: queue only.
 ///
-/// An embedded host's frame loop is already turning — it calls
-/// [`RinchContext::update`] every frame, which drains the queue — so unlike the
-/// desktop shell there is nothing here to wake.
+/// An embedded host's frame loop is usually turning — it calls
+/// [`RinchContext::update`] every frame, which drains the queue — and one that
+/// sleeps is woken by the queue itself ([`RinchContext::set_waker`]).
 fn queue_on_main_thread(f: Box<dyn FnOnce() + Send>) {
     rinch_core::queue_main_callback(f);
 }

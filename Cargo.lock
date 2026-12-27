@@ -5357,6 +5357,7 @@ dependencies = [
  "windows-core",
  "windows-sys 0.59.0",
  "winit",
+ "x11-dl",
  "x11rb 0.13.2",
  "zbus",
 ]
@@ -5447,6 +5448,7 @@ dependencies = [
 name = "rinch-core"
 version = "0.1.0"
 dependencies = [
+ "atomic-waker",
  "ctor",
  "rinch-core",
  "thiserror 1.0.69",

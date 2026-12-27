@@ -243,12 +243,14 @@ pub(crate) fn hand_over_frame(
                         format: texture.format(),
                         alpha,
                     };
+                    // What it submits, no surface is configured under (#3891).
+                    let _guard = crate::gpu_submit_guard();
                     handler(&mut frame);
                 }
             }
         });
     });
-    queue.submit(Some(encoder.finish()));
+    crate::gpu_submit::submit(queue, Some(encoder.finish()));
 }
 
 #[cfg(test)]

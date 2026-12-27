@@ -1,0 +1,211 @@
+//! The gate's rules, on threads and no GPU, and that nothing in rinch
+//! configures a surface or submits past [`super`].
+
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use super::gate::{CONFIGURE_WAIT, ENTER_WAIT, Gate};
+
+/// Long enough for a thread that can go on to have done so.
+const MOMENT: Duration = Duration::from_millis(60);
+
+/// Run `f` on another thread; what it did is heard on the receiver.
+fn on_thread<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> mpsc::Receiver<T> {
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let _ = tx.send(f());
+    });
+    rx
+}
+
+#[test]
+fn guards_do_not_wait_for_each_other() {
+    let gate = Arc::new(Gate::new());
+    let _mine = gate.enter();
+    let other = gate.clone();
+    let took = on_thread(move || {
+        let start = Instant::now();
+        drop(other.enter());
+        start.elapsed()
+    });
+    assert!(took.recv().unwrap() < ENTER_WAIT);
+}
+
+#[test]
+fn a_configure_waits_for_a_guard_and_keeps_new_ones_out() {
+    let gate = Arc::new(Gate::new());
+    let held = gate.enter();
+    let (configuring, release) = (Arc::new(AtomicBool::new(false)), mpsc::channel::<()>());
+    let (g, c) = (gate.clone(), configuring.clone());
+    let configured = on_thread(move || {
+        let alone = g.configure();
+        c.store(true, Ordering::SeqCst);
+        release.1.recv().unwrap();
+        c.store(false, Ordering::SeqCst);
+        drop(alone);
+    });
+    thread::sleep(MOMENT);
+    assert!(!configuring.load(Ordering::SeqCst), "a guard is held");
+    drop(held);
+    while !configuring.load(Ordering::SeqCst) {
+        thread::yield_now();
+    }
+    let (g, c) = (gate.clone(), configuring.clone());
+    let entered = on_thread(move || {
+        let _hold = g.enter();
+        !c.load(Ordering::SeqCst)
+    });
+    assert!(entered.recv_timeout(MOMENT).is_err(), "kept out meanwhile");
+    release.0.send(()).unwrap();
+    assert!(entered.recv().unwrap(), "let in once it was configured");
+    configured.recv().unwrap();
+}
+
+/// A thread that takes guard after guard, never with a gap another thread
+/// can count on, does not keep a configure out.
+#[test]
+fn a_waiting_configure_goes_before_new_guards() {
+    let gate = Arc::new(Gate::new());
+    let stop = Arc::new(AtomicBool::new(false));
+    let overlapping: Vec<_> = (0..3)
+        .map(|_| {
+            let (gate, stop) = (gate.clone(), stop.clone());
+            thread::spawn(move || {
+                while !stop.load(Ordering::Relaxed) {
+                    let _hold = gate.enter();
+                    thread::sleep(Duration::from_millis(3));
+                }
+            })
+        })
+        .collect();
+    thread::sleep(MOMENT);
+    let start = Instant::now();
+    drop(gate.configure());
+    let took = start.elapsed();
+    stop.store(true, Ordering::Relaxed);
+    overlapping.into_iter().for_each(|t| t.join().unwrap());
+    assert!(took < CONFIGURE_WAIT, "waited {took:?}");
+}
+
+/// A guard held across a call into rinch that configures, a guard inside a
+/// guard while a configure waits, and one in a callback run by a configure.
+#[test]
+fn a_thread_never_waits_for_itself() {
+    let gate = Arc::new(Gate::new());
+    let start = Instant::now();
+    let outer = gate.enter();
+    {
+        let _alone = gate.configure();
+        let _in_a_callback = gate.enter();
+        let _again = gate.configure();
+    }
+    assert!(start.elapsed() < CONFIGURE_WAIT);
+    let g = gate.clone();
+    let configured = on_thread(move || drop(g.configure()));
+    thread::sleep(MOMENT);
+    let start = Instant::now();
+    drop(gate.enter());
+    assert!(start.elapsed() < MOMENT, "a nested guard is not kept out");
+    drop(outer);
+    configured.recv().unwrap();
+}
+
+/// Two threads that each hold a guard and configure: neither waits for the
+/// other's guard, and they do not configure at the same time.
+#[test]
+fn two_threads_configure_under_guards_one_after_the_other() {
+    let gate = Arc::new(Gate::new());
+    let at_once = Arc::new(AtomicUsize::new(0));
+    let ready = Arc::new(std::sync::Barrier::new(2));
+    let start = Instant::now();
+    let threads: Vec<_> = (0..2)
+        .map(|_| {
+            let (gate, at_once, ready) = (gate.clone(), at_once.clone(), ready.clone());
+            thread::spawn(move || {
+                let _hold = gate.enter();
+                ready.wait();
+                let alone = gate.configure();
+                let others = at_once.fetch_add(1, Ordering::SeqCst);
+                thread::sleep(Duration::from_millis(20));
+                at_once.fetch_sub(1, Ordering::SeqCst);
+                drop(alone);
+                // Both still hold their guards here.
+                ready.wait();
+                others
+            })
+        })
+        .collect();
+    let others: Vec<_> = threads.into_iter().map(|t| t.join().unwrap()).collect();
+    assert_eq!(others, [0, 0], "one at a time");
+    // The second waits out the first one's guard, no longer its limit.
+    assert!(start.elapsed() < CONFIGURE_WAIT + 4 * MOMENT);
+}
+
+/// A guard whose thread waits for the configuring one: both go on.
+#[test]
+fn every_wait_ends() {
+    let gate = Arc::new(Gate::new());
+    let stuck = gate.enter();
+    let g = gate.clone();
+    let took = on_thread(move || {
+        let start = Instant::now();
+        drop(g.configure());
+        start.elapsed()
+    });
+    // As `run_on_main_thread` would, under the guard.
+    let took = took
+        .recv_timeout(CONFIGURE_WAIT * 8)
+        .expect("configured in the end");
+    assert!(took >= CONFIGURE_WAIT, "but waited for the guard: {took:?}");
+    drop(stuck);
+
+    let alone = gate.configure();
+    let g = gate.clone();
+    let entered = on_thread(move || drop(g.enter()));
+    entered
+        .recv_timeout(ENTER_WAIT * 4)
+        .expect("a guard is given in the end");
+    drop(alone);
+}
+
+/// A surface configured, or work submitted, anywhere else would not be under
+/// the gate.
+#[test]
+fn everything_goes_through_the_gate() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    crate::device_life::sources(&src, &mut files);
+    let (mut strays, mut configures, mut submits) = (Vec::new(), 0, 0);
+    for file in files {
+        // The software windows' surfaces are not wgpu's.
+        let software = ["softbuffer_renderer.rs", "soft_surface.rs"];
+        if file.ends_with("src/gpu_submit.rs") || software.iter().any(|f| file.ends_with(f)) {
+            continue;
+        }
+        let text = std::fs::read_to_string(&file).unwrap();
+        let code: String = text
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("//"))
+            .flat_map(str::split_whitespace)
+            .collect();
+        for call in [
+            "surface.configure(",
+            ".configure(&",
+            "queue.submit(",
+            "queue().submit(",
+        ] {
+            if code.contains(call) {
+                strays.push(format!("{}: {call}", file.display()));
+            }
+        }
+        configures += code.matches("gpu_submit::configure").count();
+        submits += code.matches("gpu_submit::submit(").count();
+    }
+    assert!(strays.is_empty(), "past `gpu_submit`: {strays:#?}");
+    assert!(configures >= 8, "the known configures: {configures}");
+    assert!(submits >= 9, "the known submits: {submits}");
+}

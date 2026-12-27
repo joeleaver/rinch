@@ -48,15 +48,14 @@ impl EditorHandle {
         });
         let session = session.clone();
         let ui_thread = std::thread::current().id();
+        let home = rinch_core::HostThread::current();
         spell::spawn(move || {
             let result = run_jobs(&session, &jobs);
             if std::thread::current().id() == ui_thread {
                 // Run inline (`set_inline_jobs`): already on the UI thread.
                 rinch_core::resume_main_callback(reply, result);
             } else {
-                rinch_core::dispatch_main_callback(Box::new(move || {
-                    rinch_core::resume_main_callback(reply, result);
-                }));
+                home.run(move || rinch_core::resume_main_callback(reply, result));
             }
         });
     }
@@ -81,12 +80,11 @@ impl EditorHandle {
         });
         self.spell_driver(|d| d.words = Some(words));
         // The checker's reports from other threads (a word the app adds to
-        // its personal dictionary) are delivered on this one.
+        // its personal dictionary) are delivered on the listening ones.
         static WAKE: std::sync::Once = std::sync::Once::new();
         WAKE.call_once(|| {
-            spell::set_change_wake(|| {
-                rinch_core::dispatch_main_callback(Box::new(spell::deliver_changes));
-            });
+            // Every interface thread may have listeners of its own (#3895).
+            spell::set_change_wake(|| rinch_core::HostThread::run_on_all(spell::deliver_changes));
         });
     }
 

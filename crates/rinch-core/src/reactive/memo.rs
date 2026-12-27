@@ -25,7 +25,7 @@ use std::marker::PhantomData;
 use std::rc::Rc;
 
 use super::effect::{EffectInner, register};
-use super::{MEMO_STORE, ObserverId, RUNTIME};
+use super::{MEMO_STORE, ObserverId, RUNTIME, SIGNAL_STORE};
 
 /// A cached computed value that only recomputes when dependencies change.
 ///
@@ -314,6 +314,10 @@ impl<T: Clone + PartialEq + 'static> Memo<T> {
     pub fn get(&self) -> T {
         match self.try_get() {
             Some(value) => value,
+            None if SIGNAL_STORE.with(|store| store.borrow().is_foreign(self.id)) => panic!(
+                "Memo::get() of a memo made on another thread. A memo belongs to the \
+                 thread that made it; read it there, and send the value to this one."
+            ),
             None => panic!(
                 "Memo::get() on a freed memo. The scope that owned this memo was \
                  disposed (its component was removed from the tree) while this \

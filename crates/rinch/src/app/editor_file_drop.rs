@@ -53,10 +53,11 @@ impl RinchApp {
                 })
             })
             .collect();
+        let home = rinch_core::HostThread::current();
         std::thread::spawn(move || {
             for (path, id) in images.iter().zip(ids) {
                 let file = read_dropped_image(path);
-                rinch_core::run_on_main_thread(move || rinch_core::resume_main_callback(id, file));
+                home.run(move || rinch_core::resume_main_callback(id, file));
             }
         });
         rest

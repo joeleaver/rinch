@@ -133,7 +133,7 @@ pub(crate) fn render_partial(
         frame,
         &mut encoder,
     )?;
-    queue.submit(Some(encoder.finish()));
+    crate::gpu_submit::submit(queue, Some(encoder.finish()));
     Ok(())
 }
 

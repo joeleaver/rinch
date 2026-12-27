@@ -1,23 +1,24 @@
 //! [`HostThread`]: a closure sent back to the thread that is waiting for it
 //! (issues #3146, #3201).
 
-use std::sync::atomic::{AtomicU64, Ordering};
-
 use super::main_thread::{
-    MAX_THREAD_TAG, QUEUE_THREAD, current_thread_tag, dispatch_main_callback_to, is_host_tag,
+    call_wakers, current_host_serial, current_thread_tag, dispatch_main_callback,
+    dispatch_main_callback_to, host_serial, is_host_tag, is_main_host, is_main_thread, live_hosts,
+    queue_for_main,
 };
 
-/// The host thread this was taken on: where a closure
+/// The interface thread this was taken on: where a closure
 /// [`run`](Self::run) (or [`dispatch`](Self::dispatch)) sends runs, from any
 /// thread.
 ///
 /// [`run_on_main_thread`](crate::run_on_main_thread) and
-/// [`dispatch_main_callback`](crate::dispatch_main_callback), called on a
-/// worker, queue a closure for whichever host drains first. That is the main
-/// thread in an app, but a test binary has a host per test thread
-/// (`rinch::testing::TestApp`, [`mark_host_thread`](crate::mark_host_thread)),
-/// and there a worker's closure can run on another test's thread, where
-/// reading one of the starting test's signals panics and a
+/// [`dispatch_main_callback`], called on a
+/// worker, queue a closure for the **main** interface thread. That is the
+/// thread that started the work in an app with one, but a process may have
+/// several ([`mark_host_thread`](crate::mark_host_thread)): an embedded
+/// `RinchContext` on a thread of its own beside a window (#3895), or a
+/// `rinch::testing::TestApp` per test thread. On the wrong one, reading a
+/// signal of the starting thread panics and a
 /// [`resume_main_callback`](crate::resume_main_callback) finds nothing parked.
 /// Take a `HostThread` on the thread that starts the work, hand it to the
 /// worker, and the worker's answer comes back to that thread, as a
@@ -31,17 +32,20 @@ use super::main_thread::{
 /// });
 /// ```
 ///
-/// In an app with one main thread, taken on it (or anywhere that is not a
-/// host thread), it is the unrouted `HostThread`: its closures go where
-/// `dispatch_main_callback`'s do, to the main thread, which they wake.
+/// Taken on a thread that is no interface thread (a worker, or the main thread
+/// before the app has started), it names none: its closures go where
+/// `dispatch_main_callback`'s do: from a worker to the main interface thread,
+/// and from an interface thread to that thread itself.
 ///
-/// A host thread that has ended is not sent to: its closures are dropped
+/// An interface thread that has ended is not sent to: its closures are dropped
 /// unrun, with a warning, and never reach a later thread that took its
 /// thread tag (whose signals of the same ids are other signals).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+///
+/// The default value names no thread, as one taken on a worker does.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct HostThread {
-    /// The host thread's tag; `0` (any other thread) routes to whichever
-    /// host drains first, as `dispatch_main_callback` does.
+    /// The interface thread's tag; `0` (any other thread) routes to the main
+    /// one, as a worker's `dispatch_main_callback` does.
     tag: u32,
     /// Its host serial, which no later thread holding the tag shares (`0`
     /// with `tag` `0`).
@@ -49,11 +53,10 @@ pub struct HostThread {
 }
 
 impl HostThread {
-    /// The current thread, if it is a [host thread](crate::mark_host_thread).
-    /// Any other thread (the app's main thread, a worker) answers the
-    /// unrouted `HostThread`, whose closures run on whichever host drains
-    /// first, as [`dispatch_main_callback`](crate::dispatch_main_callback)'s
-    /// do: a worker never drains the queue, so a closure routed to it would
+    /// The current thread, if it is an
+    /// [interface thread](crate::mark_host_thread). Any other thread answers
+    /// the unrouted `HostThread`, whose closures run on the main interface
+    /// thread: a worker never drains a queue, so a closure routed to it would
     /// never run (signal writes are routed the same way).
     pub fn current() -> Self {
         let tag = current_thread_tag();
@@ -67,10 +70,12 @@ impl HostThread {
 
     /// Queue `f` to run on this thread, at its next drain of the main-thread
     /// callbacks, in one batch, as
-    /// [`dispatch_main_callback`](crate::dispatch_main_callback) does. Never
+    /// [`dispatch_main_callback`] does. Never
     /// runs `f` inline, even when called on that thread. Needs no
-    /// cross-thread dispatcher; where one is registered (the desktop shell)
-    /// it is what queues `f`, and it wakes the event loop.
+    /// cross-thread dispatcher; where this is the main interface thread and one
+    /// is registered (the desktop shell's), it is what queues `f`, and it wakes
+    /// the event loop. Another thread's [wakers](crate::add_host_waker) are
+    /// called.
     ///
     /// When this thread has ended, `f` is dropped unrun (see the type's
     /// docs). Queued, and not yet run when the thread ends, it is dropped
@@ -86,43 +91,87 @@ impl HostThread {
     pub fn dispatch(self, f: Box<dyn FnOnce() + Send>) {
         dispatch_main_callback_to(self.tag, self.serial, f);
     }
-}
 
-/// Each live host thread's serial, by thread tag (`0`: no host). A thread
-/// tag is reused once its thread ends; the serial is not, so a closure
-/// routed to a host that has since ended is never run by the next thread
-/// that takes its tag, where the signals it captured would be another
-/// thread's (#3201).
-static HOST_SERIALS: [AtomicU64; MAX_THREAD_TAG as usize + 1] =
-    [const { AtomicU64::new(0) }; MAX_THREAD_TAG as usize + 1];
-
-/// The next host serial to give out (`0` is "no serial").
-static NEXT_HOST_SERIAL: AtomicU64 = AtomicU64::new(1);
-
-/// Give the host thread tagged `tag` (not `0`) a serial of its own, and
-/// answer it.
-pub(super) fn claim_host_serial(tag: u32) -> u64 {
-    let serial = NEXT_HOST_SERIAL.fetch_add(1, Ordering::Relaxed);
-    HOST_SERIALS[tag as usize].store(serial, Ordering::Relaxed);
-    serial
-}
-
-/// The host thread tagged `tag` (not `0`) has ended.
-pub(super) fn release_host_serial(tag: u32) {
-    HOST_SERIALS[tag as usize].store(0, Ordering::Relaxed);
-}
-
-/// The serial of the live host thread tagged `tag`, `0` when none is.
-pub(super) fn host_serial(tag: u32) -> u64 {
-    if tag == 0 {
-        return 0;
+    /// Whether that thread still runs: `false` once it has ended, when what is
+    /// sent to it is dropped. Always `true` for one that names no thread.
+    ///
+    /// The answer may be out of date as soon as it is given; it is for skipping
+    /// work nobody waits for, not for deciding that a closure will run.
+    pub fn is_live(self) -> bool {
+        self.tag == 0 || host_serial(self.tag) == self.serial
     }
-    HOST_SERIALS[tag as usize].load(Ordering::Relaxed)
-}
 
-/// This thread's host serial, `0` when it is not a host (or has no tag).
-pub(super) fn current_host_serial() -> u64 {
-    QUEUE_THREAD.try_with(|q| q.serial.get()).unwrap_or(0)
+    /// Whether it is the main interface thread, where a worker's
+    /// [`run_on_main_thread`](crate::run_on_main_thread) goes. `true` for one
+    /// that names no thread: what it sends goes there too.
+    pub fn is_main(self) -> bool {
+        self.tag == 0 || is_main_host(self.tag, self.serial)
+    }
+
+    /// Have that thread run a frame: queue a closure that does nothing.
+    ///
+    /// For state the thread looks at itself each frame, which another thread has
+    /// changed. Does nothing when called on that very thread, or when it has
+    /// ended.
+    pub fn wake(self) {
+        let on_it = if self.tag == 0 {
+            is_main_thread()
+        } else {
+            self == Self::current()
+        };
+        if !on_it && self.is_live() {
+            self.dispatch(Box::new(|| {}));
+        }
+    }
+
+    /// Call that thread's [wakers](crate::add_host_waker) and queue nothing: for
+    /// state it looks at itself each frame, changed too often (a video's frames)
+    /// to queue a closure each time. A thread with no waker is not woken: the
+    /// desktop shell has its own way to redraw a window.
+    ///
+    /// Does nothing when called on that very thread, or when it has ended.
+    pub fn call_wakers(self) {
+        if self.tag != 0 && self != Self::current() && self.is_live() {
+            call_wakers(self.tag);
+        }
+    }
+
+    /// Queue `f` on every live interface thread, the main one included: for
+    /// telling each about a change to the process or the system (the OS turned
+    /// dark, fonts were installed).
+    ///
+    /// While there is no main interface thread it is also queued for the one to
+    /// come, so `f` may run twice on a thread and must not mind.
+    pub fn run_on_all(f: fn()) {
+        let mut main = false;
+        for (tag, serial) in live_hosts() {
+            let thread = Self { tag, serial };
+            main |= thread.is_main();
+            thread.dispatch(Box::new(f));
+        }
+        if !main {
+            // One may take the role meanwhile, so a worker goes through the
+            // dispatcher, which wakes its loop. On an interface thread that
+            // would queue `f` for this thread again.
+            if Self::current().tag == 0 {
+                dispatch_main_callback(Box::new(f));
+            } else {
+                queue_for_main(Box::new(f));
+            }
+        }
+    }
+
+    /// Queue `f` on every live interface thread but the calling one, which has
+    /// applied the change itself already.
+    pub fn run_on_others(f: fn()) {
+        let here = Self::current();
+        for (tag, serial) in live_hosts() {
+            let thread = Self { tag, serial };
+            if thread != here {
+                thread.dispatch(Box::new(f));
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -147,7 +196,7 @@ mod tests {
     }
 
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, AtomicUsize};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::mpsc;
 
     /// A closure that says whether it ran and whether it was dropped.

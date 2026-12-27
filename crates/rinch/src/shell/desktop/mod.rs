@@ -515,9 +515,13 @@ pub struct WgpuRenderer {
     pub(crate) partial_target_idle: PartialTargetIdle,
     /// The present modes the surface offers (#2095).
     present_modes: Vec<PresentMode>,
-    /// `surface_config.present_mode` changed since the surface was last
-    /// configured: [`Self::present`] configures it before acquiring a frame.
+    /// The surface is not configured at `surface_config` (its `present_mode`
+    /// changed, or the last configure did not go through, #3891):
+    /// [`Self::present`] configures it before acquiring a frame.
     reconfigure: bool,
+    /// A configure did not go through since [`Self::check_frames`] was last
+    /// asked, so a frame was not presented (#3891).
+    configure_failed: bool,
     /// Whether this window's presented frames go to the app's
     /// `on_frame_composited` handlers (#2215): the app's window, not the
     /// DevTools window.

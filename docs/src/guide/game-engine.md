@@ -241,6 +241,44 @@ registrar.notify_frame_ready();
 
 > **Use `rinch::wgpu` and `rinch::vello`.** rinch re-exports the exact crates it links: `rinch::wgpu` (**wgpu 30**, crates.io) and `rinch::vello` (**Vello 0.11** from `joeleaver/vello-fork` at a pinned rev, with `rinch::vello::peniko` and `rinch::vello::kurbo`). Construct every `wgpu` or Vello type you hand to rinch (`TextureView`, config features/limits, a `Scene`, colours, shapes, …) from these, instead of declaring your own `wgpu`/`vello` dependencies, so the versions can never drift. If you need an extra wgpu feature (e.g. `webgpu`), keep `wgpu = "30"` in your `Cargo.toml` with just that feature; Cargo unifies it with rinch's.
 
+### Submitting from your own threads
+
+An app may submit to the shared queue from any thread. Hold a guard around each submission:
+
+```rust
+use rinch::prelude::*;
+
+let commands = encoder.finish();
+let guard = gpu_submit_guard();
+gpu.queue.submit([commands]);
+drop(guard);
+```
+
+wgpu configures a window's surface (when the window opens, is resized, or changes its vsync) only
+while the queue is empty, and fails if another thread submits in the meantime. While you hold the
+guard rinch does not configure, and while rinch configures `gpu_submit_guard()` waits.
+
+- `Queue::on_submitted_work_done` and `Buffer::map_async` can submit too (writes wgpu has not sent
+  yet), so call them under the guard as well.
+- Any number of threads can hold a guard at once, and one thread can take several.
+- **Keep it short**, around the `submit` alone. The guard can wait for the GPU to finish its work
+  (a second at most), so take it on your render thread, not on the interface thread. Do not hold
+  it while you wait for the interface thread or for another thread that submits: rinch waits a
+  quarter of a second for a guard, then configures anyway. Do not take it while you hold a mutex
+  that one of your wgpu callbacks locks: rinch may be running that callback.
+- You need none inside rinch's callbacks (`set_gpu_render_callback`, `on_frame_composited`).
+- **Without the guard** the app keeps running (before #3891 it panicked), but a window can keep
+  showing its last frame for as long as other threads keep the queue busy, and wgpu can lose the
+  `map_async` and `on_submitted_work_done` callbacks of that work. Each try costs the interface thread 20 ms or
+  more, so the app also feels slow until then. rinch logs a warning once.
+- **On the web** the guard does nothing and never waits, so the same code runs on the page's main
+  thread. A browser configures a canvas without waiting for the queue, and a WebGPU device
+  belongs to one thread, so there is nothing to guard against.
+
+The guard is process-wide: it needs no window or device, and holds across a device's replacement.
+An app that configures surfaces of its own, or hosts rinch through the embed API, must keep its
+own submissions and configures apart.
+
 ### Sharing a High-Capability GPU Device
 
 Zero-copy compositing requires your texture to live on **the same device rinch composites with**. By default rinch requests that device with `Features::default()` / `Limits::default()`. If your renderer needs more (extra features, larger storage buffers, more bind groups, …), raise the device's requirements at startup so the shared device — the one published via `gpu_handle()` — can host your pipelines too.
@@ -1000,13 +1038,73 @@ created the context and apply it at the top of the **next `update()`** — befor
 the events of that frame, so a queued write and an event handler are absorbed by
 the same layout pass. Everything that rides that transport comes with it:
 `set_timeout`, `rinch-http` completions, `rinch-ws` events. `Signal::set()` and
-`Signal::update()` still panic off the main thread — only the `_send` variants
+`Signal::update()` still panic off that thread — only the `_send` variants
 marshal.
 
-The queue is process-global, so a `RinchContext` you drive drains work queued
-against *any* context on the thread. That is fine: the payload writes its own
-signals, signals are thread-local rather than per-document, and the document it
+The queue is the thread's, so a `RinchContext` you drive drains work queued
+against *any* context on that thread. That is fine: the payload writes its own
+signals, signals belong to a thread rather than a document, and the document it
 touches is still repainted by its own `update()`.
+
+**Contexts on several threads.** A context may live on a thread of its own,
+beside a rinch window (`App::run`) or other contexts. Create it there, and call
+`update()` there: it never moves. Each such *interface thread* runs by itself,
+with its own signals, timers, pictures and queue, so a slow frame or a blocked
+handler on one delays no other.
+
+```rust
+std::thread::spawn(|| {
+    let mut ctx = RinchContext::new(config, panel);
+    let me = std::thread::current();
+    ctx.set_waker(move || me.unpark()); // something arrived for this thread
+    loop {
+        for action in ctx.update(&next_events()) {
+            // draw on RequestRedraw, …
+        }
+        if !ctx.needs_update() {
+            std::thread::park();
+        }
+    }
+});
+```
+
+`set_waker` is for a host that sleeps between frames: it is called, on whichever
+thread the news came from, when a timer comes due, a `send` or a worker's answer
+arrives, a picture has loaded or a `RenderSurface` gets a frame. Have it only
+nudge your thread. A host that calls `update()` every frame does not need it.
+(The caret's blink is not an arrival: sleep no longer than
+[`next_wake()`](#rinchcontext) says.)
+
+What crosses threads:
+
+- `signal.send(..)` and `signal.update_send(..)` go to the thread that made the
+  signal. Writing or reading another interface thread's signal directly panics,
+  with a message that says so.
+- A worker's `run_on_main_thread(..)` goes to the **main** interface thread: the
+  window's, or the first context's where there is no window. To answer another
+  one, take a `HostThread` on it before the work starts:
+
+```rust
+let home = rinch::HostThread::current(); // on the context's thread
+std::thread::spawn(move || {
+    let answer = slow_work();
+    home.run(move || show(answer)); // runs in that context's next update()
+});
+```
+
+- Timers, `spawn_local`, `rinch-http`, `rinch-ws`, `rinch::worker`, the clipboard
+  and pictures answer on the thread that asked, with nothing to do.
+- Font defaults set once (`rinch::font::set_font_defaults`) hold on every thread
+  that starts laying out afterwards.
+- Menus, the tray, hotkeys, notifications and `rinch-rtc` are the main interface
+  thread's: use them there.
+
+Beside `App::run`, start timers, tasks and `run_on_main_thread` work in the root
+component, not in `main()` before `run()`: until the app starts, that work goes to
+a context that is already running.
+
+When an interface thread ends, its timers stop and what is still on its way to it
+is dropped.
 
 > Before issue #172 an embedded context registered the main thread but no
 > dispatcher, and a background-thread `send()` panicked on the calling thread.
@@ -1799,7 +1897,8 @@ PlatformEvent::Resized { width: 1920, height: 1080 }
 | `ime_state() -> ImeState` | Whether the focused target wants the platform IME, and its caret area (logical px) — see [Input methods](#input-methods-ime) |
 | `take_ime_change() -> Option<ImeChange>` | The `Enable` / `Update` / `Disable` that takes the host's IME from what it last reported to `ime_state()` |
 | `take_window_requests() -> Vec<WindowRequest>` | What the context's code asked of its window since the last call (title, show/hide, size, exit, …), oldest first, for the host to honour — see [Window requests](#window-requests). `windowing` feature |
-| `needs_update() -> bool` | True if UI needs repaint (including a due `next_wake`, a new `RenderSurface` frame, or a wheel glide still running, #2287) |
+| `set_waker(impl Fn() + Send + Sync)` | Called, from any thread, when something arrives for the context's thread, for a host that sleeps between frames — see [Contexts on several threads](#rinchcontext) |
+| `needs_update() -> bool` | True if UI needs repaint (including work queued for the thread, a due `next_wake`, a new `RenderSurface` frame, or a wheel glide still running, #2287) |
 | `next_wake() -> Option<Instant>` | When to call `update()` again with no input (the caret blink), or `None` |
 | `register_font(data)` | Register font data for text rendering after the mount: `&'static [u8]` or owned bytes (`Vec<u8>`, `Arc<[u8]>`, `Blob<u8>`; see [Fonts](#fonts)) |
 | `register_app_font(AppFont)` | Register a face **and the generics it claims** (`AppFont::sans_serif`, `.with_generics(..)`), ahead of the platform's mapping |

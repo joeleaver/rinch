@@ -64,6 +64,9 @@ mod input_token;
 #[cfg(all(test, feature = "testing", feature = "windowing"))]
 mod input_token_window_tests;
 
+#[cfg(all(test, feature = "gpu-renderer", target_os = "linux"))]
+mod release_tier_tests;
+
 /// Per-frame performance counters (`RINCH_PERF`, the `perf_stats` debug
 /// command, [`app::RinchApp::last_frame_perf`]): rinch-dom's, and on the
 /// desktop each window's ([`perf::windows`], #2657). Guide:
@@ -90,6 +93,8 @@ pub mod app_builder;
 pub mod animation_policy;
 /// The preferred colour scheme (#3277): the desktop's light/dark setting, the app's override.
 pub mod color_scheme;
+#[doc(hidden)]
+pub use color_scheme::set_system_color_scheme_here;
 pub use color_scheme::{ColorScheme, color_scheme, set_color_scheme, set_system_color_scheme};
 /// The windows' accessibility trees, while an assistive technology listens.
 #[cfg(feature = "a11y")]
@@ -117,6 +122,16 @@ pub use gpu_antialiasing::{GpuAntialiasing, gpu_antialiasing, set_gpu_antialiasi
 pub use shell::frame_pacing::{WaylandFramePacing, set_wayland_frame_pacing};
 #[cfg(any(feature = "gpu-renderer", feature = "embed", feature = "android-gpu"))]
 mod device_life;
+/// Submitting to the shared device's queue while a surface is configured (#3891).
+#[cfg(any(
+    feature = "gpu-renderer",
+    feature = "embed",
+    feature = "android-gpu",
+    web_gpu
+))]
+mod gpu_submit;
+#[cfg(surface_gpu)]
+pub use gpu_submit::{GpuSubmitGuard, gpu_submit_guard};
 /// How many frames a GPU renderer lets the GPU work on at once (#2688).
 #[cfg(any(feature = "gpu-renderer", feature = "embed"))]
 pub mod gpu_frames_in_flight;

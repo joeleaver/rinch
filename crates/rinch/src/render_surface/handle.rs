@@ -12,6 +12,8 @@ use super::*;
 pub struct RenderSurfaceHandle {
     /// Unique surface ID.
     pub(crate) id: usize,
+    /// The interface thread it was made on, woken for a frame another submits.
+    pub(crate) home: rinch_core::HostThread,
     /// Shared pixel buffer (CPU path).
     pub(crate) buffer: Arc<Mutex<SurfaceBuffer>>,
     /// GPU texture source for zero-copy compositing (replaces pixel path when set).
@@ -123,6 +125,7 @@ impl RenderSurfaceHandle {
             buffer: self.buffer.clone(),
             needs_redraw: self.needs_redraw.clone(),
             surface_id: self.id,
+            home: self.home,
         }
     }
 
@@ -344,7 +347,7 @@ impl RenderSurfaceHandle {
             generation: crate::shell::desktop::gpu_generation(),
         });
         self.needs_redraw.store(true, Ordering::Release);
-        request_repaint(self.id);
+        request_repaint(self.id, self.home);
     }
 
     /// Check if this surface has a GPU texture source set.
@@ -404,6 +407,7 @@ impl RenderSurfaceHandle {
             needs_redraw: self.needs_redraw.clone(),
             layout_size: self.layout_size.clone(),
             surface_id: self.id,
+            home: self.home,
         }
     }
 
@@ -584,7 +588,7 @@ impl RenderSurfaceHandle {
     /// inside the callbacks, which ask afterwards), the web starts the loop.
     fn wake_for_frame(&self) {
         #[cfg(feature = "windowing")]
-        request_repaint(self.id);
+        request_repaint(self.id, self.home);
         // Inside a callback its cell is borrowed, and the loop that is running
         // it reads the request when the callback returns.
         #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]

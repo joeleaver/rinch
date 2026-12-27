@@ -65,9 +65,7 @@ pub(crate) fn request_image_load_at(
     let loader = effective_loader(&src, &loader);
     let flight = match request_shared(doc_key, &src, &loader, max_level) {
         Request::Ready(image) => {
-            if queue_answer(doc_key, src, Ok(image)) {
-                wake_main_thread();
-            }
+            wake_homes(queue_answer(doc_key, src, Ok(image)).into_iter().collect());
             return;
         }
         Request::Joined => return,
@@ -96,9 +94,7 @@ pub(super) fn start_load(flight: u64, src: String, loader: Arc<dyn ImageLoader>)
         .stack_size(8 << 20)
         .spawn(move || {
             let result = load_and_decode(&thread_src, &*thread_loader);
-            if finish_load(flight, &thread_src, thread_loader, result) {
-                wake_main_thread();
-            }
+            wake_homes(finish_load(flight, &thread_src, thread_loader, result));
         });
     if let Err(e) = spawned {
         tracing::warn!("image load thread not started: {e}");

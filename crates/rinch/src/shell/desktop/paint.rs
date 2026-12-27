@@ -89,10 +89,16 @@ impl WgpuRenderer {
     /// redraw to get one: the caller requests that on
     /// [`Lost`](vello::FrameCheck::Lost), and on
     /// [`Pending`](vello::FrameCheck::Pending) looks again later. On a lost
-    /// device nothing is pending.
+    /// device nothing is pending. A frame not presented because the surface
+    /// could not be configured (#3891) is [`Lost`](vello::FrameCheck::Lost)
+    /// too, once for each time.
     pub fn check_frames(&mut self) -> vello::FrameCheck {
         let check = self.life.check_frames(&mut self.renderer, &self.device);
         self.ui_state.note_check(check);
+        if std::mem::take(&mut self.configure_failed) {
+            // The UI texture is good; only its present is owed.
+            return vello::FrameCheck::Lost;
+        }
         check
     }
 

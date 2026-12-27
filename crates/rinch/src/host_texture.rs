@@ -406,7 +406,7 @@ impl HostTextureImages {
             }
         }
         if let Some(encoder) = encoder {
-            queue.submit(Some(encoder.finish()));
+            crate::gpu_submit::submit(queue, Some(encoder.finish()));
         }
         let images = self
             .by_name
