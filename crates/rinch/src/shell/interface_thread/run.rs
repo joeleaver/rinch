@@ -13,22 +13,23 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow};
 
 use super::Started;
 use super::mail::{ToInterface, Turn};
+use crate::RunError;
 use crate::shell::event_host::HostLoop;
 use crate::shell::rinch_runtime::RinchRuntime;
 
 /// Run `runtime` until it asks to exit or the event loop ends. It is dropped
 /// here: its windows close, its documents go, while the event thread still
 /// answers.
-pub(crate) fn run(started: &Started, mut runtime: RinchRuntime) {
+pub(crate) fn run(started: &Started, mut runtime: RinchRuntime) -> Result<(), RunError> {
     let mut event_loop: Option<HostLoop> = None;
     loop {
         let turn = started.mail.take(deadline(event_loop.as_ref()));
         if turn.over {
-            return;
+            return Ok(());
         }
         turn_of(started, &mut runtime, &mut event_loop, turn);
         if event_loop.as_ref().is_some_and(HostLoop::exiting) {
-            return;
+            return runtime.take_refused().map_or(Ok(()), Err);
         }
     }
 }
@@ -66,6 +67,10 @@ fn turn_of(
                 }
                 let event_loop = slot.as_ref().expect("made above");
                 runtime.can_create_surfaces(event_loop);
+                // The main window was refused: nothing may make another.
+                if event_loop.exiting() {
+                    return;
+                }
             }
             (ToInterface::Outputs(facts), Some(event_loop)) => {
                 event_loop.update(*facts);

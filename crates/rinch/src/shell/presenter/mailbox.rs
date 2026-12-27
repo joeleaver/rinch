@@ -321,8 +321,10 @@ impl Reports {
         lock(&self.answers).end.take()
     }
 
-    /// Wait, at most `limit`, for the thread to end.
+    /// Wait, at most `limit`, for the thread to end. Never on the event
+    /// thread of a program with an interface thread.
     pub(crate) fn wait_ended(&self, limit: Duration) -> bool {
+        crate::shell::event_host::assert_may_wait();
         let until = Instant::now() + limit;
         let mut answers = lock(&self.answers);
         while !answers.ended {

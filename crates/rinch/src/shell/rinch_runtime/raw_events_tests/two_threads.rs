@@ -516,3 +516,59 @@ fn a_window_that_goes_tells_what_was_held() {
     assert_eq!(host.unlocks(), 1);
     crate::window::set_pointer_lock_host(None);
 }
+
+/// A blocking dialog stops the interface before it can publish anything: the
+/// event thread refuses the presses from the moment it is asked for.
+#[test]
+fn a_blocking_dialog_holds_the_raw_presses() {
+    let (_host, mut p) = two_threads();
+    let _c = p.listen(RawInputOptions::default());
+    p.turn();
+    p.send(Page::mouse(ON));
+    p.heard();
+    let dialog = crate::shell::event_host::dialogs::BlockingDialog::open();
+    assert!(dialog.is_some(), "this is an interface thread");
+    p.send(Page::left(Pressed, ON));
+    p.send(Page::left(Released, ON));
+    let heard = p.heard();
+    assert!(!heard.iter().any(|e| e.starts_with("down")), "{heard:?}");
+    drop(dialog);
+    p.send(Page::left(Pressed, ON));
+    let heard = p.heard();
+    assert!(heard.iter().any(|e| e.starts_with("down")), "{heard:?}");
+}
+
+/// One shown beside the event loop is told of when it is shown, not at the
+/// end of the interface's turn.
+#[cfg(feature = "file-dialogs")]
+#[test]
+fn a_file_dialog_holds_the_raw_presses_at_once() {
+    use crate::dialogs::{pending::Ticket, request::FileDialogKind, request::Request};
+    let (_host, mut p) = two_threads();
+    let _c = p.listen(RawInputOptions::default());
+    p.turn();
+    p.send(Page::mouse(ON));
+    p.heard();
+    let (close, closed) = std::sync::mpsc::channel::<()>();
+    let closed = Arc::new(Mutex::new(Some(closed)));
+    // The event thread begins it, so the fake is that thread's, which ends
+    // with the test.
+    there(move |_| {
+        let guard = crate::dialogs::pending::backend::set(move |_| {
+            let closed = closed.lock().unwrap().take().expect("one dialog");
+            Box::pin(async move {
+                let _ = closed.recv();
+                None
+            })
+        });
+        std::mem::forget(guard);
+    });
+    let (ticket, _pending) = Ticket::new(Request::new(FileDialogKind::PickFile));
+    let doc = p.rt.main.app.doc_key();
+    p.rt.show_file_dialog(EventFor::Sender(Some(doc)), &ticket);
+    assert!(ticket.request().is_none(), "shown");
+    p.send(Page::left(Pressed, ON));
+    let heard = p.heard();
+    assert!(!heard.iter().any(|e| e.starts_with("down")), "{heard:?}");
+    drop(close);
+}

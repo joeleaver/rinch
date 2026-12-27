@@ -417,9 +417,16 @@ impl RinchRuntime {
                 // (#2658): the window closes rather than move to the
                 // compositor's choice of output.
                 let props = rinch_core::element::WindowProps {
+                    title: self.w(role).title.clone(),
                     wayland_layer: Some((*surface).clone()),
                     ..Default::default()
                 };
+                // An interface thread has no layer windows yet (#3893):
+                // nothing is stored, or the next show would make one.
+                if let Some(why) = crate::shell::layer_shell::refusal(&props, event_loop) {
+                    tracing::error!("rinch: set_current_window_layer is ignored: {why}");
+                    return;
+                }
                 let connected: Vec<u64> = event_loop
                     .available_monitors()
                     .map(|m| m.native_id())

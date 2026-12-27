@@ -104,6 +104,15 @@ impl RinchRuntime {
         }
     }
 
+    /// `role`'s window refuses input it did not refuse before: tell the event
+    /// thread now. With one thread each event asks for itself.
+    #[cfg(feature = "file-dialogs")]
+    pub(super) fn raw_refuses_more(&mut self, role: WindowRole) {
+        if self.w(role).app.raw.remote.is_some() {
+            self.settle_raw_input(role);
+        }
+    }
+
     /// What the interface refuses, for the event thread to refuse as well.
     fn raw_refusals(&mut self, role: WindowRole) -> Refusals {
         #[cfg(feature = "file-dialogs")]

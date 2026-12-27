@@ -29,6 +29,8 @@
 mod queue;
 
 #[cfg(feature = "windowing")]
+pub(crate) mod dialogs;
+#[cfg(feature = "windowing")]
 mod event_loop;
 #[cfg(feature = "windowing")]
 mod facts;
@@ -42,7 +44,7 @@ pub(crate) mod raw;
 mod window;
 
 #[cfg(all(test, feature = "windowing"))]
-mod loop_tests;
+pub(crate) mod loop_tests;
 #[cfg(test)]
 mod queue_tests;
 #[cfg(all(test, feature = "windowing"))]
@@ -117,6 +119,19 @@ thread_local! {
 )]
 fn role() -> Role {
     ROLE.with(Cell::get)
+}
+
+/// Whether the calling thread is the interface's, and the event loop runs on
+/// another.
+#[cfg(feature = "windowing")]
+pub(crate) fn is_interface_thread() -> bool {
+    matches!(role(), Role::Interface(_))
+}
+
+/// The calling thread's role, for a test that changes it for a while.
+#[cfg(test)]
+pub(crate) fn role_for_test() -> Role {
+    role()
 }
 
 /// Make the calling thread `role`.
@@ -230,6 +245,20 @@ impl EventSide<'_> {
         self.host.tell_presenter(id, event);
     }
 
+    /// The dialogs that block the interface.
+    pub(crate) fn dialogs(&mut self) -> &mut dialogs::Dialogs {
+        &mut self.host.raw.dialogs
+    }
+
+    /// Tell every presenter thread to stop, and answer what says when each
+    /// has.
+    #[cfg(feature = "gpu-renderer")]
+    pub(crate) fn stop_presenters(
+        &mut self,
+    ) -> Vec<std::sync::Arc<crate::shell::presenter::Reports>> {
+        self.host.presenters.stop_all()
+    }
+
     /// Hide every real window: the process is about to end without the
     /// interface.
     pub(crate) fn hide_windows(&self) {
@@ -295,6 +324,18 @@ pub(crate) fn ask_event_thread<R: Send + 'static>(
         }
         Role::Interface(queue) => queue.ask(f),
     }
+}
+
+/// The calling thread is about to wait for the interface or a presenter: a
+/// mistake on the event thread of a program with an interface thread, which
+/// then answers neither the desktop nor those it waits for.
+#[cfg_attr(not(feature = "gpu-renderer"), allow(dead_code))]
+#[track_caller]
+pub(crate) fn assert_may_wait() {
+    debug_assert!(
+        !matches!(role(), Role::Event),
+        "the event thread would wait for another of rinch's threads"
+    );
 }
 
 /// `window`'s new facts, which came with an event: before the event is

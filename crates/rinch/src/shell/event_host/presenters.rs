@@ -11,51 +11,72 @@ use std::sync::Arc;
 use winit::event::WindowEvent;
 use winit::window::{Window, WindowId};
 
-use super::{Role, on_event_thread, role};
-use crate::shell::presenter::Mailbox;
+use super::{is_interface_thread, on_event_thread};
+use crate::shell::presenter::{Mailbox, PresenterThread, Reports};
+
+/// A window's presenter thread, as the event thread reaches it.
+#[derive(Clone)]
+struct Presenter {
+    mailbox: Arc<Mailbox>,
+    reports: Arc<Reports>,
+}
 
 #[derive(Default)]
 pub(super) struct Presenters {
-    mailboxes: HashMap<WindowId, Arc<Mailbox>>,
+    running: HashMap<WindowId, Presenter>,
     /// The windows the system last said cannot be seen.
     unseen: HashSet<WindowId>,
 }
 
 impl Presenters {
-    fn start(&mut self, id: WindowId, window: Option<&dyn Window>, mailbox: Arc<Mailbox>) {
+    fn start(&mut self, id: WindowId, window: Option<&dyn Window>, presenter: Presenter) {
         let Some(window) = window else {
             return;
         };
         // What changed between the surface's making and now.
         let size = window.surface_size();
+        let mailbox = &presenter.mailbox;
         mailbox.set_size(size.width.max(1), size.height.max(1));
         if self.unseen.contains(&id) {
             mailbox.set_visible(false);
         }
-        self.mailboxes.insert(id, mailbox);
+        self.running.insert(id, presenter);
     }
 
     /// The presenter of `mailbox` is told no more. A newer one's stays.
     fn stop(&mut self, id: WindowId, mailbox: &Arc<Mailbox>) {
         if self
-            .mailboxes
+            .running
             .get(&id)
-            .is_some_and(|now| Arc::ptr_eq(now, mailbox))
+            .is_some_and(|now| Arc::ptr_eq(&now.mailbox, mailbox))
         {
-            self.mailboxes.remove(&id);
+            self.running.remove(&id);
         }
     }
 
+    /// Tell every presenter to stop, without the interface. What is answered
+    /// says when each has.
+    pub(super) fn stop_all(&mut self) -> Vec<Arc<Reports>> {
+        let all = self.running.drain();
+        all.map(|(_, presenter)| {
+            presenter.mailbox.stop();
+            presenter.reports
+        })
+        .collect()
+    }
+
     pub(super) fn window_gone(&mut self, id: WindowId) {
-        self.mailboxes.remove(&id);
+        self.running.remove(&id);
         self.unseen.remove(&id);
     }
 
     pub(super) fn window_event(&mut self, id: WindowId, event: &WindowEvent) {
         match event {
             WindowEvent::SurfaceResized(size) => {
-                if let Some(mailbox) = self.mailboxes.get(&id) {
-                    mailbox.set_size(size.width.max(1), size.height.max(1));
+                if let Some(presenter) = self.running.get(&id) {
+                    presenter
+                        .mailbox
+                        .set_size(size.width.max(1), size.height.max(1));
                 }
             }
             WindowEvent::Occluded(occluded) => {
@@ -64,8 +85,8 @@ impl Presenters {
                 } else {
                     self.unseen.remove(&id);
                 }
-                if let Some(mailbox) = self.mailboxes.get(&id) {
-                    mailbox.set_visible(!occluded);
+                if let Some(presenter) = self.running.get(&id) {
+                    presenter.mailbox.set_visible(!occluded);
                 }
             }
             _ => {}
@@ -76,20 +97,24 @@ impl Presenters {
 /// Whether the event thread tells the presenters the size and the visibility,
 /// so that the calling thread, the interface, must not.
 pub(crate) fn event_thread_tells_presenters() -> bool {
-    matches!(role(), Role::Interface(_))
+    is_interface_thread()
 }
 
-/// `window` is presented by the thread of `mailbox` from now on. Nothing where
-/// the interface tells it.
-pub(crate) fn presenter_started(window: &dyn Window, mailbox: &Arc<Mailbox>) {
+/// `window` is presented by `thread` from now on. Nothing where the interface
+/// tells it.
+pub(crate) fn presenter_started(window: &dyn Window, thread: &PresenterThread) {
     if !event_thread_tells_presenters() {
         return;
     }
-    let (id, mailbox) = (window.id(), mailbox.clone());
+    let id = window.id();
+    let presenter = Presenter {
+        mailbox: thread.mailbox().clone(),
+        reports: thread.reports().clone(),
+    };
     on_event_thread(move |side| {
         let host = &mut *side.host;
         let window = host.windows.get(&id).map(|w| &**w);
-        host.presenters.start(id, window, mailbox);
+        host.presenters.start(id, window, presenter);
     });
 }
 

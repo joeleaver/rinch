@@ -20,6 +20,7 @@ use winit::dpi::PhysicalPosition;
 use winit::event::{PointerKind, PointerSource, WindowEvent};
 use winit::window::{Window, WindowId};
 
+use super::dialogs::Dialogs;
 use super::{EventHost, Role, ask_event_thread, on_event_thread, role};
 use crate::app::raw_host::RawEvent;
 use crate::raw_input::RawButton;
@@ -77,7 +78,8 @@ pub(crate) struct Refusals {
 }
 
 impl Refusals {
-    fn refuse(&self, event: &RawEvent) -> bool {
+    fn refuse(&self, event: &RawEvent, dialogs: Dialogs) -> bool {
+        let dialog = self.dialog || dialogs.are_open();
         match event {
             RawEvent::Button {
                 button,
@@ -85,14 +87,14 @@ impl Refusals {
                 at,
                 ..
             } => {
-                self.dialog
+                dialog
                     || (self.inspecting && *button == RawButton::Left)
                     || self.region.as_deref().is_some_and(|rects| {
                         !crate::app::input_region::contains_pixels(rects, at.0, at.1)
                     })
             }
-            RawEvent::Wheel { .. } => self.dialog,
-            RawEvent::Key(key) => self.dialog && key.pressed,
+            RawEvent::Wheel { .. } => dialog,
+            RawEvent::Key(key) => dialog && key.pressed,
             _ => false,
         }
     }
@@ -277,6 +279,8 @@ pub(super) struct EventRaw {
     /// Counts the lock's changes, so that neither side acts on an old one.
     serial: u64,
     told: Vec<RawTold>,
+    /// The dialogs that block the interface, which may publish nothing then.
+    pub(super) dialogs: Dialogs,
 }
 
 type Windows = HashMap<WindowId, Box<dyn Window>>;
@@ -287,6 +291,7 @@ impl EventRaw {
     }
 
     fn window_event(&mut self, id: WindowId, event: &WindowEvent, windows: &Windows) {
+        let dialogs = self.dialogs;
         let w = self.window(id);
         w.follow(event);
         let mut mark = RawMark {
@@ -301,7 +306,7 @@ impl EventRaw {
             WindowEvent::KeyboardInput { event, .. } => {
                 if let Some((key, release)) = raw_keys(event, w.modifiers) {
                     let key = RawEvent::Key(key);
-                    if !w.published.refusals.refuse(&key) {
+                    if !w.published.refusals.refuse(&key, dialogs) {
                         (mark.taken, mark.lock_escape) = self.key(id, key, windows);
                     }
                     if let Some(release) = release {
@@ -312,7 +317,7 @@ impl EventRaw {
             _ => {
                 if let Some(raw) = w.pointer_event(event) {
                     w.follow_buttons(&raw);
-                    if !w.published.refusals.refuse(&raw) {
+                    if !w.published.refusals.refuse(&raw, dialogs) {
                         w.route(raw);
                         // Not one whose handler was taken off: its events
                         // are the interface's again.
@@ -471,6 +476,11 @@ impl EventRaw {
 }
 
 impl EventHost {
+    /// The dialogs that block the interface now.
+    pub(crate) fn dialogs(&self) -> Dialogs {
+        self.raw.dialogs
+    }
+
     /// Window `id` has `event`, which the interface has not been sent yet:
     /// the raw surfaces hear it. Answers what to send before it.
     pub(crate) fn raw_window_event(&mut self, id: WindowId, event: &WindowEvent) -> Vec<RawTold> {

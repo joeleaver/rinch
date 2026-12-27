@@ -71,13 +71,13 @@ impl ShellWindow {
             }
         });
         renderer.start_presenter(Some(&*window.window), copies, wake);
-        let mailbox = renderer.thread.as_ref().map(|t| t.mailbox().clone());
-        if let Some(mailbox) = &mailbox {
+        if let Some(thread) = &renderer.thread {
             if self.app.is_hidden() && !presenters::event_thread_tells_presenters() {
-                mailbox.set_visible(false);
+                thread.mailbox().set_visible(false);
             }
-            presenters::presenter_started(&*window.window, mailbox);
+            presenters::presenter_started(&*window.window, thread);
         }
+        let mailbox = renderer.thread.as_ref().map(|t| t.mailbox().clone());
         crate::render_surface::set_presenter(self.facts_key, mailbox);
     }
 

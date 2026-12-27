@@ -20,6 +20,7 @@ use super::facts::HostMonitor;
 use super::test_host::TestHost;
 use super::test_window::{Calls, TestWindow, take};
 use super::{HostLoop, HostWindow, LoopFacts, ask_event_thread, platform};
+use crate::shell::overlay_window::Backend;
 
 /// What the [`FakeLoop`] was asked.
 #[derive(Clone, Debug, Default)]
@@ -213,6 +214,35 @@ fn start() -> (TestHost, HostLoop, Asked) {
     let facts = read_facts();
     let event_loop = HostLoop::new(host.queue, facts);
     (host, event_loop, asked)
+}
+
+/// [`start`] for the shell's own tests: a desktop with `backend`, whose
+/// compositor offers `interfaces`.
+pub(crate) struct FakeDesktop {
+    pub(crate) event_loop: HostLoop,
+    asked: Asked,
+    _host: TestHost,
+}
+
+impl FakeDesktop {
+    pub(crate) fn start(backend: Backend, interfaces: &[&str]) -> Self {
+        let (_host, event_loop, asked) = start();
+        let mut facts = read_facts();
+        facts.backend = backend;
+        facts.wayland_interfaces = interfaces.iter().map(|i| i.to_string()).collect();
+        event_loop.update(facts);
+        Self {
+            event_loop,
+            asked,
+            _host,
+        }
+    }
+
+    /// The titles of the OS windows made so far.
+    pub(crate) fn made(&self) -> Vec<String> {
+        let windows = self.asked.windows.lock().unwrap();
+        windows.iter().map(|a| a.title.clone()).collect()
+    }
 }
 
 fn read_facts() -> LoopFacts {

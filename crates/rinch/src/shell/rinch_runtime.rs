@@ -121,6 +121,8 @@ mod fake_os_window;
 #[cfg(test)]
 mod layer_drain_2829_tests;
 #[cfg(test)]
+mod layer_refusal_3893_tests;
+#[cfg(test)]
 mod physical_size_tests;
 #[cfg(test)]
 mod raw_events_tests;
@@ -212,6 +214,9 @@ pub struct RinchRuntime {
     fonts: Vec<crate::font::AppFont>,
     /// The popups' state beside the windows (#2552).
     popups: popups::PopupState,
+    /// Why the main window was not made and the run ends (#3893): what the
+    /// run then answers.
+    refused: Option<crate::RunError>,
 
     /// Test builds only (#1733): the lock every test that queues or drains the
     /// process-wide main-thread and native queues holds. Dropping a runtime

@@ -54,7 +54,7 @@ use frame_copies::FrameCopier;
 #[cfg(test)]
 pub(crate) use handle::EndIt;
 pub(crate) use handle::{PRESENTER_LIMIT, PresenterThread, StoppingPresenter, resume_panic};
-pub(crate) use mailbox::Mailbox;
+pub(crate) use mailbox::{Mailbox, Reports};
 pub(crate) use present::{FrameWork, Outcome};
 pub(crate) use surface::{detached_configuration, surface_configuration};
 pub(crate) use ui_frame::{PlacedAt, SurfacePlace, UiFrame};

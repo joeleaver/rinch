@@ -7,6 +7,7 @@ use winit::dpi::PhysicalSize;
 use winit::event::WindowEvent;
 
 use super::*;
+use crate::shell::event_host::ask_event_thread;
 use crate::shell::event_host::test_host::TestHost;
 
 /// The system tells the event thread `event` of the window.
@@ -94,4 +95,37 @@ fn a_new_presenter_starts_from_what_the_event_thread_knows() {
     os_says(&host, &win, WindowEvent::Occluded(false));
     until(|| new.is_visible());
     assert!(!old.is_visible(), "a stopped presenter was told");
+}
+
+/// The end of a program whose interface is stuck: the presenters end without
+/// it, though it goes on holding them.
+#[test]
+fn the_event_thread_stops_the_presenters_of_a_stuck_interface() {
+    let _p = presenting_lock();
+    let gpu = noop_gpu();
+    let _host = TestHost::start();
+    let mut win = Win::new(&gpu);
+    win.paint(20);
+    until_size(&win, SIZE);
+    let presenters = ask_event_thread(|side| side.stop_presenters()).unwrap();
+    assert_eq!(presenters.len(), 1);
+    assert!(presenters[0].wait_ended(LONG), "it did not stop");
+    let again = ask_event_thread(|side| side.stop_presenters()).unwrap();
+    assert!(again.is_empty(), "stopped twice");
+}
+
+/// The event thread may wait for no presenter: it would answer nobody.
+#[test]
+#[cfg(debug_assertions)]
+fn the_event_thread_may_not_wait_for_a_presenter() {
+    let _host = TestHost::start();
+    let (stopping, end) = StoppingPresenter::led();
+    end(None);
+    assert!(stopping.wait_ended(LONG), "the interface may");
+    let reports = stopping.reports().clone();
+    let waited = ask_event_thread(move |_| {
+        let wait = std::panic::AssertUnwindSafe(|| reports.wait_ended(LONG));
+        std::panic::catch_unwind(wait).is_ok()
+    });
+    assert_eq!(waited, Ok(false));
 }

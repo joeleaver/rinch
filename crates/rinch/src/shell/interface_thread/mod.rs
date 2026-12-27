@@ -23,6 +23,9 @@ mod run;
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 use std::sync::mpsc::{Sender, channel};
+use std::time::Duration;
+#[cfg(feature = "gpu-renderer")]
+use std::time::Instant;
 
 use winit::event_loop::{EventLoop, EventLoopProxy, EventLoopProxyProvider};
 
@@ -78,10 +81,7 @@ impl AppLoop {
             Self::Here(event_loop) => {
                 crate::shell::run_error::run_result(event_loop.run_app(runtime))
             }
-            Self::There(started) => {
-                run::run(&started, runtime);
-                Ok(())
-            }
+            Self::There(started) => run::run(&started, runtime),
         }
     }
 }
@@ -253,17 +253,32 @@ fn serve(
     }
 }
 
+/// How long the event thread has to do its part of [`end_process`].
+const EVENT_THREAD_LIMIT: Duration = Duration::from_secs(1);
+
 /// End the process though the interface is stuck, off the event thread.
+///
+/// The presenters stop first, as they use the graphics driver; one that the
+/// driver holds is not waited for longer than
+/// [`PRESENTER_LIMIT`](crate::shell::presenter::PRESENTER_LIMIT) in all.
 fn end_process(queue: &'static Queue) {
-    let (hidden, wait) = channel::<()>();
+    let (parted, wait) = channel();
     queue.post_from_anywhere(move |side| {
+        #[cfg(feature = "gpu-renderer")]
+        let presenters = side.stop_presenters();
+        #[cfg(not(feature = "gpu-renderer"))]
+        let presenters = ();
         side.hide_windows();
-        drop(hidden);
+        let _ = parted.send(presenters);
     });
-    // Until it ran, or the loop ended.
-    let _ = wait.recv_timeout(std::time::Duration::from_secs(1));
+    // No answer: the loop has ended, or does not turn.
+    let presenters = wait.recv_timeout(EVENT_THREAD_LIMIT);
+    #[cfg(feature = "gpu-renderer")]
+    wait_for_presenters(&presenters.unwrap_or_default());
+    #[cfg(not(feature = "gpu-renderer"))]
+    let _ = presenters;
     // Not `exit`: its handlers would take the graphics driver apart under the
-    // interface and the presenters, which still use it.
+    // interface, which still uses it.
     // SAFETY: `_exit` has no preconditions.
     #[cfg(unix)]
     unsafe {
@@ -271,4 +286,15 @@ fn end_process(queue: &'static Queue) {
     }
     #[cfg(not(unix))]
     std::process::exit(1)
+}
+
+/// Wait for them all, as long as one may take.
+#[cfg(feature = "gpu-renderer")]
+fn wait_for_presenters(presenters: &[Arc<crate::shell::presenter::Reports>]) {
+    let until = Instant::now() + crate::shell::presenter::PRESENTER_LIMIT;
+    for presenter in presenters {
+        if !presenter.wait_ended(until.saturating_duration_since(Instant::now())) {
+            tracing::error!("rinch: a presenter thread did not end; the process ends anyway");
+        }
+    }
 }

@@ -12,6 +12,7 @@ use winit::window::WindowId;
 
 use super::closes::Closes;
 use crate::RunError;
+use crate::shell::event_host::dialogs::Dialogs;
 
 /// How long the end of an event loop that failed under the interface waits
 /// for the interface to end too.
@@ -122,8 +123,14 @@ impl Watch {
 
     /// The user asked `window` to close at `now`. Never waits: the handler
     /// gets a thread, one at a time, for as long as it likes.
-    pub(super) fn close_requested(self: &Arc<Self>, window: WindowId, now: Instant) {
-        if !self.closes.requested(window, now) || self.asking.swap(true, Ordering::AcqRel) {
+    pub(super) fn close_requested(
+        self: &Arc<Self>,
+        window: WindowId,
+        now: Instant,
+        dialogs: Dialogs,
+    ) {
+        if !self.closes.requested(window, now, dialogs) || self.asking.swap(true, Ordering::AcqRel)
+        {
             return;
         }
         let this = self.clone();
@@ -156,3 +163,7 @@ impl Watch {
         self.asking.store(false, Ordering::Release);
     }
 }
+
+#[cfg(test)]
+#[path = "ending_tests.rs"]
+mod tests;

@@ -126,8 +126,9 @@ fn interface(
     r.presenter.stand_in = Some(Vec::new());
     r.presenter.shown_to = Some(shown_to);
     r.start_presenter(None, None, Box::new(|| {}));
-    let mailbox = r.thread.as_ref().expect("a thread").mailbox().clone();
-    presenter_started(&*window.window, &mailbox);
+    let thread = r.thread.as_ref().expect("a thread");
+    let mailbox = thread.mailbox().clone();
+    presenter_started(&*window.window, thread);
     rt.main.renderer = Some(r);
     set_redraw_callback(None, Arc::new(|| {}));
     set_presenter(None, Some(mailbox));

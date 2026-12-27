@@ -111,7 +111,9 @@ impl ApplicationHandler for Relay {
     ) {
         match &event {
             WindowEvent::CloseRequested => {
-                self.watch.close_requested(window_id, Instant::now());
+                let dialogs = self.host.dialogs();
+                self.watch
+                    .close_requested(window_id, Instant::now(), dialogs);
             }
             // The desktop's theme is one of the loop's facts too.
             WindowEvent::ThemeChanged(_) => self.monitors_changed(event_loop),
