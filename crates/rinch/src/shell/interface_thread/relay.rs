@@ -12,7 +12,7 @@ use winit::window::WindowId;
 
 use super::ending::{Ending, Watch};
 use super::mail::{Mail, ToInterface};
-use crate::shell::event_host::{EventHost, EventSide, LoopFacts, Queue, WindowFacts};
+use crate::shell::event_host::{EventHost, EventSide, LoopFacts, Queue, WindowFacts, raw::RawTold};
 
 pub(super) struct Relay {
     pub(super) host: EventHost,
@@ -51,12 +51,33 @@ impl Relay {
         self.mail.send(ToInterface::Window(id, event, facts));
     }
 
+    /// The raw surfaces hear `event` here, then the interface gets it, however
+    /// late.
+    fn route_window_event(&mut self, id: WindowId, event: WindowEvent) {
+        let told = self.host.raw_window_event(id, &event);
+        self.tell_raw(told);
+        self.send_window_event(id, event);
+        self.settle_raw();
+    }
+
+    fn tell_raw(&self, told: Vec<RawTold>) {
+        for told in told {
+            self.mail.send(ToInterface::Raw(told));
+        }
+    }
+
+    fn settle_raw(&mut self) {
+        let told = self.host.raw_settle();
+        self.tell_raw(told);
+    }
+
     fn run_queue(&mut self, event_loop: &dyn ActiveEventLoop) {
         self.queue
             .run(&mut EventSide::new(&mut self.host, Some(event_loop)));
         for (id, size) in self.host.take_resized() {
             self.send_window_event(id, WindowEvent::SurfaceResized(size));
         }
+        self.settle_raw();
     }
 }
 
@@ -96,7 +117,7 @@ impl ApplicationHandler for Relay {
             WindowEvent::ThemeChanged(_) => self.monitors_changed(event_loop),
             _ => {}
         }
-        self.send_window_event(window_id, event);
+        self.route_window_event(window_id, event);
     }
 
     fn device_event(
@@ -105,7 +126,11 @@ impl ApplicationHandler for Relay {
         device_id: Option<DeviceId>,
         event: DeviceEvent,
     ) {
+        if let DeviceEvent::PointerMotion { delta: (dx, dy) } = event {
+            self.host.raw_motion(dx, dy);
+        }
         self.mail.send(ToInterface::Device(device_id, event));
+        self.settle_raw();
     }
 }
 

@@ -11,6 +11,7 @@ use super::raw_translate::{PointerFacts, raw_keys, raw_modifiers, raw_pointer_ev
 use super::*;
 use crate::app::raw_host::RawEvent;
 use crate::raw_input::RawButton;
+use crate::shell::event_host::raw::{RawMark, RawTold, Refusals};
 
 impl RinchRuntime {
     /// One window's event: the raw surfaces hear it, then the interface.
@@ -20,9 +21,13 @@ impl RinchRuntime {
         event_loop: &dyn ActiveEventLoop,
         event: WindowEvent,
     ) {
-        if !crate::raw_input::in_use()
-            || matches!(event, WindowEvent::RedrawRequested | WindowEvent::Destroyed)
-        {
+        if matches!(event, WindowEvent::RedrawRequested | WindowEvent::Destroyed) {
+            return self.interface_window_event(role, event_loop, event);
+        }
+        if self.w(role).app.raw.remote.is_some() {
+            return self.marked_window_event(role, event_loop, event);
+        }
+        if !crate::raw_input::in_use() {
             return self.interface_window_event(role, event_loop, event);
         }
         // A key may be another window's of the menu chain.
@@ -35,6 +40,90 @@ impl RinchRuntime {
         for role in [role, target] {
             self.settle_raw_input(role);
         }
+    }
+
+    /// An event the event thread has routed: handled by its mark.
+    fn marked_window_event(
+        &mut self,
+        role: WindowRole,
+        event_loop: &dyn ActiveEventLoop,
+        event: WindowEvent,
+    ) {
+        let mark = self.w(role).app.raw_mark().cloned().unwrap_or_default();
+        let key = matches!(event, WindowEvent::KeyboardInput { .. });
+        if !(key && mark.taken) {
+            let judged = crate::pointer_lock::set_judged(Some(key && mark.lock_escape));
+            self.set_raw_routed(true);
+            self.interface_window_event(role, event_loop, event);
+            self.set_raw_routed(false);
+            crate::pointer_lock::set_judged(judged);
+        }
+        if self.roles().any(|r| r == role) {
+            self.w(role).app.raw_mark_handled();
+            self.settle_raw_input(role);
+        }
+    }
+
+    /// The event thread's word on the events that come next.
+    pub(in crate::shell) fn raw_told(&mut self, event_loop: &dyn ActiveEventLoop, told: RawTold) {
+        match told {
+            RawTold::Mark(id, mark) => {
+                if let Some(role) = self.role_of(id) {
+                    self.raw_mark(role, event_loop, mark);
+                }
+            }
+            RawTold::Lock { serial, now } => {
+                // What moved under the lock as it was.
+                self.flush_pointer_motion(event_loop);
+                crate::shell::pointer_lock::changed_by_event_thread(serial, now);
+            }
+        }
+    }
+
+    pub(super) fn raw_mark(
+        &mut self,
+        role: WindowRole,
+        event_loop: &dyn ActiveEventLoop,
+        mark: RawMark,
+    ) {
+        if self.w(role).app.raw_mark_changes_surfaces(&mark) {
+            self.flush_pointer_motion(event_loop);
+            self.flush_pointer_move(role, event_loop);
+        }
+        if self.roles().any(|r| r == role) {
+            self.w(role).app.take_raw_mark(mark);
+        }
+    }
+
+    /// The turn ends: publish what it changed for the raw surfaces.
+    pub(in crate::shell) fn publish_raw_input(&mut self) {
+        if crate::raw_input::in_use() {
+            for role in self.roles() {
+                self.settle_raw_input(role);
+            }
+        }
+    }
+
+    /// What the interface refuses, for the event thread to refuse as well.
+    fn raw_refusals(&mut self, role: WindowRole) -> Refusals {
+        #[cfg(feature = "file-dialogs")]
+        let dialog = self.file_dialog_holds_input(role);
+        #[cfg(not(feature = "file-dialogs"))]
+        let dialog = false;
+        Refusals {
+            dialog,
+            inspecting: self.inspecting(role),
+            region: self.w(role).input_region_rects(),
+        }
+    }
+
+    /// Whether the next primary press of `role`'s window picks a node.
+    fn inspecting(&self, role: WindowRole) -> bool {
+        role == WindowRole::Main
+            && self
+                .devtools_store
+                .as_ref()
+                .is_some_and(|store| store.inspect_mode.get())
     }
 
     /// What the interface is handed until this is cleared has been routed.
@@ -50,9 +139,19 @@ impl RinchRuntime {
             return;
         }
         let elsewhere = self.in_menu_chain(role);
+        let refusals = self
+            .w(role)
+            .app
+            .raw
+            .remote
+            .is_some()
+            .then(|| self.raw_refusals(role));
         let w = self.w(role);
         let (size, scale) = (w.window_size(), w.scale_factor());
         w.app.raw.keys_elsewhere = elsewhere;
+        if let (Some(remote), Some(refusals)) = (&mut w.app.raw.remote, refusals) {
+            remote.refusals = refusals;
+        }
         if w.app.settle_raw(size, scale)
             && let Some(window) = &w.window
         {
@@ -153,12 +252,7 @@ impl RinchRuntime {
             return false;
         }
         // Inspect mode's click picks a node.
-        let inspecting = role == WindowRole::Main
-            && button == RawButton::Left
-            && self
-                .devtools_store
-                .as_ref()
-                .is_some_and(|store| store.inspect_mode.get());
+        let inspecting = button == RawButton::Left && self.inspecting(role);
         !inspecting && self.w(role).takes_press_at(at.0, at.1)
     }
 }
@@ -167,7 +261,8 @@ impl ShellWindow {
     /// One device motion, to the surface that holds this window's pointer
     /// lock: each as it comes, none summed.
     pub(super) fn route_raw_motion(&mut self, dx: f64, dy: f64) {
-        if crate::raw_input::in_use() {
+        // The event thread has given it to the surface already.
+        if crate::raw_input::in_use() && self.app.raw.remote.is_none() {
             let (size, scale) = (self.window_size(), self.scale_factor());
             self.app.route_raw(RawEvent::Motion(dx, dy), size, scale);
         }

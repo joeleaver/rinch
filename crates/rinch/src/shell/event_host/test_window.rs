@@ -25,9 +25,25 @@ pub(crate) struct TestWindow {
     pub(super) calls: Calls,
     /// What the calls with arguments were given, as `Debug` prints it.
     pub(super) given: Arc<Mutex<Vec<String>>>,
+    /// It grabs the pointer when asked, and counts it.
+    pub(super) grabs: Option<Arc<Mutex<Grabs>>>,
+}
+
+/// How often a [`TestWindow::that_grabs`] took the pointer and gave it back.
+#[derive(Debug, Default)]
+pub(crate) struct Grabs {
+    pub(crate) locks: usize,
+    pub(crate) unlocks: usize,
 }
 
 impl TestWindow {
+    /// A window that can grab the pointer.
+    pub(crate) fn that_grabs(grabs: Arc<Mutex<Grabs>>) -> Self {
+        let mut window = Self::default();
+        window.grabs = Some(grabs);
+        window
+    }
+
     fn asked(&self, name: &'static str) {
         self.calls
             .lock()
@@ -249,7 +265,15 @@ impl Window for TestWindow {
     fn set_cursor_grab(&self, mode: CursorGrabMode) -> Result<(), RequestError> {
         self.asked("set_cursor_grab");
         self.given(&mode);
-        refused()
+        let Some(grabs) = &self.grabs else {
+            return refused();
+        };
+        let mut grabs = grabs.lock().unwrap();
+        match mode {
+            CursorGrabMode::None => grabs.unlocks += 1,
+            _ => grabs.locks += 1,
+        }
+        Ok(())
     }
     fn set_cursor_visible(&self, visible: bool) {
         self.asked("set_cursor_visible");

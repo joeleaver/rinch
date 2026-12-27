@@ -54,6 +54,17 @@ impl ShellWindow {
         }
     }
 
+    /// The region [`Self::takes_press_at`] tests against, for the event
+    /// thread: `None`, the whole window.
+    pub(super) fn input_region_rects(&self) -> Option<Vec<(i32, i32, i32, i32)>> {
+        let current = self.window.as_ref().map(|w| w.raw().id());
+        match &self.applied_region {
+            Some(applied) if Some(applied.window) == current => applied.region.clone(),
+            _ if self.effective_input_region() == InputRegion::None => Some(Vec::new()),
+            _ => None,
+        }
+    }
+
     /// A new mode (`set_input_region_current_window`, a click-through
     /// toggle): computed again and given to the window at the next paint,
     /// which this asks for. `All` and `None` need no layout, so they go out

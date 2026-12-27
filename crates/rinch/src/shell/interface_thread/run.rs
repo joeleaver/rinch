@@ -87,6 +87,7 @@ fn turn_of(
             (ToInterface::Device(device, event), Some(event_loop)) => {
                 runtime.device_event(event_loop, device, event);
             }
+            (ToInterface::Raw(told), Some(event_loop)) => runtime.raw_told(event_loop, told),
             // winit sends nothing before `can_create_surfaces` but wakes.
             (_, None) => {}
         }
@@ -101,4 +102,5 @@ fn turn_of(
         runtime.window_event(event_loop, id, WindowEvent::RedrawRequested);
     }
     runtime.about_to_wait(event_loop);
+    runtime.publish_raw_input();
 }

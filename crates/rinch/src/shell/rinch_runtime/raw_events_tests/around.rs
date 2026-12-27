@@ -3,6 +3,15 @@
 
 use super::*;
 
+crate::shell::event_host::test_host::over_host_window!(
+    a_press_repeated_past_an_overlay_is_heard_once,
+    the_press_that_closes_a_select_list_is_the_surfaces,
+    the_press_that_closes_a_select_list_under_a_lock_is_heard_once,
+    the_touch_that_closes_a_select_list_under_a_lock_is_heard,
+    a_drag_onto_the_surface_is_the_ordinary_handlers,
+    events_handed_to_the_app_itself_are_routed,
+);
+
 /// Where the `<select>` and the draggable box of the page are.
 const SELECT: (f64, f64) = (60.0, 420.0);
 const DRAGGED: (f64, f64) = (220.0, 420.0);
@@ -68,7 +77,7 @@ fn the_press_that_closes_a_select_list_is_the_surfaces() {
 #[test]
 fn the_press_that_closes_a_select_list_under_a_lock_is_heard_once() {
     let mut p = page();
-    test_host::install(Ok(Some(PointerLockMode::Locked)));
+    p.lock_host();
     let control = p.listen(RawInputOptions::default());
     p.click(SELECT);
     assert!(p.rt.main.app.open_select.is_some());
@@ -91,7 +100,7 @@ fn the_press_that_closes_a_select_list_under_a_lock_is_heard_once() {
 #[test]
 fn the_touch_that_closes_a_select_list_under_a_lock_is_heard() {
     let mut p = page();
-    test_host::install(Ok(Some(PointerLockMode::Locked)));
+    p.lock_host();
     let control = p.listen(RawInputOptions::default());
     p.click(SELECT);
     control.request_lock();

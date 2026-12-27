@@ -11,7 +11,7 @@ use std::time::Instant;
 use winit::event::{DeviceEvent, DeviceId, PointerSource, WindowEvent};
 use winit::window::WindowId;
 
-use crate::shell::event_host::{LoopFacts, WindowFacts};
+use crate::shell::event_host::{LoopFacts, WindowFacts, raw::RawTold};
 
 /// From here on a run of moves of one pointer becomes its last one: an
 /// interface that is stuck must not take memory without end.
@@ -26,6 +26,8 @@ pub(super) enum ToInterface {
     /// A window's event, with its facts where the event can change them.
     Window(WindowId, WindowEvent, Option<Box<WindowFacts>>),
     Device(Option<DeviceId>, DeviceEvent),
+    /// What the event thread decided of the raw input that comes next.
+    Raw(RawTold),
 }
 
 #[derive(Default)]

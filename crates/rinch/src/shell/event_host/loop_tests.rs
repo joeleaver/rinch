@@ -133,6 +133,7 @@ impl ActiveEventLoop for FakeLoop {
         Ok(Box::new(TestWindow {
             calls: self.asked.calls.clone(),
             given: Default::default(),
+            grabs: None,
         }))
     }
     fn create_custom_cursor(

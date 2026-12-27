@@ -37,6 +37,8 @@ pub(crate) mod platform;
 #[cfg(feature = "gpu-renderer")]
 pub(crate) mod presenters;
 #[cfg(feature = "windowing")]
+pub(crate) mod raw;
+#[cfg(feature = "windowing")]
 mod window;
 
 #[cfg(all(test, feature = "windowing"))]
@@ -144,6 +146,9 @@ pub(crate) struct EventHost {
     /// The windows a thread of their own presents.
     #[cfg(feature = "gpu-renderer")]
     presenters: presenters::Presenters,
+    /// The raw surface input, and the pointer lock.
+    #[cfg(feature = "windowing")]
+    raw: raw::EventRaw,
 }
 
 #[cfg(feature = "windowing")]
@@ -177,6 +182,7 @@ impl EventHost {
     fn remove_window(&mut self, id: WindowId) {
         #[cfg(feature = "gpu-renderer")]
         self.presenters.window_gone(id);
+        self.raw.window_gone(id, &self.windows);
         drop(self.windows.remove(&id));
     }
 }

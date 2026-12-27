@@ -7,6 +7,14 @@
 //! the app what became of it; [`RinchApp::handle_event`] routes every other
 //! event itself (an embed host's, Android's, a debug client's). Either way a
 //! raw handler has heard an event before the document sees it.
+//!
+//! Where the interface has a thread of its own the router is the event
+//! thread's, and this side only publishes to it (`remote`).
+
+#[cfg(feature = "windowing")]
+mod remote;
+
+use std::sync::Arc;
 
 use peniko::kurbo::Rect;
 use rinch_platform::WHEEL_LINE_PX;
@@ -18,6 +26,8 @@ use crate::raw_input::feed::{WindowMap, feed};
 use crate::raw_input::map::SurfaceMap;
 use crate::raw_input::route::{Facts, KeyInput, Member, Router};
 use crate::raw_input::{RawButton, RawModifiers};
+#[cfg(feature = "windowing")]
+use crate::raw_input::{feed::PrimaryPress, route::Place};
 
 /// What a map was computed from: the hit cache's and the region generation,
 /// and the raw surfaces.
@@ -27,7 +37,7 @@ type MapKey = (u64, u64, Vec<usize>);
 #[derive(Default)]
 pub(crate) struct RawHost {
     router: Router,
-    map: WindowMap,
+    map: Arc<WindowMap>,
     key: Option<MapKey>,
     /// The router has surfaces it told something, or had last time.
     active: bool,
@@ -39,6 +49,9 @@ pub(crate) struct RawHost {
     focus_known: bool,
     /// The keyboard's focus work was done for a key and asks for a frame.
     redraw: bool,
+    /// The event thread routes this window's input, and `router` is unused.
+    #[cfg(feature = "windowing")]
+    pub(crate) remote: Option<remote::Remote>,
 }
 
 impl From<Modifiers> for RawModifiers {
@@ -166,6 +179,10 @@ impl RinchApp {
         window_size: (u32, u32),
         scale: f64,
     ) -> bool {
+        #[cfg(feature = "windowing")]
+        if self.raw.remote.is_some() {
+            return self.inject_raw(event, window_size, scale);
+        }
         // Focus work parked for the next key decides whose key it is.
         if let RawEvent::Key(KeyInput { pressed: true, .. }) = &event
             && self.raw.active
@@ -180,7 +197,7 @@ impl RinchApp {
                 RawEvent::Modifiers(m) => self.raw.router.set_modifiers(m),
                 RawEvent::WindowFocus(f) => {
                     self.raw.focus_known = true;
-                    self.raw.router.window_focus(f, &self.raw.map);
+                    self.raw.router.window_focus(f, &*self.raw.map);
                 }
                 _ => {}
             }
@@ -221,6 +238,13 @@ impl RinchApp {
         window_size: (u32, u32),
         scale: f64,
     ) {
+        #[cfg(feature = "windowing")]
+        if crate::raw_input::in_use() && self.raw.remote.is_some() {
+            if let Some(raw) = raw_event_of(press) {
+                self.repeat_raw_press(raw, window_size, scale);
+            }
+            return;
+        }
         if crate::raw_input::in_use()
             && let Some(raw) = raw_event_of(press)
             && !matches!(&raw, RawEvent::Button { pointer, .. }
@@ -243,20 +267,16 @@ impl RinchApp {
         // The focus changes before the first raw handler were not routed.
         if !std::mem::replace(&mut self.raw.focus_known, true) {
             let focused = self.window_focused;
-            self.raw.router.window_focus(focused, &self.raw.map);
+            self.raw.router.window_focus(focused, &*self.raw.map);
         }
         self.refresh_raw_map(&members, window_size, scale);
-        let keyboard = match self.focus_target {
-            FocusTarget::Surface(id) if self.open_text_menu.is_none() => Some(id),
-            _ => None,
-        };
         let facts = Facts {
             members: members.clone(),
-            keyboard,
+            keyboard: self.raw_keyboard(),
             lock: crate::pointer_lock::lock_for(doc),
             keys_elsewhere: self.raw.keys_elsewhere,
         };
-        self.raw.router.publish(facts, &self.raw.map);
+        self.raw.router.publish(facts, &*self.raw.map);
         let out = self.raw.router.take();
         if !active {
             self.raw.router.forget_held();
@@ -265,9 +285,17 @@ impl RinchApp {
         members
     }
 
+    /// The surface the focus arbiter gives the keyboard.
+    fn raw_keyboard(&self) -> Option<usize> {
+        match self.focus_target {
+            FocusTarget::Surface(id) if self.open_text_menu.is_none() => Some(id),
+            _ => None,
+        }
+    }
+
     fn refresh_raw_map(&mut self, members: &[Member], window_size: (u32, u32), scale: f64) {
-        self.raw.map.menu_open = self.open_text_menu.is_some();
-        self.raw.map.resize_inside = self
+        let menu_open = self.open_text_menu.is_some();
+        let resize_inside = self
             .window_props
             .as_ref()
             .filter(|p| p.borderless && p.resizable)
@@ -277,8 +305,13 @@ impl RinchApp {
                 let inset = inset as f64;
                 Rect::new(inset, inset, w as f64 - inset, h as f64 - inset)
             });
+        // Touched only by a change: the event thread can hold it too.
+        if (self.raw.map.menu_open, self.raw.map.resize_inside) != (menu_open, resize_inside) {
+            let map = Arc::make_mut(&mut self.raw.map);
+            (map.menu_open, map.resize_inside) = (menu_open, resize_inside);
+        }
         let Some(doc) = self.doc.as_ref() else {
-            self.raw.map.surfaces = SurfaceMap::default();
+            Arc::make_mut(&mut self.raw.map).surfaces = SurfaceMap::default();
             self.raw.key = None;
             return;
         };
@@ -287,7 +320,8 @@ impl RinchApp {
         let ids: Vec<usize> = members.iter().map(|m| m.slot.surface).collect();
         let key = (tree.hit_cache.generation(), tree.region_generation, ids);
         if self.raw.key.as_ref() != Some(&key) {
-            self.raw.map.surfaces = super::hit_testing::surface_map(tree, &key.2);
+            Arc::make_mut(&mut self.raw.map).surfaces =
+                super::hit_testing::surface_map(tree, &key.2);
             self.raw.key = Some(key);
         }
     }
@@ -300,6 +334,16 @@ impl RinchApp {
     /// dispatch would hold the pointer before the press gave its surface the
     /// interface's focus.
     pub(crate) fn settle_raw(&mut self, window_size: (u32, u32), scale: f64) -> bool {
+        #[cfg(feature = "windowing")]
+        if self.raw.remote.is_some() {
+            // Whose the next key is must be known there before it comes.
+            if self.raw.active {
+                let (w, h) = Self::layout_viewport(window_size, scale);
+                self.raw.redraw |= self.drain_focus_before_input(w, h);
+            }
+            self.publish_raw_remotely(window_size, scale);
+            return std::mem::take(&mut self.raw.redraw);
+        }
         let members = self.publish_raw(window_size, scale);
         if !members.is_empty() {
             let router = &self.raw.router;

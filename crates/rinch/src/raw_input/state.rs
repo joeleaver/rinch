@@ -55,6 +55,9 @@ pub(crate) struct RawSlot {
     size: AtomicU64,
     /// The thread the surface is on, woken for a wish or a removal.
     home: rinch_core::HostThread,
+    /// Wakes the thread that routes, where that is not the surface's.
+    #[cfg(feature = "windowing")]
+    router: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>>,
     /// A wake waits in the page's queue.
     #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
     host_woken: Arc<AtomicBool>,
@@ -71,6 +74,8 @@ impl RawSlot {
             slow_logged: AtomicBool::new(false),
             size: AtomicU64::new(0),
             home: rinch_core::HostThread::current(),
+            #[cfg(feature = "windowing")]
+            router: std::sync::OnceLock::new(),
             #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
             host_woken: Arc::default(),
         }
@@ -86,15 +91,15 @@ impl RawSlot {
         self.options.keys != RawKeys::None
     }
 
-    /// Whether the raw stream carries what `event` says, so that the ordinary
-    /// handler must not hear it too.
-    pub(crate) fn carries(&self, event: &SurfaceEvent) -> bool {
+    /// Whether the raw stream of a surface carries what `event` says, so that
+    /// the ordinary handler must not hear it too.
+    pub(crate) fn carries(hears_keys: bool, event: &SurfaceEvent) -> bool {
         match event {
             SurfaceEvent::KeyDown(_)
             | SurfaceEvent::KeyUp(_)
             | SurfaceEvent::TextInput(_)
             | SurfaceEvent::FocusGained
-            | SurfaceEvent::FocusLost => self.hears_keys(),
+            | SurfaceEvent::FocusLost => hears_keys,
             SurfaceEvent::MouseDown { .. }
             | SurfaceEvent::MouseMove { .. }
             | SurfaceEvent::MouseUp { .. }
@@ -186,7 +191,20 @@ impl RawSlot {
     /// Wake the surface's thread for a turn, at whose end the wishes and
     /// removals are acted on.
     pub(crate) fn wake(&self) {
+        #[cfg(feature = "windowing")]
+        if let Some(router) = self.router.get() {
+            router();
+        }
         self.at_home(|| ());
+    }
+
+    /// Another thread routes this surface's input and acts on its wishes:
+    /// `wake` wakes it. The first call counts.
+    #[cfg(feature = "windowing")]
+    pub(crate) fn route_elsewhere(&self, wake: impl Fn() + Send + Sync + 'static) {
+        if self.router.get().is_none() {
+            let _ = self.router.set(Box::new(wake));
+        }
     }
 
     /// Run `f` on the surface's thread, in a turn of its own that then acts

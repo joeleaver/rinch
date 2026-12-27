@@ -60,7 +60,7 @@ impl Place for WindowMap {
 }
 
 /// The map for a primary press: a resize edge takes it from what is there.
-struct PrimaryPress<'a>(&'a WindowMap);
+pub(crate) struct PrimaryPress<'a>(pub(crate) &'a WindowMap);
 
 impl Place for PrimaryPress<'_> {
     fn surface_at(&self, at: (f32, f32)) -> Option<usize> {

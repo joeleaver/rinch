@@ -110,9 +110,37 @@ pub(crate) struct Router {
     keys: Vec<HeldKey>,
     modifiers: RawModifiers,
     out: Vec<Delivery>,
+    /// The surface the last press or wheel went to by the map: not one that
+    /// followed a lock or a press before it.
+    landed: Option<usize>,
 }
 
 impl Router {
+    /// The surface the event just routed, a press or a wheel, was over.
+    #[cfg(feature = "windowing")]
+    pub(crate) fn take_landed(&mut self) -> Option<usize> {
+        self.landed.take()
+    }
+
+    /// The surface that has the keyboard, as far as this router knows.
+    #[cfg(feature = "windowing")]
+    pub(crate) fn keyboard(&self) -> Option<usize> {
+        self.keyboard
+    }
+
+    /// The window's pointer lock.
+    #[cfg(feature = "windowing")]
+    pub(crate) fn lock(&self) -> Option<Option<usize>> {
+        self.lock
+    }
+
+    /// The window's pointer lock began, moved or ended.
+    #[cfg(feature = "windowing")]
+    pub(crate) fn set_lock(&mut self, lock: Option<Option<usize>>, place: &dyn Place) {
+        self.lock = lock.filter(|_| !self.blurred);
+        self.settle(place);
+    }
+
     /// The deliveries since the last call, in order.
     pub(crate) fn take(&mut self) -> Vec<Delivery> {
         std::mem::take(&mut self.out)
@@ -501,6 +529,7 @@ impl Router {
             (None, Some(holder)) => holder,
             (None, None) => {
                 let target = place.surface_at(at);
+                self.landed = target;
                 // The interface hears no other button, so none moves its
                 // focus either.
                 if matches!(
@@ -547,7 +576,10 @@ impl Router {
     pub(crate) fn wheel(&mut self, delta: (f32, f32), at: (f32, f32), place: &dyn Place) {
         let target = match self.lock {
             Some(holder) => holder,
-            None => place.surface_at(at),
+            None => {
+                self.landed = place.surface_at(at);
+                self.landed
+            }
         };
         if let Some(id) = target {
             let at = if self.lock.is_some() {
@@ -585,6 +617,7 @@ impl Router {
             }
             let owner = place.surface_at(at);
             if self.lock.is_none() {
+                self.landed = owner;
                 self.press_takes_keyboard(owner, place);
             }
             let mut touch = Touch {

@@ -97,21 +97,25 @@ fn what_the_stream_carries_is_kept_from_the_ordinary_handler() {
         SurfaceEvent::FocusLost,
     ];
     for event in &keyboard {
-        assert!(shared.carries(event), "{event:?}");
-        assert!(!none.carries(event), "{event:?}");
+        assert!(RawSlot::carries(shared.hears_keys(), event), "{event:?}");
+        assert!(!RawSlot::carries(none.hears_keys(), event), "{event:?}");
     }
     let pinch = SurfaceEvent::Pinch {
         x: 0.0,
         y: 0.0,
         scale: 1.0,
     };
-    assert!(!shared.carries(&pinch));
+    assert!(!RawSlot::carries(shared.hears_keys(), &pinch));
     for event in [
         SurfaceEvent::MouseMove { x: 0.0, y: 0.0 },
         SurfaceEvent::PointerMotion { dx: 1.0, dy: 0.0 },
         SurfaceEvent::MouseLeave,
     ] {
-        assert!(shared.carries(&event) && none.carries(&event), "{event:?}");
+        assert!(
+            RawSlot::carries(shared.hears_keys(), &event)
+                && RawSlot::carries(none.hears_keys(), &event),
+            "{event:?}"
+        );
     }
 }
 
