@@ -366,7 +366,10 @@ impl SplitFrame {
                 None => None,
             };
             self.kept.retain(|k| k.surface_id != s.surface_id);
-            self.kept.push(Arc::new(Kept {
+            // `Arc`, so that a frame can go to another thread on the desktop; on
+            // the web wgpu's types are neither `Send` nor `Sync`.
+            #[allow(clippy::arc_with_non_send_sync)]
+            let kept = Arc::new(Kept {
                 surface_id: s.surface_id,
                 region: s.region,
                 device_from_image: s.device_from_image,
@@ -377,7 +380,8 @@ impl SplitFrame {
                 above_in,
                 above_out,
                 base,
-            }));
+            });
+            self.kept.push(kept);
         }
         // The scratch target is kept only at the size the kept slices need
         // (D6 counts that size): nothing split, or a larger target left by a
