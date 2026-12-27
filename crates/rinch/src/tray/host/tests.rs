@@ -299,3 +299,37 @@ fn a_menu_set_during_a_swap_is_the_one_that_works() {
     assert!(dispatch_menu_event(&shown()[0].0));
     assert_eq!((outer.get(), inner.get()), (0, 1));
 }
+
+/// App code a swap lets in that drops the tray: the icon goes. The table is
+/// free while the swap runs.
+#[test]
+fn a_tray_dropped_during_a_swap_goes() {
+    let icon_gone = Arc::new(AtomicBool::new(false));
+    let gone = icon_gone.clone();
+    let mut plan = plan("tip");
+    plan.tell = Box::new(move |there| gone.store(!there, Ordering::SeqCst));
+    let tray = HostedTray::build(plan, None, create).unwrap();
+    let (runs, menu) = counting();
+    let other = tray_with(menu);
+    LET_IN.set(Some(Box::new(move || drop(tray))));
+    other.set_menu(Some(counting().1));
+    assert!(icon_gone.load(Ordering::SeqCst));
+    assert_eq!(runs.get(), 0);
+}
+
+/// `std::process::exit` from a Quit item runs the thread-local destructors on
+/// Windows: the table must not take the icons, or the menus, down with it.
+#[test]
+fn a_threads_end_makes_no_call_into_the_system() {
+    let icon_gone = Arc::new(AtomicBool::new(false));
+    let gone = icon_gone.clone();
+    std::thread::spawn(move || {
+        let mut plan = plan("tip");
+        plan.tell = Box::new(move |there| gone.store(!there, Ordering::SeqCst));
+        // `exit` drops nothing the app holds.
+        std::mem::forget(HostedTray::build(plan, None, create).unwrap());
+    })
+    .join()
+    .unwrap();
+    assert!(!icon_gone.load(Ordering::SeqCst));
+}

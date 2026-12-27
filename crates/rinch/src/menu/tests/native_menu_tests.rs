@@ -119,6 +119,43 @@ fn a_plan_says_what_the_menu_said() {
     assert_eq!((&*more[1].label, more[1].enabled), ("Off", false));
 }
 
+/// The OS matches a window bar's chords once the bar is attached, never a
+/// tray's: rinch keeps matching those (#1170).
+#[test]
+fn only_a_window_bars_chords_are_the_systems() {
+    let menu = || {
+        Menu::new().item(
+            MenuItem::new("Go")
+                .shortcut("Ctrl+Shift+F9")
+                .on_click(|| {}),
+        )
+    };
+    let native = |planned: &Planned| {
+        let id = &items(&planned.plan)[0].id;
+        MENU_SHORTCUTS.with_borrow(|entries| {
+            let entry = entries.iter().find(|e| e.menu_id == *id);
+            entry.expect("registered").native_bar
+        })
+    };
+    assert!(!native(&Planned::tray(menu())));
+    assert!(native(&Planned::bar(vec![("File", menu())])));
+}
+
+/// A greyed-out item registers neither its callback nor its chord.
+#[test]
+fn a_disabled_item_is_planned_and_not_registered() {
+    let (runs, cb) = probe();
+    let item = MenuItem::new("Off")
+        .shortcut("Ctrl+Shift+F9")
+        .enabled(false)
+        .on_click(move || cb());
+    let planned = Planned::tray(Menu::new().item(item));
+    let id = items(&planned.plan)[0].id.clone();
+    assert!(!dispatch_menu_event(&id));
+    assert_eq!(runs.get(), 0);
+    assert!(MENU_SHORTCUTS.with_borrow(|entries| entries.iter().all(|e| e.menu_id != id)));
+}
+
 /// The ids round trip: what a click on muda's own item reports runs that
 /// item's callback on the interface, and only that one.
 #[test]

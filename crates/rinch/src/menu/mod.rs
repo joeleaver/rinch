@@ -21,8 +21,8 @@
 //! native toolkit: the plans of the native menus (`plan`, which
 //! `build_native_menu_bar` and `build_native_menu` send to the event thread),
 //! the muda objects built from them there (`host`), the accelerator
-//! conversion, the muda event handler and window attachment. On Linux and the BSDs muda links GTK 3, so a build
-//! without `native-menus` (`windowing` alone, #2435) does not; its window's
+//! conversion, the muda event handler and window attachment. On Linux and the
+//! BSDs muda links GTK 3, so a build without `native-menus` (`windowing` alone, #2435) does not; its window's
 //! [`Menu`](crate::menu::Menu) is the DOM bar on every platform, with its
 //! chords armed through
 //! [`register_menu_shortcuts`](crate::menu::register_menu_shortcuts) as on

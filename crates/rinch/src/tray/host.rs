@@ -15,6 +15,7 @@ use crate::menu::{Menu, MenuRegistration, NativeMenu, build_native_menu, host::M
 use crate::shell::event_host::{LoopGone, ask_event_thread, on_event_thread};
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::mem::ManuallyDrop;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -45,11 +46,17 @@ pub(super) type Create = fn(TrayPlan, Option<muda::Menu>) -> TrayResult<Rc<dyn N
 type TrayKey = u64;
 
 thread_local! {
-    static TRAYS: RefCell<HashMap<TrayKey, Rc<dyn NativeTray>>> = RefCell::new(HashMap::new());
+    static TRAYS: Table = Table::default();
 }
 
+/// Not dropped with the thread, like the menus' (`menu::host`): only dropping
+/// the [`HostedTray`] takes an icon away.
+type Table = ManuallyDrop<RefCell<HashMap<TrayKey, Rc<dyn NativeTray>>>>;
+
+const _: () = assert!(!std::mem::needs_drop::<Table>());
+
 fn tray(key: TrayKey) -> Option<Rc<dyn NativeTray>> {
-    TRAYS.with_borrow(|trays| trays.get(&key).cloned())
+    TRAYS.with(|trays| trays.borrow().get(&key).cloned())
 }
 
 fn muda_menu(key: Option<MenuKey>) -> Option<muda::Menu> {
@@ -85,7 +92,7 @@ impl HostedTray {
         let menu_key = menu.as_ref().map(|(menu, _)| menu.key());
         ask_event_thread(move |_| {
             let tray = create(plan, muda_menu(menu_key))?;
-            TRAYS.with_borrow_mut(|trays| trays.insert(key, tray));
+            TRAYS.with(|trays| trays.borrow_mut().insert(key, tray));
             Ok(())
         })
         .unwrap_or_else(|gone: LoopGone| Err(TrayError::CreateFailed(gone.to_string())))?;
@@ -130,10 +137,9 @@ impl Drop for HostedTray {
     fn drop(&mut self) {
         let key = self.key;
         // The icon first, the callbacks after: this waits until the icon is
-        // gone, and `menu` drops once it returns. `try_with`: a tray kept in
-        // a thread-local may outlive the table.
+        // gone, and `menu` drops once it returns.
         let _ = ask_event_thread(move |_| {
-            let tray = TRAYS.try_with(|trays| trays.try_borrow_mut().ok()?.remove(&key));
+            let tray = TRAYS.with(|trays| trays.borrow_mut().remove(&key));
             // Outside the borrow.
             drop(tray);
         });

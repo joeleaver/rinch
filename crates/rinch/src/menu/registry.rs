@@ -11,7 +11,8 @@ use super::*;
 /// [`Rc::ptr_eq`]. That is the only reliable discriminator here: the ids come
 /// from different sources with different shapes — a native item's
 /// `rinch-menu-{N}` (`plan::next_native_id`), the ksni backend's monotonic
-/// `ksni-{N}` counter, the DOM bar's `menu-bar-{N}` — and they share one map, so nothing about the key itself can be assumed.
+/// `ksni-{N}` counter, the DOM bar's `menu-bar-{N}` — and they share one map,
+/// so nothing about the key itself can be assumed.
 pub(super) struct MenuCallback {
     /// See [`MenuItem::callback_owner`]. `None` means app lifetime.
     owner: Option<Owner>,
@@ -289,8 +290,8 @@ pub(crate) fn dispatch_menu_event(menu_id: &str) -> bool {
 ///
 /// The one copy of "only reclaim what is still yours", shared by
 /// [`prune_callback`] and [`MenuRegistration::drop`]. Menu ids come from
-/// several sources (`rinch-menu-{N}`, the ksni backend's `ksni-{N}`) into one map, so identity — not the key — is the discriminator:
-/// without it an earlier release would clobber a later registration.
+/// several sources (`rinch-menu-{N}`, the ksni backend's `ksni-{N}`) into one map,
+/// so identity — not the key — is the discriminator: without it an earlier release would clobber a later registration.
 pub(super) fn take_callback_if_ours(
     map: &mut HashMap<String, Rc<MenuCallback>>,
     menu_id: &str,

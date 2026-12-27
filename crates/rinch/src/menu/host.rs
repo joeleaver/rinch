@@ -8,6 +8,7 @@
 use super::plan::{MenuPlan, PlanEntry, PlanItem};
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::mem::ManuallyDrop;
 
 /// Names a menu in the event thread's table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -22,10 +23,18 @@ struct Hosted {
 
 thread_local! {
     /// No call into muda is made while this is borrowed: on Windows one can
-    /// let in messages that come back here. `try_with` where a menu can go at
-    /// the thread's end, after the table.
-    static MENUS: RefCell<HashMap<MenuKey, Hosted>> = RefCell::new(HashMap::new());
+    /// let in messages that come back here.
+    static MENUS: Table = Table::default();
 }
+
+/// Not dropped with the thread. An app's Quit item may call
+/// `std::process::exit`, which on Windows runs the thread-local destructors:
+/// dropping an attached bar there resizes the window, and the message reaches
+/// window procedures whose own thread-locals have gone. Only [`remove`] drops
+/// a menu.
+type Table = ManuallyDrop<RefCell<HashMap<MenuKey, Hosted>>>;
+
+const _: () = assert!(!std::mem::needs_drop::<Table>());
 
 /// Build `plan` and keep it as `key`.
 pub(super) fn build(key: MenuKey, plan: MenuPlan) {
@@ -34,13 +43,13 @@ pub(super) fn build(key: MenuKey, plan: MenuPlan) {
     for entry in plan.entries {
         let _ = menu.append(&*build_entry(entry, &mut checks));
     }
-    MENUS.with_borrow_mut(|menus| menus.insert(key, Hosted { menu, checks }));
+    MENUS.with(|menus| menus.borrow_mut().insert(key, Hosted { menu, checks }));
 }
 
 /// Keep a menu the app built with muda itself, which moves its own marks.
 pub(super) fn adopt(key: MenuKey, menu: muda::Menu) {
     let checks = HashMap::new();
-    MENUS.with_borrow_mut(|menus| menus.insert(key, Hosted { menu, checks }));
+    MENUS.with(|menus| menus.borrow_mut().insert(key, Hosted { menu, checks }));
 }
 
 fn build_entry(
@@ -84,7 +93,7 @@ fn build_item(
 
 /// Mark item `id` of `key` as `on` says. Nothing for a menu that is gone.
 pub(super) fn set_checked(key: MenuKey, id: &str, on: bool) {
-    let check = MENUS.with_borrow(|menus| menus.get(&key)?.checks.get(id).cloned());
+    let check = MENUS.with(|menus| menus.borrow().get(&key)?.checks.get(id).cloned());
     if let Some(check) = check {
         check.set_checked(on);
     }
@@ -92,7 +101,7 @@ pub(super) fn set_checked(key: MenuKey, id: &str, on: bool) {
 
 /// Let go of `key`. A tray that shows the menu holds it until it has the next.
 pub(super) fn remove(key: MenuKey) {
-    let removed = MENUS.try_with(|menus| menus.try_borrow_mut().ok()?.remove(&key));
+    let removed = MENUS.with(|menus| menus.borrow_mut().remove(&key));
     // Outside the borrow: the last handle destroys the menu, a call into the OS.
     drop(removed);
 }
@@ -103,5 +112,5 @@ pub(super) fn remove(key: MenuKey) {
     allow(dead_code, reason = "Linux shows no native menu")
 )]
 pub(crate) fn menu(key: MenuKey) -> Option<muda::Menu> {
-    MENUS.with_borrow(|menus| menus.get(&key).map(|hosted| hosted.menu.clone()))
+    MENUS.with(|menus| menus.borrow().get(&key).map(|hosted| hosted.menu.clone()))
 }

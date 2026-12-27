@@ -73,6 +73,10 @@ the interface thread, so nothing muda holds captures either:
 - `menu/host.rs`, the event thread's half: builds the plan, and keeps the
   `muda::Menu` and its check items in a thread-local table by `MenuKey`. No call
   into muda is made with the table borrowed.
+  The table is never dropped with its thread: a Quit item's
+  `std::process::exit` runs thread-local destructors on Windows, and dropping
+  an attached bar there sends the window messages whose handlers' own
+  thread-locals are gone. The tray's table is the same.
 - `menu/native.rs`, the interface's: `NativeMenu` is a key whose drop posts the
   removal. `send` has a watcher per check item; a signal's write posts one
   `host::set_checked` per item, an unchanged mark included, because muda has
@@ -85,7 +89,6 @@ the interface thread, so nothing muda holds captures either:
 With one thread each command runs in place, so the order of calls is what it was.
 Pins: `menu/tests/native_menu_tests.rs`, on real muda objects behind a second
 thread (`TestHost`).
-
 
 **Callback lifetime (#183).** A callback belongs to the component that *created*
 it — the scope rendering when `on_click` was called, where the closure captured
