@@ -12,14 +12,14 @@ use crate::app::GpuFrame;
 use crate::shell::desktop::WgpuRenderer;
 use crate::shell::split_frame::SplitChange;
 
-/// A desktop window's surface is made, configured, acquired from and
-/// presented in this module alone. Android and the web have loops of their
-/// own, and `gpu_submit` is the gate every configure goes through (#3891; its
-/// own test looks for a configure past it).
+/// A desktop window's surface is configured, acquired from and presented in
+/// this module alone (the event thread makes it: `event_host::platform`).
+/// Android and the web have loops of their own, and `gpu_submit` is the gate
+/// every configure goes through (#3891; its own test looks for a configure
+/// past it).
 #[test]
 fn only_the_presenter_touches_a_windows_surface() {
-    const CALLS: [&str; 6] = [
-        ".create_surface",
+    const CALLS: [&str; 5] = [
         ".get_capabilities(",
         ".get_current_texture(",
         "gpu_submit::configure(",
@@ -53,7 +53,7 @@ fn only_the_presenter_touches_a_windows_surface() {
     }
     assert!(strays.is_empty(), "outside the presenter: {strays:#?}");
     // The spellings looked for are the ones in use.
-    assert_eq!(here, [1, 1, 1, 1, 1, 0], "{CALLS:?}");
+    assert_eq!(here, [1, 1, 1, 1, 0], "{CALLS:?}");
 }
 
 const SIZE: u32 = 64;

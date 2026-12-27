@@ -3,8 +3,9 @@
 //! gesture, `set_current_window_size`, and a limit changed while it is open,
 //! at the app's zoom. Driven without a compositor, with a fake OS window.
 
-use super::super::fake_os_window::FakeOsWindow;
+use super::super::fake_os_window::{FakeOsWindow, with_fake};
 use super::*;
+use crate::shell::event_host::test_host::over_host_window;
 use rinch_core::element::WindowProps;
 use winit::dpi::{LogicalSize, Size};
 
@@ -39,15 +40,17 @@ fn logical(width: f64, height: f64) -> Option<Size> {
 }
 
 /// Give `rt`'s main window a fake OS window at display scale `os` with a
-/// surface of `size` physical px; answers it, to read what it was asked.
-fn with_os_window(rt: &mut RinchRuntime, os: f64, size: (u32, u32)) -> &FakeOsWindow {
-    rt.main.window = Some(WinitWindow::new(Box::new(FakeOsWindow::new(os, size))));
-    fake(rt)
+/// surface of `size` physical px.
+fn with_os_window(rt: &mut RinchRuntime, os: f64, size: (u32, u32)) {
+    rt.main.window = Some(FakeOsWindow::new(os, size).into_window());
 }
 
-fn fake(rt: &RinchRuntime) -> &FakeOsWindow {
-    let raw = rt.main.window.as_ref().expect("a window").raw();
-    raw.cast_ref::<FakeOsWindow>().expect("the fake")
+/// What `rt`'s fake OS window was asked: `f` reads it.
+fn fake<R: Send + 'static>(
+    rt: &RinchRuntime,
+    f: impl FnOnce(&FakeOsWindow) -> R + Send + 'static,
+) -> R {
+    with_fake(rt.main.window.as_ref().expect("a window").raw(), f)
 }
 
 fn attributes(rt: &mut RinchRuntime, first: bool) -> WindowAttributes {
@@ -101,7 +104,7 @@ fn a_size_asked_for_is_kept_inside_the_limits() {
     with_os_window(&mut rt, 2.0, (1600, 1200));
     assert_eq!(rt.main.ask_window_size(5000.0, 700.0), None);
     assert_eq!(
-        *fake(&rt).requested.lock().unwrap(),
+        fake(&rt, |w| w.requested.lock().unwrap().clone()),
         vec![Size::Logical(LogicalSize::new(1200.0, 700.0))]
     );
 }
@@ -134,15 +137,15 @@ fn a_live_window_takes_its_limits_and_is_resized_into_them() {
         Some((400.0, 1000.0)),
     );
     assert_eq!(rt.main.apply_size_limits(), Some((600.0, 600.0)));
-    let w = fake(&rt);
+    let (min_sizes, max_sizes) = fake(&rt, |w| {
+        let sizes = (w.min_sizes.lock().unwrap(), w.max_sizes.lock().unwrap());
+        (sizes.0.clone(), sizes.1.clone())
+    });
     assert_eq!(
-        *w.min_sizes.lock().unwrap(),
+        min_sizes,
         vec![None, logical(1000.0, 500.0), logical(1500.0, 750.0), None]
     );
-    assert_eq!(
-        *w.max_sizes.lock().unwrap(),
-        vec![None, None, None, logical(600.0, 1500.0)]
-    );
+    assert_eq!(max_sizes, vec![None, None, None, logical(600.0, 1500.0)]);
 }
 
 /// A window that is not resizable keeps winit's hold on its size (its size
@@ -160,9 +163,12 @@ fn a_window_that_is_not_resizable_keeps_winits_hold_on_its_size() {
     assert_eq!(attrs.surface_size, logical(1000.0, 600.0));
     with_os_window(&mut rt, 1.0, (800, 600));
     assert_eq!(rt.main.apply_size_limits(), Some((1000.0, 600.0)));
-    let w = fake(&rt);
-    assert!(w.min_sizes.lock().unwrap().is_empty());
-    assert!(w.max_sizes.lock().unwrap().is_empty());
+    let (min_sizes, max_sizes) = fake(&rt, |w| {
+        let sizes = (w.min_sizes.lock().unwrap(), w.max_sizes.lock().unwrap());
+        (sizes.0.clone(), sizes.1.clone())
+    });
+    assert!(min_sizes.is_empty());
+    assert!(max_sizes.is_empty());
 }
 
 /// rinch's own resize path: a layer surface's resize edge (a borderless
@@ -193,4 +199,11 @@ fn a_layer_surfaces_resize_gesture_stops_at_the_limits() {
         rt.main.follow_layer_gesture((-2000.0, -2000.0)),
         Some(Some((150.0, 150.0)))
     );
+}
+
+over_host_window! {
+    a_size_asked_for_is_kept_inside_the_limits,
+    a_live_window_takes_its_limits_and_is_resized_into_them,
+    a_window_that_is_not_resizable_keeps_winits_hold_on_its_size,
+    a_layer_surfaces_resize_gesture_stops_at_the_limits,
 }

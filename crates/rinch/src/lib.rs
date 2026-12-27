@@ -195,6 +195,19 @@ pub mod reduced_motion;
 pub mod render_surface;
 #[cfg(any(feature = "windowing", feature = "android"))]
 pub mod shell;
+/// A build without windows has no shell, but its native dialogs, hotkeys and
+/// notifications still belong to the operating system's main thread.
+#[cfg(all(
+    not(any(feature = "windowing", feature = "android")),
+    any(
+        feature = "file-dialogs",
+        feature = "global-hotkeys",
+        feature = "notifications"
+    )
+))]
+mod shell {
+    pub(crate) mod event_host;
+}
 #[cfg(feature = "windowing")]
 pub(crate) mod size_limits;
 /// The split-layer compositor and a window's split surfaces (#1865), shared

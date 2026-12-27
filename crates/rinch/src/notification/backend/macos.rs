@@ -3,7 +3,8 @@
 //!
 //! Every call here is asynchronous on the system's side — authorisation and
 //! delivery answer through completion handlers on a queue of the system's —
-//! so `show` runs on the calling thread and never waits.
+//! so `show` never waits. The calls are posted to the event thread
+//! (`shell::event_host`), AppKit's main thread.
 //!
 //! The framework works only for a process with a bundle identifier (an `.app`
 //! bundle); unbundled, `currentNotificationCenter` raises an Objective-C
@@ -63,6 +64,7 @@ use super::apple_pending::{Pending, add_unless_closed};
 use crate::notification::{
     Backend, Capabilities, DismissReason, Event, NotificationError, Reply, Request, Sink,
 };
+use crate::shell::event_host::on_event_thread;
 
 #[link(name = "UserNotifications", kind = "framework")]
 unsafe extern "C" {}
@@ -232,87 +234,94 @@ fn center() -> *mut AnyObject {
 
 impl Backend for UserNotificationsBackend {
     fn show(&self, req: Request) -> Result<(), NotificationError> {
-        autoreleasepool(|_| {
-            let center = center();
-            let id = req.id;
-            pending().shown(id);
-            let block = RcBlock::new(move |granted: Bool, error: *mut AnyObject| {
-                if !granted.as_bool() {
-                    // Closed meanwhile: it is gone, and its callbacks with it.
-                    if !pending().take(id) {
-                        return;
-                    }
-                    let err = if error.is_null() {
-                        NotificationError::PermissionDenied
-                    } else {
-                        // SAFETY: an NSError from the framework.
-                        let code: isize = unsafe { msg_send![error, code] };
-                        // UNErrorCodeNotificationsNotAllowed
-                        if code == 1 {
-                            NotificationError::PermissionDenied
-                        } else {
-                            NotificationError::Platform(unsafe { error_description(error) })
-                        }
-                    };
-                    sink(id, Event::Failed(err));
-                    return;
-                }
-                match category_for(&req.actions, req.wants_dismiss) {
-                    None => autoreleasepool(|_| add_request(&req, None)),
-                    Some(category) => {
-                        autoreleasepool(|_| register_category_then_add(req.clone(), category))
-                    }
-                }
-            });
-            // SAFETY: the center is live; the block is copied by the
-            // framework before this returns.
-            unsafe {
-                let _: () = msg_send![
-                    center,
-                    requestAuthorizationWithOptions: AUTH_OPTIONS,
-                    completionHandler: &*block
-                ];
-            }
-        });
+        on_event_thread(move |_| show_here(req));
         Ok(())
     }
 
     fn close(&self, id: u64) {
-        let was_pending = {
-            let mut pending = pending();
-            let was_pending = pending.close(id);
-            if !was_pending {
-                // Added already (or never shown): remove it from the center,
-                // under the lock so this follows the add (module docs).
-                autoreleasepool(|_| {
-                    let center = center();
-                    // SAFETY: an array of one NSString identifier.
-                    unsafe {
-                        let ident = ns_string(&identifier(id));
-                        let ids: *mut AnyObject =
-                            msg_send![class!(NSArray), arrayWithObject: ident];
-                        let _: () =
-                            msg_send![center, removeDeliveredNotificationsWithIdentifiers: ids];
-                        let _: () = msg_send![
-                            center,
-                            removePendingNotificationRequestsWithIdentifiers: ids
-                        ];
-                    }
-                });
-            }
-            was_pending
-        };
-        if was_pending {
-            // Not added yet: drop it if it waits for its category, so the
-            // write neither adds it nor keeps the category for it.
-            registry().cancel(|req| req.id == id);
-        }
-        sink(id, Event::Dismissed(DismissReason::Closed));
+        on_event_thread(move |_| close_here(id));
     }
 
     fn capabilities(&self, reply: Reply) {
         reply.send(Ok(Capabilities::with_actions(None)));
     }
+}
+
+/// Ask for the permission to show `req`, and show it once it is given.
+fn show_here(req: Request) {
+    autoreleasepool(|_| {
+        let center = center();
+        let id = req.id;
+        pending().shown(id);
+        let block = RcBlock::new(move |granted: Bool, error: *mut AnyObject| {
+            if !granted.as_bool() {
+                // Closed meanwhile: it is gone, and its callbacks with it.
+                if !pending().take(id) {
+                    return;
+                }
+                let err = if error.is_null() {
+                    NotificationError::PermissionDenied
+                } else {
+                    // SAFETY: an NSError from the framework.
+                    let code: isize = unsafe { msg_send![error, code] };
+                    // UNErrorCodeNotificationsNotAllowed
+                    if code == 1 {
+                        NotificationError::PermissionDenied
+                    } else {
+                        NotificationError::Platform(unsafe { error_description(error) })
+                    }
+                };
+                sink(id, Event::Failed(err));
+                return;
+            }
+            match category_for(&req.actions, req.wants_dismiss) {
+                None => autoreleasepool(|_| add_request(&req, None)),
+                Some(category) => {
+                    autoreleasepool(|_| register_category_then_add(req.clone(), category))
+                }
+            }
+        });
+        // SAFETY: the center is live; the block is copied by the
+        // framework before this returns.
+        unsafe {
+            let _: () = msg_send![
+                center,
+                requestAuthorizationWithOptions: AUTH_OPTIONS,
+                completionHandler: &*block
+            ];
+        }
+    });
+}
+
+fn close_here(id: u64) {
+    let was_pending = {
+        let mut pending = pending();
+        let was_pending = pending.close(id);
+        if !was_pending {
+            // Added already (or never shown): remove it from the center,
+            // under the lock so this follows the add (module docs).
+            autoreleasepool(|_| {
+                let center = center();
+                // SAFETY: an array of one NSString identifier.
+                unsafe {
+                    let ident = ns_string(&identifier(id));
+                    let ids: *mut AnyObject = msg_send![class!(NSArray), arrayWithObject: ident];
+                    let _: () = msg_send![center, removeDeliveredNotificationsWithIdentifiers: ids];
+                    let _: () = msg_send![
+                        center,
+                        removePendingNotificationRequestsWithIdentifiers: ids
+                    ];
+                }
+            });
+        }
+        was_pending
+    };
+    if was_pending {
+        // Not added yet: drop it if it waits for its category, so the
+        // write neither adds it nor keeps the category for it.
+        registry().cancel(|req| req.id == id);
+    }
+    sink(id, Event::Dismissed(DismissReason::Closed));
 }
 
 /// An autoreleased `UNNotificationCategory` for `category`: a button per

@@ -251,20 +251,16 @@ pub(crate) fn install_menu_event_handler() {
 /// rinch's own registry on one, rather than losing it to neither path.
 #[cfg(all(feature = "native-menus", target_os = "windows"))]
 pub(crate) fn attach_menu_to_window(menu: &muda::Menu, window: &dyn winit::window::Window) {
-    use winit::raw_window_handle::HasWindowHandle;
     if MENU_BAR_IN_DOCUMENT.with(|f| f.get()) {
         return;
     }
-    if let Ok(handle) = window.window_handle() {
-        if let winit::raw_window_handle::RawWindowHandle::Win32(win32) = handle.as_raw() {
-            let hwnd = win32.hwnd.get();
-            // Safety: hwnd is a valid window handle from winit, and we're on the main thread.
-            let attached = unsafe { menu.init_for_hwnd(hwnd) };
-            if attached.is_ok() {
-                mark_native_accelerator_attached();
-            } else {
-                clear_native_accelerator_attached();
-            }
+    if let Some(hwnd) = crate::shell::event_host::platform::win32_hwnd(window) {
+        // Safety: hwnd is a valid window handle from winit, and we're on the main thread.
+        let attached = unsafe { menu.init_for_hwnd(hwnd) };
+        if attached.is_ok() {
+            mark_native_accelerator_attached();
+        } else {
+            clear_native_accelerator_attached();
         }
     }
 }
@@ -274,13 +270,10 @@ pub(crate) fn attach_menu_to_window(menu: &muda::Menu, window: &dyn winit::windo
 /// has, and Windows may hand the destroyed window's HWND to the next one.
 #[cfg(all(feature = "native-menus", target_os = "windows"))]
 pub(crate) fn detach_menu_from_window(menu: &muda::Menu, window: &dyn winit::window::Window) {
-    use winit::raw_window_handle::HasWindowHandle;
-    if let Ok(handle) = window.window_handle()
-        && let winit::raw_window_handle::RawWindowHandle::Win32(win32) = handle.as_raw()
-    {
+    if let Some(hwnd) = crate::shell::event_host::platform::win32_hwnd(window) {
         // Safety: the HWND is still valid (the window is dropped after this),
         // and we are on the main thread.
-        let _ = unsafe { menu.remove_for_hwnd(win32.hwnd.get()) };
+        let _ = unsafe { menu.remove_for_hwnd(hwnd) };
         clear_native_accelerator_attached();
     }
 }

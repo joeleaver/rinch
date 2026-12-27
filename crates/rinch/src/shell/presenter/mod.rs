@@ -1,6 +1,6 @@
 //! Presenting a window's frames (#3894, stage P1 of
 //! `docs/design/interface-threads.md`): all that touches a window's
-//! `wgpu::Surface`.
+//! `wgpu::Surface` once `event_host::platform::gpu_surface` has made it.
 //!
 //! The renderer ([`WgpuRenderer`](crate::shell::desktop::WgpuRenderer))
 //! paints the interface and makes a [`UiFrame`] of it; the window's
@@ -26,7 +26,7 @@ mod tests;
 mod ui_frame;
 
 pub(crate) use present::{FrameWork, Outcome};
-pub(crate) use surface::{detached_configuration, surface_configuration, window_surface};
+pub(crate) use surface::{detached_configuration, surface_configuration};
 pub(crate) use ui_frame::UiFrame;
 
 /// A window's surface, its configuration, and what composites frames for it.

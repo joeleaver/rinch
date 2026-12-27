@@ -15,6 +15,9 @@ pub mod desktop;
 pub mod devtools_css;
 pub mod devtools_panel;
 pub mod devtools_store;
+// The seam to the operating system's event loop (#3893). `lib.rs` declares it
+// for a build without windows, whose dialogs go through it too.
+pub(crate) mod event_host;
 // GPU presents paced by Wayland frame callbacks (#2669).
 #[cfg(feature = "gpu-renderer")]
 pub(crate) mod frame_pacing;

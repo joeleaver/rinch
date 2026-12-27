@@ -34,7 +34,7 @@ thread_local! {
 /// top-left less the left and top `_NET_FRAME_EXTENTS` the window manager
 /// published. `Ok(None)` when `window` is not an X11 window or no
 /// extents are published.
-pub(super) fn frame_origin(
+pub(crate) fn frame_origin(
     window: &dyn Window,
 ) -> Result<Option<(i32, i32)>, Box<dyn std::error::Error>> {
     let Some(xid) = xid_of(window)? else {
@@ -134,7 +134,7 @@ pub(crate) fn crtc_rect(crtc: u32) -> Result<Option<CrtcRect>, Box<dyn std::erro
 /// height; empty passes every pointer event through) or none (`None`, the
 /// default: the whole window takes the pointer). `Ok(false)` when
 /// `window` is not an X11 window.
-pub(super) fn set_input_shape(
+pub(crate) fn set_input_shape(
     window: &dyn Window,
     rects: Option<&[(i32, i32, i32, i32)]>,
 ) -> Result<bool, Box<dyn std::error::Error>> {
@@ -206,7 +206,7 @@ pub(crate) fn set_input_shape_on<C: Connection + RequestConnection>(
 /// window, before it is mapped. A separate connection: the properties
 /// live on the server, and the round trip at the end makes sure the
 /// server has them before winit's own connection maps the window.
-pub(super) fn set_hints(
+pub(crate) fn set_hints(
     window: &dyn Window,
     no_input: bool,
     skip_taskbar: bool,

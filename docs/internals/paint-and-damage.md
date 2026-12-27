@@ -119,7 +119,8 @@ it owns Vello, the UI texture, the partial-frame target, the split slices and
 the frames in flight. `WindowPresenter` (`shell/presenter/`) owns the window's
 `wgpu::Surface`, its configuration and present modes, the compositors, the
 composited texture and the frame pacing, and is the only desktop code that
-calls the surface (`presenter::tests` scans for that). Between them goes a
+calls the surface (`presenter::tests` scans for that) once the event thread has
+made it (`event_host::platform::gpu_surface`). Between them goes a
 `UiFrame`: the UI texture, the base colour, the layers and a `SplitSnapshot`
 (the kept slices, shared by `Arc`, and the textures drawn between them). It is
 owned and `Send`, checked at compile time. `WgpuRenderer::present` makes it and

@@ -16,9 +16,7 @@ use super::{
 #[cfg(test)]
 use crate::device_life::DeviceLife;
 use crate::shell::gpu_device::DeviceWatch;
-use crate::shell::presenter::{
-    WindowPresenter, detached_configuration, surface_configuration, window_surface,
-};
+use crate::shell::presenter::{WindowPresenter, detached_configuration, surface_configuration};
 use crate::shell::renderer::{self, AdapterUse, Renderer};
 
 /// `Err` when the device was lost while a renderer was being set up on it. The
@@ -112,7 +110,7 @@ impl WgpuRenderer {
             None => new_instance(),
         };
 
-        let surface = window_surface(&instance, window)?;
+        let surface = crate::shell::event_host::platform::gpu_surface(&instance, window)?;
 
         // Adapter: adopt the embedder's, or pick a surface-compatible one.
         let adapter: Arc<Adapter> = match &shared {
@@ -303,7 +301,7 @@ impl WgpuRenderer {
                 }
                 AttachStack::Refuse(why) => return Err(why.into()),
             };
-        let surface = window_surface(&instance, window)?;
+        let surface = crate::shell::event_host::platform::gpu_surface(&instance, window)?;
         if !adapter.is_surface_supported(&surface) {
             return Err(format!(
                 "the shared GPU adapter {:?} cannot present to this window",

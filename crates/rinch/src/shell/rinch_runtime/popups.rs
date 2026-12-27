@@ -523,7 +523,7 @@ impl RinchRuntime {
             let Some(window) = self.w(role).window.as_ref() else {
                 continue;
             };
-            if reposition(window.raw(), positioner) {
+            if crate::shell::event_host::platform::reposition_popup(window.raw(), positioner) {
                 window_handle::with_popup(id, |p| p.sent_anchor = Some(rect));
             }
         }
@@ -552,31 +552,9 @@ fn output_size_of(window: &dyn winit::window::Window) -> Option<(f64, f64)> {
 fn set_layer_keyboard(window: &ShellWindow, keyboard: LayerKeyboard) -> bool {
     #[cfg(freedesktop)]
     if let Some(w) = &window.window {
-        use winit::platform::wayland::WindowExtWayland;
-        w.raw()
-            .set_layer_shell_keyboard_interactivity(crate::shell::layer_shell::winit_keyboard(
-                keyboard,
-            ));
+        crate::shell::event_host::platform::set_layer_keyboard(w.raw(), keyboard);
         return true;
     }
     let _ = (window, keyboard);
-    false
-}
-
-/// Re-place the popup `window` with `positioner`. Answers whether it was
-/// asked.
-fn reposition(
-    window: &dyn winit::window::Window,
-    positioner: winit::window::WindowPositioner,
-) -> bool {
-    #[cfg(freedesktop)]
-    {
-        use winit::platform::wayland::WindowExtWayland;
-        match window.request_popup_reposition(Some(positioner), None) {
-            Ok(_) => return true,
-            Err(e) => tracing::debug!("a popup could not be placed again: {e}"),
-        }
-    }
-    let _ = (window, positioner);
     false
 }

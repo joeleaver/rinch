@@ -5,11 +5,27 @@
 //! the bookkeeping and the shell's drop that clears it.
 
 use super::fake_os_window::FakeOsWindow;
-use super::touchpad_failures::{failed, forget, note_failed};
+use super::touchpad_failures;
+use crate::shell::event_host::test_host::over_host_window;
+use crate::shell::event_host::{ask_event_thread, on_event_thread};
 use crate::shell::window::WinitWindow;
+use winit::window::WindowId;
+
+// The bookkeeping is the event thread's.
+fn failed(id: WindowId) -> bool {
+    ask_event_thread(move |_| touchpad_failures::failed(id)).expect("the event thread runs")
+}
+
+fn note_failed(id: WindowId) {
+    on_event_thread(move |_| touchpad_failures::note_failed(id));
+}
+
+fn forget(id: WindowId) {
+    on_event_thread(move |_| touchpad_failures::forget(id));
+}
 
 fn window() -> WinitWindow {
-    WinitWindow::new(Box::new(FakeOsWindow::new(1.0, (200, 100))))
+    FakeOsWindow::new(1.0, (200, 100)).into_window()
 }
 
 #[test]
@@ -47,4 +63,10 @@ fn a_failure_noted_twice_is_forgotten_at_once() {
     note_failed(id);
     forget(id);
     assert!(!failed(id));
+}
+
+over_host_window! {
+    dropping_a_window_forgets_that_its_setup_failed,
+    dropping_one_window_keeps_the_others_failures,
+    a_failure_noted_twice_is_forgotten_at_once,
 }

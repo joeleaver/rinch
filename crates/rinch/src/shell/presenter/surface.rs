@@ -1,36 +1,8 @@
-//! A window's `wgpu::Surface`: making it, and how it is configured.
+//! How a window's `wgpu::Surface` is configured.
 
-use wgpu::{
-    Adapter, Instance, PresentMode, Surface, SurfaceConfiguration, TextureFormat, TextureUsages,
-};
-use winit::window::Window;
+use wgpu::{Adapter, PresentMode, Surface, SurfaceConfiguration, TextureFormat, TextureUsages};
 
 use crate::shell::desktop::{choose_present_mode, surface_alpha_mode};
-
-/// A surface on `window`, made from `instance`.
-pub(crate) fn window_surface(
-    instance: &Instance,
-    window: &dyn Window,
-) -> Result<Surface<'static>, String> {
-    use winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle};
-    let target = wgpu::SurfaceTargetUnsafe::RawHandle {
-        raw_display_handle: Some(
-            window
-                .display_handle()
-                .map_err(|e| format!("no display handle for a GPU surface: {e}"))?
-                .as_raw(),
-        ),
-        raw_window_handle: window
-            .window_handle()
-            .map_err(|e| format!("no window handle for a GPU surface: {e}"))?
-            .as_raw(),
-    };
-    // SAFETY: The window outlives the surface — the renderer that holds its
-    // presenter is dropped first, and a hide drops the surface before the
-    // window it was made on (`WindowPresenter::detach`).
-    unsafe { instance.create_surface_unsafe(target) }
-        .map_err(|e| format!("Failed to create surface: {e}"))
-}
 
 /// How a window's `surface` is configured on `adapter`'s device: its format
 /// (`Rgba8Unorm` where offered, else `Bgra8Unorm`, else the first), the

@@ -65,7 +65,7 @@ impl MonitorReading {
             mode: m.current_video_mode().map(|v| v.size()),
             scale: m.scale_factor(),
             native: native_monitor_rect(m, backend),
-            logical: wayland_logical_rect(m, backend),
+            logical: super::event_host::platform::monitor_logical_rect(m),
         }
     }
 
@@ -195,22 +195,6 @@ pub(crate) fn publish(event_loop: &dyn ActiveEventLoop) {
         .filter_map(|r| r.output(units))
         .collect();
     crate::outputs::publish(list, tracking_of(Backend::of(event_loop)));
-}
-
-/// Wayland: `xdg_output`'s logical position and size (the winit fork's
-/// `MonitorHandleExtWayland`). `None` elsewhere, and on a compositor with no
-/// `zxdg_output_manager_v1`.
-#[allow(unused_variables)]
-fn wayland_logical_rect(
-    m: &MonitorHandle,
-    backend: Backend,
-) -> Option<(LogicalPosition<i32>, LogicalSize<i32>)> {
-    #[cfg(freedesktop)]
-    if backend == Backend::Wayland {
-        use winit::platform::wayland::MonitorHandleExtWayland;
-        return Some((m.logical_position()?, m.logical_size()?));
-    }
-    None
 }
 
 /// A monitor's rectangle on the desktop as the platform keeps it: the RandR
