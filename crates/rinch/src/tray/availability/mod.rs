@@ -14,11 +14,10 @@ use rinch_core::{Scope, Signal};
 /// [`TrayIcon::available`]: super::TrayIcon::available
 pub(super) struct Availability {
     signal: Signal<bool>,
-    /// What writes the signal. Stopped before the signal goes.
+    /// What writes the signal. Stopped before the signal goes. (On Windows the
+    /// event thread's tray holds it, and goes first: `native`.)
     #[cfg(freedesktop)]
     _watch: Option<linux::Watch>,
-    #[cfg(target_os = "windows")]
-    _watch: Option<windows::Watch>,
     /// Owns `signal`, which lives as long as the tray and not as long as the
     /// component that built it.
     _scope: Scope,
@@ -31,7 +30,7 @@ impl Availability {
         let signal = scope.run(|| Signal::new(available));
         Self {
             signal,
-            #[cfg(any(freedesktop, target_os = "windows"))]
+            #[cfg(freedesktop)]
             _watch: None,
             _scope: scope,
         }
@@ -47,24 +46,21 @@ impl Availability {
         this
     }
 
-    /// The icon of `tray`, which has just been added.
-    #[cfg(target_os = "windows")]
-    pub(super) fn watched(
-        tray: tray_icon::TrayIcon,
-        tooltip: std::rc::Rc<std::cell::RefCell<Option<String>>>,
-    ) -> Self {
-        let mut this = Self::fixed(true);
-        let signal = this.signal;
-        this._watch = windows::Watch::start(tray, tooltip, move |available| {
+    /// What the event thread tells when the icon comes and goes. The signal is
+    /// written on the interface thread, from its queue, for as long as this
+    /// lives.
+    #[cfg(not(freedesktop))]
+    pub(super) fn teller(&self) -> Box<dyn Fn(bool) + Send> {
+        let signal = self.signal;
+        Box::new(move |available| {
             // Queued: a window procedure can be called from anywhere the
-            // main thread pumps messages.
+            // event thread pumps messages.
             crate::shell::rinch_runtime::run_on_main_thread(move || {
                 if signal.is_alive() {
                     signal.set_if_changed(available);
                 }
             });
-        });
-        this
+        })
     }
 
     pub(super) fn get(&self) -> bool {

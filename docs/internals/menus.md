@@ -61,6 +61,32 @@ watchers) skips disposal: `ScopeInner`'s `Drop` asks `disposal_available()` and
 marks itself disposed, because disposing then panicked inside a TLS destructor
 and aborted the process (`rinch-core/tests/it/review_1527_scope_tls.rs`).
 
+**A native menu is a plan** (#3893, stage E3 of `docs/design/interface-threads.md`).
+muda's objects belong to the event thread, a `Menu`'s callbacks and signals to
+the interface thread, so nothing muda holds captures either:
+
+- `menu/plan.rs`: `Planned::bar` / `Planned::tray` turn a `Menu` into a
+  `Send` `MenuPlan` (id, label, enabled, accelerator, mark) and register its
+  callbacks and chords under the same ids in a `MenuRegistration`. Ids are
+  `rinch-menu-{N}` from one process-wide counter and never reused, so a click
+  still on its way when its item is removed finds nothing in the registry.
+- `menu/host.rs`, the event thread's half: builds the plan, and keeps the
+  `muda::Menu` and its check items in a thread-local table by `MenuKey`. No call
+  into muda is made with the table borrowed.
+- `menu/native.rs`, the interface's: `NativeMenu` is a key whose drop posts the
+  removal. `send` has a watcher per check item; a signal's write posts one
+  `host::set_checked` per item, an unchanged mark included, because muda has
+  flipped it on the click. The watcher's own first run posts nothing.
+- Clicks come back as an id through `install_menu_event_handler` and
+  `run_on_main_thread`. An app's own `muda::Menu`
+  (`run_rinch_with_window_props_and_menu`) is put in the table as it is
+  (`NativeMenu::adopt`).
+
+With one thread each command runs in place, so the order of calls is what it was.
+Pins: `menu/tests/native_menu_tests.rs`, on real muda objects behind a second
+thread (`TestHost`).
+
+
 **Callback lifetime (#183).** A callback belongs to the component that *created*
 it — the scope rendering when `on_click` was called, where the closure captured
 its signals — and stops firing once that component unmounts, rather than reading
@@ -108,7 +134,7 @@ and holds the `MenuBarChords` in a `scope.on_cleanup`, as `rinch-web` does, so
 the chords leave with the window's document instead of having the app's
 lifetime. Everything else is shared: `match_shortcut`/`match_shortcut_code`,
 the registry, `dispatch_menu_event`, the DOM bar. The shell's
-`Option<NativeMenuBar>` is `Option<muda::Menu>` with the feature and an
+`Option<NativeMenuBar>` is `Option<NativeMenu>` with the feature and an
 uninhabited enum without it, so `attach_menu_to_window` and
 `detach_menu_from_window` there are `match *menu {}` and the compiler, not a
 runtime check, says they cannot run; the muda event handler is not installed,
@@ -155,17 +181,18 @@ native accelerator has actually attached — "B".** `attach_menu_to_window`
 wires the bar into the OS there (`NSMenu`/an accelerator table), which then
 resolves and matches the `Accelerator` muda built for the item ahead of rinch
 ever seeing the key; matching it a second time would risk firing the callback
-twice. `build_muda_item`'s `native_bar` parameter (`true` only from
-`build_native_menu_bar`, never from `build_muda_menu`'s tray items, whose
+twice. `Planned::item`'s `native_bar` parameter (`true` only from
+`Planned::bar`, never from `Planned::tray`'s items, whose
 accelerator is shown only while the menu is open rather than OS-wide) tags
 every window-bar `ShortcutEntry` and is **always registered** — the skip is
 decided at *match* time, not registration time, by
 `skips_rinch_chord(entry.native_bar, native_accelerator_attached())`. The
 second fact is a recorded success, not a `target_os` guess (review of PR
 #1304): `attach_menu_to_window` calls `mark_native_accelerator_attached()`
-only on its own success path — Windows inside the `Ok(Win32(..))` branch,
-after `init_for_hwnd` itself returns `Ok`; macOS unconditionally, since
-`init_for_nsapp` reports no failure. A window whose handle was never
+only on its own success path — Windows when the event thread, which it asks and
+waits for, answers that the window has an HWND and `init_for_hwnd` returned
+`Ok`; macOS unconditionally, since `init_for_nsapp` reports no failure (it is
+posted). A window whose handle was never
 `Win32`, whose `init_for_hwnd` failed, or that never calls
 `attach_menu_to_window` at all (a headless host, a borderless window using
 the DOM bar instead) never marks it, so that window's chord keeps firing
@@ -274,7 +301,7 @@ so the runtime reads "Ctrl+Alt and text" as typing: the input fallback's `_`
 arm inserts it and its Ctrl+A/C/V/X/Z/Y arms refuse Alt; the editor inserts it
 ahead of its clipboard chords and keymap.
 
-**Native accelerators withheld** (#1284, #1291): `build_muda_item` gives a
+**Native accelerators withheld** (#1284, #1291): `Planned::item` gives a
 window-bar item no muda `Accelerator` when `native_accelerator_allowed` says a
 focused control could keep its chord — any bare chord some `KeyOwner` keeps
 under the active `ChordYield`, and on Windows a Ctrl+Alt chord on a

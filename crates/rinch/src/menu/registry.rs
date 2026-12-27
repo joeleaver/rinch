@@ -9,9 +9,9 @@ use super::*;
 ///
 /// Held as an `Rc` so the registry's "still mine" checks can be made by
 /// [`Rc::ptr_eq`]. That is the only reliable discriminator here: the ids come
-/// from two different sources with two different shapes — muda's
-/// `MenuItem::id().0` and the ksni backend's monotonic `ksni-{N}` counter — and
-/// they share one map, so nothing about the key itself can be assumed.
+/// from different sources with different shapes — a native item's
+/// `rinch-menu-{N}` (`plan::next_native_id`), the ksni backend's monotonic
+/// `ksni-{N}` counter, the DOM bar's `menu-bar-{N}` — and they share one map, so nothing about the key itself can be assumed.
 pub(super) struct MenuCallback {
     /// See [`MenuItem::callback_owner`]. `None` means app lifetime.
     owner: Option<Owner>,
@@ -40,7 +40,7 @@ pub(super) struct ShortcutEntry {
     pub(super) shortcut: ParsedShortcut,
     pub(super) menu_id: String,
     /// Whether this chord was registered for a **window menu bar** item
-    /// (`true` only from `build_muda_item`'s `native_bar` parameter — never
+    /// (`true` only from `Planned::item`'s `native_bar` parameter — never
     /// from a tray item or the DOM bar). Read by [`skips_rinch_chord`] at
     /// match time, alongside [`native_accelerator_attached`], to decide
     /// whether this entry should fire at all (issue #1170, "B").
@@ -196,7 +196,7 @@ pub(super) fn register_shortcut(shortcut_str: &str, menu_id: &str) -> Option<u64
 /// As [`register_shortcut`], but also records whether this chord belongs to
 /// a **window menu bar** item (`native_bar`) — the one extra fact
 /// [`skips_rinch_chord`] needs at match time. Every caller but
-/// `build_muda_item` passes `false`, so [`register_shortcut`] is the
+/// `Planned::item` passes `false`, so [`register_shortcut`] is the
 /// shorthand every other registration path (the DOM bar, the registry's own
 /// tests) keeps using unchanged.
 pub(super) fn register_shortcut_with_native_bar(
@@ -288,9 +288,8 @@ pub(crate) fn dispatch_menu_event(menu_id: &str) -> bool {
 /// Take `menu_id` out of `map` if it is still `entry`.
 ///
 /// The one copy of "only reclaim what is still yours", shared by
-/// [`prune_callback`] and [`MenuRegistration::drop`]. Menu ids come from two
-/// sources with two different shapes (muda's counter and the ksni backend's
-/// `ksni-{N}`) into one map, so identity — not the key — is the discriminator:
+/// [`prune_callback`] and [`MenuRegistration::drop`]. Menu ids come from
+/// several sources (`rinch-menu-{N}`, the ksni backend's `ksni-{N}`) into one map, so identity — not the key — is the discriminator:
 /// without it an earlier release would clobber a later registration.
 pub(super) fn take_callback_if_ours(
     map: &mut HashMap<String, Rc<MenuCallback>>,

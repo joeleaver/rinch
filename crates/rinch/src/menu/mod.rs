@@ -18,9 +18,10 @@
 //! browser (`rinch_web::mount_with_menu_bar`).
 //!
 //! Behind `#[cfg(feature = "native-menus")]` sit only the pieces that need a
-//! native toolkit: the `muda` builders (`build_native_menu_bar`,
-//! `build_muda_menu`), the accelerator conversion, the muda event handler and
-//! window attachment. On Linux and the BSDs muda links GTK 3, so a build
+//! native toolkit: the plans of the native menus (`plan`, which
+//! `build_native_menu_bar` and `build_native_menu` send to the event thread),
+//! the muda objects built from them there (`host`), the accelerator
+//! conversion, the muda event handler and window attachment. On Linux and the BSDs muda links GTK 3, so a build
 //! without `native-menus` (`windowing` alone, #2435) does not; its window's
 //! [`Menu`](crate::menu::Menu) is the DOM bar on every platform, with its
 //! chords armed through
@@ -136,9 +137,13 @@ use std::str::FromStr;
 #[cfg(feature = "windowing")]
 use winit::keyboard::KeyCode;
 
+#[cfg(feature = "native-menus")]
+pub(crate) mod host;
 mod matching;
 #[cfg(feature = "windowing")]
 mod native;
+#[cfg(feature = "native-menus")]
+mod plan;
 mod registration;
 mod registry;
 mod shortcut;

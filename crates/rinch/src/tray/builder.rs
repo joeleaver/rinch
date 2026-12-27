@@ -1,9 +1,9 @@
 //! The tray builder.
 
 use super::activate::{ActivateCallback, register_activate};
-#[cfg(not(freedesktop))]
-use super::activate::{install_tray_click_handler, remember_activate};
 use super::availability::Availability;
+#[cfg(not(freedesktop))]
+use super::host::{HostedTray, TrayPlan};
 use super::{TrayError, TrayIcon, TrayIconImage, TrayResult};
 #[cfg(freedesktop)]
 use super::{
@@ -16,6 +16,7 @@ use super::{
 };
 use crate::menu::Menu;
 use rinch_core::reactive::current_owner;
+#[cfg(freedesktop)]
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -203,62 +204,27 @@ impl TrayIconBuilder {
         return self.build_tray_icon();
     }
 
-    /// Non-Linux: create tray icon on main thread with push-based events.
+    /// Non-Linux: have the event thread make the tray icon, with push-based events.
     #[cfg(not(freedesktop))]
     pub(super) fn build_tray_icon(self) -> TrayResult<TrayIcon> {
-        use tray_icon::TrayIconBuilder as TrayIconBuilderInner;
-
         // The OS has no item id to set here (see `with_id`); tray-icon's own
         // `TrayIconId` is an in-process key, left to its counter so two trays
         // can never share one.
         let _no_os_id = self.id;
 
-        let mut builder = TrayIconBuilderInner::new();
-
-        #[cfg(target_os = "windows")]
-        let tooltip = Rc::new(RefCell::new(self.tooltip.clone()));
-        if let Some(tip) = self.tooltip {
-            builder = builder.with_tooltip(tip);
-        }
-
-        if let Some(image) = &self.icon {
-            builder = builder.with_icon(image.to_tray_icon()?);
-        }
-
-        // Convert unified Menu → muda Menu (registers callbacks in thread-local registry)
-        let mut registration = None;
-        if let Some(menu) = self.menu {
-            let (muda_menu, reg) = crate::menu::build_muda_menu(menu);
-            registration = Some(reg);
-            builder = builder.with_menu(Box::new(muda_menu));
-        }
-
-        // A left click is the activate action, not the menu.
-        builder = builder.with_menu_on_left_click(false);
-
-        let tray = builder
-            .build()
-            .map_err(|e| TrayError::CreateFailed(e.to_string()))?;
-
-        // Menu events are handled by the global MenuEvent handler installed in
-        // the runtime (it covers native and tray menus alike). Clicks on the
-        // icon go through one global handler too, which looks the clicked tray
-        // up by id.
         let (activate_id, activate_registration) = register_activate(self.activate);
-        remember_activate(tray.id().0.clone(), activate_id);
-        install_tray_click_handler();
-
-        #[cfg(target_os = "windows")]
-        let availability = Availability::watched(tray.clone(), Rc::clone(&tooltip));
-        #[cfg(not(target_os = "windows"))]
+        // The icon is there once the build succeeds.
         let availability = Availability::fixed(true);
-
+        let plan = TrayPlan {
+            tooltip: self.tooltip,
+            icon: self.icon,
+            activate_id,
+            tell: availability.teller(),
+        };
+        let tray = HostedTray::build(plan, self.menu, super::native::create)?;
         Ok(TrayIcon {
-            #[cfg(target_os = "windows")]
-            tooltip,
+            tray,
             availability,
-            _tray: Some(tray),
-            _menu: RefCell::new(registration),
             _activate: activate_registration,
         })
     }
