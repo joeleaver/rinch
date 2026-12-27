@@ -197,15 +197,14 @@ impl<T: Target> Presenter<T> {
         }
     }
 
-    /// On a lost device nothing more is drawn: the frame goes, with the
-    /// app's textures, and the interface is told, which replaces this
-    /// presenter.
+    /// On a lost device nothing more is drawn: the frame goes, and any that
+    /// comes ([`Self::take_frame`]), with the app's textures, and the interface
+    /// is told, which replaces this presenter.
     fn check_lost(&mut self) {
         if !self.lost && self.target.lost() {
             self.lost = true;
             self.frame = None;
             self.due = None;
-            self.mailbox.withdraw_frame();
             self.reports.note_lost();
         }
     }

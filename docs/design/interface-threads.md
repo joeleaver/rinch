@@ -1,6 +1,6 @@
 # Interface, event and presenter threads (#3893, #3894)
 
-**Status:** design, 2026-12-27. Stages P1, P2 and E2 are built; the rest is not
+**Status:** design, 2026-12-27. Stages P1, P2, P3 and E2 are built; the rest is not
 yet. See [Stages](#stages).
 
 Related: #3891 (a guard around configure and submit) and #3895 (several
@@ -206,7 +206,7 @@ enum ToPresenter {              // one mailbox slot each; the newest replaces
     Os { size, scale, visible },                // from the event thread
     Vsync(PresentMode), Pace(Option<SurfaceId>),
     Commit,                     // apply state the event thread staged (Wayland)
-    Composited { copies: bool, hooks: Arc<[FrameHook]> }, // who wants composited frames
+    Composited { hooks: Arc<[FrameHook]> },     // P4; whether copies are wanted is a shared flag
     Capture(Sender<Pixels>), Stop,
 }
 enum FromPresenter {            // to the interface's queue
@@ -282,8 +282,8 @@ slot.
 ```rust
 pub(crate) struct UiFrame {
     serial: u64, generation: u64,       // the device's
-    size: (u32, u32), scale: f32,
-    slot: UiSlot, base_color: Color, transparent: bool,
+    slot: UiSlot,                       // its texture has the frame's size
+    base_color: Color, transparent: bool,
     split: Option<SplitSnapshot>,       // SplitFrame's Kept regions, shared textures
     layers: Vec<LayerSnapshot>,         // composite layers, as set_composite_layers
     surfaces: Vec<SurfacePlace>,        // id, its slot (Arc), rect, clip, wanted size, base or split
@@ -394,7 +394,7 @@ or stretched elsewhere.
   Nothing waits for the producer. **The split compositor does not do this by
   itself:** it samples with the slice's stored `extents` and `device_from_image`,
   and today a texture of another size makes the interface repaint
-  (`SplitFrame::stale_ids`). The presenter cannot ask for that, so for a texture of
+  (`SplitFrame::stale_ids`). The presenter cannot wait for that, so for a texture of
   `new` pixels under a slice made for `old` it uses `extents = new` and
   `device_from_image · scale(old.w / new.w, old.h / new.h)`. The interface still
   repaints when it can, which gives the exact picture again.
@@ -532,12 +532,11 @@ Its handlers (`composited_frame.rs`) are `Rc` closures in a thread-local, called
 the interface thread with each composited frame just before its present. On the
 presenter's thread that list is empty, so a recorder would silently stop. Instead:
 
-- **The presenter is told.** The interface sends `Composited { copies: true, .. }`
-  when the first handler is registered, `copies: false` when the last one goes, and
-  the current value to each new presenter of the main window, so a hide and show
+- **The presenter knows whether a handler is registered** from a shared flag, which
+  each presenter of the main window gets at its start, so a hide and show
   keeps the handlers. Other windows' presenters get none: only the main window hands
   frames over today (`hands_over_frames`).
-  With `copies: false` nothing is copied.
+  With no handler nothing is copied.
 - **The frame comes back through a queue.** The presenter copies each composited
   frame into one of three textures, puts it in a small queue both threads can
   reach, with its size, format, alpha kind and device, and sends `Composited` as a
@@ -867,6 +866,28 @@ guide, and leaves every perf baseline unchanged unless stated.
   `scripts/isolated-session.sh`, with a resize and a minimise.
 - **Counters:** the ring's copy gets its own, `0` when off.
 - **API:** additions only.
+- **Built.** `docs/internals/game-engine.md`, "The presenter thread". Different from the
+  plan above:
+  - The files: the option is in `app_builder/render_options.rs`; the runtime's side is in
+    `rinch_runtime/{presenting,closing}.rs` and `shell/presenter_choice.rs`; the
+    Wayland callback queue is `shell/presenter/wayland.rs`, woken by a pipe.
+  - A `UiFrame` has no `size` or `scale`: its texture has the size, and nothing the
+    presenter does needs the scale.
+  - A surface's slot counts the frames that place it, so that a closed surface's newest
+    texture stays until none does.
+  - While a window is minimised or occluded the presenter frees the waiting textures, not
+    the interface's timer, or a stuck interface would stop a producer for good.
+  - A texture of another size is stretched and the interface is asked to repaint as well.
+  - The first texture of a surface still takes an interface paint, which gives it its
+    place. So does one of a surface that is drawn in the scene.
+  - A registrar's `RenderSurface` texture that Vello's image atlas could not take
+    (another format, no `COPY_SRC`, too large) is still read back.
+  - Ending the process waits for a presenter, 2 s at most: its thread uses the driver,
+    which must not be torn down under it.
+  - A panic on the presenter's thread is resumed on the interface thread, so the app
+    ends as with any other panic.
+  - A new surface after a lost device is tried again until the old presenter has ended;
+    if it does not in 2 s, the window is leaked and made again.
 
 ### P4. Pace, status, remaining windows
 
@@ -992,8 +1013,9 @@ guide, and leaves every perf baseline unchanged unless stated.
 
 ## The test of the result
 
-`crates/rinch/src/shell/presenter/stuck_tests.rs`, on lavapipe and Xvfb. It runs in
-the `test-gpu (lavapipe)` job (release tier); its fake-target half runs per landing.
+`crates/rinch/src/shell/rinch_runtime/paint/stuck_3894_tests.rs`, on lavapipe. It runs in
+the `test-gpu (lavapipe)` job (release tier); its fake-target half,
+`shell/presenter/stuck_tests.rs`, runs per landing.
 
 It counts and compares; it does not time, so a loaded runner cannot fail it.
 
@@ -1011,8 +1033,13 @@ It counts and compares; it does not time, so a loaded runner cannot fail it.
    runs; the process ends.
 7. Again from the start with the interface blocked 50 ms in every update: at least
    90% as many surface frames are presented in the time the interface runs 40
-   updates as in the same time with it idle. This one compares rates, so it runs
-   three times and passes on the best.
+   updates as in the same time with it idle. **As built (P3)** it compares no rates, which
+   a loaded runner can upset: each of 40 updates lasts until three more frames of
+   each surface have been shown. The rate was measured by hand under sway: 61
+   commits a second with 50 ms updates, 62 idle, and 14 without the thread.
+
+P3's version has two surfaces side by side, each with a producer of its own, in both
+halves.
 
 ## Decisions
 

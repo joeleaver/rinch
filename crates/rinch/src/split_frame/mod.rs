@@ -34,7 +34,9 @@ pub use cost::{cap_grew, over_cap, split_memory_cap};
 #[cfg(test)]
 use cost::{scratch_step, split_bytes};
 use render::render_slice;
-pub(crate) use snapshot::{LiveTextures, SplitSnapshot};
+#[cfg(feature = "gpu-renderer")]
+pub(crate) use snapshot::LiveTextures;
+pub(crate) use snapshot::SplitSnapshot;
 
 /// What a painted frame changes in the window's split surfaces.
 #[derive(Default)]
@@ -465,7 +467,7 @@ impl SplitFrame {
             below,
             target,
             size,
-            &LiveTextures::default(),
+            &snapshot::LiveTextures::default(),
         );
     }
 }

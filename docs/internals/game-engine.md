@@ -2,7 +2,7 @@
 
 Read this page when your task touches: RenderSurface, GPU device sharing, the embed API, RinchContext.
 
-Showing a surface, and giving it input, while the interface is busy or stuck (#3893, #3894) is designed, not built: `docs/design/interface-threads.md`.
+Showing a surface while the interface is busy or stuck (#3894): "The presenter thread" below. Giving it input meanwhile (#3893) is designed, not built: `docs/design/interface-threads.md`.
 
 Moved verbatim from `CLAUDE.md` on 2026-10-22 (the index there points here). New mechanism notes for this area go on this page, not in `CLAUDE.md`. A code comment that cites a `CLAUDE.md` section by name means a section now on one of these pages: `grep -rn '<name>' docs/internals/`.
 
@@ -60,7 +60,7 @@ needless. The readers:
 *Not visible* (unmounted, no window has painted it, or its window has no redraw callback, which a
 hide clears): replaced textures queue in `waiting`, and a timer on the surface's own interface
 thread frees one a second; `note_window_surfaces` frees the rest at the first paint that shows
-it. A minimised or occluded window counts as visible until stage P3. *A lost device:*
+it. A minimised or occluded window counts as visible, unless a presenter thread shows it (below). *A lost device:*
 `forget_gpu_device` walks every slot (`SLOTS`), mounted or not, after the generation has moved,
 and `publish` checks the generation under the slot's lock, so no old texture stays behind.
 `on_free` runs with no lock held and not from inside itself (`CALLING`). Never drop a hold with a
@@ -70,6 +70,39 @@ handle is gone): the slot drops the callback once what it had is free, and drops
 later instead of handing it back, or a producer's loop would never end.
 Pins: `render_surface/free_answers_3894_tests.rs` (wgpu's no-op backend) and
 `shell/rinch_runtime/paint/free_answers_3894_tests.rs` (`gpu_`, lavapipe).
+
+**The presenter thread** (#3894, stage P3 of `docs/design/interface-threads.md`; off by default,
+`App::presenter_thread`, a process-wide choice in `shell/presenter_choice.rs`). With it a toplevel's
+`WindowPresenter`, and so its `wgpu::Surface`, moves to a thread (`shell/presenter/thread.rs`):
+- **To the thread:** `Mailbox`, one place per message, the newest wins. Never call wgpu or the app,
+  or drop a frame or texture, under its lock. **Back:** `Reports` (taken serial, lost, copies,
+  ended, a panic's payload) and a wake; `RinchRuntime::settle_presenters` (`rinch_runtime/presenting.rs`)
+  reads them each turn of the event loop. The next paint waits until the last frame is taken
+  (`defers_paint`).
+- **A frame** (`UiFrame`) has the interface in a texture of the `UiRing`: three, each written only
+  while no frame has it, and only where it lacks something. `Painted` must name every pixel a
+  paint wrote. Uploaded video frames rest the same way (`SplitFrame::upload_split_frames`).
+- **Textures:** the frame carries a `Placement` per surface, not a texture. Each present takes the
+  newest from the slot, holds it through its submission, and stretches one of another size
+  (`split_frame/snapshot.rs::fitted`). `redraw.rs::present_texture` wakes the thread from `publish`.
+  A slot that is closed keeps its newest texture while something places it. A registrar's
+  `RenderSurface` texture is composited like this too when `draws_as_image` accepts it.
+- **Not seen** (`WindowEvent::Occluded`, minimised): nothing is presented or taken, `is_visible()` is
+  false, and the thread itself frees one waiting texture of each surface a second.
+- **Closing** (`rinch_runtime/closing.rs`): hide and close send `Stop` and keep the OS window in a list
+  until the thread has ended, since the surface must go first. After 2 s it is leaked, with an error.
+  Only the end of the process waits (2 s at most). After a device loss the new surface waits for the old
+  thread; `set_current_window_layer` makes the layer window after it, in line.
+- **A panic** on the thread is resumed on the interface thread.
+- **Wayland:** the thread asks for its own frame callback on its own queue (`shell/presenter/wayland.rs`)
+  where `frame_pacing` says to pace, and only it commits the surface: the interface passes
+  `commit: false` for input regions, once the region's frame is taken, and sends `Commit`.
+- **Submits and configures** go through `gpu_submit`, like everything else.
+
+Pins: `shell/presenter/{thread,ring,stuck}_tests.rs` (a target the test leads step by step),
+`shell/rinch_runtime/{presenting,closing}_tests.rs` (a fake OS window, wgpu's no-op backend), and
+`rinch_runtime/paint/{stuck,presenter_picture}_3894_tests.rs` (`gpu_`, lavapipe). By hand:
+`examples/gpu-surface --presenter-thread` with `--stuck` or `--slow`.
 
 **A press on a surface keeps the pointer** (#1502), on desktop and the web: its moves
 and releases go to that surface wherever they are, until the release of the button that

@@ -201,17 +201,31 @@ fn gpu_a_presenter_thread_shows_what_in_line_shows_3894() {
     const BLUE: [u8; 4] = [0, 0, 220, 255];
     publish(&right, (80, 80), BLUE);
     let picture = next(&shown, |p| near(at(p, 120, 80), BLUE, 0));
+    assert_eq!(right.take_free().len(), 1, "the paint keeps none");
     assert!(near(at(&picture, 20, 80), RED, 0), "the other stays");
     // One of another size fills the same place, under the same box and in
     // the same corners.
     publish(&left, (40, 20), BLUE);
     let picture = next(&shown, |p| near(at(p, 80, 50), at(p, 140, 50), 2));
     assert!(!near(at(&picture, 80, 50), at(&in_line, 80, 50), 2));
+    assert_eq!(left.take_free().len(), 1, "the paint keeps none");
     for (x, y) in [(12, 50), (87, 30), (50, 12), (50, 87)] {
         let got = at(&picture, x, y);
         assert_eq!((got[1], got[2]), (0, 220), "at {x}, {y}: {got:?}");
     }
     assert_eq!(at(&picture, 10, 10), at(&in_line, 10, 10), "its corner");
+
+    const GREEN: [u8; 4] = [0, 210, 0, 255];
+    publish(&right, (20, 40), GREEN);
+    let picture = next(&shown, |p| near(at(p, 120, 80), GREEN, 0));
+    for (x, y) in [(112, 70), (187, 30), (150, 12), (150, 87)] {
+        let got = at(&picture, x, y);
+        assert_eq!((got[1], got[2]), (210, 0), "at {x}, {y}: {got:?}");
+    }
+    // The compositor repeats a texture's edge beyond it, so look inside: the
+    // diagonal's pixel 10, 10 is stretched to 4 by 2.
+    assert!(at(&picture, 152, 31)[0] > 128, "its diagonal");
+    assert_eq!(at(&picture, 120, 20)[0], 0, "not where it was unstretched");
 
     // The old frame, shown in a window that has been made larger, stays where
     // it was; the rest is the window's colour.
@@ -237,6 +251,45 @@ fn gpu_a_presenter_thread_shows_what_in_line_shows_3894() {
     assert_eq!(pixel(80, 50), at(&picture, 80, 50));
     assert_eq!(pixel(5, 5), at(&picture, 5, 5));
     assert_eq!(pixel(230, 50), [255; 4]);
+
+    // A new presenter shows what was published to the last one: nobody
+    // publishes it again.
+    drop(shown);
+    let old = rt.main.stop_presenting().expect("a presenter");
+    assert!(old.wait_ended(LONG));
+    let (to, shown) = sync_channel(0);
+    let r = rt.main.renderer.as_mut().unwrap();
+    r.presenter.stand_in = Some(Vec::new());
+    r.presenter.shown_to = Some(to);
+    r.start_presenter(None, None, Box::new(|| {}));
+    rt.main.app.request_repaint();
+    rt.main.paint_gpu_at(1.0, SIZE).unwrap();
+    let again = next(&shown, |_| true);
+    assert_eq!(at(&again, 80, 50), at(&picture, 80, 50));
+    // This paint fitted the texture into the box, which it does not fill.
+    assert_eq!(at(&again, 150, 80), GREEN);
+
+    // With the device replaced both textures are the producers' again: the
+    // frame that was painted with them shows none.
+    crate::shell::gpu_device::GPU.retire();
+    let r = rt.main.renderer.as_ref().unwrap();
+    r.thread.as_ref().unwrap().mailbox().set_size(SIZE.0, 99);
+    let texture = shown.recv_timeout(LONG).expect("a picture");
+    assert_eq!(texture.height(), 99);
+    let without = crate::shell::screenshot::capture_live_texture_rgba(
+        &crate::device_life::DeviceLife::default(),
+        &gpu.device,
+        &gpu.queue,
+        &texture,
+        SIZE.0,
+        99,
+        wgpu::TextureFormat::Rgba8Unorm,
+    )
+    .unwrap();
+    for (x, y, published) in [(20, 80, BLUE), (150, 80, GREEN)] {
+        let got = &without[(y * SIZE.0 as usize + x) * 4..][..4];
+        assert_ne!(got, published, "at {x}, {y}");
+    }
 
     drop(shown);
     rt.main.stop_presenting();

@@ -46,11 +46,15 @@ impl SplitSnapshot {
         self.pixels.get(&id).map(|t| &**t)
     }
 
-    /// Show the `GameViewport`s only with the textures given to
-    /// [`Self::composite`], not with the ones painted with.
+    /// Show the `GameViewport`s and the surfaces `ids` only with the textures
+    /// given to [`Self::composite`], not with the ones painted with: nothing
+    /// holds those for this snapshot.
     #[cfg(feature = "gpu-renderer")]
-    pub(crate) fn forget_base_views(&mut self) {
+    pub(crate) fn forget_live(&mut self, ids: impl Iterator<Item = usize>) {
         self.base_views.clear();
+        for id in ids {
+            self.textures.remove(&id);
+        }
     }
 
     /// Composite `below` (the UI texture) and every kept slice into `target`

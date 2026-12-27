@@ -7,11 +7,17 @@
 //! only on request otherwise. Under the software renderer
 //! (`RINCH_RENDERER=cpu`) the ordinary render callback draws a CPU fallback.
 //!
-//! Beside it, a `GameViewport` shows what a thread draws with three textures
-//! of its own ([`producer`]).
+//! Below it, two `GameViewport`s each show what a thread draws with three
+//! textures of its own ([`producer`]).
+//!
+//! `--presenter-thread` presents the window on a thread of its own
+//! (`App::presenter_thread`, #3894), so the two go on while the interface is
+//! busy. "Block 5 s" keeps it busy once, "Slow" for 50 ms of every update;
+//! `--slow` starts slow, and `--stuck` blocks it for good after 60 frames.
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::time::Duration;
 
 use rinch::prelude::*;
 use rinch::render_surface::{
@@ -138,10 +144,19 @@ impl Gpu {
     }
 }
 
+/// Whether `name` was given on the command line.
+fn option(name: &str) -> bool {
+    std::env::args().skip(1).any(|a| a == name)
+}
+
 #[component]
 fn app() -> NodeHandle {
     let surface = create_render_surface();
-    producer::start(create_render_surface_with_name("producer").gpu_registrar());
+    for (name, phase) in [("left", 0.0), ("right", 1.5)] {
+        producer::start(create_render_surface_with_name(name).gpu_registrar(), phase);
+    }
+    let slow = Signal::new(option("--slow"));
+    let stuck = option("--stuck");
     let animate = Signal::new(true);
     let frames = Signal::new(0u64);
     surface.set_continuous(true);
@@ -155,8 +170,19 @@ fn app() -> NodeHandle {
         {
             *gpu = Some(Gpu::new(f));
         }
+        if slow.get() {
+            std::thread::sleep(Duration::from_millis(50));
+        }
         let n = frames.get() + 1;
         frames.set(n);
+        if stuck && n == 60 {
+            set_timeout(0, || {
+                eprintln!("the interface thread is stuck from here on");
+                loop {
+                    std::thread::park();
+                }
+            });
+        }
         gpu.as_ref().unwrap().draw(f, n as f32 * 0.02);
     });
     // The software renderer's fallback: a flat CPU frame.
@@ -190,6 +216,14 @@ fn app() -> NodeHandle {
                     },
                     "Hide for a moment"
                 }
+                Button {
+                    onclick: move || std::thread::sleep(Duration::from_secs(5)),
+                    "Block 5 s"
+                }
+                Button {
+                    onclick: move || slow.update(|s| *s = !*s),
+                    {|| if slow.get() { "Fast" } else { "Slow" }}
+                }
                 span { {|| format!("frames drawn: {}", frames.get())} }
             }
             div {
@@ -197,8 +231,9 @@ fn app() -> NodeHandle {
                 RenderSurface { surface: Some(surface) }
             }
             div {
-                style: "display: flex; height: 120px; margin: 0 12px 12px;",
-                GameViewport { name: "producer", style: "flex: 1;" }
+                style: "display: flex; gap: 12px; height: 120px; margin: 0 12px 12px;",
+                GameViewport { name: "left", style: "flex: 1;" }
+                GameViewport { name: "right", style: "flex: 1;" }
             }
         }
     }
@@ -207,6 +242,7 @@ fn app() -> NodeHandle {
 fn main() {
     App::new(app)
         .title("GPU RenderSurface")
-        .size(640, 480)
+        .size(760, 480)
+        .presenter_thread(option("--presenter-thread"))
         .run();
 }

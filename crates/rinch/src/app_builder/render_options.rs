@@ -177,6 +177,7 @@ where
     /// ```ignore
     /// App::new(app).presenter_thread(true).run();
     /// ```
+    #[cfg(feature = "windowing")]
     pub fn presenter_thread(self, on: bool) -> Self {
         crate::shell::presenter_choice::set_presenter_threads(on);
         self

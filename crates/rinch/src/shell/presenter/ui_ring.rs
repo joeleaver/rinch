@@ -62,9 +62,6 @@ impl UiRing {
                     old.extend(new);
                     continue;
                 }
-                (Painted::Rects(old), Painted::Rects(new)) if new.is_empty() => {
-                    Painted::Rects(std::mem::take(old))
-                }
                 _ => Painted::All,
             };
         }

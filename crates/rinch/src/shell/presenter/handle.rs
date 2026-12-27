@@ -6,7 +6,6 @@ use std::time::Duration;
 
 use super::frame_copies::FrameCopier;
 use super::mailbox::{End, Mailbox, Reports, Wake};
-use super::picture::Picture;
 use super::thread::{Target, run};
 use super::window_target::WindowTarget;
 use super::{UiFrame, WindowPresenter};
@@ -112,7 +111,8 @@ impl PresenterThread {
 
     /// The picture the window shows with the newest frame, waited for at most
     /// [`PRESENTER_LIMIT`].
-    pub(crate) fn capture(&self) -> Result<Picture, String> {
+    #[cfg(feature = "debug")]
+    pub(crate) fn capture(&self) -> Result<super::picture::Picture, String> {
         let (to, picture) = channel();
         self.mailbox.capture(to);
         picture

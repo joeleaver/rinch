@@ -11,17 +11,18 @@ use rinch::wgpu;
 
 const FRAME: Duration = Duration::from_millis(16);
 
-/// Start the thread. It ends when the last handle of the surface is gone.
-pub fn start(registrar: GpuTextureRegistrar) {
+/// Start the thread, its colours `phase` seconds ahead. It ends when the last
+/// handle of the surface is gone.
+pub fn start(registrar: GpuTextureRegistrar, phase: f64) {
     // Room for one: the thread only needs to know that there is something.
     let (freed, wait) = sync_channel(1);
     registrar.on_free(move || {
         let _ = freed.try_send(());
     });
-    thread::spawn(move || run(&registrar, &wait));
+    thread::spawn(move || run(&registrar, &wait, phase));
 }
 
-fn run(registrar: &GpuTextureRegistrar, freed: &Receiver<()>) {
+fn run(registrar: &GpuTextureRegistrar, freed: &Receiver<()>, phase: f64) {
     let start = Instant::now();
     loop {
         // None until the window's renderer has started, and between a lost
@@ -51,7 +52,7 @@ fn run(registrar: &GpuTextureRegistrar, freed: &Receiver<()>) {
                 }
                 continue;
             };
-            draw(&gpu, &target, start.elapsed().as_secs_f64());
+            draw(&gpu, &target, phase + start.elapsed().as_secs_f64());
             if registrar.publish(target).is_err() {
                 break; // the device was replaced
             }

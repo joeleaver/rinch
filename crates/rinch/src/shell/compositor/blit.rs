@@ -232,9 +232,7 @@ impl LayerCompositor {
         );
     }
 
-    /// Copy `source` to the whole of `target` (the window surface),
-    /// converting its alpha encoding as `alpha` says. Every pixel is
-    /// written, so nothing an earlier frame left in the target survives.
+    /// [`Self::present_at_top_left`] into a `target` of `source`'s size.
     #[cfg(test)]
     pub fn present(
         &self,
@@ -248,9 +246,11 @@ impl LayerCompositor {
         self.present_at_top_left(device, encoder, source, target, alpha, clear);
     }
 
-    /// [`Self::present`] into a `target` that may be of another size (#3894):
+    /// Copy `source` to `target` (the window surface), converting its alpha
+    /// encoding as `alpha` says. `target` may be of another size (#3894):
     /// `source` is drawn pixel for pixel from the top left corner, and what
-    /// it does not reach is `uncovered`.
+    /// it does not reach is `uncovered`. Every pixel is written, so nothing an
+    /// earlier frame left in the target survives.
     pub fn present_at_top_left(
         &self,
         device: &Device,

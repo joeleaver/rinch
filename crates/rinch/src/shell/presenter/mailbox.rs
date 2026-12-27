@@ -85,6 +85,7 @@ impl Mailbox {
     }
 
     /// Call `wake` too for every message. Set once, by the presenter.
+    #[cfg(freedesktop)]
     pub(super) fn set_waker(&self, wake: Wake) {
         let _ = self.waker.set(wake);
     }
@@ -164,6 +165,7 @@ impl Mailbox {
 
     /// Send the picture the window shows, with the newest frame, to `to`.
     /// Nothing is sent, and `to` dropped, when there is none.
+    #[cfg(any(feature = "debug", test))]
     pub(crate) fn capture(&self, to: Sender<Picture>) {
         self.tell(|inbox| inbox.captures.push(to));
     }

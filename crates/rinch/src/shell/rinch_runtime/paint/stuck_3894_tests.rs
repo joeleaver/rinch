@@ -234,10 +234,10 @@ impl Screen {
 
     /// The box is this green, half over the newest numbers.
     fn assert_box(&self, green: u8) {
-        for side in 0..2 {
+        for (side, blue) in BLUES.into_iter().enumerate() {
             let [low, high, ..] = self.newest[side].to_le_bytes();
             let half = |over: u8, under: u8| (i32::from(over) + i32::from(under)) / 2;
-            let want = [half(0, low), half(green, high), half(0, BLUES[side])];
+            let want = [half(0, low), half(green, high), half(0, blue)];
             let got = self.covered[side];
             for (want, got) in want.into_iter().zip(got) {
                 assert!(

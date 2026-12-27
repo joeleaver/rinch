@@ -136,7 +136,7 @@ impl WgpuRenderer {
             })
             .collect();
         if let Some(split) = &mut frame.split {
-            split.forget_base_views();
+            split.forget_live(frame.surfaces.iter().map(|place| place.id));
         }
     }
 

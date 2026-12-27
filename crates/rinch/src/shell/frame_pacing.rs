@@ -22,6 +22,10 @@
 //! ([`PresentStep::Hold`]): the frame stays in the UI texture and a redraw
 //! is requested, which presents it once the callback is in.
 //!
+//! A window with a presenter thread (#3894) follows the same rule with a
+//! callback that thread asks for itself (`shell/presenter/wayland.rs`), and
+//! does not use winit's.
+//!
 //! Only `Fifo` and `FifoRelaxed` are paced: `Mailbox` and `Immediate` never
 //! wait for a callback, and pacing them would cap the uncapped frame rate
 //! `set_vsync(false)` asks for (#2095). Only Wayland surfaces are paced:

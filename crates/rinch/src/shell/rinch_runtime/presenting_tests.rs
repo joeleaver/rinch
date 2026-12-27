@@ -47,23 +47,33 @@ impl Win {
         let mut rt = RinchRuntime::new("t", SIZE.0, SIZE.1, component, &[]);
         rt.main.app.mount_component(SIZE.0 as f32, SIZE.1 as f32);
         rt.main.window = Some(FakeOsWindow::new(1.0, SIZE).into_window());
-        let mut r = WgpuRenderer::offscreen(
+        let r = WgpuRenderer::offscreen(
             gpu.device.clone(),
             gpu.queue.clone(),
             SIZE.0,
             SIZE.1,
             wgpu::TextureFormat::Rgba8Unorm,
         );
+        rt.main.renderer = Some(r);
+        let (_, shown) = sync_channel(0);
+        let mut win = Self { shown, rt };
+        win.present_from_a_thread();
+        GIVEN.with(|g| g.borrow_mut().clear());
+        win
+    }
+
+    /// Start a presenter thread for the renderer there is.
+    fn present_from_a_thread(&mut self) {
+        let main = &mut self.rt.main;
         let (to, shown) = sync_channel(0);
+        let r = main.renderer.as_mut().unwrap();
         r.presenter.stand_in = Some(Vec::new());
         r.presenter.shown_to = Some(to);
-        rt.main.renderer = Some(r);
+        self.shown = shown;
         set_presenter_threads(true);
-        rt.main.start_presenting();
+        main.start_presenting();
         set_presenter_threads(false);
-        assert!(rt.main.is_presented_by_a_thread());
-        GIVEN.with(|g| g.borrow_mut().clear());
-        Self { shown, rt }
+        assert!(main.is_presented_by_a_thread());
     }
 
     /// Paint with the root this wide.
@@ -247,19 +257,33 @@ fn handlers_get_the_frames_a_presenter_composited() {
         let seen = seen.clone();
         move |_| seen.set(seen.get() + 1)
     });
-    win.paint(11);
-    win.look();
-    until(|| {
-        win.rt.settle_presenters();
-        seen.get() == 1
-    });
-    win.paint(12);
+    // A run slow enough for the handler misses none.
+    for n in 1..=10 {
+        win.paint(10 + n);
+        win.look();
+        until(|| {
+            win.rt.settle_presenters();
+            seen.get() == n
+        });
+    }
+    win.paint(30);
     win.look();
     win.rt.hide_window();
     until(|| {
         win.rt.settle_presenters();
         !closing::has_window_of(win.rt.main.handle)
     });
-    assert_eq!(seen.get(), 2, "the last one, handed over at the end");
+    assert_eq!(seen.get(), 11, "the last one, handed over at the end");
+    // Shown again, with a presenter of its own, it is still wanted.
+    win.rt.main.renderer = win.rt.main.parked_renderer.take();
+    win.rt.main.window = Some(FakeOsWindow::new(1.0, SIZE).into_window());
+    win.rt.main.app.set_withdrawn(false);
+    win.present_from_a_thread();
+    win.paint(31);
+    win.look();
+    until(|| {
+        win.rt.settle_presenters();
+        seen.get() == 12
+    });
     drop(handler);
 }
