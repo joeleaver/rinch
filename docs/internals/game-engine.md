@@ -246,8 +246,8 @@ the new size, so no frame may be acquired until a configure succeeds. Everything
   `gpu_submit::configure` takes the gate alone. Guarded submits never cause the error; `on_submitted_work_done` and
   `map_async` flush pending writes, which submits, so they belong under the guard too.
 - For unguarded ones `configure` tries again for 20 ms. A retry alone is not enough: a thread that
-  always has work in flight never leaves the queue empty. It then answers `false`: the desktop
-  renderer sets `reconfigure` and `configure_failed`, presents nothing, and `check_frames` answers
+  always has work in flight never leaves the queue empty. It then answers `false`: the desktop's
+  `WindowPresenter` sets `reconfigure` and `configure_failed`, presents nothing, and `check_frames` answers
   `Lost` once so that the loop asks for another frame; Android's `acquire` returns no frame, which
   its loop retries anyway. Opening a window does not fail for it either.
 - A failed configure drops, uncalled, the callbacks of work that finished in its wait, Vello's
@@ -575,8 +575,8 @@ under the UI; `build_gpu_frame_split` paints with `VelloPainter::begin_slicing`
 and hands back a `shell::split_frame::SplitChange` (the surfaces whose kept
 slices it replaces, and the new slices); `WgpuRenderer::apply_split` renders
 the new slices into region textures (`SplitFrame`, each slice rendered where
-the window draws it into a scratch target, region kept) and `present`
-composites (`SplitFrame::composite`) when anything is split. A fresh frame of
+the window draws it into a scratch target, region kept) and the window's
+presenter composites the frame's snapshot of them (`SplitSnapshot::composite`) when anything is split. A fresh frame of
 a split surface is not damage (`RinchApp::mark_fresh_surfaces`): the window
 composites without repainting. Damage meeting a kept region has the region
 added, so the region's slices are replaced whole. **A surface the frame may

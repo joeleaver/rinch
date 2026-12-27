@@ -302,14 +302,13 @@ impl RinchOverlayRenderer {
             let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("rinch overlay split"),
             });
-            self.split.composite_with(
+            self.split.snapshot(Default::default()).composite_with(
                 compositor,
                 device,
                 &mut encoder,
                 &below,
                 &view,
                 (self.width, self.height),
-                &Default::default(),
                 true,
             );
             let end = crate::gpu_submit::submit(queue, Some(encoder.finish()));

@@ -11,10 +11,12 @@ use std::sync::{Arc, OnceLock};
 use rinch_platform::CompositeLayer;
 use vello::Renderer as VelloRenderer;
 use wgpu::{
-    Adapter, Backends, Device, Features, Instance, InstanceDescriptor, Limits, MemoryHints,
-    PresentMode, Queue, Surface, SurfaceConfiguration, Texture, TextureFormat, TextureUsages,
-    TextureView,
+    Adapter, Backends, Device, Features, Instance, InstanceDescriptor, Limits, MemoryHints, Queue,
+    Texture, TextureFormat, TextureView,
 };
+
+#[cfg(test)]
+use wgpu::PresentMode;
 
 // The device configuration both GPU render-callback halves take (#1768): the
 // same types on the web (`rinch::web_gpu`), so they live in `gpu_device`.
@@ -25,7 +27,6 @@ mod construct;
 mod paint;
 mod partial_frame;
 mod platform_renderer;
-mod present;
 mod present_mode;
 
 #[cfg(test)]
@@ -109,6 +110,7 @@ pub struct GpuHandle {
 }
 
 use crate::device_life::DeviceLife;
+use crate::shell::presenter::WindowPresenter;
 
 #[allow(deprecated)] // re-exported for the apps that still call it
 pub use super::gpu_device::note_external_gpu_lost;
@@ -389,97 +391,32 @@ pub(crate) fn attach_stack(own: bool, shared_device_is_ours: Option<bool>) -> At
     }
 }
 
-/// The configuration a renderer with no surface keeps: `format` and the
-/// size its UI texture is rendered at, opaque, `Fifo`. Replaced by the
-/// window's own when [`WgpuRenderer::attach_window`] gives it a surface.
-fn detached_configuration(format: TextureFormat, width: u32, height: u32) -> SurfaceConfiguration {
-    SurfaceConfiguration {
-        usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_DST,
-        format,
-        width,
-        height,
-        present_mode: PresentMode::Fifo,
-        desired_maximum_frame_latency: 2,
-        alpha_mode: wgpu::CompositeAlphaMode::Opaque,
-        view_formats: vec![],
-        color_space: wgpu::SurfaceColorSpace::Auto,
-    }
-}
-
 // ── WgpuRenderer ─────────────────────────────────────────────────────────────
-
-/// How a window's `surface` is configured on `adapter`'s device: its format
-/// (`Rgba8Unorm` where offered, else `Bgra8Unorm`, else the first), the
-/// alpha mode for a `transparent` window, and vsync as the app asked
-/// (#2095); with the present modes the surface offers.
-fn surface_configuration(
-    surface: &Surface<'static>,
-    adapter: &Adapter,
-    width: u32,
-    height: u32,
-    transparent: bool,
-) -> Result<(SurfaceConfiguration, Vec<PresentMode>), String> {
-    let caps = surface.get_capabilities(adapter);
-    let alpha_mode = surface_alpha_mode(transparent, &caps.alpha_modes);
-    let format = if caps.formats.contains(&TextureFormat::Rgba8Unorm) {
-        TextureFormat::Rgba8Unorm
-    } else if caps.formats.contains(&TextureFormat::Bgra8Unorm) {
-        TextureFormat::Bgra8Unorm
-    } else {
-        *caps.formats.first().ok_or_else(|| {
-            format!(
-                "the adapter {:?} offers no format for this window's surface",
-                adapter.get_info().name
-            )
-        })?
-    };
-    let config = SurfaceConfiguration {
-        usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_DST,
-        format,
-        width,
-        height,
-        // Vsync on unless the app turned it off (#2095).
-        present_mode: choose_present_mode(crate::window::vsync_requested(), &caps.present_modes),
-        desired_maximum_frame_latency: 2,
-        alpha_mode,
-        view_formats: vec![],
-        color_space: wgpu::SurfaceColorSpace::Auto,
-    };
-    Ok((config, caps.present_modes))
-}
 
 /// Desktop GPU renderer backed by wgpu + vello.
 ///
 /// Field order matters for drop safety: resources that reference the device
-/// (`renderer`, `render_texture`) must be declared before `device`/`queue`
+/// (`renderer`, `render_texture`, `presenter`) must be declared before `device`/`queue`
 /// so they are dropped first (Rust drops fields in declaration order).
-/// `surface` must drop before the window handle it references is freed.
+/// `presenter` holds the surface, which must drop before the window handle it
+/// references is freed.
 pub struct WgpuRenderer {
     pub(crate) renderer: VelloRenderer,
     pub(crate) render_texture: Texture,
-    /// `None` only for a renderer made without a window, in tests.
-    pub(crate) surface: Option<Surface<'static>>,
-    pub(crate) surface_config: SurfaceConfiguration,
+    /// The window's surface and all that presents to it (#3894).
+    pub(crate) presenter: WindowPresenter,
     pub(crate) device: Arc<Device>,
     pub(crate) queue: Arc<Queue>,
-    /// Layer compositor (created lazily when composite layers are first set).
-    pub(crate) layer_compositor: Option<super::compositor::LayerCompositor>,
-    /// Frame uploader (reusable texture for decoded frames).
-    pub(crate) layer_uploader: Option<super::frame_upload::FrameUploader>,
     /// Active composite layers to render underneath the UI.
-    pub(crate) composite_layers: Vec<CompositeLayer>,
+    pub(crate) composite_layers: Arc<Vec<CompositeLayer>>,
     /// Active GPU texture layers for zero-copy compositing.
-    pub(crate) gpu_layers: Vec<GpuTextureLayer>,
+    pub(crate) gpu_layers: Arc<Vec<GpuTextureLayer>>,
     /// `RenderSurface` GPU frames registered with `renderer`, by surface id:
     /// the texture and the image it was registered as (#1768).
     surface_images: SurfaceImages,
     /// The split surfaces this window composites (#1865), their slices
     /// rendered; empty while nothing is split.
     pub(crate) split: super::split_frame::SplitFrame,
-    pub(crate) split_compositor: Option<super::split_compositor::SplitCompositor>,
-    /// Composited output texture (layers + UI) for screenshot capture.
-    /// Created lazily, invalidated on resize.
-    pub(crate) composited_texture: Option<Texture>,
     /// What `render_texture` holds (#1718). A partial frame updates it in
     /// place only while it holds a frame over the base colour this frame needs.
     ui_state: UiTextureState,
@@ -490,19 +427,6 @@ pub struct WgpuRenderer {
     /// is dropped once they reach
     /// [`PARTIAL_TARGET_IDLE_FRAMES`](partial_frame::PARTIAL_TARGET_IDLE_FRAMES) (#3334).
     pub(crate) partial_target_idle: PartialTargetIdle,
-    /// The present modes the surface offers (#2095).
-    present_modes: Vec<PresentMode>,
-    /// The surface is not configured at `surface_config` (its `present_mode`
-    /// changed, or the last configure did not go through, #3891):
-    /// [`Self::present`] configures it before acquiring a frame.
-    reconfigure: bool,
-    /// A configure did not go through since [`Self::check_frames`] was last
-    /// asked, so a frame was not presented (#3891).
-    configure_failed: bool,
-    /// Whether this window's presented frames go to the app's
-    /// `on_frame_composited` handlers (#2215): the app's window, not the
-    /// DevTools window.
-    pub(crate) hands_over_frames: bool,
     /// The instance and adapter, and the watch on the device, that a renderer
     /// built with no window made for itself (`try_new_offscreen`, #2633), not yet published: the adapter
     /// was chosen with no surface to ask, so it is published as the shared
@@ -510,9 +434,6 @@ pub struct WgpuRenderer {
     /// Until then nothing is pinned, and a show it cannot present to builds
     /// a renderer on an adapter chosen for that window.
     own_stack: Option<(Instance, Arc<Adapter>, Arc<DeviceWatch>)>,
-    /// The window this renderer presents to and whether a frame callback is
-    /// outstanding there (#2669): see [`super::frame_pacing`].
-    pub(crate) pacing: super::frame_pacing::FramePacing,
     /// Whether the last [`Self::paint_frame`] presented to the window's
     /// surface: a paint that staged an input region for its present commits
     /// it itself when none went out (#2741).
@@ -527,9 +448,4 @@ pub struct WgpuRenderer {
     /// The submissions that ended this renderer's recent frames, for the
     /// limit on frames in flight (#2688): see [`crate::gpu_frames_in_flight()`].
     pub(crate) in_flight: crate::gpu_frames_in_flight::FramesInFlight,
-    /// Tests only: with no surface, [`Self::present`] presents to a new
-    /// texture of the surface's size and keeps it here, as if it were the
-    /// swapchain's (#2669).
-    #[cfg(test)]
-    pub(crate) stand_in: Option<Vec<Texture>>,
 }

@@ -12,18 +12,18 @@
 #![cfg_attr(not(feature = "gpu-renderer"), allow(dead_code))]
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use rinch_dom::paint::slicing::{BaseSlice, SliceCoverage, SurfaceSlice};
 use vello::{Renderer, Scene};
-use wgpu::{
-    CommandEncoder, Device, Queue, Texture, TextureFormat, TextureUsages, TextureView,
-    TextureViewDescriptor,
-};
+use wgpu::{Device, Queue, Texture, TextureFormat, TextureUsages, TextureView};
 
-use crate::split_compositor::{BaseDraw, Coverage, SplitCompositor, SurfaceDraw};
+#[cfg(test)]
+use {crate::split_compositor::SplitCompositor, wgpu::CommandEncoder};
 
 pub(crate) mod cost;
 mod render;
+mod snapshot;
 
 #[cfg(all(test, feature = "gpu-renderer"))]
 pub(crate) use cost::CAP_OVERRIDE;
@@ -33,7 +33,8 @@ use cost::scratch_size;
 pub use cost::{cap_grew, over_cap, split_memory_cap};
 #[cfg(test)]
 use cost::{scratch_step, split_bytes};
-use render::{coverage, render_slice};
+use render::render_slice;
+pub(crate) use snapshot::SplitSnapshot;
 
 /// What a painted frame changes in the window's split surfaces.
 #[derive(Default)]
@@ -89,7 +90,9 @@ impl Kept {
 /// A window's split surfaces, their slices rendered.
 #[derive(Default)]
 pub struct SplitFrame {
-    kept: Vec<Kept>,
+    /// Shared with the frames that show them ([`SplitSnapshot`]), so never
+    /// changed: a slice painted again is a new one, with new textures.
+    kept: Vec<Arc<Kept>>,
     /// Where slices are rendered before their region is kept.
     scratch: Option<Texture>,
     /// CPU frames uploaded for split viewports (video), by id: their
@@ -363,7 +366,10 @@ impl SplitFrame {
                 None => None,
             };
             self.kept.retain(|k| k.surface_id != s.surface_id);
-            self.kept.push(Kept {
+            // `Arc`, so that a frame can go to another thread on the desktop; on
+            // the web wgpu's types are neither `Send` nor `Sync`.
+            #[allow(clippy::arc_with_non_send_sync)]
+            let kept = Arc::new(Kept {
                 surface_id: s.surface_id,
                 region: s.region,
                 device_from_image: s.device_from_image,
@@ -375,11 +381,13 @@ impl SplitFrame {
                 above_out,
                 base,
             });
+            self.kept.push(kept);
         }
         // The scratch target is kept only at the size the kept slices need
         // (D6 counts that size): nothing split, or a larger target left by a
         // slice that has gone, and it goes.
-        let (need_w, need_h) = scratch_size(&self.kept.iter().map(Kept::cost).collect::<Vec<_>>());
+        let (need_w, need_h) =
+            scratch_size(&self.kept.iter().map(|k| k.cost()).collect::<Vec<_>>());
         if self
             .scratch
             .as_ref()
@@ -390,10 +398,20 @@ impl SplitFrame {
         Ok(())
     }
 
-    /// Composite `below` (the UI texture) and every kept slice into `target`
-    /// (`size`), each surface sampled from `textures` (its registered texture,
-    /// premultiplied). A surface whose texture is gone is composited without
-    /// its frame, as in-scene would draw none.
+    /// What compositing this window's split surfaces reads, as it is now, for
+    /// a frame on its way to the presenter (#3894). `textures`: the
+    /// surfaces' registered textures (premultiplied), by id.
+    pub(crate) fn snapshot(&self, textures: HashMap<usize, Texture>) -> SplitSnapshot {
+        SplitSnapshot {
+            kept: self.kept.clone(),
+            textures,
+            pixels: self.pixels.clone(),
+            base_views: self.base_views.clone(),
+        }
+    }
+
+    /// [`SplitSnapshot::composite`] of [`Self::snapshot`].
+    #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
     pub fn composite(
         &self,
@@ -405,94 +423,8 @@ impl SplitFrame {
         size: (u32, u32),
         textures: &HashMap<usize, Texture>,
     ) {
-        self.composite_with(
-            compositor, device, encoder, below, target, size, textures, false,
-        );
-    }
-
-    /// [`Self::composite`], into a `target` left in straight alpha when
-    /// `straight` (the embed overlay, #1866).
-    #[allow(clippy::too_many_arguments)]
-    pub fn composite_with(
-        &self,
-        compositor: &SplitCompositor,
-        device: &Device,
-        encoder: &mut CommandEncoder,
-        below: &TextureView,
-        target: &TextureView,
-        size: (u32, u32),
-        textures: &HashMap<usize, Texture>,
-        straight: bool,
-    ) {
-        // The plain `Rgba8Unorm` view: a `RenderSurface` texture also carries
-        // an `Rgba8UnormSrgb` view format, which would decode on load.
-        let plain = |t: &Texture| {
-            t.create_view(&TextureViewDescriptor {
-                format: Some(TextureFormat::Rgba8Unorm),
-                ..Default::default()
-            })
-        };
-        let views: Vec<_> = self
-            .kept
-            .iter()
-            .map(|k| {
-                let view = |c: &KeptCoverage| match c {
-                    KeptCoverage::Mask(t) => Some(plain(t)),
-                    KeptCoverage::Rect(_) => None,
-                };
-                (
-                    textures
-                        .get(&k.surface_id)
-                        .or_else(|| self.pixels.get(&k.surface_id))
-                        .map(plain)
-                        .or_else(|| self.base_views.get(&k.surface_id).cloned()),
-                    view(&k.own),
-                    view(&k.ancestors),
-                    k.above_in.as_ref().map(plain),
-                    k.above_out.as_ref().map(plain),
-                    k.base.as_ref().and_then(|(c, _)| view(c)),
-                )
-            })
-            .collect();
-        let draws: Vec<SurfaceDraw<'_>> = self
-            .kept
-            .iter()
-            .zip(&views)
-            .map(
-                |(k, (texture, own, ancestors, above_in, above_out, clear))| {
-                    // A surface without a texture: nothing of it covers R.
-                    let (texture, own) = match texture {
-                        Some(t) => (t, coverage(&k.own, own.as_ref())),
-                        None => (
-                            views.iter().find_map(|v| v.0.as_ref()).unwrap_or(below),
-                            Coverage::Rect([0; 4]),
-                        ),
-                    };
-                    SurfaceDraw {
-                        texture,
-                        extents: k.extents,
-                        // A registered GPU frame is premultiplied
-                        // (`SurfaceImages::sync`); a CPU frame straight.
-                        straight_alpha: k.straight_alpha,
-                        device_from_image: k.device_from_image,
-                        own,
-                        ancestors: coverage(&k.ancestors, ancestors.as_ref()),
-                        region: k.region,
-                        above_in: above_in.as_ref(),
-                        above_out: above_out.as_ref(),
-                        base: k.base.as_ref().map(|(c, black)| BaseDraw {
-                            clear: coverage(c, clear.as_ref()),
-                            black_backdrop: *black,
-                        }),
-                    }
-                },
-            )
-            .collect();
-        if straight {
-            compositor.composite_straight(device, encoder, below, target, size, &draws);
-        } else {
-            compositor.composite(device, encoder, below, target, size, &draws);
-        }
+        self.snapshot(textures.clone())
+            .composite(compositor, device, encoder, below, target, size);
     }
 }
 

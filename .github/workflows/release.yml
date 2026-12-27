@@ -215,8 +215,9 @@ jobs:
           # frame lost partway dropped, a window waiting for the app's
           # replacement, a prepared window's own device (9, #3879), and a
           # renderer started on one (1, #3883), and a surface configured on a
-          # private Xvfb while threads submit (5, #3891).
-          run 154 -p rinch --features gpu,video --lib -- \
+          # private Xvfb while threads submit (5, #3891), and a frame that
+          # keeps the split slices it was made with (1, #3894).
+          run 155 -p rinch --features gpu,video --lib -- \
             --ignored gpu_ --skip gpu_hover_probe --skip text_aa_cost_probe_2286 --skip lcd_cost_probe_2286 \
             --skip probe_2688 --test-threads=1
           # #2688's limit on the embed overlay's frames in flight (1; the

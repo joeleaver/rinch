@@ -206,6 +206,6 @@ fn everything_goes_through_the_gate() {
         submits += code.matches("gpu_submit::submit(").count();
     }
     assert!(strays.is_empty(), "past `gpu_submit`: {strays:#?}");
-    assert!(configures >= 8, "the known configures: {configures}");
+    assert!(configures >= 6, "the known configures: {configures}");
     assert!(submits >= 9, "the known submits: {submits}");
 }
