@@ -2,8 +2,8 @@
 //! (issues #3146, #3201).
 
 use super::main_thread::{
-    call_wakers, current_host_serial, current_thread_tag, dispatch_main_callback,
-    dispatch_main_callback_to, host_serial, is_host_tag, is_main_host, is_main_thread, live_hosts,
+    call_wakers, current_host_serial, current_thread_tag, dispatch_main_callback_to, host_serial,
+    is_host_tag, is_main_host, is_main_thread, live_hosts, queue_for_main,
 };
 
 /// The interface thread this was taken on: where a closure
@@ -11,7 +11,7 @@ use super::main_thread::{
 /// thread.
 ///
 /// [`run_on_main_thread`](crate::run_on_main_thread) and
-/// [`dispatch_main_callback`], called on a
+/// [`dispatch_main_callback`](crate::dispatch_main_callback), called on a
 /// worker, queue a closure for the **main** interface thread. That is the
 /// thread that started the work in an app with one, but a process may have
 /// several ([`mark_host_thread`](crate::mark_host_thread)): an embedded
@@ -33,7 +33,8 @@ use super::main_thread::{
 ///
 /// Taken on a thread that is no interface thread (a worker, or the main thread
 /// before the app has started), it names none: its closures go where
-/// `dispatch_main_callback`'s from a worker do, to the main interface thread.
+/// `dispatch_main_callback`'s do: from a worker to the main interface thread,
+/// and from an interface thread to that thread itself.
 ///
 /// An interface thread that has ended is not sent to: its closures are dropped
 /// unrun, with a warning, and never reach a later thread that took its
@@ -68,7 +69,7 @@ impl HostThread {
 
     /// Queue `f` to run on this thread, at its next drain of the main-thread
     /// callbacks, in one batch, as
-    /// [`dispatch_main_callback`] does. Never
+    /// [`dispatch_main_callback`](crate::dispatch_main_callback) does. Never
     /// runs `f` inline, even when called on that thread. Needs no
     /// cross-thread dispatcher; where this is the main interface thread and one
     /// is registered (the desktop shell's), it is what queues `f`, and it wakes
@@ -139,8 +140,7 @@ impl HostThread {
     /// dark, fonts were installed).
     ///
     /// While there is no main interface thread it is also queued for the one to
-    /// come, as [`dispatch_main_callback`] would
-    /// queue it, so `f` may run twice on a thread and must not mind.
+    /// come, so `f` may run twice on a thread and must not mind.
     pub fn run_on_all(f: fn()) {
         let mut main = false;
         for (tag, serial) in live_hosts() {
@@ -149,7 +149,19 @@ impl HostThread {
             thread.dispatch(Box::new(f));
         }
         if !main {
-            dispatch_main_callback(Box::new(f));
+            queue_for_main(Box::new(f));
+        }
+    }
+
+    /// Queue `f` on every live interface thread but the calling one, which has
+    /// applied the change itself already.
+    pub fn run_on_others(f: fn()) {
+        let here = Self::current();
+        for (tag, serial) in live_hosts() {
+            let thread = Self { tag, serial };
+            if thread != here {
+                thread.dispatch(Box::new(f));
+            }
         }
     }
 }

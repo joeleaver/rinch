@@ -157,8 +157,9 @@ impl RinchContext {
     /// For a host that sleeps between frames instead of calling `update` at a
     /// steady rate. `wake` runs on the thread the thing came from, so it should
     /// only tell this one to run its next `update` (unpark it, post to its event
-    /// loop) and never block. It is called at most once between two updates, and
-    /// at once if something is waiting already. A second call replaces the
+    /// loop) and never block. It is called at most once until the next `update` or
+    /// [`needs_update`](Self::needs_update), and at once if something is waiting
+    /// already. A second call replaces the
     /// first. The caret's blink and glides are times to come rather than
     /// arrivals: see [`next_wake`](Self::next_wake).
     ///

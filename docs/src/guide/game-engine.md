@@ -998,6 +998,10 @@ std::thread::spawn(move || {
 - Menus, the tray, hotkeys, notifications and `rinch-rtc` are the main interface
   thread's: use them there.
 
+Beside `App::run`, start timers, tasks and `run_on_main_thread` work in the root
+component, not in `main()` before `run()`: until the app starts, that work goes to
+a context that is already running.
+
 When an interface thread ends, its timers stop and what is still on its way to it
 is dropped.
 

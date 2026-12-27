@@ -3,9 +3,10 @@
 //!
 //! A host that sleeps between frames (an embedded context on a thread of its
 //! own) adds a waker; a push to the thread's inbox calls it. Each is called at
-//! most once between two drains: a drain arms it again before it looks in the
-//! inbox, so a closure queued while the drain runs is either found by it or
-//! wakes the host again, and none is missed.
+//! most once until the host looks in its inbox again, by a drain or by asking
+//! whether anything is pending: that arms it again *before* looking, so a
+//! closure queued meanwhile is either seen or wakes the host again, and none is
+//! missed.
 //!
 //! The desktop and Android loops use the cross-thread dispatcher instead,
 //! which asks their event loop for a frame on every push.
@@ -54,7 +55,8 @@ pub struct HostWaker {
 /// `wake` runs on the thread that queued the closure, so it should only tell
 /// this one to run its next frame (set a flag and unpark it, post to its event
 /// loop), never block. It is called at most once until this thread next drains
-/// ([`drain_main_callbacks`](crate::drain_main_callbacks)), and at once if
+/// ([`drain_main_callbacks`](crate::drain_main_callbacks)) or asks whether it
+/// should ([`main_callbacks_pending`]), and at once if
 /// something is already queued.
 ///
 /// Where a [cross-thread dispatcher](crate::set_cross_thread_dispatcher) wakes
@@ -103,8 +105,8 @@ fn rebuild() {
     arm();
 }
 
-/// Have the next push to this thread's inbox call its wakers. Before each
-/// drain, so before it looks in the inbox.
+/// Have the next push to this thread's inbox call its wakers. Before each look
+/// in the inbox.
 pub(super) fn arm() {
     let tag = current_thread_tag();
     if tag == 0 {

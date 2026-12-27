@@ -445,6 +445,14 @@ fn a_change_of_the_systems_colour_scheme_reaches_every_interface() {
                 .run_until(|_| DARK.with(|d| d.borrow().as_ref().unwrap().get()) == Some(true));
         });
     }
+    // Told on the window's thread, as macOS and Windows tell the event loop.
+    window.run(|_| rinch::set_system_color_scheme_here(Some(rinch::ColorScheme::Light)));
+    for host in [&window, &context] {
+        host.run(|interface| {
+            interface
+                .run_until(|_| DARK.with(|d| d.borrow().as_ref().unwrap().get()) == Some(false));
+        });
+    }
     rinch::set_system_color_scheme(None);
 }
 

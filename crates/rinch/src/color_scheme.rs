@@ -168,8 +168,8 @@ fn store_system(value: Option<ColorScheme>) -> bool {
     SYSTEM.swap(encode(value), Ordering::Relaxed) != encode(value)
 }
 
-/// [`set_system_color_scheme`] from the main thread, applied before it
-/// returns rather than on the next drain of the main-thread queue: the
+/// [`set_system_color_scheme`] from an interface thread, applied to it before
+/// this returns rather than on its next drain (the others' as ever): the
 /// event-loop start reads the system's scheme just before the first window is
 /// made, which must open in it.
 #[cfg_attr(
@@ -179,10 +179,12 @@ fn store_system(value: Option<ColorScheme>) -> bool {
     )),
     allow(dead_code)
 )]
-pub(crate) fn set_system_color_scheme_here(value: Option<ColorScheme>) {
+#[doc(hidden)]
+pub fn set_system_color_scheme_here(value: Option<ColorScheme>) {
     if store_system(value) {
         hand_to_documents();
         changed_on_this_thread();
+        rinch_core::HostThread::run_on_others(changed_on_this_thread);
     }
 }
 

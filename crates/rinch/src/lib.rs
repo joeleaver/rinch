@@ -93,6 +93,8 @@ pub mod app_builder;
 pub mod animation_policy;
 /// The preferred colour scheme (#3277): the desktop's light/dark setting, the app's override.
 pub mod color_scheme;
+#[doc(hidden)]
+pub use color_scheme::set_system_color_scheme_here;
 pub use color_scheme::{ColorScheme, color_scheme, set_color_scheme, set_system_color_scheme};
 /// The windows' accessibility trees, while an assistive technology listens.
 #[cfg(feature = "a11y")]

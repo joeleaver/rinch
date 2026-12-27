@@ -25,6 +25,7 @@ mod queue;
 mod tag_pool;
 
 pub use host_wake::{HostWaker, add_host_waker};
+pub(super) use queue::queue_for_main;
 #[cfg(test)]
 pub(super) use queue::queued_for_host;
 pub use queue::{
@@ -62,12 +63,12 @@ fn main_host() -> Option<(u32, u64)> {
     }
 }
 
-/// Whether the interface thread with this tag and serial is the main one.
 /// Wake the thread tagged `tag`, with nothing queued for it.
 pub(super) fn call_wakers(tag: u32) {
     host_wake::pushed(tag);
 }
 
+/// Whether the interface thread with this tag and serial is the main one.
 pub(super) fn is_main_host(tag: u32, serial: u64) -> bool {
     serial != 0 && MAIN.load(Ordering::Acquire) == pack(tag, serial)
 }
@@ -158,7 +159,7 @@ pub fn mark_host_thread() {
 fn end_host(tag: u32) -> Vec<inbox::Entry> {
     let serial = current_host_serial();
     // First, so that a closure for the main thread is never queued here once
-    // the inbox has refused it (`queue::push_for_main` looks again).
+    // the inbox has refused it (`queue::push` looks again).
     if serial != 0 {
         let _ = MAIN.compare_exchange(pack(tag, serial), 0, Ordering::AcqRel, Ordering::Relaxed);
     }

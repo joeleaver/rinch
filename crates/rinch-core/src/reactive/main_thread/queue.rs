@@ -156,6 +156,13 @@ pub fn queue_main_callback(f: Box<dyn FnOnce() + Send>) -> bool {
     push(Target::of(owner, serial), frame, f)
 }
 
+/// Queue `f` for the main interface thread, or while there is none for the next,
+/// even from an interface thread. Wakes no event loop: only for when there is
+/// no main thread to wake.
+pub(in crate::reactive) fn queue_for_main(f: Box<dyn FnOnce() + Send>) {
+    push(Target::Main, crate::context::CallbackFrame::current(), f);
+}
+
 /// Whether this thread's drain runs what names no thread: it is the main
 /// interface thread, or there is none.
 fn drains_unowned() -> bool {
@@ -241,7 +248,12 @@ pub fn drain_main_callbacks() {
 /// between emptying this queue and re-arming its own wake signal can have had
 /// its wake folded into the one being served (issue #988), so the host asks
 /// this after re-arming and wakes itself again.
+///
+/// Asking re-arms this thread's [wakers](super::add_host_waker), as a drain does:
+/// a host that is told `false` and goes to sleep is woken by what comes next,
+/// whether or not it drained since it was last woken.
 pub fn main_callbacks_pending() -> bool {
+    host_wake::arm();
     let here = current_thread_tag();
     (here != 0 && inbox::has_entries(here)) || (drains_unowned() && inbox::has_entries(0))
 }

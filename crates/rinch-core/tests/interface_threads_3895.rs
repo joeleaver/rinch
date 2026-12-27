@@ -12,8 +12,8 @@ use std::time::Duration;
 
 use rinch_core::{
     HostThread, Memo, Signal, add_host_waker, claim_main_thread, dispatch_main_callback,
-    drain_main_callbacks, is_main_thread, main_callbacks_pending, register_main_thread,
-    run_on_main_thread, set_cross_thread_dispatcher, set_timeout,
+    drain_main_callbacks, is_main_thread, main_callbacks_pending, mark_host_thread,
+    register_main_thread, run_on_main_thread, set_cross_thread_dispatcher, set_timeout,
 };
 
 static TURN: Mutex<()> = Mutex::new(());
@@ -244,6 +244,49 @@ fn a_waker_is_called_once_between_two_drains() {
     host.run(drain_main_callbacks);
     home.run(|| {});
     assert_eq!(count(), 3);
+    // Woken, a host may look, find nothing for it and sleep without draining.
+    host.run(drain_main_callbacks);
+    host.run(|| {
+        std::thread::spawn({
+            let home = HostThread::current();
+            move || home.call_wakers()
+        })
+        .join()
+        .unwrap()
+    });
+    assert_eq!(count(), 4);
+    assert!(!host.run(main_callbacks_pending));
+    home.run(|| {});
+    assert_eq!(count(), 5, "looking armed it again");
+}
+
+/// What names no thread and is told to all waits for the main thread to come,
+/// told from an interface thread that is not it.
+#[test]
+fn a_change_told_to_all_reaches_the_main_thread_to_come() {
+    let _turn = turn();
+    static RAN: AtomicUsize = AtomicUsize::new(0);
+    let ran = || RAN.load(Ordering::SeqCst);
+    let teller = Host::start(mark_host_thread);
+    teller.run(|| {
+        HostThread::run_on_all(|| {
+            RAN.fetch_add(1, Ordering::SeqCst);
+        })
+    });
+    let main = Host::start(register_main_thread);
+    main.run(drain_main_callbacks);
+    assert_eq!(ran(), 1, "the main thread heard");
+    teller.run(drain_main_callbacks);
+    assert_eq!(ran(), 2, "and the teller, once");
+    teller.run(|| {
+        HostThread::run_on_others(|| {
+            RAN.fetch_add(10, Ordering::SeqCst);
+        })
+    });
+    teller.run(drain_main_callbacks);
+    assert_eq!(ran(), 2, "not the one that tells");
+    main.run(drain_main_callbacks);
+    assert_eq!(ran(), 12);
 }
 
 #[test]

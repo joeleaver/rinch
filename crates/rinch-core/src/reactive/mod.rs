@@ -221,8 +221,6 @@ pub(crate) struct Runtime {
     /// Whether we're currently in a batch
     pub(crate) batching: bool,
 
-    /// Counter for generating unique IDs
-
     /// Stack of scopes that own newly created resources.
     ///
     /// Deliberately separate from `observer`: that one answers "who

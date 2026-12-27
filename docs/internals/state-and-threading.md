@@ -505,6 +505,9 @@ same, so such an app behaves as it did.
   was addressed to the thread, not to the role. A main thread that ends gives the
   role up, before its queue closes; what names no thread then waits (`UNOWNED`)
   for the next main one, or for any interface thread's drain while there is none.
+  A thread is an interface thread from its host's start: what `main()` queues (a
+  timer, a `spawn_local`) before `App::run` names no thread, so it goes to a
+  context that already runs elsewhere. Do that work in the root component.
 - **A signal belongs to the thread that made it.** Each thread takes a tag at its
   first signal (`TAG_POOL`) and every id in its store is `tag << 24 | slot`
   (`SignalStore::tag_bits`, `signal_owner`), so two threads' ids never alias. The
@@ -528,8 +531,9 @@ same, so such an app behaves as it did.
   alone: only what is for that thread goes through it, so a busy context never
   wakes the window's loop. Another interface thread is woken by the wakers it
   added (`add_host_waker`, `RinchContext::set_waker`). A waker is called at most
-  once between two drains; the drain arms it *before* it looks in the queue, so a
-  closure queued meanwhile is either taken or wakes again. Frames of a
+  once until the thread looks in its queue again (`drain_main_callbacks`, or
+  `main_callbacks_pending`, which `needs_update` asks); that arms it *before*
+  looking, so a closure queued meanwhile is either seen or wakes again. Frames of a
   `RenderSurface` call the wakers without queueing (`HostThread::call_wakers`).
 - **When an interface thread ends** (`end_host`, from its signal store's drop):
   it gives up the main role, then its queue closes in one swap. What was queued
@@ -547,7 +551,8 @@ same, so such an app behaves as it did.
   the same**; `run_on_main_thread` there is a bug on a context's thread.
 - **Process-wide changes** (the system's colour scheme, reduced motion, newly
   installed fonts, a word added to the dictionary) go to every interface thread:
-  `HostThread::run_on_all`.
+  `HostThread::run_on_all`, or `run_on_others` where the calling thread applied
+  it at once (the event loop's `ThemeChanged`).
 - **Registries.** The thread-local ones keyed by bare node id cannot collide
   *between* threads, having a copy per thread; between contexts on one thread they
   are keyed by `doc_key` as before (#134). The process-wide ones are keyed by
