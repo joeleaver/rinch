@@ -765,7 +765,7 @@ props), hands the app a `Resized` at it when the document was laid out at
 another (so the show's own `Resized` changes nothing), and paints one frame
 there through the ordinary paint paths, which take the scale and size as
 arguments (`paint_software_at`, `paint_gpu_at`) and present only when there is
-an OS window (softbuffer) or a surface (`WgpuRenderer::present` returns at
+an OS window (softbuffer) or a surface (`WindowPresenter::present` returns at
 once without one). On the GPU, under the renderer choice
 (`tries_gpu`), the renderer is the parked one (#2545) or one built with no
 surface (`WgpuRenderer::try_new_offscreen`: the shared stack when there is

@@ -30,121 +30,126 @@ pub fn readback_gpu_textures(ids: &[usize]) {
 /// [`readback_gpu_textures`] on the published device, `gpu`.
 #[cfg(feature = "gpu-renderer")]
 pub(super) fn readback_on(gpu: &crate::shell::desktop::GpuHandle, ids: &[usize]) {
-    SURFACE_REGISTRY.with(|reg| {
-        let reg = reg.borrow();
-        for surface in reg.iter() {
-            if gpu.life.is_lost() {
-                return;
-            }
-            if !ids.contains(&surface.id) {
-                continue;
-            }
-            // Only readback inline surfaces (RenderSurface components)
-            if !is_inline_surface(surface) {
-                continue;
-            }
-
-            let ts_guard = live_texture_source(&surface.texture_source);
-            let Some(ref ts) = *ts_guard else {
-                continue;
-            };
-
-            let width = ts.width;
-            let height = ts.height;
-            if width == 0 || height == 0 {
-                continue;
-            }
-
-            // Compute row alignment: wgpu requires bytes_per_row aligned to 256
-            let bytes_per_pixel = 4u32;
-            let unpadded_row = width * bytes_per_pixel;
-            let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-            let padded_row = unpadded_row.div_ceil(align) * align;
-
-            let buffer_size = (padded_row * height) as u64;
-            let staging = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("rinch_surface_readback"),
-                size: buffer_size,
-                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                mapped_at_creation: false,
-            });
-
-            let mut encoder = gpu
-                .device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("rinch_surface_readback"),
-                });
-
-            encoder.copy_texture_to_buffer(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &ts.texture,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                wgpu::TexelCopyBufferInfo {
-                    buffer: &staging,
-                    layout: wgpu::TexelCopyBufferLayout {
-                        offset: 0,
-                        bytes_per_row: Some(padded_row),
-                        rows_per_image: Some(height),
-                    },
-                },
-                wgpu::Extent3d {
-                    width,
-                    height,
-                    depth_or_array_layers: 1,
-                },
-            );
-
-            crate::gpu_submit::submit(&gpu.queue, Some(encoder.finish()));
-
-            // Map the buffer synchronously
-            let buffer_slice = staging.slice(..);
-            let (tx, rx) = std::sync::mpsc::channel();
-            buffer_slice.map_async(wgpu::MapMode::Read, move |result| {
-                let _ = tx.send(result);
-            });
-            // On a device lost by now the answer may never come: `recv` below
-            // would block for good.
-            let wait = wgpu::PollType::wait_indefinitely();
-            let Some(Ok(_)) = gpu.life.poll(&gpu.device, wait) else {
-                continue;
-            };
-
-            if rx.recv().ok().and_then(|r| r.ok()).is_some() {
-                let data = buffer_slice
-                    .get_mapped_range()
-                    .expect("the buffer is mapped");
-
-                // Copy to the surface's CPU buffer, stripping row padding
-                let mut pixels = Vec::with_capacity((width * height * bytes_per_pixel) as usize);
-                for row in 0..height {
-                    let start = (row * padded_row) as usize;
-                    let end = start + unpadded_row as usize;
-                    pixels.extend_from_slice(&data[start..end]);
-                }
-                drop(data);
-                staging.unmap();
-
-                // Store in the CPU buffer
-                let mut buf = surface.buffer.lock().unwrap();
-                buf.pixels = Arc::new(pixels);
-                buf.width = width;
-                buf.height = height;
-                buf.opaque = false; // a texture's alpha is not inspected
-                // Mark as needing redraw so collect_surface_pixels_by_id picks it up
-                surface.needs_redraw.store(true, Ordering::Release);
-            }
-        }
+    // Only inline surfaces (RenderSurface components). Collected first: letting
+    // go of a texture calls the app, which may use the registry.
+    let surfaces: Vec<RenderSurfaceHandle> = SURFACE_REGISTRY.with(|reg| {
+        reg.borrow()
+            .iter()
+            .filter(|s| ids.contains(&s.id) && is_inline_surface(s) && s.texture_slot.has_texture())
+            .cloned()
+            .collect()
     });
+    for surface in surfaces {
+        if gpu.life.is_lost() {
+            return;
+        }
+        // Held, not locked: a producer publishes meanwhile without waiting.
+        let Some(ts) = surface.texture_slot.hold() else {
+            continue;
+        };
+
+        let width = ts.width;
+        let height = ts.height;
+        if width == 0 || height == 0 {
+            continue;
+        }
+
+        // Compute row alignment: wgpu requires bytes_per_row aligned to 256
+        let bytes_per_pixel = 4u32;
+        let unpadded_row = width * bytes_per_pixel;
+        let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let padded_row = unpadded_row.div_ceil(align) * align;
+
+        let buffer_size = (padded_row * height) as u64;
+        let staging = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("rinch_surface_readback"),
+            size: buffer_size,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+
+        let mut encoder = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("rinch_surface_readback"),
+            });
+
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: &ts.texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &staging,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded_row),
+                    rows_per_image: Some(height),
+                },
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+
+        #[cfg(test)]
+        read_probe::at(read_probe::Point::Held);
+        crate::gpu_submit::submit(&gpu.queue, Some(encoder.finish()));
+        // The read is submitted: the texture may come free, before the wait.
+        drop(ts);
+        #[cfg(test)]
+        read_probe::at(read_probe::Point::Submitted);
+
+        // Map the buffer synchronously
+        let buffer_slice = staging.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        buffer_slice.map_async(wgpu::MapMode::Read, move |result| {
+            let _ = tx.send(result);
+        });
+        // On a device lost by now the answer may never come: `recv` below
+        // would block for good.
+        let wait = wgpu::PollType::wait_indefinitely();
+        let Some(Ok(_)) = gpu.life.poll(&gpu.device, wait) else {
+            continue;
+        };
+
+        if rx.recv().ok().and_then(|r| r.ok()).is_some() {
+            let data = buffer_slice
+                .get_mapped_range()
+                .expect("the buffer is mapped");
+
+            // Copy to the surface's CPU buffer, stripping row padding
+            let mut pixels = Vec::with_capacity((width * height * bytes_per_pixel) as usize);
+            for row in 0..height {
+                let start = (row * padded_row) as usize;
+                let end = start + unpadded_row as usize;
+                pixels.extend_from_slice(&data[start..end]);
+            }
+            drop(data);
+            staging.unmap();
+
+            // Store in the CPU buffer
+            let mut buf = surface.buffer.lock().unwrap();
+            buf.pixels = Arc::new(pixels);
+            buf.width = width;
+            buf.height = height;
+            buf.opaque = false; // a texture's alpha is not inspected
+            // Mark as needing redraw so collect_surface_pixels_by_id picks it up
+            surface.needs_redraw.store(true, Ordering::Release);
+        }
+    }
 }
 
 /// Collect GPU texture sources with surface ID, viewport name, and inline flag.
 ///
 /// Returns `(id, viewport_name, is_inline, texture_source_arc)` for each surface
-/// with a texture source set. The compositor reads the `TextureView` directly from
-/// the `Arc<Mutex<Option<TextureSource>>>` — no pixel upload needed.
+/// with a texture source set. The compositor reads the `TextureView` directly:
+/// no pixel upload needed. Each source is the surface's newest texture as of this
+/// call and holds it: keep it until the submission that reads it has been made.
 /// Clears dirty flags as a side effect.
 ///
 /// Only the surfaces in `ids`, the painting window's
@@ -162,13 +167,13 @@ pub fn collect_texture_sources(
             if !ids.contains(&surface.id) {
                 continue;
             }
-            if live_texture_source(&surface.texture_source).is_some() {
+            if let Some(source) = surface.texture_slot.hold() {
                 surface.needs_redraw.store(false, Ordering::Release);
                 sources.push((
                     surface.id,
                     surface.viewport_name.clone(),
                     is_inline_surface(surface),
-                    surface.texture_source.clone(),
+                    Arc::new(Mutex::new(Some(source))),
                 ));
             }
         }
@@ -222,7 +227,7 @@ static GPU_FRAME_ATLAS_WARNED: AtomicBool = AtomicBool::new(false);
 /// Run a surface's GPU render callback into its target, allocating the
 /// target on `gpu`'s device at `w`×`h` when it has none of that size. The
 /// target is the surface's own (`gpu_target`), never the app's
-/// `texture_source`.
+/// `texture_slot`.
 #[cfg(feature = "gpu-renderer")]
 pub(super) fn draw_gpu_frame(
     surface: &RenderSurfaceHandle,
@@ -329,17 +334,19 @@ pub fn collect_gpu_surface_frames(ids: &[usize]) -> Vec<(usize, wgpu::Texture, b
 /// paint: a missing target is a resize) and each texture registered through
 /// [`GpuTextureRegistrar::set_texture_source`] (the app registers one made on
 /// the new device; until then the surface shows no texture). Drawing either on
-/// the new device would be a validation error. Only the mounted surfaces are
-/// here; an unmounted one, and a texture a render thread registers after
-/// this, carry the generation they were made on and are dropped where they
-/// would be used ([`made_on_current_device`]).
+/// the new device would be a validation error. The textures leave every
+/// surface's slot, mounted or not, and the published ones come back from
+/// `take_free`. The targets are only the mounted surfaces'; an unmounted one's,
+/// and a texture a render thread registers after this, carry the generation
+/// they were made on and are dropped where they would be used
+/// ([`made_on_current_device`]).
 #[cfg(feature = "gpu-renderer")]
 pub(crate) fn forget_gpu_device() {
     SURFACE_REGISTRY.with(|reg| {
         for surface in reg.borrow().iter() {
             *surface.gpu_target.borrow_mut() = None;
             surface.gpu_frame_fresh.set(false);
-            *surface.texture_source.lock().unwrap() = None;
         }
     });
+    drop_lost_textures();
 }

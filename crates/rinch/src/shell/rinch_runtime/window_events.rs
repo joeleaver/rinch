@@ -226,7 +226,7 @@ impl RinchRuntime {
                 // (#2669), so presenting to it no longer waits.
                 #[cfg(feature = "gpu-renderer")]
                 if let Some(renderer) = &mut self.w(role).renderer {
-                    renderer.pacing.gate.callback_arrived();
+                    renderer.presenter.pacing.gate.callback_arrived();
                 }
                 // Drain queued native events (debug commands, injected input)
                 // before painting so a command that arrived while the loop was

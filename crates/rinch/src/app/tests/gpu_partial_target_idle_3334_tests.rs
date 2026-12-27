@@ -70,7 +70,7 @@ impl Window {
             SIZE.1,
             wgpu::TextureFormat::Bgra8Unorm,
         );
-        r.stand_in = Some(Vec::new());
+        r.presenter.stand_in = Some(Vec::new());
         let mut w = Self {
             device,
             r,
@@ -89,7 +89,7 @@ impl Window {
     fn paint(r: &mut WgpuRenderer, frame: GpuFrame<'_>) {
         r.paint_frame(frame, false).unwrap();
         // The stand-in keeps every texture presented; a swapchain does not.
-        r.stand_in.as_mut().unwrap().clear();
+        r.presenter.stand_in.as_mut().unwrap().clear();
     }
 
     /// A partial frame: the cell changes colour.

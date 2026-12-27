@@ -26,6 +26,24 @@ pub struct TextureSource {
     /// the texture was made on (#1788): a texture of a device that has been
     /// replaced is dropped wherever it would be used.
     pub(crate) generation: u64,
+    /// Keeps a published texture from coming free while this is there
+    /// (`None` for one given through `set_texture_source`).
+    pub(crate) _hold: Option<Arc<TextureHold>>,
+}
+
+#[cfg(feature = "gpu-renderer")]
+impl TextureSource {
+    /// Another hold on the same texture.
+    pub(crate) fn share(&self) -> Self {
+        Self {
+            texture: self.texture.clone(),
+            view: self.view.clone(),
+            width: self.width,
+            height: self.height,
+            generation: self.generation,
+            _hold: self._hold.clone(),
+        }
+    }
 }
 
 /// Whether a GPU resource made on the shared device of `generation` (#1788)
@@ -37,25 +55,6 @@ pub struct TextureSource {
 pub(crate) fn made_on_current_device(generation: u64) -> bool {
     let current = crate::shell::desktop::gpu_generation();
     generation == current || (generation == 0 && current <= 1)
-}
-
-/// A surface's registered texture, with one made on a device that has been
-/// replaced dropped first (#1788): a render thread may register a texture of
-/// the old device after `forget_gpu_device` cleared the slot, and a surface
-/// unmounted during the replacement was never cleared.
-#[cfg(feature = "gpu-renderer")]
-pub(crate) fn live_texture_source(
-    slot: &Mutex<Option<TextureSource>>,
-) -> std::sync::MutexGuard<'_, Option<TextureSource>> {
-    let mut source = slot.lock().unwrap();
-    if source
-        .as_ref()
-        .is_some_and(|ts| !made_on_current_device(ts.generation))
-    {
-        tracing::debug!("rinch: a texture registered on a replaced GPU device is dropped");
-        *source = None;
-    }
-    source
 }
 
 /// One frame of a surface's [GPU render callback](RenderSurfaceHandle::set_gpu_render_callback)
@@ -113,16 +112,27 @@ pub(super) type GpuRenderCallback = Box<dyn FnMut(&GpuSurfaceFrame<'_>)>;
 
 // ── GpuTextureRegistrar (desktop only) ──────────────────────────────────────
 
-/// A `Send + Sync` handle for registering GPU textures on a render surface from
+/// A `Send + Sync` handle for handing GPU textures to a render surface from
 /// a background thread.
 ///
-/// Obtained via [`RenderSurfaceHandle::gpu_registrar`]. Wraps only the thread-safe
-/// `Arc<Mutex<>>` fields — the main-thread `Rc` event handler is excluded.
+/// Obtained via [`RenderSurfaceHandle::gpu_registrar`]. Wraps only the surface's
+/// thread-safe parts — the main-thread `Rc` event handler is excluded.
+///
+/// Two ways to hand a texture over, and the last one given is shown:
+///
+/// - [`publish`](Self::publish) a finished texture, and learn from
+///   [`take_free`](Self::take_free) and [`on_free`](Self::on_free) when it may
+///   be drawn into again. With two or three textures a thread draws the next
+///   frame while the window shows the last, and neither waits for the other.
+/// - [`set_texture_source`](Self::set_texture_source) one texture, drawn into
+///   over and over and announced with
+///   [`notify_frame_ready`](Self::notify_frame_ready). The window may read it
+///   between two of the thread's submissions.
 #[cfg(feature = "gpu-renderer")]
 #[derive(Clone)]
 pub struct GpuTextureRegistrar {
-    /// GPU texture source for zero-copy compositing.
-    pub(super) texture_source: Arc<Mutex<Option<TextureSource>>>,
+    /// The surface's texture and the free ones.
+    pub(super) texture_slot: Arc<TextureSlot>,
     /// Dirty flag — set to wake the compositor.
     pub(super) needs_redraw: Arc<AtomicBool>,
     /// Layout size in physical pixels, updated by compositor.
@@ -183,16 +193,102 @@ impl GpuTextureRegistrar {
             );
             return false;
         }
-        *self.texture_source.lock().unwrap() = Some(TextureSource {
+        self.texture_slot.set(TextureSource {
             texture,
             view,
             width,
             height,
             generation,
+            _hold: None,
         });
         self.needs_redraw.store(true, Ordering::Release);
         request_repaint(self.surface_id, self.home);
         true
+    }
+
+    /// Hand over a finished texture: the surface shows it from its window's
+    /// next paint until another replaces it, through a hide, an unmount or a
+    /// new window. Never waits; call it from any thread, after submitting the
+    /// work that draws the texture.
+    ///
+    /// The texture is rinch's from here: leave it alone until
+    /// [`take_free`](Self::take_free) hands it back, which it does once
+    /// another texture has replaced it and the last submission that reads it
+    /// has been made. Work submitted to the shared queue after that runs after
+    /// the read. One replaced before anything read it comes back at once.
+    ///
+    /// `Err` hands back a texture of a device that has been
+    /// [replaced](crate::shell::desktop::gpu_generation): make new ones on the
+    /// new device. Once the last [`RenderSurfaceHandle`] is dropped nothing can
+    /// show a texture: `publish` then drops it, and it does not come back.
+    ///
+    /// ```ignore
+    /// let registrar = surface.gpu_registrar();
+    /// let (freed, wait) = std::sync::mpsc::sync_channel(1);
+    /// registrar.on_free(move || { let _ = freed.try_send(()); });
+    /// std::thread::spawn(move || {
+    ///     let mut free: Vec<SurfaceTexture> = (0..3).map(make_texture).collect();
+    ///     loop {
+    ///         let Some(target) = free.pop() else {
+    ///             if wait.recv().is_err() { return } // the surface is gone
+    ///             free.extend(registrar.take_free());
+    ///             continue;
+    ///         };
+    ///         draw_and_submit(&target.view);
+    ///         if registrar.publish(target).is_err() { return } // a new device
+    ///         free.extend(registrar.take_free());
+    ///     }
+    /// });
+    /// ```
+    #[expect(
+        clippy::result_large_err,
+        reason = "the texture itself is handed back; a box would allocate to refuse it"
+    )]
+    pub fn publish(&self, frame: SurfaceTexture) -> Result<(), SurfaceTexture> {
+        self.texture_slot.publish(frame)?;
+        self.notify_frame_ready();
+        Ok(())
+    }
+
+    /// The [published](Self::publish) textures rinch no longer reads, each
+    /// handed back once. Never waits; call it from any thread.
+    ///
+    /// The newest texture is not among them: it stays the surface's until
+    /// another replaces it, the last [`RenderSurfaceHandle`] is dropped, or its
+    /// device is replaced. After a replaced device they come back with
+    /// their old [`generation`](SurfaceTexture::generation), to be dropped.
+    ///
+    /// While the surface is not [visible](Self::is_visible), replaced textures
+    /// come back one a second, so a producer that waits for them slows down
+    /// instead of spinning, and the rest at the first paint that shows it.
+    pub fn take_free(&self) -> Vec<SurfaceTexture> {
+        self.texture_slot.take_free()
+    }
+
+    /// Call `f` whenever [`take_free`](Self::take_free) has something new, on
+    /// whichever thread freed it: the interface thread, or one that publishes.
+    /// One callback a surface; this replaces the one before. Textures freed
+    /// earlier are not announced, so set it before the first `publish`.
+    ///
+    /// `f` must not block: `try_send` on a channel of one, or set a flag (an
+    /// unbounded channel grows while the producer finds textures without
+    /// waiting). It may call this
+    /// registrar, `publish` included; what its own calls free is there for
+    /// `take_free` when they return and does not call it again.
+    ///
+    /// After the last [`RenderSurfaceHandle`] is dropped, `f` is called for the
+    /// textures the surface still had and then dropped itself, which
+    /// disconnects a channel whose sender it owns.
+    pub fn on_free(&self, f: impl Fn() + Send + Sync + 'static) {
+        self.texture_slot.set_on_free(Arc::new(f));
+    }
+
+    /// Whether the surface is in a window that is shown: `false` before its
+    /// first paint, while the window is hidden, and while the surface is
+    /// unmounted. A producer may stop drawing then. A minimised or covered
+    /// window counts as shown. Never waits; call it from any thread.
+    pub fn is_visible(&self) -> bool {
+        self.texture_slot.is_visible()
     }
 
     /// Signal the compositor that the texture content has been updated.

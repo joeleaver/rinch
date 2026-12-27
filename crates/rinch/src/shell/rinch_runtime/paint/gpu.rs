@@ -14,7 +14,7 @@ impl ShellWindow {
         let (scale, size) = (window.scale_factor(), window.logical_size());
         // Presents to this window are paced by its frame callbacks (#2669).
         if let Some(renderer) = &mut self.renderer {
-            renderer.pacing.pace_by(&window.window);
+            renderer.presenter.pacing.pace_by(&window.window);
         }
         self.paint_gpu_at(scale, size)
     }
@@ -238,6 +238,7 @@ impl ShellWindow {
         // (video, GameViewport). Inline RenderSurface GPU textures are read back
         // to CPU above and painted inline.
         {
+            let mut holds = Vec::new();
             let texture_sources = crate::render_surface::collect_texture_sources(&surfaces);
             for (surface_id, viewport_name, is_inline, tex_source_arc) in texture_sources {
                 // Skip inline surfaces — they're already read back to CPU pixels
@@ -271,9 +272,8 @@ impl ShellWindow {
                     // A hole only once there is a texture to fill it, on both
                     // paths (#1883 review): before, a viewport whose source
                     // was cleared punched with nothing behind it.
-                    if let Some(ref ts) =
-                        *crate::render_surface::live_texture_source(&tex_source_arc)
-                    {
+                    let source = tex_source_arc.lock().unwrap().take();
+                    if let Some(ts) = source {
                         compositor_viewport_names.insert(viewport_name.clone());
                         base_viewports.insert(
                             viewport_name.clone(),
@@ -290,9 +290,11 @@ impl ShellWindow {
                             border_radius,
                             clip_rect,
                         });
+                        holds.push(ts);
                     }
                 }
             }
+            renderer.hold_textures(holds);
         }
 
         // Set or clear composite layers on the renderer (`GameViewport` CPU

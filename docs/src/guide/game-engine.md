@@ -237,6 +237,57 @@ registrar.notify_frame_ready();
 
 `GpuTextureRegistrar` is also `Send + Sync + Clone`. The texture must be created on the same `wgpu::Device` (available via `gpu_handle()`). That device can be replaced after a device loss; see [When the GPU device is lost](#when-the-gpu-device-is-lost).
 
+#### Two or three textures, from your own thread
+
+With one texture, the window may read it while your thread draws the next frame into it. To keep
+two or three, hand each finished one over with `publish`, and draw only into textures that
+`take_free` gives back:
+
+```rust
+let registrar = surface.gpu_registrar();
+let (freed, wait) = std::sync::mpsc::sync_channel(1); // one message is enough
+registrar.on_free(move || { let _ = freed.try_send(()); });
+
+std::thread::spawn(move || {
+    // SurfaceTexture { texture, view, size, generation: gpu.generation(), token }
+    let mut free: Vec<SurfaceTexture> = (0..3).map(|token| make_texture(&gpu, token)).collect();
+    loop {
+        free.extend(registrar.take_free());
+        let Some(target) = free.pop() else {
+            if wait.recv().is_err() { return } // the surface is gone
+            continue;
+        };
+        draw_and_submit(&gpu, &target.view); // the submit under gpu_submit_guard(), below
+        if registrar.publish(target).is_err() { return } // the device was replaced
+        wait_for_your_next_frame();
+    }
+});
+```
+
+- **`publish(texture)`** shows the texture from the window's next paint on, until another replaces
+  it. It needs no `notify_frame_ready`. Submit the drawing first, and leave the texture alone until
+  it comes back. `Err` hands back a texture of a [replaced device](#when-the-gpu-device-is-lost).
+- **`take_free()`** answers the textures rinch no longer reads, each once: replaced, and the last
+  submission that reads them made. You need not wait for the GPU: what you submit next on the
+  shared queue runs after it. The newest is not among them: it stays on screen, and is shown again
+  after the window was hidden or the surface unmounted, without publishing it again.
+- A texture a frame reads comes free after that frame's `on_frame_composited` handlers have run, so
+  a handler must not wait for one.
+- **`on_free(f)`** calls `f` when there is something to take, on whichever thread freed it. It must
+  not block; it may call `publish`, whose own frees do not call it again from inside. One callback
+  a surface. After the last `RenderSurfaceHandle` is dropped, the textures the surface had come
+  back and the callback is dropped, which ends the loop above. One published after that is
+  dropped and does not come back.
+- **`is_visible()`** is `false` while the window is hidden, or the surface unmounted or not painted
+  yet. Replaced textures then come back one a second, so the loop above slows down by itself. A
+  minimised or covered window counts as visible.
+
+None of them waits, from any thread. `publish` does not pace you either: a texture replaced before
+the window read it is free at once, so keep your own frame rate. `token` is yours, to tell the
+textures apart. In a `GameViewport` the texture is composited as it is; in a `RenderSurface` it is
+read back to the CPU at each paint and needs `COPY_SRC` usage. Desktop with the GPU renderer only.
+`examples/gpu-surface` runs such a thread, resizes and device changes included.
+
 `gpu_handle()` returns `None` until the window's GPU renderer has started, and for the whole session when the window presents with the software renderer: `Renderer::Software` was chosen, a user set `RINCH_RENDERER=cpu`, or the GPU would not start and `Renderer::Auto` fell back (see [Rendering Backends](windows.md#rendering-backends)). Under `Auto` a software GPU driver counts as a GPU that will not start: where the only adapter that can present is lavapipe or Windows' WARP (a headless compositor, a VM, CI), the window presents with the software renderer, GPU frames do not run and `gpu_handle()` is `None`. To use such an adapter anyway, ask for `Renderer::Gpu` or set `RINCH_RENDERER=gpu` (tests and CI jobs on lavapipe that need GPU frames must), or configure the device with `App::gpu_config`. An app that configures the device with `App::gpu_config` or `App::external_gpu` (below) is exempt: it always presents on the GPU, or panics at startup if the GPU will not start, so once its window is up the handle is there.
 
 > **Use `rinch::wgpu` and `rinch::vello`.** rinch re-exports the exact crates it links: `rinch::wgpu` (**wgpu 30**, crates.io) and `rinch::vello` (**Vello 0.11** from `joeleaver/vello-fork` at a pinned rev, with `rinch::vello::peniko` and `rinch::vello::kurbo`). Construct every `wgpu` or Vello type you hand to rinch (`TextureView`, config features/limits, a `Scene`, colours, shapes, …) from these, instead of declaring your own `wgpu`/`vello` dependencies, so the versions can never drift. If you need an extra wgpu feature (e.g. `webgpu`), keep `wgpu = "30"` in your `Cargo.toml` with just that feature; Cargo unifies it with rinch's.
@@ -381,7 +432,8 @@ What your app sees:
   `registrar.set_texture_source_on(handle.generation(), …)`: a texture of a device replaced in the
   meantime is then dropped instead of being drawn on the new one. (`set_texture_source` takes the
   texture as made on the device `gpu_handle()` has at the call.) A surface that was unmounted
-  during the replacement drops its old target and texture when it is mounted again.
+  during the replacement drops its old target and texture when it is mounted again. Textures you
+  gave to `publish` all come back from `take_free`, with their old `generation`: drop them.
 - **Do not set your own `set_device_lost_callback` on rinch's device.** wgpu keeps one per device,
   and yours would replace rinch's: rinch would no longer learn of the loss.
 - **A `RenderSurface` GPU render callback needs nothing:** its next frame has a new target on the
@@ -799,7 +851,8 @@ Notes:
 | `create_render_surface()` | Create a new surface handle |
 | `RenderSurfaceHandle` | Main handle — set event handler, get writer/registrar |
 | `SurfaceWriter` | Thread-safe CPU pixel submission (`Send + Sync + Clone`) |
-| `GpuTextureRegistrar` | Thread-safe GPU texture registration (`Send + Sync + Clone`) |
+| `GpuTextureRegistrar` | Thread-safe GPU texture hand-over (`Send + Sync + Clone`): `publish`, `take_free`, `on_free`, `is_visible`, or `set_texture_source` |
+| `SurfaceTexture` | A texture to `publish`, and as `take_free` hands it back |
 | `RenderSurface` | Component — use in RSX with `surface: Some(handle)` |
 | `SurfaceEvent` | Input event enum dispatched to handler |
 

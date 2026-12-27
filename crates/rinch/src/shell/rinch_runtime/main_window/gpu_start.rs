@@ -180,7 +180,7 @@ impl ShellWindow {
             // The main window hands its frames to `on_frame_composited`
             // (#2215); the DevTools window's renderer is made elsewhere, and
             // a second window's keeps its own.
-            r.hands_over_frames = !self.app.own_window_facts;
+            r.presenter.hands_over_frames = !self.app.own_window_facts;
         }
         self.renderer = renderer;
         self.note_renderer_pacing();

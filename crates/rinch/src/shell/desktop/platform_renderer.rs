@@ -1,5 +1,7 @@
 //! The [`PlatformRenderer`] impl, GPU layers, and what a frame is presented from.
 
+use std::sync::Arc;
+
 use peniko::Color;
 use rinch_platform::{CompositeLayer, PlatformRenderer, RenderError};
 use vello::{Renderer as VelloRenderer, Scene};
@@ -11,13 +13,9 @@ impl PlatformRenderer for WgpuRenderer {
     fn resize(&mut self, width: u32, height: u32) {
         let width = width.max(1);
         let height = height.max(1);
-        self.surface_config.width = width;
-        self.surface_config.height = height;
-        // Should it not go through, the next present configures it.
-        self.configure_surface();
+        self.presenter.resize(width, height);
         self.render_texture =
             Self::create_render_texture(&self.device, TextureFormat::Rgba8Unorm, width, height);
-        self.composited_texture = None;
         self.ui_state.resized();
     }
 
@@ -42,7 +40,7 @@ impl PlatformRenderer for WgpuRenderer {
     }
 
     fn set_composite_layers(&mut self, layers: Vec<CompositeLayer>) {
-        self.composite_layers = layers;
+        self.composite_layers = Arc::new(layers);
     }
 
     fn has_composite_layers(&self) -> bool {
@@ -52,14 +50,13 @@ impl PlatformRenderer for WgpuRenderer {
     fn capture_screenshot(&self) -> Result<(u32, u32, Vec<u8>), RenderError> {
         #[cfg(feature = "debug")]
         {
-            let w = self.surface_config.width;
-            let h = self.surface_config.height;
+            let (w, h) = self.size();
 
             // The texture the window is presented from: the composited one
             // (layers + UI blended) while there are layers, else the UI
             // texture (#1799: the composited texture outlives its layers).
             let tex = presented_texture(
-                self.composited_texture.as_ref(),
+                self.presenter.composited_texture(),
                 &self.render_texture,
                 self.has_composite_layers() || !self.split.is_empty(),
             );
@@ -67,7 +64,7 @@ impl PlatformRenderer for WgpuRenderer {
             // Ask the texture, not the surface. `composited_texture` is created
             // in the surface format, but `render_texture` is ALWAYS Rgba8Unorm
             // (Vello's storage-texture requirement) even when the surface is
-            // Bgra8Unorm — so using `surface_config.format` here made
+            // Bgra8Unorm — so using the surface's format here made
             // `capture_texture_rgba` apply a BGRA→RGBA swizzle to bytes that
             // were already RGBA, and every screenshot on an X11/Bgra8Unorm
             // surface came out with red and blue swapped while the window on
@@ -101,7 +98,14 @@ impl WgpuRenderer {
     /// These layers are composited alongside CPU pixel layers but skip
     /// the upload step — the compositor reads the TextureView directly.
     pub fn set_gpu_layers(&mut self, layers: Vec<GpuTextureLayer>) {
-        self.gpu_layers = layers;
+        self.gpu_layers = Arc::new(layers);
+    }
+
+    /// Hold the app textures this frame's layers and base slices read, in
+    /// place of the last frame's, until the composite that reads them is
+    /// submitted: past a present held for a frame callback too (#3894).
+    pub(crate) fn hold_textures(&mut self, holds: Vec<crate::render_surface::TextureSource>) {
+        self.texture_holds = holds;
     }
 
     /// Apply a painted frame's split change (#1865): render the new slices.

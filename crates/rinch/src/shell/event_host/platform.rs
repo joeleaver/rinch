@@ -444,9 +444,9 @@ pub(crate) fn gpu_surface(
                 .map_err(|e| format!("no window handle for a GPU surface: {e}"))?
                 .as_raw(),
         };
-        // SAFETY: The window outlives the surface — drop order in WgpuRenderer
-        // ensures surface is dropped before the window, and a hide drops it
-        // before the window it was made on (`WgpuRenderer::detach_surface`).
+        // SAFETY: The window outlives the surface — the renderer that holds its
+        // presenter is dropped first, and a hide drops the surface before
+        // the window it was made on (`WindowPresenter::detach`).
         unsafe { instance.create_surface_unsafe(target) }
             .map_err(|e| format!("Failed to create surface: {e}"))
     })

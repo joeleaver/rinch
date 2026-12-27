@@ -77,6 +77,8 @@ mod layout;
 #[cfg(feature = "windowing")]
 mod redraw;
 mod registry;
+#[cfg(feature = "gpu-renderer")]
+mod texture_slots;
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 mod web;
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
@@ -98,6 +100,10 @@ pub use layout::*;
 #[cfg(feature = "windowing")]
 pub(crate) use redraw::*;
 pub use registry::*;
+#[cfg(feature = "gpu-renderer")]
+pub use texture_slots::SurfaceTexture;
+#[cfg(feature = "gpu-renderer")]
+pub(crate) use texture_slots::*;
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 pub(crate) use web::*;
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
@@ -168,6 +174,9 @@ mod video_surface_lifetime_tests;
 
 #[cfg(all(test, feature = "gpu-renderer"))]
 mod device_loss_1788_tests;
+
+#[cfg(all(test, feature = "gpu-renderer"))]
+pub(crate) mod free_answers_3894_tests;
 
 #[cfg(all(test, feature = "gpu-renderer", software_shell))]
 #[path = "../split_runtime_1865_tests.rs"]

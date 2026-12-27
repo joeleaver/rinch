@@ -263,7 +263,7 @@ fn gpu_the_documented_readback_reads_the_layered_frame_2215() {
         H,
         wgpu::TextureFormat::Rgba8Unorm,
     );
-    r.hands_over_frames = true;
+    r.presenter.hands_over_frames = true;
 
     // A green layer over the whole window, under the UI.
     let green = [0u8, 255, 0, 255];

@@ -80,7 +80,7 @@ mod gpu {
             pollster::block_on(adapter.request_device(&Default::default())).unwrap();
         let format = wgpu::TextureFormat::Rgba8Unorm;
         let mut r = WgpuRenderer::offscreen(Arc::new(device), Arc::new(queue), 64, 64, format);
-        r.stand_in = Some(Vec::new());
+        r.presenter.stand_in = Some(Vec::new());
         r.in_flight.limit = Some(1);
         r
     }
@@ -174,7 +174,10 @@ mod gpu {
             probe::lose_at(n, &r.device, &r.queue, &life);
             r.paint_frame(GpuFrame::Full(&scene()), false).unwrap();
             assert!(life.is_lost(), "lost at {n}");
-            assert!(r.stand_in.as_ref().unwrap().is_empty(), "presented at {n}");
+            assert!(
+                r.presenter.stand_in.as_ref().unwrap().is_empty(),
+                "presented at {n}"
+            );
         }
         // Between two slices: the second would have Vello poll for the
         // first's counters.
