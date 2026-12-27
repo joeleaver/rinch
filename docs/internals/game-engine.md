@@ -91,6 +91,7 @@ Pins: `render_surface/free_answers_3894_tests.rs` (wgpu's no-op backend) and
   false, and the thread itself frees one waiting texture of each surface a second.
 - **Closing** (`rinch_runtime/closing.rs`): hide and close send `Stop` and keep the OS window in a list
   until the thread has ended, since the surface must go first. After 2 s it is leaked, with an error.
+  Until then the composited frames of a window shown again wait behind the old one's, three at most.
   Only the end of the process waits (2 s at most). After a device loss the new surface waits for the old
   thread; `set_current_window_layer` makes the layer window after it, in line.
 - **A panic** on the thread is resumed on the interface thread.

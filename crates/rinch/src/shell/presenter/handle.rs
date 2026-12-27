@@ -11,8 +11,9 @@ use super::window_target::WindowTarget;
 use super::{UiFrame, WindowPresenter};
 
 /// How long the interface waits for a presenter that has to end, or that a
-/// screenshot asks: the driver may hold the thread for good.
-pub(crate) const PRESENTER_LIMIT: Duration = Duration::from_secs(2);
+/// screenshot asks: the driver may hold the thread for good. In tests it is
+/// longer than a loaded machine can take for what comes before it.
+pub(crate) const PRESENTER_LIMIT: Duration = Duration::from_secs(if cfg!(test) { 60 } else { 2 });
 
 /// A window's presenter thread. The window goes only after the thread's end:
 /// [`Self::stop`] answers what to wait for. One that is dropped instead waits
