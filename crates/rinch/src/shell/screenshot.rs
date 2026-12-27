@@ -81,7 +81,7 @@ pub(crate) fn capture_live_texture_rgba(
         },
     );
 
-    queue.submit(Some(encoder.finish()));
+    crate::gpu_submit::submit(queue, Some(encoder.finish()));
 
     // Map the buffer and read back
     let slice = staging_buffer.slice(..);

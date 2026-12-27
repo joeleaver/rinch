@@ -97,7 +97,7 @@ pub(super) fn readback_on(gpu: &crate::shell::desktop::GpuHandle, ids: &[usize])
                 },
             );
 
-            gpu.queue.submit(std::iter::once(encoder.finish()));
+            crate::gpu_submit::submit(&gpu.queue, Some(encoder.finish()));
 
             // Map the buffer synchronously
             let buffer_slice = staging.slice(..);
@@ -276,6 +276,8 @@ pub(super) fn draw_gpu_frame(
         generation: gpu.generation(),
     };
     if let Some(callback) = surface.gpu_render_callback.borrow_mut().as_mut() {
+        // What it submits, no surface is configured under (#3891).
+        let _guard = crate::gpu_submit_guard();
         callback(&frame);
     }
     surface.gpu_frame_fresh.set(true);

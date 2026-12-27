@@ -241,6 +241,40 @@ registrar.notify_frame_ready();
 
 > **Use `rinch::wgpu` and `rinch::vello`.** rinch re-exports the exact crates it links: `rinch::wgpu` (**wgpu 30**, crates.io) and `rinch::vello` (**Vello 0.11** from `joeleaver/vello-fork` at a pinned rev, with `rinch::vello::peniko` and `rinch::vello::kurbo`). Construct every `wgpu` or Vello type you hand to rinch (`TextureView`, config features/limits, a `Scene`, colours, shapes, …) from these, instead of declaring your own `wgpu`/`vello` dependencies, so the versions can never drift. If you need an extra wgpu feature (e.g. `webgpu`), keep `wgpu = "30"` in your `Cargo.toml` with just that feature; Cargo unifies it with rinch's.
 
+### Submitting from your own threads
+
+An app may submit to the shared queue from any thread. Hold a guard around each submission:
+
+```rust
+use rinch::prelude::*;
+
+let commands = encoder.finish();
+let guard = gpu_submit_guard();
+gpu.queue.submit([commands]);
+drop(guard);
+```
+
+wgpu configures a window's surface (when the window opens, is resized, or changes its vsync) only
+while the queue is empty, and fails if another thread submits in the meantime. While you hold the
+guard rinch does not configure, and while rinch configures `gpu_submit_guard()` waits.
+
+- Any number of threads can hold a guard at once, and one thread can take several.
+- **Keep it short**, around the `submit` alone. The guard can wait for the GPU to finish its work
+  (a second at most), so take it on your render thread, not on the interface thread. Do not hold
+  it while you wait for the interface thread or for another thread that submits: rinch waits a
+  quarter of a second for a guard, then configures anyway.
+- You need none inside rinch's callbacks (`set_gpu_render_callback`, `on_frame_composited`).
+- **Without the guard** the app keeps running (before #3891 it panicked), but a window can keep
+  showing its last frame for as long as other threads keep the queue busy, and wgpu can lose the
+  `map_async` and `on_submitted_work_done` callbacks of that work. rinch logs a warning once.
+- **On the web** the guard does nothing and never waits, so the same code runs on the page's main
+  thread. A browser configures a canvas without waiting for the queue, and a WebGPU device
+  belongs to one thread, so there is nothing to guard against.
+
+The guard is process-wide: it needs no window or device, and holds across a device's replacement.
+An app that configures surfaces of its own, or hosts rinch through the embed API, must keep its
+own submissions and configures apart.
+
 ### Sharing a High-Capability GPU Device
 
 Zero-copy compositing requires your texture to live on **the same device rinch composites with**. By default rinch requests that device with `Features::default()` / `Limits::default()`. If your renderer needs more (extra features, larger storage buffers, more bind groups, …), raise the device's requirements at startup so the shared device — the one published via `gpu_handle()` — can host your pipelines too.

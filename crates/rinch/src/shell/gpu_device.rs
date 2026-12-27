@@ -287,6 +287,10 @@ fn wake_event_loop() {
 /// one, and this returns that one, with a higher
 /// [`generation`](GpuHandle::generation). Hold the handle for a frame, not
 /// for the session; [`on_gpu_device_replaced`] says when to fetch it again.
+///
+/// **Submitting from another thread:** hold a
+/// [`gpu_submit_guard`](crate::gpu_submit_guard) around each submission, or it
+/// can keep a window's surface from being configured (#3891).
 pub fn gpu_handle() -> Option<GpuHandle> {
     GPU.handle()
 }

@@ -284,6 +284,10 @@ tokio = { workspace = true, features = ["sync"] }
 
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
+# Test-only: a window on a private Xvfb for a real wgpu surface
+# (`gpu_submit/surface_tests.rs`, #3891), whose raw handle needs an Xlib
+# `Display`. Already in the graph through winit.
+x11-dl = "2.21"
 # Test-only: the live activation-token test (`tests/it/activation_token_2501/`)
 # presses a key on a nested compositor, through wlroots' virtual keyboard
 # (`zwp_virtual_keyboard_v1`, protocols-misc) or KWin's fake input

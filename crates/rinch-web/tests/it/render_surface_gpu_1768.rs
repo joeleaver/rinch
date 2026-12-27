@@ -127,6 +127,9 @@ async fn mount(continuous: Option<bool>) -> Mounted {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
+            // As the same app code does on a desktop thread (#3891): on the
+            // page's main thread it neither waits nor throws.
+            let _guard = rinch::gpu_submit_guard();
             f.queue.submit(Some(encoder.finish()));
             seen.borrow_mut().push((f.size, f.generation));
         });
