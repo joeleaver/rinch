@@ -46,11 +46,19 @@ pub(super) fn paint_surface_frame(
             .and_then(|m| m.get(&surface_id).cloned())
     });
     // A GPU frame is offered to the split-layer path first (#1865): a painter
-    // that takes it draws nothing here, the compositor does.
-    if let Some(image) = &gpu
+    // that takes it draws nothing here, the compositor does. So is a CPU
+    // frame of a window that says so (#3894).
+    let offered = match &gpu {
+        Some(image) => Some((
+            (image.width, image.height),
+            image.alpha_type == peniko::ImageAlphaType::Alpha,
+        )),
+        None => split_pixels_extents(surface_id).map(|extents| (extents, true)),
+    };
+    if let Some((extents, straight_alpha)) = offered
         && let Some((image_transform, clip_to_content)) = image::fit_image(
-            image.width as f64,
-            image.height as f64,
+            extents.0 as f64,
+            extents.1 as f64,
             content,
             fit,
             node_transform,
@@ -62,8 +70,8 @@ pub(super) fn paint_surface_frame(
             inner: rounded.then(|| inner.shape(content)),
             clip_to_content,
             image_transform,
-            extents: (image.width, image.height),
-            straight_alpha: image.alpha_type == peniko::ImageAlphaType::Alpha,
+            extents,
+            straight_alpha,
             ink,
             base: None,
         }) == painter::SplitVerdict::Split
@@ -179,11 +187,12 @@ pub fn set_paint_order_watch(tree: &NodeTree, nodes: &[RawNodeId], on: bool) {
 }
 
 /// Whether this paint has anything to split: a GPU surface frame, or a video
-/// viewport it may split. A frame with neither is not opened for slicing
+/// viewport or a surface's CPU frame it may split. A frame with neither is not opened for slicing
 /// (#1899 review: a frame opened for slicing copies every clip's shape).
 pub fn has_surface_gpu_images() -> bool {
     SURFACE_GPU_IMAGES.with(|g| g.borrow().as_ref().is_some_and(|m| !m.is_empty()))
         || VIEWPORT_SPLIT_IDS.with(|v| v.borrow().as_ref().is_some_and(|m| !m.is_empty()))
+        || SURFACE_SPLIT_IDS.with(|v| v.borrow().as_ref().is_some_and(|m| !m.is_empty()))
         || BASE_VIEWPORTS.with(|v| v.borrow().as_ref().is_some_and(|m| !m.is_empty()))
 }
 
@@ -194,6 +203,26 @@ pub fn has_surface_gpu_images() -> bool {
 /// CPU pixels. `None` clears.
 pub fn set_surface_gpu_images(images: Option<HashMap<usize, peniko::ImageData>>) {
     SURFACE_GPU_IMAGES.with(|v| *v.borrow_mut() = images);
+}
+
+/// The size of surface `id`'s CPU frame, when this paint may split it.
+fn split_pixels_extents(id: usize) -> Option<(u32, u32)> {
+    let may = SURFACE_SPLIT_IDS.with(|v| v.borrow().as_ref().is_some_and(|m| m.contains(&id)));
+    if !may {
+        return None;
+    }
+    SURFACE_PIXELS.with(|sp| {
+        let guard = sp.borrow();
+        let px = guard.as_ref()?.get(&id)?;
+        (px.width > 0 && px.height > 0 && !px.data.is_empty()).then_some((px.width, px.height))
+    })
+}
+
+/// The `RenderSurface`s whose CPU frames the next paints may split out of the
+/// scene (#3894), by surface id. `None` (the default, and every host but a
+/// desktop GPU window with a presenter thread) splits none.
+pub fn set_surface_split_ids(ids: Option<HashSet<usize>>) {
+    SURFACE_SPLIT_IDS.with(|v| *v.borrow_mut() = ids);
 }
 
 /// Set surface pixel data for inline painting during the current paint cycle.

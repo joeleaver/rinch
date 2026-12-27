@@ -74,6 +74,8 @@ mod gpu_frames;
 mod gpu_types;
 mod handle;
 mod layout;
+#[cfg(feature = "gpu-renderer")]
+mod placed_pixels;
 mod raw;
 #[cfg(feature = "windowing")]
 mod redraw;
@@ -98,6 +100,8 @@ pub use gpu_frames::*;
 pub use gpu_types::*;
 pub use handle::*;
 pub use layout::*;
+#[cfg(feature = "gpu-renderer")]
+pub(crate) use placed_pixels::*;
 pub(crate) use raw::*;
 #[cfg(feature = "windowing")]
 pub(crate) use redraw::*;
@@ -163,11 +167,26 @@ fn request_repaint(surface: usize, home: rinch_core::HostThread) {
     home.call_wakers();
 }
 
-/// Show a surface's new texture: by its window's presenter thread when that
-/// composites it with no paint (#3894), else as [`request_repaint`].
+/// Show a surface's new texture: see [`frame_ready`].
 #[cfg(feature = "gpu-renderer")]
 fn texture_ready(surface: usize, home: rinch_core::HostThread) {
-    if home.is_main() && redraw::present_texture(surface) {
+    frame_ready(surface, home, FrameKind::Texture);
+}
+
+/// Show a surface's new CPU frame: by its window's presenter thread when that
+/// composites it with no paint (#3894), else as [`request_repaint`].
+fn pixels_ready(surface: usize, home: rinch_core::HostThread) {
+    #[cfg(feature = "gpu-renderer")]
+    frame_ready(surface, home, FrameKind::Pixels);
+    #[cfg(not(feature = "gpu-renderer"))]
+    request_repaint(surface, home);
+}
+
+/// Show a surface's new frame: by its window's presenter thread when that
+/// composites it with no paint (#3894), else as [`request_repaint`].
+#[cfg(feature = "gpu-renderer")]
+fn frame_ready(surface: usize, home: rinch_core::HostThread, kind: FrameKind) {
+    if home.is_main() && redraw::present_frame(surface, kind) {
         home.call_wakers();
         return;
     }

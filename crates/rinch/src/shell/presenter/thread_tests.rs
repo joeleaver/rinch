@@ -15,7 +15,7 @@ use crate::composited_frame::FrameAlpha;
 use crate::render_surface::compositor_routing_tests::presenting_lock;
 use crate::render_surface::free_answers_3894_tests::{noop_gpu, texture};
 use crate::render_surface::{
-    GpuTextureRegistrar, RenderSurfaceHandle, SurfaceTexture, create_render_surface,
+    FrameKind, GpuTextureRegistrar, RenderSurfaceHandle, SurfaceTexture, create_render_surface,
     texture_slot_of, unregister_render_surface,
 };
 use crate::shell::desktop::GpuHandle;
@@ -118,16 +118,26 @@ fn a_new_texture_is_presented_with_the_frame_there_is() {
     let id = surface.0.id();
     let placed_as = 0;
     assert!(
-        !led.thread.mailbox().surface_frame(id + 1_000),
+        !led.thread
+            .mailbox()
+            .surface_frame(id + 1_000, FrameKind::Texture),
         "not a surface of the frame"
     );
     assert_eq!(led.step(), [IDLE]);
-    assert!(led.thread.mailbox().surface_frame(placed_as));
+    assert!(
+        led.thread
+            .mailbox()
+            .surface_frame(placed_as, FrameKind::Texture)
+    );
     assert_eq!(led.step(), [Did::Present(1, vec![(4, 4)], true), IDLE]);
 
     // One of another size is shown at once too, and asks for a paint.
     publish(&registrar, sized(&gpu, (8, 2), 3));
-    assert!(!led.thread.mailbox().surface_frame(placed_as));
+    assert!(
+        !led.thread
+            .mailbox()
+            .surface_frame(placed_as, FrameKind::Texture)
+    );
     assert_eq!(led.step(), [Did::Present(1, vec![(8, 2)], true), IDLE]);
 }
 
@@ -222,7 +232,7 @@ fn a_window_that_cannot_be_seen_is_presented_nothing() {
     for token in 2..=4 {
         publish(&registrar, texture(&gpu, token));
     }
-    led.thread.mailbox().surface_frame(0);
+    led.thread.mailbox().surface_frame(0, FrameKind::Texture);
     led.thread.put_frame(surface.frame(&gpu));
     let parked = Did::Wait(false, Some(PARKED_FREE));
     assert_eq!(led.step(), [parked], "nothing presented");
@@ -335,7 +345,7 @@ fn a_closed_surfaces_texture_is_free_when_no_frame_places_it() {
     led.step();
     drop(surface);
     assert!(free(&registrar).is_empty(), "still on the screen");
-    led.thread.mailbox().surface_frame(0);
+    led.thread.mailbox().surface_frame(0, FrameKind::Texture);
     assert_eq!(led.step(), [Did::Present(1, vec![(4, 4)], true), IDLE]);
     led.thread.put_frame(frame(&gpu, SIZE, &[]));
     assert_eq!(led.step(), [shown(2), IDLE]);

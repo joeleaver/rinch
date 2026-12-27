@@ -137,6 +137,7 @@ pub(super) fn readback_on(gpu: &crate::shell::desktop::GpuHandle, ids: &[usize])
             buf.pixels = Arc::new(pixels);
             buf.width = width;
             buf.height = height;
+            buf.serial += 1;
             buf.opaque = false; // a texture's alpha is not inspected
             // Mark as needing redraw so collect_surface_pixels_by_id picks it up
             surface.needs_redraw.store(true, Ordering::Release);

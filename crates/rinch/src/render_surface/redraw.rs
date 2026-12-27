@@ -156,14 +156,19 @@ fn presenter_of(window: Option<u64>) -> Option<Arc<Mailbox>> {
 }
 
 /// Have the presenter thread of the window that shows `surface` show its new
-/// texture. `false` when the window has to be painted for it: it has no
+/// frame. `false` when the window has to be painted for it: it has no
 /// presenter thread, its frames do not place the surface, or place it for a
-/// texture of another size (shown stretched until that paint).
+/// frame of the other `kind`, or of another size (shown stretched until that
+/// paint).
 #[cfg(feature = "gpu-renderer")]
-pub(super) fn present_texture(surface: usize) -> bool {
+pub(super) fn present_frame(surface: usize, kind: FrameKind) -> bool {
+    // A render callback's frame is shown by the paint that runs it.
+    if IN_RENDER_CALLBACK.with(|f| f.get()) {
+        return false;
+    }
     window_of_surface(surface)
         .and_then(presenter_of)
-        .is_some_and(|presenter| presenter.surface_frame(surface))
+        .is_some_and(|presenter| presenter.surface_frame(surface, kind))
 }
 
 /// Whether the window whose last paint showed `surface` is shown: a hidden

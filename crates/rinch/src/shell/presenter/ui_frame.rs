@@ -7,7 +7,8 @@ use rinch_platform::CompositeLayer;
 use wgpu::Texture;
 
 use super::ui_ring::UiSlot;
-use crate::render_surface::{Placement, TextureSource};
+use super::uploads::Uploads;
+use crate::render_surface::{PlaceSource, TextureSource};
 use crate::shell::desktop::GpuTextureLayer;
 use crate::shell::split_frame::{LiveTextures, SplitSnapshot};
 
@@ -40,7 +41,7 @@ pub(crate) struct UiFrame {
     pub(crate) generation: u64,
     /// Keeps [`Self::ui`] from being written while the frame is there.
     pub(crate) slot: Option<UiSlot>,
-    /// The surfaces whose newest texture is read from their slot at each
+    /// The surfaces whose newest texture, or CPU frame, is read at each
     /// composite, in place of the one the frame was painted with.
     pub(crate) surfaces: Vec<SurfacePlace>,
 }
@@ -52,47 +53,76 @@ pub(crate) enum PlacedAt {
     Split,
     /// In this one of [`UiFrame::gpu_layers`].
     Layer(usize),
+    /// In this one of [`UiFrame::layers`], which has no pixels of its own.
+    PixelLayer(usize),
 }
 
 /// A surface that a frame shows.
 pub(crate) struct SurfacePlace {
     pub(crate) id: usize,
-    pub(crate) placement: Placement,
-    /// The texture size the frame was painted for. One of another size is
+    pub(crate) source: PlaceSource,
+    /// The size of the texture or CPU frame it was painted for. One of another size is
     /// stretched to the same place.
     pub(crate) painted_for: (u32, u32),
     pub(crate) at: PlacedAt,
 }
 
-/// The app's textures one composite reads, held until it is submitted.
+/// The textures of the placed surfaces one composite reads; the app's are
+/// held until it is submitted.
 #[derive(Default)]
-pub(super) struct HeldTextures(Vec<(usize, PlacedAt, TextureSource)>);
+pub(super) struct HeldTextures(Vec<Held>);
+
+struct Held {
+    id: usize,
+    at: PlacedAt,
+    view: wgpu::TextureView,
+    size: (u32, u32),
+    /// The app's, for a surface that gives textures.
+    _texture: Option<TextureSource>,
+}
 
 impl HeldTextures {
     /// The split surfaces' textures, for [`SplitSnapshot::composite`].
     pub(super) fn split(&self) -> LiveTextures {
         self.0
             .iter()
-            .filter(|(_, at, _)| *at == PlacedAt::Split)
-            .map(|(id, _, t)| (*id, (t.view.clone(), (t.width, t.height))))
+            .filter(|h| h.at == PlacedAt::Split)
+            .map(|h| (h.id, (h.view.clone(), h.size)))
             .collect()
     }
 
     #[cfg(test)]
     pub(super) fn sizes(&self) -> Vec<(u32, u32)> {
-        self.0.iter().map(|(.., t)| (t.width, t.height)).collect()
+        self.0.iter().map(|h| h.size).collect()
     }
 
     #[cfg(test)]
     pub(super) fn textures(&self) -> Vec<Texture> {
-        self.0.iter().map(|(.., t)| t.texture.clone()).collect()
-    }
-
-    fn layer(&self, index: usize) -> Option<&wgpu::TextureView> {
         self.0
             .iter()
-            .find(|(_, at, _)| *at == PlacedAt::Layer(index))
-            .map(|(.., t)| &t.view)
+            .filter_map(|h| Some(h._texture.as_ref()?.texture.clone()))
+            .collect()
+    }
+
+    /// Add the CPU frames `frame` places, as `uploads` has them.
+    pub(super) fn add_uploads(&mut self, frame: &UiFrame, uploads: &Uploads) {
+        for place in &frame.surfaces {
+            if matches!(place.source, PlaceSource::Pixels(_))
+                && let Some((view, size)) = uploads.get(place.id)
+            {
+                self.0.push(Held {
+                    id: place.id,
+                    at: place.at,
+                    view,
+                    size,
+                    _texture: None,
+                });
+            }
+        }
+    }
+
+    fn view_at(&self, at: PlacedAt) -> Option<&wgpu::TextureView> {
+        self.0.iter().find(|h| h.at == at).map(|h| &h.view)
     }
 }
 
@@ -112,11 +142,17 @@ impl UiFrame {
             self.surfaces
                 .iter()
                 .filter_map(|place| {
-                    let texture = place.placement.slot().hold()?;
+                    let texture = place.source.slot()?.hold()?;
                     let same_device = texture.generation == self.generation
                         // Made before any device was published (`made_on_current_device`).
                         || texture.generation == 0;
-                    same_device.then_some((place.id, place.at, texture))
+                    same_device.then(|| Held {
+                        id: place.id,
+                        at: place.at,
+                        view: texture.view.clone(),
+                        size: (texture.width, texture.height),
+                        _texture: Some(texture),
+                    })
                 })
                 .collect(),
         )
@@ -129,12 +165,27 @@ impl UiFrame {
         index: usize,
         held: &'a HeldTextures,
     ) -> Option<&'a wgpu::TextureView> {
-        let placed = |p: &SurfacePlace| p.at == PlacedAt::Layer(index);
-        if self.surfaces.iter().any(placed) {
-            held.layer(index)
+        let at = PlacedAt::Layer(index);
+        if self.surfaces.iter().any(|p| p.at == at) {
+            held.view_at(at)
         } else {
             Some(&self.gpu_layers[index].view)
         }
+    }
+
+    /// The view CPU layer `index` shows when a surface is placed there:
+    /// `Some(None)` when that has no frame. `None` for a layer that has its
+    /// own pixels.
+    pub(super) fn pixel_layer_view<'a>(
+        &self,
+        index: usize,
+        held: &'a HeldTextures,
+    ) -> Option<Option<&'a wgpu::TextureView>> {
+        let at = PlacedAt::PixelLayer(index);
+        self.surfaces
+            .iter()
+            .any(|p| p.at == at)
+            .then(|| held.view_at(at))
     }
 }
 

@@ -27,6 +27,9 @@ fn new_surface_handle(id: usize, viewport_name: String, is_video: bool) -> Rende
             width: 0,
             height: 0,
             opaque: false,
+            serial: 0,
+            placed: 0,
+            spare: None,
         })),
         #[cfg(feature = "gpu-renderer")]
         texture_slot: std::rc::Rc::new(SlotOwner::new(id)),

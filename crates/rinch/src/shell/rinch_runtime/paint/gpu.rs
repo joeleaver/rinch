@@ -2,6 +2,8 @@
 //! under a video frame (#354).
 
 use super::*;
+#[cfg(feature = "gpu-renderer")]
+use crate::shell::desktop::PixelPlace;
 
 impl ShellWindow {
     #[cfg(feature = "gpu-renderer")]
@@ -93,6 +95,25 @@ impl ShellWindow {
         // Collect CPU surface pixel data for inline painting (RenderSurface path).
         // After readback, this includes both pure-CPU and readback-GPU surfaces.
         let surface_pixels = crate::render_surface::collect_surface_pixels_by_id(&read);
+        // Those a presenter thread can show without the interface (#3894).
+        renderer.pixel_places.clear();
+        let mut splits_pixels = std::collections::HashSet::new();
+        if renderer.thread.is_some() {
+            let side = 1..=renderer.device.limits().max_texture_dimension_2d;
+            for (id, px) in &surface_pixels {
+                if side.contains(&px.width)
+                    && side.contains(&px.height)
+                    && crate::render_surface::pixel_buffer_of(*id).is_some()
+                {
+                    splits_pixels.insert(*id);
+                    renderer.pixel_places.push(PixelPlace {
+                        id: *id,
+                        size: (px.width, px.height),
+                        layer: None,
+                    });
+                }
+            }
+        }
         // Every surface this paint draws, CPU frame or GPU texture: one that
         // leaves (or joins) the set is damage (#1387), noted once both are in.
         let mut drawn_surfaces: std::collections::HashSet<usize> =
@@ -100,9 +121,19 @@ impl ShellWindow {
         if !surface_pixels.is_empty() {
             // The surface nodes are the damage, as on the software path: a
             // partial frame elsewhere would otherwise prune them (#1718).
-            self.app.request_repaint();
-            let ids: Vec<usize> = surface_pixels.keys().copied().collect();
-            self.app.mark_surface_nodes_paint_dirty(&ids);
+            // Not one that the presenter thread shows split (#3894).
+            let ids: Vec<usize> = surface_pixels
+                .iter()
+                .filter(|(id, px)| {
+                    !splits_pixels.contains(id)
+                        || renderer.split.kept_extents(**id) != Some((px.width, px.height))
+                })
+                .map(|(id, _)| *id)
+                .collect();
+            if !ids.is_empty() {
+                self.app.request_repaint();
+                self.app.mark_surface_nodes_paint_dirty(&ids);
+            }
             rinch_dom::paint::set_surface_pixels(Some(surface_pixels));
         }
 
@@ -253,6 +284,14 @@ impl ShellWindow {
                     //
                     // Built only for the layered path: the split path reads the
                     // shared frame, and a copy per frame is not free.
+                    if renderer.thread.is_some() {
+                        renderer.pixel_places.push(PixelPlace {
+                            id,
+                            size: (surf_w, surf_h),
+                            // After its backdrop.
+                            layer: Some(cpu_layers.len() * 2 + 1),
+                        });
+                    }
                     cpu_layers.push((
                         pixels,
                         surf_w,
@@ -338,6 +377,8 @@ impl ShellWindow {
         // renderer holds no layers: the UI is rendered over the window's base
         // and the compositor replaces it inside each viewport with its game.
         let use_base = try_base && !base_viewports.is_empty();
+        // A presenter thread reads the frame from the surface's buffer.
+        let threaded = renderer.thread.is_some();
         let layered = move || {
             let mut all_layers = all_layers;
             for (pixels, w, h, box_viewport, viewport, border_radius, clip_rect) in cpu_layers {
@@ -347,7 +388,11 @@ impl ShellWindow {
                     clip_rect,
                 ));
                 all_layers.push(rinch_platform::CompositeLayer {
-                    pixels: pixels.as_ref().clone(),
+                    pixels: if threaded {
+                        Vec::new()
+                    } else {
+                        pixels.as_ref().clone()
+                    },
                     width: w,
                     height: h,
                     viewport,
@@ -416,6 +461,21 @@ impl ShellWindow {
             &mut renderer.split,
             !has_layers,
         );
+        if threaded {
+            renderer
+                .pixel_places
+                .extend(viewport_frames.ids.iter().filter_map(|(name, id)| {
+                    let px = viewport_frames.frames.get(name)?;
+                    Some(PixelPlace {
+                        id: *id,
+                        size: (px.width, px.height),
+                        layer: None,
+                    })
+                }));
+        }
+        rinch_dom::paint::set_surface_split_ids(
+            (threaded && !has_layers && !splits_pixels.is_empty()).then_some(splits_pixels),
+        );
         self.app
             .install_gpu_viewport_frames(viewport_frames, Some(compositor_viewport_names));
         if use_base {
@@ -454,7 +514,6 @@ impl ShellWindow {
         // present makes (#2741); committed alone if nothing is presented. Before `last_gpu_frame`,
         // which holds the app; nothing between here and the present commits.
         // A presenter thread's window is given it once that has the frame.
-        let threaded = renderer.thread.is_some();
         let mode = if self.click_through {
             rinch_core::element::InputRegion::None
         } else {
@@ -489,6 +548,7 @@ impl ShellWindow {
         rinch_dom::paint::set_surface_pixels(None);
         rinch_dom::paint::set_surface_gpu_images(None);
         rinch_dom::paint::set_viewport_split_ids(None);
+        rinch_dom::paint::set_surface_split_ids(None);
 
         // Render to screen
         let present_start = std::time::Instant::now();
@@ -498,6 +558,10 @@ impl ShellWindow {
         }
         if has_layers {
             renderer.split.clear();
+        }
+        // A presenter thread uploads them itself (#3894).
+        if threaded {
+            split_uploads.clear();
         }
         // After the change: only the videos this frame keeps split upload
         // their frame (#1906 review: a hidden or refused one uploaded too).

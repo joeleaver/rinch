@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use super::UiFrame;
 use super::picture::Picture;
-use crate::render_surface::TextureSlot;
+use crate::render_surface::{FrameKind, NewsSource, TextureSlot};
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     // Only swaps happen under these locks: a panic leaves no half state.
@@ -29,7 +29,7 @@ pub(crate) type Wake = Box<dyn Fn() + Send + Sync>;
 pub(super) struct Inbox {
     /// The newest interface frame.
     pub(super) frame: Option<UiFrame>,
-    /// A surface the frames place has a new texture.
+    /// A surface the frames place has a new frame.
     pub(super) surface: bool,
     /// The window's size, as the event thread last heard it.
     pub(super) size: Option<(u32, u32)>,
@@ -58,8 +58,8 @@ impl Inbox {
 /// A surface of the newest frame, as [`Mailbox::surface_frame`] looks for it.
 struct Placed {
     id: usize,
-    slot: Arc<TextureSlot>,
-    /// The texture size the frame was painted for.
+    source: NewsSource,
+    /// The size of the surface's own frame that this one was painted for.
     size: (u32, u32),
 }
 
@@ -97,7 +97,7 @@ impl Mailbox {
             .iter()
             .map(|place| Placed {
                 id: place.id,
-                slot: place.placement.slot().clone(),
+                source: place.source.news(),
                 size: place.painted_for,
             })
             .collect();
@@ -121,24 +121,28 @@ impl Mailbox {
         lock(&self.inbox).frame.take()
     }
 
-    /// `surface` has a new texture. `false` when the newest frame does not
-    /// place it, or was painted for one of another size: then the interface
-    /// has to paint, though the presenter shows the texture meanwhile.
-    pub(crate) fn surface_frame(&self, surface: usize) -> bool {
+    /// `surface` has a new frame of its own. `false` when the newest interface
+    /// frame does not place it, places it for the other `kind`, or was painted
+    /// for one of another size: then the interface has to paint, though the
+    /// presenter shows one of another size meanwhile.
+    pub(crate) fn surface_frame(&self, surface: usize, kind: FrameKind) -> bool {
         let found = lock(&self.placed)
             .iter()
-            .find(|p| p.id == surface)
-            .map(|p| (p.slot.clone(), p.size));
-        let Some((slot, painted_for)) = found else {
+            .find(|p| p.id == surface && p.source.kind() == kind)
+            .map(|p| (p.source.clone(), p.size));
+        let Some((source, painted_for)) = found else {
             return false;
         };
         self.tell(|inbox| inbox.surface = true);
-        slot.newest_size() == Some(painted_for)
+        source.newest_size() == Some(painted_for)
     }
 
-    /// The slots the newest frame places.
+    /// The texture slots the newest frame places.
     pub(super) fn placed_slots(&self) -> Vec<Arc<TextureSlot>> {
-        lock(&self.placed).iter().map(|p| p.slot.clone()).collect()
+        lock(&self.placed)
+            .iter()
+            .filter_map(|p| p.source.slot().cloned())
+            .collect()
     }
 
     pub(crate) fn set_size(&self, width: u32, height: u32) {

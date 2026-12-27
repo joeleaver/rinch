@@ -142,7 +142,7 @@ use sequence_scopes::*;
 use surface_frames::*;
 pub use surface_frames::{
     has_surface_gpu_images, set_host_texture_images, set_paint_order_watch, set_surface_gpu_images,
-    set_surface_pixels,
+    set_surface_pixels, set_surface_split_ids,
 };
 pub use transform_compose::compose_node_transform;
 pub(crate) use transform_compose::compose_transform_parts;
@@ -221,6 +221,9 @@ thread_local! {
     /// (#1865, video on the GPU window), by `data-viewport` name: the id the
     /// split slice is keyed by.
     static VIEWPORT_SPLIT_IDS: RefCell<Option<HashMap<String, usize>>> = const { RefCell::new(None) };
+    /// The `RenderSurface`s whose CPU frames this paint may split out of the
+    /// scene (#3894), by surface id.
+    static SURFACE_SPLIT_IDS: RefCell<Option<HashSet<usize>>> = const { RefCell::new(None) };
     /// The `GameViewport`s this paint may split out of the scene as base
     /// layers (#1866, the GPU window), by `data-viewport` name.
     static BASE_VIEWPORTS: RefCell<Option<HashMap<String, BaseViewport>>> = const { RefCell::new(None) };

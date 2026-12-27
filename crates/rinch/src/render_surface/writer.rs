@@ -18,6 +18,34 @@ pub(crate) struct SurfaceBuffer {
     /// that submits, so the UI thread neither scans nor premultiplies an
     /// opaque frame (#361).
     pub(super) opaque: bool,
+    /// Counts the frames: raised with each.
+    pub(super) serial: u64,
+    /// The frames of a presenter thread that place the surface by its pixels
+    /// (`PlacedPixels`).
+    pub(super) placed: usize,
+    /// While [`Self::placed`]: the frame before, whose memory the next is
+    /// copied into, outside the lock.
+    pub(super) spare: Option<Arc<Vec<u8>>>,
+}
+
+impl SurfaceBuffer {
+    /// Copy `pixels` into `into` if nobody else reads it, or a new buffer.
+    fn fill(into: &mut Arc<Vec<u8>>, pixels: &[u8]) {
+        match Arc::get_mut(into) {
+            Some(own) => {
+                own.clear();
+                own.extend_from_slice(pixels);
+            }
+            None => *into = Arc::new(pixels.to_vec()),
+        }
+    }
+
+    fn note(&mut self, width: u32, height: u32, opaque: bool) {
+        self.width = width;
+        self.height = height;
+        self.opaque = opaque;
+        self.serial += 1;
+    }
 }
 
 // ── SurfaceWriter ────────────────────────────────────────────────────────────
@@ -56,30 +84,63 @@ impl SurfaceWriter {
         // painter skip the premultiply — and, at the viewport's own size, copy
         // rows instead of sampling (#361).
         let opaque = pixels.as_chunks::<4>().0.iter().all(|p| p[3] == 255);
-        {
-            let mut buf = self.buffer.lock().unwrap();
-            match Arc::get_mut(&mut buf.pixels) {
-                Some(own) => {
-                    own.clear();
-                    own.extend_from_slice(pixels);
-                }
-                None => buf.pixels = Arc::new(pixels.to_vec()),
-            }
-            buf.width = width;
-            buf.height = height;
-            buf.opaque = opaque;
-        }
+        self.store(pixels, width, height, opaque);
 
         self.needs_redraw.store(true, Ordering::Release);
 
         // Request a repaint directly — calls window.request_redraw() without
         // routing through the event loop queue. This eliminates a full
         // event-loop round-trip of latency for high-performance surfaces.
-        request_repaint(self.surface_id, self.home);
+        // With a presenter thread that shows the frame alone (#3894) no
+        // paint is asked for.
+        pixels_ready(self.surface_id, self.home);
 
         #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
         {
             web_blit_surface(self.surface_id, &self.buffer);
         }
+    }
+
+    /// Make `pixels` the surface's frame. The lock is held for the copy only
+    /// while no presenter thread reads the buffer.
+    fn store(&self, pixels: &[u8], width: u32, height: u32, opaque: bool) {
+        let mut buf = self.buffer.lock().unwrap();
+        if buf.placed == 0 {
+            SurfaceBuffer::fill(&mut buf.pixels, pixels);
+            buf.note(width, height, opaque);
+            return;
+        }
+        // Another writer that comes meanwhile finds no spare, and makes one.
+        let mut next = buf.spare.take().unwrap_or_default();
+        drop(buf);
+        SurfaceBuffer::fill(&mut next, pixels);
+        #[cfg(test)]
+        copy_probe::copied(&self.buffer);
+        let mut buf = self.buffer.lock().unwrap();
+        let old = std::mem::replace(&mut buf.pixels, next);
+        buf.note(width, height, opaque);
+        let unkept = if buf.placed > 0 {
+            buf.spare.replace(old)
+        } else {
+            Some(old)
+        };
+        drop(buf);
+        drop(unkept);
+    }
+}
+
+/// Tests only: whether the buffer was free while a placed frame was copied.
+#[cfg(test)]
+pub(super) mod copy_probe {
+    use super::*;
+
+    thread_local! {
+        /// The copies made with the lock free, and with it held.
+        pub(crate) static COPIES: Cell<(u32, u32)> = const { Cell::new((0, 0)) };
+    }
+
+    pub(super) fn copied(buffer: &Mutex<SurfaceBuffer>) {
+        let free = u32::from(buffer.try_lock().is_ok());
+        COPIES.with(|c| c.set((c.get().0 + free, c.get().1 + 1 - free)));
     }
 }

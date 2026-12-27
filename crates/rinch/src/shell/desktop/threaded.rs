@@ -6,10 +6,20 @@ use std::sync::Arc;
 use peniko::Color;
 
 use super::WgpuRenderer;
-use crate::render_surface::Placement;
+use crate::render_surface::{PlaceSource, PlacedPixels, Placement};
 use crate::shell::presenter::{
     Painted, PlacedAt, PresenterThread, StoppingPresenter, SurfacePlace, UiFrame, UiRing,
 };
+
+/// A surface whose CPU frames the presenter thread may show.
+pub(crate) struct PixelPlace {
+    pub(crate) id: usize,
+    /// The frame's size this paint is made for.
+    pub(crate) size: (u32, u32),
+    /// Its place in `composite_layers`, when the paint has layers: a
+    /// `GameViewport`'s.
+    pub(crate) layer: Option<usize>,
+}
 
 /// The renderer's end of its window's presenter thread.
 pub(crate) struct Threaded {
@@ -95,6 +105,7 @@ impl WgpuRenderer {
         // The frame reads the textures from their slots.
         self.texture_holds.clear();
         self.image_holds.clear();
+        self.pixel_places.clear();
     }
 
     /// Have `frame` show the app's textures from their slots, the newest at
@@ -129,12 +140,31 @@ impl WgpuRenderer {
             .filter_map(|((id, texture), at)| {
                 Some(SurfacePlace {
                     id: *id,
-                    placement: Placement::new(crate::render_surface::texture_slot_of(*id)?),
+                    source: PlaceSource::Texture(Placement::new(
+                        crate::render_surface::texture_slot_of(*id)?,
+                    )),
                     painted_for: (texture.width, texture.height),
                     at,
                 })
             })
             .collect();
+        let cpu_layered = !self.composite_layers.is_empty();
+        let pixels = self.pixel_places.iter().filter_map(|place| {
+            let at = match place.layer.filter(|_| cpu_layered) {
+                Some(layer) => PlacedAt::PixelLayer(layer),
+                None if split.contains(&place.id) => PlacedAt::Split,
+                None => return None,
+            };
+            Some(SurfacePlace {
+                id: place.id,
+                source: PlaceSource::Pixels(PlacedPixels::new(
+                    crate::render_surface::pixel_buffer_of(place.id)?,
+                )),
+                painted_for: place.size,
+                at,
+            })
+        });
+        frame.surfaces.extend(pixels);
         if let Some(split) = &mut frame.split {
             split.forget_live(frame.surfaces.iter().map(|place| place.id));
         }

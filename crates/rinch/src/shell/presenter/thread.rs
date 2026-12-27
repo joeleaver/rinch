@@ -212,9 +212,10 @@ impl<T: Target> Presenter<T> {
     /// The surfaces whose waiting textures this thread frees.
     fn placed_slots(&self) -> Vec<Arc<TextureSlot>> {
         let mut slots = self.mailbox.placed_slots();
-        for place in self.frame.iter().flat_map(|f| &f.surfaces) {
-            if !slots.iter().any(|s| Arc::ptr_eq(s, place.placement.slot())) {
-                slots.push(place.placement.slot().clone());
+        let shown = self.frame.iter().flat_map(|f| &f.surfaces);
+        for slot in shown.filter_map(|place| place.source.slot()) {
+            if !slots.iter().any(|s| Arc::ptr_eq(s, slot)) {
+                slots.push(slot.clone());
             }
         }
         slots

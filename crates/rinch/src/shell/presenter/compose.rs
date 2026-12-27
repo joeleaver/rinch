@@ -30,7 +30,7 @@ impl WindowPresenter {
         frame: &UiFrame,
     ) -> wgpu::SubmissionIndex {
         // Taken as late as can be, and kept until the read is submitted.
-        let held = frame.hold_textures();
+        let held = self.hold(frame);
         self.compose_picture(&mut encoder, frame, &held);
         self.place(&mut encoder, frame, target);
         let mut copier = self.copier.take();
@@ -60,6 +60,15 @@ impl WindowPresenter {
         end
     }
 
+    /// The newest texture of every surface placed in `frame`, the CPU frames
+    /// that are new uploaded.
+    fn hold(&mut self, frame: &UiFrame) -> HeldTextures {
+        let mut held = frame.hold_textures();
+        self.uploads.update(&self.device, &self.queue, frame);
+        held.add_uploads(frame, &self.uploads);
+        held
+    }
+
     /// Composite `frame` without presenting it, for a screenshot.
     pub(super) fn compose_offscreen(&mut self, frame: &UiFrame) -> Picture {
         let mut encoder = self
@@ -67,7 +76,7 @@ impl WindowPresenter {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("rinch screenshot encoder"),
             });
-        let held = frame.hold_textures();
+        let held = self.hold(frame);
         self.compose_picture(&mut encoder, frame, &held);
         crate::gpu_submit::submit(&self.queue, Some(encoder.finish()));
         drop(held);
@@ -142,6 +151,23 @@ impl WindowPresenter {
             // First layer clears to base_color, subsequent layers load (preserve prior).
             let mut clear = Some(wgpu_color(frame.base_color));
             for (index, layer) in frame.layers.iter().enumerate() {
+                if let Some(placed) = frame.pixel_layer_view(index, held) {
+                    if let Some(view) = placed {
+                        compositor.blit_layer_view(
+                            &self.device,
+                            &self.queue,
+                            encoder,
+                            view,
+                            &composited_view,
+                            layer.viewport,
+                            size,
+                            clear.take(),
+                            layer.border_radius,
+                            layer.clip_rect,
+                        );
+                    }
+                    continue;
+                }
                 let layer_texture = uploader.upload(
                     index,
                     &self.device,

@@ -29,6 +29,7 @@ mod partial_frame;
 mod platform_renderer;
 mod present_mode;
 pub(crate) mod threaded;
+pub(crate) use threaded::PixelPlace;
 
 #[cfg(test)]
 mod alpha_mode_tests;
@@ -422,6 +423,9 @@ pub struct WgpuRenderer {
     /// split between its slices, with a presenter thread (#3894): held until
     /// the paint is submitted.
     pub(crate) image_holds: Vec<(usize, crate::render_surface::TextureSource)>,
+    /// The surfaces this paint collected a CPU frame of, for the presenter
+    /// thread to show the next ones (#3894); empty without one.
+    pub(crate) pixel_places: Vec<threaded::PixelPlace>,
     /// `RenderSurface` GPU frames registered with `renderer`, by surface id:
     /// the texture and the image it was registered as (#1768).
     surface_images: SurfaceImages,
