@@ -257,7 +257,7 @@ std::thread::spawn(move || {
             if wait.recv().is_err() { return } // the surface is gone
             continue;
         };
-        draw_and_submit(&gpu, &target.view);
+        draw_and_submit(&gpu, &target.view); // the submit under gpu_submit_guard(), below
         if registrar.publish(target).is_err() { return } // the device was replaced
         wait_for_your_next_frame();
     }
@@ -288,6 +288,44 @@ read back to the CPU at each paint and needs `COPY_SRC` usage. Desktop with the 
 `gpu_handle()` returns `None` until the window's GPU renderer has started, and for the whole session when the window presents with the software renderer: `Renderer::Software` was chosen, a user set `RINCH_RENDERER=cpu`, or the GPU would not start and `Renderer::Auto` fell back (see [Rendering Backends](windows.md#rendering-backends)). Under `Auto` a software GPU driver counts as a GPU that will not start: where the only adapter that can present is lavapipe or Windows' WARP (a headless compositor, a VM, CI), the window presents with the software renderer, GPU frames do not run and `gpu_handle()` is `None`. To use such an adapter anyway, ask for `Renderer::Gpu` or set `RINCH_RENDERER=gpu` (tests and CI jobs on lavapipe that need GPU frames must), or configure the device with `App::gpu_config`. An app that configures the device with `App::gpu_config` or `App::external_gpu` (below) is exempt: it always presents on the GPU, or panics at startup if the GPU will not start, so once its window is up the handle is there.
 
 > **Use `rinch::wgpu` and `rinch::vello`.** rinch re-exports the exact crates it links: `rinch::wgpu` (**wgpu 30**, crates.io) and `rinch::vello` (**Vello 0.11** from `joeleaver/vello-fork` at a pinned rev, with `rinch::vello::peniko` and `rinch::vello::kurbo`). Construct every `wgpu` or Vello type you hand to rinch (`TextureView`, config features/limits, a `Scene`, colours, shapes, …) from these, instead of declaring your own `wgpu`/`vello` dependencies, so the versions can never drift. If you need an extra wgpu feature (e.g. `webgpu`), keep `wgpu = "30"` in your `Cargo.toml` with just that feature; Cargo unifies it with rinch's.
+
+### Submitting from your own threads
+
+An app may submit to the shared queue from any thread. Hold a guard around each submission:
+
+```rust
+use rinch::prelude::*;
+
+let commands = encoder.finish();
+let guard = gpu_submit_guard();
+gpu.queue.submit([commands]);
+drop(guard);
+```
+
+wgpu configures a window's surface (when the window opens, is resized, or changes its vsync) only
+while the queue is empty, and fails if another thread submits in the meantime. While you hold the
+guard rinch does not configure, and while rinch configures `gpu_submit_guard()` waits.
+
+- `Queue::on_submitted_work_done` and `Buffer::map_async` can submit too (writes wgpu has not sent
+  yet), so call them under the guard as well.
+- Any number of threads can hold a guard at once, and one thread can take several.
+- **Keep it short**, around the `submit` alone. The guard can wait for the GPU to finish its work
+  (a second at most), so take it on your render thread, not on the interface thread. Do not hold
+  it while you wait for the interface thread or for another thread that submits: rinch waits a
+  quarter of a second for a guard, then configures anyway. Do not take it while you hold a mutex
+  that one of your wgpu callbacks locks: rinch may be running that callback.
+- You need none inside rinch's callbacks (`set_gpu_render_callback`, `on_frame_composited`).
+- **Without the guard** the app keeps running (before #3891 it panicked), but a window can keep
+  showing its last frame for as long as other threads keep the queue busy, and wgpu can lose the
+  `map_async` and `on_submitted_work_done` callbacks of that work. Each try costs the interface thread 20 ms or
+  more, so the app also feels slow until then. rinch logs a warning once.
+- **On the web** the guard does nothing and never waits, so the same code runs on the page's main
+  thread. A browser configures a canvas without waiting for the queue, and a WebGPU device
+  belongs to one thread, so there is nothing to guard against.
+
+The guard is process-wide: it needs no window or device, and holds across a device's replacement.
+An app that configures surfaces of its own, or hosts rinch through the embed API, must keep its
+own submissions and configures apart.
 
 ### Sharing a High-Capability GPU Device
 

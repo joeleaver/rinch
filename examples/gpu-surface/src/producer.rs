@@ -105,5 +105,7 @@ fn draw(gpu: &GpuHandle, target: &SurfaceTexture, t: f64) {
         occlusion_query_set: None,
         multiview_mask: None,
     }));
+    // rinch may be configuring the window's surface meanwhile (#3891).
+    let _guard = rinch::gpu_submit_guard();
     gpu.queue.submit(Some(encoder.finish()));
 }

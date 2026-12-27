@@ -197,6 +197,9 @@ pub use crate::render_surface::{GpuTextureRegistrar, SurfaceTexture, TextureSour
 // The GPU render callback's frame, desktop and web (#1768)
 #[cfg(surface_gpu)]
 pub use crate::render_surface::GpuSurfaceFrame;
+// Held around an app thread's own submits, desktop and web (#3891)
+#[cfg(surface_gpu)]
+pub use crate::{GpuSubmitGuard, gpu_submit_guard};
 // The web's device configuration: the desktop's types (#1768)
 #[cfg(web_gpu)]
 pub use crate::web_gpu::{ExternalGpu, RinchGpuConfig};

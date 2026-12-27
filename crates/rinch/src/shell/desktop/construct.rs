@@ -177,7 +177,8 @@ impl WgpuRenderer {
         let out_of_memory_scope = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
         let validation_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
 
-        surface.configure(&device, &surface_config);
+        let configured =
+            crate::gpu_submit::configure(&life, &surface, &device, &queue, &surface_config);
 
         // Vello's compute shaders only write rgba8unorm storage textures, so
         // the intermediate render texture is ALWAYS Rgba8Unorm regardless of
@@ -232,7 +233,8 @@ impl WgpuRenderer {
             partial_target: None,
             partial_target_idle: PartialTargetIdle::default(),
             present_modes,
-            reconfigure: false,
+            reconfigure: !configured,
+            configure_failed: !configured,
             hands_over_frames: false,
             own_stack: None,
             pacing: Default::default(),
@@ -265,6 +267,7 @@ impl WgpuRenderer {
     /// [`Self::attach_window`] to present with at the next show.
     pub(crate) fn detach_surface(&mut self) {
         self.surface = None;
+        self.configure_failed = false;
         self.pacing.detach();
         self.layer_compositor = None;
         self.split_compositor = None;
@@ -321,7 +324,8 @@ impl WgpuRenderer {
             surface_configuration(&surface, &adapter, width, height, transparent)?;
         let out_of_memory_scope = self.device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
         let validation_scope = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
-        surface.configure(&self.device, &config);
+        let configured =
+            crate::gpu_submit::configure(&self.life, &surface, &self.device, &self.queue, &config);
         let validation = pollster::block_on(validation_scope.pop());
         let out_of_memory = pollster::block_on(out_of_memory_scope.pop());
         // A device of its own may have been lost now, or while hidden.
@@ -335,7 +339,8 @@ impl WgpuRenderer {
         self.surface = Some(surface);
         self.surface_config = config;
         self.present_modes = present_modes;
-        self.reconfigure = false;
+        self.reconfigure = !configured;
+        self.configure_failed = !configured;
         if resized {
             self.render_texture =
                 Self::create_render_texture(&self.device, TextureFormat::Rgba8Unorm, width, height);
@@ -448,6 +453,7 @@ impl WgpuRenderer {
             partial_target_idle: PartialTargetIdle::default(),
             present_modes: Vec::new(),
             reconfigure: false,
+            configure_failed: false,
             hands_over_frames: false,
             own_stack: watch.map(|watch| (instance, adapter, watch)),
             pacing: Default::default(),
@@ -519,6 +525,7 @@ impl WgpuRenderer {
             partial_target_idle: PartialTargetIdle::default(),
             present_modes: vec![PresentMode::Fifo],
             reconfigure: false,
+            configure_failed: false,
             hands_over_frames: false,
             own_stack: None,
             pacing: Default::default(),

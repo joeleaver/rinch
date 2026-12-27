@@ -13,10 +13,8 @@ impl PlatformRenderer for WgpuRenderer {
         let height = height.max(1);
         self.surface_config.width = width;
         self.surface_config.height = height;
-        if let Some(surface) = &self.surface {
-            surface.configure(&self.device, &self.surface_config);
-        }
-        self.reconfigure = false;
+        // Should it not go through, the next present configures it.
+        self.configure_surface();
         self.render_texture =
             Self::create_render_texture(&self.device, TextureFormat::Rgba8Unorm, width, height);
         self.composited_texture = None;
