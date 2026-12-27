@@ -3,7 +3,7 @@
 use super::*;
 
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
-fn pointer_of(event: &web_sys::PointerEvent) -> SurfacePointer {
+pub(crate) fn pointer_of(event: &web_sys::PointerEvent) -> SurfacePointer {
     let kind = match event.pointer_type().as_str() {
         "mouse" => SurfacePointerKind::Mouse,
         // The eraser end of a pen sets `buttons` bit 5 (Pointer Events §
@@ -219,7 +219,7 @@ pub(super) fn setup_canvas_events(
             let delta_y = event.delta_y() as f32;
             // Ctrl+wheel is how the browser reports a trackpad pinch (and a
             // mouse's zoom chord): a `Pinch` to a surface with pointer events.
-            if mouse.ctrl_key() {
+            if mouse.ctrl_key() && !surface_is_raw(surface_id) {
                 // Lines (Firefox's mouse wheel) as the desktop counts them.
                 let px = if event.delta_mode() == web_sys::WheelEvent::DOM_DELTA_LINE {
                     delta_y * 40.0

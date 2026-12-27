@@ -50,6 +50,7 @@ impl RinchApp {
                 // `Pinch`, as the browser backend reports it); every
                 // other wheel is a wheel.
                 let zoomed = self.modifiers.ctrl
+                    && !crate::render_surface::surface_is_raw(surface_id)
                     && crate::render_surface::dispatch_surface_zoom(
                         surface_id,
                         local_x,

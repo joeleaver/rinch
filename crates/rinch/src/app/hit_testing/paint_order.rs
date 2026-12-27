@@ -274,3 +274,14 @@ pub(crate) fn plain_paint_order(
 ) -> Rc<PaintOrder> {
     cached_paint_order::<PlainHit>(tree, root, ox, oy)
 }
+
+/// `root`'s stacking sequence with the scrollbars it draws itself, from the
+/// hit cache: what [`super::surface_map`](super::surface_map()) follows.
+pub(super) fn bars_paint_order(
+    tree: &rinch_dom::NodeTree,
+    root: u64,
+    ox: f64,
+    oy: f64,
+) -> Rc<PaintOrder> {
+    cached_paint_order::<super::probe::BarSearch>(tree, root, ox, oy)
+}

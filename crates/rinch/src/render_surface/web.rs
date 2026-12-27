@@ -370,6 +370,7 @@ pub(super) fn schedule_canvas_init(surface: RenderSurfaceHandle) {
                 }
                 start_raf_loop(surface.id, surface.raf_running.clone());
             }
+            crate::raw_input::web::sync();
         }
     });
     let window = web_sys::window().unwrap();

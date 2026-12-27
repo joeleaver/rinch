@@ -42,6 +42,8 @@ use rinch_core::dom::NodeHandle;
 
 mod motion;
 
+#[cfg(any(feature = "windowing", feature = "android", feature = "embed"))]
+pub(crate) use motion::dispatch_routed_motion;
 pub use motion::{PointerMotionSubscription, dispatch_pointer_motion, on_pointer_motion};
 
 /// What [`request_pointer_lock`] got: read it with [`pointer_lock`].
@@ -352,6 +354,14 @@ pub fn pointer_lock() -> Option<PointerLockMode> {
 /// the request was withdrawn ([`exit_pointer_lock`] before the platform
 /// answered) or never made here, and the host should give that grab back.
 pub fn pointer_lock_changed(mode: Option<PointerLockMode>) -> bool {
+    let known = lock_changed(mode);
+    // The page's raw surfaces hear it between the events around it (#3893).
+    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+    crate::raw_input::web::sync();
+    known
+}
+
+fn lock_changed(mode: Option<PointerLockMode>) -> bool {
     match mode {
         None => {
             HELD.with(|h| h.borrow_mut().take());
@@ -376,6 +386,23 @@ fn held_for(doc_key: u64) -> bool {
             .as_ref()
             .is_some_and(|held| held.doc.is_none_or(|d| d == doc_key))
     })
+}
+
+/// The granted lock of app `doc_key`'s window: `None` without one, else the
+/// `RenderSurface` that holds it, if one does.
+#[cfg_attr(
+    not(any(feature = "windowing", feature = "android", feature = "embed")),
+    allow(dead_code)
+)]
+pub(crate) fn lock_for(doc_key: u64) -> Option<Option<usize>> {
+    (is_locked() && held_for(doc_key)).then(locked_surface)
+}
+
+/// The `RenderSurface` that holds the granted lock, if one does.
+pub(crate) fn locked_surface() -> Option<usize> {
+    is_locked()
+        .then(|| HELD.with(|h| h.borrow().as_ref().and_then(|held| held.surface)))
+        .flatten()
 }
 
 /// App `doc_key`'s window lost focus: a lock it asked for ends.

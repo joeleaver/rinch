@@ -6,8 +6,8 @@
 //! action*, so the app hears every key first, and a key the page has
 //! `preventDefault`ed is left alone. Three listeners carry it:
 //!
-//! 1. **`window`, capture phase** ([`ensure_window_key_capture`]): the menu
-//!    bar's chords, then Escape ending an element drag, then the app's
+//! 1. **`window`, capture phase** ([`ensure_window_key_capture`]): a render
+//!    surface's raw input handler (#3893), then the menu bar's chords, then Escape ending an element drag, then the app's
 //!    keyboard interceptor (`set_keyboard_interceptor`). `window` is one node
 //!    further out than `document` on every event path, so these run ahead of
 //!    every `document` listener (the editor's and the bubble delegate's) and
@@ -67,6 +67,19 @@ fn take_surface_claim(code: &str) -> bool {
     })
 }
 
+/// A key's first stop: the raw input handler of the surface with the keyboard
+/// (#3893). Answers whether the key is that surface's alone.
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+fn raw_surface_takes(event: &web_sys::KeyboardEvent) -> bool {
+    rinch::raw_input::web::route_key(event)
+}
+
+/// This crate also builds for the host, where there is no page to route for.
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+fn raw_surface_takes(_: &web_sys::KeyboardEvent) -> bool {
+    false
+}
+
 /// The expando a press carries once [`offer_popup_and_app_keys`] has offered
 /// it, so the bubble delegate does not offer it again.
 const POPUP_AND_APP_KEYS_OFFERED: &str = "__rinchPopupAndAppKeysOffered";
@@ -93,7 +106,9 @@ fn key_data(event: &web_sys::KeyboardEvent, kind: events::KeyEventKind) -> event
 /// recorded when it is pressed afresh lost its release (let go in another
 /// window or app), and its new release belongs to whoever hears this press.
 ///
-/// A press, unless its default is already prevented, goes to: the menu bar's
+/// A press, unless its default is already prevented, goes to: the raw input
+/// handler of the surface with the keyboard, which keeps it when its keys are
+/// exclusive (its release then goes nowhere else either); then the menu bar's
 /// chord (`menu_bar::dispatch_menu_chord`), `preventDefault`ed and stopped;
 /// then Escape cancelling an element drag, `preventDefault`ed only, so every
 /// later rinch listener backs off it; then the keyboard interceptor, which
@@ -130,6 +145,13 @@ pub(crate) fn ensure_window_key_capture() {
         if event.default_prevented() {
             return;
         }
+        // A surface's raw input handler is ahead of all of rinch's (#3893).
+        // One that keeps its keys to itself keeps this one from the page too.
+        if raw_surface_takes(&event) {
+            event.prevent_default();
+            event.stop_propagation();
+            return;
+        }
         if crate::menu_bar::dispatch_menu_chord(&event) {
             event.prevent_default();
             event.stop_propagation();
@@ -150,6 +172,11 @@ pub(crate) fn ensure_window_key_capture() {
         }
     });
     add_capture_on(&window, "keyup", |event: web_sys::KeyboardEvent| {
+        if raw_surface_takes(&event) {
+            event.prevent_default();
+            event.stop_propagation();
+            return;
+        }
         let _root = crate::mark_event_root(&event);
         events::dispatch_key_interceptor(&key_data(&event, events::KeyEventKind::Up));
     });

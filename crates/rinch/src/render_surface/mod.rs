@@ -74,6 +74,7 @@ mod gpu_frames;
 mod gpu_types;
 mod handle;
 mod layout;
+mod raw;
 #[cfg(feature = "windowing")]
 mod redraw;
 mod registry;
@@ -97,6 +98,7 @@ pub use gpu_frames::*;
 pub use gpu_types::*;
 pub use handle::*;
 pub use layout::*;
+pub(crate) use raw::*;
 #[cfg(feature = "windowing")]
 pub(crate) use redraw::*;
 pub use registry::*;
@@ -106,6 +108,8 @@ pub use texture_slots::SurfaceTexture;
 pub(crate) use texture_slots::*;
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 pub(crate) use web::*;
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+pub(crate) use web_events::pointer_of;
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 use web_events::*;
 pub use writer::*;

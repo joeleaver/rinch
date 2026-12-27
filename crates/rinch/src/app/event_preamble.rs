@@ -13,10 +13,11 @@ impl RinchApp {
     pub(super) fn event_preamble(
         &mut self,
         event: &PlatformEvent,
-        vp_w: f32,
-        vp_h: f32,
+        window_size: (u32, u32),
+        scale_factor: f64,
         actions: &mut Vec<AppAction>,
     ) -> bool {
+        let (vp_w, vp_h) = Self::layout_viewport(window_size, scale_factor);
         // A fresh press drops any stale record of its key among the app-wide
         // key listeners, before anything below can consume it (#3062).
         if let PlatformEvent::KeyDown {
@@ -58,7 +59,7 @@ impl RinchApp {
                 ..
             } => crate::pointer_lock::escape_released(self.doc_key()),
             PlatformEvent::PointerMotion { dx, dy } => {
-                crate::pointer_lock::dispatch_pointer_motion(*dx, *dy);
+                crate::pointer_lock::dispatch_routed_motion(*dx, *dy);
                 if self.has_pending_layout() {
                     self.resolve_and_repaint(vp_w, vp_h);
                     actions.push(AppAction::RequestRedraw);
@@ -220,6 +221,11 @@ impl RinchApp {
             if self.handle_open_select_press(x, y, button, vp_w, vp_h) {
                 actions.push(AppAction::RequestRedraw);
                 return true;
+            }
+            // It closed the list, whose backdrop was over every raw surface
+            // when the press was routed (#3893).
+            if self.select_closed_by_press.is_some() {
+                self.route_repeated_press(event, window_size, scale_factor);
             }
         }
 

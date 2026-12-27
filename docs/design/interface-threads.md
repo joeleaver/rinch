@@ -639,29 +639,40 @@ Every value is plain data. The handler runs on the event thread, returns nothing
 and must not block; one that takes over 4 ms is logged once.
 
 - **One stream, one order.** Focus and lock changes are applied on the event
-  thread and delivered to the same handler between the events they separate. On
-  `KeyboardLost` and `LockLost` rinch first sends releases for whatever is held.
+  thread and delivered to the same handler between the events they separate.
+  Before `KeyboardLost` rinch releases the keys the surface holds, before
+  `LockLost` its buttons; a key held through the end of a lock stays held, as the
+  keyboard is still the surface's.
 - **Where it goes.** After each layout the interface publishes the surface's
-  rectangle, clip and *holes* (interactive or painted boxes above it, computed as
-  `app/input_region.rs::compute` does). The event thread routes by the last map
-  published. From press to release the pointer belongs to whoever got the press.
-  While locked, all motion and buttons go to the surface.
+  rectangle, clip and *holes*: every box above it that the interface's own hit test
+  would find, a transparent one too, so that a press is never both the surface's
+  and a button's (`app/hit_testing/surface_map.rs`, the hit test's walk run
+  forwards; `input_region.rs` answers another question, what is painted). The
+  event thread routes by the last map published. From press to release the pointer
+  belongs to whoever got the press. While locked, all motion and buttons go to the
+  surface. In a browser the page itself is the map.
 - **Keyboard.** With `focus_on_press`, a press on the surface gives it the
   keyboard **at once** on the event thread, and the interface's focus arbiter
-  follows. Otherwise the arbiter decides and posts. A press elsewhere, window blur
+  follows. Otherwise the arbiter decides, once it has handled the press, and
+  posts. A press elsewhere, window blur
   and a removed surface take it away at once, so a stuck interface can neither
   hold the keyboard nor withhold it.
 - **Pointer lock.** `request_lock` goes straight to the event thread. Escape and
   blur release it there; the interface is told through `pointer_lock_changed`.
+  The Escape that ends a lock is not delivered as a key.
   `request_pointer_lock_on` from the interface still works.
 - **The interface still sees the events**, marked `RawDelivered`: it updates hover
   and focus, but does not call the surface's ordinary `SurfaceEvent` handler for
   them, nor act on exclusive keys.
-- IME text goes to the interface only. A surface with the keyboard in `Exclusive`
-  mode has IME switched off.
+- IME text goes to the interface only. IME is off while any surface has the
+  keyboard, raw or not, as it was before raw input.
 
 In one-thread mode (E1) the same router runs in front of the runtime's own
-dispatch, so an app can move to it before E4.
+dispatch, so an app can move to it before E4. There, `request_lock` acts after the
+interface has had the event the handler asked in: a lock taken before a press's
+dispatch would hold the pointer before the press gave its surface the interface's
+focus. (A browser grants a lock only inside the user's gesture, so there it acts at
+once.) How it is built: `docs/internals/game-engine.md`, "Raw input".
 
 ### The rest of the shell
 
@@ -900,11 +911,12 @@ guide, and leaves every perf baseline unchanged unless stated.
 - **Done when:** ui-zoo-desktop runs wholly on it, screenshots equal to in-line.
 - **API:** additions only.
 
-### E1. Raw input, on one thread
+### E1. Raw input, on one thread (built)
 
-- **Files:** new `raw_input/{mod,route,state}.rs`; `render_surface/{handle,
-  dispatch}.rs`; `rinch_runtime/{window_events,actions}.rs`;
-  `shell/pointer_lock.rs`; `rinch-web/src/` for the page's events.
+- **Files:** new `raw_input/{mod,route,state,map,web}.rs`,
+  `app/{raw_host,hit_testing/surface_map}.rs`, `rinch_runtime/raw_events.rs`;
+  `render_surface/{handle,dispatch}.rs`; `rinch_runtime/{window_events,actions}.rs`;
+  `pointer_lock/`; `rinch-web/src/event_delegation/keys.rs` for the page's keys.
 - **What:** the types, router and map above, before the runtime's own dispatch.
 - **Tests:** a table of event sequences to exact raw streams: capture, holes, blur
   with keys held, lock and Escape, focus on press, exclusive keys; the ordinary

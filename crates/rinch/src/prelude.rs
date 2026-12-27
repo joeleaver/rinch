@@ -168,6 +168,11 @@ pub use crate::focus_registry::{FocusEntry, register_focus_target};
 #[cfg(any(feature = "windowing", feature = "android", feature = "embed"))]
 pub use rinch_platform::ImeEvent;
 
+// A render surface's raw input (#3893)
+pub use crate::raw_input::{
+    RawButton, RawInput, RawInputControl, RawInputOptions, RawKeys, RawModifiers, RawTouchPhase,
+};
+
 // Render surface API for embedding external renderers
 pub use crate::render_surface::{
     RenderSurface, RenderSurfaceHandle, SurfaceEvent, SurfaceKeyData, SurfaceMouseButton,

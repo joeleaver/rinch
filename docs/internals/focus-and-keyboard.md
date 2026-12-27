@@ -1525,6 +1525,7 @@ offered in this order, and the first party that consumes it ends the walk:
 
 | Step | Who | Where |
 |---|---|---|
+| 0 | The raw input handler of the surface with the keyboard (#3893). With `RawKeys::Exclusive` the key ends here, its repeats and release too; with `Shared` it goes on, and the surface's ordinary handler is not given it again. An Escape that ends the lock is not offered. | `RinchApp::route_raw` (`app/raw_host.rs`): the shell's `raw_events.rs` before anything else, else `handle_event`'s start |
 | 0a | An Escape while the pointer is locked ends the lock and goes nowhere else, nor do its repeats until its release (#2092). The shell skips the menu chords for it. | `handle_event`'s first step |
 | 0b | The menu accelerators. Skipped while an open `<select>` list or the text context menu holds the keyboard. | the shell (`try_menu_shortcut` in `winit_input.rs`), ahead of the `KeyDown` event |
 | 1 | Escape ending an element drag (a pending one too), then an open text context menu (#813), then an open `<select>` list. Each of the popups takes every key while open. | `cancel_active_dnd`, `handle_text_menu_key`, `handle_select_key` |
@@ -1556,7 +1557,7 @@ page has taken it, and Chrome runs no default for it.
 
 | Listener | Order |
 |---|---|
-| `window`, capture (`ensure_window_key_capture`) | The menu bar's chords (`menu_bar::dispatch_menu_chord`), then Escape ending an element drag (`preventDefault` only, so every later rinch listener backs off), then the interceptor. |
+| `window`, capture (`ensure_window_key_capture`) | A surface's raw input handler (`rinch::raw_input::web::route_key`, #3893; an exclusive key is `preventDefault`ed and stopped, its release too), the menu bar's chords (`menu_bar::dispatch_menu_chord`), then Escape ending an element drag (`preventDefault` only, so every later rinch listener backs off), then the interceptor. |
 | `document`, capture (`editor_input`, only for a key on the capture textarea) | A node view's `on_key`, the editor's `on_key`, then the key entries, the dismiss stack and the app-wide listeners (`offer_popup_and_app_keys`, which marks the event so they are not asked twice), then the keymap. |
 | `document`, bubble (`install_key_delegation`) | The element's `onkeydown` and its ancestors', the key entries and the dismiss stack, a focused surface, the app-wide listeners, then the Tab trap, activation and `onsubmit`. |
 
@@ -1602,6 +1603,37 @@ Pins: `rinch-web/tests/it/focus/key_order_3062.rs`, `element_key_1678.rs`,
   press; pair presses and releases there by tracking your own `onkeydown`.
 - On desktop, `on_app_key` is not offered a key while the rich-text editor
   shows an IME composition (it already was not for a composing field).
+
+### Who has the keyboard, for a raw surface (#3893)
+
+The router (`raw_input/route.rs`) keeps its own answer, and the arbiter's follows
+or corrects it. A press on a surface with `focus_on_press` (the default) gives it
+the keyboard before the press is delivered: `KeyboardGained`, then `Button`. The
+interface's dispatch of the same press then sets `FocusTarget::Surface`, and
+`settle_raw` publishes that back, finding nothing to change. With `focus_on_press`
+off, the router waits for that publish. A press anywhere else, a window blur, the
+surface's unmount, an open text menu and a menu window that has the keys
+(`Facts::keys_elsewhere`) take it away at once, held keys released first.
+
+- **Repeats** come with `repeat: true`, only for a key whose press the surface
+  had. A key held since before it had the keyboard sends it nothing.
+- **An exclusive key's release** stays the surface's after the keyboard is gone:
+  the interface never saw it go down. The handler heard the made-up release at
+  `KeyboardLost`, so not this one. A window blur forgets the key altogether: its
+  release may go to another window, and the record must not outlive it. Should it
+  come after all, the interface hears a release without its press.
+- **A key with no `code`** is told apart by its `key`.
+- **IME** is off while a surface has the keyboard, as ever. On the web a
+  `keydown` that `isComposing`, or whose `key` is `"Process"`, is not offered.
+- **Web:** the keyboard is `focused_surface_id()`, as long as the page's
+  `activeElement` is the body or that canvas. The element that had the focus when
+  the canvas was pressed does not count until a focus moves (`BEFORE_PRESS`): the
+  browser takes the focus off it at `mousedown`, after `pointerdown`. On a Mac a
+  browser sends no `keyup` for a key let go while Command is down, so Command's
+  own release brings the others up.
+
+Pins: `raw_input/tests/keyboard.rs`, `shell/rinch_runtime/raw_events_tests.rs`,
+`rinch-web/tests/it/pointer/raw_input_3893.rs`.
 
 ## The context-menu keys (#3342)
 

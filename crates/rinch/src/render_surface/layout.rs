@@ -49,6 +49,8 @@ pub fn update_layout_size_by_id(surface_id: usize, width: u32, height: u32) {
             set_and_notify_size(surface, width, height);
         }
     });
+    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+    crate::raw_input::web::sync();
 }
 
 /// Update a surface's painted box by ID: its top-left in logical window pixels

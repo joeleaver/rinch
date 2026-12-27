@@ -1,0 +1,278 @@
+//! A raw input handler's slot, shared by the surface, the router and the
+//! app's control: the handler itself, and what the control asked for.
+//!
+//! The slot is `Send + Sync` and holds nothing of the interface's. Only the
+//! thread that routes takes the handler out, so its lock is never waited on:
+//! the page's thread may not wait (`docs/design/interface-threads.md`, "On
+//! the web").
+
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use super::{RawInput, RawInputOptions, RawKeys};
+use crate::render_surface::SurfaceEvent;
+
+/// A handler that takes longer than this is logged, once.
+const SLOW: Duration = Duration::from_millis(4);
+
+pub(crate) type Handler = Box<dyn FnMut(&RawInput) + Send>;
+
+/// What a control asked of the pointer lock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LockWish {
+    Request,
+    Release,
+}
+
+const NO_WISH: u8 = 0;
+const WISH_REQUEST: u8 = 1;
+const WISH_RELEASE: u8 = 2;
+
+pub(crate) struct RawSlot {
+    /// The surface's id.
+    pub(crate) surface: usize,
+    pub(crate) options: RawInputOptions,
+    handler: Mutex<Option<Handler>>,
+    removed: AtomicBool,
+    /// The last lock request or release not yet acted on.
+    wish: AtomicU8,
+    slow_logged: AtomicBool,
+    /// The last size read, for when it cannot be: width in the high half.
+    size: AtomicU64,
+    /// The thread the surface is on, woken for a wish or a removal.
+    home: rinch_core::HostThread,
+    /// A wake waits in the page's queue.
+    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+    host_woken: Arc<AtomicBool>,
+}
+
+impl RawSlot {
+    pub(crate) fn new(surface: usize, options: RawInputOptions, handler: Handler) -> Self {
+        Self {
+            surface,
+            options,
+            handler: Mutex::new(Some(handler)),
+            removed: AtomicBool::new(false),
+            wish: AtomicU8::new(NO_WISH),
+            slow_logged: AtomicBool::new(false),
+            size: AtomicU64::new(0),
+            home: rinch_core::HostThread::current(),
+            #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+            host_woken: Arc::default(),
+        }
+    }
+
+    /// The app took the handler off, or replaced it.
+    pub(crate) fn is_removed(&self) -> bool {
+        self.removed.load(Ordering::Acquire)
+    }
+
+    /// Whether the handler hears keys and keyboard focus changes.
+    pub(crate) fn hears_keys(&self) -> bool {
+        self.options.keys != RawKeys::None
+    }
+
+    /// Whether the raw stream carries what `event` says, so that the ordinary
+    /// handler must not hear it too.
+    pub(crate) fn carries(&self, event: &SurfaceEvent) -> bool {
+        match event {
+            SurfaceEvent::KeyDown(_)
+            | SurfaceEvent::KeyUp(_)
+            | SurfaceEvent::TextInput(_)
+            | SurfaceEvent::FocusGained
+            | SurfaceEvent::FocusLost => self.hears_keys(),
+            SurfaceEvent::MouseDown { .. }
+            | SurfaceEvent::MouseMove { .. }
+            | SurfaceEvent::MouseUp { .. }
+            | SurfaceEvent::MouseWheel { .. }
+            | SurfaceEvent::MouseEnter { .. }
+            | SurfaceEvent::MouseLeave
+            | SurfaceEvent::PointerDown { .. }
+            | SurfaceEvent::PointerMove { .. }
+            | SurfaceEvent::PointerUp { .. }
+            | SurfaceEvent::PointerCancel { .. }
+            | SurfaceEvent::PointerMotion { .. } => true,
+            // Not in the stream: the ordinary handler's still.
+            SurfaceEvent::Pinch { .. }
+            | SurfaceEvent::DragEnter { .. }
+            | SurfaceEvent::DragOver { .. }
+            | SurfaceEvent::DragLeave
+            | SurfaceEvent::Drop { .. } => false,
+        }
+    }
+
+    /// The surface's size, or the last one read while another thread has
+    /// `size` locked: the page's thread may not wait for it, and the next
+    /// event brings the new one.
+    pub(crate) fn size(&self, size: &Mutex<(u32, u32)>) -> (u32, u32) {
+        let now = match size.try_lock() {
+            Ok(now) => *now,
+            Err(std::sync::TryLockError::Poisoned(now)) => *now.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => {
+                let last = self.size.load(Ordering::Relaxed);
+                return ((last >> 32) as u32, last as u32);
+            }
+        };
+        let packed = (u64::from(now.0) << 32) | u64::from(now.1);
+        self.size.store(packed, Ordering::Relaxed);
+        now
+    }
+
+    /// Ask for the lock or its release: the last wish wins. The loop acts on
+    /// it once the event in hand has been handled, or woken for it.
+    pub(crate) fn wish(&self, wish: LockWish) {
+        if self.is_removed() {
+            return;
+        }
+        let wish = match wish {
+            LockWish::Request => WISH_REQUEST,
+            LockWish::Release => WISH_RELEASE,
+        };
+        self.wish.store(wish, Ordering::Release);
+        self.wake();
+    }
+
+    pub(crate) fn take_wish(&self) -> Option<LockWish> {
+        match self.wish.swap(NO_WISH, Ordering::AcqRel) {
+            WISH_REQUEST => Some(LockWish::Request),
+            WISH_RELEASE => Some(LockWish::Release),
+            _ => None,
+        }
+    }
+
+    /// [`RawInputControl::remove`](super::RawInputControl::remove): the
+    /// surface's thread lets go of the handler at its next turn.
+    pub(crate) fn remove(self: &Arc<Self>) {
+        if self.removed.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let slot = self.clone();
+        self.at_home(move || slot.detach());
+    }
+
+    /// The surface let go of this slot, on its own thread: the handler is
+    /// dropped, unless it is running (it asked for this itself), and then
+    /// when it returns.
+    pub(crate) fn detach(&self) {
+        self.removed.store(true, Ordering::Release);
+        let handler = self.handler.try_lock().ok().and_then(|mut h| h.take());
+        drop(handler);
+    }
+
+    /// Wake the surface's thread for a turn, at whose end the wishes and
+    /// removals are acted on.
+    pub(crate) fn wake(&self) {
+        self.at_home(|| ());
+    }
+
+    /// Run `f` on the surface's thread, in a turn of its own that then acts
+    /// on the wishes.
+    fn at_home(&self, f: impl FnOnce() + Send + 'static) {
+        // Nothing runs a page's queue but an embedded context's host, which
+        // is woken (once until it has run); the page's own timer does the
+        // rest. A worker has no timer of the page's: there the next event
+        // finds the wish.
+        #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+        if web_sys::window().is_some() {
+            if !self.host_woken.swap(true, Ordering::AcqRel) {
+                let woken = self.host_woken.clone();
+                self.home.run(move || woken.store(false, Ordering::Release));
+            }
+            return super::web::later(move || {
+                f();
+                super::web::sync();
+            });
+        }
+        self.home.run(f);
+    }
+
+    fn deliver(&self, input: &RawInput) {
+        if self.is_removed() {
+            return;
+        }
+        // Out of its cell while it runs: no rinch lock is held around the
+        // app's code. `try_lock` always succeeds, as only this thread locks.
+        let Some(mut handler) = self.handler.try_lock().ok().and_then(|mut h| h.take()) else {
+            return;
+        };
+        let started = now();
+        rinch_core::untracked_handler(|| handler(input));
+        let took = now().saturating_sub(started);
+        if took > SLOW && !self.slow_logged.swap(true, Ordering::Relaxed) {
+            tracing::warn!(
+                surface = self.surface,
+                "a raw input handler took {:.1} ms for one event. It holds up every other \
+                 event: hand the input to another thread and return. (Logged once.)",
+                took.as_secs_f64() * 1000.0
+            );
+        }
+        // Removed while it ran: dropped here instead.
+        if !self.is_removed()
+            && let Ok(mut slot) = self.handler.try_lock()
+        {
+            *slot = Some(handler);
+        }
+    }
+}
+
+/// A monotonic time. `std::time::Instant` is not there in a browser.
+fn now() -> Duration {
+    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+    {
+        let ms = web_sys::window()
+            .and_then(|w| w.performance())
+            .map_or(0.0, |p| p.now());
+        Duration::from_secs_f64(ms.max(0.0) / 1000.0)
+    }
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+    {
+        static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        START.get_or_init(std::time::Instant::now).elapsed()
+    }
+}
+
+/// One event and the slot it is for.
+pub(crate) type Delivery = (Arc<RawSlot>, RawInput);
+
+thread_local! {
+    /// A raw handler was set on this thread: nothing of this module runs
+    /// until one is.
+    static IN_USE: Cell<bool> = const { Cell::new(false) };
+    static QUEUE: RefCell<VecDeque<Delivery>> = const { RefCell::new(VecDeque::new()) };
+    static DELIVERING: Cell<bool> = const { Cell::new(false) };
+}
+
+pub(crate) fn set_in_use() {
+    IN_USE.with(|u| u.set(true));
+}
+
+/// Whether a raw input handler was ever set on this thread.
+pub(crate) fn in_use() -> bool {
+    IN_USE.with(Cell::get)
+}
+
+/// Run the handlers for `events`, in order. Called with nothing of rinch's
+/// borrowed. An event routed while a handler runs (a handler that moves the
+/// browser's focus) waits its turn behind the ones already here.
+pub(crate) fn deliver(events: Vec<Delivery>) {
+    if events.is_empty() {
+        return;
+    }
+    QUEUE.with(|q| q.borrow_mut().extend(events));
+    if DELIVERING.with(|d| d.replace(true)) {
+        return;
+    }
+    struct Done;
+    impl Drop for Done {
+        fn drop(&mut self) {
+            DELIVERING.with(|d| d.set(false));
+        }
+    }
+    let _done = Done;
+    while let Some((slot, input)) = QUEUE.with(|q| q.borrow_mut().pop_front()) {
+        slot.deliver(&input);
+    }
+}

@@ -61,6 +61,25 @@ pub fn layered_span_at(
     x: f32,
     y: f32,
 ) -> Option<bool> {
+    let rects = layered_span_rects(tree, span, offset_x, offset_y)?;
+    if rects.is_empty() {
+        return Some(false);
+    }
+    rects
+        .into_iter()
+        .any(|(rx, ry, w, h)| (rx..rx + w).contains(&x) && (ry..ry + h).contains(&y))
+        .then_some(true)
+}
+
+/// The `(x, y, width, height)` rects [`layered_span_at`] finds a point in,
+/// in the space of the entry's `offset_x`/`offset_y`: empty for a span that
+/// holds no text, `None` when `span` paints in no entry of its own.
+pub fn layered_span_rects(
+    tree: &crate::node::NodeTree,
+    span: &crate::node::Node,
+    offset_x: f32,
+    offset_y: f32,
+) -> Option<Vec<(f32, f32, f32, f32)>> {
     if !crate::paint::paints_in_own_entry(span) {
         return None;
     }
@@ -72,21 +91,24 @@ pub fn layered_span_at(
         .chain(&inline.relative_spans_resting)
         .find(|s| s.owner == span.id)?;
     if range.start == range.end {
-        return Some(false);
+        return Some(Vec::new());
     }
     let (ox, oy) = crate::paint::ifc_root_content_origin(root);
     let (dx, dy) = inline.relative_offset_at(range.start);
-    let (lx, ly) = (x - offset_x - ox - dx, y - offset_y - oy - dy);
-    selection_rects_impl(
+    let (tx, ty) = (offset_x + ox + dx, offset_y + oy + dy);
+    let rects = selection_rects_impl(
         &inline.layout,
         range.start,
         range.end,
         Boxes::Covered,
         &|b| inline.content_area_at(b),
+    );
+    Some(
+        rects
+            .into_iter()
+            .map(|(x, y, w, h)| (x + tx, y + ty, w, h))
+            .collect(),
     )
-    .into_iter()
-    .any(|(rx, ry, w, h)| (rx..rx + w).contains(&lx) && (ry..ry + h).contains(&ly))
-    .then_some(true)
 }
 
 /// The atomic inlines (`inline-block`s, images) that `span`'s entry paints
