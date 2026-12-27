@@ -20,6 +20,8 @@ use crate::shell::split_frame::CAP_OVERRIDE;
 use rinch_core::Component;
 
 const SIZE: (u32, u32) = (300, 100);
+/// A style with this in it has its surface set the pace.
+const PACE: &str = "/* pace */";
 /// The name of a `GameViewport`: a style with this in it makes one.
 const GAME: &str = "status-game-3894";
 
@@ -42,7 +44,7 @@ fn component(scope: &mut RenderScope) -> NodeHandle {
         } else if surface.is_some() {
             let surface = RenderSurface {
                 surface,
-                ..Default::default()
+                pace: style.contains(PACE),
             };
             node.append_child(&surface.render(scope, &[]));
         }
@@ -331,6 +333,25 @@ fn a_surface_out_of_view_is_hidden() {
     window.restyle(0, "display: none");
     window.restyle(1, &at(1000, "opacity: 0.5"));
     assert_eq!(window.status(), [Hidden, Hidden]);
+}
+
+/// `RenderSurface { pace: true }`; `false` leaves the handle's setting.
+#[test]
+fn a_component_that_paces_has_its_surface_do_so() {
+    let _p = presenting_lock();
+    let mut window = Window::new(&[at(0, PACE), at(100, "")], &[]);
+    window.start_thread();
+    window.paint();
+    let pacer = |window: &Window| {
+        let renderer = window.rt.main.renderer.as_ref().unwrap();
+        renderer.thread.as_ref().unwrap().mailbox().pacer()
+    };
+    assert_eq!(pacer(&window), Some(window.surfaces[0].id()));
+    window.surfaces[0].set_pace(false);
+    assert_eq!(pacer(&window), None);
+    window.surfaces[1].set_pace(true);
+    window.restyle(1, &at(110, ""));
+    assert_eq!(pacer(&window), Some(window.surfaces[1].id()));
 }
 
 /// Each change counts at once, with no paint: a stuck interface makes none.

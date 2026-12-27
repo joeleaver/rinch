@@ -106,6 +106,24 @@ Pins: `render_surface/free_answers_3894_tests.rs` (wgpu's no-op backend) and
 - **A surface with a GPU render callback** is never placed by its pixels, though its buffer keeps the
   last CPU frame. That frame marks the surface as damage at each paint, which is also what splits it
   again: a slice made for CPU frames (straight alpha) does not suit the callback's premultiplied image.
+- **Pace** (`RenderSurfaceHandle::set_pace`; `shell/presenter/pacing.rs`). The setting is a number in
+  `SurfaceShared` (`render_surface/shared.rs`), 0 for off, which each `SurfacePlace` carries: the
+  placed surface with the highest one is `Mailbox::pacer()`, so a change needs no paint, only the wake
+  `pace_changed`. The inbox lists the ids with news. For 100 ms (`PACE_WAIT`) after the pacer's last
+  news nothing is presented and the interface's frame is not taken (`held_until`), so the interface
+  is paced too and the thread sleeps with a timer; the pacer's next news ends that and everything goes
+  out. That news is remembered until a present succeeds (`Pacing::fresh`): the compositor may have
+  asked for no frame yet. The first frame, a window that can be seen again, a lost device, a capture
+  and a stop wait for nothing. A held present holds no texture, so no producer waits longer for a
+  free one. Not the same list as `Places::news`, which only a new interface frame clears.
+- **Status** (`SurfaceStatus`, `render_surface/status.rs`). The answer is put together when asked, from
+  what the paint left and what changed since: mounted (`SurfaceShared`), the window that shows it and
+  its redraw callback (`redraw.rs`), then `Mailbox::status`: not visible, the presenter `done` (device
+  lost, ended), the newest frame's `in_scene` reasons, its places. The reasons are gathered in
+  `paint_gpu_at` (`needs_paint`, then `RinchApp::split_refusal`), and `place_surfaces` drops those of
+  the surfaces it places, but not a render callback's. The painter records what it leaves in the
+  scene (`VelloPainter::refused_splits`); `RefusedSurfaces` (`app/split_seen.rs`) keeps that over
+  partial frames, until damage covers the surface's ink. `Presented` is only said of a placed one.
 - **Not seen** (`WindowEvent::Occluded`, minimised): nothing is presented or taken, `is_visible()` is
   false, and the thread itself frees one waiting texture of each surface a second.
 - **Closing** (`rinch_runtime/closing.rs`): hide and close send `Stop` and keep the OS window in a list
@@ -119,8 +137,9 @@ Pins: `render_surface/free_answers_3894_tests.rs` (wgpu's no-op backend) and
   `commit: false` for input regions, once the region's frame is taken, and sends `Commit`.
 - **Submits and configures** go through `gpu_submit`, like everything else.
 
-Pins: `shell/presenter/{thread,ring,stuck,cpu_frame}_tests.rs` (a target the test leads step by step),
-`shell/rinch_runtime/{presenting,closing}_tests.rs` (a fake OS window, wgpu's no-op backend), and
+Pins: `shell/presenter/{thread,pacing,ring,stuck,cpu_frame}_tests.rs` (a target the test leads step by step),
+`shell/rinch_runtime/{presenting,closing}_tests.rs` and
+`rinch_runtime/paint/surface_status_3894_tests.rs` (a fake OS window, wgpu's no-op backend), and
 `rinch_runtime/paint/{stuck,presenter_picture,cpu_frames}_3894_tests.rs` (`gpu_`, lavapipe). By hand:
 `examples/gpu-surface --presenter-thread` with `--stuck` or `--slow`.
 

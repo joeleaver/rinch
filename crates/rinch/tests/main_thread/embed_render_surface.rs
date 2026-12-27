@@ -82,6 +82,11 @@ fn a_render_surface_in_an_embedded_context_is_sized_driven_and_painted() {
             (151, 49),
             "the surface is told its physical layout size"
         );
+        assert_eq!(
+            surface.writer().status(),
+            SurfaceStatus::InScene(InSceneReason::NoPresenterThread),
+            "an embedded context has no presenter thread"
+        );
         // The first scene measured the surface; its callback runs from then on.
         ctx.update(&[]);
         let before = calls.get();

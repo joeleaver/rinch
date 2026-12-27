@@ -12,9 +12,9 @@ use super::thread::Presented;
 use crate::render_surface::compositor_routing_tests::presenting_lock;
 use crate::render_surface::free_answers_3894_tests::{noop_gpu, texture};
 use crate::render_surface::{
-    FrameKind, REDRAW_CALLBACK_TEST_LOCK, RenderSurfaceHandle, create_render_surface,
-    forget_window_surfaces, mount_render_surface, note_window_surfaces, set_presenter,
-    set_redraw_callback, shared_of, texture_slot_of, unregister_render_surface,
+    FrameKind, InSceneReason, REDRAW_CALLBACK_TEST_LOCK, RenderSurfaceHandle, SurfaceStatus,
+    create_render_surface, forget_window_surfaces, mount_render_surface, note_window_surfaces,
+    set_presenter, set_redraw_callback, shared_of, texture_slot_of, unregister_render_surface,
 };
 use crate::shell::desktop::GpuHandle;
 
@@ -321,8 +321,12 @@ fn a_shown_window_a_capture_a_lost_device_and_a_stop_do_not_wait() {
 
     let two = holding();
     two.led.set(|a| a.lost = true);
+    let status = || two.led.thread.mailbox().status(two.surfaces[0].id());
+    assert_eq!(status(), SurfaceStatus::Presented);
     assert_eq!(two.led.step(), [IDLE], "the frame is let go");
     assert!(!two.waits());
+    let none = SurfaceStatus::InScene(InSceneReason::NoPresenterThread);
+    assert_eq!(status(), none);
 
     let two = holding();
     two.led.thread.mailbox().stop();

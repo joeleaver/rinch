@@ -837,6 +837,20 @@ With no fallback, a failed picture shows its `alt` text, as a browser does. An e
 
 Any `<img>` can take a load failure itself: `img { src: …, onerror: move || … }` (the `data-onerror` attribute). The browser fires it from its `error` event; the desktop fires it after the layout in which the failure arrived, once per failure.
 
+### RenderSurface
+
+| Prop | Type | Default | Description |
+|------|------|---------|-------------|
+| `surface` | `Option<RenderSurfaceHandle>` | `None` | The surface to show, from `create_render_surface()`. Pass `Some(handle)` |
+| `pace` | `bool` | `false` | `true` has the surface [set the pace](./game-engine.md#while-the-interface-is-busy-presenter_thread) of its window from the mount on. `false` leaves the handle's own setting (`set_pace`) alone. No effect without a presenter thread |
+
+### GameViewport
+
+| Prop | Type | Default | Description |
+|------|------|---------|-------------|
+| `name` | `String` | `""` | The viewport's name: the one given to `create_render_surface_with_name()`, or asked of `RinchContext::viewport_rect` |
+| `pace` | `bool` | `false` | As `RenderSurface`'s, for the surface of that name, made before the viewport or after |
+
 ### List / ListItem
 
 **List:**

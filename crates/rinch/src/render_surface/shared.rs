@@ -39,7 +39,7 @@ impl SurfaceShared {
         self.embedded.load(Ordering::Acquire)
     }
 
-    #[cfg(any(feature = "gpu-renderer", test))]
+    #[cfg(feature = "gpu-renderer")]
     pub(crate) fn pace(&self) -> u64 {
         self.pace.load(Ordering::Acquire)
     }

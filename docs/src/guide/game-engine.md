@@ -309,7 +309,8 @@ interface paints again.
   is drawn in the scene (inside an opacity group, or under another surface it overlaps).
 - For a `RenderSurface`, the texture must be `Rgba8Unorm`, single-sampled, and usable as
   `TEXTURE_BINDING | COPY_SRC`. Any other is read back at each paint, as without the thread.
-- CPU frames (`SurfaceWriter`), video and `set_gpu_render_callback` still wait for the interface.
+- CPU frames (`SurfaceWriter`) and video are shown this way too. What a render callback draws
+  (`set_render_callback`, `set_gpu_render_callback`) waits for the interface, which runs it.
 - **Input is not included.** Events still come through the interface thread, and on most desktops a
   window whose interface is stuck is soon called unresponsive.
 - `is_visible()` is also `false` while the window is minimised or covered, where the system says so.
@@ -323,6 +324,43 @@ interface paints again.
 
 `cargo run -p gpu-surface -- --presenter-thread` shows it: "Block 5 s" stops the interface, and both
 viewports go on.
+
+**Set the pace.** Without more, the window presents whenever anything in it is new. When one surface is
+what people watch, a game at 40 frames a second say, let it set the pace:
+
+```rust
+surface.set_pace(true);                          // from code, or
+rsx! { GameViewport { name: "game", pace: true } } // from the mount on
+```
+
+Everything else that is new in the window, the interface's changes and other surfaces' frames, then
+goes out with that surface's next frame. If it has none for 100 ms, everything is shown as it comes
+until it has one again. When several surfaces ask, the one that asked last sets the pace. A change
+counts at once. It does nothing in a window without a presenter thread, in an embedded context, on
+Android or on the web.
+
+**Ask how a surface is shown.** `status()`, on the `RenderSurfaceHandle`, the `SurfaceWriter` and the
+`GpuTextureRegistrar`, answers from any thread and never waits:
+
+| `SurfaceStatus` | Meaning |
+|---|---|
+| `Presented` | The presenter thread shows its next frame, whatever the interface is doing |
+| `InScene(reason)` | Its next frame waits for the interface. `reason` is an `InSceneReason` |
+| `Hidden` | It is not on the screen: not mounted or painted yet, out of view, or in a window that is hidden, minimised or covered |
+
+| `InSceneReason` | What to do about it |
+|---|---|
+| `NoPresenterThread` | Ask for one. Always the answer for a `RenderSurface` in an embedded context, on Android and on the web |
+| `RenderCallback` | Draw on a thread of your own, with a `SurfaceWriter` or `publish` |
+| `NoFrame` | Nothing: the first frame takes a paint |
+| `UnsuitableFrame` | See the texture's requirements above |
+| `GroupEffect`, `Transform` | Take the surface out of the element with the `opacity`, or that is rotated or skewed |
+| `Overlap` | Move it off the other surface |
+| `MemoryCap` | Show fewer or smaller surfaces |
+| `Suspended` | Take away the CSS `filter` over a surface, or the opacity or rotation around a `GameViewport`; it is tried again after some frames |
+
+Both enums may grow, so match them with a `_` arm. Without a presenter thread, a surface that is out
+of view, or in a minimised or covered window, says `InScene(NoPresenterThread)`.
 
 `gpu_handle()` returns `None` until the window's GPU renderer has started, and for the whole session when the window presents with the software renderer: `Renderer::Software` was chosen, a user set `RINCH_RENDERER=cpu`, or the GPU would not start and `Renderer::Auto` fell back (see [Rendering Backends](windows.md#rendering-backends)). Under `Auto` a software GPU driver counts as a GPU that will not start: where the only adapter that can present is lavapipe or Windows' WARP (a headless compositor, a VM, CI), the window presents with the software renderer, GPU frames do not run and `gpu_handle()` is `None`. To use such an adapter anyway, ask for `Renderer::Gpu` or set `RINCH_RENDERER=gpu` (tests and CI jobs on lavapipe that need GPU frames must), or configure the device with `App::gpu_config`. An app that configures the device with `App::gpu_config` or `App::external_gpu` (below) is exempt: it always presents on the GPU, or panics at startup if the GPU will not start, so once its window is up the handle is there.
 
