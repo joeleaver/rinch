@@ -271,6 +271,8 @@ std::thread::spawn(move || {
   submission that reads them made. You need not wait for the GPU: what you submit next on the
   shared queue runs after it. The newest is not among them: it stays on screen, and is shown again
   after the window was hidden or the surface unmounted, without publishing it again.
+- A texture a frame reads comes free after that frame's `on_frame_composited` handlers have run, so
+  a handler must not wait for one.
 - **`on_free(f)`** calls `f` when there is something to take, on whichever thread freed it. It must
   not block; it may call `publish`, whose own frees do not call it again from inside. One callback
   a surface. After the last `RenderSurfaceHandle` is dropped, the textures the surface had come

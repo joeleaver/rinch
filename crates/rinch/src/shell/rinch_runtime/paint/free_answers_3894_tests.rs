@@ -205,6 +205,11 @@ fn gpu_a_published_texture_is_free_after_the_submit_that_reads_it_3894() {
     assert_eq!(presented(gpu, renderer(&mut rt)), BLUE, "4 again");
     assert_eq!(freed(), [1, 2, 3]);
 
+    // No surface: no composite will read what a paint holds.
+    renderer(&mut rt).presenter.stand_in = None;
+    rt.main.paint_gpu_at(1.0, SIZE).unwrap();
+    assert!(renderer(&mut rt).texture_holds.is_empty(), "no surface");
+
     forget_window_surfaces(None);
     unregister_render_surface(surface.id());
     crate::shell::renderer::set_gpu_presenting(false);

@@ -52,8 +52,8 @@ submission that reads the texture; the slot's own entry is one too, so a publish
 free at the drop of the last `TextureHold`, and one queue's order makes waiting for the GPU
 needless. The readers:
 - the window's composite: `paint_gpu_at` gives the frame's holds to `WgpuRenderer::hold_textures`,
-  beside the layers and split base views that read them; `compose_into` drops them once
-  submitted. A held or unacquired present keeps them, the next paint replaces them, and
+  beside the layers and split base views that read them; `WgpuRenderer::present` drops them once
+  the presenter says it has presented the frame, so after the `on_frame_composited` handlers. A held or unacquired present keeps them, the next paint replaces them, and
   `detach_surface` and a paint with no surface drop them. A new composite path must do the same.
 - `readback_on` (inline `RenderSurface`s), until its copy is submitted, not through the map wait.
 

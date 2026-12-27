@@ -1,7 +1,7 @@
 # Interface, event and presenter threads (#3893, #3894)
 
-**Status:** design, 2026-12-27. Stage P2 is built; the rest is not yet. See
-[Stages](#stages).
+**Status:** design, 2026-12-27. Stages P1, P2 and E2 are built; the rest is not
+yet. See [Stages](#stages).
 
 Related: #3891 (a guard around configure and submit) and #3895 (several
 interface threads), both being built now; `windowing-layer.md` (stage 0's seam);
