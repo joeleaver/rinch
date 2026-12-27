@@ -156,7 +156,7 @@ pub fn system_color_scheme() -> Option<ColorScheme> {
 /// engine embedding a [`RinchContext`](crate::embed::RinchContext) that knows
 /// the platform's setting — and for tests, which must not depend on the
 /// desktop they run on. Callable from any thread; what follows the scheme
-/// updates on the main thread.
+/// updates on each interface thread, at its next drain.
 pub fn set_system_color_scheme(value: Option<ColorScheme>) {
     if store_system(value) {
         publish();
@@ -182,7 +182,7 @@ fn store_system(value: Option<ColorScheme>) -> bool {
 pub(crate) fn set_system_color_scheme_here(value: Option<ColorScheme>) {
     if store_system(value) {
         hand_to_documents();
-        changed_on_main_thread();
+        changed_on_this_thread();
     }
 }
 
@@ -194,14 +194,14 @@ fn hand_to_documents() {
 }
 
 /// Publish a change made on any thread: rinch-dom at once, the reactive getter
-/// and a following theme on the main thread, with a wake of the loop.
+/// and a following theme on each interface thread, with a wake of it.
 fn publish() {
     hand_to_documents();
-    rinch_core::dispatch_main_callback(Box::new(changed_on_main_thread));
+    rinch_core::HostThread::run_on_all(changed_on_this_thread);
 }
 
 /// Tell the reactive getter, and regenerate a theme that follows the scheme.
-fn changed_on_main_thread() {
+fn changed_on_this_thread() {
     CHANGED.with(|s| s.update(|n| *n += 1));
     #[cfg(feature = "theme")]
     crate::theme_css::follow_color_scheme();

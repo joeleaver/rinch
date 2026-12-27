@@ -140,6 +140,19 @@ mod gpu_element_tests;
 #[cfg(all(test, feature = "windowing", feature = "gpu-renderer"))]
 mod gpu_atlas_tests;
 
+/// Request a frame for `surface`, on the interface thread `home`: a repaint of
+/// the window that shows it, directly, bypassing the event loop queue, or for an
+/// embedded context a call to its host's waker. A surface on another thread than
+/// the windows' never redraws a window (#3895).
+#[cfg_attr(not(feature = "windowing"), allow(unused_variables))]
+fn request_repaint(surface: usize, home: rinch_core::HostThread) {
+    #[cfg(feature = "windowing")]
+    if home.is_main() {
+        redraw::repaint_window(surface);
+    }
+    home.call_wakers();
+}
+
 /// Held by every test that installs the process-global redraw callback, so
 /// one test's `clear_redraw_callback` cannot land inside another's count.
 #[cfg(all(test, feature = "windowing"))]

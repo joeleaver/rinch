@@ -8,7 +8,7 @@
 //! another would run (and so lose) the other's work. So every test takes its
 //! turn: [`init`] returns a [`MainThread`] the test holds for its whole body,
 //! and makes the test thread a host of its own
-//! ([`rinch_core::mark_host_thread`]), the main thread it was when each test
+//! ([`rinch_core::claim_main_thread`]), the main thread it was when each test
 //! file was a program of its own.
 //!
 //! [`init`] also denies every device open (`rinch_av::testing`), for the
@@ -18,7 +18,7 @@ use std::sync::{Mutex, MutexGuard, Once, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use rinch_core::{mark_host_thread, register_main_thread, set_cross_thread_dispatcher};
+use rinch_core::{claim_main_thread, set_cross_thread_dispatcher};
 
 type MainJob = Box<dyn FnOnce() + Send>;
 
@@ -43,10 +43,9 @@ pub fn init() -> MainThread {
     let turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
     rinch_av::testing::deny_devices(true);
     SETUP.call_once(|| {
-        register_main_thread();
         set_cross_thread_dispatcher(dispatcher);
     });
-    mark_host_thread();
+    claim_main_thread();
     rinch_rtc::testing::set_bind_addrs(&["127.0.0.1:0"]);
     // Whatever an earlier test left queued is for state that is gone: drop
     // it unrun, outside the lock (a drop may dispatch).

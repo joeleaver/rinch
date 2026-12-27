@@ -1,11 +1,11 @@
 //! The one "UI" thread every test of this program runs its body on.
 //!
-//! The thread registers itself as the process's main thread
-//! (`register_main_thread`, a process-wide `OnceLock`) with a queue-only
+//! The thread registers itself as the process's main interface thread
+//! (`register_main_thread`) with a queue-only
 //! cross-thread dispatcher, before any test runs, exactly what
 //! `RinchContext::new` does on its first call (`set_cross_thread_dispatcher_if_unset`,
 //! then `register_main_thread`). libtest gives each `#[test]` a thread of its
-//! own, and `Signal::set` panics on any thread but the registered one, so every
+//! own, and `Signal::set` panics on a thread that is no interface thread, so every
 //! body is marshalled here (which also runs the bodies one at a time). A
 //! worker's `run_on_main_thread` is then queued for this thread, the only one
 //! in the process that drains the queue.

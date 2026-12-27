@@ -239,7 +239,8 @@ pub(super) fn drain_wake_queues<S>(
     }
 }
 
-/// Queue a closure to run on the main (UI) thread.
+/// Queue a closure to run on this interface thread, or, called on any other
+/// thread, on the main one: in most apps, the UI thread.
 ///
 /// The closure will execute during the next event-loop wake, before the
 /// re-render pass. This is the safe way to update `Signal`s from a
@@ -255,6 +256,12 @@ pub(super) fn drain_wake_queues<S>(
 /// handler's document from inside a dispatch, none from a worker thread.
 /// [`rinch_core::run_on_main_thread`] differs: called on the main thread it runs
 /// `f` inline, under whatever document is current right then.
+///
+/// **With several interface threads** (a `RinchContext` on a thread of its own
+/// beside the window, #3895) a worker belongs to none of them, and its closure
+/// goes to the main one: the window's. A worker that answers another takes a
+/// [`HostThread`](rinch_core::HostThread) from it first, or writes one of its
+/// signals with `Signal::send`.
 ///
 /// # Example
 ///
@@ -273,7 +280,15 @@ pub fn run_on_main_thread(f: impl FnOnce() + Send + 'static) {
     // empty" stranded the queue whenever a paint's native drain ate the
     // `ReRender` without draining the callbacks (issue #1540).
     rinch_core::queue_main_callback(Box::new(f));
-    send_native_event(RinchNativeEvent::ReRender);
+    // The event loop is the main interface thread's: another one's queue has
+    // called that thread's own wakers. A `TestApp` counts as a loop of its own.
+    #[cfg(feature = "testing")]
+    let captured = crate::testing::has_test_app();
+    #[cfg(not(feature = "testing"))]
+    let captured = false;
+    if captured || rinch_core::HostThread::current().is_main() {
+        send_native_event(RinchNativeEvent::ReRender);
+    }
 }
 
 /// Dispatcher function for cross-thread signal updates.

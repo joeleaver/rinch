@@ -6,13 +6,14 @@
 //! loop plays in the real app.
 //!
 //! The registration, the dispatcher and the queue are process-wide, and the
-//! worker queues each event for no thread in particular, while a connection's
-//! callbacks live in the table of the thread that made it: a test pumping beside
-//! another could run the other's events, which then find no callback. So a test
+//! worker's events for the main interface thread go through the dispatcher to one
+//! queue, while a connection's callbacks live in the table of the thread that
+//! made it: a test pumping beside another could run the other's events, which
+//! then find no callback. So a test
 //! that pumps takes its turn: [`init`] returns a [`MainThread`] the test holds
-//! for its whole body, and makes the test thread a host of its own
-//! ([`rinch_core::mark_host_thread`]), the main thread it was when each test
-//! file was a program of its own. A test whose connections deliver nothing it
+//! for its whole body, and makes the test thread the main one
+//! ([`rinch_core::claim_main_thread`]), as it was when each test file was a
+//! program of its own. A test whose connections deliver nothing it
 //! waits for (the drop tests) needs only [`setup`].
 #![allow(dead_code)]
 
@@ -21,7 +22,7 @@ use std::sync::{Mutex, MutexGuard, Once, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use rinch_core::{mark_host_thread, register_main_thread, set_cross_thread_dispatcher};
+use rinch_core::{claim_main_thread, set_cross_thread_dispatcher};
 use tungstenite::Message;
 
 pub type MainJob = Box<dyn FnOnce() + Send>;
@@ -40,14 +41,12 @@ pub fn dispatcher(f: MainJob) {
         .push(f);
 }
 
-/// Install the runtime stand-in, once per process: the queue, a registered main
-/// thread (so the worker's `run_on_main_thread` dispatches its events rather
-/// than running them on the worker) and the queueing dispatcher.
+/// Install the runtime stand-in, once per process: the queue and the queueing
+/// dispatcher. [`init`] adds the main thread.
 pub fn setup() {
     static SETUP: Once = Once::new();
     SETUP.call_once(|| {
         PUMP.set(Mutex::new(Vec::new())).ok();
-        register_main_thread();
         set_cross_thread_dispatcher(dispatcher);
     });
 }
@@ -65,7 +64,7 @@ pub fn init() -> MainThread {
     // A test that failed still hands the turn on.
     let turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
     setup();
-    mark_host_thread();
+    claim_main_thread();
     // What an earlier test's connections queued after it ended is for handles
     // that are gone: drop it unrun, as a program of its own started with
     // nothing queued. Dropped outside the queue's lock: a capture's drop may

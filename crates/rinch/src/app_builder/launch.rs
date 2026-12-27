@@ -234,7 +234,7 @@ where
         // Before any font context exists: the documents' contexts take the
         // generic families from it (#2255).
         if let Some(defaults) = font_defaults {
-            rinch_dom::fonts::set_font_defaults(defaults);
+            rinch_dom::fonts::set_process_font_defaults(defaults);
         }
         // Fonts installed while the app runs (#2486, #2537), unless the app
         // chose: a thread that waits for the first document's font scan
@@ -343,7 +343,7 @@ where
         }
 
         if let Some(defaults) = self.font_defaults {
-            rinch_dom::fonts::set_font_defaults(defaults);
+            rinch_dom::fonts::set_process_font_defaults(defaults);
         }
         crate::text_rasterization::set_text_rasterization(self.text_rasterization);
         self.animation.apply();
