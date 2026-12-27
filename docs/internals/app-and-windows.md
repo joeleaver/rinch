@@ -2,6 +2,8 @@
 
 Read this page when your task touches: App builder, app fonts, Wayland app_id, transparent/borderless windows, overlay windows, hide/show, window control.
 
+Which thread will own the window, its surface and its presents (#3893, #3894): `docs/design/interface-threads.md` (a design, not built).
+
 Moved verbatim from `CLAUDE.md` on 2026-10-22 (the index there points here). New mechanism notes for this area go on this page, not in `CLAUDE.md`. A code comment that cites a `CLAUDE.md` section by name means a section now on one of these pages: `grep -rn '<name>' docs/internals/`.
 
 ## Application Entry Point
