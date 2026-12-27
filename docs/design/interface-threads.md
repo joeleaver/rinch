@@ -315,7 +315,10 @@ published one.
 **One `on_free` callback a surface.** It is not called from inside itself: what its
 own `publish` frees is there for `take_free` when it returns, since two textures
 would otherwise free each other without end. After the last handle is dropped and
-every texture has come back, the slot drops the callback, which may own a registrar.
+the textures the slot had have come back, it drops the callback, which may own a
+registrar. A texture published after that is dropped and not handed back: otherwise a
+producer that goes by its free textures would never run out of them, nor learn that the
+surface is gone.
 
 | Event | The newest texture | Textures already replaced |
 |---|---|---|

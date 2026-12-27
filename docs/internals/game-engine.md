@@ -64,7 +64,10 @@ it. A minimised or occluded window counts as visible until stage P3. *A lost dev
 `forget_gpu_device` walks every slot (`SLOTS`), mounted or not, after the generation has moved,
 and `publish` checks the generation under the slot's lock, so no old texture stays behind.
 `on_free` runs with no lock held and not from inside itself (`CALLING`). Never drop a hold with a
-slot's lock, the registry or `REDRAW_CALLBACKS`/`SURFACE_WINDOWS` borrowed: the drop calls the app.
+slot's lock, the registry or `REDRAW_CALLBACKS`/`SURFACE_WINDOWS` borrowed: the drop calls the app
+(so `with_live` skips a lost published texture and leaves it to `drop_lost`). *Closed* (the last
+handle is gone): the slot drops the callback once what it had is free, and drops what is published
+later instead of handing it back, or a producer's loop would never end.
 Pins: `render_surface/free_answers_3894_tests.rs` (wgpu's no-op backend) and
 `shell/rinch_runtime/paint/free_answers_3894_tests.rs` (`gpu_`, lavapipe).
 

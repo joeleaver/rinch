@@ -217,12 +217,13 @@ impl GpuTextureRegistrar {
     ///
     /// `Err` hands back a texture of a device that has been
     /// [replaced](crate::shell::desktop::gpu_generation): make new ones on the
-    /// new device.
+    /// new device. Once the last [`RenderSurfaceHandle`] is dropped nothing can
+    /// show a texture: `publish` then drops it, and it does not come back.
     ///
     /// ```ignore
     /// let registrar = surface.gpu_registrar();
-    /// let (freed, wait) = std::sync::mpsc::channel();
-    /// registrar.on_free(move || drop(freed.send(())));
+    /// let (freed, wait) = std::sync::mpsc::sync_channel(1);
+    /// registrar.on_free(move || { let _ = freed.try_send(()); });
     /// std::thread::spawn(move || {
     ///     let mut free: Vec<SurfaceTexture> = (0..3).map(make_texture).collect();
     ///     loop {
@@ -267,13 +268,15 @@ impl GpuTextureRegistrar {
     /// One callback a surface; this replaces the one before. Textures freed
     /// earlier are not announced, so set it before the first `publish`.
     ///
-    /// `f` must not block: send on a channel, or set a flag. It may call this
+    /// `f` must not block: `try_send` on a channel of one, or set a flag (an
+    /// unbounded channel grows while the producer finds textures without
+    /// waiting). It may call this
     /// registrar, `publish` included; what its own calls free is there for
     /// `take_free` when they return and does not call it again.
     ///
     /// After the last [`RenderSurfaceHandle`] is dropped, `f` is called for the
-    /// textures that come free and then dropped itself, which disconnects a
-    /// channel whose sender it owns.
+    /// textures the surface still had and then dropped itself, which
+    /// disconnects a channel whose sender it owns.
     pub fn on_free(&self, f: impl Fn() + Send + Sync + 'static) {
         self.texture_slot.set_on_free(Arc::new(f));
     }

@@ -2,11 +2,12 @@
 //!
 //! The slot's rules, on wgpu's no-op backend, which needs no adapter. What a
 //! window's composite reads is tested on a real one, in
-//! `shell/rinch_runtime/paint/free_answers_3894_tests.rs`. All hold `presenting_lock`: a device replaced by another test would make
-//! every texture here a replaced device's.
+//! `shell/rinch_runtime/paint/free_answers_3894_tests.rs`. All hold
+//! `presenting_lock`: a device replaced by another test would make every
+//! texture here a replaced device's.
 
 use std::sync::atomic::AtomicUsize;
-use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::sync::mpsc::{Receiver, TryRecvError, channel, sync_channel};
 use std::time::Duration;
 
 use super::compositor_routing_tests::presenting_lock;
@@ -265,6 +266,96 @@ fn dropping_the_last_handle_frees_the_newest_texture() {
     assert_eq!(wait.try_recv(), Ok(()), "announced");
     let gone = Err(TryRecvError::Disconnected);
     assert_eq!(wait.try_recv(), gone, "and the callback is dropped");
+}
+
+/// The guide's loop goes on for a moment after the last handle is gone, one
+/// texture still held by a present: it runs out of textures and is told.
+#[test]
+fn a_producer_loop_ends_once_the_surface_is_closed() {
+    let _p = presenting_lock();
+    let gpu = noop_gpu();
+    let surface = create_render_surface();
+    let id = surface.id();
+    let _c = Cleanup(id);
+    mount_render_surface(&surface);
+    show(&surface);
+    let registrar = surface.gpu_registrar();
+    let (freed, wait) = sync_channel(1);
+    registrar.on_free(move || {
+        let _ = freed.try_send(());
+    });
+    let mut free: Vec<_> = (1..=3).map(|token| texture(&gpu, token)).collect();
+    // Until the loop would wait, or ends.
+    let mut run = |turns: usize| {
+        for _ in 0..turns {
+            free.extend(registrar.take_free());
+            match free.pop() {
+                Some(target) => publish(&registrar, target),
+                None => match wait.try_recv() {
+                    Ok(()) => {}
+                    Err(end) => return Some(end),
+                },
+            }
+        }
+        None
+    };
+    assert_eq!(run(5), None, "a visible surface keeps it supplied");
+    let held = surface.texture_slot.hold();
+    drop(surface);
+    unregister_render_surface(id);
+    assert_eq!(run(20), Some(TryRecvError::Empty), "one is still read");
+    drop(held);
+    assert_eq!(run(20), Some(TryRecvError::Disconnected));
+}
+
+/// A callback that owns a registrar and publishes what it takes does not keep
+/// a closed surface's slot.
+#[test]
+fn a_republishing_callback_goes_with_its_surface() {
+    let _p = presenting_lock();
+    let gpu = noop_gpu();
+    let surface = create_render_surface();
+    let id = surface.id();
+    let _c = Cleanup(id);
+    mount_render_surface(&surface);
+    show(&surface);
+    let registrar = surface.gpu_registrar();
+    let slot = Arc::downgrade(&surface.texture_slot.shared());
+    let r = registrar.clone();
+    registrar.on_free(move || {
+        for texture in r.take_free() {
+            publish(&r, texture);
+        }
+    });
+    publish(&registrar, texture(&gpu, 1));
+    publish(&registrar, texture(&gpu, 2));
+    drop(registrar);
+    drop(surface);
+    unregister_render_surface(id);
+    assert_eq!(slot.strong_count(), 0);
+}
+
+/// Asking for the live texture never calls the app, which may use the registry
+/// the asker has borrowed: the walk over every slot gives a lost one back.
+#[test]
+fn asking_for_a_lost_texture_does_not_free_it() {
+    let _p = presenting_lock();
+    let gpu = noop_gpu();
+    let surface = create_render_surface();
+    let _c = Cleanup(surface.id());
+    mount_render_surface(&surface);
+    show(&surface);
+    let registrar = surface.gpu_registrar();
+    let calls = count_calls(&registrar);
+    publish(&registrar, texture(&gpu, 1));
+    GPU.retire();
+    GPU.retire();
+    assert!(!surface.texture_slot.has_texture());
+    assert!(surface.texture_slot.hold().is_none());
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    drop_lost_textures();
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(tokens(registrar.take_free()), [1]);
 }
 
 /// Every surface's textures of a replaced device come back, with their old

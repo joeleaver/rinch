@@ -245,8 +245,8 @@ two or three, hand each finished one over with `publish`, and draw only into tex
 
 ```rust
 let registrar = surface.gpu_registrar();
-let (freed, wait) = std::sync::mpsc::channel();
-registrar.on_free(move || { let _ = freed.send(()); });
+let (freed, wait) = std::sync::mpsc::sync_channel(1); // one message is enough
+registrar.on_free(move || { let _ = freed.try_send(()); });
 
 std::thread::spawn(move || {
     // SurfaceTexture { texture, view, size, generation: gpu.generation(), token }
@@ -273,8 +273,9 @@ std::thread::spawn(move || {
   after the window was hidden or the surface unmounted, without publishing it again.
 - **`on_free(f)`** calls `f` when there is something to take, on whichever thread freed it. It must
   not block; it may call `publish`, whose own frees do not call it again from inside. One callback
-  a surface. After the last `RenderSurfaceHandle` is dropped, every texture comes back and the
-  callback is dropped.
+  a surface. After the last `RenderSurfaceHandle` is dropped, the textures the surface had come
+  back and the callback is dropped, which ends the loop above. One published after that is
+  dropped and does not come back.
 - **`is_visible()`** is `false` while the window is hidden, or the surface unmounted or not painted
   yet. Replaced textures then come back one a second, so the loop above slows down by itself. A
   minimised or covered window counts as visible.

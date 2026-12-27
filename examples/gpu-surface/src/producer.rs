@@ -2,7 +2,7 @@
 //! one to a `GameViewport` (#3894): `publish` never waits, `take_free` says
 //! which may be drawn into again, and the interface's work delays neither.
 
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, sync_channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -13,9 +13,10 @@ const FRAME: Duration = Duration::from_millis(16);
 
 /// Start the thread. It ends when the last handle of the surface is gone.
 pub fn start(registrar: GpuTextureRegistrar) {
-    let (freed, wait) = channel();
+    // Room for one: the thread only needs to know that there is something.
+    let (freed, wait) = sync_channel(1);
     registrar.on_free(move || {
-        let _ = freed.send(());
+        let _ = freed.try_send(());
     });
     thread::spawn(move || run(&registrar, &wait));
 }

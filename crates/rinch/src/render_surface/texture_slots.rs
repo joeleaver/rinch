@@ -150,12 +150,13 @@ impl TextureSlot {
         if !made_on_current_device(frame.generation) {
             return Err(frame);
         }
-        state.out += 1;
         if state.closed {
-            // Nothing will show it. Free in a second, as for a hidden window.
-            self.wait(state, frame);
+            // Nothing will show it, and it is not handed back: a producer that
+            // goes by its free textures would never run out of them, nor see
+            // that its callback is gone.
             return Ok(());
         }
+        state.out += 1;
         let source = TextureSource {
             texture: frame.texture.clone(),
             view: frame.view.clone(),
@@ -173,15 +174,18 @@ impl TextureSlot {
         Ok(())
     }
 
-    /// Ask `f` about the newest texture, one made on a device that has been
-    /// replaced dropped first (#1788): a render thread may register a texture
-    /// of the old device after `forget_gpu_device` cleared the slot.
+    /// Ask `f` about the newest texture, if its device has not been replaced
+    /// (#1788). A texture source of an old device is dropped: a render thread
+    /// may register one after `forget_gpu_device` cleared the slot. A published
+    /// texture is left to [`Self::drop_lost`], which misses none: dropping it
+    /// calls the app, and the caller may have the registry borrowed.
     fn with_live<R>(&self, f: impl FnOnce(Option<&TextureSource>) -> R) -> R {
+        let live = |source: &TextureSource| made_on_current_device(source.generation);
         let mut state = self.state();
         let stale = state
             .newest
-            .take_if(|source| !made_on_current_device(source.generation));
-        let answer = f(state.newest.as_ref());
+            .take_if(|source| !live(source) && source._hold.is_none());
+        let answer = f(state.newest.as_ref().filter(|source| live(source)));
         drop(state);
         if stale.is_some() {
             tracing::debug!("rinch: a texture registered on a replaced GPU device is dropped");
@@ -251,7 +255,7 @@ impl TextureSlot {
         }
     }
 
-    /// Once the surface is closed and every texture has come free, drop the
+    /// Once the surface is closed and every texture it had is free, drop the
     /// app's callback: it may own a registrar, which would keep the slot, and
     /// its textures, for good.
     fn drop_callback_when_done(&self) {
@@ -299,7 +303,11 @@ impl TextureSlot {
 
     /// Give up what was made on a device that has been replaced.
     fn drop_lost(&self) {
-        self.with_live(|_| ());
+        let stale = self
+            .state()
+            .newest
+            .take_if(|source| !made_on_current_device(source.generation));
+        drop(stale);
         self.free_all_waiting();
     }
 

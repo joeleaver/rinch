@@ -395,7 +395,8 @@ impl RenderSurfaceHandle {
     ///
     /// This extracts the `Send`-able parts of `RenderSurfaceHandle` so a background
     /// renderer (e.g., a game engine on a worker thread) can call
-    /// [`publish`](GpuTextureRegistrar::publish) or `set_texture_source` without holding the main-thread `Rc<RefCell<...>>` event handler field.
+    /// [`publish`](GpuTextureRegistrar::publish) or `set_texture_source`
+    /// without holding the main-thread `Rc<RefCell<...>>` event handler field.
     #[cfg(feature = "gpu-renderer")]
     pub fn gpu_registrar(&self) -> GpuTextureRegistrar {
         GpuTextureRegistrar {
