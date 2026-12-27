@@ -1253,10 +1253,18 @@ repairs a cascade this check misses.
 That second cascade can owe a third: the value it hands down starts a child's
 own transition or moves the base of its keyframes, and an animation that went
 lets a transition start from its last value. `resolve_layout` repeats until
-nothing is owed (`settle_animated_cascade`, at most `MAX_ANIMATED_RECASCADES`
+nothing is owed (`resolve_frame_styles`, at most `MAX_ANIMATED_RECASCADES`
 times a frame). One repeat
 is the common case; until #3917 it was also the limit, and what the second
-cascade queued was dropped.
+cascade queued was dropped. The whole of it reads one time, and a node's
+keyframe stops are brought to that time before its cascade samples them
+(`rebase_stops_for_cascade`): an `em` stop beside an animated `font-size`
+follows the clock, and would otherwise differ between the cascade and the sync
+after it on every frame.
+
+A first element child inserted under a held `color` sample makes it one the
+cascade needs, and no tick would say so: the insertion queues the parent
+(`note_animated_colour_insertion`).
 
 A property that both an animation and a running transition drive takes the
 animation's value, in the node's own `ComputedStyle` and in what its children

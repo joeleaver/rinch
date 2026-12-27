@@ -202,25 +202,91 @@ fn cascades(p: TransitionProperty, reaches_children: impl FnOnce() -> bool) -> b
 const MAX_ANIMATED_RECASCADES: usize = 16;
 
 impl RinchDocument {
-    /// Cascade the nodes on `Animations::animated_recascade` again, with the
-    /// samples they have now, so this frame's descendants and `em` lengths
-    /// already see them (#777, #787).
+    /// Bring every style up to date for one frame: the cascade what changed
+    /// asks for, then the cascades its animated values owe.
     ///
-    /// Such a pass can owe another (#3917): the value it hands down starts a
-    /// child's own transition, or moves the base of a child's keyframes, and
-    /// what it takes away lets the node's own transition start. Each settles
-    /// what the one before it changed, so the common case is one.
-    pub(crate) fn settle_animated_cascade(&mut self) {
+    /// All of it at one time, as a browser's frame has one. Read afresh by
+    /// each step, a running clock moved a sample between the cascade and the
+    /// sync, so an `em` stop beside an animated `font-size` never settled and
+    /// each frame ran to the limit below (#3917).
+    pub(crate) fn resolve_frame_styles(&mut self) {
+        let pinned = self.animation_clock_ms;
+        self.animation_clock_ms = Some(self.animation_now_ms());
+        // The nodes a tick moved a sample on are restyled by the frame's own
+        // cascade.
+        self.mark_animated_recascade();
+        if self.tree.invalidation.styles_dirty {
+            self.cascade_and_sync();
+        }
+        // Then those whose samples that pass started, ended or replaced, so
+        // this frame's descendants and `em` lengths already see them. Such a
+        // pass can owe another: the value it hands down starts a child's own
+        // transition, or moves the base of a child's keyframes, and what it
+        // takes away lets the node's own transition start. Each settles what
+        // the one before it changed, so the common case is one.
         for _ in 0..MAX_ANIMATED_RECASCADES {
             if self.tree.animations.animated_recascade.is_empty() {
                 break;
             }
-            for id in std::mem::take(&mut self.tree.animations.animated_recascade) {
-                self.mark_recascade(id);
-            }
-            self.resolve_styles();
-            self.apply_stylo_styles_to_taffy();
-            self.tree.invalidation.styles_dirty = false;
+            self.mark_animated_recascade();
+            self.cascade_and_sync();
+        }
+        self.animation_clock_ms = pinned;
+    }
+
+    fn mark_animated_recascade(&mut self) {
+        for id in std::mem::take(&mut self.tree.animations.animated_recascade) {
+            self.mark_recascade(id);
+        }
+    }
+
+    fn cascade_and_sync(&mut self) {
+        self.resolve_styles();
+        self.apply_stylo_styles_to_taffy();
+        self.tree.invalidation.styles_dirty = false;
+    }
+
+    /// Bring `node_id`'s keyframe stops to the time its cascade samples them
+    /// at. The last tick left them at its own, and the sync after the cascade
+    /// brings them to this one: an `em` stop beside an animated `font-size`
+    /// would differ between the two, and owe a second cascade every frame.
+    pub(crate) fn rebase_stops_for_cascade(&mut self, node_id: RawNodeId) {
+        let Some(anims) = self.tree.animations.active_animations.get_mut(&node_id) else {
+            return;
+        };
+        let mut anims = std::mem::take(anims);
+        let now = self.animation_now_ms();
+        {
+            let guard = self.tree.guard.read();
+            crate::animation::rebase_node_stops(&mut anims, &self.tree, node_id, &guard, now);
+        }
+        self.tree
+            .animations
+            .active_animations
+            .insert(node_id, anims);
+    }
+
+    /// `child` was inserted into `parent`: the first element child makes a
+    /// `color` sample one the cascade needs ([`cascades`]). A running one is
+    /// cascaded by the next tick; a held one by nothing, so it is queued here.
+    ///
+    /// Compared as of now, unlike [`Self::animated_cascade_stale`]: the ticks
+    /// that went by with no element child queued nothing.
+    pub(crate) fn note_animated_colour_insertion(&mut self, parent: RawNodeId, child: RawNodeId) {
+        let animations = &self.tree.animations;
+        if !(animations.active_animations.contains_key(&parent)
+            || animations.active_transitions.contains_key(&parent))
+            || !self.tree.nodes[child].is_element()
+        {
+            return;
+        }
+        let samples = self.cascade_samples(parent, self.animation_now_ms());
+        let cascaded_with_them = match &self.tree.nodes[parent].base_style {
+            None => samples.is_empty(),
+            Some(base) => samples.same_as(&base.samples),
+        };
+        if !cascaded_with_them {
+            self.tree.animations.animated_recascade.push(parent);
         }
     }
 

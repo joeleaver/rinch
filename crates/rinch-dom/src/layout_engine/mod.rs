@@ -153,19 +153,8 @@ impl RinchDocument {
         self.tree.drain_deferred_minify();
 
         // Resolve Stylo styles and apply to Taffy nodes (only if dirty)
-        // The nodes a tick moved a `color` / `font-size` sample on (#777,
-        // #787) are restyled by this frame's one cascade.
-        for id in std::mem::take(&mut self.tree.animations.animated_recascade) {
-            self.mark_recascade(id);
-        }
-        if self.tree.invalidation.styles_dirty {
-            self.resolve_styles();
-            self.apply_stylo_styles_to_taffy();
-            self.tree.invalidation.styles_dirty = false;
-        }
-        // A `color` / `font-size` sample that pass started, ended or replaced:
-        // cascaded in before the frame is laid out (#777, #787, #3917).
-        self.settle_animated_cascade();
+        // and cascade in every `color` / `font-size` sample (#777, #787).
+        self.resolve_frame_styles();
         // Free the rule nodes, styles and declaration blocks no element holds
         // any more (`style_resolution::unused_styles`, #2564, #3343).
         self.release_unused_styles();

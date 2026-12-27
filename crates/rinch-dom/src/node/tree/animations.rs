@@ -65,7 +65,7 @@ pub struct Animations {
     /// samples they have now — a transition or animation the same pass started,
     /// ended or replaced (#777, #787, #3917) — and the nodes a tick moved such
     /// a sample on. `resolve_layout` cascades them again before the frame is
-    /// laid out, until none is left (`settle_animated_cascade`),
+    /// laid out, until none is left (`resolve_frame_styles`),
     /// so the frame that starts a transition already hands its start value
     /// down, and every tick's value reaches what inherits it.
     pub animated_recascade: Vec<RawNodeId>,

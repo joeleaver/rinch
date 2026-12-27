@@ -129,6 +129,13 @@ impl Tree {
     }
 }
 
+/// Elements cascaded so far.
+fn cascades(t: &Tree) -> u64 {
+    let perf = &t.doc.tree.perf;
+    perf.get(rinch_dom::perf::Counter::ElementsCascaded)
+        + perf.get(rinch_dom::perf::Counter::ElementsRecascaded)
+}
+
 /// A `font-size` transition arrives beside the colour, waits out its delay,
 /// runs and ends. The frame that starts it already holds the start size.
 #[test]
@@ -312,11 +319,6 @@ fn held_values_cost_no_second_cascade() {
     t.frame(200.0);
     t.sizes(40.0, "positive control: both filled");
 
-    let cascades = |t: &Tree| {
-        let perf = &t.doc.tree.perf;
-        perf.get(rinch_dom::perf::Counter::ElementsCascaded)
-            + perf.get(rinch_dom::perf::Counter::ElementsRecascaded)
-    };
     let before = cascades(&t);
     t.frame(300.0);
     assert_eq!(cascades(&t) - before, 0, "a tick of two fills");
@@ -467,4 +469,57 @@ fn a_transition_under_an_animation_shows_again_the_frame_that_ends_it() {
         "the frame that ends it, halfway through the transition",
     );
     assert_eq!(width(&t), 150.0, "the same for the width");
+}
+
+/// Stops in `em` beside an animated `font-size` follow the clock, so each
+/// sync resolves them again. On a clock that runs that is no reason to cascade
+/// a frame's styles twice, let alone until the limit.
+#[test]
+fn an_em_stop_on_a_running_clock_is_cascaded_once_a_frame() {
+    let mut t = Tree::new("");
+    t.doc.set_animation_clock_ms(None);
+    t.doc.load_css(
+        "@keyframes em {
+             from { font-size: 16px; stroke-width: 1em; }
+             to { font-size: 6400px; stroke-width: 2em; }
+         }
+         .p { animation: em 20ms linear infinite alternate; }",
+    );
+    t.doc.resolve_layout(800.0, 600.0);
+    for frame in 0..20 {
+        t.doc.tick_animations();
+        let before = cascades(&t);
+        t.doc.resolve_layout(800.0, 600.0);
+        assert_eq!(cascades(&t) - before, 3, "frame {frame}: the family, once");
+    }
+}
+
+/// A held colour on an element with only text is not in its cascade: the text
+/// takes it at paint. The first element child inserted later inherits it.
+#[test]
+fn a_first_element_child_inherits_a_held_colour() {
+    for (animation, held) in [
+        ("glow 100ms linear both", (0, 100, 200)),
+        ("dim 100ms linear -50ms paused", (25, 35, 45)),
+    ] {
+        let mut t = Tree::new(&format!("animation: {animation};"));
+        t.doc.remove_node(t.child);
+        let text = t.doc.create_text("only text");
+        t.doc.append_child(t.p, text);
+        t.frame(300.0);
+        t.frame(400.0);
+        let late = t.doc.create_element("span");
+        t.doc.append_child(t.p, late);
+        t.frame(500.0);
+        let shown = t
+            .doc
+            .tree
+            .get(late.0)
+            .unwrap()
+            .computed_style
+            .color
+            .unwrap();
+        let c = shown.to_rgba8();
+        assert_eq!((c.r, c.g, c.b), held, "{animation}");
+    }
 }

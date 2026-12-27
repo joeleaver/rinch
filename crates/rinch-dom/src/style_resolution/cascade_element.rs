@@ -41,6 +41,8 @@ impl RinchDocument {
 
         use crate::stylo_impl::RinchNode;
 
+        self.rebase_stops_for_cascade(node_id);
+
         // Create the RinchNode wrapper for Stylo
         let rinch_node = RinchNode::new(node_id, &self.tree);
 
