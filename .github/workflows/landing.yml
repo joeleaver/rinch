@@ -245,6 +245,9 @@ jobs:
               # `rinch::worker` (#1772) on the desktop: off by default, and nothing
               # in the workspace turns it on for a host build.
               cargo test -p rinch --no-default-features --features worker --test main_thread -- worker_1772::
+              # A window's thread and a `RinchContext`'s own, workers included
+              # (#3895): the program needs `worker` too.
+              cargo test -p rinch --no-default-features --features embed,worker --test interface_threads_3895
               # #1526: rfd's portal dialogs run inside rinch's tokio runtime. In
               # zbus's tokio mode a portal call outside one panicked ("there is
               # no reactor running"). Since #3322 rfd's portal backend is ashpd

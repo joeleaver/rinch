@@ -1,6 +1,6 @@
-//! The main queue never holds an entry for a host that has ended (#3394,
-//! #3421): one routed while its host was live and queued after it ended is
-//! refused, and a drain asserts that no such entry is left.
+//! No closure for a host that has ended is ever run (#3394, #3421): one routed
+//! while its host was live and queued after it ended is refused, and a drain
+//! drops one that slipped in as the tag changed hands.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -84,50 +84,40 @@ fn a_write_routed_to_a_host_before_it_ended_and_queued_after_is_refused() {
     assert!(!ran.load(Ordering::SeqCst), "never run");
 }
 
-/// A drain on a host asserts that the queue holds no entry for an earlier
-/// host on its tag (#3421). None can be queued (`end_host` takes them, and
-/// `queue_main_callback` refuses one for a host that has ended); this pins
-/// the check that catches a future path that queues one anyway. The entry
-/// is pushed by hand, the way such a path would leave it.
-#[cfg(debug_assertions)]
+/// A closure for an ended host that reached the inbox after a later thread
+/// took the tag (#3421): the push had checked the host while it was live. The
+/// drain drops it unrun. It is pushed by hand, past the check, the way that
+/// race leaves it.
 #[test]
-fn a_drain_asserts_no_entry_for_an_ended_host_is_queued() {
+fn a_drain_drops_an_entry_for_an_earlier_host_on_its_tag() {
     let (ran, dropped) = (
         Arc::new(AtomicBool::new(false)),
         Arc::new(AtomicUsize::new(0)),
     );
     let (r, d) = (ran.clone(), dropped.clone());
-    let panicked = std::thread::spawn(move || {
+    std::thread::spawn(move || {
         crate::mark_host_thread();
         let (tag, serial) = (current_thread_tag(), current_host_serial());
         assert!(tag != 0 && serial != 0, "a host has a tag and a serial");
-        let guard = Dropped(d);
-        MAIN_QUEUE.lock().unwrap().push(QueuedCallback {
-            target: tag,
-            // Another host's serial: serials count up from 1, never this far.
-            serial: u64::MAX,
-            frame: crate::context::CallbackFrame::current(),
-            callback: Box::new(move || {
+        let guard = Dropped(d.clone());
+        // Another host's serial: serials count up from 1, never this far.
+        const EARLIER: u64 = u64::MAX;
+        let entry = inbox::Entry::new(
+            EARLIER,
+            crate::context::CallbackFrame::current(),
+            Box::new(move || {
                 let _guard = guard;
                 r.store(true, Ordering::SeqCst);
             }),
-        });
-        // Checked before the drain takes anything: an untargeted entry
-        // another test queued meanwhile stays queued for that test.
-        let panicked = std::panic::catch_unwind(drain_main_callbacks).is_err();
-        assert!(
-            !MAIN_QUEUE.is_poisoned(),
-            "the assertion ran with the lock released"
         );
-        panicked
+        inbox::open(tag, EARLIER);
+        assert!(inbox::push(tag, entry).is_ok());
+        inbox::set_serial_for_test(tag, serial);
+        drain_main_callbacks();
+        assert_eq!(d.load(Ordering::SeqCst), 1, "dropped by the drain");
     })
     .join()
     .unwrap();
-    assert!(panicked, "the drain asserted");
     assert!(!ran.load(Ordering::SeqCst), "the stale entry was not run");
-    assert_eq!(
-        dropped.load(Ordering::SeqCst),
-        1,
-        "and left the queue when its tag's host ended"
-    );
+    assert_eq!(dropped.load(Ordering::SeqCst), 1);
 }

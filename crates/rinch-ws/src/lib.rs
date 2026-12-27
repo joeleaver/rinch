@@ -9,13 +9,14 @@
 //!   runs on the single web thread.
 //!
 //! On **both** platforms every callback (`on_open`, `on_message`, `on_close`,
-//! `on_error`) is invoked on the main (UI) thread, so consumers can update rinch
+//! `on_error`) is invoked on the interface (UI) thread
+//! that opened the connection, so consumers can update rinch
 //! [`Signal`](rinch_core::Signal)s directly with `.set()` from inside them. On
-//! native this is arranged by hopping each event back to the main thread via
-//! [`rinch_core::run_on_main_thread`] — the same transport `rinch-http` uses for
-//! its `fetch` result — where it is dispatched into a main-thread-local registry
+//! native this is arranged by hopping each event back to that thread via
+//! [`rinch_core::HostThread::run`] — the same transport `rinch-http` uses for
+//! its `fetch` result — where it is dispatched into a thread-local registry
 //! of the (`!Send`) callbacks. Only the connection id and the `Send` event
-//! payload cross the thread boundary; the callbacks never leave the main thread,
+//! payload cross the thread boundary; the callbacks never leave their thread,
 //! so they need not be `Send` and may capture `!Send` UI state (`Rc`, `Signal`,
 //! an editor handle). On web the callbacks already run on the UI thread.
 //!
@@ -153,7 +154,7 @@ pub struct WsClose {
 /// as one value. A [`WsStream`] yields these (issue #1767).
 ///
 /// Plain data and `Send`; the backend also uses it to carry an event from the
-/// native worker thread to the main thread.
+/// native worker thread to the thread that opened the connection.
 #[derive(Debug, Clone)]
 pub enum WsEvent {
     /// The connection is open (`on_open`).

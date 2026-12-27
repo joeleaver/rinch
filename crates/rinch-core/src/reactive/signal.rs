@@ -253,7 +253,7 @@ impl<T: Clone + 'static> Signal<T> {
     pub fn get(&self) -> T {
         match self.try_get() {
             Some(value) => value,
-            None => panic_read_freed("get"),
+            None => panic_read_freed(self.id, "get"),
         }
     }
 
@@ -322,7 +322,7 @@ impl<T: 'static> Signal<T> {
     pub fn with<R>(&self, f: impl FnOnce(&T) -> R) -> R {
         match self.try_with(f) {
             Some(result) => result,
-            None => panic_read_freed("with"),
+            None => panic_read_freed(self.id, "with"),
         }
     }
 

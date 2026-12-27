@@ -112,7 +112,7 @@ winit's, wgpu's, softbuffer's and muda's code.
 | **Surface producers** (the app's) | their textures | |
 
 In P3 and P4 the event and interface threads are still one, as today. In E4 they
-part. The interface thread calls `register_main_thread()`: in #3895's terms it is
+part. The interface thread calls `claim_main_thread()`: in #3895's terms it is
 the *main interface thread*, which "says nothing about running the platform's
 loop". Further interface threads (#3895) are embedded contexts whose output is a
 surface's texture, so they need nothing from this design but the registrar.

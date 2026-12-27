@@ -9,6 +9,14 @@ impl RinchContext {
     /// The component function runs immediately, building the initial DOM.
     /// Call this once during game initialization.
     ///
+    /// The context stays on the thread that creates it, which becomes an
+    /// **interface thread**: signals made on it belong to it, and its timers and
+    /// the answers to what it starts arrive in this context's
+    /// [`update`](Self::update). A process may run several, each on a thread of
+    /// its own, beside a window or without one; none waits for another (#3895).
+    /// A host that sleeps between frames asks to be woken with
+    /// [`set_waker`](Self::set_waker).
+    ///
     /// On wasm32 it also installs the browser's timer backend and task
     /// scheduler (issue #1956), so `set_timeout`, `sleep` and `spawn_local`
     /// work with no `rinch-web` root on the page. A timer armed *before* the
@@ -17,6 +25,23 @@ impl RinchContext {
     where
         F: FnOnce(&mut RenderScope) -> NodeHandle + 'static,
     {
+        // Make this an interface thread, with a queue and timers of its own
+        // (#3895), and the main one if the process has none. Before the app is
+        // made: what it starts on other threads is answered here.
+        //
+        // Dispatcher first: a worker send between the two would otherwise find
+        // a main thread registered and no dispatcher, and panic (issue #172).
+        // `_if_unset` so a context created inside a desktop app never displaces
+        // the shell's dispatcher, which additionally wakes the winit event loop.
+        //
+        // Both before the mount (issue #1032, the CI failure of #1663): while no
+        // main thread is registered `is_main_thread()` answers `true` on every
+        // thread, so a timer armed by the component that came due before the
+        // mount finished hopped to "the main thread" inline on the
+        // `rinch-timer` thread, found nothing parked there, and was lost.
+        rinch_core::set_cross_thread_dispatcher_if_unset(queue_on_main_thread);
+        rinch_core::register_main_thread();
+
         let mut app = RinchApp::new(component);
 
         // Spellcheck is on by default in an embedded UI too (#2862), unless
@@ -54,29 +79,6 @@ impl RinchContext {
         let width = config.width.max(1);
         let height = config.height.max(1);
         let scale_factor = config.scale_factor;
-
-        // Arm cross-thread signal dispatch. Both halves are required and they
-        // are required together: `register_main_thread` is what *arms* the
-        // check, so registering it without a dispatcher left a background-thread
-        // `Signal::send()` / `update_send()` / `run_on_main_thread()` panicking
-        // on the calling thread — strictly worse than registering neither, where
-        // `is_main_thread()` answers `true` and `send()` degrades to `set()`
-        // (issue #172).
-        //
-        // `_if_unset` so a context created inside a desktop app never displaces
-        // the shell's dispatcher, which additionally wakes the winit event loop.
-        // Both push onto the same `rinch-core` queue, so either dispatcher feeds
-        // both drain sites.
-        // Dispatcher first: a worker send between the two would otherwise
-        // find a main thread registered and no dispatcher, and panic.
-        //
-        // Both before the mount (issue #1032, the CI failure of #1663): while no
-        // main thread is registered `is_main_thread()` answers `true` on every
-        // thread, so a timer armed by the component that came due before the
-        // mount finished hopped to "the main thread" inline on the
-        // `rinch-timer` thread, found nothing parked there, and was lost.
-        rinch_core::set_cross_thread_dispatcher_if_unset(queue_on_main_thread);
-        rinch_core::register_main_thread();
 
         // In a browser, the timer backend and task scheduler (issue #1956).
         // Native rinch-core has a timer thread of its own; a browser has no
@@ -143,8 +145,29 @@ impl RinchContext {
             surface_passes: 0,
             sliced_stamp: 0,
             host_textures: Default::default(),
+            waker: None,
             _signal_change_sub: signal_change_sub,
         }
+    }
+
+    /// Call `wake` when something arrives for this context's thread while it is
+    /// not in [`update`](Self::update): a timer that came due, a
+    /// [`Signal::send`](rinch_core::Signal::send), an answer from a worker.
+    ///
+    /// For a host that sleeps between frames instead of calling `update` at a
+    /// steady rate. `wake` runs on the thread the thing came from, so it should
+    /// only tell this one to run its next `update` (unpark it, post to its event
+    /// loop) and never block. It is called at most once until the next `update` or
+    /// [`needs_update`](Self::needs_update), and at once if something is waiting
+    /// already. A second call replaces the
+    /// first. The caret's blink and glides are times to come rather than
+    /// arrivals: see [`next_wake`](Self::next_wake).
+    ///
+    /// What arrives is the thread's, so with several contexts on one thread each
+    /// one's waker is called.
+    pub fn set_waker(&mut self, wake: impl Fn() + Send + Sync + 'static) {
+        // The new one first, so nothing falls between the two.
+        self.waker = Some(rinch_core::add_host_waker(wake));
     }
 
     /// Process input events and update layout. Call once per frame.

@@ -3,10 +3,10 @@
 //! [`connect`] spawns a `std::thread` that owns the socket and runs a single
 //! read/write loop. Outgoing frames are queued from the main thread over an
 //! `mpsc` channel; incoming frames and lifecycle events are hopped back to the
-//! main thread via [`rinch_core::run_on_main_thread`] and delivered to the
+//! thread that opened the connection via [`HostThread::run`] and delivered to the
 //! callback registry by [`crate::dispatch`]. Only the connection id and the
 //! `Send` [`WsEvent`] cross the boundary, so the (`!Send`) callbacks never leave
-//! the main thread.
+//! that thread.
 //!
 //! `tungstenite` is synchronous and gives no way to split a socket into
 //! independent read/write halves, so the one owning thread interleaves both: it
@@ -30,7 +30,7 @@ use tungstenite::http::{HeaderName, HeaderValue};
 use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{Error as TungError, Message, WebSocket};
 
-use rinch_core::run_on_main_thread;
+use rinch_core::HostThread;
 
 use crate::{WsClose, WsError, WsEvent, WsMessage, WsRequest};
 
@@ -98,7 +98,11 @@ pub(crate) fn connect(request: &WsRequest, id: u64) -> Result<Backend, WsError> 
     let protocol = Arc::new(Mutex::new(String::new()));
     let chosen = protocol.clone();
     // The blocking connect + read loop must not run on the main thread.
-    std::thread::spawn(move || run(request, id, cmd_rx, chosen));
+    let conn = Conn {
+        id,
+        home: HostThread::current(),
+    };
+    std::thread::spawn(move || run(request, conn, cmd_rx, chosen));
     Ok(Backend { cmd_tx, protocol })
 }
 
@@ -152,12 +156,20 @@ fn client_request(request: &WsRequest) -> Result<Request, WsError> {
     Ok(req)
 }
 
-/// Emit an event to the main-thread registry for connection `id`.
-fn emit(id: u64, event: WsEvent) {
-    run_on_main_thread(move || crate::dispatch(id, event));
+/// Which connection an event is for.
+#[derive(Clone, Copy)]
+struct Conn {
+    id: u64,
+    /// The interface thread that opened it, whose registry holds its callbacks.
+    home: HostThread,
 }
 
-fn run(request: Request, id: u64, cmd_rx: mpsc::Receiver<Cmd>, chosen: Arc<Mutex<String>>) {
+/// Emit an event to `conn`'s callbacks, on the thread that opened it.
+fn emit(conn: Conn, event: WsEvent) {
+    conn.home.run(move || crate::dispatch(conn.id, event));
+}
+
+fn run(request: Request, conn: Conn, cmd_rx: mpsc::Receiver<Cmd>, chosen: Arc<Mutex<String>>) {
     // tungstenite has already refused a chosen subprotocol that was not offered
     // — and, unlike a browser, offered subprotocols the server chose none of.
     // No redirects (`max_redirects` 0): a browser never follows one for a
@@ -169,9 +181,9 @@ fn run(request: Request, id: u64, cmd_rx: mpsc::Receiver<Cmd>, chosen: Arc<Mutex
             // Error, then an abnormal close, as a browser reports a failed
             // connect (`error`, then `close` 1006): an app that reconnects from
             // `on_close` must hear about a refused attempt too.
-            emit(id, WsEvent::Error(WsError::Connect(e.to_string())));
+            emit(conn, WsEvent::Error(WsError::Connect(e.to_string())));
             emit(
-                id,
+                conn,
                 WsEvent::Close(WsClose {
                     code: CLOSE_ABNORMAL,
                     reason: String::new(),
@@ -192,7 +204,7 @@ fn run(request: Request, id: u64, cmd_rx: mpsc::Receiver<Cmd>, chosen: Arc<Mutex
     // Bound how long `read()` blocks so the same thread can also service sends.
     set_read_timeout(&mut socket, Some(POLL_INTERVAL));
 
-    emit(id, WsEvent::Open);
+    emit(conn, WsEvent::Open);
 
     let mut close_emitted = false;
     // Set once a close has been initiated locally; we then read only to drive the
@@ -216,15 +228,15 @@ fn run(request: Request, id: u64, cmd_rx: mpsc::Receiver<Cmd>, chosen: Arc<Mutex
             match cmd_rx.try_recv() {
                 Ok(Cmd::Text(t)) => {
                     if let Err(e) = socket.send(Message::Text(t)) {
-                        emit(id, WsEvent::Error(WsError::Send(e.to_string())));
-                        emit_close(id, CLOSE_ABNORMAL, String::new(), &mut close_emitted);
+                        emit(conn, WsEvent::Error(WsError::Send(e.to_string())));
+                        emit_close(conn, CLOSE_ABNORMAL, String::new(), &mut close_emitted);
                         return;
                     }
                 }
                 Ok(Cmd::Binary(b)) => {
                     if let Err(e) = socket.send(Message::Binary(b)) {
-                        emit(id, WsEvent::Error(WsError::Send(e.to_string())));
-                        emit_close(id, CLOSE_ABNORMAL, String::new(), &mut close_emitted);
+                        emit(conn, WsEvent::Error(WsError::Send(e.to_string())));
+                        emit_close(conn, CLOSE_ABNORMAL, String::new(), &mut close_emitted);
                         return;
                     }
                 }
@@ -251,7 +263,7 @@ fn run(request: Request, id: u64, cmd_rx: mpsc::Receiver<Cmd>, chosen: Arc<Mutex
             Err(TungError::Io(e)) if is_would_block(&e) => {}
             Err(TungError::ConnectionClosed | TungError::AlreadyClosed) => {
                 emit_close(
-                    id,
+                    conn,
                     local_close_code(closing),
                     String::new(),
                     &mut close_emitted,
@@ -259,16 +271,16 @@ fn run(request: Request, id: u64, cmd_rx: mpsc::Receiver<Cmd>, chosen: Arc<Mutex
                 return;
             }
             Err(e) => {
-                emit(id, WsEvent::Error(WsError::Send(e.to_string())));
-                emit_close(id, CLOSE_ABNORMAL, String::new(), &mut close_emitted);
+                emit(conn, WsEvent::Error(WsError::Send(e.to_string())));
+                emit_close(conn, CLOSE_ABNORMAL, String::new(), &mut close_emitted);
                 return;
             }
         }
 
         // 2. Read one frame (or time out).
         match socket.read() {
-            Ok(Message::Text(t)) => emit(id, WsEvent::Message(WsMessage::Text(t))),
-            Ok(Message::Binary(b)) => emit(id, WsEvent::Message(WsMessage::Binary(b))),
+            Ok(Message::Text(t)) => emit(conn, WsEvent::Message(WsMessage::Text(t))),
+            Ok(Message::Binary(b)) => emit(conn, WsEvent::Message(WsMessage::Binary(b))),
             // Control/continuation frames are handled internally by tungstenite.
             Ok(Message::Ping(_) | Message::Pong(_) | Message::Frame(_)) => {}
             Ok(Message::Close(frame)) => {
@@ -276,7 +288,7 @@ fn run(request: Request, id: u64, cmd_rx: mpsc::Receiver<Cmd>, chosen: Arc<Mutex
                     Some(f) => (u16::from(f.code), f.reason.into_owned()),
                     None => (CLOSE_NO_STATUS, String::new()),
                 };
-                emit_close(id, code, reason, &mut close_emitted);
+                emit_close(conn, code, reason, &mut close_emitted);
                 return;
             }
             Err(TungError::Io(e)) if is_would_block(&e) => {
@@ -284,13 +296,13 @@ fn run(request: Request, id: u64, cmd_rx: mpsc::Receiver<Cmd>, chosen: Arc<Mutex
                 // bounded grace period so a peer slower than one poll interval can
                 // still complete the handshake; only then give up as abnormal.
                 if closing && closing_since.is_some_and(|t| t.elapsed() >= CLOSE_GRACE) {
-                    emit_close(id, CLOSE_ABNORMAL, String::new(), &mut close_emitted);
+                    emit_close(conn, CLOSE_ABNORMAL, String::new(), &mut close_emitted);
                     return;
                 }
             }
             Err(TungError::ConnectionClosed | TungError::AlreadyClosed) => {
                 emit_close(
-                    id,
+                    conn,
                     local_close_code(closing),
                     String::new(),
                     &mut close_emitted,
@@ -298,8 +310,8 @@ fn run(request: Request, id: u64, cmd_rx: mpsc::Receiver<Cmd>, chosen: Arc<Mutex
                 return;
             }
             Err(e) => {
-                emit(id, WsEvent::Error(WsError::Protocol(e.to_string())));
-                emit_close(id, CLOSE_ABNORMAL, String::new(), &mut close_emitted);
+                emit(conn, WsEvent::Error(WsError::Protocol(e.to_string())));
+                emit_close(conn, CLOSE_ABNORMAL, String::new(), &mut close_emitted);
                 return;
             }
         }
@@ -307,12 +319,12 @@ fn run(request: Request, id: u64, cmd_rx: mpsc::Receiver<Cmd>, chosen: Arc<Mutex
 }
 
 /// Emit a single `Close` event, at most once per connection.
-fn emit_close(id: u64, code: u16, reason: String, emitted: &mut bool) {
+fn emit_close(conn: Conn, code: u16, reason: String, emitted: &mut bool) {
     if *emitted {
         return;
     }
     *emitted = true;
-    emit(id, WsEvent::Close(WsClose { code, reason }));
+    emit(conn, WsEvent::Close(WsClose { code, reason }));
 }
 
 /// Whether an I/O error is a benign "no data yet" from the read timeout.
