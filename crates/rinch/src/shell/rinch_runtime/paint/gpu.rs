@@ -14,7 +14,7 @@ impl ShellWindow {
         let (scale, size) = (window.scale_factor(), window.logical_size());
         // Presents to this window are paced by its frame callbacks (#2669).
         if let Some(renderer) = &mut self.renderer {
-            renderer.pacing.pace_by(&window.window);
+            renderer.presenter.pacing.pace_by(&window.window);
         }
         self.paint_gpu_at(scale, size)
     }

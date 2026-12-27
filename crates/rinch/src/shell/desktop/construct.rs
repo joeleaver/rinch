@@ -10,11 +10,15 @@ use winit::window::Window;
 
 use super::{
     AttachStack, GPU_INIT, GpuInit, GpuStartError, PartialTargetIdle, SurfaceImages,
-    UiTextureState, WgpuRenderer, attach_stack, detached_configuration, new_instance,
-    pacing_outcomes, publish_gpu_stack, request_rinch_device, retarget_present_mode,
-    shared_gpu_stack, surface_configuration, window_surface,
+    UiTextureState, WgpuRenderer, attach_stack, new_instance, publish_gpu_stack,
+    request_rinch_device, shared_gpu_stack,
 };
+#[cfg(test)]
+use crate::device_life::DeviceLife;
 use crate::shell::gpu_device::DeviceWatch;
+use crate::shell::presenter::{
+    WindowPresenter, detached_configuration, surface_configuration, window_surface,
+};
 use crate::shell::renderer::{self, AdapterUse, Renderer};
 
 /// `Err` when the device was lost while a renderer was being set up on it. The
@@ -177,8 +181,14 @@ impl WgpuRenderer {
         let out_of_memory_scope = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
         let validation_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
 
-        let configured =
-            crate::gpu_submit::configure(&life, &surface, &device, &queue, &surface_config);
+        let mut presenter = WindowPresenter::detached(
+            device.clone(),
+            queue.clone(),
+            life.clone(),
+            surface_config.clone(),
+            Vec::new(),
+        );
+        presenter.attach(surface, surface_config, present_modes);
 
         // Vello's compute shaders only write rgba8unorm storage textures, so
         // the intermediate render texture is ALWAYS Rgba8Unorm regardless of
@@ -216,33 +226,21 @@ impl WgpuRenderer {
         Ok(Self {
             renderer,
             render_texture,
-            surface: Some(surface),
-            surface_config,
+            presenter,
             device,
             queue,
-            layer_compositor: None,
-            layer_uploader: None,
-            composite_layers: Vec::new(),
+            composite_layers: Default::default(),
             surface_images: SurfaceImages::default(),
             split: Default::default(),
-            split_compositor: None,
-            gpu_layers: Vec::new(),
-            composited_texture: None,
+            gpu_layers: Default::default(),
             ui_state: UiTextureState::default(),
             partial_target: None,
             partial_target_idle: PartialTargetIdle::default(),
-            present_modes,
-            reconfigure: !configured,
-            configure_failed: !configured,
-            hands_over_frames: false,
             own_stack: None,
-            pacing: Default::default(),
             presented: false,
             held: false,
             life,
             in_flight: Default::default(),
-            #[cfg(test)]
-            stand_in: None,
         })
     }
 
@@ -265,12 +263,7 @@ impl WgpuRenderer {
     /// pipelines, what a show would otherwise build again, stay for
     /// [`Self::attach_window`] to present with at the next show.
     pub(crate) fn detach_surface(&mut self) {
-        self.surface = None;
-        self.configure_failed = false;
-        self.pacing.detach();
-        self.layer_compositor = None;
-        self.split_compositor = None;
-        self.composited_texture = None;
+        self.presenter.detach();
         self.partial_target = None;
     }
 
@@ -321,23 +314,20 @@ impl WgpuRenderer {
             surface_configuration(&surface, &adapter, width, height, transparent)?;
         let out_of_memory_scope = self.device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
         let validation_scope = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let configured =
-            crate::gpu_submit::configure(&self.life, &surface, &self.device, &self.queue, &config);
+        self.presenter.attach(surface, config, present_modes);
         let validation = pollster::block_on(validation_scope.pop());
         let out_of_memory = pollster::block_on(out_of_memory_scope.pop());
         // A device of its own may have been lost now, or while hidden.
         let watch = self.own_stack.as_ref().map(|(.., watch)| &**watch);
-        lost_in_setup(watch)?;
-        if let Some(e) = validation.or(out_of_memory) {
-            return Err(format!("the GPU device cannot present this window: {e}"));
+        let set_up = lost_in_setup(watch).and_then(|()| match validation.or(out_of_memory) {
+            Some(e) => Err(format!("the GPU device cannot present this window: {e}")),
+            None => Ok(()),
+        });
+        if let Err(e) = set_up {
+            self.presenter.detach();
+            return Err(e);
         }
-        let resized = (config.width, config.height)
-            != (self.surface_config.width, self.surface_config.height);
-        self.surface = Some(surface);
-        self.surface_config = config;
-        self.present_modes = present_modes;
-        self.reconfigure = !configured;
-        self.configure_failed = !configured;
+        let resized = (width, height) != self.size();
         if resized {
             self.render_texture =
                 Self::create_render_texture(&self.device, TextureFormat::Rgba8Unorm, width, height);
@@ -365,7 +355,7 @@ impl WgpuRenderer {
     /// its pipelines, a UI texture of `width` x `height` — less the surface,
     /// which [`Self::attach_window`] makes when the window is shown. Frames
     /// rendered before then go into the UI texture and are never presented
-    /// ([`Self::present`] has no surface to present to).
+    /// ([`WindowPresenter::present`] has no surface to present to).
     ///
     /// With no window to ask, the adapter is the one the app's
     /// [`GpuPreference`](crate::GpuPreference) picks among all adapters
@@ -427,38 +417,33 @@ impl WgpuRenderer {
             return Err(format!("the GPU device cannot render this window: {e}").into());
         }
         let renderer = renderer.map_err(|e| format!("Failed to create Vello renderer: {e}"))?;
+        let presenter = WindowPresenter::detached(
+            device.clone(),
+            queue.clone(),
+            life.clone(),
+            detached_configuration(TextureFormat::Rgba8Unorm, width, height),
+            Vec::new(),
+        );
         // Not published: `gpu_handle()` names a device that presents, and
         // this adapter has not been asked whether it can (`own_stack`).
         Ok(Self {
             renderer,
             render_texture,
-            surface: None,
-            surface_config: detached_configuration(TextureFormat::Rgba8Unorm, width, height),
+            presenter,
             device,
             queue,
-            layer_compositor: None,
-            layer_uploader: None,
-            composite_layers: Vec::new(),
+            composite_layers: Default::default(),
             surface_images: SurfaceImages::default(),
             split: Default::default(),
-            split_compositor: None,
-            gpu_layers: Vec::new(),
-            composited_texture: None,
+            gpu_layers: Default::default(),
             ui_state: UiTextureState::default(),
             partial_target: None,
             partial_target_idle: PartialTargetIdle::default(),
-            present_modes: Vec::new(),
-            reconfigure: false,
-            configure_failed: false,
-            hands_over_frames: false,
             own_stack: watch.map(|watch| (instance, adapter, watch)),
-            pacing: Default::default(),
             presented: false,
             held: false,
             life,
             in_flight: Default::default(),
-            #[cfg(test)]
-            stand_in: None,
         })
     }
 
@@ -476,14 +461,12 @@ impl WgpuRenderer {
     /// later is configured at the window's size then.
     pub(crate) fn size_detached(&mut self, width: u32, height: u32) {
         let (width, height) = (width.max(1), height.max(1));
-        if self.surface.is_none()
-            && (self.surface_config.width, self.surface_config.height) != (width, height)
-        {
+        if !self.presenter.has_surface() && self.size() != (width, height) {
             self.resize(width, height);
         }
     }
 
-    /// A renderer with no window, for tests that drive [`Self::compose_into`]
+    /// A renderer with no window, for tests that drive [`Self::compose`]
     /// with a texture standing in for the swapchain's (#2215): `format` is
     /// the surface format it pretends to have, opaque.
     #[cfg(test)]
@@ -499,58 +482,47 @@ impl WgpuRenderer {
                 .expect("vello");
         let render_texture =
             Self::create_render_texture(&device, TextureFormat::Rgba8Unorm, width, height);
-        let life = Default::default();
+        let life = DeviceLife::default();
+        let presenter = WindowPresenter::detached(
+            device.clone(),
+            queue.clone(),
+            life.clone(),
+            detached_configuration(format, width, height),
+            vec![PresentMode::Fifo],
+        );
         Self {
             renderer,
             render_texture,
-            surface: None,
-            surface_config: detached_configuration(format, width, height),
+            presenter,
             device,
             queue,
-            layer_compositor: None,
-            layer_uploader: None,
-            composite_layers: Vec::new(),
+            composite_layers: Default::default(),
             surface_images: SurfaceImages::default(),
             split: Default::default(),
-            split_compositor: None,
-            gpu_layers: Vec::new(),
-            composited_texture: None,
+            gpu_layers: Default::default(),
             ui_state: UiTextureState::default(),
             partial_target: None,
             partial_target_idle: PartialTargetIdle::default(),
-            present_modes: vec![PresentMode::Fifo],
-            reconfigure: false,
-            configure_failed: false,
-            hands_over_frames: false,
             own_stack: None,
-            pacing: Default::default(),
             presented: false,
             held: false,
             life,
             in_flight: Default::default(),
-            #[cfg(test)]
-            stand_in: None,
         }
     }
 
     /// Turn vsync on or off for this window's surface (#2095), and say what
     /// the surface does now. The surface is configured with the new mode at
-    /// the next `Self::present`, before it acquires a frame, so no frame is
+    /// the next present, before it acquires a frame, so no frame is
     /// held while it changes; the UI texture, the split slices and the frames
     /// Vello has in flight are not touched, and the next present shows the
     /// UI texture as it is.
     pub fn set_vsync(&mut self, on: bool) -> crate::window::Presentation {
-        let (presentation, changed) = retarget_present_mode(
-            &mut self.surface_config.present_mode,
-            on,
-            &self.present_modes,
-        );
-        self.reconfigure |= changed;
-        presentation
+        self.presenter.set_vsync(on)
     }
 
     /// What this window's surface does with vsync on and with it off.
     pub(crate) fn pacing_outcomes(&self) -> crate::window::PacingOutcomes {
-        pacing_outcomes(&self.present_modes)
+        self.presenter.pacing_outcomes()
     }
 }

@@ -293,7 +293,10 @@ fn gpu_a_closed_popups_renderer_is_kept_for_the_next_2552() {
 
     runtime.close_other(sub);
     let kept = take_spare_renderer().expect("the submenu's renderer");
-    assert!(kept.surface.is_none(), "kept with its surface gone");
+    assert!(
+        kept.presenter.surface.is_none(),
+        "kept with its surface gone"
+    );
     // One still holding its document's layers is not kept.
     runtime.close_other(menu);
     assert!(take_spare_renderer().is_none());

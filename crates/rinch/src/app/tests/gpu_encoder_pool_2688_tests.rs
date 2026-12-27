@@ -123,7 +123,7 @@ impl Window {
             size.1,
             wgpu::TextureFormat::Bgra8Unorm,
         );
-        r.stand_in = Some(Vec::new());
+        r.presenter.stand_in = Some(Vec::new());
         r.in_flight.limit = Some(limit);
         let mut w = Self {
             device,
@@ -162,14 +162,14 @@ impl Window {
     /// The stand-in keeps every texture presented; a swapchain does not.
     /// Keep the last, for [`Self::take_presented`].
     fn keep_last(&mut self) {
-        let presented = self.r.stand_in.as_mut().unwrap();
+        let presented = self.r.presenter.stand_in.as_mut().unwrap();
         let n = presented.len();
         presented.drain(..n.saturating_sub(1));
     }
 
     /// The texture last presented to the stand-in swapchain, taken from it.
     fn take_presented(&mut self) -> Option<wgpu::Texture> {
-        self.r.stand_in.as_mut().unwrap().pop()
+        self.r.presenter.stand_in.as_mut().unwrap().pop()
     }
 
     /// A full frame, presented.
@@ -379,7 +379,7 @@ fn gpu_a_held_partial_frame_is_drawn_by_the_next_present_2688() {
     for limit in [0, 1, 2] {
         let mut w = Window::new(PANEL, limit);
         // A Wayland surface presenting in Fifo, paced by frame callbacks.
-        w.r.pacing.gate.by_callbacks = true;
+        w.r.presenter.pacing.gate.by_callbacks = true;
         w.full_frame();
         let first = w.take_presented().expect("the full frame is presented");
         assert_eq!(
@@ -387,7 +387,7 @@ fn gpu_a_held_partial_frame_is_drawn_by_the_next_present_2688() {
             GREEN,
             "limit {limit}: first frame"
         );
-        w.r.pacing.gate.callback_arrived();
+        w.r.presenter.pacing.gate.callback_arrived();
 
         // Presented: the cell turns red.
         w.partial_frame();
@@ -406,7 +406,7 @@ fn gpu_a_held_partial_frame_is_drawn_by_the_next_present_2688() {
         );
 
         // The callback arrives, nothing else changes: the UI texture as it is.
-        w.r.pacing.gate.callback_arrived();
+        w.r.presenter.pacing.gate.callback_arrived();
         w.unchanged_frame();
         let after = w
             .take_presented()

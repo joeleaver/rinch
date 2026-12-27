@@ -390,7 +390,7 @@ fn gpu_configure_3891_owes_a_window_its_frame() {
     let mut f = Fixture::new();
     let (device, queue) = (f.device.clone(), f.queue.clone());
     let mut r = WgpuRenderer::offscreen(device, queue, 640, 480, f.config.format);
-    r.surface = f.surface.take();
+    r.presenter.surface = f.surface.take();
     let scene = vello::Scene::new();
     let paint = |r: &mut WgpuRenderer| {
         r.paint_frame(GpuFrame::Full(&scene), false)

@@ -746,7 +746,7 @@ E1, P2 ─► W1
 **In parallel:** P2, E1 and E2 can start now. P1 starts when #3891 has merged (it
 moves the code that calls #3891's `configure` and `submit`). P1 and E2 both touch
 `rinch_runtime/paint.rs` and `lifecycle.rs`, and P1 and P2 both touch
-`shell/desktop/present.rs`, `split_frame/mod.rs` and `paint/gpu.rs` (P2 only to
+`present.rs`, `split_frame/mod.rs` and `paint/gpu.rs` (P2 only to
 carry holds), so whichever lands second merges `develop` first. E4 also waits for
 #3895.
 
@@ -755,23 +755,34 @@ guide, and leaves every perf baseline unchanged unless stated.
 
 ### P1. Separate painting from presenting, on one thread
 
-- **Files:** new `shell/presenter/{mod,ui_frame,present}.rs`; `shell/desktop/
+- **Files:** new `shell/presenter/{mod,surface,ui_frame,present}.rs`; `shell/desktop/
   {mod,present,paint,partial_frame}.rs`; `rinch_runtime/paint.rs` and `paint/gpu.rs`;
-  `split_frame/mod.rs` (a `SplitSnapshot` of `Arc`ed slices).
+  `split_frame/{mod,snapshot}.rs` (a `SplitSnapshot` of `Arc`ed slices).
 - **What:** `WindowPresenter` owns surface, configuration, compositor and
   composited texture. The renderer produces a `UiFrame`; `present(UiFrame)` is
   called in line. An in-line frame holds clones of the renderer's texture handles: no
   ring, no copy.
+- **As built:** `UiFrame` holds what compositing reads today: the UI texture, the
+  base colour, both kinds of layer and the `SplitSnapshot`. The serial, generation,
+  ring slot, scale and `SurfacePlace`s come with P3, which reads them. The renderer's
+  unsubmitted encoder (a partial frame's copies) goes beside the frame, in a
+  `FrameWork`, because the composite must share its submission (#2688); `present`
+  answers with the submission that ended the frame, for the renderer's frames in
+  flight. The snapshot's slices never change once made, but the uploaded video
+  frames in it (`pixels`) are textures the renderer writes again in place, so P3 has
+  to give those a ring or upload them in the presenter.
 - **Tests:** the existing split oracle, presented-texture and pacing tests, all
   unchanged; a compile-time check that `UiFrame` is `Send`, with no lifetime.
-- **Done when:** no `surface.` call is left outside `shell/presenter/`.
+- **Done when:** no call on a desktop window's `wgpu::Surface` is left outside
+  `shell/presenter/`, which a test checks. `gpu_submit.rs` (the shared configure,
+  #3891), Android and the web keep theirs.
 - **API or version change:** none.
 
 ### P2. Free answers from the registrar
 
 - **Files:** `render_surface/{gpu_types,gpu_frames,frames,handle,registry,redraw}.rs`,
   new `render_surface/texture_slots.rs`; `rinch_runtime/paint/gpu.rs`,
-  `split_frame/mod.rs` and `shell/desktop/present.rs` (a `GameViewport`'s hold goes
+  `split_frame/mod.rs` and `shell/presenter/present.rs` (a `GameViewport`'s hold goes
   with its view until the composite is submitted, also when the present is held).
 - **What:** the slot and its holds; `publish`, `take_free`, `on_free`, `is_visible`,
   working with today's in-line present; the read-back without the lock. **Usable by

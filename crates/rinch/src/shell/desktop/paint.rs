@@ -9,6 +9,7 @@ use wgpu::{
 };
 
 use super::{PartialFrame, WgpuRenderer, render_partial_into, ui_base_color};
+use crate::shell::presenter::{FrameWork, Outcome, UiFrame};
 
 impl WgpuRenderer {
     pub(super) fn create_render_texture(
@@ -44,13 +45,14 @@ impl WgpuRenderer {
         } else {
             Color::WHITE
         };
-        self.render_scene(
-            scene,
-            self.surface_config.width,
-            self.surface_config.height,
-            base_color,
-        )
-        .map_err(|e| format!("{e}"))
+        let (width, height) = self.size();
+        self.render_scene(scene, width, height, base_color)
+            .map_err(|e| format!("{e}"))
+    }
+
+    /// The UI texture's size: the window's surface's, in device pixels.
+    pub(super) fn size(&self) -> (u32, u32) {
+        (self.render_texture.width(), self.render_texture.height())
     }
 
     /// The colour Vello renders the UI over this frame: transparent under
@@ -95,7 +97,7 @@ impl WgpuRenderer {
     pub fn check_frames(&mut self) -> vello::FrameCheck {
         let check = self.life.check_frames(&mut self.renderer, &self.device);
         self.ui_state.note_check(check);
-        if std::mem::take(&mut self.configure_failed) {
+        if self.presenter.take_configure_failed() {
             // The UI texture is good; only its present is owed.
             return vello::FrameCheck::Lost;
         }
@@ -120,7 +122,7 @@ impl WgpuRenderer {
     ) -> Result<(), String> {
         use crate::app::GpuFrame;
         let base_color = Self::window_base_color(transparent);
-        let (w, h) = (self.surface_config.width, self.surface_config.height);
+        let (w, h) = self.size();
         self.presented = false;
         self.held = false;
         let Some(mut encoder) = self.begin_frame() else {
@@ -146,6 +148,61 @@ impl WgpuRenderer {
         })
         .or_else(|e| self.unless_lost(e))
         .map_err(|e| format!("{e}"))
+    }
+
+    /// What compositing the UI texture as it is now reads (#3894).
+    pub(crate) fn ui_frame(&self, base_color: Color) -> UiFrame {
+        UiFrame {
+            ui: self.render_texture.clone(),
+            base_color,
+            layers: self.composite_layers.clone(),
+            gpu_layers: self.gpu_layers.clone(),
+            split: (!self.split.is_empty())
+                .then(|| self.split.snapshot(self.surface_images.textures())),
+        }
+    }
+
+    /// Present the UI texture (over the composite layers, if any) to the
+    /// window, with the frame's `encoder` from [`Self::begin_frame`]. Vello
+    /// has already rendered into it: a frame that is not presented is still
+    /// there for the next present. `rendered`: this frame submitted GPU work
+    /// (and may have recorded copies into `encoder`), which ends the frame
+    /// whether or not it is presented.
+    pub(super) fn present(
+        &mut self,
+        base_color: Color,
+        encoder: wgpu::CommandEncoder,
+        rendered: bool,
+    ) -> Result<(), RenderError> {
+        let frame = self.ui_frame(base_color);
+        let done = self
+            .presenter
+            .present(frame, FrameWork { encoder, rendered });
+        if let Some(end) = done.end {
+            self.in_flight.end(end);
+        }
+        self.presented = done.outcome == Outcome::Presented;
+        self.held = done.outcome == Outcome::Held;
+        done.result
+    }
+
+    /// Composite the frame into `target`, a stand-in for the swapchain's
+    /// texture (tests).
+    #[cfg(test)]
+    pub(crate) fn compose(
+        &mut self,
+        target: &Texture,
+        base_color: Color,
+    ) -> Result<(), RenderError> {
+        let encoder = self
+            .device
+            .create_command_encoder(&CommandEncoderDescriptor {
+                label: Some("rinch-dom copy encoder"),
+            });
+        let frame = self.ui_frame(base_color);
+        let end = self.presenter.compose_into(encoder, target, &frame);
+        self.in_flight.end(end);
+        Ok(())
     }
 
     /// `error`, unless the device is lost: then it is the loss's doing, and

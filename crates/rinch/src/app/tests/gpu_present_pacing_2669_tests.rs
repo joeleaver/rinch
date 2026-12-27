@@ -106,15 +106,16 @@ fn gpu_a_held_surface_resized_meanwhile_presents_at_its_new_size_2669() {
         old.1,
         wgpu::TextureFormat::Rgba8Unorm,
     );
-    r.stand_in = Some(Vec::new());
+    r.presenter.stand_in = Some(Vec::new());
     // A Wayland surface presenting in Fifo (the offscreen renderer's mode).
-    r.pacing.gate.by_callbacks = true;
+    r.presenter.pacing.gate.by_callbacks = true;
     let mut app = filled_app(old.0, old.1);
 
     // The first frame goes out and asks for a frame callback.
     redraw(&mut app, &mut r, old, FullRepaintReason::FirstFrame);
     let presented = |r: &WgpuRenderer| {
-        r.stand_in
+        r.presenter
+            .stand_in
             .as_ref()
             .unwrap()
             .iter()
@@ -144,10 +145,10 @@ fn gpu_a_held_surface_resized_meanwhile_presents_at_its_new_size_2669() {
 
     // The surface is shown: the callback arrives, winit delivers the held
     // `RedrawRequested`, and that redraw presents at the new size.
-    r.pacing.gate.callback_arrived();
+    r.presenter.pacing.gate.callback_arrived();
     redraw(&mut app, &mut r, new, FullRepaintReason::Resize);
     assert_eq!(presented(&r), [old, new]);
-    let frame = r.stand_in.as_ref().unwrap().last().unwrap();
+    let frame = r.presenter.stand_in.as_ref().unwrap().last().unwrap();
     for (x, y) in [(0, 0), (new.0 - 1, new.1 - 1), (old.0 + 10, old.1 + 10)] {
         assert_eq!(
             pixel(&device, &queue, frame, x, y),
@@ -156,5 +157,5 @@ fn gpu_a_held_surface_resized_meanwhile_presents_at_its_new_size_2669() {
         );
     }
     // And it asked for the next callback.
-    assert!(r.pacing.gate.awaiting);
+    assert!(r.presenter.pacing.gate.awaiting);
 }
