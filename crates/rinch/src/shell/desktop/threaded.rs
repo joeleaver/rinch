@@ -1,0 +1,153 @@
+//! A renderer whose frames another thread presents (#3894).
+
+use std::ops::Deref;
+use std::sync::Arc;
+
+use peniko::Color;
+
+use super::WgpuRenderer;
+use crate::render_surface::Placement;
+use crate::shell::presenter::{
+    Painted, PlacedAt, PresenterThread, StoppingPresenter, SurfacePlace, UiFrame, UiRing,
+};
+
+/// The renderer's end of its window's presenter thread.
+pub(crate) struct Threaded {
+    thread: PresenterThread,
+    ring: UiRing,
+    /// The pixels copied into the ring since [`Self::take_copied`].
+    copied: u64,
+}
+
+impl Deref for Threaded {
+    type Target = PresenterThread;
+    fn deref(&self) -> &PresenterThread {
+        &self.thread
+    }
+}
+
+impl Threaded {
+    /// The pixels copied for the presenter since this was last asked.
+    pub(crate) fn take_copied(&mut self) -> u64 {
+        std::mem::take(&mut self.copied)
+    }
+}
+
+impl WgpuRenderer {
+    /// Present from a thread of its own from now on, to `window`; see
+    /// [`PresenterThread::start`]. Without one it goes on in line, and says so.
+    pub(crate) fn start_presenter(
+        &mut self,
+        window: Option<&dyn winit::window::Window>,
+        copies: Option<Arc<std::sync::atomic::AtomicBool>>,
+        wake: Box<dyn Fn() + Send + Sync>,
+    ) {
+        let presenter = self.presenter.take_for_thread();
+        match PresenterThread::start(presenter, window, copies, wake) {
+            Ok(thread) => {
+                self.thread = Some(Threaded {
+                    thread,
+                    ring: UiRing::default(),
+                    copied: 0,
+                });
+            }
+            Err((presenter, e)) => {
+                tracing::error!("rinch: no presenter thread for a window: {e}");
+                self.presenter = *presenter;
+            }
+        }
+    }
+
+    /// Stop the presenter thread, if there is one: the window has to outlive
+    /// what is answered.
+    pub(crate) fn stop_presenter(&mut self) -> Option<StoppingPresenter> {
+        self.thread.take().map(|t| t.thread.stop())
+    }
+
+    /// Give the presenter thread the UI texture as it is now: copy what
+    /// `painted` changed there, submitted with the frame's `encoder`.
+    pub(super) fn hand_to_thread(
+        &mut self,
+        base_color: Color,
+        mut encoder: wgpu::CommandEncoder,
+        painted: &Painted,
+    ) {
+        let mut frame = self.ui_frame(base_color);
+        self.place_surfaces(&mut frame);
+        let Some(threaded) = &mut self.thread else {
+            return;
+        };
+        threaded.ring.note_painted(painted);
+        if !threaded.ring.has_free() {
+            // The frame nobody took has one.
+            threaded.thread.mailbox().withdraw_frame();
+        }
+        let (slot, pixels) = threaded
+            .ring
+            .copy(&self.device, &mut encoder, &self.render_texture);
+        threaded.copied += pixels;
+        // Before the frame is given: the presenter's read comes after.
+        let end = crate::gpu_submit::submit(&self.queue, Some(encoder.finish()));
+        self.in_flight.end(end);
+        frame.ui = slot.texture().clone();
+        frame.slot = Some(slot);
+        threaded.thread.put_frame(frame);
+        // The frame reads the textures from their slots.
+        self.texture_holds.clear();
+    }
+
+    /// Have `frame` show the app's textures from their slots, the newest at
+    /// each composite, and not the ones this paint held.
+    fn place_surfaces(&self, frame: &mut UiFrame) {
+        frame.generation = self
+            .texture_holds
+            .iter()
+            .map(|(_, t)| t.generation)
+            .find(|g| *g != 0)
+            .unwrap_or_else(crate::shell::desktop::gpu_generation);
+        let layered = !self.gpu_layers.is_empty();
+        frame.surfaces = self
+            .texture_holds
+            .iter()
+            .enumerate()
+            .filter_map(|(index, (id, texture))| {
+                Some(SurfacePlace {
+                    id: *id,
+                    placement: Placement::new(crate::render_surface::texture_slot_of(*id)?),
+                    painted_for: (texture.width, texture.height),
+                    at: if layered {
+                        PlacedAt::Layer(index)
+                    } else {
+                        PlacedAt::Split
+                    },
+                })
+            })
+            .collect();
+        if let Some(split) = &mut frame.split {
+            split.forget_base_views();
+        }
+    }
+
+    /// The debug screenshot of a window a presenter thread presents.
+    #[cfg(feature = "debug")]
+    pub(super) fn capture_from(
+        &self,
+        thread: &PresenterThread,
+    ) -> Result<(u32, u32, Vec<u8>), rinch_platform::RenderError> {
+        use rinch_platform::RenderError;
+        let picture = thread.capture().map_err(RenderError::Internal)?;
+        let texture = &picture.texture;
+        let (w, h) = (texture.width(), texture.height());
+        crate::shell::screenshot::capture_live_texture_rgba(
+            &self.life,
+            &self.device,
+            &self.queue,
+            texture,
+            w,
+            h,
+            texture.format(),
+        )
+        .map(|rgba| (w, h, rgba))
+        .map_err(RenderError::Internal)
+    }
+}

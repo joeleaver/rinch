@@ -7,6 +7,13 @@
 //! [`WindowPresenter`] composites that frame and presents it, called in line,
 //! on the thread that painted. The presenter reads nothing of the renderer
 //! but the frame it is given.
+//!
+//! With [`App::presenter_thread`](crate::App::presenter_thread) (stage P3) the
+//! `WindowPresenter` moves to a thread of its own ([`PresenterThread`]) and
+//! gets its frames through a [`Mailbox`]. That thread composites the newest
+//! one again, with no help of the interface, whenever a surface it places has
+//! a new texture. The interface paints into its one texture as before, and
+//! gives the thread copies ([`UiRing`]).
 
 use std::sync::Arc;
 
@@ -19,15 +26,30 @@ use super::frame_upload::FrameUploader;
 use super::split_compositor::SplitCompositor;
 use crate::device_life::DeviceLife;
 
+mod compose;
+mod frame_copies;
+mod handle;
+mod mailbox;
+mod picture;
 mod present;
 mod surface;
 #[cfg(test)]
 mod tests;
+mod thread;
 mod ui_frame;
+mod ui_ring;
+#[cfg(freedesktop)]
+mod wayland;
+mod window_target;
 
+use frame_copies::FrameCopier;
+pub(crate) use handle::{PRESENTER_LIMIT, PresenterThread, StoppingPresenter, resume_panic};
+pub(crate) use mailbox::{Mailbox, Reports};
+pub(crate) use picture::Picture;
 pub(crate) use present::{FrameWork, Outcome};
 pub(crate) use surface::{detached_configuration, surface_configuration};
-pub(crate) use ui_frame::UiFrame;
+pub(crate) use ui_frame::{PlacedAt, SurfacePlace, UiFrame};
+pub(crate) use ui_ring::{Painted, PixelRect, UiRing, UiSlot};
 
 /// A window's surface, its configuration, and what composites frames for it.
 ///
@@ -64,6 +86,9 @@ pub(crate) struct WindowPresenter {
     /// `on_frame_composited` handlers (#2215): the app's window, not the
     /// DevTools window.
     pub(crate) hands_over_frames: bool,
+    /// On a presenter thread, in place of [`Self::hands_over_frames`]: the
+    /// handlers run on the interface thread.
+    copier: Option<FrameCopier>,
     /// The window presented to and whether a frame callback is outstanding
     /// there (#2669): see [`super::frame_pacing`].
     pub(crate) pacing: FramePacing,
@@ -98,6 +123,7 @@ impl WindowPresenter {
             split_compositor: None,
             composited_texture: None,
             hands_over_frames: false,
+            copier: None,
             pacing: FramePacing::default(),
             #[cfg(test)]
             stand_in: None,
@@ -152,6 +178,35 @@ impl WindowPresenter {
         // Should it not go through, the next present configures it.
         self.configure_surface();
         self.composited_texture = None;
+    }
+
+    /// [`Self::resize`], put off to the next present: until then the window
+    /// keeps its picture.
+    fn resize_at_next_present(&mut self, width: u32, height: u32) {
+        let (width, height) = (width.max(1), height.max(1));
+        if (self.config.width, self.config.height) != (width, height) {
+            (self.config.width, self.config.height) = (width, height);
+            self.reconfigure = true;
+        }
+    }
+
+    /// What [`Self::present`] will do now, by the frame callbacks.
+    #[cfg(freedesktop)]
+    fn next_step(&self) -> super::frame_pacing::PresentStep {
+        self.pacing.gate.step(self.config.present_mode)
+    }
+
+    /// Give a presenter thread this presenter, and keep one without a surface
+    /// that knows what the window's does with vsync.
+    pub(crate) fn take_for_thread(&mut self) -> Self {
+        let shadow = Self::detached(
+            self.device.clone(),
+            self.queue.clone(),
+            self.life.clone(),
+            self.config.clone(),
+            self.present_modes.clone(),
+        );
+        std::mem::replace(self, shadow)
     }
 
     /// Configure the window's surface at `config`. `false` when threads that

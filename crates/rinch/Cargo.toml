@@ -198,7 +198,13 @@ calloop-wayland-source = { version = "0.4", features = ["log"], optional = true 
 # its `ConnectError` (no compositor) and `WaylandError` (a connection that
 # broke), on Linux and the BSDs alike (#3723). Already in Cargo.lock
 # (winit's Wayland backend).
-wayland-client = { version = "0.31", optional = true }
+# A window's presenter thread asks for its frame callbacks on the window's own
+# surface (#3894, `shell/presenter/wayland.rs`): `system` is what takes
+# winit's display and surface; winit's backend turns it on already.
+wayland-client = { version = "0.31", features = ["system"], optional = true }
+# Its wait for a callback or a message, whichever is first. Linux declares the
+# crate above; this row is the BSDs'. Already in Cargo.lock (calloop).
+rustix = { version = "1.1", features = ["event"], optional = true }
 # The freedesktop notification backend joins the server's signals and its
 # owner changes into one stream in the bus's order (#3635), as zbus does
 # inside its own signal streams; the BSDs run the same service (#3723).

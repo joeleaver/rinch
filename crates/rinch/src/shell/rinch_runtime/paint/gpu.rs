@@ -13,7 +13,10 @@ impl ShellWindow {
         // physical (see `to_logical`).
         let (scale, size) = (window.scale_factor(), window.logical_size());
         // Presents to this window are paced by its frame callbacks (#2669).
-        if let Some(renderer) = &mut self.renderer {
+        // A presenter thread has its own.
+        if let Some(renderer) = &mut self.renderer
+            && renderer.thread.is_none()
+        {
             renderer.presenter.pacing.pace_by(&window.window);
         }
         self.paint_gpu_at(scale, size)
@@ -290,7 +293,7 @@ impl ShellWindow {
                             border_radius,
                             clip_rect,
                         });
-                        holds.push(ts);
+                        holds.push((surface_id, ts));
                     }
                 }
             }

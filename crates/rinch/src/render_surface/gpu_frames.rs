@@ -181,6 +181,16 @@ pub fn collect_texture_sources(
     })
 }
 
+/// The texture slot of surface `id`, for the frames that place it (#3894).
+#[cfg(feature = "gpu-renderer")]
+pub(crate) fn texture_slot_of(id: usize) -> Option<Arc<super::TextureSlot>> {
+    SURFACE_REGISTRY.with(|reg| {
+        let reg = reg.borrow();
+        let surface = reg.iter().find(|s| s.id == id)?;
+        Some(surface.texture_slot.shared())
+    })
+}
+
 /// The side of Vello's image atlas: one square texture that holds every image
 /// a scene draws (`vello_encoding`'s `MAX_ATLAS_SIZE`). An image it cannot
 /// place is silently not drawn.

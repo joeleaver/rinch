@@ -246,6 +246,24 @@ impl FramePacing {
         };
     }
 
+    /// Pace the presents of a presenter thread (#3894), which asks for its own
+    /// frame callbacks on `window` and never calls it: only the gate is kept.
+    #[cfg(feature = "gpu-renderer")]
+    pub(crate) fn pace_by_own_queue(&mut self, window: Option<&dyn Window>) {
+        let by_callbacks = window.map_or(self.gate.by_callbacks, |window| {
+            paces(
+                is_wayland(window),
+                COMPOSITOR_FIFO.load(Ordering::SeqCst),
+                wayland_frame_pacing(),
+            )
+        });
+        self.window = None;
+        self.gate = FrameGate {
+            by_callbacks,
+            awaiting: false,
+        };
+    }
+
     /// The renderer's surface went (a hide, #2545): no window, nothing
     /// outstanding.
     pub(crate) fn detach(&mut self) {

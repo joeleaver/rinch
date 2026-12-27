@@ -28,6 +28,7 @@ mod paint;
 mod partial_frame;
 mod platform_renderer;
 mod present_mode;
+pub(crate) mod threaded;
 
 #[cfg(test)]
 mod alpha_mode_tests;
@@ -404,7 +405,10 @@ pub struct WgpuRenderer {
     pub(crate) renderer: VelloRenderer,
     pub(crate) render_texture: Texture,
     /// The window's surface and all that presents to it (#3894).
+    /// With a presenter thread it has no surface.
     pub(crate) presenter: WindowPresenter,
+    /// The thread this window's frames are presented on, if not on this one.
+    pub(crate) thread: Option<threaded::Threaded>,
     pub(crate) device: Arc<Device>,
     pub(crate) queue: Arc<Queue>,
     /// Active composite layers to render underneath the UI.
@@ -413,7 +417,7 @@ pub struct WgpuRenderer {
     pub(crate) gpu_layers: Arc<Vec<GpuTextureLayer>>,
     /// The app textures the next composite reads (`gpu_layers`' and the split
     /// base slices' views), held until its submission has been made (#3894).
-    pub(crate) texture_holds: Vec<crate::render_surface::TextureSource>,
+    pub(crate) texture_holds: Vec<(usize, crate::render_surface::TextureSource)>,
     /// `RenderSurface` GPU frames registered with `renderer`, by surface id:
     /// the texture and the image it was registered as (#1768).
     surface_images: SurfaceImages,

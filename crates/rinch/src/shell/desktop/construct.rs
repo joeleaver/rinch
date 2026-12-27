@@ -225,6 +225,7 @@ impl WgpuRenderer {
             renderer,
             render_texture,
             presenter,
+            thread: None,
             device,
             queue,
             composite_layers: Default::default(),
@@ -431,6 +432,7 @@ impl WgpuRenderer {
             renderer,
             render_texture,
             presenter,
+            thread: None,
             device,
             queue,
             composite_layers: Default::default(),
@@ -496,6 +498,7 @@ impl WgpuRenderer {
             renderer,
             render_texture,
             presenter,
+            thread: None,
             device,
             queue,
             composite_layers: Default::default(),
@@ -521,6 +524,9 @@ impl WgpuRenderer {
     /// Vello has in flight are not touched, and the next present shows the
     /// UI texture as it is.
     pub fn set_vsync(&mut self, on: bool) -> crate::window::Presentation {
+        if let Some(thread) = &self.thread {
+            thread.mailbox().set_vsync(on);
+        }
         self.presenter.set_vsync(on)
     }
 

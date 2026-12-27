@@ -14,6 +14,9 @@ impl PlatformRenderer for WgpuRenderer {
         let width = width.max(1);
         let height = height.max(1);
         self.presenter.resize(width, height);
+        if let Some(thread) = &self.thread {
+            thread.mailbox().set_size(width, height);
+        }
         self.render_texture =
             Self::create_render_texture(&self.device, TextureFormat::Rgba8Unorm, width, height);
         self.ui_state.resized();
@@ -34,7 +37,12 @@ impl PlatformRenderer for WgpuRenderer {
             if self.life.is_lost() {
                 return Ok(());
             }
-            self.present(base_color, encoder, true)
+            self.present(
+                base_color,
+                encoder,
+                true,
+                crate::shell::presenter::Painted::All,
+            )
         })
         .or_else(|e| self.unless_lost(e))
     }
@@ -50,6 +58,9 @@ impl PlatformRenderer for WgpuRenderer {
     fn capture_screenshot(&self) -> Result<(u32, u32, Vec<u8>), RenderError> {
         #[cfg(feature = "debug")]
         {
+            if let Some(thread) = &self.thread {
+                return self.capture_from(thread);
+            }
             let (w, h) = self.size();
 
             // The texture the window is presented from: the composited one
@@ -103,8 +114,12 @@ impl WgpuRenderer {
 
     /// Hold the app textures this frame's layers and base slices read, in
     /// place of the last frame's, until the composite that reads them is
-    /// submitted: past a present held for a frame callback too (#3894).
-    pub(crate) fn hold_textures(&mut self, holds: Vec<crate::render_surface::TextureSource>) {
+    /// submitted: past a present held for a frame callback too (#3894). Each
+    /// comes with its surface's id, in the order of the GPU layers.
+    pub(crate) fn hold_textures(
+        &mut self,
+        holds: Vec<(usize, crate::render_surface::TextureSource)>,
+    ) {
         self.texture_holds = holds;
     }
 

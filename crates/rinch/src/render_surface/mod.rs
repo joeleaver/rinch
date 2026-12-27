@@ -159,6 +159,17 @@ fn request_repaint(surface: usize, home: rinch_core::HostThread) {
     home.call_wakers();
 }
 
+/// Show a surface's new texture: by its window's presenter thread when that
+/// composites it with no paint (#3894), else as [`request_repaint`].
+#[cfg(feature = "gpu-renderer")]
+fn texture_ready(surface: usize, home: rinch_core::HostThread) {
+    if home.is_main() && redraw::present_texture(surface) {
+        home.call_wakers();
+        return;
+    }
+    request_repaint(surface, home);
+}
+
 /// Held by every test that installs the process-global redraw callback, so
 /// one test's `clear_redraw_callback` cannot land inside another's count.
 #[cfg(all(test, feature = "windowing"))]
