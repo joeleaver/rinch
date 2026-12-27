@@ -29,7 +29,7 @@ fn new_surface_handle(id: usize, viewport_name: String, is_video: bool) -> Rende
             opaque: false,
         })),
         #[cfg(feature = "gpu-renderer")]
-        texture_source: Arc::new(Mutex::new(None)),
+        texture_slot: std::rc::Rc::new(SlotOwner::new(id)),
         needs_redraw: Arc::new(AtomicBool::new(false)),
         event_handler: std::rc::Rc::new(RefCell::new(None)),
         key_handler: std::rc::Rc::new(RefCell::new(None)),
@@ -166,6 +166,8 @@ impl Drop for SurfaceLease {
 fn create_named_surface(viewport_name: &str, is_video: bool) -> RenderSurfaceHandle {
     let id = next_surface_id();
     let handle = new_surface_handle(id, viewport_name.to_string(), is_video);
+    #[cfg(feature = "gpu-renderer")]
+    handle.texture_slot.set_mounted(true);
 
     SURFACE_REGISTRY.with(|reg| {
         reg.borrow_mut().push(handle.clone());
@@ -186,6 +188,8 @@ pub fn mount_render_surface(handle: &RenderSurfaceHandle) {
             reg.push(handle.clone());
         }
     });
+    #[cfg(feature = "gpu-renderer")]
+    handle.texture_slot.set_mounted(true);
 }
 
 /// Unregister a render surface by ID (unmount).
@@ -202,16 +206,20 @@ pub fn mount_render_surface(handle: &RenderSurfaceHandle) {
 pub fn unregister_render_surface(id: usize) {
     let removed = SURFACE_REGISTRY.with(|reg| {
         let mut reg = reg.borrow_mut();
-        let before = reg.len();
-        reg.retain(|s| s.id != id);
-        reg.len() != before
+        let at = reg.iter().position(|s| s.id == id)?;
+        Some(reg.remove(at))
     });
+    #[cfg(feature = "gpu-renderer")]
+    if let Some(surface) = &removed {
+        surface.texture_slot.set_mounted(false);
+    }
     #[cfg(feature = "windowing")]
-    if removed {
+    if removed.is_some() {
         request_repaint(id, rinch_core::HostThread::current());
     }
-    #[cfg(not(feature = "windowing"))]
-    let _ = removed;
+    // Dropped with the registry not borrowed: the last handle of a surface
+    // calls the app back (`GpuTextureRegistrar::on_free`).
+    drop(removed);
     // A warning given of it goes with it (#2416): the list holds only live
     // surfaces, however often the mistake recurs with new ones.
     #[cfg(feature = "windowing")]

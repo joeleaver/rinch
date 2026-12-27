@@ -29,7 +29,7 @@ pub fn any_inline_surface_registered() -> bool {
 #[cfg(any(feature = "windowing", feature = "embed"))]
 fn draws_cpu_frames_inline(surface: &RenderSurfaceHandle) -> bool {
     #[cfg(feature = "gpu-renderer")]
-    if live_texture_source(&surface.texture_source).is_some() {
+    if surface.texture_slot.has_texture() {
         return false;
     }
     is_inline_surface(surface)
@@ -237,7 +237,7 @@ pub fn collect_surface_frames() -> Vec<(String, Vec<u8>, u32, u32)> {
             }
             // Skip surfaces that use GPU texture source
             #[cfg(feature = "gpu-renderer")]
-            if live_texture_source(&surface.texture_source).is_some() {
+            if surface.texture_slot.has_texture() {
                 continue;
             }
             // Clear dirty flag (only used for triggering redraws)
@@ -284,7 +284,7 @@ pub fn collect_surface_frames_shared(
                 continue;
             }
             #[cfg(feature = "gpu-renderer")]
-            if live_texture_source(&surface.texture_source).is_some() {
+            if surface.texture_slot.has_texture() {
                 continue;
             }
             let fresh = surface.needs_redraw.swap(false, Ordering::AcqRel);
@@ -431,7 +431,7 @@ pub fn collect_viewport_frames_by_name(ids: &[usize]) -> ViewportFrames {
                 continue;
             }
             #[cfg(feature = "gpu-renderer")]
-            if live_texture_source(&surface.texture_source).is_some() {
+            if surface.texture_slot.has_texture() {
                 continue;
             }
             let fresh = surface.needs_redraw.swap(false, Ordering::AcqRel);

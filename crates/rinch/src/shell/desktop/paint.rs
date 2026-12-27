@@ -183,6 +183,12 @@ impl WgpuRenderer {
         }
         self.presented = done.outcome == Outcome::Presented;
         self.held = done.outcome == Outcome::Held;
+        // The reads of the app's textures are submitted, so they may come
+        // free; or there is no surface to composite them for. A present that
+        // was held, or skipped this time, reads them when it goes out (#3894).
+        if self.presented || (!self.held && !self.presenter.can_present()) {
+            self.texture_holds.clear();
+        }
         done.result
     }
 
@@ -202,6 +208,7 @@ impl WgpuRenderer {
         let frame = self.ui_frame(base_color);
         let end = self.presenter.compose_into(encoder, target, &frame);
         self.in_flight.end(end);
+        self.texture_holds.clear();
         Ok(())
     }
 

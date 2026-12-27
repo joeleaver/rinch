@@ -135,6 +135,16 @@ impl WindowPresenter {
         self.surface.is_some()
     }
 
+    /// Whether [`Self::present`] has somewhere to present to: the surface, or
+    /// a test's stand-in for it.
+    pub(crate) fn can_present(&self) -> bool {
+        #[cfg(test)]
+        if self.stand_in.is_some() {
+            return true;
+        }
+        self.surface.is_some()
+    }
+
     /// The window's surface is `width` x `height` device pixels now.
     pub(crate) fn resize(&mut self, width: u32, height: u32) {
         self.config.width = width;

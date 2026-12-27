@@ -50,10 +50,7 @@ impl WindowPresenter {
             result: Ok(()),
         };
         use wgpu::CurrentSurfaceTexture as Current;
-        let has_surface = self.surface.is_some();
-        #[cfg(test)]
-        let has_surface = has_surface || self.stand_in.is_some();
-        if !has_surface {
+        if !self.can_present() {
             return unpresented(self, Outcome::Skipped, encoder);
         }
         // A Wayland surface whose last frame's callback is outstanding is
@@ -417,6 +414,8 @@ impl WindowPresenter {
             }
         }
 
+        #[cfg(test)]
+        crate::render_surface::read_probe::at(crate::render_surface::read_probe::Point::Held);
         let end = crate::gpu_submit::submit(&self.queue, Some(encoder.finish()));
         // The app's handlers get the texture the window is presented from,
         // after the frame's commands and before the present (#2215). No copy

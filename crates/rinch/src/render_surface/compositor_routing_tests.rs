@@ -55,7 +55,7 @@ pub(super) fn paint_like_paint_gpu(app: &mut crate::app::RinchApp, s: f32) -> Ve
 }
 
 #[cfg(feature = "gpu-renderer")]
-pub(super) fn test_gpu() -> &'static crate::shell::desktop::GpuHandle {
+pub(crate) fn test_gpu() -> &'static crate::shell::desktop::GpuHandle {
     static TEST_GPU: std::sync::OnceLock<crate::shell::desktop::GpuHandle> =
         std::sync::OnceLock::new();
     TEST_GPU.get_or_init(|| {

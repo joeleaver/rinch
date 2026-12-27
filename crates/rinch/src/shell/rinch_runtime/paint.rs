@@ -2,6 +2,8 @@
 
 use super::*;
 
+#[cfg(all(test, feature = "gpu-renderer"))]
+mod free_answers_3894_tests;
 mod gpu;
 #[cfg(test)]
 mod letterbox_backdrop;
