@@ -42,7 +42,11 @@ impl ShellWindow {
     /// the app asked for that and the window can. After [`Self::window`] and
     /// the renderer are there, before the first paint.
     pub(super) fn start_presenting(&mut self) {
-        if !presenter_threads_wanted() {
+        // A popup is always in line: it has to be gone at once when it closes,
+        // or the compositor refuses the next one of its parent.
+        if !presenter_threads_wanted()
+            || crate::window_handle::with_popup(self.handle, |_| ()).is_some()
+        {
             return;
         }
         let Some(window) = &self.window else {
@@ -162,6 +166,10 @@ impl ShellWindow {
         let Some(renderer) = &self.renderer else {
             return;
         };
+        if closing::has_window_of(self.handle) {
+            // The last frames of the window before a hide come first.
+            return;
+        }
         for _ in 0..COPIES_A_TURN {
             if renderer.life.is_lost() {
                 return;
@@ -258,10 +266,10 @@ impl RinchRuntime {
     /// [`Self::service_presenters`] without the event loop: answers the
     /// windows to make again now.
     pub(super) fn settle_presenters(&mut self) -> Vec<WindowRole> {
+        closing::settle(Instant::now());
         for role in self.roles() {
             self.w(role).hear_presenter();
         }
-        closing::settle(Instant::now());
         self.roles()
             .filter(|&role| {
                 let w = self.w(role);

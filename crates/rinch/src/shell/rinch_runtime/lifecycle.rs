@@ -113,10 +113,10 @@ impl RinchRuntime {
         // The windows presented by threads, while the app is there to be
         // handed their last frames (#3894).
         #[cfg(feature = "gpu-renderer")]
-        {
+        let ended = {
             self.main.let_window_go();
-            closing::finish();
-        }
+            closing::finish()
+        };
 
         // 1. Clear the signal-change callback so no stale closures fire during drop.
         rinch_core::clear_on_signal_change();
@@ -144,6 +144,10 @@ impl RinchRuntime {
 
         // 7. No window is open.
         crate::window_handle::reset();
+
+        // 8. A presenter's panic, if one ended with it.
+        #[cfg(feature = "gpu-renderer")]
+        closing::go_on_with_panics(ended);
     }
 }
 

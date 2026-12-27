@@ -230,6 +230,11 @@ impl TextureSlot {
             self.release(state, [frame]);
         } else {
             self.wait(state, frame);
+            // Seen again since it was asked: whoever frees the waiting ones
+            // for that may have looked before this one was there.
+            if self.is_visible() {
+                self.free_all_waiting();
+            }
         }
     }
 

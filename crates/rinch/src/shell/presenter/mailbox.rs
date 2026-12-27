@@ -163,6 +163,12 @@ impl Mailbox {
         self.tell(|inbox| inbox.commit = true);
     }
 
+    /// Whether the presenter has yet to hear of a [`Self::commit`].
+    #[cfg(test)]
+    pub(crate) fn commit_waits(&self) -> bool {
+        lock(&self.inbox).commit
+    }
+
     /// Send the picture the window shows, with the newest frame, to `to`.
     /// Nothing is sent, and `to` dropped, when there is none.
     #[cfg(any(feature = "debug", test))]

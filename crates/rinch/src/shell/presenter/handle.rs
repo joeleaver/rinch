@@ -54,6 +54,7 @@ impl PresenterThread {
         presenter.copier = copies.map(|wanted| FrameCopier::new(wanted, reports.clone()));
         let target = WindowTarget {
             presenter,
+            failing: false,
             #[cfg(freedesktop)]
             wayland,
         };

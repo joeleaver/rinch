@@ -343,3 +343,35 @@ fn the_spare_pool_keeps_the_last_few_until_idle_2552() {
     );
     assert_eq!(pool.take(), Some(1));
 }
+
+/// A popup is presented in line, also by the renderer it gets after a device
+/// loss (#3894): its OS window must be gone before the next popup of its
+/// parent, and one that a presenter thread has would wait for the thread.
+#[cfg(feature = "gpu-renderer")]
+#[test]
+fn a_popup_gets_no_presenter_thread() {
+    use super::super::fake_os_window::FakeOsWindow;
+    use crate::shell::presenter_choice::set_presenter_threads;
+    let _p = crate::render_surface::compositor_routing_tests::presenting_lock();
+    let gpu = crate::render_surface::free_answers_3894_tests::noop_gpu();
+    let (mut runtime, bar, menu, _sub, _log) = bar_menu_sub();
+    for (id, threaded) in [(bar, true), (menu, false)] {
+        let w = runtime.w(WindowRole::Other(id));
+        w.window = Some(FakeOsWindow::new(1.0, (200, 40)).into_window());
+        let mut r = WgpuRenderer::offscreen(
+            gpu.device.clone(),
+            gpu.queue.clone(),
+            200,
+            40,
+            wgpu::TextureFormat::Rgba8Unorm,
+        );
+        r.presenter.stand_in = Some(Vec::new());
+        w.renderer = Some(r);
+        set_presenter_threads(true);
+        w.start_presenting();
+        set_presenter_threads(false);
+        assert_eq!(w.is_presented_by_a_thread(), threaded);
+    }
+    drop(runtime);
+    crate::popup::set_supported(false);
+}

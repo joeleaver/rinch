@@ -19,6 +19,8 @@ const ACQUIRE_AGAIN: Duration = Duration::from_millis(100);
 /// `presenter` goes first: its surface was made on the one the queue uses.
 pub(super) struct WindowTarget {
     pub(super) presenter: WindowPresenter,
+    /// The last present failed, and that was logged.
+    pub(super) failing: bool,
     /// `None` off Wayland.
     #[cfg(freedesktop)]
     pub(super) wayland: Option<super::wayland::SurfaceQueue>,
@@ -77,12 +79,18 @@ impl Target for WindowTarget {
         };
         self.ask_callback();
         let done = self.presenter.present(frame, work);
+        let failed_before = std::mem::replace(&mut self.failing, done.result.is_err());
         if let Err(e) = done.result
+            && !failed_before
             && !self.presenter.life.is_lost()
         {
             tracing::error!("rinch: a window's frame could not be presented: {e}");
         }
         if done.outcome == Outcome::Presented {
+            #[cfg(freedesktop)]
+            if let Some(wayland) = &mut self.wayland {
+                wayland.committed();
+            }
             Presented::Yes
         } else if self.presenter.take_configure_failed() {
             Presented::Later(CONFIGURE_AGAIN)
@@ -93,7 +101,7 @@ impl Target for WindowTarget {
 
     fn commit(&mut self) {
         #[cfg(freedesktop)]
-        if let Some(wayland) = &self.wayland {
+        if let Some(wayland) = &mut self.wayland {
             wayland.commit();
         }
     }

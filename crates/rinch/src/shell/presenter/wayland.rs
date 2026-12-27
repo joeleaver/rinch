@@ -47,6 +47,8 @@ pub(super) struct SurfaceQueue {
     surface: WlSurface,
     queue: EventQueue<Awaited>,
     awaited: Awaited,
+    /// The callback in `awaited` is in no commit yet.
+    staged: bool,
     /// One byte is in the pipe while a message waits.
     woken: Arc<AtomicBool>,
     wakes: PipeReader,
@@ -75,14 +77,23 @@ impl SurfaceQueue {
             surface,
             queue,
             awaited: Awaited::default(),
+            staged: false,
             woken,
             wakes,
         })
     }
 
-    /// Ask for a frame callback, which goes in the surface's next commit.
+    /// Ask for a frame callback, which goes in the surface's next commit. One
+    /// asked for by a present that then failed is still to go in it.
     pub(super) fn ask_callback(&mut self) {
-        self.awaited.0 = Some(self.surface.frame(&self.queue.handle(), ()));
+        if !std::mem::replace(&mut self.staged, true) {
+            self.awaited.0 = Some(self.surface.frame(&self.queue.handle(), ()));
+        }
+    }
+
+    /// A present has committed the surface.
+    pub(super) fn committed(&mut self) {
+        self.staged = false;
     }
 
     /// Whether the callback asked for has not come.
@@ -96,8 +107,9 @@ impl SurfaceQueue {
     }
 
     /// Commit what is staged on the surface.
-    pub(super) fn commit(&self) {
+    pub(super) fn commit(&mut self) {
         self.surface.commit();
+        self.committed();
         let _ = self.connection.flush();
     }
 

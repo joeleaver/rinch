@@ -43,18 +43,29 @@ pub(super) fn deadline() -> Option<Instant> {
 pub(super) fn settle(now: Instant) {
     // Taken out first: the app's handlers run below.
     let due = CLOSING.with(|c| take_due(&mut c.borrow_mut(), now));
-    let_go(due);
+    go_on_with_panics(let_go(due));
 }
 
 /// The event loop is over: wait for every thread, [`PRESENTER_LIMIT`] in all.
-pub(super) fn finish() {
+/// The answer is for [`go_on_with_panics`], once the rest is shut down.
+pub(super) fn finish() -> Vec<StoppingPresenter> {
     let all = CLOSING.with(RefCell::take);
     let until = Instant::now() + PRESENTER_LIMIT;
     for closing in &all {
         let left: Duration = until.saturating_duration_since(Instant::now());
         closing.presenter.wait_ended(left);
     }
-    let_go(all);
+    let_go(all)
+}
+
+/// Go on with the panic of a thread that ended with one, unless this thread
+/// is panicking already.
+pub(super) fn go_on_with_panics(ended: Vec<StoppingPresenter>) {
+    if !std::thread::panicking() {
+        for presenter in ended {
+            presenter.resume_panic();
+        }
+    }
 }
 
 fn take_due<W>(closing: &mut Vec<Closing<W>>, now: Instant) -> Vec<Closing<W>> {
@@ -65,7 +76,8 @@ fn take_due<W>(closing: &mut Vec<Closing<W>>, now: Instant) -> Vec<Closing<W>> {
         .collect()
 }
 
-fn let_go<W>(due: Vec<Closing<W>>) {
+/// Drop the windows of the threads that have ended, which are answered.
+fn let_go<W>(due: Vec<Closing<W>>) -> Vec<StoppingPresenter> {
     let mut ended = Vec::new();
     for closing in due {
         if closing.presenter.has_ended() {
@@ -83,9 +95,7 @@ fn let_go<W>(due: Vec<Closing<W>>) {
     for (presenter, device) in &ended {
         deliver_last_copies(presenter, device);
     }
-    for (presenter, _) in ended {
-        presenter.resume_panic();
-    }
+    ended.into_iter().map(|(presenter, _)| presenter).collect()
 }
 
 #[cfg(test)]

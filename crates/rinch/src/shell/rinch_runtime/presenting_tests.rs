@@ -134,7 +134,7 @@ fn a_paint_waits_until_the_last_frame_is_taken() {
 
 /// A window's input region goes to the surface once the frame it was
 /// computed from has been taken, and is never committed by the window: only
-/// the presenter commits.
+/// the presenter commits, and is told to.
 #[test]
 fn a_region_goes_with_its_frame_and_the_window_commits_nothing() {
     let _p = presenting_lock();
@@ -142,22 +142,37 @@ fn a_region_goes_with_its_frame_and_the_window_commits_nothing() {
     let given = || GIVEN.with(|g| g.borrow().clone());
     let mut win = Win::new(&gpu);
     win.rt.main.input_region = InputRegion::Painted;
+    let mailbox = {
+        let r = win.rt.main.renderer.as_ref().unwrap();
+        r.thread.as_ref().unwrap().mailbox().clone()
+    };
     win.paint(11);
+    // From here to each look the presenter is held up, and takes no message.
     win.until_taken(1);
     assert!(given().is_empty(), "not before the interface hears of it");
     win.rt.settle_presenters();
     assert_eq!(given(), [false]);
+    assert!(mailbox.commit_waits());
     win.paint(30);
     win.rt.settle_presenters();
     assert_eq!(given(), [false], "frame 2 is not taken");
     win.look();
     win.until_taken(2);
+    assert!(!mailbox.commit_waits());
     win.rt.settle_presenters();
     assert_eq!(given(), [false, false]);
+    assert!(mailbox.commit_waits());
     // A mode with no layout to wait for goes at once.
+    win.paint(40);
+    win.look();
+    win.until_taken(3);
+    assert!(!mailbox.commit_waits());
     win.rt.main.input_region = InputRegion::None;
     win.rt.main.note_input_region_change();
     assert_eq!(given(), [false, false, false]);
+    assert!(mailbox.commit_waits());
+    win.rt.settle_presenters();
+    assert_eq!(given().len(), 3, "not the older mode's of frame 3");
 }
 
 /// A hidden window's OS window goes when its presenter has let go of the
@@ -284,6 +299,41 @@ fn handlers_get_the_frames_a_presenter_composited() {
     until(|| {
         win.rt.settle_presenters();
         seen.get() == 12
+    });
+    drop(handler);
+}
+
+/// A window hidden and shown again hands its frames over in their order,
+/// also when the old presenter is the slower one.
+#[test]
+fn the_frames_before_a_hide_are_handed_over_first() {
+    let _p = presenting_lock();
+    let gpu = noop_gpu();
+    let mut win = Win::new(&gpu);
+    let seen = Rc::new(Cell::new(0));
+    let handler = crate::composited_frame::on_frame_composited({
+        let seen = seen.clone();
+        move |_| seen.set(seen.get() + 1)
+    });
+    win.paint(11);
+    win.until_taken(1);
+    win.rt.hide_window();
+    // The old presenter is held up until its picture is looked at.
+    let (_, none) = sync_channel(0);
+    let old = std::mem::replace(&mut win.shown, none);
+    win.rt.main.renderer = win.rt.main.parked_renderer.take();
+    win.rt.main.window = Some(FakeOsWindow::new(1.0, SIZE).into_window());
+    win.rt.main.app.set_withdrawn(false);
+    win.present_from_a_thread();
+    win.paint(12);
+    // A frame's copy is queued before its picture is shown.
+    win.look();
+    win.rt.settle_presenters();
+    assert_eq!(seen.get(), 0, "the old window's frame is still to come");
+    old.recv_timeout(LONG).expect("a picture");
+    until(|| {
+        win.rt.settle_presenters();
+        seen.get() == 2
     });
     drop(handler);
 }

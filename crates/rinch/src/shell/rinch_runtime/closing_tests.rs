@@ -64,7 +64,9 @@ fn a_panic_leaves_no_window_behind() {
     end_a(Some(Box::new("it broke")));
     end_b(None);
     let due = take_due(&mut vec![a, b], now);
-    let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| let_go(due)));
+    let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        go_on_with_panics(let_go(due));
+    }));
     assert_eq!(
         *panic.unwrap_err().downcast::<&str>().unwrap(),
         "it broke",
