@@ -126,7 +126,7 @@ struct Window {
     scale: f64,
     dev: (u32, u32),
     /// Presented to a surface of this format and alpha mode, through
-    /// `present_step` as `WgpuRenderer::present` does, and read back from
+    /// `present_step` as `WindowPresenter::present` does, and read back from
     /// there; `None` reads the composited (or UI) texture.
     surface: Option<(TextureFormat, wgpu::CompositeAlphaMode)>,
     /// A transparent window: the UI renders over transparent.
@@ -316,7 +316,7 @@ impl Window {
         let pixels = match self.surface {
             None if layered => read(&self.target),
             None => read(&self.ui),
-            // `WgpuRenderer::present`'s last step, into a surface-format
+            // `WindowPresenter::present`'s last step, into a surface-format
             // texture standing in for the swapchain's.
             Some((format, alpha_mode)) => {
                 use crate::shell::desktop::{PresentStep, present_step};
@@ -2144,7 +2144,7 @@ fn split_runtime_in_scene_idle_probe() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// Through `WgpuRenderer::present`'s last step (`present_step`), into a
+/// Through `WindowPresenter::present`'s last step (`present_step`), into a
 /// `Bgra8Unorm` surface: the composited texture in the surface's format, the
 /// alpha path of an opaque window and of a transparent one (premultiplied
 /// and post-multiplied surfaces), and a 1.5 scale factor (#1899 review).

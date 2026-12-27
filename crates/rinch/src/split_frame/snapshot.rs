@@ -27,8 +27,8 @@ pub(crate) struct SplitSnapshot {
 
 impl SplitSnapshot {
     /// Composite `below` (the UI texture) and every kept slice into `target`
-    /// (`size`), each surface sampled from its texture. A surface whose texture is gone is composited without
-    /// its frame, as in-scene would draw none.
+    /// (`size`), each surface sampled from its texture. A surface whose texture
+    /// is gone is composited without its frame, as in-scene would draw none.
     #[allow(clippy::too_many_arguments)]
     pub fn composite(
         &self,

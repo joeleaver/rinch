@@ -18,12 +18,13 @@ use crate::shell::split_frame::SplitChange;
 /// own test looks for a configure past it).
 #[test]
 fn only_the_presenter_touches_a_windows_surface() {
-    const CALLS: [&str; 5] = [
+    const CALLS: [&str; 6] = [
         ".create_surface",
         ".get_capabilities(",
         ".get_current_texture(",
         "gpu_submit::configure(",
         "queue.present(",
+        "queue().present(",
     ];
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut files = Vec::new();
@@ -52,7 +53,7 @@ fn only_the_presenter_touches_a_windows_surface() {
     }
     assert!(strays.is_empty(), "outside the presenter: {strays:#?}");
     // The spellings looked for are the ones in use.
-    assert_eq!(here, [1, 1, 1, 1, 1], "{CALLS:?}");
+    assert_eq!(here, [1, 1, 1, 1, 1, 0], "{CALLS:?}");
 }
 
 const SIZE: u32 = 64;
