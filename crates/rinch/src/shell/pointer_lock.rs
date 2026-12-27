@@ -13,6 +13,7 @@ use std::sync::Weak;
 
 use winit::window::{CursorGrabMode, Window};
 
+use super::event_host::{ask_window, on_window};
 use crate::window::{PointerLockError, PointerLockHost, PointerLockMode, PointerLockTarget};
 
 /// The two calls a pointer lock makes on a window, apart so a test can stand
@@ -86,12 +87,15 @@ impl PointerLockHost for WindowPointerLock {
         // An element's lock grabs for the whole window: the OS has no
         // narrower grab, and the element only decides how long it lasts.
         let window = self.window.upgrade().ok_or(PointerLockError::Unsupported)?;
-        grab(&*window).map(Some)
+        // The whole grab in one round trip: focus, modes and cursor.
+        ask_window(&*window, grab)
+            .unwrap_or(Err(PointerLockError::Unsupported))
+            .map(Some)
     }
 
     fn unlock(&mut self) {
         if let Some(window) = self.window.upgrade() {
-            ungrab(&*window);
+            on_window(&*window, ungrab);
         }
     }
 }

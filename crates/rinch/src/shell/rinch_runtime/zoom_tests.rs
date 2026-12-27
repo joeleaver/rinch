@@ -5,8 +5,9 @@
 //! Driven through the runtime without an OS window, as the shell drives a
 //! window: with no window its scale is the zoom over a display at 1x.
 
-use super::fake_os_window::FakeOsWindow;
+use super::fake_os_window::{FakeOsWindow, with_fake};
 use super::*;
+use crate::shell::event_host::test_host::over_host_window;
 use crate::window::{scale_factor, window_size, zoom};
 use rinch_platform::to_logical_point;
 use std::cell::Cell;
@@ -177,7 +178,7 @@ fn a_new_display_scale_keeps_the_zoom() {
 /// `rt`'s main window given an OS window at the display scale `os` with a
 /// surface of `size` physical px.
 fn with_os_window(rt: &mut RinchRuntime, os: f64, size: (u32, u32)) {
-    rt.main.window = Some(WinitWindow::new(Box::new(FakeOsWindow::new(os, size))));
+    rt.main.window = Some(FakeOsWindow::new(os, size).into_window());
 }
 
 #[test]
@@ -424,10 +425,7 @@ fn the_ime_area_is_the_caret_in_the_display_px() {
     assert!(rt.main.app.ime_state().enabled, "the text target has focus");
     rt.main.sync_ime();
     let w = rt.main.window.as_ref().unwrap();
-    let fake = (&*w.window as &dyn std::any::Any)
-        .downcast_ref::<FakeOsWindow>()
-        .unwrap();
-    let requests = fake.ime.lock().unwrap();
+    let requests = with_fake(w.raw(), |fake| fake.ime.lock().unwrap().clone());
     let Some(ImeRequest::Enable(enable)) = requests.first() else {
         panic!("IME enabled: {requests:?}");
     };
@@ -439,4 +437,11 @@ fn the_ime_area_is_the_caret_in_the_display_px() {
         )),
         "CSS (10, 20) 2 x 16 at zoom 1.5"
     );
+}
+
+over_host_window! {
+    a_real_window_draws_at_the_display_scale_times_the_zoom,
+    a_layer_surface_moved_is_read_at_the_display_scale,
+    a_layer_gesture_starts_where_the_pointer_is_on_the_display,
+    the_ime_area_is_the_caret_in_the_display_px,
 }

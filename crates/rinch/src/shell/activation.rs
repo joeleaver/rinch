@@ -54,16 +54,5 @@ pub(crate) fn set_requested(policy: ActivationPolicy) {
 /// (on macOS; elsewhere the policy is not read).
 pub(crate) fn new_event_loop() -> Result<winit::event_loop::EventLoop, winit::error::EventLoopError>
 {
-    #[allow(unused_mut)]
-    let mut builder = winit::event_loop::EventLoop::builder();
-    #[cfg(target_os = "macos")]
-    if let Some(policy) = REQUESTED.get().copied() {
-        use winit::platform::macos::{ActivationPolicy as Mac, EventLoopBuilderExtMacOS};
-        builder.with_activation_policy(match policy {
-            ActivationPolicy::Regular => Mac::Regular,
-            ActivationPolicy::Accessory => Mac::Accessory,
-            ActivationPolicy::Prohibited => Mac::Prohibited,
-        });
-    }
-    builder.build()
+    super::event_host::platform::new_event_loop(REQUESTED.get().copied())
 }

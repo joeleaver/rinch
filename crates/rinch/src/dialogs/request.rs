@@ -92,16 +92,20 @@ impl Request {
         dialog
     }
 
-    /// Show the dialog and block the calling thread until it closes, inside
-    /// the portal runtime (#1526). The synchronous builders' path.
+    /// Show the dialog and block the calling thread until it closes
+    /// ([`super::blocking`]). The synchronous builders' path.
     pub(crate) fn run_blocking(&self) -> Answer {
-        let dialog = self.to_rfd();
-        super::portal_runtime::run(|| match self.kind {
-            FileDialogKind::PickFile => dialog.pick_file().map(|p| vec![p]),
-            FileDialogKind::PickFiles => dialog.pick_files(),
-            FileDialogKind::SaveFile => dialog.save_file().map(|p| vec![p]),
-            FileDialogKind::PickFolder => dialog.pick_folder().map(|p| vec![p]),
-            FileDialogKind::PickFolders => dialog.pick_folders(),
+        let request = self.clone();
+        super::blocking::show(move || {
+            let dialog = request.to_rfd();
+            match request.kind {
+                FileDialogKind::PickFile => dialog.pick_file().map(|p| vec![p]),
+                FileDialogKind::PickFiles => dialog.pick_files(),
+                FileDialogKind::SaveFile => dialog.save_file().map(|p| vec![p]),
+                FileDialogKind::PickFolder => dialog.pick_folder().map(|p| vec![p]),
+                FileDialogKind::PickFolders => dialog.pick_folders(),
+            }
         })
+        .flatten()
     }
 }

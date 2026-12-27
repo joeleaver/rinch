@@ -81,7 +81,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
 }
 
 /// Subclass the window and apply the extended styles once.
-pub(super) fn install(window: &dyn Window, no_activate: bool, tool_window: bool) {
+pub(crate) fn install(window: &dyn Window, no_activate: bool, tool_window: bool) {
     let Ok(handle) = window.window_handle() else {
         return;
     };

@@ -1,6 +1,6 @@
 //! The per-platform hotkey backends behind [`super::register`].
 //!
-//! A backend lives on the main thread (in `super::BACKEND`) and owns whatever
+//! A backend lives where [`super::host`] keeps it and owns whatever
 //! threads it needs. Every press, release and binding change goes to the
 //! main thread through [`super::report`].
 

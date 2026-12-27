@@ -46,6 +46,8 @@ use rinch_core::element::{WindowLevel, WindowProps};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::window::{Window, WindowAttributes};
 
+use super::event_host;
+
 /// The windowing system a window is created on. Each target constructs only
 /// its own variants outside the tests.
 #[allow(dead_code)]
@@ -61,28 +63,7 @@ pub(crate) enum Backend {
 impl Backend {
     /// The backend `event_loop` runs on.
     pub(crate) fn of(event_loop: &dyn ActiveEventLoop) -> Self {
-        let _ = event_loop;
-        #[cfg(target_os = "windows")]
-        {
-            Backend::Windows
-        }
-        #[cfg(target_os = "macos")]
-        {
-            Backend::MacOs
-        }
-        #[cfg(freedesktop)]
-        {
-            use winit::platform::wayland::ActiveEventLoopExtWayland;
-            if event_loop.is_wayland() {
-                Backend::Wayland
-            } else {
-                Backend::X11
-            }
-        }
-        #[cfg(not(any(target_os = "windows", target_os = "macos", freedesktop)))]
-        {
-            Backend::Other
-        }
+        event_host::platform::backend_of(event_loop)
     }
 }
 
@@ -217,10 +198,7 @@ pub(crate) fn new_event_loop() -> Result<EventLoop, crate::RunError> {
         return build_event_loop(
             try_x11,
             wayland_named,
-            || {
-                use winit::platform::x11::EventLoopBuilderExtX11;
-                EventLoop::builder().with_x11().build()
-            },
+            event_host::platform::new_x11_event_loop,
             EventLoop::new,
         )
         .map_err(start_error);
@@ -434,8 +412,15 @@ pub(crate) fn after_create_actions(steps: WindowSteps, always_on_top: bool) -> V
     actions
 }
 
-/// Adjust a freshly created window, then show it if it was created hidden.
+/// Adjust a freshly created window, then show it if it was created hidden:
+/// on the event thread, in one go.
 pub(crate) fn after_create(window: &dyn Window, steps: WindowSteps, always_on_top: bool) {
+    event_host::on_window(window, move |window| {
+        after_create_here(window, steps, always_on_top);
+    });
+}
+
+fn after_create_here(window: &dyn Window, steps: WindowSteps, always_on_top: bool) {
     for action in after_create_actions(steps, always_on_top) {
         match action {
             AfterCreate::WarnWayland => {
@@ -448,7 +433,7 @@ pub(crate) fn after_create(window: &dyn Window, steps: WindowSteps, always_on_to
                 }
             }
             AfterCreate::CheckLayerShell => {
-                if super::layer_shell::surface_kind_of(window)
+                if event_host::platform::surface_kind_of(window)
                     != super::layer_shell::WindowSurfaceKind::LayerShell
                     && !WAYLAND_WARNED.swap(true, Ordering::Relaxed)
                 {
@@ -465,16 +450,16 @@ pub(crate) fn after_create(window: &dyn Window, steps: WindowSteps, always_on_to
                 tool_window,
             } => {
                 #[cfg(target_os = "windows")]
-                win32::install(window, no_activate, tool_window);
+                event_host::platform::win32::install(window, no_activate, tool_window);
                 let _ = (no_activate, tool_window);
             }
             AfterCreate::MacPanel => {
                 #[cfg(target_os = "macos")]
-                macos::configure_panel(window);
+                event_host::platform::macos::configure_panel(window);
             }
             AfterCreate::MacPlacement { level, collection } => {
                 #[cfg(target_os = "macos")]
-                macos::place(window, level, collection);
+                event_host::platform::macos::place(window, level, collection);
                 let _ = (level, collection);
             }
             AfterCreate::X11Hints {
@@ -483,7 +468,9 @@ pub(crate) fn after_create(window: &dyn Window, steps: WindowSteps, always_on_to
                 sticky,
             } => {
                 #[cfg(freedesktop)]
-                if let Err(e) = x11::set_hints(window, no_input, skip_taskbar, sticky) {
+                if let Err(e) =
+                    event_host::platform::x11::set_hints(window, no_input, skip_taskbar, sticky)
+                {
                     tracing::warn!("Could not set the X11 overlay hints: {e}");
                 }
                 let _ = (no_input, skip_taskbar, sticky);
@@ -535,59 +522,8 @@ pub(crate) fn set_input_region(
     scale: f64,
     commit: bool,
 ) -> bool {
-    #[cfg(freedesktop)]
-    {
-        let px = rects.map(|r| crate::app::input_region::to_pixels(r, scale));
-        match x11::set_input_shape(window, px.as_deref()) {
-            Ok(true) => return true,
-            Ok(false) => {} // not an X11 window
-            Err(e) => {
-                tracing::warn!("Could not set the X11 input shape: {e}");
-                return false;
-            }
-        }
-        use winit::platform::wayland::WindowExtWayland;
-        // Surface-local logical px, the display's: CSS px times the zoom.
-        let logical = rects.map(|r| crate::app::input_region::to_pixels(r, crate::zoom::current()));
-        match window.set_input_region(logical.as_deref(), commit) {
-            Ok(()) => return true,
-            Err(winit::error::RequestError::NotSupported(_)) => {} // not Wayland
-            Err(e) => {
-                tracing::warn!("Could not set the Wayland input region: {e}");
-                return false;
-            }
-        }
-    }
-    let _ = (scale, commit);
-    let hittest = rects.is_none_or(|r| !r.is_empty());
-    if let Err(e) = window.set_cursor_hittest(hittest) {
-        if !hittest {
-            tracing::warn!("Click-through is not supported here: {e}");
-        }
-        return false;
-    }
-    rects.is_none_or(<[Rect]>::is_empty)
-}
-
-/// The window's outer (frame) top-left, in desktop pixels: where a window
-/// created `with_position` at it would be placed (issue #1546).
-///
-/// On X11 rinch reads it itself: winit's `outer_position` subtracts frame
-/// extents it cached when the window was created, before the window manager
-/// wrote `_NET_FRAME_EXTENTS`, so under KWin it answered the client's own
-/// top-left and every hide/show moved the window down by its title bar
-/// (measured on a private headless KWin + Xwayland). A window manager that
-/// publishes no `_NET_FRAME_EXTENTS` (none at all, or a twm-class one) gets
-/// winit's answer, which walks the parent windows. Elsewhere winit's answer;
-/// `None` where there is none (Wayland).
-pub(crate) fn outer_position(window: &dyn Window) -> Option<winit::dpi::PhysicalPosition<i32>> {
-    #[cfg(freedesktop)]
-    match x11::frame_origin(window) {
-        Ok(Some((x, y))) => return Some(winit::dpi::PhysicalPosition::new(x, y)),
-        Ok(None) => {} // not an X11 window, or no frame extents published
-        Err(e) => tracing::debug!("Could not read the X11 frame position: {e}"),
-    }
-    window.outer_position().ok()
+    let (physical, logical) = event_host::platform::region_px(rects, scale);
+    event_host::platform::set_input_region(window, physical, logical, commit)
 }
 
 /// The desktop rectangle of the X11 monitor whose RandR CRTC is `crtc`
@@ -595,7 +531,7 @@ pub(crate) fn outer_position(window: &dyn Window) -> Option<winit::dpi::Physical
 /// when it cannot be read.
 #[cfg(freedesktop)]
 pub(crate) fn x11_crtc_rect(crtc: u32) -> Option<(i32, i32, u32, u32)> {
-    match x11::crtc_rect(crtc) {
+    match event_host::platform::x11::crtc_rect(crtc) {
         Ok(rect) => rect,
         Err(e) => {
             tracing::debug!("Could not read the RandR CRTC {crtc}: {e}");
@@ -603,15 +539,6 @@ pub(crate) fn x11_crtc_rect(crtc: u32) -> Option<(i32, i32, u32, u32)> {
         }
     }
 }
-
-#[cfg(freedesktop)]
-mod x11;
-
-#[cfg(target_os = "macos")]
-mod macos;
-
-#[cfg(target_os = "windows")]
-mod win32;
 
 /// #1884: the RandR CRTC rectangles off a live X server (`$DISPLAY`), as
 /// `connected_monitors` reads them, against RandR's own monitor list. Read

@@ -253,7 +253,10 @@ impl RinchRuntime {
                 match raise_step(backend, w.layer.is_some(), token.as_deref()) {
                     Raise::Focus => window.raw().focus_window(),
                     Raise::ActivateWithToken(token) => {
-                        if !activate_with_token(window.raw(), token) {
+                        if !crate::shell::event_host::platform::activate_with_token(
+                            window.raw(),
+                            token,
+                        ) {
                             request_attention(window.raw());
                         }
                     }
@@ -564,24 +567,6 @@ pub(super) fn raise_step(backend: Backend, layer: bool, token: Option<&str>) -> 
 /// own surface, activated.
 fn request_attention(window: &dyn winit::window::Window) {
     window.request_user_attention(Some(winit::window::UserAttentionType::Informational));
-}
-
-/// Activate `window` with an xdg-activation `token` (the winit fork's
-/// `WindowExtWayland::activate_with_token`). False when it could not be
-/// sent: not a Wayland window, or a compositor without `xdg_activation_v1`.
-fn activate_with_token(window: &dyn winit::window::Window, token: &str) -> bool {
-    #[cfg(freedesktop)]
-    {
-        use winit::platform::wayland::WindowExtWayland;
-        match window
-            .activate_with_token(winit::window::ActivationToken::from_raw(token.to_string()))
-        {
-            Ok(()) => return true,
-            Err(e) => tracing::debug!("Could not activate the window with a token: {e}"),
-        }
-    }
-    let _ = (window, token);
-    false
 }
 
 #[cfg(test)]

@@ -130,8 +130,6 @@ fn wayland_frame_pacing() -> WaylandFramePacing {
 }
 
 /// Whether a registry advertising `interfaces` offers `wp_fifo_v1`.
-// Only the Wayland check (Linux and the BSDs) and the tests ask it.
-#[cfg_attr(not(freedesktop), allow(dead_code))]
 pub(crate) fn offers_fifo_v1<'a>(interfaces: impl IntoIterator<Item = &'a str>) -> bool {
     interfaces.into_iter().any(|i| i == "wp_fifo_manager_v1")
 }
@@ -140,15 +138,14 @@ pub(crate) fn offers_fifo_v1<'a>(interfaces: impl IntoIterator<Item = &'a str>) 
 /// winit fork's registry holds. Called when the event loop can create
 /// surfaces, before any window presents; nothing off Wayland.
 pub(crate) fn note_compositor(event_loop: &dyn winit::event_loop::ActiveEventLoop) {
-    #[cfg(freedesktop)]
-    if super::overlay_window::Backend::of(event_loop) == super::overlay_window::Backend::Wayland {
-        use winit::platform::wayland::ActiveEventLoopExtWayland;
-        let globals = event_loop.wayland_globals();
-        let fifo = offers_fifo_v1(globals.iter().map(|g| g.interface.as_str()));
+    use super::event_host::platform;
+    use super::overlay_window::Backend;
+    if platform::backend_of(event_loop) == Backend::Wayland {
+        let interfaces = platform::wayland_interfaces(event_loop);
+        let fifo = offers_fifo_v1(interfaces.iter().map(String::as_str));
         COMPOSITOR_FIFO.store(fifo, Ordering::SeqCst);
         tracing::debug!("rinch: the compositor offers wp_fifo_v1: {fifo} (#2669)");
     }
-    let _ = event_loop;
 }
 
 /// Whether presents to a surface are paced by frame callbacks: a Wayland
@@ -277,10 +274,8 @@ impl FramePacing {
 
 /// Whether `window` is a Wayland surface.
 fn is_wayland(window: &dyn Window) -> bool {
-    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    window
-        .window_handle()
-        .is_ok_and(|h| matches!(h.as_raw(), RawWindowHandle::Wayland(_)))
+    use super::event_host::platform::{WindowSystem, window_system_of};
+    window_system_of(window) == WindowSystem::Wayland
 }
 
 #[cfg(test)]

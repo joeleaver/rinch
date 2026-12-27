@@ -22,7 +22,7 @@ use std::cell::RefCell;
 use winit::window::WindowId;
 
 thread_local! {
-    // Windows live on the thread that made them, rinch's main thread.
+    // Windows live on the thread that made them, the event thread.
     static FAILED: RefCell<Vec<WindowId>> = const { RefCell::new(Vec::new()) };
 }
 

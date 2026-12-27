@@ -10,7 +10,7 @@ use winit::window::Window;
 /// the keyboard makes it key, and winit's view does not), and keep it on
 /// screen while its application is inactive, which for an overlay is
 /// always (`hidesOnDeactivate` is `YES` by default on a panel).
-pub(super) fn configure_panel(window: &dyn Window) {
+pub(crate) fn configure_panel(window: &dyn Window) {
     let Ok(handle) = window.window_handle() else {
         return;
     };
@@ -33,9 +33,9 @@ pub(super) fn configure_panel(window: &dyn Window) {
 }
 
 /// Set an exact window level and add collection behavior bits (#1549).
-/// The bits are merged into what the window has ([`super::mac::merge`]),
+/// The bits are merged into what the window has ([`crate::shell::overlay_window::mac::merge`]),
 /// dropping the ones they exclude, which AppKit would raise on.
-pub(super) fn place(window: &dyn Window, level: Option<isize>, collection: u64) {
+pub(crate) fn place(window: &dyn Window, level: Option<isize>, collection: u64) {
     let Ok(handle) = window.window_handle() else {
         return;
     };
@@ -56,7 +56,8 @@ pub(super) fn place(window: &dyn Window, level: Option<isize>, collection: u64) 
         }
         if collection != 0 {
             let current: usize = msg_send![ns_window, collectionBehavior];
-            let merged = super::mac::merge(current as u64, collection) as usize;
+            let merged =
+                crate::shell::overlay_window::mac::merge(current as u64, collection) as usize;
             let _: () = msg_send![ns_window, setCollectionBehavior: merged];
         }
     }
