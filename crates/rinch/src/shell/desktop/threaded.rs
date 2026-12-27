@@ -109,7 +109,6 @@ impl WgpuRenderer {
     /// new one is then no damage.
     pub(crate) fn keeps_split_pixels(&self, id: usize, size: (u32, u32)) -> bool {
         self.split.kept_extents(id) == Some(size)
-            && self.split.kept_straight_alpha(id) == Some(true)
     }
 
     /// Give the presenter thread the UI texture as it is now: copy what

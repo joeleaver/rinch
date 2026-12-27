@@ -276,15 +276,6 @@ impl SplitFrame {
             .map(|k| k.extents)
     }
 
-    /// Whether a kept slice was made for straight alpha, by id.
-    #[cfg(feature = "gpu-renderer")]
-    pub(crate) fn kept_straight_alpha(&self, id: usize) -> Option<bool> {
-        self.kept
-            .iter()
-            .find(|k| k.surface_id == id)
-            .map(|k| k.straight_alpha)
-    }
-
     /// The kept `RenderSurface`s whose texture is no longer the size the
     /// slice was made for (the image atlas's share moved, #1768): their
     /// `extents` and image transform are stale, so the runtime marks them

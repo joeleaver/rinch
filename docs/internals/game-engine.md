@@ -98,6 +98,14 @@ Pins: `render_surface/free_answers_3894_tests.rs` (wgpu's no-op backend) and
   surface is placed by its pixels, `submit_frame` copies outside the lock into a spare buffer; the
   last `PlacedPixels` drops the spare. A surface drawn in the scene (refused) still takes a paint
   for each frame, as does a texture that is read back.
+- **A frame that comes during a paint** (CPU or texture), after the paint looked at its surface: the
+  mailbox still has the places of the frame before, so it notes the news (`Places::news`), and
+  `Mailbox::put_frame` answers the surfaces whose news the new places do not suit (another size or
+  kind, or no longer placed). `hand_to_thread` asks for a paint for those, so a producer that
+  submits once and stops ends with the exact picture.
+- **A surface with a GPU render callback** is never placed by its pixels, though its buffer keeps the
+  last CPU frame. That frame marks the surface as damage at each paint, which is also what splits it
+  again: a slice made for CPU frames (straight alpha) does not suit the callback's premultiplied image.
 - **Not seen** (`WindowEvent::Occluded`, minimised): nothing is presented or taken, `is_visible()` is
   false, and the thread itself frees one waiting texture of each surface a second.
 - **Closing** (`rinch_runtime/closing.rs`): hide and close send `Stop` and keep the OS window in a list
@@ -111,9 +119,9 @@ Pins: `render_surface/free_answers_3894_tests.rs` (wgpu's no-op backend) and
   `commit: false` for input regions, once the region's frame is taken, and sends `Commit`.
 - **Submits and configures** go through `gpu_submit`, like everything else.
 
-Pins: `shell/presenter/{thread,ring,stuck}_tests.rs` (a target the test leads step by step),
+Pins: `shell/presenter/{thread,ring,stuck,cpu_frame}_tests.rs` (a target the test leads step by step),
 `shell/rinch_runtime/{presenting,closing}_tests.rs` (a fake OS window, wgpu's no-op backend), and
-`rinch_runtime/paint/{stuck,presenter_picture}_3894_tests.rs` (`gpu_`, lavapipe). By hand:
+`rinch_runtime/paint/{stuck,presenter_picture,cpu_frames}_3894_tests.rs` (`gpu_`, lavapipe). By hand:
 `examples/gpu-surface --presenter-thread` with `--stuck` or `--slow`.
 
 **A press on a surface keeps the pointer** (#1502), on desktop and the web: its moves

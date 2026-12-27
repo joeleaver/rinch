@@ -307,8 +307,11 @@ fn a_placed_surfaces_writer_copies_outside_the_lock() {
     drop(reading);
 
     // Placed no more: one buffer again.
+    let before = Arc::downgrade(&next.newest(None).1.unwrap().pixels);
     let last = write(9);
+    assert!(before.upgrade().is_some(), "kept for the next frame");
     drop(next);
+    assert!(before.upgrade().is_none(), "freed");
     let copied = copies();
     assert_eq!(write(10), last);
     assert_eq!(write(11), last);

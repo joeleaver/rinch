@@ -151,13 +151,7 @@ impl ShellWindow {
                 image.alpha_type = peniko::ImageAlphaType::Alpha;
             }
         }
-        let mut stale = renderer.split_stale_ids();
-        // A slice made for the surface's CPU frames is not this image's.
-        stale.extend(gpu_images.iter().filter_map(|(id, image)| {
-            let straight = image.alpha_type == peniko::ImageAlphaType::Alpha;
-            let kept = renderer.split.kept_straight_alpha(*id)?;
-            (kept != straight).then_some(*id)
-        }));
+        let stale = renderer.split_stale_ids();
         drawn_surfaces.extend(gpu_images.keys().copied());
         self.app.note_render_surface_ids(drawn_surfaces);
         // A surface the window composites split (#1865) is not damage: its new

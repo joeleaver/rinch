@@ -353,10 +353,11 @@ fn publish(surface: &RenderSurfaceHandle, size: (u32, u32), seed: u8) {
     assert!(surface.gpu_registrar().publish(frame).is_ok());
 }
 
-/// Every surface gives a frame of another size, and once more one of the size
-/// before while the interface paints for that: after its paint looked, before
-/// the thread has what it painted. Nothing is submitted after it, and the
-/// picture ends as it is in line; for CPU frames and for textures.
+/// Every surface gives a frame of another size, and one paint makes it right.
+/// Then once more, and while the interface paints for that one, one of the size
+/// before: after its paint looked, before the thread has what it painted.
+/// Nothing is submitted after it, and the picture ends as it is in line; for
+/// CPU frames and for textures.
 #[test]
 #[ignore = "needs a GPU adapter"]
 fn gpu_a_frame_that_comes_during_a_paint_ends_up_right_3894() {
@@ -373,21 +374,29 @@ fn gpu_a_frame_that_comes_during_a_paint_ends_up_right_3894() {
                 give(surface, size, seed + more);
             }
         };
-        give_all(FIRST, 90);
+        give_all(OTHER, 30);
+        let other = window.in_line();
+        give_all(OTHER, 90);
         let last = window.in_line();
 
         give_all(FIRST, 30);
         let shown = window.start_thread();
-        window.paint();
-        drop(shown.recv_timeout(LONG).expect("a picture"));
+        for _ in 0..3 {
+            window.paint();
+            drop(shown.recv_timeout(LONG).expect("a picture"));
+        }
         give_all(OTHER, 30);
+        assert!(window.asked() > 0, "{what}: another size takes a paint");
+        window.paint();
+        until(&shown, &other, &format!("{what} of another size"));
+        give_all(FIRST, 30);
         assert!(window.asked() > 0, "{what}: another size takes a paint");
         let done = Arc::new(AtomicBool::new(false));
         read_probe::set(Some(Box::new({
             let done = done.clone();
             move |point| {
                 if point == Point::Painted && !done.swap(true, Ordering::SeqCst) {
-                    give_all(FIRST, 90);
+                    give_all(OTHER, 90);
                 }
             }
         })));
@@ -485,6 +494,28 @@ fn gpu_a_layered_viewports_cpu_frames_need_no_paint_3894() {
     }
 }
 
+/// One `RenderSurface` alone changes size, with nothing else to repaint.
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn gpu_a_cpu_frame_of_another_size_takes_one_paint_3894() {
+    let _p = presenting_lock();
+    let mut window = Window::new(false);
+    let inline = window.surfaces[2].writer();
+    submit(&inline, (60, 20), 90);
+    let last = window.in_line();
+    submit(&inline, (80, 80), 30);
+    let shown = window.start_thread();
+    for _ in 0..3 {
+        window.paint();
+        drop(shown.recv_timeout(LONG).expect("a picture"));
+    }
+    submit(&inline, (60, 20), 90);
+    assert!(window.asked() > 0);
+    window.paint();
+    until(&shown, &last, "another size");
+    window.stop_thread(shown);
+}
+
 /// A surface that gave CPU frames, or textures, gets a GPU render callback:
 /// that is what it shows, and its slice was made for colour not multiplied by
 /// its alpha, which the callback's is.
@@ -501,8 +532,11 @@ fn gpu_a_surface_that_changes_to_a_callback_shows_its_frames_3894() {
             submit(&inline.writer(), (80, 80), 30);
         }
         let shown = window.start_thread();
-        window.paint();
-        drop(shown.recv_timeout(LONG).expect("a picture"));
+        // More than one: the first repaint everything.
+        for _ in 0..3 {
+            window.paint();
+            drop(shown.recv_timeout(LONG).expect("a picture"));
+        }
         assert!(window.renderer().split_surface_ids().contains(&inline.id()));
         // Half of a green.
         inline.set_gpu_render_callback(|f| clear_to(f, [0, 64, 0, 128]));

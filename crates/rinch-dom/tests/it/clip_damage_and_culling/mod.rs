@@ -42,6 +42,7 @@ mod positioned_row_cull_1719_tests;
 mod read_only_highlight_tests;
 #[cfg(feature = "software-renderer")]
 mod selection_highlight_tiling_1106_tests;
+mod split_cpu_frames_3894_tests;
 mod split_surface_painter_1865_tests;
 #[cfg(feature = "software-renderer")]
 mod stacking_tests;
