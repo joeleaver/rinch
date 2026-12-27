@@ -1223,9 +1223,15 @@ the transition diff, the transition and animation specs, an animation's
 implicit stops (#2059). Each tick that moves such a sample — the raw
 `transition::tick_transitions` / `animation::tick_animations` included — puts
 its node on `Animations::animated_recascade` (`transition_cascade_nodes` /
-`animation_cascade_nodes`, including the tick that finishes it, whose restyle
-drops the samples), the next `resolve_layout` restyles it, and Stylo's
-child-cascade rule carries the change down. A transition or animation the
+`animation_cascade_nodes`), the next `resolve_layout` restyles it, and Stylo's
+child-cascade rule carries the change down. The tick that finishes one is
+included: its restyle drops the samples, or, for an animation that fills
+forwards, hands down the fill. So **both lists are read before the tick** and
+narrowed afterwards to the nodes it wrote. That tick removes a finished
+transition and settles a filling animation, and `animation_cascade_nodes`
+leaves settled ones out, so that a held fill costs no cascade on later ticks.
+Read after the tick (#3318 until #3912), the list missed the fill, and the
+children kept the last sample before the end. A transition or animation the
 cascade itself starts or ends is put on `Animations::animated_recascade`, and
 `resolve_layout` cascades those once more in the same frame — so the frame a
 `color` transition starts in hands its children the *start* colour, not one
