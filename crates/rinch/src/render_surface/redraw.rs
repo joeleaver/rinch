@@ -171,18 +171,46 @@ pub(super) fn present_frame(surface: usize, kind: FrameKind) -> bool {
         .is_some_and(|presenter| presenter.surface_frame(surface, kind))
 }
 
+/// `surface` sets the pace of its window from now on, or no longer.
+#[cfg(feature = "gpu-renderer")]
+pub(super) fn pace_changed(surface: usize) {
+    if let Some(presenter) = window_of_surface(surface).and_then(presenter_of) {
+        presenter.pace_changed();
+    }
+}
+
+/// Whether `window` has not been hidden.
+#[cfg(feature = "windowing")]
+fn has_window(window: Option<u64>) -> bool {
+    REDRAW_CALLBACKS
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|(w, _)| *w == window)
+}
+
+/// The status of `surface` in the window that shows it; `None` when no
+/// window's last paint did.
+#[cfg(feature = "windowing")]
+pub(super) fn status_in_window(surface: usize) -> Option<SurfaceStatus> {
+    let window = window_of_surface(surface)?;
+    if !has_window(window) {
+        return Some(SurfaceStatus::Hidden);
+    }
+    #[cfg(feature = "gpu-renderer")]
+    if let Some(presenter) = presenter_of(window) {
+        return Some(presenter.status(surface));
+    }
+    Some(SurfaceStatus::InScene(InSceneReason::NoPresenterThread))
+}
+
 /// Whether the window whose last paint showed `surface` is shown: a hidden
 /// one has no redraw callback, and one with a presenter thread is not shown
 /// while the system says it is minimised or covered.
 #[cfg(feature = "gpu-renderer")]
 pub(super) fn surface_shown(surface: usize) -> bool {
     window_of_surface(surface).is_some_and(|window| {
-        let has_window = REDRAW_CALLBACKS
-            .lock()
-            .unwrap()
-            .iter()
-            .any(|(w, _)| *w == window);
-        has_window && presenter_of(window).is_none_or(|p| p.is_visible())
+        has_window(window) && presenter_of(window).is_none_or(|p| p.is_visible())
     })
 }
 

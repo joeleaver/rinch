@@ -66,6 +66,7 @@ fn a_render_surface_in_an_embedded_context_is_sized_driven_and_painted() {
                 wrap.set_attribute("style", "width: 101px; height: 33px;");
                 let rs = RenderSurface {
                     surface: Some(mounted),
+                    ..Default::default()
                 }
                 .render(scope, &[]);
                 wrap.append_child(&rs);

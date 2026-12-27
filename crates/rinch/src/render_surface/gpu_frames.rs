@@ -208,6 +208,37 @@ pub(crate) fn collect_registered_images(ids: &[usize]) -> Vec<(usize, TextureSou
     })
 }
 
+/// Why surface `id` takes a paint for each frame wherever it is: what draws
+/// it, or what its newest frame is. `max_side`: the largest a texture can be.
+#[cfg(feature = "gpu-renderer")]
+pub(crate) fn needs_paint(id: usize, max_side: u32) -> Option<InSceneReason> {
+    SURFACE_REGISTRY.with(|reg| {
+        let reg = reg.borrow();
+        let surface = reg.iter().find(|s| s.id == id)?;
+        if surface.gpu_render_callback.borrow().is_some()
+            || surface.render_callback.borrow().is_some()
+        {
+            return Some(InSceneReason::RenderCallback);
+        }
+        let inline = is_inline_surface(surface);
+        let suits = match surface
+            .texture_slot
+            .newest_is(|texture| !inline || draws_as_image(texture))
+        {
+            Some(suits) => suits,
+            None => {
+                let buf = surface.buffer.lock().unwrap();
+                if buf.pixels.is_empty() {
+                    return Some(InSceneReason::NoFrame);
+                }
+                let side = 1..=max_side;
+                side.contains(&buf.width) && side.contains(&buf.height)
+            }
+        };
+        (!suits).then_some(InSceneReason::UnsuitableFrame)
+    })
+}
+
 /// The texture slot of surface `id`, for the frames that place it (#3894).
 #[cfg(feature = "gpu-renderer")]
 pub(crate) fn texture_slot_of(id: usize) -> Option<Arc<super::TextureSlot>> {

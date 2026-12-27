@@ -66,6 +66,7 @@ fn component(scope: &mut RenderScope) -> NodeHandle {
     right.set_attribute("style", &place(BOXES[2]));
     let surface = RenderSurface {
         surface: INLINE.with(|s| s.borrow().clone()),
+        ..Default::default()
     };
     right.append_child(&surface.render(scope, &[]));
     root.append_child(&right);

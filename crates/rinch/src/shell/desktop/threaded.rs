@@ -10,7 +10,7 @@ use rinch_dom::paint::SurfacePixelData;
 use super::WgpuRenderer;
 #[cfg(test)]
 use crate::render_surface::read_probe;
-use crate::render_surface::{PlaceSource, PlacedPixels, Placement};
+use crate::render_surface::{InSceneReason, PlaceSource, PlacedPixels, Placement};
 use crate::shell::presenter::{
     Painted, PlacedAt, PresenterThread, StoppingPresenter, SurfacePlace, UiFrame, UiRing,
 };
@@ -151,7 +151,7 @@ impl WgpuRenderer {
 
     /// Have `frame` show the app's textures from their slots, the newest at
     /// each composite, and not the ones this paint held.
-    fn place_surfaces(&self, frame: &mut UiFrame) {
+    fn place_surfaces(&mut self, frame: &mut UiFrame) {
         frame.generation = self
             .texture_holds
             .iter()
@@ -186,6 +186,7 @@ impl WgpuRenderer {
                     )),
                     painted_for: (texture.width, texture.height),
                     at,
+                    shared: crate::render_surface::shared_of(*id)?,
                 })
             })
             .collect();
@@ -203,9 +204,15 @@ impl WgpuRenderer {
                 )),
                 painted_for: place.size,
                 at,
+                shared: crate::render_surface::shared_of(place.id)?,
             })
         });
         frame.surfaces.extend(pixels);
+        // A placed one's frames take no paint, unless a paint draws them.
+        frame.in_scene = std::mem::take(&mut self.in_scene);
+        frame.in_scene.retain(|(id, why)| {
+            *why == InSceneReason::RenderCallback || !frame.surfaces.iter().any(|p| p.id == *id)
+        });
         if let Some(split) = &mut frame.split {
             split.forget_live(frame.surfaces.iter().map(|place| place.id));
         }

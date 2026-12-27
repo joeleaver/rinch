@@ -141,6 +141,7 @@ pub struct GpuTextureRegistrar {
     pub(super) surface_id: usize,
     /// The interface thread the surface is on.
     pub(super) home: rinch_core::HostThread,
+    pub(super) shared: Arc<SurfaceShared>,
 }
 
 #[cfg(feature = "gpu-renderer")]

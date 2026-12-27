@@ -115,6 +115,7 @@ fn invoke_render_callbacks_where(wanted: impl Fn(usize) -> bool, gpu_images: boo
                             needs_redraw: surface.needs_redraw.clone(),
                             surface_id: surface.id,
                             home: surface.home,
+                            shared: surface.shared.clone(),
                         };
                         callback(&writer, w, h);
                     }

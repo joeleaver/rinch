@@ -25,6 +25,7 @@ impl Painter for VelloPainter {
         self.slicing = None;
         self.coarse_curves = false;
         self.routing = false;
+        self.refused.clear();
         self.reads_backdrop = false;
         #[cfg(feature = "glyph-atlas")]
         {
@@ -364,6 +365,13 @@ impl Painter for VelloPainter {
                 crate::paint::painter::Refusal::Unsupported,
             ),
         };
+        if let crate::paint::painter::SplitVerdict::InScene(why) = verdict {
+            self.refused.push(crate::paint::painter::RefusedSplit {
+                surface_id: split.surface_id,
+                ink: split.ink,
+                why,
+            });
+        }
         self.routing |= verdict == crate::paint::painter::SplitVerdict::Split;
         verdict
     }

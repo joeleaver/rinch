@@ -292,10 +292,21 @@ pub fn game_viewport(__scope: &mut RenderScope, name: &str) -> NodeHandle {
 pub struct GameViewport {
     /// Name used to query this viewport's rect via [`RinchContext::viewport_rect`].
     pub name: String,
+    /// `true` has the viewport's render surface, made before or after, set the
+    /// pace of its window, as
+    /// [`RenderSurfaceHandle::set_pace`](crate::render_surface::RenderSurfaceHandle::set_pace)
+    /// does. `false` leaves the handle's own setting alone. No effect in an
+    /// embedded context.
+    pub pace: bool,
 }
 
 impl rinch_core::Component for GameViewport {
     fn render(&self, scope: &mut RenderScope, _children: &[NodeHandle]) -> NodeHandle {
+        if self.pace {
+            crate::render_surface::mount_pacing_viewport(&self.name);
+            let name = self.name.clone();
+            scope.on_cleanup(move || crate::render_surface::unmount_pacing_viewport(&name));
+        }
         game_viewport(scope, &self.name)
     }
 }

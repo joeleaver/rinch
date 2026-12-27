@@ -22,6 +22,7 @@ fn new_surface_handle(id: usize, viewport_name: String, is_video: bool) -> Rende
     RenderSurfaceHandle {
         id,
         home: rinch_core::HostThread::current(),
+        shared: Arc::default(),
         buffer: Arc::new(Mutex::new(SurfaceBuffer {
             pixels: Arc::new(Vec::new()),
             width: 0,
@@ -170,8 +171,10 @@ impl Drop for SurfaceLease {
 fn create_named_surface(viewport_name: &str, is_video: bool) -> RenderSurfaceHandle {
     let id = next_surface_id();
     let handle = new_surface_handle(id, viewport_name.to_string(), is_video);
-    #[cfg(feature = "gpu-renderer")]
-    handle.texture_slot.set_mounted(true);
+    handle.set_mounted(true);
+    if viewport_paces(viewport_name) {
+        handle.shared.set_pace(true);
+    }
 
     SURFACE_REGISTRY.with(|reg| {
         reg.borrow_mut().push(handle.clone());
@@ -192,8 +195,7 @@ pub fn mount_render_surface(handle: &RenderSurfaceHandle) {
             reg.push(handle.clone());
         }
     });
-    #[cfg(feature = "gpu-renderer")]
-    handle.texture_slot.set_mounted(true);
+    handle.set_mounted(true);
 }
 
 /// Unregister a render surface by ID (unmount).
@@ -213,9 +215,8 @@ pub fn unregister_render_surface(id: usize) {
         let at = reg.iter().position(|s| s.id == id)?;
         Some(reg.remove(at))
     });
-    #[cfg(feature = "gpu-renderer")]
     if let Some(surface) = &removed {
-        surface.texture_slot.set_mounted(false);
+        surface.set_mounted(false);
     }
     #[cfg(feature = "windowing")]
     if removed.is_some() {

@@ -69,6 +69,7 @@ fn page() -> Page {
                     );
                     let surface = RenderSurface {
                         surface: Some(surface.clone()),
+                        ..Default::default()
                     };
                     holder.append_child(&surface.render(scope, &[]));
                     holder

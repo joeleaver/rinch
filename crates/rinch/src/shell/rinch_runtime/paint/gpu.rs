@@ -3,7 +3,7 @@
 
 use super::*;
 #[cfg(feature = "gpu-renderer")]
-use crate::shell::desktop::PixelPlace;
+use crate::{render_surface::InSceneReason, shell::desktop::PixelPlace};
 
 impl ShellWindow {
     #[cfg(feature = "gpu-renderer")]
@@ -490,6 +490,17 @@ impl ShellWindow {
             }
             renderer.split.set_base_views(Default::default());
             split_uploads.clear();
+        }
+        if threaded {
+            let max_side = renderer.device.limits().max_texture_dimension_2d;
+            renderer.in_scene = surfaces
+                .iter()
+                .filter_map(|&id| {
+                    let why = crate::render_surface::needs_paint(id, max_side)
+                        .or_else(|| self.app.split_refusal(id).map(InSceneReason::from))?;
+                    Some((id, why))
+                })
+                .collect();
         }
         // The input region of this frame's layout, staged for the commit its
         // present makes (#2741); committed alone if nothing is presented. Before `last_gpu_frame`,

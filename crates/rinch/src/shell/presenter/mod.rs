@@ -32,6 +32,9 @@ mod cpu_frame_tests;
 mod frame_copies;
 mod handle;
 mod mailbox;
+mod pacing;
+#[cfg(test)]
+mod pacing_tests;
 mod picture;
 mod present;
 #[cfg(test)]

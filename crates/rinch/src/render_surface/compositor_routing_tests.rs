@@ -93,6 +93,7 @@ pub(super) fn surface_app(
         wrap.set_attribute("style", style);
         let node = RenderSurface {
             surface: Some(mounted.clone()),
+            ..Default::default()
         }
         .render(scope, &[]);
         wrap.append_child(&node);
@@ -280,6 +281,7 @@ pub(super) fn element_page(
         w.set_attribute("style", wrap);
         let node = RenderSurface {
             surface: Some(mounted.clone()),
+            ..Default::default()
         }
         .render(scope, &[]);
         w.append_child(&node);

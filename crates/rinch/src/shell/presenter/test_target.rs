@@ -11,7 +11,9 @@ use super::picture::{Lease, Picture};
 use super::thread::{Presented, Target};
 use super::{Painted, PlacedAt, SurfacePlace, UiFrame, UiRing};
 use crate::composited_frame::FrameAlpha;
-use crate::render_surface::{PlaceSource, PlacedPixels, Placement, TextureSlot, pixel_buffer_of};
+use crate::render_surface::{
+    PlaceSource, PlacedPixels, Placement, TextureSlot, pixel_buffer_of, shared_of,
+};
 use crate::shell::desktop::{GpuHandle, gpu_generation};
 
 /// Longer than anything here takes: a test that waits for more is stuck.
@@ -218,8 +220,10 @@ pub(super) fn frame(gpu: &GpuHandle, size: (u32, u32), slots: &[Arc<TextureSlot>
                 source: PlaceSource::Texture(Placement::new(slot.clone())),
                 painted_for: (4, 4),
                 at: PlacedAt::Split,
+                shared: Arc::default(),
             })
             .collect(),
+        in_scene: Vec::new(),
     }
 }
 
@@ -231,6 +235,7 @@ pub(super) fn pixel_place(id: usize) -> SurfacePlace {
         source: PlaceSource::Pixels(PlacedPixels::new(buffer)),
         painted_for: (4, 4),
         at: PlacedAt::Split,
+        shared: shared_of(id).expect("mounted"),
     }
 }
 

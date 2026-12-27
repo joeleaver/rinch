@@ -14,7 +14,9 @@ use std::time::{Duration, Instant};
 
 use super::UiFrame;
 use super::picture::Picture;
-use crate::render_surface::{FrameKind, NewsSource, TextureSlot};
+use crate::render_surface::{
+    FrameKind, InSceneReason, NewsSource, SurfaceShared, SurfaceStatus, TextureSlot,
+};
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     // Only swaps happen under these locks: a panic leaves no half state.
@@ -29,8 +31,10 @@ pub(crate) type Wake = Box<dyn Fn() + Send + Sync>;
 pub(super) struct Inbox {
     /// The newest interface frame.
     pub(super) frame: Option<UiFrame>,
-    /// A surface the frames place has a new frame.
-    pub(super) surface: bool,
+    /// The surfaces, of those the frames place, that have a new frame.
+    pub(super) surfaces: Vec<usize>,
+    /// Another surface sets the pace, or none does any more.
+    pub(super) pace: bool,
     /// The window's size, as the event thread last heard it.
     pub(super) size: Option<(u32, u32)>,
     /// Whether the window can be seen.
@@ -45,7 +49,8 @@ pub(super) struct Inbox {
 impl Inbox {
     fn is_empty(&self, with_frame: bool) -> bool {
         !(with_frame && self.frame.is_some()
-            || self.surface
+            || !self.surfaces.is_empty()
+            || self.pace
             || self.size.is_some()
             || self.visible.is_some()
             || self.vsync.is_some()
@@ -61,6 +66,7 @@ struct Placed {
     source: NewsSource,
     /// The size of the surface's own frame that this one was painted for.
     size: (u32, u32),
+    shared: Arc<SurfaceShared>,
 }
 
 /// What the newest frame places, and what was said of it.
@@ -69,6 +75,8 @@ struct Places {
     surfaces: Vec<Placed>,
     /// The surfaces that have had news since that frame was given.
     news: Vec<(usize, FrameKind)>,
+    /// [`UiFrame::in_scene`].
+    in_scene: Vec<(usize, InSceneReason)>,
 }
 
 impl Places {
@@ -77,6 +85,16 @@ impl Places {
             .iter()
             .find(|p| p.id == surface && p.source.kind() == kind)
             .map(|p| (p.source.clone(), p.size))
+    }
+
+    /// The surface that sets the pace: of those that would, the one asked last.
+    fn pacer(&self) -> Option<usize> {
+        self.surfaces
+            .iter()
+            .map(|p| (p.shared.pace(), p.id))
+            .filter(|(pace, _)| *pace > 0)
+            .max()
+            .map(|(_, id)| id)
     }
 }
 
@@ -90,6 +108,8 @@ pub(crate) struct Mailbox {
     placed: Mutex<Places>,
     /// The event thread said the window cannot be seen.
     unseen: AtomicBool,
+    /// The presenter shows nothing more: its device is lost, or it has ended.
+    done: AtomicBool,
 }
 
 impl Mailbox {
@@ -122,15 +142,22 @@ impl Mailbox {
                 id: place.id,
                 source: place.source.news(),
                 size: place.painted_for,
+                shared: place.shared.clone(),
             })
             .collect();
         let places = Places {
             surfaces,
             news: Vec::new(),
+            in_scene: frame.in_scene.clone(),
         };
+        let pacer = places.pacer();
         let before = std::mem::replace(&mut *lock(&self.placed), places);
+        let pace = before.pacer() != pacer;
         let mut replaced = None;
-        self.tell(|inbox| replaced = inbox.frame.replace(frame));
+        self.tell(|inbox| {
+            replaced = inbox.frame.replace(frame);
+            inbox.pace |= pace;
+        });
         // News from here on is answered for `frame`.
         let mut stale: Vec<usize> = before
             .news
@@ -177,8 +204,47 @@ impl Mailbox {
         let Some((source, painted_for)) = found else {
             return false;
         };
-        self.tell(|inbox| inbox.surface = true);
+        self.tell(|inbox| {
+            if !inbox.surfaces.contains(&surface) {
+                inbox.surfaces.push(surface);
+            }
+        });
         source.newest_size() == Some(painted_for)
+    }
+
+    /// The surface of the newest frame that sets the pace.
+    pub(crate) fn pacer(&self) -> Option<usize> {
+        lock(&self.placed).pacer()
+    }
+
+    /// Have the presenter look at [`Self::pacer`] again.
+    pub(crate) fn pace_changed(&self) {
+        self.tell(|inbox| inbox.pace = true);
+    }
+
+    /// How the next frame of `surface`, which this window shows, reaches the
+    /// screen.
+    pub(crate) fn status(&self, surface: usize) -> SurfaceStatus {
+        if !self.is_visible() {
+            return SurfaceStatus::Hidden;
+        }
+        if self.done.load(Ordering::Acquire) {
+            return SurfaceStatus::InScene(InSceneReason::NoPresenterThread);
+        }
+        let places = lock(&self.placed);
+        if let Some((_, why)) = places.in_scene.iter().find(|(id, _)| *id == surface) {
+            return SurfaceStatus::InScene(*why);
+        }
+        if places.surfaces.iter().any(|p| p.id == surface) {
+            SurfaceStatus::Presented
+        } else {
+            SurfaceStatus::Hidden
+        }
+    }
+
+    /// The presenter shows nothing more.
+    pub(crate) fn note_done(&self) {
+        self.done.store(true, Ordering::Release);
     }
 
     /// The texture slots the newest frame places.

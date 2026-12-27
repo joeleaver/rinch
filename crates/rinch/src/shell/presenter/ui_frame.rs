@@ -8,7 +8,7 @@ use wgpu::Texture;
 
 use super::ui_ring::UiSlot;
 use super::uploads::Uploads;
-use crate::render_surface::{PlaceSource, TextureSource};
+use crate::render_surface::{InSceneReason, PlaceSource, SurfaceShared, TextureSource};
 use crate::shell::desktop::GpuTextureLayer;
 use crate::shell::split_frame::{LiveTextures, SplitSnapshot};
 
@@ -44,6 +44,8 @@ pub(crate) struct UiFrame {
     /// The surfaces whose newest texture, or CPU frame, is read at each
     /// composite, in place of the one the frame was painted with.
     pub(crate) surfaces: Vec<SurfacePlace>,
+    /// The surfaces this frame shows whose next frame takes a paint, and why.
+    pub(crate) in_scene: Vec<(usize, InSceneReason)>,
 }
 
 /// Where a frame shows a surface.
@@ -65,6 +67,7 @@ pub(crate) struct SurfacePlace {
     /// stretched to the same place.
     pub(crate) painted_for: (u32, u32),
     pub(crate) at: PlacedAt,
+    pub(crate) shared: Arc<SurfaceShared>,
 }
 
 /// The textures of the placed surfaces one composite reads; the app's are

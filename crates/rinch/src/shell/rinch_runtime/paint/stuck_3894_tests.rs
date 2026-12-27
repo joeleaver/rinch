@@ -1,19 +1,21 @@
 //! #3894 on a real adapter (CI's `test-gpu (lavapipe)`): what a window with a
 //! presenter thread shows while its interface thread is stuck, or slow.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel, sync_channel};
 use std::time::{Duration, Instant};
 
 use super::*;
+use crate::embed::GameViewport;
 use crate::render_surface::compositor_routing_tests::{presenting_lock, test_gpu};
 use crate::render_surface::{
-    GpuTextureRegistrar, REDRAW_CALLBACK_TEST_LOCK, SurfaceTexture, clear_redraw_callback,
-    create_render_surface_with_name, forget_window_surfaces, set_presenter, set_redraw_callback,
-    unregister_render_surface,
+    GpuTextureRegistrar, REDRAW_CALLBACK_TEST_LOCK, SurfaceStatus, SurfaceTexture,
+    clear_redraw_callback, create_render_surface_with_name, forget_window_surfaces, set_presenter,
+    set_redraw_callback, unregister_render_surface,
 };
 use crate::shell::desktop::gpu_generation;
+use rinch_core::Component;
 
 const SIZE: (u32, u32) = (200, 100);
 /// A pass takes a second or two.
@@ -24,14 +26,19 @@ const BLUES: [u8; 2] = [40, 200];
 
 thread_local! {
     static BOX: RefCell<Option<NodeHandle>> = const { RefCell::new(None) };
+    static PACED: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Two viewports side by side, a translucent box over the middle of both.
+/// [`PACED`]: the left one sets the pace.
 fn component(scope: &mut RenderScope) -> NodeHandle {
     let root = scope.create_element("div");
     for (name, x) in NAMES.iter().zip([0, 100]) {
-        let viewport = scope.create_element("div");
-        viewport.set_attribute("data-viewport", name);
+        let viewport = GameViewport {
+            name: name.to_string(),
+            pace: x == 0 && PACED.with(|p| p.get()),
+        }
+        .render(scope, &[]);
         viewport.set_attribute(
             "style",
             &format!("position: absolute; left: {x}px; top: 0; width: 100px; height: 100px"),
@@ -67,10 +74,12 @@ enum Do {
 /// The interface thread: two surfaces, and, once each has a frame, a window
 /// with a presenter thread, painted once.
 fn interface(
+    paced: bool,
     shown_to: std::sync::mpsc::SyncSender<wgpu::Texture>,
     registrars: Sender<GpuTextureRegistrar>,
     told: Receiver<Do>,
 ) {
+    PACED.with(|p| p.set(paced));
     let gpu = test_gpu();
     let surfaces = NAMES.map(create_render_surface_with_name);
     for surface in &surfaces {
@@ -98,8 +107,9 @@ fn interface(
     let mailbox = r.thread.as_ref().expect("a thread").mailbox().clone();
     rt.main.renderer = Some(r);
     set_redraw_callback(None, Arc::new(|| {}));
-    set_presenter(None, Some(mailbox));
+    set_presenter(None, Some(mailbox.clone()));
     rt.main.paint_gpu_at(1.0, SIZE).unwrap();
+    assert_eq!(mailbox.pacer(), paced.then(|| surfaces[0].id()));
     while let Ok(Do::Update(green, busy)) = told.recv() {
         BOX.with(|b| {
             let over = b.borrow();
@@ -257,6 +267,18 @@ impl Screen {
 #[test]
 #[ignore = "needs a GPU adapter"]
 fn gpu_two_viewports_go_on_while_the_interface_is_stuck_3894() {
+    two_viewports(false);
+}
+
+/// The same with the left one setting the pace: neither producer waits for
+/// good for a texture, and the interface's frames come through.
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn gpu_two_viewports_one_pacing_go_on_while_the_interface_is_stuck_3894() {
+    two_viewports(true);
+}
+
+fn two_viewports(paced: bool) {
     let _p = presenting_lock();
     let _redraw = REDRAW_CALLBACK_TEST_LOCK
         .lock()
@@ -265,12 +287,14 @@ fn gpu_two_viewports_go_on_while_the_interface_is_stuck_3894() {
     let (shown_to, shown) = sync_channel(0);
     let (tell, told) = channel::<Do>();
     let (registrars, given) = channel();
-    let window = std::thread::spawn(move || interface(shown_to, registrars, told));
+    let window = std::thread::spawn(move || interface(paced, shown_to, registrars, told));
     let mut stops: Vec<Sender<()>> = Vec::new();
+    let mut asked = Vec::new();
     let producers: Vec<_> = BLUES
         .into_iter()
         .map(|blue| {
             let registrar = given.recv_timeout(LONG).expect("a surface");
+            asked.push(registrar.clone());
             let (stop, stopped) = channel();
             stops.push(stop);
             let (first, published) = channel();
@@ -294,6 +318,9 @@ fn gpu_two_viewports_go_on_while_the_interface_is_stuck_3894() {
     tell.send(Do::Update(100, hung)).unwrap();
     screen.frames_of_both(100);
     screen.assert_box(0);
+    for registrar in &asked {
+        assert_eq!(registrar.status(), SurfaceStatus::Presented);
+    }
     drop(hang);
 
     // It works again, slowly.

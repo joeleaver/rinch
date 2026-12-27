@@ -80,6 +80,8 @@ mod raw;
 #[cfg(feature = "windowing")]
 mod redraw;
 mod registry;
+mod shared;
+mod status;
 #[cfg(feature = "gpu-renderer")]
 mod texture_slots;
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
@@ -106,6 +108,8 @@ pub(crate) use raw::*;
 #[cfg(feature = "windowing")]
 pub(crate) use redraw::*;
 pub use registry::*;
+pub(crate) use shared::*;
+pub use status::*;
 #[cfg(feature = "gpu-renderer")]
 pub use texture_slots::SurfaceTexture;
 #[cfg(feature = "gpu-renderer")]

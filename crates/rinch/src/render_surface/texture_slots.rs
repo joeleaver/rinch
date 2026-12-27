@@ -209,6 +209,11 @@ impl TextureSlot {
         self.with_live(|source| source.is_some())
     }
 
+    /// Whether the newest texture, if there is one, meets `f`.
+    pub(super) fn newest_is(&self, f: impl FnOnce(&wgpu::Texture) -> bool) -> Option<bool> {
+        self.with_live(|source| source.map(|s| f(&s.texture)))
+    }
+
     pub(super) fn take_free(&self) -> Vec<SurfaceTexture> {
         std::mem::take(&mut self.state().free)
     }

@@ -13,6 +13,8 @@ mod letterbox_backdrop;
 mod presenter_picture_3894_tests;
 #[cfg(all(test, feature = "gpu-renderer"))]
 mod stuck_3894_tests;
+#[cfg(all(test, feature = "gpu-renderer"))]
+mod surface_status_3894_tests;
 #[cfg(test)]
 mod viewport_tests;
 

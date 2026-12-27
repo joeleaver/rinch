@@ -537,6 +537,7 @@ fn page(spec: &[Part]) -> Page {
                 (Some(s), None) => {
                     let n = RenderSurface {
                         surface: Some(s.clone()),
+                        ..Default::default()
                     }
                     .render(scope, &[]);
                     for decl in style.split(';') {
@@ -3428,6 +3429,7 @@ mod review_b {
                         );
                         let n = RenderSurface {
                             surface: Some(ss[0].clone()),
+                            ..Default::default()
                         }
                         .render(scope, &[]);
                         n.set_attribute(
@@ -3475,6 +3477,7 @@ mod review_b {
                     inner.set_attribute("style", "position: relative; width: 280px; height: 800px");
                     let n = RenderSurface {
                         surface: Some(ss[0].clone()),
+                        ..Default::default()
                     }
                     .render(scope, &[]);
                     n.set_attribute(
@@ -3657,6 +3660,7 @@ mod review_b_edges {
                     );
                     let n = RenderSurface {
                         surface: Some(ss[0].clone()),
+                        ..Default::default()
                     }
                     .render(scope, &[]);
                     n.set_attribute(
@@ -4602,6 +4606,7 @@ mod fixed_escape_549 {
                 );
                 let n = RenderSurface {
                     surface: Some(ss[0].clone()),
+                    ..Default::default()
                 }
                 .render(scope, &[]);
                 let fixed = scope.create_element("div");

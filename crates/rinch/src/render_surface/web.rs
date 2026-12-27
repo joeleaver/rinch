@@ -183,6 +183,7 @@ fn run_web_frame(surface: &RenderSurfaceHandle) -> bool {
             needs_redraw: surface.needs_redraw.clone(),
             surface_id: surface.id,
             home: surface.home,
+            shared: surface.shared.clone(),
         };
         callback(&writer, w, h);
     }

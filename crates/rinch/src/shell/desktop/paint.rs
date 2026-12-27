@@ -168,6 +168,7 @@ impl WgpuRenderer {
             generation: 0,
             slot: None,
             surfaces: Vec::new(),
+            in_scene: Vec::new(),
         }
     }
 

@@ -219,12 +219,13 @@ jobs:
           # the split slices it was made with (1, #3894), a published
           # texture, free only after the composite that reads it (1, #3894),
           # and a presenter thread: two viewports going on while the interface
-          # is stuck, and its picture against the one in line (2, #3894), and
-          # CPU frames there: the pictures in line, split and layered, writers
+          # is stuck, also with one setting the pace, and its picture against
+          # the one in line (3, #3894), and CPU frames there: the pictures in
+          # line, split and layered, writers
           # going on while the interface is stuck, a frame that comes during a
           # paint, a frame of another size, and a surface given a render
           # callback (6, #3894).
-          run 164 -p rinch --features gpu,video --lib -- \
+          run 165 -p rinch --features gpu,video --lib -- \
             --ignored gpu_ --skip gpu_hover_probe --skip text_aa_cost_probe_2286 --skip lcd_cost_probe_2286 \
             --skip probe_2688 --test-threads=1
           # #2688's limit on the embed overlay's frames in flight (1; the
