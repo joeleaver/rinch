@@ -11,7 +11,7 @@ use super::main_thread::{
 /// thread.
 ///
 /// [`run_on_main_thread`](crate::run_on_main_thread) and
-/// [`dispatch_main_callback`](crate::dispatch_main_callback), called on a
+/// [`dispatch_main_callback`], called on a
 /// worker, queue a closure for the **main** interface thread. That is the
 /// thread that started the work in an app with one, but a process may have
 /// several ([`mark_host_thread`](crate::mark_host_thread)): an embedded
@@ -68,7 +68,7 @@ impl HostThread {
 
     /// Queue `f` to run on this thread, at its next drain of the main-thread
     /// callbacks, in one batch, as
-    /// [`dispatch_main_callback`](crate::dispatch_main_callback) does. Never
+    /// [`dispatch_main_callback`] does. Never
     /// runs `f` inline, even when called on that thread. Needs no
     /// cross-thread dispatcher; where this is the main interface thread and one
     /// is registered (the desktop shell's), it is what queues `f`, and it wakes
@@ -139,7 +139,7 @@ impl HostThread {
     /// dark, fonts were installed).
     ///
     /// While there is no main interface thread it is also queued for the one to
-    /// come, as [`dispatch_main_callback`](crate::dispatch_main_callback) would
+    /// come, as [`dispatch_main_callback`] would
     /// queue it, so `f` may run twice on a thread and must not mind.
     pub fn run_on_all(f: fn()) {
         let mut main = false;
