@@ -1,0 +1,770 @@
+# Interface, event and presenter threads (#3893, #3894)
+
+**Status:** design, 2026-12-27. Nothing here is built yet. Implementation starts
+from [Stages](#stages).
+
+Related: #3891 (a guard around configure and submit) and #3895 (several
+interface threads), both being built now; `windowing-layer.md` (stage 0's seam);
+`split-layer-gpu-surfaces.md` (the compositor the presenter runs).
+
+## The result
+
+> An interface update that takes 50 ms, or never ends, does not delay a
+> surface's picture or its input.
+
+Today one thread runs the event loop, the app's signals, layout, painting and
+presenting, so a long update stops all of them. This design splits that thread
+in three, each step opt-in.
+
+**What each stage gives.** "Picture" and "input" are the surface's; "stuck" is an
+interface update that never returns.
+
+| After stage | Picture, 50 ms update | Picture, stuck | Input, 50 ms | Input, stuck | Resize, close, compositor's ping while stuck |
+|---|---|---|---|---|---|
+| Today | delayed | stops | delayed | stops | stop |
+| P1, P2 (groundwork, free answers) | delayed | stops | delayed | stops | stop |
+| P3, P4 (presenter) | **not delayed** | **goes on** | delayed | stops | stop: the event loop is the stuck thread, so the desktop may call the window unresponsive |
+| E1 to E3 (groundwork, raw input types) | as P4 | as P4 | delayed | stops | stop |
+| **E4 (interface thread, Linux)** | not delayed | goes on | **not delayed** | **goes on** | **resize and ping go on; close: see [Closing](#closing-and-shutdown)** |
+| E6 (Windows, macOS) | the same, expected from code, not run | | | | |
+
+**Where it cannot be given:**
+
+1. **Software renderer.** There is no presenter: a surface's pixels are painted
+   by the interface. Input is freed by E4, the picture is not.
+2. **The page's thread on the web.** A DOM interface cannot leave it. A surface
+   in a worker keeps its picture; its input arrives on the page's thread, so an
+   interface stuck there stops the input.
+3. **A surface the compositor cannot split** (under a group effect or a
+   transform, overlapping another split surface, or over the memory cap:
+   `Refusal` in `rinch-dom/src/paint/painter_split.rs`) is drawn into the
+   interface's scene and moves only with it. An app that needs the result uses
+   `GameViewport`, or keeps its `RenderSurface` out of those cases.
+   `SurfaceStatus` (P4) tells it which happened.
+4. **GPU time.** One `wgpu::Queue` runs its work in order. An update that takes
+   50 ms of CPU costs the surface nothing; an interface *paint* that takes 50 ms
+   on the GPU delays every later submit, the surface's included.
+5. **A device lost while the interface is stuck.** The interface rebuilds the
+   device, so the picture stays at its last frame until it returns.
+6. **Layer-shell windows** keep presenting on the interface thread
+   ([why](#who-may-commit-a-wayland-surface)).
+
+## What was measured
+
+Throwaway prototypes, not merged. Linux, llvmpipe (Mesa 26.2.4), on private
+displays; the machine was busy with other builds (load about 45), so the gaps are
+upper bounds rather than costs. The first prototype ran a winit loop on the main
+thread, a real `RinchContext` painting with Vello on a second, a thread filling
+three textures on a third, and a presenter owning the wgpu surface on a fourth.
+
+| Phase (about 1 s each) | Xvfb: presents/s, longest gap | headless KWin, own frame callback |
+|---|---|---|
+| Baseline | 149, 17.8 ms | 59, 20.6 ms |
+| **Interface stuck, never released** | 124, 11.0 ms | 60, 18.2 ms |
+| Also event thread held 1 s | 124, 10.2 ms | 60, 20.2 ms |
+| 40 resizes, interface still stuck | 161, 12.7 ms | 60, 26.1 ms |
+| Minimised | 123 (Xvfb has no window manager) | 0 |
+
+- **Every present in those phases carried new surface frames under the last
+  interface frame** (one interface frame, 111 to 122 surface frames on Xvfb). A
+  screenshot taken while the interface was held showed the translucent interface
+  box over a changed surface.
+- **Three textures were enough:** the producer never found none free.
+- **Input:** 1200 pointer moves sent with xdotool on Xvfb arrived at the event
+  thread complete and in the order sent, 220 of them in 0.9 s while the interface
+  was stuck, 6.1 ms the longest gap. Not tried on Wayland.
+- **Close with the interface stuck:** the presenter joined in 0.4 ms (Xvfb) and
+  1.0 ms (KWin), the window was destroyed and the loop ended.
+- **No configure failed** with a lock around configure and submits (the shape of
+  #3891's guard).
+- **Relay prototype** (interface thread asks the event thread for a window and
+  paints it with softbuffer; X11 and Wayland): window made by a round trip in 1.1
+  and 4.9 ms; 500 round trips, median 11 µs (X11) and 4 µs (Wayland), worst
+  0.9 ms; 107 and 110 software frames presented off the event thread in 0.9 s
+  while that thread was held.
+- **Compiled:** `WindowEvent`, `DeviceEvent`, `WindowAttributes` and
+  `wgpu::Surface<'static>` are `Send`.
+- **Browsers** (headless Chrome 159 and Firefox 162, cross-origin isolated page):
+  with the page's thread blocked for 1 s, a worker's `requestAnimationFrame` loop
+  on an `OffscreenCanvas` ran on, 60 callbacks, longest gap about 17 ms (callbacks
+  counted, displayed pixels not checked). `Atomics.wait` threw on the page's
+  thread in both. Posting a `GPUDevice` to a worker failed with `DataCloneError`
+  in Chrome; Firefox had no adapter to try.
+
+**Not run: Windows and macOS.** Everything said about them below is read from
+winit's, wgpu's, softbuffer's and muda's code.
+
+## The threads
+
+| Thread | Owns | Never |
+|---|---|---|
+| **Event** (the process's main thread) | winit's loop, the real windows, the native menu, tray and hotkey backends that need this thread, file drags, the AccessKit adapter, the raw-input router | runs app code other than raw-input handlers and `on_unresponsive`; lays out, paints, configures or submits; waits for another rinch thread |
+| **Interface** | signals, `RinchRuntime`, documents, layout, Vello or tiny-skia painting, the surface registry, the renderer, the device's rebuild | touches a real window directly |
+| **Presenter**, one per presented GPU window | the `wgpu::Surface` after creation, its configuration, the `SplitCompositor`, the composited texture, pacing | calls a window method; waits for the interface or the event thread |
+| **Surface producers** (the app's) | their textures | |
+
+In P3 and P4 the event and interface threads are still one, as today. In E4 they
+part. The interface thread calls `register_main_thread()`: in #3895's terms it is
+the *main interface thread*, which "says nothing about running the platform's
+loop". Further interface threads (#3895) are embedded contexts whose output is a
+surface's texture, so they need nothing from this design but the registrar.
+
+### What the platforms force
+
+| | Wayland | X11 | Windows | macOS |
+|---|---|---|---|---|
+| Event thread is the process's main thread | no | no | no (window's own thread) | **yes** |
+| Make window and `wgpu::Surface` on | event | event | event | **event** (`wgpu-hal` metal `surface.rs:73-87`) |
+| Configure, acquire, present on | presenter | presenter | presenter | presenter (`dimensions()` is documented safe off the main thread) |
+| Raw window handle off the event thread | yes | yes | yes, `borrow_raw` | **no** (`Unavailable`), so handles are taken at creation |
+| Window setters from another thread | safe | safe | posted, some `SendMessageW` | every method blocks until the main thread runs it, `id()` too |
+| Software present on | interface | interface | interface | **event** (softbuffer `cg.rs:136` refuses elsewhere) |
+| Menus, dialogs, tray, hotkeys | any | any | menu and touchpad: event | **event** |
+
+One layout serves all four: windows, handles and `wgpu::Surface`s are made on the
+event thread and handed over. **No platform's window object is called from
+another thread**, even where that is allowed, so macOS needs no special case. The
+one exception is the macOS software renderer, which posts the finished buffer to
+the event thread.
+
+### Who may wait for whom
+
+```
+interface ──may wait──► event       (round trips below, bounded where possible)
+interface ──may wait──► presenter   (stop, screenshot; at most 2 s)
+presenter ──waits only──► its mailbox, the GPU driver, #3891's gate
+event     ──never waits for──► interface or presenter
+```
+
+The graph has no cycle, so the threads cannot deadlock. To keep it so:
+
+- **Mailboxes are swaps.** Each side holds the lock only to move values in or
+  out. No callback, wgpu call or drop of a texture happens under it.
+- **App code runs outside every rinch lock.**
+- **A debug assertion** in the round-trip and join functions fails when they are
+  called on the event thread while the interface is another thread.
+- **Windows:** DXGI may send messages to the window's thread while presenting or
+  resizing (known, not checked here). That is safe only because the event thread
+  keeps pumping: it must never join a presenter.
+- **The event thread takes no submit guard.** It neither configures nor submits.
+  A raw-input handler must not take one: during a configure it can wait up to 1 s.
+
+## Messages
+
+### Event to interface
+
+A channel plus a wake of the interface's loop, in the order winit gave them.
+
+```rust
+pub(crate) enum ToInterface {
+    Window(WindowId, WindowEvent, WindowFacts), // facts as they were at this event
+    Device(Option<DeviceId>, DeviceEvent),
+    RawDelivered(WindowId, RawSerial),          // the next event went to a raw handler
+    Wake,                                       // proxy_wake_up
+    Outputs(OutputFacts),
+    Lifecycle(Lifecycle),                       // surfaces may be made, suspended, ...
+    MenuChosen(MenuId), TrayEvent(..), Hotkey(..),
+    A11y(WindowId, A11yRequest),
+}
+```
+
+Pointer moves are not coalesced in the channel: the runtime already coalesces
+them, and raw handlers need each. An interface that is stuck lets the channel
+grow by about 100 bytes an event; at 1000 events/s that is 6 MB a minute. After
+10 000 queued events a run of moves of one pointer, with nothing between, is
+merged into its last one, their deltas added.
+
+### Interface to event
+
+`HostCommand`, run in order in `proxy_wake_up`: a closure
+`FnOnce(&dyn ActiveEventLoop, &mut EventState) + Send`, through two functions.
+
+```rust
+pub(crate) fn on_event_thread(f: impl FnOnce(&mut EventSide<'_>) + Send + 'static);
+pub(crate) fn ask_event_thread<R: Send + 'static>(f: impl FnOnce(&mut EventSide<'_>) -> R + Send + 'static) -> R;
+```
+
+With one thread both run at once, as today. Commands and round trips share one
+queue, so `set_visible(true)` then a question about the window keeps its order.
+
+### Interface to presenter, event to presenter, presenter to both
+
+```rust
+enum ToPresenter {              // one mailbox slot each; the newest replaces
+    Ui(UiFrame),                // from the interface
+    SurfaceFrame(SurfaceId, TextureSource),     // from any thread, through the registrar
+    Os { size, scale, visible },                // from the event thread
+    Vsync(PresentMode), Pace(Option<SurfaceId>),
+    Capture(Sender<Pixels>), Stop,
+}
+enum FromPresenter {            // to the interface's queue
+    Taken(UiSlot),              // paint the next one
+    DeviceLost(Generation), Status(SurfaceId, SurfaceStatus), Ended,
+}
+```
+
+`Os` comes straight from the event thread, not through the interface. That is
+what keeps resizing alive while the interface is stuck.
+
+## Calls that answer at once today
+
+**Cached** means the event thread sends the fact with each event that can change
+it, and the interface reads its own copy. It is as old as the last event the
+interface has handled, so facts and events always agree.
+
+| Call | Now |
+|---|---|
+| `rinch::window::{scale_factor, window_size, window_physical_size, window_focused}`; `WindowHandle::{position, size, restore, surface_kind, is_open}`; `windows()`; `current_window_*`; zoom | cached |
+| `outputs`, `output`, `output_ids`, `output_tracking`; `window_roles`, `layer_shell_available`; `color_scheme`, `system_color_scheme` | cached |
+| `vsync`, `presentation` | interface state; `set_vsync` posts to the presenter |
+| `set_window_title`, size, position, cursor, minimise and all other setters; IME area; input region | posted |
+| Move and resize drags (`drag_window`) | posted. The OS wants the press still held, so a stuck interface starts none |
+| `open_window`, `open_popup` | the handle is answered at once as today (the window is made later in the loop); making it is a round trip |
+| Clipboard | unchanged: it has its own thread, with blocking, timed and asynchronous forms |
+| `open_url`, notifications | unchanged (worker threads); on macOS and iOS notifications are posted |
+| File and message dialogs, blocking form | round trip. The event thread shows the dialog without waiting and answers when it closes; where the platform's dialog runs a nested loop on that thread (Windows, macOS), that loop still dispatches window events |
+| Tray `build`, `set_icon`, `set_tooltip`; hotkey `register`, `rebind`, `permission` | round trip where the backend lives on the event thread; unchanged on Linux |
+| `request_pointer_lock` | asynchronous already: `PointerLockHost::lock` may answer `Ok(None)`, confirmed by `pointer_lock_changed` |
+| `held_buttons::any_mouse_button_held` | round trip; used only to heal a missed release |
+| `gpu_handle()`, `gpu_generation()` | unchanged (process-wide) |
+| `capture_screenshot`, the debug server's screenshot | asks the presenter, at most 2 s, then an error |
+| `on_close_requested` | runs on the interface; the OS is not waiting (closing means dropping the window) |
+
+`run_on_main_thread` keeps meaning "the interface thread". Code that uses it to
+mean the OS's main thread moves to `on_event_thread` in E2: `dialogs`, `hotkey`,
+`tray` and Apple's notifications.
+
+`shell::window::WinitWindow::raw` hands out the winit window. Called on a stand-in
+it still answers the trait's methods; a cast to a platform extension fails there.
+
+## Presenting (#3894)
+
+### Interface frames
+
+The painter keeps updating one texture in place, with partial frames as now. To
+hand it over, the interface **copies it into a ring of three immutable
+textures**, copying only the rectangles that slot lacks (each slot keeps the
+damage painted since it was last written). A frame the presenter has not taken
+is replaced, and its slot is free at once, so the interface never waits for a
+slot.
+
+```rust
+pub(crate) struct UiFrame {
+    serial: u64, generation: u64,       // the device's
+    size: (u32, u32), scale: f32,
+    slot: UiSlot, base_color: Color, transparent: bool,
+    split: Option<SplitSnapshot>,       // SplitFrame's Kept regions, shared textures
+    layers: Vec<LayerSnapshot>,         // composite layers, as set_composite_layers
+    surfaces: Vec<SurfacePlace>,        // id, rect, clip, wanted size, base or split
+}
+```
+
+**Transparent interface parts over a surface** need nothing new. A `UiFrame`
+carries the split's slices (`below`, `own`, `above_in`, `above_out`), which the
+presenter composites with a new surface texture exactly as `compose_into` does.
+Slices are immutable once published: a repainted slice gets a new texture, and
+unchanged ones are shared by `Arc`.
+
+### Surface textures and free answers
+
+All additions; `set_texture_source`, `set_texture_source_on` and
+`notify_frame_ready` keep their meaning.
+
+```rust
+impl GpuTextureRegistrar {
+    /// Hand over a finished texture. Never waits.
+    pub fn publish(&self, frame: SurfaceTexture) -> Result<(), SurfaceTexture>; // Err: replaced device
+    /// Textures rinch no longer reads. Never waits.
+    pub fn take_free(&self) -> Vec<SurfaceTexture>;
+    /// Called on whichever thread freed one. Must not block.
+    pub fn on_free(&self, f: impl Fn() + Send + Sync + 'static);
+    pub fn is_visible(&self) -> bool;
+}
+pub struct SurfaceTexture { pub texture: wgpu::Texture, pub view: wgpu::TextureView,
+                            pub size: (u32, u32), pub generation: u64, pub token: u64 }
+```
+
+**A texture is free when it has been replaced and the last composite that reads
+it has been submitted**, or when it was replaced before being shown. No wait for
+the GPU is needed: one queue runs submissions in order, so whatever the producer
+submits next runs after that composite. `token` is the app's own number. A
+texture given through `set_texture_source` never appears in `take_free`.
+
+A producer that writes one texture over and over and calls `notify_frame_ready`
+still works: the presenter shows its content as of the composite.
+
+### Pace
+
+- **No pacing surface named:** anything new is presented at the next opportunity,
+  limited by vsync.
+- **`RenderSurfaceHandle::set_pace(true)`** (also a prop on `GameViewport` and
+  `RenderSurface`): the presenter wakes for that surface's textures. Other
+  surfaces and interface frames ride along with its next one. If it has published
+  nothing for 100 ms, everything presents as if none were named, until it
+  publishes again. The last surface named in a window wins.
+- **Wayland:** the rule of `frame_pacing.rs` stays (`Auto`: use a frame callback
+  only where the compositor lacks `wp_fifo_v1`). The callback is the presenter's
+  own, requested on its own `wayland-client` queue before each present. It waits
+  for it with `poll` on the connection and a wake descriptor, so a stop or resize
+  interrupts it. winit's `pre_present_notify` is not used by a presented window.
+- **Interface frames:** the interface paints its next frame after `Taken`, or at
+  once if the presenter is parked and the window visible. This replaces the pacing
+  it got from blocking in present. Animation clocks keep reading time as now.
+
+### Size
+
+The presenter always configures to the size **the event thread** last reported,
+on every platform. A swapchain of another size would be stretched on Wayland with
+a fractional scale (winit has already set the viewport's destination) and refused
+or stretched elsewhere.
+
+- The old interface frame is drawn 1:1 at the top left; the uncovered part shows
+  the window's base colour. Surfaces stay in their last laid-out rectangles.
+- **A new size alone does not present at once.** It waits for the next interface
+  or surface frame, or 100 ms. So a resizing window without a busy surface shows
+  no strip, and a busy surface never waits.
+- **Interface and surface agree by size.** `SurfacePlace` carries the wanted
+  pixel size. While the newest texture has another size it is scaled to the slot,
+  as today. Nothing waits for the producer.
+- One commit may fall between winit setting a new Wayland viewport and the
+  presenter reading the new size; that frame is scaled by the resize step. Accepted.
+- **#3891's `configure` answering `false`** means no frame may be acquired. The
+  presenter tries again every 20 ms and presents nothing meanwhile. This happens
+  only when a thread submits without the guard.
+
+### Hidden and sleeping windows
+
+The event thread reports `Occluded`, minimised and `set_visible(false)` straight
+to the presenter, which parks. While parked:
+
+- newest-wins still holds, and a replaced texture is free, but at most one a
+  second is freed, so a producer waiting for free textures slows down instead of
+  spinning. `is_visible()` lets it stop.
+- the interface gets no `Taken`, so animations stop as they do today.
+- on waking it presents the newest of everything at once.
+
+A compositor that hides a window without saying so stops the frame callback (or
+the fifo barrier); the presenter then waits on that alone, which blocks nobody.
+
+### A lost device
+
+The presenter stops acquiring, reports `DeviceLost`, and drops its textures of
+that generation. The interface rebuilds as today (`rinch_runtime/device_loss.rs`).
+The old presenter ends first, dropping its surface, since a window can have only
+one. The new `wgpu::Surface` is made on the event thread and handed to a new
+presenter. Textures and frames of the old generation are refused by number.
+Producers learn through `gpu_generation()` as today, and textures in their pool
+come back from `take_free` with the old generation so they can be dropped.
+
+### Who may commit a Wayland surface
+
+With explicit sync, a commit from another thread landing inside the driver's own
+present can carry a buffer without its sync points, or the reverse. Both are
+protocol errors (`linux-drm-syncobj-v1`: `no_buffer`, `no_acquire_point`), which
+end the connection. So **once a window has a presenter, only the presenter
+commits its `wl_surface`.**
+
+In the winit fork, after a window is made, the only commit of its own surface is
+in the layer-shell setters (`winit-wayland/src/window/mod.rs:311`). Avoiding it
+would take a fork change, so **layer-shell windows get no presenter**: they present
+on the interface thread, and in E4 their setters are round trips, so the thread
+that presents is the one waiting. Input regions, viewports and window geometry
+set by the event thread are state that the presenter's next commit applies.
+
+An input region staged for a frame (`rinch_runtime/input_region.rs`, #2741) is set
+on the event thread when the presenter reports that frame `Taken`, so it takes
+effect with that commit or the one after. The presenter commits once more if
+nothing else is due.
+
+### Software renderer, embedding, Android
+
+The software renderer has no presenter; `presenter_thread(true)` logs once and
+changes nothing. In E4 it presents on the interface thread, which is then the
+window's only committer. On Wayland its frame callback (`shell/soft_pacing.rs`)
+comes today from winit's `pre_present_notify`; posted to another thread, that
+request could miss the commit it belongs to. So E4 uses the presenter's own
+callback queue there too. `RinchContext` hosts present for themselves. Android keeps its
+own loop. All three are out of scope.
+
+## The interface thread (#3893)
+
+### Entry point
+
+```rust
+fn main() {
+    rinch::run_on_interface_thread(|| App::new(app).title("Editor").size(1200, 800));
+}
+pub fn run_on_interface_thread<F, M>(build: impl FnOnce() -> App<F, M> + Send + 'static);
+pub fn try_run_on_interface_thread<F, M>(build: ..) -> Result<(), RunError>;
+```
+
+The closure runs on the new thread, so components, menus and captured state need
+not be `Send`. `App::run` is unchanged. The interface thread gets a 16 MB stack
+(the prototype's; main threads have 8 MB or more). It implies the presenter for
+GPU windows.
+
+### How the runtime moves
+
+`RinchRuntime` stays as it is and runs on the interface thread. It takes winit's
+`Window` and `ActiveEventLoop` as **trait objects**, so it is given stand-ins:
+
+- `HostWindow: winit::window::Window`: getters answer from `WindowFacts`, setters
+  post. `FakeOsWindow` in `rinch_runtime/fake_os_window.rs` shows the trait can be
+  implemented outside winit.
+- `HostLoop: ActiveEventLoop`: about a dozen methods are used. `create_window`
+  is a round trip that also makes the `wgpu::Surface`; `set_control_flow` becomes
+  the interface loop's own timeout; `exit` starts the shutdown below.
+- Casts to platform extension traits do not work on a stand-in. Each of them moves
+  into an `on_event_thread` closure (E2).
+
+`request_redraw` is local to the interface loop: a flag, delivered as
+`RedrawRequested` once the presenter has taken the last frame.
+
+On the event thread a small `Relay: ApplicationHandler` updates `WindowFacts`,
+sends `Os` to the presenter, runs raw input, and forwards the event. When
+`windowing-layer.md`'s stage 0 lands, `ToInterface` takes its event types and the
+stand-ins become the seam's traits; neither has to wait for the other.
+
+### Raw input
+
+```rust
+impl RenderSurfaceHandle {
+    pub fn set_raw_input_handler(&self, options: RawInputOptions,
+                                 handler: impl FnMut(&RawInput) + Send + 'static) -> RawInputControl;
+}
+pub struct RawInputOptions { pub keys: RawKeys, pub focus_on_press: bool }
+pub enum RawKeys { None, Shared, Exclusive } // Exclusive: the interface does not act on them
+#[non_exhaustive] pub enum RawInput {
+    PointerMoved { at: (f32, f32), .. }, Motion { delta: (f64, f64) },
+    Button { .. }, Wheel { .. }, Touch { .. },
+    Key { code, key, text, repeat, pressed, modifiers },
+    KeyboardGained, KeyboardLost, LockGained, LockLost, Entered, Left, Resized { .. },
+}
+#[derive(Clone)] pub struct RawInputControl { /* Send + Sync */ }
+impl RawInputControl { pub fn request_lock(&self); pub fn release_lock(&self); pub fn remove(&self); }
+```
+
+Every value is plain data. The handler runs on the event thread, returns nothing
+and must not block; one that takes over 4 ms is logged once.
+
+- **One stream, one order.** Focus and lock changes are applied on the event
+  thread and delivered to the same handler between the events they separate. On
+  `KeyboardLost` and `LockLost` rinch first sends releases for whatever is held.
+- **Where it goes.** After each layout the interface publishes the surface's
+  rectangle, clip and *holes* (interactive or painted boxes above it, computed as
+  `app/input_region.rs::compute` does). The event thread routes by the last map
+  published. From press to release the pointer belongs to whoever got the press.
+  While locked, all motion and buttons go to the surface.
+- **Keyboard.** With `focus_on_press`, a press on the surface gives it the
+  keyboard **at once** on the event thread, and the interface's focus arbiter
+  follows. Otherwise the arbiter decides and posts. A press elsewhere, window blur
+  and a removed surface take it away at once, so a stuck interface can neither
+  hold the keyboard nor withhold it.
+- **Pointer lock.** `request_lock` goes straight to the event thread. Escape and
+  blur release it there; the interface is told through `pointer_lock_changed`.
+  `request_pointer_lock_on` from the interface still works.
+- **The interface still sees the events**, marked `RawDelivered`: it updates hover
+  and focus, but does not call the surface's ordinary `SurfaceEvent` handler for
+  them, nor act on exclusive keys.
+- IME text goes to the interface only. A surface with the keyboard in `Exclusive`
+  mode has IME switched off.
+
+In one-thread mode (E1) the same router runs in front of the runtime's own
+dispatch, so an app can move to it before E4.
+
+### The rest of the shell
+
+- **Native menus.** `Menu` holds `Rc` callbacks. The interface turns it into a
+  `Send` plan (ids, labels, shortcuts, enabled, checked) that the event thread
+  builds with muda; callbacks stay on the interface, found by id as today. Check
+  marks, moved today by an effect on the muda item, become posted `set_checked`.
+  The DOM menu bar is unaffected.
+- **Drag and drop.** DOM drags are the interface's own. For file drags the event
+  thread answers the OS with the interface's *last* answer and passes the event
+  on, so acceptance can lag one motion event. A drop fetches its data on the event
+  thread and sends it. A stuck interface refuses drops.
+- **IME.** The area and purpose are posted. The OS's question "where is the caret"
+  is answered from winit's stored area.
+- **Accessibility.** The adapter lives on the event thread; the interface posts
+  tree updates. Requests already arrive as messages, and the first tree is already
+  asynchronous. Assistive tools see the last tree while the interface is stuck.
+- **Windows' nested loop** in a move or resize drag keeps dispatching window
+  messages. `wake_up` is a `PostMessageW`, so posted commands and round trips run
+  inside it. Today everything rinch does shares that thread; here only the relay
+  does.
+- **Debug server and DevTools** run on the interface thread, so they do not answer
+  while it is stuck.
+
+### Closing and shutdown
+
+Normal close, started on the interface (after `on_close_requested`):
+
+1. Send `Stop`; the presenter drops its swapchain and `wgpu::Surface`, then
+   reports `Ended`. The interface waits at most 2 s.
+2. Drop the document, the renderer and the stand-in window.
+3. Post "destroy the window"; the event thread drops the real one.
+4. After the last window the interface loop returns, its thread-locals drop, and
+   the event thread exits its loop and joins the finished thread.
+
+The surface goes before the window, always. If a presenter does not end in 2 s
+its surface and window are leaked, hidden, and an error is logged. In P3 and P4,
+where the interface *is* the event thread, there is no wait: the window is hidden
+and destroyed on `Ended`, so Windows' message pump keeps running.
+
+**A stuck interface never answers `CloseRequested`,** and the desktop will not
+offer to kill the app, because the event thread still answers its pings. So the
+event thread keeps the time of the first unanswered request. A second request 5 s
+or more later calls `App::on_unresponsive(impl Fn() -> Unresponsive + Send)`,
+which answers `Wait` or `Exit`; the default is `Exit`. `Exit` stops the
+presenters, hides the windows and ends the process with status 1 without joining
+the interface thread. See [Decisions needed](#decisions-needed).
+
+A panic on the interface thread ends its loop: the event thread closes the
+windows and resumes the panic, so the process ends as it does today.
+
+## On the web
+
+From the study posted on #3891 and the checks above:
+
+- A DOM interface stays on the page's thread, and one `GPUDevice` serves one
+  thread. So there is no interface thread, no presenter and no guard on the web.
+- `presenter_thread`, `set_pace` and `publish` exist there and do the natural
+  thing: a texture published is drawn to the canvas and free at once.
+  `run_on_interface_thread(f)` runs `f` on the page.
+- Raw handlers run on the page's thread and may not wait, which is why `RawInput`
+  is plain data, the handler returns nothing, and all mailboxes the handler can
+  reach are swaps.
+
+**A surface on its own thread, from one piece of code** (stage W1):
+
+```rust
+pub trait SurfaceWorker: 'static {
+    type Init: WorkerMessage; type Message: WorkerMessage;
+    fn start(init: Self::Init, gpu: &SurfaceGpu) -> Self;   // built on its own thread
+    fn input(&mut self, input: &RawInput);
+    fn message(&mut self, message: Self::Message);
+    fn frame(&mut self, frame: &GpuSurfaceFrame<'_>) -> Next; // one step, then returns
+}
+RenderSurface { worker: SurfaceWorkerHandle::<MyWorker>::new(init) }
+```
+
+- **Desktop:** a thread with a pool of three textures, `publish` and `take_free`
+  run by rinch.
+- **Web:** a worker made as `rinch::worker` makes one today (a second instance of
+  the module, messages as bytes), with an `OffscreenCanvas` and its own device. It
+  needs neither shared memory nor cross-origin isolation.
+- **Where workers cannot draw:** the same steps run in turn on the interface's
+  thread.
+
+The worker is constructed on its thread because wgpu objects are not `Send` in
+wasm builds with atomics. Whether rinch compiles with `+atomics` has not been
+tried, and this does not need it.
+
+## Opt-in or default
+
+**Opt-in, both.** `App::run` stays one thread and `App::presenter_thread(bool)`
+defaults to off. The presenter costs up to three interface-sized textures (4K:
+about 32 MB each) and a copy of the damage per frame. An interface thread changes
+which thread app code runs on, which breaks apps that call main-thread platform
+APIs themselves. Reconsider the presenter as default after a release in use.
+
+No stage changes an existing public signature, and none moves the wgpu or winit
+version or their pins.
+
+## Stages
+
+**#3894 comes first.** It is useful alone, it is the part wanted first, and #3893
+needs it: with the interface off the event thread, winit's `RedrawRequested` can no
+longer pace painting. Nothing in the code argues for the other order.
+
+```
+P1 ─► P3 ─► P4 ──────────────┐
+P2 ─► P3                     ├─► E4 ─► E5
+E1 ──────────────────────────┤      └► E6
+E2 ─► E3 ────────────────────┘
+E1, P2 ─► W1
+```
+
+**In parallel:** P2, E1 and E2 can start now, in different files. P1 starts when
+#3891 has merged (it moves the code that calls #3891's `configure` and `submit`).
+P1 and E2 both touch `rinch_runtime/paint.rs` and `lifecycle.rs`, so whichever
+lands second merges `develop` first. E4 also waits for #3895.
+
+Each stage is one PR (E4 and E5 may be two), adds to `docs/internals/` and the
+guide, and leaves every perf baseline unchanged unless stated.
+
+### P1. Separate painting from presenting, on one thread
+
+- **Files:** new `shell/presenter/{mod,ui_frame,present}.rs`; `shell/desktop/
+  {mod,present,paint,partial_frame}.rs`; `rinch_runtime/paint.rs`;
+  `split_frame/mod.rs` (a `SplitSnapshot` of `Arc`ed slices).
+- **What:** `WindowPresenter` owns surface, configuration, compositor and
+  composited texture. The renderer produces a `UiFrame`; `present(UiFrame)` is
+  called in line. In-line frames borrow the render texture: no ring, no copy.
+- **Tests:** the existing split oracle, presented-texture and pacing tests, all
+  unchanged; one that a `UiFrame` holds no reference into the renderer.
+- **Done when:** no `surface.` call is left outside `shell/presenter/`.
+- **API or version change:** none.
+
+### P2. Free answers from the registrar
+
+- **Files:** `render_surface/{gpu_types,frames,registry,redraw}.rs`, new
+  `render_surface/texture_slots.rs`.
+- **What:** `publish`, `take_free`, `on_free`, `is_visible`, working with today's
+  in-line present. **Usable by itself:** an app can keep two or three textures
+  safely from any thread.
+- **Tests:** free only after the replacing composite's submit; replaced unseen is
+  free at once; old generation refused; `on_free` may call `publish`; hidden
+  windows free one a second; the four calls from another thread.
+- **Done when:** `examples/gpu-surface` runs a three-texture producer.
+- **API:** additions only.
+
+### P3. The presenter thread
+
+- **Files:** `shell/presenter/{thread,mailbox,ui_ring,pacing,size}.rs`;
+  `app_builder/window_options.rs`; `rinch_runtime/{lifecycle,window_events,
+  device_loss}.rs`; `shell/frame_pacing.rs` (the callback queue).
+- **What:** `App::presenter_thread(true)` for toplevel windows on the GPU
+  renderer, opaque or transparent. Size, hiding, loss and closing as above. Popups,
+  overlays and layer windows stay in line. `RenderSurface` textures from a
+  registrar take the split route instead of today's CPU read-back
+  (`render_surface/frames.rs::surface_route`).
+- **This is the first stage with the result,** for the picture.
+- **Tests:** with a fake target (no GPU, landing tier): mailbox order, ring damage,
+  size rules, hidden, stop during each wait. On lavapipe under Xvfb: the [stuck
+  test](#the-test-of-the-result), picture half; pixels equal to in-line presenting.
+- **Done when:** those pass, and by hand on KWin and sway through
+  `scripts/isolated-session.sh`, with a resize and a minimise.
+- **Counters:** the ring's copy gets its own, `0` when off.
+- **API:** additions only.
+
+### P4. Pace, status, remaining windows
+
+- **Files:** `shell/presenter/pacing.rs`, `render_surface/component.rs`,
+  `rinch_runtime/{popups,input_region,debug}.rs`.
+- **What:** `set_pace`, `SurfaceStatus { Presented, InScene(reason), Hidden }`,
+  popups and overlays, staged input regions, screenshots.
+- **Tests:** ride-along and the 100 ms fallback on a fake clock; a refused surface
+  reports why; the region is set with its frame.
+- **Done when:** ui-zoo-desktop runs wholly on it, screenshots equal to in-line.
+- **API:** additions only.
+
+### E1. Raw input, on one thread
+
+- **Files:** new `raw_input/{mod,route,state}.rs`; `render_surface/{handle,
+  dispatch}.rs`; `rinch_runtime/{window_events,actions}.rs`;
+  `shell/pointer_lock.rs`; `rinch-web/src/` for the page's events.
+- **What:** the types, router and map above, before the runtime's own dispatch.
+- **Tests:** a table of event sequences to exact raw streams: capture, holes, blur
+  with keys held, lock and Escape, focus on press, exclusive keys; the ordinary
+  handler not called twice; the web in Chrome and Firefox.
+- **Done when:** `examples/pointer-lock` runs on it.
+- **API:** additions only. **Gives:** order and focus events, not independence.
+
+### E2. The event-thread seam
+
+- **Files:** new `shell/event_host/{mod,facts,window,event_loop}.rs`; every
+  `rinch_runtime/` file that casts to a platform extension or calls
+  `ActiveEventLoop`; `dialogs/`, `hotkey/`, `tray/`, notifications on Apple.
+- **What:** `on_event_thread`, `ask_event_thread`, `WindowFacts`, `HostWindow` and
+  `HostLoop`. In one-thread mode the real objects are still used and closures run
+  at once.
+- **Tests:** a compile-time list of the `Window` methods the stand-in answers; the
+  runtime's `FakeOsWindow` tests run once more over `HostWindow`; a source test
+  that no platform cast is left outside `event_host/`.
+- **Done when:** that source test passes, and `cargo check` for Windows, macOS and
+  FreeBSD.
+- **API or version change:** none.
+
+### E3. Menus, tray and hotkeys as plans
+
+- **Files:** `menu/`, `tray/`, `hotkey/`, `rinch_runtime/native_events.rs`.
+- **What:** the `Send` menu plan and posted check marks.
+- **Tests:** plan from menu, round-tripped ids; a check mark moved by a signal
+  arrives as one command.
+- **Done when:** no `Rc` or signal is captured by anything muda holds.
+- **API or version change:** none.
+
+### E4. The interface thread, on Linux
+
+- **Files:** new `shell/interface_thread/{mod,relay,run,shutdown}.rs`;
+  `app_builder/launch.rs`; `rinch_runtime/{entry,app_handler,wake}.rs`;
+  `shell/soft_pacing.rs`.
+- **What:** `run_on_interface_thread`, one or more toplevel windows, X11 and
+  Wayland, both renderers, raw input on the event thread, `on_unresponsive`,
+  shutdown. On other systems it returns `RunError::Unsupported` until E6.
+- **Tests:** the [stuck test](#the-test-of-the-result), whole; closing while an
+  update runs, while the presenter waits and with a dialog open; a panic on the
+  interface thread; `ask_event_thread` on the event thread fails its assertion.
+- **Done when:** they pass, and ui-zoo-desktop and `gpu-surface` run on it on Xvfb,
+  KWin and sway.
+- **API:** additions only (`RunError` is `#[non_exhaustive]`).
+
+### E5. Parity on Linux
+
+- **What:** popups, overlays, layer windows (setters as round trips), file drops,
+  IME, accessibility, activation, tray and hotkeys from the interface thread.
+- **Files:** `rinch_runtime/{popups,a11y_events,activation,file_dialogs}.rs`,
+  `shell/os_file_drag.rs`, `shell/event_host/`.
+- **Done when:** the live tests that `scripts/isolated-session.sh` runs pass with
+  the interface thread on.
+- **API or version change:** none.
+
+### E6. Windows and macOS
+
+- **What:** the same code, plus the macOS software present on the event thread.
+- **Tests:** `cargo check` in CI; the stuck test by hand on a Windows machine,
+  dragging and resizing the window during it.
+- **Done when:** that run is recorded in `docs/internals/app-and-windows.md`.
+  **macOS has no machine to run on: it ships marked untested.**
+- **API or version change:** none.
+
+### W1. A surface worker, desktop and web
+
+- **Files:** new `surface_worker/{mod,native,web}.rs`; `render_surface/web.rs`;
+  `rinch::worker` for the web side.
+- **Tests:** one worker, both targets, same input stream and messages; a browser
+  test that frames go on while the page's thread is busy.
+- **Done when:** one example runs unchanged on desktop and in Chrome.
+- **API:** additions only.
+
+## The test of the result
+
+`crates/rinch/src/shell/presenter/stuck_tests.rs`, on lavapipe and Xvfb. It runs in
+the `test-gpu (lavapipe)` job (release tier); its fake-target half runs per landing.
+
+It counts and compares; it does not time, so a loaded runner cannot fail it.
+
+1. Show an interface with a translucent box over a surface; a producer thread
+   publishes numbered textures. Wait until number 10 is presented.
+2. **Block the interface thread on a channel that is never sent to.**
+3. The producer publishes until **100 more** numbers have been presented. If the
+   presenter waited for the interface this would never end; a 60 s limit fails it.
+   Read back a frame: newest colour, old box over it, right blend.
+4. *(E4)* Send 200 moves, 20 keys and 20 buttons with XTEST. The handler has all
+   of them, in order, before anything is released.
+5. *(E4)* Resize the window. A frame of the new size is presented, with the base
+   colour in the new strip.
+6. *(E4)* Send `WM_DELETE_WINDOW` twice, 5 s apart (fake clock). `on_unresponsive`
+   runs; the process ends.
+7. Again from the start with the interface blocked 50 ms in every update: at least
+   90% as many surface frames are presented in the time the interface runs 40
+   updates as in the same time with it idle. This one compares rates, so it runs
+   three times and passes on the best.
+
+## Decisions needed
+
+Each has a default that implementation uses until Joe says otherwise.
+
+1. **Opt-in or default?** Recommended: opt-in for both.
+2. **Closing a window whose interface is stuck.** Recommended: a second close
+   request, 5 s or more after an unanswered first, ends the process, unless the
+   app's `on_unresponsive` says to wait. The alternative is a window that cannot be
+   closed, as the desktop no longer sees the app as hung. Unsaved work in a stuck
+   interface is lost either way.
+3. **Newly uncovered area during a resize.** Recommended: old interface at its size
+   and the window's base colour beside it. The alternative, stretching the old
+   frame, blurs text and moves the surface.
+4. **Clicking a raw-input surface gives it the keyboard at once,** before the
+   interface agrees. Recommended: yes, per surface through `focus_on_press`, on by
+   default. Otherwise a slow interface delays the first keys after a click.

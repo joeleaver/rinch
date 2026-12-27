@@ -2,6 +2,8 @@
 
 Read this page when your task touches: Signal/Memo/stores, event-handler batches, effect flushing, cross-thread dispatch.
 
+Running the interface on a thread other than the event loop's (#3893) is designed, not built: `docs/design/interface-threads.md`.
+
 Moved verbatim from `CLAUDE.md` on 2026-10-22 (the index there points here). New mechanism notes for this area go on this page, not in `CLAUDE.md`. A code comment that cites a `CLAUDE.md` section by name means a section now on one of these pages: `grep -rn '<name>' docs/internals/`.
 
 ## State Management
