@@ -405,7 +405,7 @@ fn shortest(mut script: Script) -> Script {
 fn a_document_shows_the_same_however_often_it_is_ticked_or_restyled() {
     let seeds = match std::env::var("SPARSE_TICK_SEEDS") {
         Ok(range) => {
-            let (from, to) = range.split_once("..").expect("<first>..<end>");
+            let (from, to) = range.split_once(':').expect("<first>:<end>");
             from.parse().unwrap()..to.parse().unwrap()
         }
         Err(_) => 0..40u64,
