@@ -680,8 +680,9 @@ for input in rx.try_iter() {
   `remove()`. `LockGained` answers a request; a refusal is only logged. In a
   browser, call `request_lock` inside the handler, on a press or a key: a lock
   needs the user's gesture. Escape ends a lock and is not delivered as a key.
-- **The ordinary handler** no longer hears what the raw stream carries. The
-  interface still does, for hover, focus and shortcuts.
+- **The ordinary handler** no longer hears what the raw stream carries, only drags
+  onto the surface and trackpad pinches. The interface still hears everything, for
+  hover, focus and shortcuts.
 - **Text from an input method** goes to the interface only.
 - **Do not block.** The handler is `Send`, and for now runs on the interface's
   thread, so a busy interface still delays it. One that takes over 4 ms is logged,

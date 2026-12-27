@@ -78,9 +78,10 @@ struct Mounted {
     log: Log,
 }
 
-/// `lock_on`: the button press, as `say` words it, that asks for the lock
-/// from inside the handler.
-async fn mount_with(options: RawInputOptions, style: &str, lock_on: Option<&str>) -> Mounted {
+/// What the handler does itself when it hears the event `say` words so.
+type Act = (&'static str, fn(&RawInputControl));
+
+async fn mount_with(options: RawInputOptions, style: &str, act: Option<Act>) -> Mounted {
     let surface = create_render_surface();
     let log = Log::default();
     let sink = log.clone();
@@ -94,13 +95,14 @@ async fn mount_with(options: RawInputOptions, style: &str, lock_on: Option<&str>
     });
     let sink = log.clone();
     let own: Arc<Mutex<Option<RawInputControl>>> = Arc::default();
-    let (mine, lock_on) = (own.clone(), lock_on.map(str::to_string));
+    let mine = own.clone();
     let control = surface.set_raw_input_handler(options, move |input| {
         let Some(line) = say(input) else { return };
-        if Some(&line) == lock_on.as_ref()
+        if let Some((on, act)) = act
+            && line == on
             && let Some(control) = &*mine.lock().unwrap()
         {
-            control.request_lock();
+            act(control);
         }
         sink.lock().unwrap().push(line);
     });
@@ -220,13 +222,14 @@ impl Mounted {
 
     /// A left press at (60, 70), the surface's (10, 20), and its telling.
     fn press(&self) {
+        self.press_hears(&["Entered", "KeyboardGained", "down Left 10,20"]);
+    }
+
+    fn press_hears(&self, want: &[&str]) {
         mouse("pointerdown", (60, 70))
             .buttons(0, 1)
             .at(&self.canvas);
-        assert_eq!(
-            self.heard(),
-            ["Entered", "KeyboardGained", "down Left 10,20"]
-        );
+        assert_eq!(self.heard(), want);
     }
 
     fn teardown(mut self) {
@@ -460,6 +463,27 @@ async fn a_blur_releases_what_is_held() {
     assert_eq!(m.heard(), ["KeyboardGained"]);
     key("keyup", "KeyW", "w");
     assert_eq!(m.heard(), [""; 0]);
+    // The press that brings the page its focus comes before the focus event.
+    window_focus("blur");
+    m.heard();
+    mouse("pointerdown", (60, 70)).buttons(0, 1).at(&m.canvas);
+    assert_eq!(m.heard(), ["KeyboardGained", "down Left 10,20"]);
+    m.teardown();
+}
+
+/// What a handler does to the page is told behind the event it is hearing, not
+/// lost.
+#[page_test]
+async fn a_focus_lost_inside_a_handler_is_told_after_it() {
+    let blur: Act = ("down Left 10,20", |_| window_focus("blur"));
+    let m = mount_with(RawInputOptions::default(), "", Some(blur)).await;
+    m.press_hears(&[
+        "Entered",
+        "KeyboardGained",
+        "down Left 10,20",
+        "up Left 10,20",
+        "KeyboardLost",
+    ]);
     m.teardown();
 }
 
@@ -544,7 +568,12 @@ fn mouse_motion(target: &web_sys::Element, dx: i32, dy: i32) {
 #[page_test]
 async fn a_lock_asked_for_on_a_press_moves_and_ends_with_escape() {
     let asked = Arc::new(Mutex::new(Vec::<String>::new()));
-    let m = mount_with(RawInputOptions::default(), "", Some("down Right 10,20")).await;
+    let m = mount_with(
+        RawInputOptions::default(),
+        "",
+        Some(("down Right 10,20", RawInputControl::request_lock)),
+    )
+    .await;
     // The request reaches the browser before the page's own listeners run.
     let (sink, log) = (asked.clone(), m.log.clone());
     let spy = Closure::<dyn Fn()>::new(move || {

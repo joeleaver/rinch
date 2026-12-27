@@ -149,7 +149,7 @@ impl RinchRuntime {
                 text,
                 pressed: true,
                 repeat: Some(false),
-                modifiers: Modifiers::default().into(),
+                modifiers: mods.into(),
             };
             let up = KeyInput {
                 text: None,

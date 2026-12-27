@@ -66,8 +66,8 @@ pub(crate) fn raw_members(doc: Option<u64>, scale: f64) -> Vec<Member> {
                 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
                 let shown = shown && on_the_page(s) == doc.is_none();
                 shown.then(|| Member {
+                    size: slot.size(&s.layout_size),
                     slot,
-                    size: *s.layout_size.lock().unwrap(),
                     scale,
                 })
             })

@@ -25,6 +25,13 @@ pub(super) struct HeldKey {
     exclusive: bool,
 }
 
+impl HeldKey {
+    /// Whether surface `id` has yet to hear of the release.
+    pub(super) fn owed_to(&self, id: usize) -> bool {
+        self.told && self.owner == id
+    }
+}
+
 impl Router {
     /// Whether the surface with the keyboard keeps its keys from the
     /// interface.

@@ -8,7 +8,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -40,6 +40,8 @@ pub(crate) struct RawSlot {
     /// The last lock request or release not yet acted on.
     wish: AtomicU8,
     slow_logged: AtomicBool,
+    /// The last size read, for when it cannot be: width in the high half.
+    size: AtomicU64,
     /// The thread the surface is on, woken for a wish or a removal.
     home: rinch_core::HostThread,
 }
@@ -53,6 +55,7 @@ impl RawSlot {
             removed: AtomicBool::new(false),
             wish: AtomicU8::new(NO_WISH),
             slow_logged: AtomicBool::new(false),
+            size: AtomicU64::new(0),
             home: rinch_core::HostThread::current(),
         }
     }
@@ -68,7 +71,7 @@ impl RawSlot {
     }
 
     /// Whether the raw stream carries what `event` says, so that the ordinary
-    /// handler must not hear it too. `Pinch` is not in the stream.
+    /// handler must not hear it too.
     pub(crate) fn carries(&self, event: &SurfaceEvent) -> bool {
         match event {
             SurfaceEvent::KeyDown(_)
@@ -76,9 +79,41 @@ impl RawSlot {
             | SurfaceEvent::TextInput(_)
             | SurfaceEvent::FocusGained
             | SurfaceEvent::FocusLost => self.hears_keys(),
-            SurfaceEvent::Pinch { .. } => false,
-            _ => true,
+            SurfaceEvent::MouseDown { .. }
+            | SurfaceEvent::MouseMove { .. }
+            | SurfaceEvent::MouseUp { .. }
+            | SurfaceEvent::MouseWheel { .. }
+            | SurfaceEvent::MouseEnter { .. }
+            | SurfaceEvent::MouseLeave
+            | SurfaceEvent::PointerDown { .. }
+            | SurfaceEvent::PointerMove { .. }
+            | SurfaceEvent::PointerUp { .. }
+            | SurfaceEvent::PointerCancel { .. }
+            | SurfaceEvent::PointerMotion { .. } => true,
+            // Not in the stream: the ordinary handler's still.
+            SurfaceEvent::Pinch { .. }
+            | SurfaceEvent::DragEnter { .. }
+            | SurfaceEvent::DragOver { .. }
+            | SurfaceEvent::DragLeave
+            | SurfaceEvent::Drop { .. } => false,
         }
+    }
+
+    /// The surface's size, or the last one read while another thread has
+    /// `size` locked: the page's thread may not wait for it, and the next
+    /// event brings the new one.
+    pub(crate) fn size(&self, size: &Mutex<(u32, u32)>) -> (u32, u32) {
+        let now = match size.try_lock() {
+            Ok(now) => *now,
+            Err(std::sync::TryLockError::Poisoned(now)) => *now.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => {
+                let last = self.size.load(Ordering::Relaxed);
+                return ((last >> 32) as u32, last as u32);
+            }
+        };
+        let packed = (u64::from(now.0) << 32) | u64::from(now.1);
+        self.size.store(packed, Ordering::Relaxed);
+        now
     }
 
     /// Ask for the lock or its release: the last wish wins. The loop acts on

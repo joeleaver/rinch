@@ -160,6 +160,7 @@ fn exclusive_keys_are_taken_to_their_release_even_after_the_keyboard_went() {
     d.heard();
     d.keyboard(None);
     d.expect(&["1:keyup KeyW", "1:KeyboardLost"]);
+    assert!(!d.router.holds(1), "it has heard every release it is owed");
     // The interface did not see it go down, so it sees neither of these.
     assert!(d.key("KeyW", true, Some(true)));
     assert!(d.release_key("KeyW"));
@@ -169,6 +170,23 @@ fn exclusive_keys_are_taken_to_their_release_even_after_the_keyboard_went() {
     );
     assert!(!d.press_key("KeyW"));
     d.expect(&[]);
+}
+
+/// Its release may go to another window, so the next press is a press, also
+/// where the platform cannot tell it from a repeat.
+#[test]
+fn a_blur_forgets_an_exclusive_key() {
+    let mut d = desk_with(RawInputOptions {
+        keys: RawKeys::Exclusive,
+        ..RawInputOptions::default()
+    });
+    d.keyboard(Some(1));
+    d.key("KeyW", true, None);
+    d.window_focus(false);
+    d.window_focus(true);
+    d.heard();
+    assert!(d.key("KeyW", true, None));
+    d.expect(&["1:keydown KeyW"]);
 }
 
 #[test]

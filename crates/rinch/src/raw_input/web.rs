@@ -29,7 +29,7 @@ use crate::render_surface::{
 thread_local! {
     static ROUTER: RefCell<Router> = RefCell::default();
     static INSTALLED: Cell<bool> = const { Cell::new(false) };
-    /// An event is being routed: what its handlers change is told after it.
+    /// An event is being routed.
     static ROUTING: Cell<bool> = const { Cell::new(false) };
     /// What had the page's focus when a surface was pressed. The browser
     /// takes the focus off it a moment later (at `mousedown`), so until some
@@ -166,27 +166,36 @@ fn wishes(members: &[Member]) {
 }
 
 /// Something of the page's changed outside an input event: tell the surfaces,
-/// and act on what their controls asked for.
+/// and act on what their controls asked for. From inside a handler, once the
+/// event it hears is over: until the page's own listeners have had it, the
+/// facts are those from before it.
 pub(crate) fn sync() {
-    if !super::in_use() || ROUTING.with(Cell::get) {
+    if !super::in_use() {
+        return;
+    }
+    if ROUTING.with(Cell::get) {
+        rinch_core::HostThread::current().run(sync);
         return;
     }
     wishes(&publish(&Page::default()));
 }
 
-/// Route one event with `f`. Answers what `f` does.
+/// Route one event with `f`. Answers what `f` does. One a handler makes (it
+/// blurs the page) is told behind what is being told.
 fn route(page: &Page, f: impl FnOnce(&mut Router, &Page) -> bool) -> bool {
-    if ROUTING.with(|r| r.replace(true)) {
-        return false;
-    }
-    struct Done;
+    struct Done(bool);
     impl Drop for Done {
         fn drop(&mut self) {
-            ROUTING.with(|r| r.set(false));
+            ROUTING.with(|r| r.set(self.0));
         }
     }
-    let _done = Done;
-    let members = publish(page);
+    let members = if ROUTING.with(Cell::get) {
+        sync();
+        members()
+    } else {
+        publish(page)
+    };
+    let _done = Done(ROUTING.with(|r| r.replace(true)));
     let (taken, told) = ROUTER.with(|r| {
         let router = &mut *r.borrow_mut();
         let taken = f(router, page);
@@ -324,7 +333,12 @@ fn on_pointer(event: &PointerEvent) {
         "pointermove" => event.buttons() == 0,
         _ => false,
     };
+    let pressed = kind == "pointerdown";
     route(&Page::of(event, under_point), |router, page| {
+        // A press gives the page the focus, whose own event comes after it.
+        if pressed {
+            router.window_focus(true, page);
+        }
         router.set_modifiers(modifiers_of(event));
         let touch = pointer.kind == SurfacePointerKind::Touch;
         match kind.as_str() {
@@ -461,4 +475,6 @@ pub(super) fn handler_installed() {
         }
     });
     listen(&["focus", "blur"], on_focus);
+    let focused = document().is_none_or(|d| d.has_focus().unwrap_or(true));
+    ROUTER.with(|r| r.borrow_mut().window_focus(focused, &Page::default()));
 }

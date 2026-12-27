@@ -433,7 +433,7 @@ impl RinchApp {
         {
             actions.push(AppAction::RequestRedraw);
         }
-        if self.event_preamble(&event, vp_w, vp_h, &mut actions) {
+        if self.event_preamble(&event, window_size, scale_factor, &mut actions) {
             return actions;
         }
         let cx = EventCx {

@@ -114,3 +114,16 @@ fn what_the_stream_carries_is_kept_from_the_ordinary_handler() {
         assert!(shared.carries(&event) && none.carries(&event), "{event:?}");
     }
 }
+
+/// The page's thread may not wait for the size while a worker has it.
+#[test]
+fn a_locked_size_reads_as_the_last_one() {
+    let slot = slot(1, RawInputOptions::default(), &Log::default());
+    let size = Mutex::new((300, 200));
+    assert_eq!(slot.size(&size), (300, 200));
+    let mut held = size.lock().unwrap();
+    *held = (640, 480);
+    assert_eq!(slot.size(&size), (300, 200));
+    drop(held);
+    assert_eq!(slot.size(&size), (640, 480));
+}

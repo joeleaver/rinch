@@ -162,9 +162,9 @@ fn raw_event_of(event: &PlatformEvent) -> Option<RawEvent> {
             at: (*x, *y),
         },
         PlatformEvent::PointerCancel => RawEvent::Cancelled(None),
-        PlatformEvent::MouseWheel { .. } | PlatformEvent::MouseWheelLines { .. } => {
-            return raw_wheel_of(event);
-        }
+        // A line wheel comes round again as the `MouseWheel` of its pixels
+        // (`handle_event_inner`), and is routed then.
+        PlatformEvent::MouseWheel { .. } => return raw_wheel_of(event),
         PlatformEvent::PointerMotion { dx, dy } => RawEvent::Motion(*dx, *dy),
         PlatformEvent::KeyDown {
             key: code,
@@ -320,8 +320,9 @@ impl RinchApp {
         raw_event_of(event).is_some_and(|raw| self.route_raw(raw, window_size, scale))
     }
 
-    /// A press the interface delivers again past an overlay that closed on it
-    /// (#2170): a surface now under it hears it, as the press's only owner.
+    /// A press that goes on past an overlay that closed on it (a context
+    /// menu's, #2170; an open `<select>` list's, #3457): a surface now under
+    /// it hears it, as the press's only owner.
     pub(super) fn route_repeated_press(
         &mut self,
         press: &PlatformEvent,

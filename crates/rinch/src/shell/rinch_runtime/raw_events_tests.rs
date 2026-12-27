@@ -17,11 +17,13 @@ use winit::event::{
 };
 use winit::keyboard::{Key, KeyCode as WK, KeyLocation, NamedKey, PhysicalKey, SmolStr};
 
+mod around;
+
 use super::layer_drain_2829_tests::NoOsLoop;
 use super::*;
 use crate::pointer_lock::test_host;
 use crate::raw_input::tests::say;
-use crate::raw_input::{RawInputControl, RawInputOptions, RawKeys};
+use crate::raw_input::{RawInput, RawInputControl, RawInputOptions, RawKeys};
 use crate::render_surface::{
     RenderSurface, RenderSurfaceHandle, SurfaceEvent, create_render_surface,
 };
@@ -90,6 +92,7 @@ fn page() -> Page {
             });
             button.set_attribute("data-oncontextmenu", &rid.0.to_string());
             root.append_child(&button);
+            around::append_neighbours(scope, &root);
             root
         },
         &[],
@@ -346,22 +349,6 @@ fn a_button_over_the_surface_is_a_hole() {
     p.expect(&[]);
 }
 
-/// A right press that closes an overlay and is delivered again is the
-/// surface's under it, release and all.
-#[test]
-fn a_press_repeated_past_an_overlay_is_heard_once() {
-    let mut p = page();
-    p.listen(RawInputOptions::default());
-    p.moved(BUTTON);
-    p.button_of(WinitButton::Right, Pressed, BUTTON);
-    let heard = p.heard();
-    let downs = heard.iter().filter(|l| l.starts_with("down")).count();
-    assert_eq!(downs, 1, "{heard:?}");
-    assert!(heard.contains(&"down Right 220,170".into()), "{heard:?}");
-    p.button_of(WinitButton::Right, Released, BUTTON);
-    p.expect(&["up Right 220,170"]);
-}
-
 /// Where the mouse was when the last raw surface went is not where the next
 /// one finds it.
 #[test]
@@ -616,6 +603,29 @@ fn a_finger_is_a_touch_and_not_a_button() {
     p.ordinary_heard_nothing();
 }
 
+/// An exclusive key whose release went to another window (Alt+Tab) does not
+/// keep a handler that is taken off.
+#[test]
+fn a_key_lost_to_a_blur_does_not_keep_a_removed_handler() {
+    let mut p = page();
+    let control = p.listen(exclusive());
+    p.click(ON);
+    p.w(Pressed, false);
+    p.event(WindowEvent::Focused(false));
+    p.event(WindowEvent::Focused(true));
+    control.remove();
+    p.turn();
+    p.heard();
+    p.click(ON);
+    p.w(Pressed, false);
+    p.expect(&[]);
+    let ordinary = p.ordinary.borrow();
+    for want in ["MouseDown", "KeyDown"] {
+        let heard = ordinary.iter().any(|e| format!("{e:?}").starts_with(want));
+        assert!(heard, "{want}: {ordinary:?}");
+    }
+}
+
 /// Composed text is the interface's: the stream has no word for it.
 #[test]
 fn composition_is_not_in_the_stream() {
@@ -634,45 +644,38 @@ fn composition_is_not_in_the_stream() {
     p.expect(&[]);
 }
 
-/// An embed host's event, straight to the app: routed once, before the
-/// dispatch.
+/// Text without a key (an on-screen keyboard's) leaves the modifiers as they
+/// are.
 #[test]
-fn events_handed_to_the_app_itself_are_routed() {
+fn injected_text_keeps_the_modifiers() {
     let mut p = page();
-    p.listen(exclusive());
-    let at = (ON.0 as f32, ON.1 as f32);
-    for event in [
-        PlatformEvent::MouseMove { x: at.0, y: at.1 },
-        PlatformEvent::MouseDown {
-            x: at.0,
-            y: at.1,
-            button: rinch_platform::MouseButton::Left,
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let log = seen.clone();
+    p.surface
+        .set_raw_input_handler(RawInputOptions::default(), move |input| match input {
+            RawInput::Key { modifiers, .. } | RawInput::Button { modifiers, .. } => {
+                log.lock().unwrap().push(modifiers.ctrl);
+            }
+            _ => {}
+        });
+    p.click(ON);
+    p.ctrl(true);
+    seen.lock().unwrap().clear();
+    let packet = Key::Unidentified(winit::keyboard::NativeKey::Windows(0xE7));
+    p.event(WindowEvent::KeyboardInput {
+        device_id: None,
+        event: KeyEvent {
+            physical_key: PhysicalKey::Unidentified(winit::keyboard::NativeKeyCode::Windows(0)),
+            logical_key: packet.clone(),
+            text: Some("x".into()),
+            location: KeyLocation::Standard,
+            state: Pressed,
+            repeat: false,
+            text_with_all_modifiers: Some("x".into()),
+            key_without_modifiers: packet,
         },
-        PlatformEvent::KeyDown {
-            key: KeyCode::KeyA,
-            logical_key: None,
-            text: Some("a".into()),
-            modifiers: Modifiers::default(),
-            repeat: KeyRepeat::Unknown,
-        },
-        PlatformEvent::MouseUp {
-            x: at.0,
-            y: at.1,
-            button: rinch_platform::MouseButton::Left,
-        },
-    ] {
-        p.rt.main.app.handle_event(event, (800, 600), 1.0);
-    }
-    assert_eq!(
-        p.heard()[1..],
-        [
-            "Entered",
-            "move 10,20",
-            "KeyboardGained",
-            "down Left 10,20",
-            "keydown KeyA",
-            "up Left 10,20"
-        ]
-    );
-    p.ordinary_heard_nothing();
+        is_synthetic: false,
+    });
+    p.button(Pressed, ON);
+    assert_eq!(*seen.lock().unwrap(), [true, true, true]);
 }

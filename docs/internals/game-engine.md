@@ -748,8 +748,9 @@ handler all end things the same way: buttons up then `LockLost`, keys up then
 from the start, and the old one nothing more.
 
 **The ordinary handler** is not given what the raw stream carries
-(`raw_carries`, `surface_is_raw`), whether or not the router told it. A trackpad
-`Pinch` is still ordinary on the desktop. A surface only bound with
+(`raw_carries`, `surface_is_raw`), whether or not the router told it. What the stream
+has no word for stays ordinary: drags (`DragEnter` to `Drop`), and a trackpad `Pinch`
+on the desktop. A surface only bound with
 `bind_element` has nothing that routes to it, and keeps its ordinary events.
 
 **The map against the hit test.** `surface_map_tests.rs` compares them point by

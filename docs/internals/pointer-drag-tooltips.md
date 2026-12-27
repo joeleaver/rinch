@@ -769,8 +769,9 @@ and drags. The mechanism is in `game-engine.md` "Raw input"; the pointer's rules
   elsewhere sends the surface nothing, not even its release over it.
 - **Missed releases** are made up: a press of a button already down, winit's proof of
   a missed release (#381), a web move with `buttons` 0.
-- **A right press delivered again past an overlay** (`events::repeat_press`, #2170)
-  is routed again too, so a surface under the overlay hears it once.
+- **A press that goes on past an overlay it closed** (`events::repeat_press`, #2170;
+  an open `<select>` list, #3457) is routed again too, so a surface under the
+  overlay hears it once.
 - **Touch** is only `RawInput::Touch`, each finger its first surface's, never a
   button or a move. A platform cancel, a blur and an unmount send `Cancelled`.
 - **Under a lock** there is motion and no positions. Buttons and the wheel go to the

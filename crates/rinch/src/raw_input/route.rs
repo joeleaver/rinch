@@ -123,7 +123,7 @@ impl Router {
     pub(crate) fn holds(&self, id: usize) -> bool {
         self.presses.iter().any(|p| p.owner == Some(id))
             || self.touches.iter().any(|t| t.owner == Some(id))
-            || self.keys.iter().any(|k| k.owner == id)
+            || self.keys.iter().any(|k| k.owed_to(id))
     }
 
     /// The host has no raw surface left and stops routing: nothing it held is
@@ -626,5 +626,10 @@ impl Router {
             self.lock = None;
         }
         self.settle(place);
+        // After the made-up releases: a key kept past them would wait for a
+        // real one that went to another window.
+        if !focused {
+            self.keys.clear();
+        }
     }
 }
