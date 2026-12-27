@@ -18,6 +18,8 @@
 //! - `scroll` — scroll containers, the wheel target and scrollbar hits.
 //! - `resize` — window resize edges, the cursor for them, and the scrollbar
 //!   thumb check that keeps a resize from starting on a thumb.
+//! - `surface_map` — the walk run forwards, into the map raw input is routed
+//!   by (#3893).
 //!
 //! Tests: `tests/` (by topic), the pruned-vs-unpruned oracle
 //! (`../hit_test_prune_tests/`), and the per-issue files below.
@@ -27,6 +29,7 @@ mod paint_order;
 mod probe;
 mod resize;
 mod scroll;
+mod surface_map;
 mod targets;
 mod walk;
 
@@ -45,6 +48,7 @@ pub(super) use scroll::{
     find_scroll_container_at_point,
 };
 pub(super) use scroll::{ScrollbarHit, find_scrollbar_hit, wheel_scroll_target};
+pub(super) use surface_map::surface_map;
 pub(super) use targets::{element_of_target, event_target_at, pointer_in_node, text_node_at};
 // The two used outside `app/` (the shell, the embed API, the menu bar,
 // `testing`).
@@ -105,6 +109,9 @@ mod fixed_escape_hit_549_tests;
 #[cfg(test)]
 #[path = "../absolute_escape_hit_2815_tests.rs"]
 mod absolute_escape_hit_2815_tests;
+
+#[cfg(test)]
+mod surface_map_tests;
 
 #[cfg(test)]
 mod tests;

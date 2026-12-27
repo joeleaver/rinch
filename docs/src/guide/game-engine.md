@@ -591,6 +591,68 @@ game steering with any of those must claim them via `set_key_handler`, or the pa
 under it. The same holds on the desktop since #2977: an unclaimed arrow, page key or
 Space scrolls the scroller around the surface, or the page.
 
+### Raw input: one ordered stream
+
+`set_event_handler` is the interface's view of a surface's input: pointer moves
+come once a frame, and focus changes after the events around them. A game that
+tracks held keys or steers a camera wants every event in the order it happened.
+Ask for that with `set_raw_input_handler` (issue #3893):
+
+```rust
+use rinch::raw_input::{RawInput, RawInputOptions, RawKeys};
+
+let (tx, rx) = std::sync::mpsc::channel();
+let control = surface.set_raw_input_handler(
+    RawInputOptions { keys: RawKeys::Exclusive, ..Default::default() },
+    move |input| {
+        let _ = tx.send(input.clone()); // plain data: hand it over and return
+    },
+);
+
+// The game's thread:
+for input in rx.try_iter() {
+    match input {
+        RawInput::Key { code, pressed, .. } => keys.set(&code, pressed),
+        RawInput::Motion { delta, .. } => camera.turn(delta),
+        RawInput::Button { pressed: true, .. } => control.request_lock(),
+        _ => {}
+    }
+}
+```
+
+| `RawInput` | Meaning |
+|---|---|
+| `PointerMoved`, `Entered`, `Left` | The mouse or a pen: every move, in the surface's logical pixels |
+| `Button`, `Wheel` | With position and modifiers. The wheel's sign is the DOM's: positive is towards the user |
+| `Touch` | One finger: `Started`, `Moved`, `Ended`, `Cancelled` |
+| `Key` | `code`, `key`, `text`, `repeat`, `pressed`, `modifiers` |
+| `KeyboardGained`, `KeyboardLost` | The surface has the keyboard, or not |
+| `Motion`, `LockGained`, `LockLost` | The pointer lock |
+| `Resized` | Physical size and scale, first and at each change |
+
+- **Nothing sticks.** Before `KeyboardLost` rinch sends the release of every held
+  key, and before `LockLost` of every held button. A click elsewhere, a window
+  switch and an unmount need no code of yours.
+- **Keys** (`RawKeys`): with `Shared`, the default, the interface acts on them as
+  well, menu shortcuts included. `Exclusive` keeps them from it, and from the
+  page's listeners in a browser. `None` leaves keys to the ordinary handler.
+- **A click gives the surface the keyboard** before the click itself arrives. With
+  `focus_on_press: false` the interface's own focus rules decide, a moment later.
+- **The control** works from any thread: `request_lock()`, `release_lock()`,
+  `remove()`. `LockGained` answers a request; a refusal is only logged. In a
+  browser, call `request_lock` inside the handler, on a press or a key: a lock
+  needs the user's gesture. Escape ends a lock and is not delivered as a key.
+- **The ordinary handler** no longer hears what the raw stream carries. The
+  interface still does, for hover, focus and shortcuts.
+- **Text from an input method** goes to the interface only.
+- **Do not block.** The handler is `Send`, and for now runs on the interface's
+  thread, so a busy interface still delays it. One that takes over 4 ms is logged,
+  once.
+
+The surface must be shown by a `RenderSurface` component. On Android and in an
+embedded context the stream holds what the host feeds in: one pointer, and the moves
+it sends. `examples/pointer-lock` runs on it.
+
 ### Mouse look (pointer lock)
 
 `surface.request_pointer_lock()` hides the cursor, keeps it in the window, and
@@ -616,7 +678,7 @@ surface.set_event_handler(move |event| match event {
 The lock ends on Escape (consumed: it closes nothing else), when the window
 loses focus, and when the surface unmounts. The whole API, the units and each
 platform's behaviour: [Pointer Lock and Raw Mouse Motion](windows.md#pointer-lock-and-raw-mouse-motion).
-`examples/pointer-lock` is a working mouse-look surface.
+`examples/pointer-lock` is a working mouse-look surface, on the raw stream above.
 
 #### A surface whose element you built
 
@@ -773,6 +835,7 @@ Notes:
 | `gpu_registrar()` | Get a `GpuTextureRegistrar` for GPU texture compositing |
 | `set_event_handler(handler)` | Set input event callback (main thread closure) |
 | `set_key_handler(handler)` | `Fn(&SurfaceKeyData) -> bool`; whether a key already delivered to `set_event_handler` should stop here instead of continuing to a window-level host keybinding (web) or DevTools/inspect/Tab (desktop). Unset: claims nothing (issue #482) |
+| `set_raw_input_handler(options, handler)` | One ordered stream of keys, buttons, wheel, motion, focus and lock changes, to a `Send` handler ahead of the interface; returns a `RawInputControl` ([Raw input](#raw-input-one-ordered-stream)) |
 | `set_render_callback(cb)` | Per-frame `FnMut(&SurfaceWriter, w, h)` — drives `requestAnimationFrame` on web |
 | `set_continuous(on)` | `true`: run the render callback every frame; `false`: on demand (first size, each resize, each `request_frame`). Same on desktop and web (#1768) |
 | `request_frame()` | Run the render callback once more at the next frame; callable from inside it |

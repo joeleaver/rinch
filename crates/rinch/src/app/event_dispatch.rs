@@ -177,6 +177,15 @@ impl RinchApp {
         window_size: (u32, u32),
         scale_factor: f64,
     ) -> Vec<AppAction> {
+        // The surfaces with a raw handler hear it first (#3893), and keep a
+        // key that is theirs alone.
+        let raw = crate::raw_input::in_use();
+        if raw && self.route_raw_platform_event(&event, window_size, scale_factor) {
+            return match self.settle_raw(window_size, scale_factor) {
+                true => vec![AppAction::RequestRedraw],
+                false => Vec::new(),
+            };
+        }
         let inside = match event {
             PlatformEvent::MouseMove { x, y } => {
                 let (w, h) = Self::layout_viewport(window_size, scale_factor);
@@ -246,6 +255,7 @@ impl RinchApp {
         {
             let (w, h) = Self::layout_viewport(window_size, scale_factor);
             self.lay_out_for_repeated_press(w, h);
+            self.route_repeated_press(&press, window_size, scale_factor);
             actions.extend(self.handle_event_inner(press, window_size, scale_factor));
             events::take_repeat_press();
         }
@@ -271,6 +281,12 @@ impl RinchApp {
         // moves the focus can skip them.
         let _dispatching = rinch_core::push_dispatching_doc(self.doc_key());
         if self.fire_focus_events() {
+            actions.push(AppAction::RequestRedraw);
+        }
+        // The shell settles after all it hands on of one window event: between
+        // a flushed move and the press that flushed it, the interface's focus
+        // is behind the router's.
+        if raw && !self.raw.routed && self.settle_raw(window_size, scale_factor) {
             actions.push(AppAction::RequestRedraw);
         }
         actions

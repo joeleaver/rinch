@@ -33,6 +33,11 @@ pub(super) fn take() -> bool {
     REPORTED.with(|r| r.replace(false))
 }
 
+/// Whether the move being handled carries the proof, left in place.
+pub(super) fn reported() -> bool {
+    REPORTED.with(Cell::get)
+}
+
 /// Forgets an untaken report when dropped.
 #[cfg(any(feature = "windowing", test))]
 pub(crate) struct Reported;

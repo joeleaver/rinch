@@ -58,7 +58,7 @@ impl RinchApp {
                 ..
             } => crate::pointer_lock::escape_released(self.doc_key()),
             PlatformEvent::PointerMotion { dx, dy } => {
-                crate::pointer_lock::dispatch_pointer_motion(*dx, *dy);
+                crate::pointer_lock::dispatch_routed_motion(*dx, *dy);
                 if self.has_pending_layout() {
                     self.resolve_and_repaint(vp_w, vp_h);
                     actions.push(AppAction::RequestRedraw);

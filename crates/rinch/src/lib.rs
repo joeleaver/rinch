@@ -172,6 +172,7 @@ mod pointer_lock;
 /// [`PopupProps`], [`PopupAnchor`].
 #[cfg(feature = "windowing")]
 pub mod popup;
+pub mod raw_input;
 /// Reduced motion (#2209): the OS's setting, the app's override
 /// ([`App::reduced_motion`]) and the reactive
 /// [`prefers_reduced_motion`].

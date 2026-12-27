@@ -32,6 +32,9 @@ pub struct RenderSurfaceHandle {
     /// Whether presses, moves and releases arrive as pointer events — see
     /// [`set_pointer_events`](RenderSurfaceHandle::set_pointer_events).
     pub(crate) pointer_events: std::rc::Rc<Cell<bool>>,
+    /// The raw input handler
+    /// ([`set_raw_input_handler`](RenderSurfaceHandle::set_raw_input_handler)).
+    pub(crate) raw: std::rc::Rc<RefCell<Option<Arc<crate::raw_input::state::RawSlot>>>>,
     /// The element the mounted `RenderSurface` component made (the `<div>` on
     /// desktop, the `<canvas>` on the web): what a pointer lock it asks for
     /// is held by (#2092), unless the app bound one of its own

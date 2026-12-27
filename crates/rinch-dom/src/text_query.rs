@@ -29,8 +29,8 @@ pub use hit::{
 };
 pub use inline::{
     cluster_range_in_inline, glyph_cluster_in_inline, grapheme_offset_in_inline,
-    inline_box_in_inline, is_text_leaf, layered_span_at, layered_span_boxes, text_leaf_text,
-    unmoved_point,
+    inline_box_in_inline, is_text_leaf, layered_span_at, layered_span_boxes, layered_span_rects,
+    text_leaf_text, unmoved_point,
 };
 pub use lines::{
     LineOf, VisualLineEdges, caret_on_line, line_box_for_offset, line_index_of, visual_line_edges,
