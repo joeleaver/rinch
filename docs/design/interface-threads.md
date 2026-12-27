@@ -316,7 +316,7 @@ published one.
 |---|---|---|
 | Hide, then show | **stays in the slot, not free**; the new presenter shows it | free when the old presenter has dropped its holds |
 | Unmount, or the window closes | stays: the app may mount the handle again, as today | the same |
-| The last `RenderSurfaceHandle` is dropped | free: nothing can show it again | the same |
+| The last `RenderSurfaceHandle` is dropped | free once the presenter's current `UiFrame` no longer places it either | the same |
 | The device is replaced | free, with its old generation, to be dropped | the same |
 
 So a producer that publishes only when something changes need not publish again
@@ -469,9 +469,12 @@ layer window without a presenter.
 **With an interface thread (E4)** a layer window on the GPU renderer is
 **refused**. It must not become a toplevel instead: a wallpaper or panel would
 cover the desktop. The refusal applies when `uses_layer_shell` is true, the
-compositor offers the layer shell, and `renderer::resolved()` is not `Software`. An
-`Auto` that would fall back to software is refused too, so the answer is the same
-on every machine. Until E5, layer windows on the software renderer are refused as
+compositor offers the layer shell, and the window would try the GPU: the build has
+`gpu-renderer` and `tries_gpu(resolved(), gpu_init_installed())` says so
+(`shell/renderer.rs`). `resolved()` alone is not enough: with an app's own GPU setup
+(`external_gpu`, `gpu_config`) a request for `Software` still presents on the GPU, and
+a build without `gpu-renderer` resolves to `Auto`. An `Auto` that would fall back to
+software is refused too, so the answer is the same on every machine. Until E5, layer windows on the software renderer are refused as
 well. One function decides, before any OS window is made:
 
 | Asked through | What happens |
@@ -506,7 +509,9 @@ presenter's thread that list is empty, so a recorder would silently stop. Instea
 
 - **The presenter is told.** The interface sends `Composited { copies: true, .. }`
   when the first handler is registered, `copies: false` when the last one goes, and
-  the current value to each new presenter, so a hide and show keeps the handlers.
+  the current value to each new presenter of the main window, so a hide and show
+  keeps the handlers. Other windows' presenters get none: only the main window hands
+  frames over today (`hands_over_frames`).
   With `copies: false` nothing is copied.
 - **The frame comes back through a queue.** The presenter copies each composited
   frame into one of three textures, puts it in a small queue both threads can
@@ -831,7 +836,7 @@ guide, and leaves every perf baseline unchanged unless stated.
   - *A `RenderSurface` fed by a `SurfaceWriter`* is not: `paint_surface_frame`
     offers only GPU images to `split_surface`, and paints CPU pixels in line. In a
     window with a presenter it must offer the CPU frame too, with its size and
-    `straight_alpha: true` (which also counts the upload towards the memory cap). If
+    `straight_alpha: true`. If
     refused, it is painted in line as today. Once split, a new frame is no damage
     (`paint/gpu.rs` marks every collected one today); a new size is, so that the
     slice is made again.
@@ -907,7 +912,8 @@ guide, and leaves every perf baseline unchanged unless stated.
 
 - **What:** popups, overlays, software layer windows, file drops, IME,
   accessibility, activation, tray and hotkeys from the interface thread. Layer windows
-  on the GPU renderer stay refused.
+  on the GPU renderer stay refused, tested also with `external_gpu` plus
+  `Renderer::Software` (refused) and in a build without `gpu-renderer` (allowed).
 - **Files:** `rinch_runtime/{popups,a11y_events,activation,file_dialogs}.rs`,
   `shell/os_file_drag.rs`, `shell/event_host/`.
 - **Done when:** the live tests that `scripts/isolated-session.sh` runs pass with
