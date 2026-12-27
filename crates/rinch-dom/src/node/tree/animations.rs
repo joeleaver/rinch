@@ -62,8 +62,8 @@ pub struct Animations {
     /// for every resolve and insertion before the first layout.
     pub transitions_enabled: bool,
     /// Nodes whose last cascade did not see the `color` / `font-size`
-    /// samples they have now — a transition or animation the same pass started
-    /// or ended (#777, #787) — and the nodes a tick moved such a sample on.
+    /// samples they have now — a transition or animation the same pass started,
+    /// ended or replaced (#777, #787, #3917) — and the nodes a tick moved such a sample on.
     /// `resolve_layout` cascades them once more before the frame is laid out,
     /// so the frame that starts a transition already hands its start value
     /// down, and every tick's value reaches what inherits it.

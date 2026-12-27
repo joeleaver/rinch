@@ -15,7 +15,10 @@
 //! one its descendants inherit, and the one its `ComputedStyle` is built
 //! from. The rules alone are cascaded too, into `Node::base_style`: that is
 //! the cascaded value a transition diffs against and an animation's implicit
-//! stop takes, so a sample is never read back as a change.
+//! stop takes, so a sample is never read back as a change. The samples are
+//! kept there too, so that one the same pass starts, ends or replaces is
+//! noticed and the node cascaded again ([`RinchDocument::animated_cascade_stale`],
+//! #3917).
 //!
 //! Each tick that moves such a sample puts the node on
 //! `Animations::animated_recascade`, which the next `resolve_layout` cascades
@@ -32,7 +35,9 @@
 //! text is its own pays no per-frame restyle for its colour transition.
 
 use servo_arc::Arc as ServoArc;
-use style::properties::{Importance, PropertyDeclaration, PropertyDeclarationBlock};
+use style::properties::{
+    ComputedValues, Importance, PropertyDeclaration, PropertyDeclarationBlock,
+};
 use style::values::specified;
 
 use crate::RinchDocument;
@@ -53,6 +58,31 @@ impl CascadeSamples {
     pub(crate) fn is_empty(&self) -> bool {
         self.animations.is_empty() && self.transitions.is_empty()
     }
+
+    /// Whether a cascade with `other` would give the same style: the same
+    /// properties at each level, each at the same computed value. The order
+    /// says nothing (a level holds a property once, and the transitions come
+    /// out of a hash map).
+    fn same_as(&self, other: &Self) -> bool {
+        let same = |a: &[(TransitionProperty, AnimatableValue)],
+                    b: &[(TransitionProperty, AnimatableValue)]| {
+            a.len() == b.len()
+                && a.iter()
+                    .all(|(p, v)| b.iter().any(|(q, w)| p == q && v.same_computed_value(w)))
+        };
+        same(&self.animations, &other.animations) && same(&self.transitions, &other.transitions)
+    }
+}
+
+/// What an element cascaded with animation samples keeps beside its primary
+/// style (`Node::base_style`).
+pub struct BaseStyle {
+    /// Its style by the rules alone, without the samples.
+    pub style: ServoArc<ComputedValues>,
+    /// The samples its primary style was cascaded with, never empty.
+    pub(crate) samples: CascadeSamples,
+    /// The animation-clock time (ms) those samples were taken at.
+    pub(crate) sampled_at_ms: f64,
 }
 
 fn set(
@@ -230,11 +260,20 @@ impl RinchDocument {
     }
 
     /// Whether `node_id`'s primary style is out of step with what
-    /// [`Self::cascade_samples`] asks of it: it has samples the cascade did
-    /// not see, or it was cascaded with samples that have since gone.
+    /// [`Self::cascade_samples`] asks of it: its set of samples, or one of
+    /// their values, is not what it was cascaded with (#3917).
+    ///
+    /// Asked for the time of that cascade, not for `now`: what the sync after
+    /// it started, ended or replaced is a difference, and the time that went
+    /// by between the two is not, or every frame of a running animation would
+    /// cascade its node twice.
     pub(crate) fn animated_cascade_stale(&self, node_id: RawNodeId, now: f64) -> bool {
-        let has_samples = !self.cascade_samples(node_id, now).is_empty();
-        has_samples != self.tree.nodes[node_id].base_style.is_some()
+        match &self.tree.nodes[node_id].base_style {
+            None => !self.cascade_samples(node_id, now).is_empty(),
+            Some(base) => !self
+                .cascade_samples(node_id, base.sampled_at_ms)
+                .same_as(&base.samples),
+        }
     }
 }
 

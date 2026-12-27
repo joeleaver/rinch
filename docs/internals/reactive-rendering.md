@@ -1231,11 +1231,24 @@ narrowed afterwards to the nodes it wrote. That tick removes a finished
 transition and settles a filling animation, and `animation_cascade_nodes`
 leaves settled ones out, so that a held fill costs no cascade on later ticks.
 Read after the tick (#3318 until #3912), the list missed the fill, and the
-children kept the last sample before the end. A transition or animation the
-cascade itself starts or ends is put on `Animations::animated_recascade`, and
-`resolve_layout` cascades those once more in the same frame — so the frame a
-`color` transition starts in hands its children the *start* colour, not one
-frame of the end colour.
+children kept the last sample before the end.
+
+A sample the cascade itself starts, ends or replaces is not one it saw. The
+sync after it asks `animated_cascade_stale`, which puts such a node on
+`Animations::animated_recascade`, and `resolve_layout` cascades those once more
+in the same frame — so the frame a `color` transition starts in hands its
+children the *start* colour, not one frame of the end colour. Stale means the
+**set** of samples, or any value in it, differs from what the node was cascaded
+with. Those samples are kept beside its rules-only style (`Node::base_style`,
+a `BaseStyle`) with the time they were taken, and the question is asked for
+that same time, so that time going by between the cascade and the sync is no
+difference and a running animation is still cascaded once a frame. Until #3917
+only "has any" was compared with "was cascaded with any": beside a colour
+animation, a `font-size` transition came and went unnoticed. Its children kept
+the size of the cascade before, and one cancelled by `transition: none` left
+the element itself at its last sample for good. The tick after used to cascade
+such a node anyway; since #3344 a tick that moves nothing does not, so nothing
+repairs a cascade this check misses.
 
 Only what needs it: a `font-size` sample always, a `color` sample, or one of
 SVG's inherited paint properties (`fill`, `stroke`, their opacities,

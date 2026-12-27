@@ -132,8 +132,8 @@ impl RinchDocument {
             }
         }
 
-        // A transition or animation this pass started, or ended, on a
-        // `color` / `font-size`: the cascade above did not see it, so the
+        // A transition or animation this pass started, ended or replaced on
+        // a `color` / `font-size`: the cascade above did not see it, so the
         // node goes round once more (`resolve_layout`, #777, #787).
         if (!self.tree.animations.active_transitions.is_empty()
             || !self.tree.animations.active_animations.is_empty()

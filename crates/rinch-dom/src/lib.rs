@@ -83,4 +83,4 @@ pub use node::{
     node_blocks_click, node_is_disabled, node_is_disabled_in_tree, node_tabindex,
     tag_is_disableable, tag_is_focusable,
 };
-pub use style_resolution::{ComputedStyleSharing, StyloStyleSharing};
+pub use style_resolution::{BaseStyle, ComputedStyleSharing, StyloStyleSharing};
