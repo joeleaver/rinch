@@ -740,7 +740,8 @@ lock taken before it would hold the pointer before the press gave its surface th
 focus. **On the web** the lock is asked for right after the handlers, still in
 the user's gesture, and a handler taken off goes at the next event, so that the
 canvas's own listeners do not hear the same one. Outside an event a wish is acted on in a
-timer's turn (`web::later`): nothing drains a page's main-thread queue.
+timer's turn (`web::later`): nothing drains a page's main-thread queue. An embedded
+context's host, which does drain it, is woken as well.
 
 **`settle` sends differences, losses first.** The router keeps what is so apart from
 what each surface was told, so a press elsewhere, a blur, an unmount and a new
