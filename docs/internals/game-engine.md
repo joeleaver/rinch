@@ -369,7 +369,8 @@ generation of the device they were made on (`TextureSource::generation`, `GpuTar
 and `render_surface::made_on_current_device` says whether that is the current one (`0`, a texture
 an external-device app registered before rinch published, counts as the first device). Every use
 goes through it: `TextureSlot::with_live` (each reader of a surface's slot, `has_texture_source`
-among them) drops a stale texture; `invoke_window_render_callbacks`
+among them) answers no stale texture (it drops a texture source, and leaves a published one to
+`drop_lost`); `invoke_window_render_callbacks`
 treats a stale target as a resize and `draw_gpu_frame` makes a new one; `collect_gpu_surface_frames`
 skips one. So a surface unmounted during the replacement (not in `SURFACE_REGISTRY`, which
 `forget_gpu_device` walks) and a texture a render thread registers after `forget_gpu_device` are

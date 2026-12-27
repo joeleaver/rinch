@@ -2,7 +2,7 @@
 //! one to a `GameViewport` (#3894): `publish` never waits, `take_free` says
 //! which may be drawn into again, and the interface's work delays neither.
 
-use std::sync::mpsc::{Receiver, sync_channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, sync_channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -27,11 +27,15 @@ fn run(registrar: &GpuTextureRegistrar, freed: &Receiver<()>) {
         // None until the window's renderer has started, and between a lost
         // device and the next; always under the software renderer.
         let (Some(gpu), (w, h)) = (gpu_handle(), registrar.layout_size()) else {
-            thread::sleep(Duration::from_millis(100));
+            if surface_gone_within(freed, Duration::from_millis(100)) {
+                return;
+            }
             continue;
         };
         if w == 0 || h == 0 {
-            thread::sleep(FRAME);
+            if surface_gone_within(freed, FRAME) {
+                return;
+            }
             continue;
         }
         // For this device and size: three textures. The ones of the last
@@ -54,6 +58,12 @@ fn run(registrar: &GpuTextureRegistrar, freed: &Receiver<()>) {
             thread::sleep(FRAME); // this producer's own pace
         }
     }
+}
+
+/// Wait up to `pause` with nothing to draw: whether the surface went away,
+/// which drops the callback and with it the channel's sender.
+fn surface_gone_within(freed: &Receiver<()>, pause: Duration) -> bool {
+    freed.recv_timeout(pause) == Err(RecvTimeoutError::Disconnected)
 }
 
 fn make(gpu: &GpuHandle, size: (u32, u32), token: u64) -> SurfaceTexture {
