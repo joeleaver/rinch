@@ -271,6 +271,9 @@ impl NodeTree {
     /// The animation twin of [`Self::transition_cascade_nodes`], for the
     /// animations a tick can move (not paused, not settled: their sample is
     /// constant and the cascade that wrote it already put it in the cascade).
+    /// Read before the tick too: the one that finishes a filling animation
+    /// settles it, and that tick's sample, the fill, is not yet in the
+    /// cascade (#3912).
     pub(crate) fn animation_cascade_nodes(&self) -> Vec<RawNodeId> {
         self.animations
             .active_animations

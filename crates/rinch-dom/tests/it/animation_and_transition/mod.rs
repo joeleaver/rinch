@@ -24,6 +24,7 @@ mod easing_steps_linear_1564_tests;
 mod filled_animation_frame_tests;
 #[cfg(feature = "software-renderer")]
 mod finished_animation_no_fill_783_tests;
+mod finished_fill_cascade_3912_tests;
 #[cfg(feature = "software-renderer")]
 mod fractional_iteration_fill_tests;
 mod full_restyle_animation_refresh_tests;
