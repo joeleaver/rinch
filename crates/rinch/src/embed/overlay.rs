@@ -312,12 +312,12 @@ impl RinchOverlayRenderer {
                 &Default::default(),
                 true,
             );
-            let end = queue.submit(Some(encoder.finish()));
+            let end = crate::gpu_submit::submit(queue, Some(encoder.finish()));
             self.in_flight.end(end);
         } else {
             // Vello's own submission is the frame's last, and it does not
             // hand back its index: an empty submission after it does.
-            self.in_flight.end(queue.submit(None));
+            self.in_flight.end(crate::gpu_submit::submit(queue, None));
         }
 
         view

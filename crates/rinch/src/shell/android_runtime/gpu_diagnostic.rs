@@ -163,7 +163,7 @@ fn test_compute_buffer(life: &DeviceLife, device: &wgpu::Device, queue: &wgpu::Q
         pass.set_bind_group(0, &bind_group, &[]);
         pass.dispatch_workgroups(4, 1, 1);
     }
-    queue.submit(std::iter::once(encoder.finish()));
+    crate::gpu_submit::submit(queue, Some(encoder.finish()));
 
     let slice = buffer.slice(..);
     slice.map_async(wgpu::MapMode::Read, |_| {});
@@ -278,7 +278,7 @@ fn test_storage_texture(
         pass.set_bind_group(0, &bind_group, &[]);
         pass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
     }
-    queue.submit(std::iter::once(encoder.finish()));
+    crate::gpu_submit::submit(queue, Some(encoder.finish()));
     if !wait(life, device) {
         log::error!("TEST 3 FAIL: the wait for the {w}x{h} storage texture failed");
         return;

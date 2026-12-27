@@ -5357,6 +5357,7 @@ dependencies = [
  "windows-core",
  "windows-sys 0.59.0",
  "winit",
+ "x11-dl",
  "x11rb 0.13.2",
  "zbus",
 ]

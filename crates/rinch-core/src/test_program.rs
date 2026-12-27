@@ -7,6 +7,13 @@
 //! The convention it guards (one program per crate, the exceptions that stay
 //! programs of their own) is `docs/internals/ci.md`, "One integration-test
 //! program per crate".
+//!
+//! [`assert_release_tier_counts`] is a second check a test program makes of
+//! itself: the release tier states how many of its GPU tests each command runs.
+
+mod release_tier;
+
+pub use release_tier::assert_release_tier_counts;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

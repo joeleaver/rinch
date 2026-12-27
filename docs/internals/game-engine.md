@@ -236,6 +236,37 @@ box now, where they reported the border box. Pins: `gpu_render_callback_frames_s
 (rounded background, square and rounded border, padding; GPU and CPU),
 `gpu_render_callback_target_is_the_content_box`.
 
+**Configuring while another thread submits (#3891).** `wgpu::Surface::configure` waits once for the
+queue to be empty; a submission made in that wait leaves work in flight, and wgpu 30 reports the
+validation error `ConfigureSurfaceError::GpuWaitTimeout`, a panic by default. wgpu-core returns it
+before it touches the swapchain, so configuring again is safe, but `wgpu::Surface` already holds
+the new size, so no frame may be acquired until a configure succeeds. Everything goes through
+`src/gpu_submit.rs`:
+- `gpu_submit_guard()` (public) is a shared hold on one process-wide gate (`gpu_submit/gate.rs`);
+  `gpu_submit::configure` takes the gate alone. Guarded submits never cause the error; `on_submitted_work_done` and
+  `map_async` flush pending writes, which submits, so they belong under the guard too.
+- For unguarded ones `configure` tries again for 20 ms. A retry alone is not enough: a thread that
+  always has work in flight never leaves the queue empty. It then answers `false`: the desktop
+  renderer sets `reconfigure` and `configure_failed`, presents nothing, and `check_frames` answers
+  `Lost` once so that the loop asks for another frame; Android's `acquire` returns no frame, which
+  its loop retries anyway. Opening a window does not fail for it either.
+- A failed configure drops, uncalled, the callbacks of work that finished in its wait, Vello's
+  counter readbacks among them. `call_finished` has them called first, by submitting nothing until
+  the queue's earlier work is done (`Device::poll` would panic on a loss). It waits
+  250 ms at most: a destroyed device whose loss rinch has not heard of yet calls nothing back.
+- *No deadlock:* a thread's own holds never keep it waiting (a guard in a guard, a configure under
+  a guard, a guard in a callback wgpu runs while configuring); a thread waiting to configure does
+  not hold up another configure with its guards; a waiting configure goes before new guards; and
+  each wait is bounded (250 ms for a configure, 1 s for a guard).
+- *rinch's own submits* use `gpu_submit::submit`, and Vello's (`DeviceLife::render`), the app's GPU
+  render callback and `on_frame_composited` handlers run under a guard, so nothing assumes that
+  configuring and submitting share a thread. `queue.present` is not under it. A test
+  (`everything_goes_through_the_gate`) scans the sources for a call past the module.
+- *Web:* the guard is empty and `configure_canvas` calls wgpu directly: the page's main thread may
+  not block, and the browser's configure does not wait.
+Pins: `gpu_submit/tests.rs` (the gate), and `gpu_submit/surface_tests.rs`, a real X11 surface on a
+private Xvfb with lavapipe (in test-gpu).
+
 **Device loss (#1788).** The shared device lives in `shell/gpu_device.rs`'s `GpuSlot` (`GPU`):
 the published `(Instance, GpuHandle)` behind an `RwLock`, a **generation** moved on by every
 `publish` (a window's renderer starting with no device published) and every `retire`, a `due`
