@@ -1235,7 +1235,7 @@ children kept the last sample before the end.
 
 A sample the cascade itself starts, ends or replaces is not one it saw. The
 sync after it asks `animated_cascade_stale`, which puts such a node on
-`Animations::animated_recascade`, and `resolve_layout` cascades those once more
+`Animations::animated_recascade`, and `resolve_layout` cascades those again
 in the same frame — so the frame a `color` transition starts in hands its
 children the *start* colour, not one frame of the end colour. Stale means the
 **set** of samples, or any value in it, differs from what the node was cascaded
@@ -1249,6 +1249,32 @@ the size of the cascade before, and one cancelled by `transition: none` left
 the element itself at its last sample for good. The tick after used to cascade
 such a node anyway; since #3344 a tick that moves nothing does not, so nothing
 repairs a cascade this check misses.
+
+That second cascade can owe a third: the value it hands down starts a child's
+own transition or moves the base of its keyframes, and an animation that went
+lets a transition start from its last value. `resolve_layout` repeats until
+nothing is owed (`settle_animated_cascade`, at most `MAX_ANIMATED_RECASCADES`
+times a frame). One repeat
+is the common case; until #3917 it was also the limit, and what the second
+cascade queued was dropped.
+
+A property that both an animation and a running transition drive takes the
+animation's value, in the node's own `ComputedStyle` and in what its children
+inherit (Chrome 159). Stylo's levels put transitions above animations, so
+`cascade_samples` leaves such a transition out. The transition keeps its clock
+under the animation, and the frame that ends an animation without a fill shows
+it again where it has got to: its property stays in the diff that frame, which
+otherwise leaves out what the ended animation drove (#783).
+
+A change taken back while its transition waits out its delay moves nothing the
+node shows, so the diff that starts and cancels transitions does not see it.
+`add_retargeted` (`taffy_sync/transitions.rs`) adds the properties whose running
+transition no longer ends at the after-change value (css-transitions-1 §3, item
+4.1); without it the transition ran to the target taken back, for good.
+
+`tests/it/animation_and_transition/sparse_tick_twin_3917_tests.rs` guards the
+family: random scripts, on a document ticked every step, one ticked only when
+due and one restyled at every step, must show the same.
 
 Only what needs it: a `font-size` sample always, a `color` sample, or one of
 SVG's inherited paint properties (`fill`, `stroke`, their opacities,

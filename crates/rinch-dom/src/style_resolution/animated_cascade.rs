@@ -47,7 +47,7 @@ use crate::transition::{AnimatableValue, TransitionProperty};
 
 /// One node's samples of the properties that go through the cascade: those
 /// of its animations, and those of its transitions, which Stylo cascades
-/// above animations (and above `!important`).
+/// above animations (and above `!important`). No property is in both.
 #[derive(Default)]
 pub(crate) struct CascadeSamples {
     pub(crate) animations: Vec<(TransitionProperty, AnimatableValue)>,
@@ -196,10 +196,43 @@ fn cascades(p: TransitionProperty, reaches_children: impl FnOnce() -> bool) -> b
     }
 }
 
+/// How often one frame cascades again for samples its own cascade started,
+/// ended or replaced. A chain of nested transitions takes one pass a level;
+/// what a deeper one still owes stays queued for the next frame.
+const MAX_ANIMATED_RECASCADES: usize = 16;
+
 impl RinchDocument {
+    /// Cascade the nodes on `Animations::animated_recascade` again, with the
+    /// samples they have now, so this frame's descendants and `em` lengths
+    /// already see them (#777, #787).
+    ///
+    /// Such a pass can owe another (#3917): the value it hands down starts a
+    /// child's own transition, or moves the base of a child's keyframes, and
+    /// what it takes away lets the node's own transition start. Each settles
+    /// what the one before it changed, so the common case is one.
+    pub(crate) fn settle_animated_cascade(&mut self) {
+        for _ in 0..MAX_ANIMATED_RECASCADES {
+            if self.tree.animations.animated_recascade.is_empty() {
+                break;
+            }
+            for id in std::mem::take(&mut self.tree.animations.animated_recascade) {
+                self.mark_recascade(id);
+            }
+            self.resolve_styles();
+            self.apply_stylo_styles_to_taffy();
+            self.tree.invalidation.styles_dirty = false;
+        }
+    }
+
     /// The samples of `node_id`'s running `color` / `font-size` transitions
     /// and animations at `now`, the ones the cascade has to see (module doc).
     /// Empty — and cheap — for a node with none.
+    ///
+    /// A property that an animation gives a value takes no transition's: an
+    /// animation started on a property already in transition wins, for the
+    /// element and for what inherits from it, and the transition shows again
+    /// if the animation goes first (Chrome 159). Stylo's cascade alone would
+    /// let the transition win, and the children differ from their parent.
     pub(crate) fn cascade_samples(&self, node_id: RawNodeId, now: f64) -> CascadeSamples {
         let mut out = CascadeSamples::default();
         let anims = self.tree.animations.active_animations.get(&node_id);
@@ -227,7 +260,7 @@ impl RinchDocument {
         }
         if let Some(trans) = trans {
             for (&p, t) in trans {
-                if !cascades(p, &mut wants_colour) {
+                if !cascades(p, &mut wants_colour) || out.animations.iter().any(|(q, _)| *q == p) {
                     continue;
                 }
                 if let Some(v) = t.value_at(now) {

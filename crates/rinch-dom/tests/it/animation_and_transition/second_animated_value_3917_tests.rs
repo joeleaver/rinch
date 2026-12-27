@@ -354,3 +354,117 @@ fn a_running_value_is_cascaded_once_a_frame_on_a_running_clock() {
     }
     assert_eq!(twice, 0, "restyles that owed their node a second cascade");
 }
+
+/// A child with a transition of its own under a parent whose value jumps: the
+/// cascade that hands the parent's sample down is the one that starts the
+/// child's, so the grandchild needs a third. Every element of the chain shows
+/// what the one above it does, in the same frame.
+#[test]
+fn a_transition_the_second_cascade_starts_is_handed_down_too() {
+    let mut t = Tree::new("");
+    t.doc
+        .set_attribute(t.child, "style", "transition: font-size 200ms linear");
+    t.frame(100.0);
+    t.sizes(15.0, "positive control: nothing runs");
+    // Paused, so the parent shows 30px at once, and only its second cascade
+    // knows it.
+    t.restyle(300.0, "animation: grow 100ms linear -50ms paused");
+    let shown = t
+        .family()
+        .map(|id| t.doc.tree.get(id.0).unwrap().computed_style.font_size);
+    assert_eq!(
+        shown,
+        [30.0, 15.0, 15.0],
+        "[node, child, grandchild]: the child's own transition starts at 15px"
+    );
+    t.frame(400.0);
+    let shown = t
+        .family()
+        .map(|id| t.doc.tree.get(id.0).unwrap().computed_style.font_size);
+    assert_eq!(shown, [30.0, 22.5, 22.5], "halfway");
+}
+
+/// An animation started on a property already in transition wins over it, for
+/// the children as for the element, and the transition shows again once the
+/// animation goes (Chrome 159).
+#[test]
+fn an_animation_over_a_running_transition_is_what_the_children_get() {
+    let mut t = Tree::new("transition: font-size 1000ms linear;");
+    t.restyle(100.0, "font-size: 65px");
+    t.frame(200.0);
+    t.sizes(20.0, "positive control: a tenth of the way");
+    t.restyle(
+        300.0,
+        "font-size: 65px; animation: shrink 100ms linear paused",
+    );
+    t.sizes(12.0, "the animation starts");
+    t.frame(400.0);
+    t.sizes(12.0, "a tick of the transition under it");
+    t.restyle(600.0, "font-size: 65px");
+    t.sizes(40.0, "the animation goes, halfway through the transition");
+}
+
+/// A change taken back while its transition waits out its delay: the element
+/// shows the value it goes back to already, so nothing about it differs, and
+/// the transition must still go (css-transitions-1 §3, item 4.1). With or
+/// without an animated colour beside it, and for a property that is not
+/// inherited.
+#[test]
+fn a_change_taken_back_in_the_delay_cancels_its_transition() {
+    for animation in ["none", "glow 100ms linear both"] {
+        let mut t = Tree::new(&format!(
+            "animation: {animation}; width: 100px;
+             transition: font-size 300ms linear 200ms, width 300ms linear 200ms;"
+        ));
+        t.restyle(300.0, "font-size: 30px; width: 200px");
+        t.frame(400.0);
+        t.sizes(15.0, "positive control: in the delay");
+        t.restyle(410.0, "");
+        let running = &t.doc.tree.animations.active_transitions;
+        assert!(!running.contains_key(&t.p.0), "{animation}: cancelled");
+        for at in [600.0, 900.0, 1500.0] {
+            t.frame(at);
+            t.sizes(15.0, &format!("{animation}: {at} ms"));
+            assert_eq!(t.doc.tree.get(t.p.0).unwrap().layout.width, 100.0);
+        }
+    }
+}
+
+/// The same, taken back to a third value: a transition towards it.
+#[test]
+fn a_change_moved_on_in_the_delay_goes_to_the_new_value() {
+    let mut t = Tree::new("transition: font-size 300ms linear 200ms;");
+    t.restyle(300.0, "font-size: 30px");
+    t.restyle(400.0, "font-size: 45px");
+    t.frame(750.0);
+    t.sizes(
+        30.0,
+        "halfway from 15px to 45px, 200 ms after the second change",
+    );
+    t.frame(1000.0);
+    t.sizes(45.0, "ended");
+}
+
+/// An animation without a fill ends over a transition of the same property:
+/// the frame that ends it shows the transition, not where it is going.
+#[test]
+fn a_transition_under_an_animation_shows_again_the_frame_that_ends_it() {
+    let mut t = Tree::new("width: 100px; transition: font-size 1s linear, width 1s linear;");
+    t.restyle(100.0, "font-size: 65px; width: 200px");
+    t.doc
+        .load_css("@keyframes slim { from { width: 10px; } to { width: 20px; } }");
+    t.restyle(
+        200.0,
+        "font-size: 65px; width: 200px; animation: shrink 300ms linear, slim 300ms linear",
+    );
+    t.frame(350.0);
+    t.sizes(10.0, "positive control: the animation, halfway");
+    let width = |t: &Tree| t.doc.tree.get(t.p.0).unwrap().layout.width;
+    assert_eq!(width(&t), 15.0, "positive control: the animation, halfway");
+    t.frame(600.0);
+    t.sizes(
+        40.0,
+        "the frame that ends it, halfway through the transition",
+    );
+    assert_eq!(width(&t), 150.0, "the same for the width");
+}

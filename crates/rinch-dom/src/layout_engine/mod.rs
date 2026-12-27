@@ -163,19 +163,9 @@ impl RinchDocument {
             self.apply_stylo_styles_to_taffy();
             self.tree.invalidation.styles_dirty = false;
         }
-        // A `color` / `font-size` transition or animation that pass started
-        // or ended is cascaded once more, with its samples (#777, #787), so
-        // this frame's descendants and `em` lengths already see it. Once: the
-        // second pass starts nothing the first did not.
-        if !self.tree.animations.animated_recascade.is_empty() {
-            for id in std::mem::take(&mut self.tree.animations.animated_recascade) {
-                self.mark_recascade(id);
-            }
-            self.resolve_styles();
-            self.apply_stylo_styles_to_taffy();
-            self.tree.invalidation.styles_dirty = false;
-            self.tree.animations.animated_recascade.clear();
-        }
+        // A `color` / `font-size` sample that pass started, ended or replaced:
+        // cascaded in before the frame is laid out (#777, #787, #3917).
+        self.settle_animated_cascade();
         // Free the rule nodes, styles and declaration blocks no element holds
         // any more (`style_resolution::unused_styles`, #2564, #3343).
         self.release_unused_styles();
