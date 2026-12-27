@@ -126,6 +126,15 @@ impl Router {
             || self.keys.iter().any(|k| k.owed_to(id))
     }
 
+    /// Whether a surface has a press or touch of pointer `id`.
+    #[cfg(any(feature = "windowing", feature = "android", feature = "embed"))]
+    pub(crate) fn owns_press(&self, id: u64) -> bool {
+        self.presses
+            .iter()
+            .any(|p| p.pointer.id == id && p.owner.is_some())
+            || self.touches.iter().any(|t| t.id == id && t.owner.is_some())
+    }
+
     /// The host has no raw surface left and stops routing: nothing it held is
     /// known from here on.
     #[cfg(any(feature = "windowing", feature = "android", feature = "embed"))]

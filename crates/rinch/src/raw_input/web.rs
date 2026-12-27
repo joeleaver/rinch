@@ -183,7 +183,11 @@ pub(crate) fn sync() {
         return;
     }
     if ROUTING.with(Cell::get) {
-        return later(sync);
+        return later(|| {
+            // No event is in hand in a timer: still set, a handler panicked.
+            ROUTING.with(|r| r.set(false));
+            sync();
+        });
     }
     wishes(&publish(&Page::default()));
 }

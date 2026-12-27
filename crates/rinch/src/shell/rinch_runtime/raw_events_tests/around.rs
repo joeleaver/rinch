@@ -87,6 +87,33 @@ fn the_press_that_closes_a_select_list_under_a_lock_is_heard_once() {
     crate::window::set_pointer_lock_host(None);
 }
 
+/// A finger's is not: a lock is the mouse's, and the backdrop had the touch.
+#[test]
+fn the_touch_that_closes_a_select_list_under_a_lock_is_heard() {
+    let mut p = page();
+    test_host::install(Ok(Some(PointerLockMode::Locked)));
+    let control = p.listen(RawInputOptions::default());
+    p.click(SELECT);
+    control.request_lock();
+    p.turn();
+    p.heard();
+    p.event(WindowEvent::PointerButton {
+        device_id: None,
+        state: Pressed,
+        position: ON.into(),
+        primary: true,
+        is_macos_activation_click: false,
+        button: ButtonSource::Touch {
+            finger_id: FingerId::from_raw(7),
+            force: None,
+        },
+    });
+    assert!(p.rt.main.app.open_select.is_none());
+    let heard = p.heard();
+    assert!(heard.iter().any(|l| l.contains("Started")), "{heard:?}");
+    crate::window::set_pointer_lock_host(None);
+}
+
 /// Drags are not in the stream, so the ordinary handler still has them.
 #[test]
 fn a_drag_onto_the_surface_is_the_ordinary_handlers() {

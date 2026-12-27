@@ -44,6 +44,9 @@ pub(crate) struct RawSlot {
     size: AtomicU64,
     /// The thread the surface is on, woken for a wish or a removal.
     home: rinch_core::HostThread,
+    /// A wake waits in the page's queue.
+    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+    host_woken: Arc<AtomicBool>,
 }
 
 impl RawSlot {
@@ -57,6 +60,8 @@ impl RawSlot {
             slow_logged: AtomicBool::new(false),
             size: AtomicU64::new(0),
             home: rinch_core::HostThread::current(),
+            #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+            host_woken: Arc::default(),
         }
     }
 
@@ -166,10 +171,16 @@ impl RawSlot {
     /// Run `f` on the surface's thread, in a turn of its own that then acts
     /// on the wishes.
     fn at_home(&self, f: impl FnOnce() + Send + 'static) {
-        // Nothing runs a page's queue, so its own timer does. A worker has
-        // none to give the page: there the next event finds the wish.
+        // Nothing runs a page's queue but an embedded context's host, which
+        // is woken (once until it has run); the page's own timer does the
+        // rest. A worker has no timer of the page's: there the next event
+        // finds the wish.
         #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
         if web_sys::window().is_some() {
+            if !self.host_woken.swap(true, Ordering::AcqRel) {
+                let woken = self.host_woken.clone();
+                self.home.run(move || woken.store(false, Ordering::Release));
+            }
             return super::web::later(move || {
                 f();
                 super::web::sync();

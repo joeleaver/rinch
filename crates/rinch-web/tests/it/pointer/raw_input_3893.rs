@@ -303,6 +303,27 @@ async fn a_removed_handler_gives_the_surface_its_ordinary_events_back() {
     m.teardown();
 }
 
+/// Taken off between events, the handler goes without one: what it holds is
+/// dropped. An embed host's waker hears of it too.
+#[page_test]
+async fn a_handler_removed_between_events_is_dropped() {
+    let m = mount().await;
+    let holders = Arc::strong_count(&m.log);
+    let woken = Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let count = woken.clone();
+    let waker = rinch_core::add_host_waker(move || {
+        count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    });
+    rinch_core::drain_main_callbacks();
+    woken.store(0, std::sync::atomic::Ordering::Relaxed);
+    m.control.remove();
+    assert_eq!(woken.load(std::sync::atomic::Ordering::Relaxed), 1);
+    a_turn().await;
+    assert_eq!(Arc::strong_count(&m.log), holders - 1);
+    drop(waker);
+    m.teardown();
+}
+
 /// Past the timers that are due.
 async fn a_turn() {
     let promise = js_sys::Promise::new(&mut |resolve, _| {

@@ -322,17 +322,18 @@ impl RinchApp {
 
     /// A press that goes on past an overlay that closed on it (a context
     /// menu's, #2170; an open `<select>` list's, #3457): a surface now under
-    /// it hears it, as the press's only owner.
+    /// it hears it, unless one had it already (under a lock, whatever was over
+    /// it).
     pub(super) fn route_repeated_press(
         &mut self,
         press: &PlatformEvent,
         window_size: (u32, u32),
         scale: f64,
     ) {
-        // Under a lock the surface had it already, whatever was over it.
         if crate::raw_input::in_use()
-            && crate::pointer_lock::lock_for(self.doc_key()).is_none()
             && let Some(raw) = raw_event_of(press)
+            && !matches!(&raw, RawEvent::Button { pointer, .. }
+                if self.raw.router.owns_press(pointer.id))
         {
             self.route_raw(raw, window_size, scale);
         }
