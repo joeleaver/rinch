@@ -165,8 +165,8 @@ mod configuring {
     /// How long [`call_finished`] waits for the work given to the GPU so far.
     /// Configuring waits for that work anyway, without a limit: this one is
     /// for an app's device that was destroyed before its life heard of it,
-    /// which calls nothing back. wgpu offers no way to ask (mapping a buffer
-    /// panics there), and the next frame's poll reports the loss.
+    /// which calls nothing back; the next frame's poll reports the loss
+    /// (#3901).
     const FINISH_LIMIT: Duration = Duration::from_millis(250);
 
     /// Configure `surface` for `config` on `device`, whose life and queue

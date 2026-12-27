@@ -64,6 +64,9 @@ mod input_token;
 #[cfg(all(test, feature = "testing", feature = "windowing"))]
 mod input_token_window_tests;
 
+#[cfg(all(test, feature = "gpu-renderer", target_os = "linux"))]
+mod release_tier_tests;
+
 /// Per-frame performance counters (`RINCH_PERF`, the `perf_stats` debug
 /// command, [`app::RinchApp::last_frame_perf`]): rinch-dom's, and on the
 /// desktop each window's ([`perf::windows`], #2657). Guide:

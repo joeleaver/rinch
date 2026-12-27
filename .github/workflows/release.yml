@@ -69,12 +69,15 @@ jobs:
   # `0 passed` and exits 0, and a fixture whose `cfg` went false compiles to
   # nothing; either would turn this job into a green no-op. So each run states
   # how many tests it passes, and a GPU fixture added or removed changes the
-  # number here in the same PR.
+  # number here in the same PR. Each test program checks its own lines' counts
+  # in the ordinary tests, with no adapter (`the_release_tier_counts_match`),
+  # so a PR that leaves one stale is red before it merges. That check reads the
+  # `run` lines: `run <count> <cargo args> -- <test args>`, in plain words.
   #
-  # `a_later_window_presents_with_the_shared_device` (`render_surface`) is
-  # `#[ignore]`d for an adapter too but also opens a window, which a runner
-  # has no display for; `gpu_` does not match it. `gpu_hover_probe` is a
-  # timing printout, not a test.
+  # `gpu_` also matches a module's name: `render_surface::gpu_atlas_tests` has
+  # one test without the prefix, `a_later_window_presents_with_the_shared_device`
+  # (no window is opened), which runs here since #3795 named that module.
+  # `gpu_hover_probe` is a timing printout, not a test.
   #
   # Its own cache key: `-p rinch --features gpu,video` and `-p rinch-dom
   # --no-default-features` resolve features differently from the `test`
@@ -156,16 +159,26 @@ jobs:
           set -euo pipefail
           # run <expected passed> <cargo test args...>: the run must pass and
           # pass exactly that many tests (summed over its `test result:` lines).
+          # A run that does not is recorded and the next one still runs, so one
+          # bad line hides nothing behind it; the end of this script fails the
+          # job when any was recorded.
+          problems=()
           run() {
-            local want=$1; shift
-            cargo test "$@" 2>&1 | tee gpu-test.log
-            local got
+            local want=$1 status=0 got; shift
+            echo "::group::cargo test $*"
+            cargo test "$@" 2>&1 | tee gpu-test.log || status=$?
+            echo "::endgroup::"
             got=$(sed -nE 's/^test result: .* ([0-9]+) passed;.*/\1/p' gpu-test.log \
                   | awk '{ s += $1 } END { print s + 0 }')
-            if [ "$got" -ne "$want" ]; then
-              echo "::error::cargo test $* passed $got tests; this job expects $want (update the count in release.yml if a GPU fixture was added or removed)"
-              exit 1
+            if [ "$status" -ne 0 ]; then
+              problems+=("cargo test $* failed (exit $status, $got passed of $want): $(
+                sed -nE 's/^test (.*) \.\.\. FAILED$/\1/p' gpu-test.log | paste -sd ' ')")
+            elif [ "$got" -ne "$want" ]; then
+              problems+=("cargo test $* passed $got tests; this job expects $want (update the count in release.yml if a GPU fixture was added or removed)")
+            else
+              return 0
             fi
+            echo "::error::${problems[-1]}"
           }
           # The render-surface, compositor and partial-frame fixtures, and
           # the split oracles (`gpu_split_*`, #1865: 25 compositor, 41 runtime incl.
@@ -196,9 +209,14 @@ jobs:
           # next popup (1), and the fork's atlas keeping no image it drew: an
           # unmounted surface's frame and a drawn image freed with the
           # renderer alive (2), and #3334's partial-frame target dropped after
-          # the frames that did not use it (1), and #3891's surface
-          # configured on a private Xvfb while a thread submits (5).
-          run 143 -p rinch --features gpu,video --lib -- \
+          # the frames that did not use it (1), and that a later window shares
+          # the published device (1), and a lost device: known before its
+          # publish, not polled, no screenshot, readback or pending frames, a
+          # frame lost partway dropped, a window waiting for the app's
+          # replacement, a prepared window's own device (9, #3879), and a
+          # renderer started on one (1, #3883), and a surface configured on a
+          # private Xvfb while threads submit (5, #3891).
+          run 154 -p rinch --features gpu,video --lib -- \
             --ignored gpu_ --skip gpu_hover_probe --skip text_aa_cost_probe_2286 --skip lcd_cost_probe_2286 \
             --skip probe_2688 --test-threads=1
           # #2688's limit on the embed overlay's frames in flight (1; the
@@ -253,6 +271,9 @@ jobs:
           # #2456's minified picture keeping every thin line at 0.4x.
           run 1 -p rinch --features gpu,video --test it -- \
             --ignored gpu_image_minify_2456:: --test-threads=1
+          # #2534's minified pictures against Chrome's pixels.
+          run 1 -p rinch --features gpu,video --test it -- \
+            --ignored image_filter_2534::gpu_ --test-threads=1
           # #2098's image-rendering and #2099's url masks against Chrome's pixels.
           run 1 -p rinch --features gpu,video --test it -- \
             --ignored gpu_image_rendering_mask_2098:: --test-threads=1
@@ -337,6 +358,11 @@ jobs:
           # painter being off (the `embed` build).
           run 3 -p rinch-dom --no-default-features --test it -- \
             --ignored background_tiling_embed_tests::gpu:: --test-threads=1
+          if [ "${#problems[@]}" -ne 0 ]; then
+            echo "${#problems[@]} of the runs above failed:"
+            printf -- '- %s\n' "${problems[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
 
       # How much of the disk the job used, so we can learn whether "Free disk
       # space" (99-196 s) is still needed (docs/internals/ci.md).

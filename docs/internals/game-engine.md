@@ -2,6 +2,8 @@
 
 Read this page when your task touches: RenderSurface, GPU device sharing, the embed API, RinchContext.
 
+Showing a surface, and giving it input, while the interface is busy or stuck (#3893, #3894) is designed, not built: `docs/design/interface-threads.md`.
+
 Moved verbatim from `CLAUDE.md` on 2026-10-22 (the index there points here). New mechanism notes for this area go on this page, not in `CLAUDE.md`. A code comment that cites a `CLAUDE.md` section by name means a section now on one of these pages: `grep -rn '<name>' docs/internals/`.
 
 ## Game Engine Integration
