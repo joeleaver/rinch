@@ -233,6 +233,8 @@ taffy = { version = "0.14", git = "https://github.com/joeleaver/taffy-fork", rev
 # docs/internals/ci.md "Tests of what changed"). `changed_crates.py` fails
 # the job when a source reads outside the package without an entry here.
 [package.metadata.ci.reads]
+# The release tier's GPU job, which states how many tests it runs here.
+"tests/it/main.rs" = [".github/workflows/release.yml"]
 # Writes its review images there.
 "tests/it/background_layers_review_1741_tests.rs" = [".scratch/"]
 "tests/it/style_and_selectors/ua_strong_bolder_tests.rs" = ["crates/rinch/assets/fonts/Inter-Bold.ttf"]

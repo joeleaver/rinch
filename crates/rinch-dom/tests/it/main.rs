@@ -192,3 +192,18 @@ mod support;
 fn every_file_is_a_module() {
     rinch_core::test_program::assert_every_file_is_a_module(env!("CARGO_MANIFEST_DIR"), 500);
 }
+
+/// The count on each line of the release tier's GPU job that runs this
+/// program is the number of tests it runs, so a pull request that adds or
+/// removes one fails here and not after it merged. It lists them, which needs
+/// no adapter. Under the `cfg` of `background_tiling_embed_tests`, whose GPU
+/// tests the job runs, so in the landing's `--no-default-features` line.
+#[cfg(all(not(feature = "software-renderer"), target_os = "linux"))]
+#[test]
+fn the_release_tier_counts_match() {
+    rinch_core::test_program::assert_release_tier_counts(
+        env!("CARGO_MANIFEST_DIR"),
+        "../../.github/workflows/release.yml",
+        "-p rinch-dom --no-default-features --test it",
+    );
+}
