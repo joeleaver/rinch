@@ -245,14 +245,21 @@ fn a_finished_fill_owes_no_cascade_on_later_ticks() {
     }
 }
 
-/// The node leaves the document between its last sample and its end.
+/// A running animation whose sample would be drawn as the frame on screen is
+/// not written (#3318), so its node is owed no cascade either.
 #[test]
-fn a_node_removed_before_its_end_is_owed_no_cascade() {
-    let mut t = Tree::new("k 1000ms linear forwards");
-    t.frame(900.0);
-    t.doc.remove_node(t.p);
-    t.doc.resolve_layout(800.0, 600.0);
-    t.tick(1100.0);
-    t.owes_no_cascade("the node is gone");
-    t.doc.resolve_layout(800.0, 600.0);
+fn a_tick_that_draws_nothing_owes_no_cascade() {
+    let mut t = Tree::new("colour 1000000ms linear forwards");
+    t.tick(1.0);
+    assert!(
+        t.doc.tree.animations.ticked.is_empty(),
+        "positive control: a thousandth of a colour step is not drawn"
+    );
+    t.owes_no_cascade("nothing was written");
+    t.tick(500_000.0);
+    assert_eq!(
+        t.doc.tree.animations.animated_recascade,
+        [t.p.0],
+        "positive control: a visible step owes one"
+    );
 }
