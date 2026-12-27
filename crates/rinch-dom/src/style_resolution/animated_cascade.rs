@@ -271,12 +271,15 @@ impl RinchDocument {
     /// cascaded by the next tick; a held one by nothing, so it is queued here.
     ///
     /// Compared as of now, unlike [`Self::animated_cascade_stale`]: the ticks
-    /// that went by with no element child queued nothing.
+    /// that went by with no element child queued nothing. So a sample that
+    /// moved since its cascade queues the parent too, once for a list built
+    /// in one go.
     pub(crate) fn note_animated_colour_insertion(&mut self, parent: RawNodeId, child: RawNodeId) {
         let animations = &self.tree.animations;
         if !(animations.active_animations.contains_key(&parent)
             || animations.active_transitions.contains_key(&parent))
             || !self.tree.nodes[child].is_element()
+            || animations.animated_recascade.last() == Some(&parent)
         {
             return;
         }
