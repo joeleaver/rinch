@@ -100,7 +100,10 @@ mod system;
 #[cfg(test)]
 mod tests;
 
-pub use defaults::{FontDefaults, apply_generic_defaults, font_defaults, set_font_defaults};
+pub use defaults::{
+    FontDefaults, apply_generic_defaults, font_defaults, set_font_defaults,
+    set_process_font_defaults,
+};
 pub use repair::{
     FaceClass, claim_generic_families, classify_face, fill_empty_generics, repair_generic_families,
 };

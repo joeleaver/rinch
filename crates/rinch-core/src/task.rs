@@ -57,12 +57,13 @@ use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Wake, Waker};
 use std::time::Duration;
 
 use crate::context::CallbackFrame;
+use crate::fn_slot::FnSlot;
 use crate::reactive::{Owner, current_owner, unowned};
 use crate::timer::{TimeoutHandle, clear_timeout, set_timeout};
 
@@ -95,7 +96,7 @@ pub(crate) fn refuse_in_worker(what: &str) {
 /// from whatever thread woke the task. Installed with [`set_task_scheduler`].
 type TaskScheduler = fn(id: u64);
 
-static SCHEDULER: Mutex<Option<TaskScheduler>> = Mutex::new(None);
+static SCHEDULER: FnSlot<TaskScheduler> = FnSlot::new();
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -191,7 +192,7 @@ impl Wake for TaskWaker {
 }
 
 fn schedule(id: u64, home: crate::HostThread) {
-    let scheduler = *SCHEDULER.lock().unwrap_or_else(|e| e.into_inner());
+    let scheduler = SCHEDULER.get();
     match scheduler {
         Some(scheduler) => scheduler(id),
         None => home.run(move || poll_task(id)),
@@ -438,7 +439,7 @@ fn finish(id: u64, task: Task) {
 /// installed is not left on a queue the browser never drains. A backend hook, not app API.
 #[doc(hidden)]
 pub fn set_task_scheduler(scheduler: TaskScheduler) {
-    *SCHEDULER.lock().unwrap_or_else(|e| e.into_inner()) = Some(scheduler);
+    SCHEDULER.set(Some(scheduler));
     let waiting: Vec<u64> = TASKS.with(|t| {
         t.borrow()
             .iter()

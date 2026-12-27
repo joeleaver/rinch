@@ -142,7 +142,9 @@ fn run_loop(android_app: AndroidApp, mut app: RinchApp) {
     // Dispatcher first, as on desktop: a worker send between the two would
     // otherwise find a main thread registered and no dispatcher, and panic.
     rinch_core::set_cross_thread_dispatcher(dispatch_to_main_thread);
-    rinch_core::register_main_thread();
+    // The app's own interface is the main one, though a `RinchContext` may
+    // have started before it on another thread (#3895).
+    rinch_core::claim_main_thread();
     // No window role beyond an ordinary window on Android (#2659).
     crate::window_roles::publish(crate::window::WindowRoles::NONE);
     rinch_core::set_on_signal_change(|| {

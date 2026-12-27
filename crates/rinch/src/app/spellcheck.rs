@@ -367,9 +367,8 @@ impl RinchApp {
         }));
         static WAKE: std::sync::Once = std::sync::Once::new();
         WAKE.call_once(|| {
-            spell::set_change_wake(|| {
-                rinch_core::dispatch_main_callback(Box::new(spell::deliver_changes));
-            });
+            // Every interface thread may have listeners of its own (#3895).
+            spell::set_change_wake(|| rinch_core::HostThread::run_on_all(spell::deliver_changes));
         });
     }
 

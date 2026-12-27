@@ -245,6 +245,7 @@ runs:
         python3 .github/scripts/feature_gated_lints.py
         cargo clippy -p rinch --no-default-features --features desktop,embed,theme,clipboard,debug --all-targets -- -D warnings
         cargo clippy -p rinch --no-default-features --features worker --all-targets -- -D warnings
+        cargo clippy -p rinch --no-default-features --features embed,worker --all-targets -- -D warnings
         cargo clippy -p rinch --no-default-features --features file-dialogs,system-tray --all-targets -- -D warnings
         cargo clippy -p rinch --no-default-features --features file-dialogs --all-targets -- -D warnings
         cargo clippy -p rinch --no-default-features --features windowing,file-dialogs,testing --all-targets -- -D warnings
