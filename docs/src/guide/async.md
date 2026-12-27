@@ -40,6 +40,9 @@ fn projects() -> NodeHandle {
 - **`rinch_http::fetch_async(request)`** resolves to what `fetch` would have
   passed its callback. The request starts when the future is first polled.
   Dropping the future discards the result; it does not cancel the request.
+- **`rinch_http::fetch_stream(request)`** resolves once the status and headers
+  are in, with the body still to come, and **can be cancelled**
+  ([below](#streamed-bodies-and-cancelling)).
 - **`rinch_ws::connect(url)?.into_stream()`** reads a socket by awaiting its
   events: `stream.next().await` yields a `WsEvent` (`Open`, `Message`, `Close`,
   `Error`) and `None` once the stream has ended — after the close, or after an
@@ -49,6 +52,28 @@ fn projects() -> NodeHandle {
   from `WsRequest` instead of `connect` (below).
 
 `spawn_local`, `sleep` and `TaskHandle` are in the prelude and in `rinch::task`.
+
+### Streamed bodies and cancelling
+
+```rust
+use rinch_http::{Request, fetch_stream};
+
+let mut answer = fetch_stream(Request::get("/export.csv")).await?;
+while let Some(bytes) = answer.chunk().await? {
+    received.update(|n| *n += bytes.len());
+}
+```
+
+`chunk()` yields the pieces as they arrive (where one ends means nothing: a
+character may be split between two) and `None` once the whole body has been
+read. A body that breaks off is an `Err`, never a `None`. For a whole response
+that can still be cancelled, `answer.into_response().await` collects the rest.
+
+Dropping the future or the `StreamingResponse` cancels the request, so aborting
+the task that holds it, or unmounting its component, does too. In the browser the
+request is aborted at once. Natively a thread reads the body a few pieces ahead,
+and closes the connection as soon as the read it is waiting in returns. The time
+limits are `fetch`'s: natively 60 seconds for the whole request.
 
 ### WebSocket subprotocols and headers
 

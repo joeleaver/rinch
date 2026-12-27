@@ -2146,7 +2146,7 @@ The feature adds no crate to `Cargo.lock`. On Windows and macOS it builds no tok
 
 `set_timeout` runs a closure once after a delay; `set_interval` runs one every
 period until `clear_interval` stops it. Both are in the prelude and work the
-same natively and in the browser (`window.setTimeout` underneath).
+same natively and in the browser (`setTimeout` underneath).
 
 ```rust
 let seconds = Signal::new(0u32);
@@ -2218,6 +2218,15 @@ directory's mode as it is. A file written before is made `0600` by its next
 and the user's data directory is the user's own.
 The native future never waits, so
 any executor (or a one-poll `block_on`) runs it.
+
+In a [web worker](./workers.md#on-the-web) `open_app_store` opens the same
+IndexedDB database as on the page, so the page and its workers share the values:
+a `get` begun after a `put` resolved reads it, whichever of them made each. Every
+call is asynchronous on both. **A value is saved once its `put` has resolved
+`Ok`**; a page or worker that ends before then may or may not have saved it.
+Where there is no IndexedDB, opening the store fails with
+`StorageError::Unavailable`. (`localStorage` is not used: a worker has none, and
+it would hold up the page.)
 
 ## Logging
 

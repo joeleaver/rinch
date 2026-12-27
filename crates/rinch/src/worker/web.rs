@@ -11,6 +11,11 @@
 //! function, where `rinch_web::mount*` find no `document` and return — and
 //! then calls [`__rinch_worker_run`] once per message.
 //!
+//! Between messages the browser runs the instance's timers, tasks and requests
+//! ([`install_worker_scheduling`], issue #3896). A panic in one of them reaches
+//! no caller of ours: it is the worker's `error` event, which the loader treats
+//! as a handler's panic. When the worker ends the browser drops all of them.
+//!
 //! The handler reaches the other instance as the address of a `fn`: the two
 //! instances are the same module, so they share one function table.
 
@@ -19,6 +24,8 @@ use std::marker::PhantomData;
 
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
+
+use crate::web_runtime::install_worker_scheduling;
 
 use super::{Raw, Replies, WorkerMessage, deliver};
 
@@ -32,9 +39,14 @@ extern "C" {
 
 /// The worker's script. Its first message carries the glue URL, the module
 /// and the handler; the messages after it are byte buffers, queued until the
-/// instance is up. A failure (the glue would not load, a handler panicked and
-/// trapped the instance) is posted back as `{ rinchFailed }` and closes the
-/// worker.
+/// instance is up. A failure (the glue would not load; a handler, or a timer or
+/// task it left, panicked and trapped the instance) is posted back as
+/// `{ rinchFailed }` and closes the worker, so nothing more runs in an instance
+/// a panic stopped halfway.
+///
+/// `__rinchWorkerScope` marks the scope as one of ours, and `base` is the page's base
+/// URL: the worker's own is a `blob:`, which no relative URL can be read
+/// against. `rinch-http` reads it.
 const LOADER: &str = r#"
 let glue = null;
 let entry = null;
@@ -43,6 +55,10 @@ const fail = (err) => {
   self.postMessage({ rinchFailed: String(err && err.message ? err.message : err) });
   self.close();
 };
+self.addEventListener("error", (event) => {
+  event.preventDefault();
+  fail(event.error || event.message);
+});
 const run = (bytes) => {
   try {
     glue.__rinch_worker_run(entry.shim, entry.handler, bytes);
@@ -56,6 +72,7 @@ self.onmessage = async (event) => {
   const data = event.data;
   if (entry === null) {
     entry = data;
+    self.__rinchWorkerScope = { base: entry.base };
     try {
       const g = await import(entry.glue);
       await g.default({ module_or_path: entry.module });
@@ -114,6 +131,7 @@ impl Handle {
 }
 
 /// The worker side: posts replies to the UI thread.
+#[derive(Clone)]
 pub(super) struct Sink;
 
 impl Sink {
@@ -210,6 +228,10 @@ fn start<In: WorkerMessage, Out: WorkerMessage>(
     js_sys::Reflect::set(&init, &"module".into(), &wasm_bindgen::module())?;
     js_sys::Reflect::set(&init, &"shim".into(), &(shim as usize as f64).into())?;
     js_sys::Reflect::set(&init, &"handler".into(), &(handler as usize as f64).into())?;
+    let base = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.base_uri().ok().flatten());
+    js_sys::Reflect::set(&init, &"base".into(), &base.into())?;
     worker.post_message(&init)?;
 
     Ok(Handle {
@@ -270,9 +292,8 @@ fn run_shim<In: WorkerMessage, Out: WorkerMessage>(handler: usize, bytes: Vec<u8
 #[doc(hidden)]
 #[wasm_bindgen]
 pub fn __rinch_worker_run(shim: usize, handler: usize, bytes: Vec<u8>) {
-    // Nothing in a worker instance runs rinch tasks or timers: make
-    // `spawn_local` / `set_timeout` in a handler panic rather than never run.
-    rinch_core::task::__enter_worker_context();
+    // `spawn_local`, `set_timeout` and `sleep` work in a handler (idempotent).
+    install_worker_scheduling();
     // SAFETY: `shim` is the address of a `run_shim::<In, Out>` posted by
     // `start` in an instance of this same module.
     let shim: fn(usize, Vec<u8>) = unsafe { fn_at(shim) };

@@ -1051,7 +1051,7 @@ is dropped.
 **In a browser (wasm32).** A page whose only rinch host is a `RinchContext` —
 a game that owns the canvas and composites rinch's scene, with no `rinch-web`
 root — gets the browser's scheduling from the context: `RinchContext::new`
-installs the timer backend (`window.setTimeout`) and the task scheduler
+installs the timer backend (`setTimeout`) and the task scheduler
 (microtasks) on wasm32, so `set_timeout`, `set_interval`, `sleep`,
 `spawn_local` and the timers inside `rinch-ws` / `rinch-rtc` run with no
 `update()` needed to start them (issue #1956). `update()` still drains polled

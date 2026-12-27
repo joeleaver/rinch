@@ -55,13 +55,43 @@ fn word_count() -> NodeHandle {
 - **`rinch::worker::is_worker()`** says whether the calling code runs inside a
   worker.
 
-## Handlers are synchronous
+## After the handler returns
 
-A handler runs to completion for each message; nothing in a worker runs rinch
-tasks or timers. `spawn_local`, `set_timeout` and `set_interval` called inside a handler
-**panic** (the worker then ends with a `WorkerEvent::Error`) rather than
-silently never running. Do the work in the handler, and send a reply for each
-step of progress you want the UI to see.
+A handler runs to completion for each message. What it can leave behind differs:
+
+- **Web**: timers, tasks, requests and storage work in a worker as they do on
+  the page: `set_timeout`, `set_interval`, `spawn_local`, `sleep`,
+  `rinch_http::fetch_async` and `fetch_stream`, and `rinch_storage`. There is
+  nothing to install. `Replies` is `Clone`, so the work can reply later:
+
+  ```rust
+  fn load(url: String, replies: &Replies<String>) {
+      let replies = replies.clone();
+      spawn_local(async move {
+          match fetch_async(Request::get(url)).await {
+              Ok(answer) => replies.send(answer.text()),
+              Err(e) => replies.send(format!("failed: {e}")),
+          }
+      });
+  }
+  ```
+
+  It runs between messages, so a later message may be handled while an earlier
+  one's task is still waiting.
+- **Desktop**: nothing runs tasks or timers on a worker's thread, so
+  `spawn_local`, `set_timeout` and `set_interval` inside a handler **panic** (the
+  worker then ends with a `WorkerEvent::Error`) rather than silently never
+  running. The thread may block, so do the work in the handler: a request is
+  `rinch_http::fetch_blocking`.
+
+On both, send a reply for each step of progress you want the UI to see.
+
+**When a worker ends** (terminated, dropped, its component unmounted, or a
+panic), its pending work ends with it: timers do not fire, tasks are not polled
+again, and the browser cancels its requests. A storage `put` still waiting may or
+may not have been written, so send the reply that says "saved" after the
+`.await`, not before. A panic in a timer or a task ends the worker with a
+`WorkerEvent::Error`, as one in the handler does.
 
 A worker cannot spawn workers: `Worker::spawn` inside a worker starts nothing,
 and returns a `Worker` that has already ended, whose `next()` yields one
@@ -120,7 +150,8 @@ module**: no second build, no extra file. What that requires and implies:
   `worker-src`): the worker's small loader script is a `blob:` URL.
 - The app's start function runs again in every worker. `rinch_web::mount`,
   `mount_with_menu_bar` and the web `App::run` return without mounting there
-  (there is no `document`); code that runs before them and needs the page
+  (there is no `document`), and `install_web_runtime` installs nothing, so timers
+  and tasks the start function begins do not run there; code that runs before them and needs the page
   should check `is_worker()` first. A `Worker::spawn` in the start function is
   refused in the worker instances (above), so it does not spawn itself in
   each of them.
@@ -128,9 +159,19 @@ module**: no second build, no extra file. What that requires and implies:
   their initial values, and nothing is shared with the page. Each costs the
   module's initial memory; the compiled module itself is shared.
 
+- A worker has no `window` and no document. What needs the page stays there: the
+  DOM, message dialogs and file pickers, the clipboard, notifications, opening
+  a URL, the color scheme, render surfaces, sound, camera, screen capture, video
+  and WebRTC. HTTP, storage, WebSockets, timers and tasks work in a worker.
+- Storage is the page's own: `open_app_store` opens the same IndexedDB database
+  on both, so each reads what the other saved ([Storage](./platform.md#storage)).
+- A relative URL given to `rinch_http` (`/api/projects`) is read against the
+  page's address, though the worker itself runs from a `blob:` URL. A WebSocket
+  needs its whole URL (`wss://…`) there.
+
 On the desktop the worker is a thread and shares the process's statics, so a
 handler should not rely on a global it does not own.
 
 Not provided: shared memory between the page and a worker (that needs the
 wasm `atomics` feature, which needs a nightly toolchain), closures as handlers,
-async handlers, and a thread pool.
+handlers that are `async fn` (spawn a task, above), and a thread pool.

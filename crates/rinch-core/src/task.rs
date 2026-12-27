@@ -68,8 +68,8 @@ use crate::reactive::{Owner, current_owner, unowned};
 use crate::timer::{TimeoutHandle, clear_timeout, set_timeout};
 
 thread_local! {
-    /// Set on a `rinch::worker` thread (desktop) or in a worker's wasm instance
-    /// (web), where nothing drives tasks or timers (issue #1772).
+    /// Set on a `rinch::worker` thread (every target but the web), where
+    /// nothing drives tasks or timers (issue #1772).
     static IN_WORKER: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -80,14 +80,15 @@ pub fn __enter_worker_context() {
     IN_WORKER.with(|w| w.set(true));
 }
 
-/// Panic when called inside a `rinch::worker` handler. A handler is
-/// synchronous: no loop polls a task or fires a timer in a worker, so a task
-/// or timer armed there would never run.
+/// Panic when called inside a native `rinch::worker` handler: no loop polls a
+/// task or fires a timer on a worker's thread, so one armed there would never
+/// run. (On the web the browser runs them, in a worker as on the page: #3896.)
 pub(crate) fn refuse_in_worker(what: &str) {
     if IN_WORKER.with(Cell::get) {
         panic!(
-            "{what} cannot be used inside a rinch::worker handler: handlers are \
-             synchronous, and nothing in a worker runs tasks or timers"
+            "{what} cannot be used inside a rinch::worker handler on this platform: \
+             nothing on a worker's thread runs tasks or timers (on the web they \
+             work)"
         );
     }
 }
@@ -439,7 +440,7 @@ fn finish(id: u64, task: Task) {
 /// installed is not left on a queue the browser never drains. A backend hook, not app API.
 #[doc(hidden)]
 pub fn set_task_scheduler(scheduler: TaskScheduler) {
-    SCHEDULER.set(Some(scheduler));
+    set_scheduler_for_new_tasks(scheduler);
     let waiting: Vec<u64> = TASKS.with(|t| {
         t.borrow()
             .iter()
@@ -454,9 +455,18 @@ pub fn set_task_scheduler(scheduler: TaskScheduler) {
     }
 }
 
+/// [`set_task_scheduler`] without the tasks already waiting, which stay where
+/// they are and never run. For a `rinch::worker`'s wasm instance: what waits
+/// there was spawned by the app's start function, for the page (issue #3896).
+/// A backend hook, not app API.
+#[doc(hidden)]
+pub fn set_scheduler_for_new_tasks(scheduler: TaskScheduler) {
+    SCHEDULER.set(Some(scheduler));
+}
+
 /// A future that completes `duration` after it is first polled — the async face
 /// of [`set_timeout`], with the same scheduling (a shared
-/// timer thread natively, `window.setTimeout` on the web).
+/// timer thread natively, `setTimeout` on the web).
 ///
 /// Poll it on the main thread. Dropping it before it completes clears its timer.
 pub fn sleep(duration: Duration) -> Sleep {

@@ -4,14 +4,17 @@
 //!
 //! - **Native** (`cfg(not(target_arch = "wasm32"))`): a blocking [`ureq`] request
 //!   runs on a spawned `std::thread`.
-//! - **Web** (`cfg(target_arch = "wasm32")`): `web_sys::fetch` runs on the single
-//!   browser thread.
+//! - **Web** (`cfg(target_arch = "wasm32")`): the browser's `fetch`, on the page
+//!   or in a web worker, whichever calls it.
 //!
 //! On **both** platforms the `on_done` callback is invoked on the main (UI)
-//! thread, so consumers can update rinch [`Signal`](rinch_core::Signal)s directly
+//! thread (in a web worker, on the worker), so consumers can update rinch [`Signal`](rinch_core::Signal)s directly
 //! with `.set()` from inside the callback. On native the result is sent back to
 //! the thread that called `fetch` with a [`rinch_core::HostThread`]; on web the
-//! callback already runs on the UI thread.
+//! callback already runs on the thread that asked.
+//!
+//! [`fetch_stream`] hands the body over piece by piece as it arrives, and
+//! dropping what it returns cancels the request.
 //!
 //! # Example
 //!
@@ -30,6 +33,9 @@
 mod error;
 
 pub use error::HttpError;
+
+mod stream;
+pub use stream::{StreamingResponse, fetch_stream};
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
@@ -56,7 +62,8 @@ pub use wasm::fetch;
 /// on the main (UI) thread, as `fetch`'s callback runs there. Poll it on the
 /// main thread — inside [`spawn_local`](rinch_core::spawn_local), say. Dropping
 /// it before it completes discards the result; the request itself is not
-/// cancelled (natively it is a blocking call on a worker thread).
+/// cancelled (natively it is a blocking call on a worker thread). For one that
+/// can be cancelled, use [`fetch_stream`].
 pub fn fetch_async(
     request: Request,
 ) -> impl std::future::Future<Output = Result<Response, HttpError>> + 'static {
@@ -233,11 +240,15 @@ impl Response {
 
     /// The first value of the response header named `name` (case-insensitive).
     pub fn header(&self, name: &str) -> Option<&str> {
-        self.headers
-            .iter()
-            .find(|(k, _)| k.eq_ignore_ascii_case(name))
-            .map(|(_, v)| v.as_str())
+        find_header(&self.headers, name)
     }
+}
+
+fn find_header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case(name))
+        .map(|(_, v)| v.as_str())
 }
 
 /// The result callback for [`fetch`].

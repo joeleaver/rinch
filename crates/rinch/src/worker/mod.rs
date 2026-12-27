@@ -34,10 +34,20 @@
 //!   It needs the wasm-bindgen glue built for `--target web` (trunk's default)
 //!   and a Content-Security-Policy that allows `blob:` workers.
 //!
-//! A handler is synchronous: nothing in a worker runs rinch tasks or timers,
-//! so [`spawn_local`](rinch_core::spawn_local),
-//! [`set_timeout`](rinch_core::set_timeout) and `set_interval` panic inside one, and a worker
-//! cannot [`spawn`](Worker::spawn) workers.
+//! **After the handler returns.** On the web a handler may leave work behind:
+//! [`spawn_local`](rinch_core::spawn_local),
+//! [`set_timeout`](rinch_core::set_timeout), `set_interval`, `sleep`,
+//! `rinch_http` and `rinch_storage` work in a worker as they do on the page,
+//! and [`Replies`] is `Clone`, so that work can reply (issue #3896). It runs
+//! between messages, so a later message may be handled while an earlier one's
+//! task is still waiting. When the worker ends, however it ends, that work ends
+//! with it: timers do not fire, tasks are not polled again and requests are
+//! cancelled. A panic in it ends the worker, as one in the handler does. On the
+//! desktop nothing runs tasks or timers on a worker's thread: `spawn_local`,
+//! `set_timeout` and `set_interval` panic there, and a request is made with
+//! `rinch_http::fetch_blocking`.
+//!
+//! A worker cannot [`spawn`](Worker::spawn) workers.
 //!
 //! Messages cross as bytes, through [`WorkerMessage`], on every platform, so a
 //! codec that loses something loses it on the desktop as well as on the web.
@@ -116,9 +126,21 @@ pub enum WorkerEvent<Out> {
 }
 
 /// The worker side: where a handler sends its replies.
+///
+/// A clone sends to the same place, so a task or timer the handler leaves behind
+/// (on the web) or a thread it starts (on the desktop) can hold one.
 pub struct Replies<Out> {
     sink: backend::Sink,
     _out: PhantomData<fn(Out)>,
+}
+
+impl<Out> Clone for Replies<Out> {
+    fn clone(&self) -> Self {
+        Self {
+            sink: self.sink.clone(),
+            _out: PhantomData,
+        }
+    }
 }
 
 impl<Out: WorkerMessage> Replies<Out> {
