@@ -494,31 +494,49 @@ fn a_surface_on_a_second_interface_thread_is_served_by_that_thread() {
         // Never the main one, which only `register_main_thread` makes.
         rinch_core::mark_host_thread();
         virtual_time::install();
-        let wakes = Arc::new(AtomicUsize::new(0));
-        let w = wakes.clone();
+        // Which threads woke this one. Other tests' closures for no thread in
+        // particular do too, and the waker is called once until re-armed.
+        let wakers = Arc::new(Mutex::new(Vec::new()));
+        let w = wakers.clone();
         let _waker = rinch_core::add_host_waker(move || {
-            w.fetch_add(1, Ordering::SeqCst);
+            w.lock().unwrap().push(std::thread::current().id());
         });
-        let surface = create_render_surface();
-        assert!(!surface.home.is_main());
-        let registrar = surface.gpu_registrar();
+        let (surface, registrar) = loop {
+            let surface = create_render_surface();
+            assert!(!surface.home.is_main());
+            assert_eq!(surface.texture_slot.home, surface.home, "its timers'");
+            let registrar = surface.gpu_registrar();
+            rinch_core::main_callbacks_pending(); // re-arms
+            wakers.lock().unwrap().clear();
+            let g = gpu.clone();
+            let publisher = elsewhere(&registrar, move |r| {
+                publish(r, texture(&g, 1));
+                std::thread::current().id()
+            });
+            let woken_by = std::mem::take(&mut *wakers.lock().unwrap());
+            if woken_by.contains(&publisher) {
+                break (surface, registrar);
+            }
+            // Only another test's wake may have come in its place.
+            assert!(!woken_by.is_empty(), "not told of the new texture");
+        };
         let (freed, wait) = channel();
         registrar.on_free(move || {
             let _ = freed.send(std::thread::current().id());
         });
-        let g = gpu.clone();
-        elsewhere(&registrar, move |r| publish(r, texture(&g, 1)));
-        assert_eq!(wakes.load(Ordering::SeqCst), 1, "told of the new texture");
         rinch_core::drain_main_callbacks();
         elsewhere(&registrar, move |r| publish(r, texture(&gpu, 2)));
         rinch_core::drain_main_callbacks();
         assert_eq!(wait.try_recv(), Err(TryRecvError::Empty), "in a second");
         let due = virtual_time::elapsed().unwrap() + Duration::from_secs(1);
-        let id = virtual_time::take_due(due, u64::MAX).expect("the timer is this thread's");
-        fire_timeout(id);
-        rinch_core::drain_main_callbacks();
+        // Every timer due: with no main thread in the process, this one also
+        // drains what other tests queued for no thread, their timers with it.
+        while let Some(id) = virtual_time::take_due(due, u64::MAX) {
+            fire_timeout(id);
+        }
         assert_eq!(wait.try_recv(), Ok(std::thread::current().id()));
         assert_eq!(tokens(registrar.take_free()), [1]);
+        drop(surface);
         virtual_time::uninstall();
     })
     .join()

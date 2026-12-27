@@ -79,7 +79,7 @@ pub(crate) struct TextureSlot {
     surface_id: usize,
     /// The interface thread the surface was made on, whose timers free the
     /// waiting textures.
-    home: rinch_core::HostThread,
+    pub(super) home: rinch_core::HostThread,
     state: Mutex<SlotState>,
     on_free: Mutex<Option<OnFree>>,
     /// The surface is registered (its component is mounted, or it is a named
