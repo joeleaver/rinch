@@ -176,34 +176,33 @@ fn a_finished_load_holds_nothing_once_its_answer_is_queued() {
         loader: Arc::downgrade(&loader),
         seen: seen.clone(),
     });
-    let flight = {
-        let mut shared = shared_images();
-        let flight = shared.next_flight;
-        shared.next_flight += 1;
-        shared.by_src.insert(
-            src.to_string(),
-            vec![
-                Slot {
-                    loader: probe,
-                    state: SlotState::Ready(Weak::new()),
-                    levels: Vec::new(),
+    // Set up and finished under one lock: a document that another test drops
+    // in between would bury the probe before the load is finished.
+    let mut shared = shared_images();
+    let flight = shared.next_flight;
+    shared.next_flight += 1;
+    shared.by_src.insert(
+        src.to_string(),
+        vec![
+            Slot {
+                loader: probe,
+                state: SlotState::Ready(Weak::new()),
+                levels: Vec::new(),
+            },
+            Slot {
+                loader: loader.clone(),
+                state: SlotState::Loading {
+                    flight,
+                    waiters: vec![doc_key],
                 },
-                Slot {
-                    loader: loader.clone(),
-                    state: SlotState::Loading {
-                        flight,
-                        waiters: vec![doc_key],
-                    },
-                    levels: Vec::new(),
-                },
-            ],
-        );
-        flight
-    };
+                levels: Vec::new(),
+            },
+        ],
+    );
 
     // The load's own loader, as its thread holds it.
     let picture = DecodedImage::new(vec![0; 4], 1, 1);
-    assert!(!finish_load(flight, src, loader.clone(), Ok(picture)).is_empty());
+    assert!(!finish_load_in(shared, flight, src, loader.clone(), Ok(picture)).is_empty());
 
     assert_eq!(
         *seen.lock().unwrap(),
