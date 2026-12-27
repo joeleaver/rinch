@@ -2,8 +2,9 @@
 //! (issues #3146, #3201).
 
 use super::main_thread::{
-    call_wakers, current_host_serial, current_thread_tag, dispatch_main_callback_to, host_serial,
-    is_host_tag, is_main_host, is_main_thread, live_hosts, queue_for_main,
+    call_wakers, current_host_serial, current_thread_tag, dispatch_main_callback,
+    dispatch_main_callback_to, host_serial, is_host_tag, is_main_host, is_main_thread, live_hosts,
+    queue_for_main,
 };
 
 /// The interface thread this was taken on: where a closure
@@ -11,7 +12,7 @@ use super::main_thread::{
 /// thread.
 ///
 /// [`run_on_main_thread`](crate::run_on_main_thread) and
-/// [`dispatch_main_callback`](crate::dispatch_main_callback), called on a
+/// [`dispatch_main_callback`], called on a
 /// worker, queue a closure for the **main** interface thread. That is the
 /// thread that started the work in an app with one, but a process may have
 /// several ([`mark_host_thread`](crate::mark_host_thread)): an embedded
@@ -69,7 +70,7 @@ impl HostThread {
 
     /// Queue `f` to run on this thread, at its next drain of the main-thread
     /// callbacks, in one batch, as
-    /// [`dispatch_main_callback`](crate::dispatch_main_callback) does. Never
+    /// [`dispatch_main_callback`] does. Never
     /// runs `f` inline, even when called on that thread. Needs no
     /// cross-thread dispatcher; where this is the main interface thread and one
     /// is registered (the desktop shell's), it is what queues `f`, and it wakes
@@ -149,7 +150,14 @@ impl HostThread {
             thread.dispatch(Box::new(f));
         }
         if !main {
-            queue_for_main(Box::new(f));
+            // One may take the role meanwhile, so a worker goes through the
+            // dispatcher, which wakes its loop. On an interface thread that
+            // would queue `f` for this thread again.
+            if Self::current().tag == 0 {
+                dispatch_main_callback(Box::new(f));
+            } else {
+                queue_for_main(Box::new(f));
+            }
         }
     }
 
