@@ -1,10 +1,12 @@
 //! A raw input handler's slot, shared by the surface, the router and the
 //! app's control: the handler itself, and what the control asked for.
 //!
-//! The slot is `Send + Sync` and holds nothing of the interface's. Only the
-//! thread that routes takes the handler out, so its lock is never waited on:
-//! the page's thread may not wait (`docs/design/interface-threads.md`, "On
-//! the web").
+//! The slot is `Send + Sync` and holds nothing of the interface's. Whose the
+//! handler is, the delivering thread's or the one's that takes it off, is
+//! decided by one atomic ([`RUNNING`], [`REMOVED`]), so neither ever waits for
+//! the other: `remove` may be called from inside the handler, and the page's
+//! thread may not wait at all (`docs/design/interface-threads.md`, "On the
+//! web").
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -31,12 +33,21 @@ const NO_WISH: u8 = 0;
 const WISH_REQUEST: u8 = 1;
 const WISH_RELEASE: u8 = 2;
 
+/// The handler is running: it is the running thread's.
+const RUNNING: u8 = 1;
+/// The app took the handler off, or replaced it: it is not called again.
+/// Whoever finds the other's bit leaves the handler to it, so that exactly one
+/// drops it.
+const REMOVED: u8 = 2;
+
 pub(crate) struct RawSlot {
     /// The surface's id.
     pub(crate) surface: usize,
     pub(crate) options: RawInputOptions,
+    /// Touched only by who `state` says owns it, so its lock is always free.
     handler: Mutex<Option<Handler>>,
-    removed: AtomicBool,
+    /// [`RUNNING`] and [`REMOVED`].
+    state: AtomicU8,
     /// The last lock request or release not yet acted on.
     wish: AtomicU8,
     slow_logged: AtomicBool,
@@ -55,7 +66,7 @@ impl RawSlot {
             surface,
             options,
             handler: Mutex::new(Some(handler)),
-            removed: AtomicBool::new(false),
+            state: AtomicU8::new(0),
             wish: AtomicU8::new(NO_WISH),
             slow_logged: AtomicBool::new(false),
             size: AtomicU64::new(0),
@@ -67,7 +78,7 @@ impl RawSlot {
 
     /// The app took the handler off, or replaced it.
     pub(crate) fn is_removed(&self) -> bool {
-        self.removed.load(Ordering::Acquire)
+        self.state.load(Ordering::Acquire) & REMOVED != 0
     }
 
     /// Whether the handler hears keys and keyboard focus changes.
@@ -143,23 +154,33 @@ impl RawSlot {
         }
     }
 
-    /// [`RawInputControl::remove`](super::RawInputControl::remove): the
-    /// surface's thread lets go of the handler at its next turn.
-    pub(crate) fn remove(self: &Arc<Self>) {
-        if self.removed.swap(true, Ordering::AcqRel) {
-            return;
+    /// [`RawInputControl::remove`](super::RawInputControl::remove): any
+    /// thread. The surface's thread forgets the slot at its next turn.
+    pub(crate) fn remove(&self) {
+        if self.detach() {
+            self.wake();
         }
-        let slot = self.clone();
-        self.at_home(move || slot.detach());
     }
 
-    /// The surface let go of this slot, on its own thread: the handler is
-    /// dropped, unless it is running (it asked for this itself), and then
-    /// when it returns.
-    pub(crate) fn detach(&self) {
-        self.removed.store(true, Ordering::Release);
-        let handler = self.handler.try_lock().ok().and_then(|mut h| h.take());
-        drop(handler);
+    /// The handler is not called again once this returns, unless it is running
+    /// now. It is dropped here, or, when it is running (it may have asked for
+    /// this itself), by the thread that runs it. Answers whether it was still
+    /// on.
+    pub(crate) fn detach(&self) -> bool {
+        let was = self.state.fetch_or(REMOVED, Ordering::AcqRel);
+        if was == 0 {
+            drop(self.take_handler());
+        }
+        was & REMOVED == 0
+    }
+
+    /// The handler, out of its cell. Only for who `state` says owns it.
+    fn take_handler(&self) -> Option<Handler> {
+        let mut handler = self
+            .handler
+            .try_lock()
+            .unwrap_or_else(|_| unreachable!("one owner at a time"));
+        handler.take()
     }
 
     /// Wake the surface's thread for a turn, at whose end the wishes and
@@ -189,13 +210,20 @@ impl RawSlot {
         self.home.run(f);
     }
 
-    fn deliver(&self, input: &RawInput) {
-        if self.is_removed() {
+    pub(super) fn deliver(&self, input: &RawInput) {
+        // One step from idle to running: a removal is before it, and then the
+        // handler is not called, or after it, and leaves the handler to this
+        // thread.
+        if self
+            .state
+            .compare_exchange(0, RUNNING, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
             return;
         }
-        // Out of its cell while it runs: no rinch lock is held around the
-        // app's code. `try_lock` always succeeds, as only this thread locks.
-        let Some(mut handler) = self.handler.try_lock().ok().and_then(|mut h| h.take()) else {
+        // Out of its cell while it runs: no lock is held around the app's
+        // code. One that panics is gone, and the slot stays "running".
+        let Some(mut handler) = self.take_handler() else {
             return;
         };
         let started = now();
@@ -209,11 +237,16 @@ impl RawSlot {
                 took.as_secs_f64() * 1000.0
             );
         }
-        // Removed while it ran: dropped here instead.
-        if !self.is_removed()
-            && let Ok(mut slot) = self.handler.try_lock()
+        if let Ok(mut cell) = self.handler.try_lock() {
+            *cell = Some(handler);
+        }
+        if self
+            .state
+            .compare_exchange(RUNNING, 0, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
         {
-            *slot = Some(handler);
+            // Removed while it ran, by someone who left it here.
+            drop(self.take_handler());
         }
     }
 }
