@@ -34,7 +34,7 @@ fn taskbar_created() -> u32 {
 struct Watched {
     tray: tray_icon::TrayIcon,
     tooltip: Rc<RefCell<Option<String>>>,
-    tell: Box<dyn Fn(bool)>,
+    tell: Box<dyn Fn(bool) + Send>,
 }
 
 impl Watched {
@@ -64,10 +64,10 @@ pub(in crate::tray) struct Watch {
 impl Watch {
     /// Watch `tray`, whose tooltip is kept in `tooltip`. `None` (said in the
     /// log) if the window cannot be made. On the thread that built the tray.
-    pub(super) fn start(
+    pub(in crate::tray) fn start(
         tray: tray_icon::TrayIcon,
         tooltip: Rc<RefCell<Option<String>>>,
-        tell: impl Fn(bool) + 'static,
+        tell: Box<dyn Fn(bool) + Send>,
     ) -> Option<Self> {
         let class = wide("rinch_tray_watch");
         // SAFETY: plain calls with NUL-terminated strings that outlive them.
@@ -104,7 +104,7 @@ impl Watch {
         let watched = Rc::into_raw(Rc::new(Watched {
             tray,
             tooltip,
-            tell: Box::new(tell),
+            tell,
         }));
         // SAFETY: our own window, on its thread; the count the
         // pointer holds is given up only after the window is destroyed.

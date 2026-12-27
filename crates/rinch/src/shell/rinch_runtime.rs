@@ -87,6 +87,7 @@ mod native_events;
 mod open_windows;
 mod paint;
 mod popups;
+mod raw_events;
 mod registered_fonts;
 mod release_watch;
 mod size_limits;
@@ -116,6 +117,8 @@ mod fake_os_window;
 mod layer_drain_2829_tests;
 #[cfg(test)]
 mod physical_size_tests;
+#[cfg(test)]
+mod raw_events_tests;
 #[cfg(test)]
 mod registered_fonts_tests;
 #[cfg(test)]

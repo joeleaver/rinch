@@ -48,3 +48,33 @@ fn a_backend_on_the_event_thread_is_asked_there() {
     drop(late); // nothing left to take it back from, and nothing waits
     FORCED.set(false);
 }
+
+/// A shortcut registered twice, and an id used twice, are refused here, before
+/// the event thread is asked; one the system refuses comes back from there.
+/// Each time the first registration stands.
+#[test]
+fn a_hotkey_registered_twice_is_refused_and_the_first_stands() {
+    FORCED.set(true);
+    let _host = TestHost::start();
+    ask_event_thread(|_| {
+        let state = fake::install();
+        let taken = hotkey::Shortcut::parse("F7").unwrap();
+        state.borrow_mut().taken.push(taken);
+        FAKE.set(Some(state));
+    })
+    .unwrap();
+    let first = hotkey::register("F8", |_| {}).unwrap();
+    let again = hotkey::register("F8", |_| {});
+    assert!(matches!(again, Err(HotkeyError::Conflict(_))));
+    let same_id = hotkey::register(hotkey::HotkeySpec::new("F9").id("hotkey-F8"), |_| {});
+    assert!(matches!(same_id, Err(HotkeyError::DuplicateId(_))));
+    let taken = hotkey::register("F7", |_| {});
+    assert!(matches!(taken, Err(HotkeyError::Conflict(_))));
+    assert_eq!(asked(), (vec!["hotkey-F8".to_string()], 0));
+
+    drop(first);
+    let next = hotkey::register("F8", |_| {}).expect("free again");
+    assert_eq!(asked(), (vec!["hotkey-F8".to_string(); 2], 1));
+    drop(next);
+    FORCED.set(false);
+}

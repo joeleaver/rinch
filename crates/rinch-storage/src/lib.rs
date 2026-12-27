@@ -13,6 +13,9 @@
 //!   touching rinch's render path — see the module docs on `wasm` for why OPFS
 //!   is deferred.
 //!
+//! In a web worker the web store is the same one: a page and its workers that open
+//! the same names share its values.
+//!
 //! The store trades in **opaque bytes**. It has no knowledge of any encoding,
 //! schema, or serialization format — the consumer owns that and hands the store
 //! the bytes to persist. Related values are kept apart by **key convention**

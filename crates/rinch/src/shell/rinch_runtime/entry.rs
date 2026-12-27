@@ -185,7 +185,8 @@ pub fn run_rinch_with_window_props_and_menu<F>(
     crate::shell::run_error::exit_on_run_error(try_run_rinch_with_window_props_and_menu(
         component,
         props,
-        native_menu,
+        // Kept by its key, like a menu rinch built.
+        native_menu.map(crate::menu::NativeMenuBar::adopt),
         fonts,
     ));
 }

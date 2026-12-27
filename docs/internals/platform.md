@@ -1534,9 +1534,24 @@ unproven beyond being the code Linux runs.
   a **coalesced** `KsniPending` (newest icon/tooltip/menu, latest state per
   check key) with `Handle::update`, which blocks — that thread, never the
   caller's — until the service emits; a hung watcher holds one pending set, not
-  a queue. Elsewhere `tray-icon`'s setters run on the main thread. `set_menu`
+  a queue. Elsewhere `tray-icon`'s setters run on the event thread (next
+  bullet). `set_menu`
   releases the old menu's `MenuRegistration` (callbacks and watchers) at once,
   as a rebuilt bar does.
+- **On Windows and macOS the tray lives on the event thread** (#3893, stage
+  E3). `tray/host.rs` keeps it in a thread-local table there; `TrayIcon` holds
+  a `HostedTray`: the key, the menu (a `NativeMenu`, see `menus.md`) and the
+  menu's `MenuRegistration`. What crosses is data: a `TrayPlan`, an image, a
+  string, a menu's key. `build`, `set_icon`, `set_tooltip` and the drop wait for
+  the event thread (the first three have an error to return; the drop so the
+  icon is gone before its callbacks are); `set_menu` is posted. With one thread
+  all run in place. The menu is kept before the swap, not after: app code a
+  Shell call lets in may set the menu again, and the callbacks kept must be
+  those of the menu shown last (before E3 they were the other's, and the menu on
+  show was dead). A replaced menu that is open stays on screen until the OS
+  closes it, its items dead. `tray/native.rs` is `tray-icon` itself behind the
+  `NativeTray` trait; `tray/host/tests.rs` runs the host on Linux with a
+  stand-in. **`tray/native.rs` is compiled and linted in CI and has never run.**
 - **Tray-only apps**: `WindowProps::visible: false` (#1520; the field was
   ignored before). `create_window` makes the window with `with_visible(false)`
   and no renderer, mounts the root, then `hide_window`s it — no frame is
@@ -1622,7 +1637,7 @@ unproven beyond being the code Linux runs.
   If that call panics, the waiting ones run at the start of the thread's next
   call, before it, not after (#3586: after, an older tooltip replaced the
   newer); running them as the panic unwinds would call `tray-icon` from a
-  drop, where a second panic aborts.
+  drop, where a second panic aborts. It is the event thread's, like the tray.
   The availability window's look goes through `reentry::try_call` and waits
   for its next tick instead. Pinned by `tray::reentry::tests` on a stand-in
   `RefCell`.
@@ -1678,12 +1693,11 @@ unproven beyond being the code Linux runs.
   `live_building_a_tray_under_a_hung_watcher_is_bounded` (fixture run with
   `--hang-first`).
 - **`TrayIcon` is `!Send`/`!Sync`** on every platform, deliberately: its
-  `MenuRegistration` holds `Rc`s (and `tray-icon`'s own handle off Linux holds
-  one too) because release must run on the thread whose
+  `MenuRegistration` holds `Rc`s because release must run on the thread whose
   thread-local `MENU_CALLBACKS` holds the entries. On Linux it was `Send` until
   #183, so a `static OnceLock<TrayIcon>` stopped compiling there. Keep it in a
   local of `main` or a `thread_local!`.
-- **A disabled item registers no callback** on either path: `build_muda_item`
+- **A disabled item registers no callback** on either path: `Planned::item`
   returns early, and the ksni conversion mints no `ksni-{N}` id for one.
 
 **Minimize-to-tray pattern:** Combine system tray with `on_close_requested` + `hide_current_window()`:

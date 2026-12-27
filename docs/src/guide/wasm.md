@@ -267,10 +267,21 @@ islands mounted) reaches only the fallback. `on_app_key`
 listeners stay page-wide: each hears every island's keys, whichever island
 registered it.
 
+## In a web worker
+
+A [`rinch::worker`](./workers.md) handler can use timers, `spawn_local`, `sleep`,
+`rinch_http` and `rinch_storage`: they are installed for it. A worker of your own
+that runs a rinch module calls `rinch::install_web_runtime()` in its start
+function, as a page with no root does (below). `rinch-storage` in a worker is the
+page's IndexedDB, asynchronous and shared with it; `localStorage` does not exist
+there and rinch does not use it. What needs a page, and what happens to pending
+work when the worker ends, is in
+[Background Workers](./workers.md#after-the-handler-returns).
+
 ## A page with no rinch root
 
 Every `mount*` also installs rinch's runtime for the page: the timer backend
-that `set_timeout`, `set_interval` and `sleep` run on (`window.setTimeout`), the
+that `set_timeout`, `set_interval` and `sleep` run on (`setTimeout`), the
 scheduler that polls `spawn_local` tasks (a microtask each), and the drain that
 samples `poll_signal`s. A page that runs rinch code but mounts no root — a game
 that owns the canvas, or `rinch-ws` / `rinch-rtc` code with no UI of its own —

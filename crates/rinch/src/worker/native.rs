@@ -38,6 +38,7 @@ impl Handle {
 }
 
 /// The worker side of the channel back to the UI thread.
+#[derive(Clone)]
 pub(super) struct Sink {
     id: u64,
     /// The interface thread that made the worker, where its messages arrive.

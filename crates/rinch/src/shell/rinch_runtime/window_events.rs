@@ -9,7 +9,10 @@ impl RinchRuntime {
     /// main window has is gated on [`WindowRole::Main`]: the pointer lock and
     /// raw motion (#2092), the published geometry (#1546), DevTools' inspect
     /// mode, and the native events the RedrawRequested arm drains.
-    pub(super) fn window_event_for(
+    ///
+    /// The surfaces with a raw input handler have heard it by now
+    /// ([`Self::window_event_for`], #3893).
+    pub(super) fn interface_window_event(
         &mut self,
         role: WindowRole,
         event_loop: &dyn ActiveEventLoop,

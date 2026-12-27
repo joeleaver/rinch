@@ -34,6 +34,7 @@ fn new_surface_handle(id: usize, viewport_name: String, is_video: bool) -> Rende
         event_handler: std::rc::Rc::new(RefCell::new(None)),
         key_handler: std::rc::Rc::new(RefCell::new(None)),
         pointer_events: std::rc::Rc::new(Cell::new(false)),
+        raw: Default::default(),
         element: std::rc::Rc::new(SurfaceElement {
             id,
             mounted: RefCell::new(None),

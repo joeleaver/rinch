@@ -261,6 +261,8 @@ web-sys = { version = "0.3", features = [
     "Notification", "NotificationOptions", "NotificationPermission",
     "NotificationAction", "Navigator", "Location", "ServiceWorker",
     "ServiceWorkerContainer", "ServiceWorkerRegistration", "ServiceWorkerState",
+    # `raw_input` (#3893): keys, and the clock that finds a slow handler.
+    "KeyboardEvent", "Performance",
 ] }
 
 # `web-gpu` (#1768) and `notifications` (#3372): promises awaited in tasks of

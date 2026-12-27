@@ -133,9 +133,11 @@ impl ShellWindow {
     /// anywhere to go (a lock is held, or an `on_pointer_motion` handler
     /// listens), dropped otherwise, so an app that never asks pays nothing.
     pub(super) fn note_device_event(&mut self, event: &DeviceEvent) {
-        if let DeviceEvent::PointerMotion { delta } = event
-            && crate::pointer_lock::wants_motion()
-        {
+        let DeviceEvent::PointerMotion { delta } = event else {
+            return;
+        };
+        self.route_raw_motion(delta.0, delta.1);
+        if crate::pointer_lock::wants_motion() {
             tracing::trace!(dx = delta.0, dy = delta.1, "device motion");
             self.pending_motion.add(delta.0, delta.1);
         }
@@ -149,7 +151,7 @@ impl RinchRuntime {
     pub(super) fn flush_pointer_motion(&mut self, event_loop: &dyn ActiveEventLoop) {
         for role in self.roles() {
             if let Some(motion) = self.w(role).take_pointer_motion() {
-                self.dispatch_event(role, motion, event_loop);
+                self.dispatch_routed_event(role, motion, event_loop);
             }
         }
     }
@@ -196,7 +198,7 @@ impl RinchRuntime {
     ) {
         if let Some((x, y, pointer)) = self.w(role).pending_pointer_move.take() {
             crate::render_surface::set_current_pointer(Some(pointer));
-            self.dispatch_event(role, PlatformEvent::MouseMove { x, y }, event_loop);
+            self.dispatch_routed_event(role, PlatformEvent::MouseMove { x, y }, event_loop);
             crate::render_surface::set_current_pointer(None);
         }
     }
@@ -222,6 +224,21 @@ impl RinchRuntime {
             self.flush_pointer_move(role, event_loop);
         }
         self.w(role).pending_pointer_move = Some((x, y, pointer));
+    }
+
+    /// [`Self::dispatch_event`] for a move or motion held back since its
+    /// window event, when the raw surfaces heard it (#3893).
+    fn dispatch_routed_event(
+        &mut self,
+        role: WindowRole,
+        event: PlatformEvent,
+        event_loop: &dyn ActiveEventLoop,
+    ) {
+        let before = std::mem::replace(&mut self.w(role).app.raw.routed, true);
+        self.dispatch_event(role, event, event_loop);
+        if self.roles().any(|r| r == role) {
+            self.w(role).app.raw.routed = before;
+        }
     }
 
     /// Dispatch one event to `role`'s app and act on what it asks for.

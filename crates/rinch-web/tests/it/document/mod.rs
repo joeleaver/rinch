@@ -60,4 +60,6 @@ mod textarea_text_child;
 mod theme_style;
 mod window_facts_1770;
 mod worker_1772;
+mod worker_services_3896;
 mod worker_start_failure_1772;
+mod worker_start_tasks_3896;

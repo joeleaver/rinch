@@ -756,6 +756,31 @@ FIFO or device is refused, `metadata().is_file()`), whole. Pins add
 activation, so the test's no-gesture phase runs only when
 `navigator.userActivation.isActive` is false.
 
+## A raw surface's pointer (#3893)
+
+A `RenderSurface` with a raw input handler hears the pointer from the router, ahead
+of everything on this page; the document still gets the same events for hover, focus
+and drags. The mechanism is in `game-engine.md` "Raw input"; the pointer's rules:
+
+- **Every move**, not one a frame: the shell routes each `PointerMoved` before it is
+  queued, the web each of `getCoalescedEvents()`.
+- **A press owns its pointer** until its last button is up, over a hole or out of
+  the window. A chord's buttons go to the first button's owner. A press that began
+  elsewhere sends the surface nothing, not even its release over it.
+- **Missed releases** are made up: a press of a button already down, winit's proof of
+  a missed release (#381), a web move with `buttons` 0.
+- **A press that goes on past an overlay it closed** (`events::repeat_press`, #2170;
+  an open `<select>` list, #3457) is routed again too, so a surface under the
+  overlay hears it once.
+- **Touch** is only `RawInput::Touch`, each finger its first surface's, never a
+  button or a move. A platform cancel, a blur and an unmount send `Cancelled`.
+- **Under a lock** there is motion and no positions. Buttons and the wheel go to the
+  lock's surface, at the place the lock found the pointer.
+- **A blur** releases every button and cancels every finger. The real releases,
+  later, are nobody's.
+- **An unmount** with a press or the lock sends the releases at the last place in the
+  surface's own space, as it has no box any more.
+
 ## The element wheel event (`onwheel`)
 
 `onwheel` is written to `data-onwheel` and registered with

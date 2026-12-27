@@ -91,7 +91,7 @@ impl MenuRegistration {
     }
 
     /// As [`Self::register_shortcut`], but tagging the entry `native_bar` —
-    /// [`build_muda_item`]'s only caller.
+    /// `Planned::item`'s only caller.
     #[cfg(feature = "native-menus")]
     pub(super) fn register_shortcut_native_bar(
         &mut self,
@@ -188,7 +188,7 @@ impl Drop for MenuBarChords {
     }
 }
 
-// ── Build functions (Menu → the registry, Menu → muda types) ────────────────
+// ── Build functions (Menu → the registry, Menu → native menu plan) ────────────────
 
 /// Arm the keyboard shortcuts every item in `menus` declares, and release
 /// whatever the previous call armed.
@@ -235,7 +235,7 @@ pub(super) fn register_menu_shortcuts_into(menu: &Menu, registration: &mut MenuR
         match entry {
             MenuEntryInner::Item(item) => {
                 // A disabled item fires nothing, so its chord must not either —
-                // the same rule `build_muda_item` applies, for the same reason.
+                // the same rule `Planned::item` applies, for the same reason.
                 if !item.enabled {
                     continue;
                 }

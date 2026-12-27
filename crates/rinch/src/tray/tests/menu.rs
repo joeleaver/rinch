@@ -4,7 +4,7 @@ use super::*;
 /// a callback registered for one can never be dispatched — a permanent
 /// registry entry holding the closure's captures alive for the life of the
 /// tray. The muda side returns early for a disabled item
-/// (`build_muda_item`); the ksni side must too, at every depth.
+/// (`Planned::item`); the ksni side must too, at every depth.
 ///
 /// Three enabled and three disabled items, one of each in a submenu, so a
 /// fix that skips only top-level disabled items still fails.

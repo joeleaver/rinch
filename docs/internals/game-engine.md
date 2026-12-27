@@ -2,7 +2,7 @@
 
 Read this page when your task touches: RenderSurface, GPU device sharing, the embed API, RinchContext.
 
-Showing a surface, and giving it input, while the interface is busy or stuck (#3893, #3894) is designed, not built: `docs/design/interface-threads.md`.
+Showing a surface, and giving it input, while the interface is busy or stuck (#3893, #3894) is designed, not built: `docs/design/interface-threads.md`. Its raw input stream is built, on one thread ("Raw input" below).
 
 Moved verbatim from `CLAUDE.md` on 2026-10-22 (the index there points here). New mechanism notes for this area go on this page, not in `CLAUDE.md`. A code comment that cites a `CLAUDE.md` section by name means a section now on one of these pages: `grep -rn '<name>' docs/internals/`.
 
@@ -745,6 +745,54 @@ keep `MemoryHints::Performance` (not measured), and `external_gpu`'s device is t
 Pin: `gpu_memory_blocks_stay_at_4_mib_2473` (`#[ignore]`d, lavapipe in CI: ten 3 MiB buffers
 open several blocks, none larger than 4 MiB).
 - `crates/rinch/src/app_builder/` — the `App` builder (`gpu_config` / `external_gpu` in `render_options.rs`); `crates/rinch/src/shell/mod.rs` holds the deprecated shims
+
+### Raw input (#3893)
+
+`RenderSurfaceHandle::set_raw_input_handler(options, FnMut(&RawInput) + Send)`:
+stage E1 of `docs/design/interface-threads.md`. One ordered stream, ahead of the
+interface's own dispatch. It is on the interface's thread today, so a busy
+interface still delays it; E4 moves the same router to the event thread.
+
+| Piece | What it is |
+|---|---|
+| `raw_input/route.rs`, `route/keys.rs` | `Router`: which surface an event is for, and what each has been told. Plain data in (`Facts`, a `Place`), a list of deliveries out. No document, signal or thread-local, which is what lets E4 move it. |
+| `raw_input/state.rs` | `RawSlot`, the `Send` home of the handler, its control's wishes (atomics) and the over-4-ms log. `deliver` runs handlers with nothing borrowed; `in_use()` is false until the thread's first raw handler, and nothing below runs until then. |
+| `raw_input/map.rs`, `app/hit_testing/surface_map.rs` | The desktop's `Place`: each surface's shape, clips and the boxes over it, made by the hit test's walk run forwards. Remade when the hit cache's generation, the region generation or the set of surfaces changes. |
+| `app/raw_host.rs` | The app's side: publishes the facts, routes an event, settles after the dispatch. |
+| `shell/rinch_runtime/raw_events.rs` | The desktop shell: each winit event, uncoalesced, before the runtime acts on it. It sets `RawHost::routed`, so `handle_event` does not route again. Embed, Android and the debug server call `handle_event`, which routes for itself. |
+| `raw_input/web.rs` | The page: `window` capture listeners, put in by the first handler; `Place` is the event's target, or `elementFromPoint`. Keys come from rinch-web's `keys.rs`. |
+
+**An event's course** (desktop): `publish_raw` (facts as they are), `Router::<event>`,
+the handlers, the interface's dispatch, then `settle_raw`: `apply_raw_wishes` (the
+lock, handlers taken off) and a second publish. Wishes wait for the dispatch: a
+lock taken before it would hold the pointer before the press gave its surface the
+focus. **On the web** the lock is asked for right after the handlers, still in
+the user's gesture, and a handler taken off goes at the next event, so that the
+canvas's own listeners do not hear the same one. Outside an event a wish is acted on in a
+timer's turn (`web::later`): nothing drains a page's main-thread queue. An embedded
+context's host, which does drain it, is woken as well.
+
+**`settle` sends differences, losses first.** The router keeps what is so apart from
+what each surface was told, so a press elsewhere, a blur, an unmount and a new
+handler all end things the same way: buttons up then `LockLost`, keys up then
+`KeyboardLost`, then `Left`; then the gains. A new handler is told everything
+from the start, and the old one nothing more.
+
+**The ordinary handler** is not given what the raw stream carries
+(`raw_carries`, `surface_is_raw`), whether or not the router told it. What the stream
+has no word for stays ordinary: drags (`DragEnter` to `Drop`), and a trackpad `Pinch`
+on the desktop. A surface only bound with
+`bind_element` has nothing that routes to it, and keeps its ordinary events.
+
+**The map against the hit test.** `surface_map_tests.rs` compares them point by
+point. They differ in one place, on purpose: a line of text over a surface counts
+whole, not glyph by glyph, and an inline element's padding does not count.
+
+Pins: `raw_input/tests` (the router's tables), `surface_map_tests.rs`,
+`shell/rinch_runtime/raw_events_tests.rs`,
+`rinch-web/tests/it/pointer/raw_input_3893.rs` (Chrome and Firefox, scripted
+events). Live: `examples/pointer-lock` in an isolated KWin session, Wayland and
+Xwayland.
 
 ### Embed API
 

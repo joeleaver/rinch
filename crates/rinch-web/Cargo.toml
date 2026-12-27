@@ -130,6 +130,8 @@ rinch-web-test-macro = { path = "../rinch-web-test-macro" }
 wasm-bindgen-futures = "0.4"
 # `fetch_async` awaited inside a `spawn_local` task (tests/it/document/spawn_local_1767.rs).
 rinch-http = { workspace = true }
+# HTTP, storage and timers inside a worker (tests/it/document/worker_services_3896.rs).
+rinch-storage = { workspace = true }
 # The freeze fixture (rv6_frozen_keys) forges a peer's oversized-table update through
 # the collab adapter's test seam rather than linking yrs here.
 rinch-editor-collab = { workspace = true, features = ["test-util"] }

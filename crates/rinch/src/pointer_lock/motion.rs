@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use super::{HANDLERS, HELD, MotionHandler, NEXT_HANDLER, PointerMotion, is_locked};
+use super::{HANDLERS, MotionHandler, NEXT_HANDLER, PointerMotion};
 
 /// Deliver one step of raw pointer motion: to the `RenderSurface` holding a
 /// granted lock (as `SurfaceEvent::PointerMotion`), then to every
@@ -14,14 +14,19 @@ use super::{HANDLERS, HELD, MotionHandler, NEXT_HANDLER, PointerMotion, is_locke
 /// native embed host forwards) and `rinch-web` call this; a host with motion
 /// of its own may too.
 pub fn dispatch_pointer_motion(dx: f64, dy: f64) {
+    if crate::raw_input::in_use() {
+        crate::render_surface::route_raw_motion(dx, dy);
+    }
+    dispatch_routed_motion(dx, dy);
+}
+
+/// [`dispatch_pointer_motion`] of motion the raw surfaces have heard already
+/// (`app/raw_host.rs`).
+pub(crate) fn dispatch_routed_motion(dx: f64, dy: f64) {
     if !(dx.is_finite() && dy.is_finite()) || (dx == 0.0 && dy == 0.0) {
         return;
     }
-    let surface = if is_locked() {
-        HELD.with(|h| h.borrow().as_ref().and_then(|held| held.surface))
-    } else {
-        None
-    };
+    let surface = super::locked_surface();
     let handlers: Vec<MotionHandler> =
         HANDLERS.with(|h| h.borrow().iter().map(|(_, f)| f.clone()).collect());
     if surface.is_none() && handlers.is_empty() {

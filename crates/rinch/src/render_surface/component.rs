@@ -41,7 +41,10 @@ impl Component for RenderSurface {
                 surface.element.mounted.borrow_mut().take();
                 unregister_render_surface(surface.id);
                 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
-                teardown_web_surface(&surface);
+                {
+                    teardown_web_surface(&surface);
+                    crate::raw_input::web::sync();
+                }
             });
         }
 

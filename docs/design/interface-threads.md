@@ -1,10 +1,10 @@
 # Interface, event and presenter threads (#3893, #3894)
 
-**Status:** design, 2026-12-27. Stages P1, P2 and E2 are built; the rest is not
-yet. See [Stages](#stages).
+**Status:** design, 2026-12-27, being built from [Stages](#stages). P1, P2, E1, E2
+and E3 are in; the program still runs on one thread.
 
 Related: #3891 (a guard around configure and submit) and #3895 (several
-interface threads), both being built now; `windowing-layer.md` (stage 0's seam);
+interface threads), both merged; `windowing-layer.md` (stage 0's seam);
 `split-layer-gpu-surfaces.md` (the compositor the presenter runs).
 
 ## The result
@@ -238,7 +238,8 @@ interface has handled, so facts and events always agree.
 | File and message dialogs, blocking form | Windows and macOS: round trip; the dialog runs a nested loop on the event thread, which still dispatches window events. Linux and the BSDs: unchanged, on the caller's thread, because the wait is for the portal or `zenity`, and on the event thread it would stop the loop |
 | File dialogs, asynchronous form | *beginning* one is a round trip (it needs the parent's real window, and macOS begins its sheet there); its answer comes later, as today |
 | Hotkey `register`, `rebind`, `backend`, `permission`, `request_permission` | round trip on macOS, the one backend that lives on the event thread; unchanged elsewhere. Dropping a hotkey is posted there |
-| Tray `build`, `set_icon`, `set_tooltip`, `set_title`, `set_menu`, drop | round trip on Windows and macOS, from E3 on (`tray_icon` and muda hold `Rc`s and the app's callbacks until the menus are plans); unchanged on Linux |
+| Tray `build`, `set_icon`, `set_tooltip`, drop | round trip on Windows and macOS: the first three have an error to return, and the drop releases the callbacks once the icon is gone. Unchanged on Linux |
+| Tray `set_menu` | posted on Windows and macOS (it returns nothing); unchanged on Linux |
 | `request_pointer_lock`, `request_pointer_lock_on` | round trip. The guide promises that after `Ok`, `pointer_lock()` already says `Some`, and that a refusal says why (`NotFocused`), so the desktop host cannot answer `Ok(None)` |
 | `on_frame_composited` | see [below](#on_frame_composited) |
 | `held_buttons::any_mouse_button_held` | round trip; used only to heal a missed release |
@@ -257,13 +258,13 @@ E2 found these besides, all inside the runtime:
 | Making the GPU surface | round trip |
 | A window's frame position on X11 (rinch's own query) | cached, as part of `WindowFacts` |
 | A file drag: reading its types, `fetch_data_transfer` | round trips; the accepted actions are posted |
-| Attaching and removing the native menu by `HWND` | the event thread's, with the menu (E3) |
+| Attaching the native menu by `HWND` | round trip: whether it worked decides if rinch matches the bar's chords itself. On macOS (`init_for_nsapp`, which cannot fail) and removing it: posted |
 | Windows touchpad: hooking a window, its queue of gestures | the event thread's; its relay calls `windows_touchpad::take_events` (E4) |
 
 `run_on_main_thread` keeps meaning "the interface thread", which is what every
 use of it means. `dialogs`, `hotkey`, `tray` and Apple's notifications never
 called it for the OS's main thread: they relied on *being called* there. E2 sends
-them through `on_event_thread` and `ask_event_thread`; the tray follows in E3.
+them through `on_event_thread` and `ask_event_thread`, and E3 the tray.
 
 `shell::window::WinitWindow::raw` hands out the winit window. Called on a stand-in
 it still answers the trait's methods; a cast to a platform extension fails there.
@@ -639,36 +640,49 @@ Every value is plain data. The handler runs on the event thread, returns nothing
 and must not block; one that takes over 4 ms is logged once.
 
 - **One stream, one order.** Focus and lock changes are applied on the event
-  thread and delivered to the same handler between the events they separate. On
-  `KeyboardLost` and `LockLost` rinch first sends releases for whatever is held.
+  thread and delivered to the same handler between the events they separate.
+  Before `KeyboardLost` rinch releases the keys the surface holds, before
+  `LockLost` its buttons; a key held through the end of a lock stays held, as the
+  keyboard is still the surface's.
 - **Where it goes.** After each layout the interface publishes the surface's
-  rectangle, clip and *holes* (interactive or painted boxes above it, computed as
-  `app/input_region.rs::compute` does). The event thread routes by the last map
-  published. From press to release the pointer belongs to whoever got the press.
-  While locked, all motion and buttons go to the surface.
+  rectangle, clip and *holes*: every box above it that the interface's own hit test
+  would find, a transparent one too, so that a press is never both the surface's
+  and a button's (`app/hit_testing/surface_map.rs`, the hit test's walk run
+  forwards; `input_region.rs` answers another question, what is painted). The
+  event thread routes by the last map published. From press to release the pointer
+  belongs to whoever got the press. While locked, all motion and buttons go to the
+  surface. In a browser the page itself is the map.
 - **Keyboard.** With `focus_on_press`, a press on the surface gives it the
   keyboard **at once** on the event thread, and the interface's focus arbiter
-  follows. Otherwise the arbiter decides and posts. A press elsewhere, window blur
+  follows. Otherwise the arbiter decides, once it has handled the press, and
+  posts. A press elsewhere, window blur
   and a removed surface take it away at once, so a stuck interface can neither
   hold the keyboard nor withhold it.
 - **Pointer lock.** `request_lock` goes straight to the event thread. Escape and
   blur release it there; the interface is told through `pointer_lock_changed`.
+  The Escape that ends a lock is not delivered as a key.
   `request_pointer_lock_on` from the interface still works.
 - **The interface still sees the events**, marked `RawDelivered`: it updates hover
   and focus, but does not call the surface's ordinary `SurfaceEvent` handler for
   them, nor act on exclusive keys.
-- IME text goes to the interface only. A surface with the keyboard in `Exclusive`
-  mode has IME switched off.
+- IME text goes to the interface only. IME is off while any surface has the
+  keyboard, raw or not, as it was before raw input.
 
 In one-thread mode (E1) the same router runs in front of the runtime's own
-dispatch, so an app can move to it before E4.
+dispatch, so an app can move to it before E4. There, `request_lock` acts after the
+interface has had the event the handler asked in: a lock taken before a press's
+dispatch would hold the pointer before the press gave its surface the interface's
+focus. (A browser grants a lock only inside the user's gesture, so there it acts at
+once.) How it is built: `docs/internals/game-engine.md`, "Raw input".
 
 ### The rest of the shell
 
 - **Native menus.** `Menu` holds `Rc` callbacks. The interface turns it into a
   `Send` plan (ids, labels, shortcuts, enabled, checked) that the event thread
-  builds with muda; callbacks stay on the interface, found by id as today. Check
-  marks, moved today by an effect on the muda item, become posted `set_checked`.
+  builds with muda and keeps by key; callbacks stay on the interface, found by id
+  as before. The ids are rinch's own, one counter for the process, never reused.
+  Check marks, moved before E3 by an effect on the muda item, are posted
+  `set_checked`s.
   The DOM menu bar is unaffected.
 - **Drag and drop.** DOM drags are the interface's own. For file drags the event
   thread answers the OS with the interface's *last* answer and passes the event
@@ -900,11 +914,12 @@ guide, and leaves every perf baseline unchanged unless stated.
 - **Done when:** ui-zoo-desktop runs wholly on it, screenshots equal to in-line.
 - **API:** additions only.
 
-### E1. Raw input, on one thread
+### E1. Raw input, on one thread (built)
 
-- **Files:** new `raw_input/{mod,route,state}.rs`; `render_surface/{handle,
-  dispatch}.rs`; `rinch_runtime/{window_events,actions}.rs`;
-  `shell/pointer_lock.rs`; `rinch-web/src/` for the page's events.
+- **Files:** new `raw_input/{mod,route,state,map,web}.rs`,
+  `app/{raw_host,hit_testing/surface_map}.rs`, `rinch_runtime/raw_events.rs`;
+  `render_surface/{handle,dispatch}.rs`; `rinch_runtime/{window_events,actions}.rs`;
+  `pointer_lock/`; `rinch-web/src/event_delegation/keys.rs` for the page's keys.
 - **What:** the types, router and map above, before the runtime's own dispatch.
 - **Tests:** a table of event sequences to exact raw streams: capture, holes, blur
   with keys held, lock and Escape, focus on press, exclusive keys; the ordinary
@@ -930,8 +945,13 @@ guide, and leaves every perf baseline unchanged unless stated.
 
 ### E3. Menus, tray and hotkeys as plans
 
-- **Files:** `menu/`, `tray/`, `hotkey/`, `rinch_runtime/native_events.rs`.
-- **What:** the `Send` menu plan and posted check marks.
+- **Files:** new `menu/{plan,host}.rs`, `tray/{host,native}.rs`;
+  `rinch_runtime/entry.rs` (an app's own `muda::Menu` is kept by key too).
+  `hotkey/` needed only tests: E2 had made its messages plain data.
+  `rinch_runtime/native_events.rs` needed nothing: clicks were ids already.
+- **What:** the `Send` menu plan and posted check marks; the tray of Windows and
+  macOS on the event thread. Linux's tray (ksni) already was a plan on threads of
+  its own and is unchanged.
 - **Tests:** plan from menu, round-tripped ids; a check mark moved by a signal
   arrives as one command.
 - **Done when:** no `Rc` or signal is captured by anything muda holds.
