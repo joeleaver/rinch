@@ -5,8 +5,9 @@
 use std::sync::Arc;
 
 use super::*;
-use crate::raw_input::route::Member;
-use crate::raw_input::state::{LockWish, RawSlot};
+use crate::raw_input::state::RawSlot;
+#[cfg(raw_host)]
+use crate::raw_input::{route::Member, state::LockWish};
 
 impl RenderSurfaceHandle {
     /// The raw slot in charge of this surface's input: one is set, and a

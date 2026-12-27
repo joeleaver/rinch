@@ -58,15 +58,18 @@ fn target_of(event: &MouseEvent) -> Option<Element> {
     event.target()?.dyn_into().ok()
 }
 
+/// A point, in the viewport or in a surface.
+type Point = (f32, f32);
+
 /// The page, as the browser tells it around one event.
 #[derive(Default)]
 struct Page {
     /// The event's own point (in the viewport), the surface it is on, and
     /// where in it: exact under any transform.
-    event: Option<((f32, f32), usize, (f32, f32))>,
+    event: Option<(Point, usize, Point)>,
     /// The event's target is what is under the point: no captured pointer's
     /// move, no release.
-    target: Option<((f32, f32), Option<usize>)>,
+    target: Option<(Point, Option<usize>)>,
 }
 
 fn point(event: &MouseEvent) -> (f32, f32) {

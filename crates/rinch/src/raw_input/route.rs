@@ -23,6 +23,7 @@ use super::{RawButton, RawInput, RawKeys, RawModifiers, RawTouchPhase};
 use crate::render_surface::SurfacePointer;
 
 use keys::HeldKey;
+#[cfg(any(raw_host, test))]
 pub(crate) use keys::KeyInput;
 
 /// Which surface with a raw handler is where, in the window's logical pixels.
@@ -127,7 +128,7 @@ impl Router {
 
     /// The host has no raw surface left and stops routing: nothing it held is
     /// known from here on.
-    #[cfg(any(feature = "windowing", feature = "android", feature = "embed", test))]
+    #[cfg(any(feature = "windowing", feature = "android", feature = "embed"))]
     pub(crate) fn forget_held(&mut self) {
         self.pointer = None;
         self.under_lock = None;
@@ -137,7 +138,7 @@ impl Router {
     }
 
     /// Whether `button` of pointer `id` is down.
-    #[cfg(any(test, all(target_arch = "wasm32", target_os = "unknown")))]
+    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
     pub(crate) fn is_down(&self, id: u64, button: RawButton) -> bool {
         self.presses
             .iter()
