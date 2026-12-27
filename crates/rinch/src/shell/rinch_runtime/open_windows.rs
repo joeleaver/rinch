@@ -402,6 +402,8 @@ impl ShellWindow {
         self.forget_published();
         // A popup's renderer is kept for the next popup (#2552).
         #[cfg(feature = "gpu-renderer")]
+        self.let_window_go();
+        #[cfg(feature = "gpu-renderer")]
         if let Some(renderer) = self.renderer.take() {
             if window_handle::with_popup(self.handle, |_| ()).is_some() {
                 let idle = self

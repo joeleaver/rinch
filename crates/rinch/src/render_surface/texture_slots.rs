@@ -68,8 +68,12 @@ struct SlotState {
     timer: bool,
     /// Published textures not free yet: the newest, held and waiting ones.
     out: usize,
-    /// The last handle is gone: nothing can show the surface again.
+    /// The last handle is gone: nothing can show the surface again, but the
+    /// frames that place it already.
     closed: bool,
+    /// The frames of a presenter thread that place the surface
+    /// ([`Placement`]): the presenter reads the newest texture for as long.
+    placed: usize,
 }
 
 type OnFree = Arc<dyn Fn() + Send + Sync>;
@@ -119,7 +123,8 @@ impl TextureSlot {
         self.mounted.store(mounted, Ordering::Release);
     }
 
-    /// Whether the surface is mounted and in a window that is shown.
+    /// Whether the surface is mounted and in a window that is shown, and not
+    /// minimised or covered as far as its presenter thread was told.
     pub(super) fn is_visible(&self) -> bool {
         self.mounted.load(Ordering::Acquire) && surface_shown(self.surface_id)
     }
@@ -225,6 +230,11 @@ impl TextureSlot {
             self.release(state, [frame]);
         } else {
             self.wait(state, frame);
+            // Seen again since it was asked: whoever frees the waiting ones
+            // for that may have looked before this one was there.
+            if self.is_visible() {
+                self.free_all_waiting();
+            }
         }
     }
 
@@ -248,7 +258,9 @@ impl TextureSlot {
     /// Put `frame` with the ones that come free one a second.
     fn wait(self: &Arc<Self>, mut state: MutexGuard<'_, SlotState>, frame: SurfaceTexture) {
         state.waiting.push_back(frame);
-        let arm = !std::mem::replace(&mut state.timer, true);
+        // A presenter that places the surface frees them itself, also while
+        // the interface thread is stuck (`free_one_placed`).
+        let arm = state.placed == 0 && !std::mem::replace(&mut state.timer, true);
         drop(state);
         if arm {
             self.arm_timer();
@@ -285,6 +297,11 @@ impl TextureSlot {
 
     fn free_one_waiting(self: &Arc<Self>) {
         let mut state = self.state();
+        if state.placed > 0 {
+            // A presenter has taken the surface over since the timer was set.
+            state.timer = false;
+            return;
+        }
         let one = state.waiting.pop_front();
         state.timer = !state.waiting.is_empty();
         let again = state.timer;
@@ -294,8 +311,26 @@ impl TextureSlot {
         }
     }
 
+    /// Whether a texture waits to come free.
+    pub(crate) fn has_waiting(&self) -> bool {
+        !self.state().waiting.is_empty()
+    }
+
+    /// Free one waiting texture: the presenter thread's part, once a second
+    /// while its window cannot be seen.
+    pub(crate) fn free_one_placed(&self) {
+        let mut state = self.state();
+        let one = state.waiting.pop_front();
+        self.release(state, one);
+    }
+
+    /// The size of the newest texture, of the current device.
+    pub(crate) fn newest_size(&self) -> Option<(u32, u32)> {
+        self.with_live(|source| source.map(|s| (s.width, s.height)))
+    }
+
     /// Free every waiting texture now.
-    fn free_all_waiting(&self) {
+    pub(crate) fn free_all_waiting(&self) {
         let mut state = self.state();
         let waiting = std::mem::take(&mut state.waiting);
         self.release(state, waiting);
@@ -312,11 +347,17 @@ impl TextureSlot {
     }
 
     /// The surface's last handle is gone: its newest texture is free once
-    /// nothing holds it, and the waiting ones are free now.
+    /// nothing holds it, and the waiting ones are free now. While a presenter
+    /// thread's frame places the surface, that frame goes on showing the
+    /// newest texture, and the last [`Placement`]'s drop lets go of it.
     fn close(&self) {
         let mut state = self.state();
         state.closed = true;
-        let newest = state.newest.take();
+        let newest = if state.placed == 0 {
+            state.newest.take()
+        } else {
+            None
+        };
         drop(state);
         drop(newest);
         self.free_all_waiting();
@@ -347,6 +388,44 @@ impl TextureSlot {
         if enter == Ok(true) {
             let _calling = Calling;
             f();
+        }
+    }
+}
+
+/// A surface's place in a frame given to a presenter thread: while one is
+/// left, the slot keeps its newest texture, also after the surface's last
+/// handle is gone, and the presenter frees what waits.
+pub(crate) struct Placement(Arc<TextureSlot>);
+
+impl Placement {
+    pub(crate) fn new(slot: Arc<TextureSlot>) -> Self {
+        slot.state().placed += 1;
+        Self(slot)
+    }
+
+    pub(crate) fn slot(&self) -> &Arc<TextureSlot> {
+        &self.0
+    }
+}
+
+impl Drop for Placement {
+    fn drop(&mut self) {
+        let mut state = self.0.state();
+        state.placed -= 1;
+        if state.placed > 0 {
+            return;
+        }
+        let newest = if state.closed {
+            state.newest.take()
+        } else {
+            None
+        };
+        // What still waits comes free by the interface's timer from here.
+        let arm = !state.waiting.is_empty() && !std::mem::replace(&mut state.timer, true);
+        drop(state);
+        drop(newest);
+        if arm {
+            self.0.arm_timer();
         }
     }
 }
@@ -413,6 +492,11 @@ impl TextureSlot {
     /// Put `source` in the slot past every check.
     pub(crate) fn put_unchecked(&self, source: TextureSource) {
         self.state().newest = Some(source);
+    }
+
+    /// Whether a presenter thread's frame places the surface.
+    pub(crate) fn is_placed(&self) -> bool {
+        self.state().placed > 0
     }
 
     /// Whether the slot has no texture, a stale one counting as one.

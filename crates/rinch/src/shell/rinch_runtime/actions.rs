@@ -434,6 +434,9 @@ impl RinchRuntime {
             (Some(a), Some(b)) => Some(a.min(b)),
             (a, b) => a.or(b),
         };
+        // A closed window whose presenter thread does not end (#3894).
+        #[cfg(feature = "gpu-renderer")]
+        let wake = soonest(wake, closing::deadline());
         match wake {
             Some(at) => event_loop.set_control_flow(ControlFlow::WaitUntil(at)),
             None => event_loop.set_control_flow(ControlFlow::Wait),

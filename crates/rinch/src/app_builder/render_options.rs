@@ -158,6 +158,31 @@ where
         self
     }
 
+    /// Composite and present each window's picture on a thread of its own
+    /// (issue #3894). Off by default. A [`GameViewport`](crate::render_surface)
+    /// whose textures another thread publishes
+    /// ([`GpuTextureRegistrar::publish`](crate::render_surface::GpuTextureRegistrar::publish))
+    /// then keeps showing new ones while the interface thread is busy, or
+    /// stuck; the interface over it stays as it was last painted.
+    ///
+    /// It costs a copy of what each interface paint changed, three textures
+    /// of the window's size, and up to a frame of latency for the interface.
+    ///
+    /// Presented as without it: the software renderer, layer-shell windows
+    /// (on Wayland also most overlays), popups and the DevTools window. The
+    /// first two are said once in the log. With it,
+    /// [`on_frame_composited`](crate::window::on_frame_composited) hands over
+    /// a copy, after the present.
+    ///
+    /// ```ignore
+    /// App::new(app).presenter_thread(true).run();
+    /// ```
+    #[cfg(feature = "windowing")]
+    pub fn presenter_thread(self, on: bool) -> Self {
+        crate::shell::presenter_choice::set_presenter_threads(on);
+        self
+    }
+
     /// Let the GPU renderer have at most `frames` frames in flight on the GPU
     /// (issue #2688): before a frame's GPU work starts, it waits until the
     /// frame `frames` frames back has finished. The default,

@@ -181,6 +181,42 @@ pub fn collect_texture_sources(
     })
 }
 
+/// The newest textures of the inline surfaces among `ids` that a window with a
+/// presenter thread draws as they are ([`draws_as_image`], #3894), each with
+/// whether it is new since the last collection. Keep them until what reads
+/// them is submitted.
+#[cfg(feature = "gpu-renderer")]
+pub(crate) fn collect_registered_images(ids: &[usize]) -> Vec<(usize, TextureSource, bool)> {
+    SURFACE_REGISTRY.with(|reg| {
+        reg.borrow()
+            .iter()
+            .filter(|s| ids.contains(&s.id) && is_inline_surface(s))
+            .filter(|s| matches!(surface_route(s, true), SurfaceRoute::Pixels))
+            .filter_map(|s| {
+                // Before the hold: a texture that comes in between is new
+                // again at the next paint.
+                let fresh = s.needs_redraw.swap(false, Ordering::AcqRel);
+                let held = s.texture_slot.hold();
+                let draws = held.filter(|t| draws_as_image(&t.texture));
+                if draws.is_none() && fresh {
+                    s.needs_redraw.store(true, Ordering::Release);
+                }
+                Some((s.id, draws?, fresh))
+            })
+            .collect()
+    })
+}
+
+/// The texture slot of surface `id`, for the frames that place it (#3894).
+#[cfg(feature = "gpu-renderer")]
+pub(crate) fn texture_slot_of(id: usize) -> Option<Arc<super::TextureSlot>> {
+    SURFACE_REGISTRY.with(|reg| {
+        let reg = reg.borrow();
+        let surface = reg.iter().find(|s| s.id == id)?;
+        Some(surface.texture_slot.shared())
+    })
+}
+
 /// The side of Vello's image atlas: one square texture that holds every image
 /// a scene draws (`vello_encoding`'s `MAX_ATLAS_SIZE`). An image it cannot
 /// place is silently not drawn.

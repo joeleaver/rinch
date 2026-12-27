@@ -349,7 +349,7 @@ impl RenderSurfaceHandle {
             _hold: None,
         });
         self.needs_redraw.store(true, Ordering::Release);
-        request_repaint(self.id, self.home);
+        texture_ready(self.id, self.home);
     }
 
     /// Check if this surface has a GPU texture source set.

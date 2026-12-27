@@ -202,7 +202,7 @@ impl GpuTextureRegistrar {
             _hold: None,
         });
         self.needs_redraw.store(true, Ordering::Release);
-        request_repaint(self.surface_id, self.home);
+        texture_ready(self.surface_id, self.home);
         true
     }
 
@@ -260,13 +260,16 @@ impl GpuTextureRegistrar {
     ///
     /// While the surface is not [visible](Self::is_visible), replaced textures
     /// come back one a second, so a producer that waits for them slows down
-    /// instead of spinning, and the rest at the first paint that shows it.
+    /// instead of spinning, and the rest as soon as it is shown again.
     pub fn take_free(&self) -> Vec<SurfaceTexture> {
         self.texture_slot.take_free()
     }
 
     /// Call `f` whenever [`take_free`](Self::take_free) has something new, on
-    /// whichever thread freed it: the interface thread, or one that publishes.
+    /// whichever thread freed it: the interface thread, one that publishes, or
+    /// the window's presenter thread
+    /// ([`App::presenter_thread`](crate::App::presenter_thread)), which
+    /// presents nothing until `f` returns.
     /// One callback a surface; this replaces the one before. Textures freed
     /// earlier are not announced, so set it before the first `publish`.
     ///
@@ -285,8 +288,13 @@ impl GpuTextureRegistrar {
 
     /// Whether the surface is in a window that is shown: `false` before its
     /// first paint, while the window is hidden, and while the surface is
-    /// unmounted. A producer may stop drawing then. A minimised or covered
-    /// window counts as shown. Never waits; call it from any thread.
+    /// unmounted. A producer may stop drawing then. Never waits; call it from
+    /// any thread.
+    ///
+    /// With [`App::presenter_thread`](crate::App::presenter_thread) it is
+    /// `false` too while the system says the window is minimised or covered,
+    /// and turns true again when the window can be seen, whatever the
+    /// interface is doing. Without, such a window counts as shown.
     pub fn is_visible(&self) -> bool {
         self.texture_slot.is_visible()
     }
@@ -298,7 +306,7 @@ impl GpuTextureRegistrar {
     /// directly without routing through the event loop queue.
     pub fn notify_frame_ready(&self) {
         self.needs_redraw.store(true, Ordering::Release);
-        request_repaint(self.surface_id, self.home);
+        texture_ready(self.surface_id, self.home);
     }
 
     /// Get the current layout size in physical pixels.

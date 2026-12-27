@@ -63,6 +63,8 @@ mod actions;
 mod activation;
 mod app_handler;
 mod app_identity;
+#[cfg(feature = "gpu-renderer")]
+mod closing;
 mod content_window;
 #[cfg(feature = "testing")]
 pub(crate) use content_window::app_for_window;
@@ -87,6 +89,8 @@ mod native_events;
 mod open_windows;
 mod paint;
 mod popups;
+#[cfg(feature = "gpu-renderer")]
+mod presenting;
 mod raw_events;
 mod registered_fonts;
 mod release_watch;
@@ -316,6 +320,9 @@ struct ShellWindow {
     /// too, which takes it at its next turn (#1788).
     #[cfg(feature = "gpu-renderer")]
     awaits_gpu: bool,
+    /// What the window keeps for its presenter thread (#3894).
+    #[cfg(feature = "gpu-renderer")]
+    presenting: presenting::Presenting,
     /// Software renderer (CPU pixel presentation via softbuffer). Every
     /// desktop build has it; a `gpu-renderer` build presents with it when `renderer` is
     /// `None` (software chosen, or the GPU could not start).
@@ -472,6 +479,8 @@ impl ShellWindow {
             parked_renderer: None,
             #[cfg(feature = "gpu-renderer")]
             awaits_gpu: false,
+            #[cfg(feature = "gpu-renderer")]
+            presenting: Default::default(),
             #[cfg(feature = "gpu-renderer")]
             prepared_with: super::renderer::Renderer::Auto,
             prepared: None,

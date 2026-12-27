@@ -34,6 +34,8 @@ pub use cost::{cap_grew, over_cap, split_memory_cap};
 #[cfg(test)]
 use cost::{scratch_step, split_bytes};
 use render::render_slice;
+#[cfg(feature = "gpu-renderer")]
+pub(crate) use snapshot::LiveTextures;
 pub(crate) use snapshot::SplitSnapshot;
 
 /// What a painted frame changes in the window's split surfaces.
@@ -96,8 +98,12 @@ pub struct SplitFrame {
     /// Where slices are rendered before their region is kept.
     scratch: Option<Texture>,
     /// CPU frames uploaded for split viewports (video), by id: their
-    /// textures, as a registered GPU frame's texture is for a surface.
-    pixels: HashMap<usize, Texture>,
+    /// textures, as a registered GPU frame's texture is for a surface. Shared
+    /// with the frames that show them ([`SplitSnapshot`]).
+    pixels: HashMap<usize, Arc<Texture>>,
+    /// Textures of [`Self::pixels`] replaced while a frame on its way to the
+    /// screen still showed them: written again once none does.
+    resting: Vec<(usize, Arc<Texture>)>,
     /// The `GameViewport` GPU textures composited as base layers this frame
     /// (#1866), by id: the app's texture views, as the layer path read them.
     base_views: HashMap<usize, TextureView>,
@@ -147,6 +153,10 @@ impl SplitFrame {
     /// nothing and loses its texture. A frame is uploaded when it is new or
     /// its texture is missing or of another size: the old layer path's
     /// upload, once per frame.
+    ///
+    /// A new frame is written into the texture it had, unless a
+    /// [`SplitSnapshot`] still has that one (a presenter thread's): then into
+    /// one of the textures replaced before, or a new one.
     pub fn upload_split_frames(
         &mut self,
         device: &Device,
@@ -163,13 +173,27 @@ impl SplitFrame {
             if px.width == 0 || px.height == 0 || px.data.len() < expected {
                 continue;
             }
-            let kept = self
-                .pixels
-                .remove(&id)
-                .filter(|t| t.width() == px.width && t.height() == px.height);
+            let fits = |t: &Texture| t.width() == px.width && t.height() == px.height;
+            let kept = self.pixels.remove(&id).filter(|t| fits(t));
             let upload = fresh || kept.is_none();
+            let kept = match kept {
+                Some(shown) if upload && Arc::strong_count(&shown) > 1 => {
+                    self.resting.push((id, shown));
+                    None
+                }
+                kept => kept,
+            };
+            let kept = kept.or_else(|| {
+                let at = self
+                    .resting
+                    .iter()
+                    .position(|(of, t)| *of == id && fits(t) && Arc::strong_count(t) == 1)?;
+                Some(self.resting.swap_remove(at).1)
+            });
+            // `Arc` as in [`Self::apply`].
+            #[allow(clippy::arc_with_non_send_sync)]
             let texture = kept.unwrap_or_else(|| {
-                device.create_texture(&wgpu::TextureDescriptor {
+                Arc::new(device.create_texture(&wgpu::TextureDescriptor {
                     label: Some("split viewport frame"),
                     size: wgpu::Extent3d {
                         width: px.width,
@@ -182,7 +206,7 @@ impl SplitFrame {
                     format: TextureFormat::Rgba8Unorm,
                     usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
                     view_formats: &[],
-                })
+                }))
             });
             if upload {
                 uploads += 1;
@@ -203,6 +227,11 @@ impl SplitFrame {
             }
             now.insert(id, texture);
         }
+        // What rests for a frame not shown any more, or of another size, goes.
+        self.resting.retain(|(id, t)| {
+            now.get(id)
+                .is_some_and(|n| (n.width(), n.height()) == (t.width(), t.height()))
+        });
         self.pixels = now;
         uploads
     }
@@ -233,7 +262,14 @@ impl SplitFrame {
             .flatten()
             .map(bytes)
             .sum();
-        kept + self.pixels.values().map(bytes).sum::<u64>() + self.scratch.as_ref().map_or(0, bytes)
+        let resting = self.resting.iter().map(|(_, t)| t);
+        kept + self
+            .pixels
+            .values()
+            .chain(resting)
+            .map(|t| bytes(t))
+            .sum::<u64>()
+            + self.scratch.as_ref().map_or(0, bytes)
     }
 
     /// The bytes of the uploaded video frames this window holds.
@@ -256,6 +292,7 @@ impl SplitFrame {
     pub fn clear(&mut self) {
         self.kept.clear();
         self.pixels.clear();
+        self.resting.clear();
         self.base_views.clear();
         self.scratch = None;
     }
@@ -423,8 +460,15 @@ impl SplitFrame {
         size: (u32, u32),
         textures: &HashMap<usize, Texture>,
     ) {
-        self.snapshot(textures.clone())
-            .composite(compositor, device, encoder, below, target, size);
+        self.snapshot(textures.clone()).composite(
+            compositor,
+            device,
+            encoder,
+            below,
+            target,
+            size,
+            &snapshot::LiveTextures::default(),
+        );
     }
 }
 
@@ -452,6 +496,7 @@ pub fn prepare_split_viewports(
     if !enabled {
         rinch_dom::paint::set_viewport_split_ids(None);
         split.pixels.clear();
+        split.resting.clear();
         return Vec::new();
     }
     rinch_dom::paint::set_viewport_split_ids(Some(frames.ids.clone()));

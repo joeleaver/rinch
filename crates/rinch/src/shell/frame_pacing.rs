@@ -22,6 +22,10 @@
 //! ([`PresentStep::Hold`]): the frame stays in the UI texture and a redraw
 //! is requested, which presents it once the callback is in.
 //!
+//! A window with a presenter thread (#3894) follows the same rule with a
+//! callback that thread asks for itself (`shell/presenter/wayland.rs`), and
+//! does not use winit's.
+//!
 //! Only `Fifo` and `FifoRelaxed` are paced: `Mailbox` and `Immediate` never
 //! wait for a callback, and pacing them would cap the uncapped frame rate
 //! `set_vsync(false)` asks for (#2095). Only Wayland surfaces are paced:
@@ -242,6 +246,24 @@ impl FramePacing {
                 COMPOSITOR_FIFO.load(Ordering::SeqCst),
                 wayland_frame_pacing(),
             ),
+            awaiting: false,
+        };
+    }
+
+    /// Pace the presents of a presenter thread (#3894), which asks for its own
+    /// frame callbacks on `window` and never calls it: only the gate is kept.
+    #[cfg(feature = "gpu-renderer")]
+    pub(crate) fn pace_by_own_queue(&mut self, window: Option<&dyn Window>) {
+        let by_callbacks = window.map_or(self.gate.by_callbacks, |window| {
+            paces(
+                is_wayland(window),
+                COMPOSITOR_FIFO.load(Ordering::SeqCst),
+                wayland_frame_pacing(),
+            )
+        });
+        self.window = None;
+        self.gate = FrameGate {
+            by_callbacks,
             awaiting: false,
         };
     }

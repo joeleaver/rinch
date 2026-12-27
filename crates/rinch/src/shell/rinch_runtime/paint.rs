@@ -7,6 +7,10 @@ mod free_answers_3894_tests;
 mod gpu;
 #[cfg(test)]
 mod letterbox_backdrop;
+#[cfg(all(test, feature = "gpu-renderer"))]
+mod presenter_picture_3894_tests;
+#[cfg(all(test, feature = "gpu-renderer"))]
+mod stuck_3894_tests;
 #[cfg(test)]
 mod viewport_tests;
 

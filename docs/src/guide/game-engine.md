@@ -280,13 +280,49 @@ std::thread::spawn(move || {
   dropped and does not come back.
 - **`is_visible()`** is `false` while the window is hidden, or the surface unmounted or not painted
   yet. Replaced textures then come back one a second, so the loop above slows down by itself. A
-  minimised or covered window counts as visible.
+  minimised or covered window counts as visible, unless a
+  [presenter thread](#while-the-interface-is-busy-presenter_thread) shows it.
 
 None of them waits, from any thread. `publish` does not pace you either: a texture replaced before
 the window read it is free at once, so keep your own frame rate. `token` is yours, to tell the
 textures apart. In a `GameViewport` the texture is composited as it is; in a `RenderSurface` it is
 read back to the CPU at each paint and needs `COPY_SRC` usage. Desktop with the GPU renderer only.
-`examples/gpu-surface` runs such a thread, resizes and device changes included.
+`examples/gpu-surface` runs two such threads, resizes and device changes included.
+
+#### While the interface is busy (`presenter_thread`)
+
+By default a new texture is shown by the interface thread's next paint, so an update that takes
+50 ms delays your picture by 50 ms. Ask for a thread that presents:
+
+```rust
+App::new(app).presenter_thread(true).run();
+```
+
+Each window's picture is then composited and presented on a thread of its own. What you `publish`
+for a `GameViewport` or a `RenderSurface` is shown at the window's next refresh, whatever the
+interface thread is doing, even if it never comes back. Nothing else in your code changes. The
+interface over and around the surface stays as it was last painted, translucent parts included, and
+the surface keeps its place and size: a texture of another size is stretched to fill it until the
+interface paints again.
+
+- **The first texture of a surface needs a paint,** which gives it its place. So does a surface that
+  is drawn in the scene (inside an opacity group, or under another surface it overlaps).
+- For a `RenderSurface`, the texture must be `Rgba8Unorm`, single-sampled, and usable as
+  `TEXTURE_BINDING | COPY_SRC`. Any other is read back at each paint, as without the thread.
+- CPU frames (`SurfaceWriter`), video and `set_gpu_render_callback` still wait for the interface.
+- **Input is not included.** Events still come through the interface thread, and on most desktops a
+  window whose interface is stuck is soon called unresponsive.
+- `is_visible()` is also `false` while the window is minimised or covered, where the system says so.
+- `on_frame_composited` handlers get a copy of each frame after it is shown. They miss frames when
+  they are slower than the window (`composited_frames_dropped` in the
+  [counters](performance.md)).
+- **Cost:** three more textures of the window's size, a copy of what each interface paint changed
+  (`presenter_pixels_copied`), and up to a frame more latency for the interface.
+- **As without it:** the software renderer, layer-shell windows on Wayland (most overlays too),
+  popups and the DevTools window. The log says so once for the first two.
+
+`cargo run -p gpu-surface -- --presenter-thread` shows it: "Block 5 s" stops the interface, and both
+viewports go on.
 
 `gpu_handle()` returns `None` until the window's GPU renderer has started, and for the whole session when the window presents with the software renderer: `Renderer::Software` was chosen, a user set `RINCH_RENDERER=cpu`, or the GPU would not start and `Renderer::Auto` fell back (see [Rendering Backends](windows.md#rendering-backends)). Under `Auto` a software GPU driver counts as a GPU that will not start: where the only adapter that can present is lavapipe or Windows' WARP (a headless compositor, a VM, CI), the window presents with the software renderer, GPU frames do not run and `gpu_handle()` is `None`. To use such an adapter anyway, ask for `Renderer::Gpu` or set `RINCH_RENDERER=gpu` (tests and CI jobs on lavapipe that need GPU frames must), or configure the device with `App::gpu_config`. An app that configures the device with `App::gpu_config` or `App::external_gpu` (below) is exempt: it always presents on the GPU, or panics at startup if the GPU will not start, so once its window is up the handle is there.
 
@@ -2039,6 +2075,6 @@ runtime, call `ctx.set_theme(&props)`; the document restyles on its next
 ## Examples
 
 - `examples/game-embed/` — Spinning cube with rinch HUD overlay (embed API)
-- `examples/gpu-surface/` — A RenderSurface drawn with wgpu through `set_gpu_render_callback`, as an element in the page
+- `examples/gpu-surface/` — A RenderSurface drawn with wgpu through `set_gpu_render_callback`, as an element in the page, and two `GameViewport`s fed by threads (`--presenter-thread`)
 - `examples/render-surface-demo/` — Painting app with canvas and navigator (RenderSurface)
 - `examples/webgpu-surface-web/` — **(web)** the `gpu-surface` triangle in a rinch DOM UI, drawn with `set_gpu_render_callback` on the page's WebGPU device (`web-gpu`)

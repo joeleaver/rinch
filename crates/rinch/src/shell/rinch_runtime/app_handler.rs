@@ -48,6 +48,10 @@ impl ApplicationHandler for RinchRuntime {
         // A lost GPU device is replaced before anything draws (#1788).
         #[cfg(feature = "gpu-renderer")]
         self.settle_gpu_device();
+        // What the presenter threads answered: a window's next paint, its
+        // old OS window, frames for the app's handlers (#3894).
+        #[cfg(feature = "gpu-renderer")]
+        self.service_presenters(event_loop);
         // Keep the pointer ahead of whatever the wake carries (an injected
         // press, a debug command that reads the hover state).
         for role in self.roles() {
@@ -169,6 +173,9 @@ impl ApplicationHandler for RinchRuntime {
         // wake it armed lands here.
         #[cfg(feature = "gpu-renderer")]
         self.settle_gpu_device();
+        // A closed window's thread that did not end is given up on (#3894).
+        #[cfg(feature = "gpu-renderer")]
+        self.service_presenters(event_loop);
         // The batch's raw motion and last pointer move, before anything is
         // laid out.
         self.flush_pointer_motion(event_loop);
