@@ -70,10 +70,8 @@ pub(crate) struct SoftSurface {
 /// Whether `window` is a Wayland surface, which keeps the buffer it was last
 /// given.
 fn retains_contents(window: &dyn Window) -> bool {
-    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    window
-        .window_handle()
-        .is_ok_and(|h| matches!(h.as_raw(), RawWindowHandle::Wayland(_)))
+    use super::event_host::platform::{WindowSystem, window_system_of};
+    window_system_of(window) == WindowSystem::Wayland
 }
 
 impl SoftbufferRenderer {

@@ -46,11 +46,6 @@ impl ShellWindow {
             rect,
             props.offset,
         );
-        let raw = parent
-            .rwh_06_window_handle()
-            .window_handle()
-            .map_err(|e| e.to_string())?
-            .as_raw();
         let attrs = WindowAttributes::default()
             .with_title(&self.title)
             .with_window_type(winit::window::WindowType::Popup)
@@ -63,10 +58,11 @@ impl ShellWindow {
             .with_decorations(false)
             .with_resizable(false)
             .with_transparent(props.transparent);
-        // SAFETY: the parent window outlives the popup: the shell closes
-        // every popup above a window before that window goes.
-        let attrs = unsafe { attrs.with_parent_window(Some(raw)) };
-        let window = event_loop.create_window(attrs).map_err(|e| e.to_string())?;
+        // The parent outlives the popup: the shell closes every popup above a
+        // window before that window goes.
+        let window =
+            crate::shell::event_host::platform::create_child_window(event_loop, parent, attrs)
+                .map_err(|e| e.to_string())?;
         self.shown_once = true;
         self.mark_popup("create");
 

@@ -1,0 +1,299 @@
+//! The seam between the desktop runtime and the operating system's event loop
+//! (#3893, stage E2 of `docs/design/interface-threads.md`).
+//!
+//! winit, muda, the tray, the native dialogs and the OS's own window calls
+//! belong to **the event thread**. The documents, signals and app code belong
+//! to **the interface thread**. Today both are the process's main thread; a
+//! later stage gives the interface a thread of its own. This module is the one
+//! place that knows which of the two it is:
+//!
+//! - [`on_event_thread`] posts a closure to the event thread, and
+//!   [`ask_event_thread`] waits for its answer. With one thread both run it
+//!   at once, in place, so the order of calls is what it was without them.
+//! - [`on_window`], [`ask_window`] and [`resize_window`] do the same for one
+//!   window: a real winit window is called directly, a stand-in's closure
+//!   runs on the event thread with the real window.
+//! - [`HostWindow`] and [`HostLoop`] stand in for winit's `Window` and
+//!   `ActiveEventLoop` where the interface has a thread of its own. They
+//!   answer from [`WindowFacts`] and [`LoopFacts`], which the event thread
+//!   sends, and post everything else.
+//! - [`platform`] holds **every** cast of a winit object to a platform's own
+//!   interface (a `…Ext…` trait or a raw handle): such a cast fails on a
+//!   stand-in, so it may only be made on the event thread's side. A source
+//!   test (`source_tests`) fails for one made anywhere else in the crate.
+//!
+//! **Who may wait:** the interface may wait for the event thread, never the
+//! reverse. [`ask_event_thread`] on the event thread of a two-thread program
+//! fails a debug assertion.
+
+mod queue;
+
+#[cfg(feature = "windowing")]
+mod event_loop;
+#[cfg(feature = "windowing")]
+mod facts;
+#[cfg(feature = "windowing")]
+pub(crate) mod platform;
+#[cfg(feature = "windowing")]
+mod window;
+
+#[cfg(all(test, feature = "windowing"))]
+mod loop_tests;
+#[cfg(test)]
+mod queue_tests;
+#[cfg(all(test, feature = "windowing"))]
+mod source_tests;
+#[cfg(all(test, feature = "windowing"))]
+pub(crate) mod test_host;
+#[cfg(all(test, feature = "windowing"))]
+mod test_window;
+#[cfg(all(test, feature = "windowing"))]
+mod window_tests;
+
+use std::cell::Cell;
+
+#[cfg(feature = "windowing")]
+use winit::{dpi::PhysicalSize, window::Window, window::WindowId};
+
+pub(crate) use queue::Queue;
+#[cfg(feature = "windowing")]
+#[cfg_attr(
+    not(test),
+    allow(
+        unused_imports,
+        reason = "made by the interface thread (#3893, stage E4); the tests drive them until then"
+    )
+)]
+pub(crate) use {
+    event_loop::HostLoop,
+    facts::{LoopFacts, WindowFacts},
+    window::HostWindow,
+};
+
+/// The event loop is ending or over: nothing answers any more.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct LoopGone;
+
+impl std::fmt::Display for LoopGone {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the event loop has ended")
+    }
+}
+
+/// What a thread is to the seam.
+#[derive(Clone, Copy)]
+#[cfg_attr(
+    not(test),
+    allow(
+        dead_code,
+        reason = "only the tests have two threads until #3893's stage E4"
+    )
+)]
+pub(crate) enum Role {
+    /// The interface and the event loop share this thread, or it is neither
+    /// (a worker the app started): closures run in place.
+    OneThread,
+    /// The interface thread of a program that has one: closures go through
+    /// the queue.
+    Interface(&'static Queue),
+    /// The event thread of such a program: closures run in place, and
+    /// waiting is a mistake.
+    Event,
+}
+
+thread_local! {
+    // A plain `Cell` of a `Copy` value: it has no destructor, so a
+    // thread-local dropped at the thread's end can still ask it.
+    static ROLE: Cell<Role> = const { Cell::new(Role::OneThread) };
+}
+
+#[cfg_attr(
+    not(test),
+    allow(dead_code, reason = "used by some features, and platforms")
+)]
+fn role() -> Role {
+    ROLE.with(Cell::get)
+}
+
+/// Make the calling thread `role`.
+#[cfg_attr(
+    not(test),
+    allow(
+        dead_code,
+        reason = "only the tests have two threads until #3893's stage E4"
+    )
+)]
+pub(crate) fn set_role(role: Role) {
+    ROLE.with(|r| r.set(role));
+}
+
+/// What the event thread owns of a program with an interface thread, from one
+/// run of the queue to the next.
+#[derive(Default)]
+pub(crate) struct EventHost {
+    /// The real windows the stand-ins stand for.
+    #[cfg(feature = "windowing")]
+    windows: std::collections::HashMap<WindowId, Box<dyn Window>>,
+    /// The sizes a posted resize was granted at once. winit sends no
+    /// `SurfaceResized` for those, so the interface, which could not be
+    /// answered, must be sent one for each ([`EventHost::take_resized`]).
+    #[cfg(feature = "windowing")]
+    resized: Vec<(WindowId, PhysicalSize<u32>)>,
+}
+
+#[cfg(feature = "windowing")]
+#[cfg_attr(
+    not(test),
+    allow(
+        dead_code,
+        reason = "the event thread's relay reads it from #3893's stage E4 on"
+    )
+)]
+impl EventHost {
+    /// The sizes granted at once since the last call: each is to reach the
+    /// interface as a `SurfaceResized`.
+    pub(crate) fn take_resized(&mut self) -> Vec<(WindowId, PhysicalSize<u32>)> {
+        std::mem::take(&mut self.resized)
+    }
+
+    /// The real window `id`.
+    pub(crate) fn window(&self, id: WindowId) -> Option<&dyn Window> {
+        self.windows.get(&id).map(|w| &**w)
+    }
+}
+
+/// The event thread's side of the seam, as a closure sent there sees it.
+///
+/// With one thread it is empty: the caller holds the real objects itself, so
+/// what needs a window goes through [`on_window`] and what needs the loop
+/// through [`platform`]'s functions, which know both cases.
+pub(crate) struct EventSide<'a> {
+    #[cfg(feature = "windowing")]
+    host: &'a mut EventHost,
+    #[cfg(feature = "windowing")]
+    event_loop: Option<&'a dyn winit::event_loop::ActiveEventLoop>,
+    #[cfg(not(feature = "windowing"))]
+    _host: std::marker::PhantomData<&'a mut EventHost>,
+}
+
+#[cfg_attr(
+    not(test),
+    allow(dead_code, reason = "used by some features, and platforms")
+)]
+impl<'a> EventSide<'a> {
+    #[cfg(feature = "windowing")]
+    pub(crate) fn new(
+        host: &'a mut EventHost,
+        event_loop: Option<&'a dyn winit::event_loop::ActiveEventLoop>,
+    ) -> Self {
+        Self { host, event_loop }
+    }
+
+    #[cfg(not(feature = "windowing"))]
+    pub(crate) fn new(_host: &'a mut EventHost) -> Self {
+        Self {
+            _host: std::marker::PhantomData,
+        }
+    }
+}
+
+/// Run `f` here and now, for a thread that need not send it anywhere.
+#[cfg_attr(
+    not(test),
+    allow(dead_code, reason = "used by some features, and platforms")
+)]
+fn in_place<R>(f: impl FnOnce(&mut EventSide<'_>) -> R) -> R {
+    let mut host = EventHost::default();
+    #[cfg(feature = "windowing")]
+    let mut side = EventSide::new(&mut host, None);
+    #[cfg(not(feature = "windowing"))]
+    let mut side = EventSide::new(&mut host);
+    f(&mut side)
+}
+
+/// Run `f` on the event thread: at once when this is it, or the program has
+/// one thread; posted otherwise, in order with everything else sent there.
+/// Never waits. Dropped when the event loop is over.
+///
+/// The OS's main thread is meant, which is not what
+/// `run_on_main_thread` means: that is the interface's.
+#[cfg_attr(
+    not(test),
+    allow(dead_code, reason = "used by some features, and platforms")
+)]
+pub(crate) fn on_event_thread(f: impl FnOnce(&mut EventSide<'_>) + Send + 'static) {
+    match role() {
+        Role::OneThread | Role::Event => in_place(f),
+        Role::Interface(queue) => queue.post(f),
+    }
+}
+
+/// Run `f` on the event thread and wait for its answer: a round trip through
+/// the queue [`on_event_thread`] uses, so it comes after everything posted
+/// before it. At once, in place, when the program has one thread.
+///
+/// [`LoopGone`] when the event loop is ending or over, a wait already begun
+/// included, so nothing dropped late can hang.
+#[cfg_attr(
+    not(test),
+    allow(dead_code, reason = "used by some features, and platforms")
+)]
+pub(crate) fn ask_event_thread<R: Send + 'static>(
+    f: impl FnOnce(&mut EventSide<'_>) -> R + Send + 'static,
+) -> Result<R, LoopGone> {
+    match role() {
+        Role::OneThread => Ok(in_place(f)),
+        Role::Event => {
+            debug_assert!(
+                false,
+                "the event thread asked itself and would wait for ever: \
+                 it may never wait for the interface or for its own queue"
+            );
+            Ok(in_place(f))
+        }
+        Role::Interface(queue) => queue.ask(f),
+    }
+}
+
+/// Run `f` with the real window behind `window`: directly on a real one, on
+/// the event thread for a stand-in ([`on_event_thread`]). Nothing happens
+/// when a stand-in's window is gone.
+#[cfg(feature = "windowing")]
+pub(crate) fn on_window(window: &dyn Window, f: impl FnOnce(&dyn Window) + Send + 'static) {
+    match window.cast_ref::<window::HostWindow>() {
+        Some(stand_in) => stand_in.post(f),
+        None => f(window),
+    }
+}
+
+/// [`on_window`], waiting for the answer. [`LoopGone`] when there is no real
+/// window left to ask.
+#[cfg(feature = "windowing")]
+pub(crate) fn ask_window<R: Send + 'static>(
+    window: &dyn Window,
+    f: impl FnOnce(&dyn Window) -> R + Send + 'static,
+) -> Result<R, LoopGone> {
+    match window.cast_ref::<window::HostWindow>() {
+        Some(stand_in) => stand_in.ask(f),
+        None => Ok(f(window)),
+    }
+}
+
+/// [`on_window`] for a call that asks for a new surface size: `f` answers the
+/// size winit granted at once, as `request_surface_size` does, or `None` when
+/// a `SurfaceResized` will bring it. A stand-in always answers `None`: the
+/// event thread sends the event for a size granted at once too
+/// ([`EventHost::take_resized`]).
+#[cfg(feature = "windowing")]
+pub(crate) fn resize_window(
+    window: &dyn Window,
+    f: impl FnOnce(&dyn Window) -> Option<PhysicalSize<u32>> + Send + 'static,
+) -> Option<PhysicalSize<u32>> {
+    match window.cast_ref::<window::HostWindow>() {
+        Some(stand_in) => {
+            stand_in.post_resize(f);
+            None
+        }
+        None => f(window),
+    }
+}

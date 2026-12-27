@@ -49,7 +49,7 @@ mod surface_kind;
 pub(crate) use state::{LayerState, moved_origin};
 pub(crate) use surface_kind::{
     forget_surface_kind, publish_surface_kind, published_surface_kind, published_surface_kind_of,
-    stale_output_id, surface_kind_of, window_roles_of,
+    stale_output_id, window_roles_of,
 };
 
 /// Whether a window with `props` is a layer surface on `backend`: an app's
@@ -229,7 +229,7 @@ pub(crate) fn position_margins(position: (f64, f64)) -> LayerMargins {
 /// What places a layer surface's top-left at `position` (logical, on its
 /// output): anchored top-left, with the position as its margins. The same
 /// change [`margins`] and a top-left anchor make one setter at a time, as
-/// sets for one commit ([`LayerTurn::send`]).
+/// sets for one commit ([`send_layer_turn`]).
 pub(crate) fn placement_sets(position: (f64, f64)) -> [LayerSet; 2] {
     [
         LayerSet::Anchor(LayerAnchor {
@@ -335,7 +335,7 @@ pub(crate) enum LayerSet {
 /// What `set_current_window_layer` does to a live layer surface (#2413).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum LayerUpdate {
-    /// The changes, all in one commit ([`LayerTurn::send`]).
+    /// The changes, all in one commit ([`send_layer_turn`]).
     Apply(Vec<LayerSet>),
     /// Make the surface again: the output changed, which the protocol fixes
     /// when the surface is made (`get_layer_surface`).
@@ -345,7 +345,7 @@ pub(crate) enum LayerUpdate {
 /// The update from the live surface's configuration `was` (with the output
 /// it is on) to `new`. Pure, so the rule is tested without a compositor.
 /// Every change but the output goes to the fork together, in one commit
-/// ([`LayerTurn::send`]); it cannot be a protocol error, since the fork
+/// ([`send_layer_turn`]); it cannot be a protocol error, since the fork
 /// sends the size 0 only on an axis anchored to both edges in that commit.
 pub(crate) fn layer_update(was: &LayerSurface, new: &LayerSurface) -> LayerUpdate {
     if was.output != new.output || was.output_id != new.output_id {
@@ -463,29 +463,6 @@ impl LayerTurn {
             (true, None) => Self::Nothing,
             (true, Some(size)) => Self::Size(size),
             (false, size) => Self::Changes(sets, size),
-        }
-    }
-
-    /// Send the turn to the live `window`, in its one request. Answers what
-    /// `request_surface_size` answers: the new physical size when the size
-    /// was applied at once (winit sends no `SurfaceResized` for it), `None`
-    /// when there was none to apply, or it is held behind a request in
-    /// flight (its `SurfaceResized` comes then).
-    pub(crate) fn send(
-        self,
-        window: &dyn winit::window::Window,
-    ) -> Option<winit::dpi::PhysicalSize<u32>> {
-        match self {
-            Self::Nothing => None,
-            Self::Size(size) => window.request_surface_size(size),
-            #[cfg(freedesktop)]
-            Self::Changes(sets, size) => {
-                use winit::platform::wayland::WindowExtWayland;
-                window.set_layer_shell_changes_and_size(winit_changes(&sets), size)
-            }
-            // No layer shell: only the size means anything.
-            #[cfg(not(freedesktop))]
-            Self::Changes(_, size) => size.and_then(|size| window.request_surface_size(size)),
         }
     }
 }

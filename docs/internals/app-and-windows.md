@@ -1362,6 +1362,54 @@ move asked for an output that had just gone (an earlier run, where the move
 raced the disable) is placed by the compositor, with winit-fork's warning "no
 wl_output named …".
 
+### The event-thread seam (`shell/event_host/`, #3893)
+
+winit's loop, the real windows and the native backends belong to the **event
+thread**; signals, documents and app code to the **interface thread**. Both are
+the process's main thread today. `docs/design/interface-threads.md` parts them in
+stage E4, and this module is the one place that knows which case it is, by a
+thread-local `Role`:
+
+- `OneThread` (every program today, and any thread nobody named): the real winit
+  objects are used and every closure runs at once, in place.
+- `Interface(queue)`: closures go through the `Queue`. Only tests set it so far.
+- `Event`: closures run in place; waiting fails a debug assertion.
+
+**What to call.** For a window: `on_window(w, f)` (posted), `ask_window(w, f)`
+(waits), `resize_window(w, f)` (posted; for calls that may grant a size at once,
+which winit then sends no `SurfaceResized` for: `EventHost::take_resized` is what
+the interface is owed). For anything else of the OS's main thread:
+`on_event_thread(f)` and `ask_event_thread(f)`. Posts and questions share one
+queue, so their order is the order of the calls. A question answers `LoopGone`
+when the loop is over, also when it was already waiting. Closures are `Send +
+'static`: compute what comes from a thread-local (the zoom, a signal) before.
+**The event thread never waits for the interface.**
+
+**Stand-ins.** `HostWindow` (winit's `Window`) and `HostLoop` (`ActiveEventLoop`)
+answer getters from `WindowFacts` and `LoopFacts`, post setters, and make a round
+trip where a call needs the answer. A setter whose getter is read back before the
+next event remembers what was asked. The treatment of each method is the list in
+`event_host/window_tests.rs`; a method missing there fails a test, a method winit
+dropped fails to compile. A **new method with a default body** in a winit bump does
+neither: look for them.
+
+**Casts live in `event_host/platform.rs`** (and `platform/{x11,win32,macos}.rs`):
+every `…Ext…` trait, `cast_ref` to a backend's type and raw handle. They fail on a
+stand-in, so the runtime calls that module's functions, which reach the real window
+in either case. `source_tests.rs` fails for a cast anywhere else in the crate.
+softbuffer's own use of the window handle is the exception until E4.
+
+**Who else goes through it.** Dialogs: the blocking forms on Windows and macOS
+(`dialogs/blocking.rs`; on Linux they wait for the portal on the caller's thread),
+and beginning the asynchronous ones (`Parent::begin`). Hotkeys on macOS
+(`hotkey/host.rs`). macOS notifications. The native menu and the tray do not yet:
+muda holds `Rc`s and the app's callbacks (stage E3).
+
+**Tests.** `test_host::TestHost::start()` makes the test's thread the interface and
+starts an event thread; `os_window` puts a fake OS window there and hands back a
+`HostWindow`. `over_host_window! { a_test, … }` runs the enclosing module's tests
+once more that way; a runtime test that uses `FakeOsWindow` belongs in it.
+
 ### Pointer lock and raw motion (#2092)
 
 State and API: `crates/rinch/src/pointer_lock/` (private module, re-exported

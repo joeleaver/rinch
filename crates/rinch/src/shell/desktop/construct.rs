@@ -12,7 +12,7 @@ use super::{
     AttachStack, GPU_INIT, GpuInit, GpuStartError, PartialTargetIdle, SurfaceImages,
     UiTextureState, WgpuRenderer, attach_stack, detached_configuration, new_instance,
     pacing_outcomes, publish_gpu_stack, request_rinch_device, retarget_present_mode,
-    shared_gpu_stack, surface_configuration, window_surface,
+    shared_gpu_stack, surface_configuration,
 };
 use crate::shell::gpu_device::DeviceWatch;
 use crate::shell::renderer::{self, AdapterUse, Renderer};
@@ -108,7 +108,7 @@ impl WgpuRenderer {
             None => new_instance(),
         };
 
-        let surface = window_surface(&instance, window)?;
+        let surface = crate::shell::event_host::platform::gpu_surface(&instance, window)?;
 
         // Adapter: adopt the embedder's, or pick a surface-compatible one.
         let adapter: Arc<Adapter> = match &shared {
@@ -307,7 +307,7 @@ impl WgpuRenderer {
                 }
                 AttachStack::Refuse(why) => return Err(why.into()),
             };
-        let surface = window_surface(&instance, window)?;
+        let surface = crate::shell::event_host::platform::gpu_surface(&instance, window)?;
         if !adapter.is_surface_supported(&surface) {
             return Err(format!(
                 "the shared GPU adapter {:?} cannot present to this window",

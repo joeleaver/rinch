@@ -20,8 +20,10 @@
 //! processed but not yet delivered); the caller,
 //! `rinch_runtime::release_watch`, is what makes that safe.
 
-use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::Window;
+
+use super::event_host::ask_window;
+use super::event_host::platform::{WindowSystem, window_system_of};
 
 /// Whether any mouse button is held right now, by the OS's account; `None`
 /// where the platform (or this window's backend) cannot answer, or there is
@@ -32,8 +34,7 @@ pub(crate) fn any_mouse_button_held(window: Option<&dyn Window>) -> Option<bool>
         fake::count_question();
         return answer;
     }
-    let handle = window?.window_handle().ok()?;
-    match handle.as_raw() {
+    ask_window(window?, |window| match window_system_of(window) {
         #[cfg(any(
             target_os = "linux",
             target_os = "freebsd",
@@ -41,14 +42,15 @@ pub(crate) fn any_mouse_button_held(window: Option<&dyn Window>) -> Option<bool>
             target_os = "netbsd",
             target_os = "openbsd"
         ))]
-        RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_) => x11::any_button_held(),
+        WindowSystem::X11 => x11::any_button_held(),
         #[cfg(target_os = "windows")]
-        RawWindowHandle::Win32(_) => Some(windows::any_button_held()),
+        WindowSystem::Win32 => Some(windows::any_button_held()),
         #[cfg(target_os = "macos")]
-        RawWindowHandle::AppKit(_) => Some(macos::any_button_held()),
+        WindowSystem::AppKit => Some(macos::any_button_held()),
         // Wayland (no query exists), and anything else.
         _ => None,
-    }
+    })
+    .unwrap_or(None)
 }
 
 /// A test's stand-in for the OS's answer, for the shell's own tests, which

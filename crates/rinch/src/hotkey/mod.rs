@@ -43,6 +43,7 @@
 mod backend;
 mod capture;
 mod delivery;
+mod host;
 mod matcher;
 mod shortcut;
 mod types;
@@ -63,6 +64,7 @@ use std::rc::Rc;
 
 use rinch_core::reactive::{Owner, current_owner, on_cleanup, unowned, untracked_handler};
 
+use host::with_backend;
 use matcher::BindingKey;
 
 /// A registered hotkey. Dropping it unregisters.
@@ -119,7 +121,6 @@ fn backend_key(handle: BindingKey, generation: u64) -> BindingKey {
 
 thread_local! {
     static REGISTRY: RefCell<BTreeMap<BindingKey, Entry>> = const { RefCell::new(BTreeMap::new()) };
-    static BACKEND: RefCell<Option<Box<dyn backend::BackendImpl>>> = const { RefCell::new(None) };
     static NEXT_KEY: Cell<BindingKey> = const { Cell::new(1) };
 }
 
@@ -170,7 +171,7 @@ pub fn register(
         id: id.clone(),
         description: description.clone(),
     };
-    let binding = with_backend(|b| b.register(key, shortcut.as_ref(), &meta))?;
+    let binding = with_backend(move |b| b.register(key, shortcut.as_ref(), &meta))?;
     let owner = current_owner();
     REGISTRY.with(|r| {
         r.borrow_mut().insert(
@@ -263,8 +264,9 @@ impl Hotkey {
             return Ok(());
         }
         let generation = REGISTRY.with(|r| r.borrow().get(&self.key).map_or(0, |e| e.generation));
-        with_backend(|b| {
-            b.unregister(backend_key(self.key, generation));
+        let current = backend_key(self.key, generation);
+        with_backend(move |b| {
+            b.unregister(current);
             Ok(())
         })?;
         // A binding taken away while held gets its release now: the backend
@@ -285,7 +287,8 @@ impl Hotkey {
             }
         });
         let bk = backend_key(self.key, next);
-        match with_backend(|b| b.register(bk, Some(&new), &meta)) {
+        let named = meta.clone();
+        match with_backend(move |b| b.register(bk, Some(&new), &named)) {
             Ok(binding) => {
                 REGISTRY.with(|r| {
                     if let Some(e) = r.borrow_mut().get_mut(&self.key) {
@@ -295,7 +298,7 @@ impl Hotkey {
                 });
                 // The portal keeps the user's own choice per id; let them
                 // change it there (a no-op elsewhere).
-                let _ = with_backend(|b| {
+                let _ = with_backend(move |b| {
                     b.configure(bk);
                     Ok(())
                 });
@@ -304,7 +307,7 @@ impl Hotkey {
             Err(err) => {
                 // Put the old binding back; if even that fails, the hotkey is
                 // bound to nothing and says so.
-                let restored = with_backend(|b| b.register(bk, old.as_ref(), &meta));
+                let restored = with_backend(move |b| b.register(bk, old.as_ref(), &meta));
                 if restored.is_err() {
                     REGISTRY.with(|r| {
                         if let Some(e) = r.borrow_mut().get_mut(&self.key) {
@@ -330,45 +333,20 @@ fn unregister_key(key: BindingKey) {
         .ok()
         .flatten();
     if let Some(entry) = removed {
-        let _ = BACKEND.try_with(|b| {
-            if let Ok(mut b) = b.try_borrow_mut()
-                && let Some(b) = b.as_mut()
-            {
-                b.unregister(backend_key(key, entry.generation));
-            }
-        });
+        host::unregister(backend_key(key, entry.generation));
     }
-}
-
-fn with_backend<R>(
-    f: impl FnOnce(&mut dyn backend::BackendImpl) -> Result<R, HotkeyError>,
-) -> Result<R, HotkeyError> {
-    BACKEND.with(|cell| {
-        let mut slot = cell.borrow_mut();
-        if slot.is_none() {
-            *slot = Some(backend::create()?);
-        }
-        f(slot.as_mut().expect("just created").as_mut())
-    })
 }
 
 /// The backend this process uses (or would use: none is started until the
 /// first [`register`]).
 pub fn backend() -> Backend {
-    BACKEND.with(|b| match b.borrow().as_ref() {
-        Some(b) => b.kind(),
-        None => backend::choose(),
-    })
+    host::kind()
 }
 
 /// Whether the hotkeys registered now need a permission, and whether it is
 /// granted. See [`Permission`].
 pub fn permission() -> Permission {
-    BACKEND.with(|b| {
-        b.borrow()
-            .as_ref()
-            .map_or(Permission::NotNeeded, |b| b.permission())
-    })
+    host::with_running(|b| b.permission()).unwrap_or(Permission::NotNeeded)
 }
 
 /// Ask the user for the permission the registered hotkeys need (macOS: the
@@ -376,11 +354,7 @@ pub fn permission() -> Permission {
 /// the state now. A grant reaches the event tap only after the app registers
 /// those hotkeys again (macOS applies it to taps created afterwards).
 pub fn request_permission() -> Permission {
-    BACKEND.with(|b| {
-        b.borrow_mut()
-            .as_mut()
-            .map_or(Permission::NotNeeded, |b| b.request_permission())
-    })
+    host::with_running(|b| b.request_permission()).unwrap_or(Permission::NotNeeded)
 }
 
 static APP_ID: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);

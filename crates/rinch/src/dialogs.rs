@@ -77,6 +77,9 @@
 pub use native::*;
 
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+mod blocking;
+
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 pub(crate) mod portal_runtime;
 
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
@@ -87,8 +90,8 @@ pub(crate) mod request;
 
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 mod native {
+    use super::blocking;
     use super::pending;
-    use super::portal_runtime::run;
     pub use super::request::FileDialogKind;
     use super::request::Request;
     use rfd::{MessageButtons, MessageDialog};
@@ -398,19 +401,19 @@ mod native {
 
         /// Show an OK button only.
         pub fn show(self) {
-            run(|| self.dialog.set_buttons(MessageButtons::Ok).show());
+            blocking::show(move || self.dialog.set_buttons(MessageButtons::Ok).show());
         }
 
         /// Show OK/Cancel buttons and return whether OK was clicked.
         pub fn confirm(self) -> bool {
-            run(|| self.dialog.set_buttons(MessageButtons::OkCancel).show())
-                == rfd::MessageDialogResult::Ok
+            blocking::show(move || self.dialog.set_buttons(MessageButtons::OkCancel).show())
+                == Some(rfd::MessageDialogResult::Ok)
         }
 
         /// Show Yes/No buttons and return whether Yes was clicked.
         pub fn ask(self) -> bool {
-            run(|| self.dialog.set_buttons(MessageButtons::YesNo).show())
-                == rfd::MessageDialogResult::Yes
+            blocking::show(move || self.dialog.set_buttons(MessageButtons::YesNo).show())
+                == Some(rfd::MessageDialogResult::Yes)
         }
     }
 

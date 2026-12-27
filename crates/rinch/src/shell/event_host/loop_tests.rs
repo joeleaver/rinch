@@ -1,0 +1,387 @@
+//! The interface thread's event loop, over an event loop on another thread.
+
+use std::borrow::Cow;
+use std::ops::ControlFlow as Walk;
+use std::sync::{Arc, Mutex};
+
+use winit::cursor::{CustomCursor, CustomCursorSource};
+use winit::data_transfer::{DataTransfer, DataTransferId, TransferType, TypeHint};
+use winit::dpi::PhysicalPosition;
+use winit::error::{CreateWindowError, CustomCursorError, TransferError};
+use winit::event_loop::{
+    ActiveEventLoop, AsyncRequestSerial, ControlFlow, DeviceEvents, DndAction, EventLoopProxy,
+    EventLoopProxyProvider, OwnedDisplayHandle,
+};
+use winit::monitor::{Fullscreen, MonitorHandle, MonitorHandleProvider, VideoMode};
+use winit::raw_window_handle::{DisplayHandle, HandleError, HasDisplayHandle, RawWindowHandle};
+use winit::window::{Theme, Window, WindowAttributes};
+
+use super::facts::HostMonitor;
+use super::test_host::TestHost;
+use super::test_window::{Calls, TestWindow, take};
+use super::{HostLoop, HostWindow, LoopFacts, ask_event_thread, platform};
+
+/// What the [`FakeLoop`] was asked.
+#[derive(Clone, Debug, Default)]
+struct Asked {
+    windows: Arc<Mutex<Vec<WindowAttributes>>>,
+    calls: Calls,
+    fetched: Arc<Mutex<Vec<TypeHint>>>,
+    actions: Arc<Mutex<Vec<DndAction>>>,
+    devices: Arc<Mutex<Vec<DeviceEvents>>>,
+}
+
+#[derive(Debug)]
+struct FakeLoop {
+    asked: Asked,
+    display: OwnedDisplayHandle,
+}
+
+impl FakeLoop {
+    fn new(asked: Asked) -> Self {
+        Self {
+            asked,
+            display: OwnedDisplayHandle::new(Arc::new(NoDisplay)),
+        }
+    }
+}
+
+struct NoDisplay;
+
+impl HasDisplayHandle for NoDisplay {
+    fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
+        Err(HandleError::Unavailable)
+    }
+}
+
+#[derive(Debug)]
+struct NoWake;
+
+impl EventLoopProxyProvider for NoWake {
+    fn wake_up(&self) {}
+}
+
+/// A monitor of the fake OS: not one the interface thread makes.
+#[derive(Debug)]
+struct OsMonitor(u128);
+
+impl MonitorHandleProvider for OsMonitor {
+    fn id(&self) -> u128 {
+        self.0
+    }
+    fn native_id(&self) -> u64 {
+        self.0 as u64 + 100
+    }
+    fn name(&self) -> Option<Cow<'_, str>> {
+        Some(format!("monitor {}", self.0).into())
+    }
+    fn position(&self) -> Option<PhysicalPosition<i32>> {
+        Some(PhysicalPosition::new(self.0 as i32 * 1000, 0))
+    }
+    fn scale_factor(&self) -> f64 {
+        1.5
+    }
+    fn current_video_mode(&self) -> Option<VideoMode> {
+        self.video_modes().next()
+    }
+    fn video_modes(&self) -> Box<dyn Iterator<Item = VideoMode>> {
+        let mode = |w, h| VideoMode::new((w, h).into(), None, None);
+        Box::new([mode(1920, 1080), mode(800, 600)].into_iter())
+    }
+}
+
+fn os_monitor(id: u128) -> MonitorHandle {
+    MonitorHandle(Arc::new(OsMonitor(id)))
+}
+
+#[derive(Debug)]
+struct Dragged;
+
+/// A type with no cross-platform name.
+#[derive(Debug)]
+struct Private;
+
+impl TransferType for Private {
+    fn hint(&self) -> Option<TypeHint> {
+        None
+    }
+    fn matches(&self, _: &dyn TransferType) -> bool {
+        false
+    }
+}
+
+impl DataTransfer for Dragged {
+    fn for_each_available_type<'this>(
+        &'this self,
+        func: &'_ mut dyn FnMut(&'this dyn TransferType) -> Walk<()>,
+    ) {
+        let _ = func(&Private)
+            .is_continue()
+            .then(|| func(&TypeHint::UriList));
+    }
+}
+
+impl ActiveEventLoop for FakeLoop {
+    fn create_proxy(&self) -> EventLoopProxy {
+        EventLoopProxy::new(Arc::new(NoWake))
+    }
+    fn create_window(&self, attrs: WindowAttributes) -> Result<Box<dyn Window>, CreateWindowError> {
+        if attrs.title == "refused" {
+            return Err(CreateWindowError::PopupNotSupported);
+        }
+        self.asked.windows.lock().unwrap().push(attrs);
+        Ok(Box::new(TestWindow {
+            calls: self.asked.calls.clone(),
+        }))
+    }
+    fn create_custom_cursor(
+        &self,
+        _: CustomCursorSource,
+    ) -> Result<CustomCursor, CustomCursorError> {
+        unimplemented!("rinch makes no custom cursor in these tests")
+    }
+    fn available_monitors(&self) -> Box<dyn Iterator<Item = MonitorHandle>> {
+        Box::new([os_monitor(1), os_monitor(2)].into_iter())
+    }
+    fn primary_monitor(&self) -> Option<MonitorHandle> {
+        Some(os_monitor(2))
+    }
+    fn listen_device_events(&self, allowed: DeviceEvents) {
+        self.asked.devices.lock().unwrap().push(allowed);
+    }
+    fn system_theme(&self) -> Option<Theme> {
+        Some(Theme::Dark)
+    }
+    fn set_control_flow(&self, _: ControlFlow) {
+        panic!("the interface's control flow is not the event loop's");
+    }
+    fn control_flow(&self) -> ControlFlow {
+        ControlFlow::Wait
+    }
+    fn exit(&self) {
+        panic!("the interface ends its own loop first");
+    }
+    fn exiting(&self) -> bool {
+        false
+    }
+    fn owned_display_handle(&self) -> OwnedDisplayHandle {
+        self.display.clone()
+    }
+    fn rwh_06_handle(&self) -> &dyn HasDisplayHandle {
+        &self.display
+    }
+    fn fetch_data_transfer(
+        &self,
+        id: DataTransferId,
+        type_: &dyn TransferType,
+    ) -> Result<AsyncRequestSerial, TransferError> {
+        if id != DRAG {
+            return Err(TransferError::UnknownTransfer(id));
+        }
+        self.asked
+            .fetched
+            .lock()
+            .unwrap()
+            .push(type_.hint().unwrap());
+        Ok(AsyncRequestSerial::get())
+    }
+    fn data_transfer(&self, id: DataTransferId) -> Result<Box<dyn DataTransfer>, TransferError> {
+        if id != DRAG {
+            return Err(TransferError::UnknownTransfer(id));
+        }
+        Ok(Box::new(Dragged))
+    }
+    fn set_valid_dnd_actions(
+        &self,
+        _: DataTransferId,
+        actions: &[DndAction],
+    ) -> Result<(), TransferError> {
+        self.asked.actions.lock().unwrap().extend(actions);
+        Ok(())
+    }
+}
+
+const DRAG: DataTransferId = DataTransferId::from_raw(4);
+
+/// An event thread with a [`FakeLoop`], and the interface's stand-in for it.
+fn start() -> (TestHost, HostLoop, Asked) {
+    let asked = Asked::default();
+    let theirs = asked.clone();
+    let host = TestHost::with_loop(move || FakeLoop::new(theirs));
+    let facts = read_facts();
+    let event_loop = HostLoop::new(host.queue, facts);
+    (host, event_loop, asked)
+}
+
+fn read_facts() -> LoopFacts {
+    ask_event_thread(|side| LoopFacts::read(side.event_loop.expect("a loop"))).unwrap()
+}
+
+fn titled(title: &str) -> WindowAttributes {
+    WindowAttributes::default().with_title(title)
+}
+
+/// A window the interface makes lives on the event thread; its stand-in is
+/// what the interface gets, at once, with its facts.
+#[test]
+fn a_window_is_made_on_the_event_thread() {
+    let (_host, event_loop, asked) = start();
+    let window = event_loop.create_window(titled("one")).expect("a window");
+    assert!(window.cast_ref::<HostWindow>().is_some());
+    assert_eq!(window.surface_size(), (640, 480).into());
+    let made: Vec<String> = asked
+        .windows
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|a| a.title.clone())
+        .collect();
+    assert_eq!(made, ["one"]);
+    let id = window.id();
+    let there = ask_event_thread(move |side| side.host.window(id).is_some());
+    assert_eq!(there, Ok(true));
+}
+
+/// winit's own refusal comes back to the caller.
+#[test]
+fn a_refused_window_says_why() {
+    let (_host, event_loop, _) = start();
+    let refused = event_loop.create_window(titled("refused"));
+    assert!(matches!(refused, Err(CreateWindowError::PopupNotSupported)));
+}
+
+/// A popup's parent is found on the event thread, where its handle is read;
+/// the interface's stand-in has none to give.
+#[test]
+fn a_child_window_gets_its_parents_real_handle() {
+    let (_host, event_loop, asked) = start();
+    let parent = event_loop.create_window(titled("parent")).unwrap();
+    let child = platform::create_child_window(&event_loop, &*parent, titled("child")).unwrap();
+    let handle = asked.windows.lock().unwrap()[1].parent_window().copied();
+    assert!(matches!(handle, Some(RawWindowHandle::Win32(h)) if h.hwnd.get() == 77));
+    assert_ne!(child.id(), parent.id());
+    // The parent closed first: there is nothing to put a child on.
+    struct Gone(winit::window::WindowId);
+    let gone = Gone(parent.id());
+    drop(parent);
+    assert!(event_loop.create(Some(gone.0), titled("orphan")).is_err());
+    assert_eq!(asked.windows.lock().unwrap().len(), 2);
+}
+
+/// The monitors are copies any thread may read, the ones a window answers
+/// among them, and they change for every window with the loop's facts.
+#[test]
+fn the_monitors_are_the_event_loops() {
+    let (_host, event_loop, _) = start();
+    let window = event_loop.create_window(titled("one")).unwrap();
+    for all in [event_loop.available_monitors(), window.available_monitors()] {
+        let all: Vec<_> = all.collect();
+        assert!(all.iter().all(|m| m.cast_ref::<HostMonitor>().is_some()));
+        let real = [os_monitor(1), os_monitor(2)];
+        for (copy, real) in all.iter().zip(&real) {
+            assert_eq!(copy.id(), real.id());
+            assert_eq!(copy.native_id(), real.native_id());
+            assert_eq!(copy.name(), real.name());
+            assert_eq!(copy.position(), real.position());
+            assert_eq!(copy.scale_factor(), real.scale_factor());
+            assert_eq!(copy.current_video_mode(), real.current_video_mode());
+            assert!(copy.video_modes().eq(real.video_modes()));
+        }
+        assert_eq!(all.len(), real.len());
+    }
+    assert_eq!(event_loop.primary_monitor().map(|m| m.id()), Some(2));
+    assert_eq!(window.primary_monitor().map(|m| m.id()), Some(2));
+    assert_eq!(event_loop.system_theme(), Some(Theme::Dark));
+
+    let mut facts = read_facts();
+    facts.monitors.all.truncate(1);
+    facts.monitors.primary = None;
+    facts.system_theme = None;
+    event_loop.update(facts);
+    assert_eq!(window.available_monitors().count(), 1);
+    assert_eq!(event_loop.available_monitors().count(), 1);
+    assert!(window.primary_monitor().is_none());
+    assert_eq!(event_loop.system_theme(), None);
+}
+
+/// A monitor the interface names in a request is a copy, which no backend can
+/// use: the event thread puts the OS's own in its place.
+#[test]
+fn a_fullscreen_window_gets_the_real_monitor() {
+    let (_host, event_loop, asked) = start();
+    let second = event_loop.available_monitors().nth(1);
+    let mode = second.as_ref().unwrap().video_modes().next().unwrap();
+    let on = |f| titled("full").with_fullscreen(Some(f));
+    let _borderless = event_loop.create_window(on(Fullscreen::Borderless(second.clone())));
+    let _exclusive =
+        event_loop.create_window(on(Fullscreen::Exclusive(second.clone().unwrap(), mode)));
+    // One that was unplugged meanwhile: the OS picks for a borderless window,
+    // and an exclusive one, which needs it, is made windowed.
+    let mut facts = read_facts();
+    facts.monitors.all = vec![super::facts::snapshot(&os_monitor(9))];
+    event_loop.update(facts);
+    let lost = event_loop.available_monitors().next().unwrap();
+    let _lost = event_loop.create_window(on(Fullscreen::Borderless(Some(lost.clone()))));
+    let _lost = event_loop.create_window(on(Fullscreen::Exclusive(lost, mode)));
+
+    let windows = asked.windows.lock().unwrap();
+    let is_real = |m: &MonitorHandle| m.cast_ref::<OsMonitor>().is_some_and(|m| m.0 == 2);
+    assert!(matches!(&windows[0].fullscreen, Some(Fullscreen::Borderless(Some(m))) if is_real(m)));
+    assert!(matches!(&windows[1].fullscreen, Some(Fullscreen::Exclusive(m, _)) if is_real(m)));
+    assert_eq!(windows[2].fullscreen, Some(Fullscreen::Borderless(None)));
+    assert_eq!(windows[3].fullscreen, None);
+}
+
+/// When the interface's loop sleeps and ends is its own affair: neither
+/// reaches the event loop (which panics here if asked).
+#[test]
+fn the_control_flow_and_the_end_are_the_interfaces_own() {
+    let (_host, event_loop, _) = start();
+    event_loop.set_control_flow(ControlFlow::Poll);
+    assert_eq!(event_loop.control_flow(), ControlFlow::Poll);
+    assert!(!event_loop.exiting());
+    event_loop.exit();
+    assert!(event_loop.exiting());
+    ask_event_thread(|_| ()).expect("and the event loop runs on");
+}
+
+/// A file drag's questions are answered by the event loop, each type by its
+/// cross-platform name; one that has none does not cross.
+#[test]
+fn a_file_drag_is_asked_of_the_event_loop() {
+    let (_host, event_loop, asked) = start();
+    let transfer = event_loop.data_transfer(DRAG).expect("the drag");
+    assert!(transfer.has_type(&TypeHint::UriList));
+    assert_eq!(transfer.available_types().len(), 1);
+    assert!(
+        event_loop
+            .fetch_data_transfer(DRAG, &TypeHint::UriList)
+            .is_ok()
+    );
+    assert!(event_loop.fetch_data_transfer(DRAG, &Private).is_err());
+    assert_eq!(*asked.fetched.lock().unwrap(), [TypeHint::UriList]);
+    let other = DataTransferId::from_raw(5);
+    assert!(matches!(
+        event_loop.fetch_data_transfer(other, &TypeHint::UriList),
+        Err(TransferError::UnknownTransfer(id)) if id == other
+    ));
+    assert!(event_loop.data_transfer(other).is_err());
+    let copy = [DndAction::Copy];
+    assert!(event_loop.set_valid_dnd_actions(DRAG, &copy).is_ok());
+    event_loop.listen_device_events(DeviceEvents::Never);
+    ask_event_thread(|_| ()).unwrap();
+    assert_eq!(*asked.actions.lock().unwrap(), copy);
+    assert_eq!(*asked.devices.lock().unwrap(), [DeviceEvents::Never]);
+}
+
+/// Once the event loop is over nothing waits for it: a window cannot be made
+/// and a drag is unknown.
+#[test]
+fn a_loop_that_ended_makes_no_window() {
+    let (mut host, event_loop, asked) = start();
+    host.end();
+    assert!(event_loop.create_window(titled("late")).is_err());
+    assert!(event_loop.data_transfer(DRAG).is_err());
+    assert!(asked.windows.lock().unwrap().is_empty());
+    assert_eq!(take(&asked.calls), [""; 0]);
+}

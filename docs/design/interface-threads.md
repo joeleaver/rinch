@@ -235,8 +235,10 @@ interface has handled, so facts and events always agree.
 | `open_window`, `open_popup` | the handle is answered at once as today (the window is made later in the loop); making it is a round trip. A [refused layer window](#who-may-commit-a-wayland-surface) closes its handle then |
 | Clipboard | unchanged: it has its own thread, with blocking, timed and asynchronous forms |
 | `open_url`, notifications | unchanged (worker threads); on macOS and iOS notifications are posted |
-| File and message dialogs, blocking form | round trip. The event thread shows the dialog without waiting and answers when it closes; where the platform's dialog runs a nested loop on that thread (Windows, macOS), that loop still dispatches window events |
-| Tray `build`, `set_icon`, `set_tooltip`; hotkey `register`, `rebind`, `permission` | round trip where the backend lives on the event thread; unchanged on Linux |
+| File and message dialogs, blocking form | Windows and macOS: round trip; the dialog runs a nested loop on the event thread, which still dispatches window events. Linux and the BSDs: unchanged, on the caller's thread, because the wait is for the portal or `zenity`, and on the event thread it would stop the loop |
+| File dialogs, asynchronous form | *beginning* one is a round trip (it needs the parent's real window, and macOS begins its sheet there); its answer comes later, as today |
+| Hotkey `register`, `rebind`, `backend`, `permission`, `request_permission` | round trip on macOS, the one backend that lives on the event thread; unchanged elsewhere. Dropping a hotkey is posted there |
+| Tray `build`, `set_icon`, `set_tooltip`, `set_title`, `set_menu`, drop | round trip on Windows and macOS, from E3 on (`tray_icon` and muda hold `Rc`s and the app's callbacks until the menus are plans); unchanged on Linux |
 | `request_pointer_lock`, `request_pointer_lock_on` | round trip. The guide promises that after `Ok`, `pointer_lock()` already says `Some`, and that a refusal says why (`NotFocused`), so the desktop host cannot answer `Ok(None)` |
 | `on_frame_composited` | see [below](#on_frame_composited) |
 | `held_buttons::any_mouse_button_held` | round trip; used only to heal a missed release |
@@ -244,9 +246,24 @@ interface has handled, so facts and events always agree.
 | `capture_screenshot`, the debug server's screenshot | asks the presenter, at most 2 s, then an error |
 | `on_close_requested` | runs on the interface; the OS is not waiting (closing means dropping the window) |
 
-`run_on_main_thread` keeps meaning "the interface thread". Code that uses it to
-mean the OS's main thread moves to `on_event_thread` in E2: `dialogs`, `hotkey`,
-`tray` and Apple's notifications.
+E2 found these besides, all inside the runtime:
+
+| Call | Now |
+|---|---|
+| `request_surface_size` (winit says at once when it granted the size, and then sends no event) | posted. The event thread keeps a size granted at once and owes the interface a `SurfaceResized` for it (`EventHost::take_resized`) |
+| `rinch::activation`'s token request; activating a window with a token | round trips: the request's serial and the yes or no are needed |
+| Making a popup or a child window from the parent's raw handle | round trip; the event thread looks the parent up by id |
+| Popup reposition; input region; IME requests | posted. The answer is predicted from the windowing system, whose support for each is fixed |
+| Making the GPU surface | round trip |
+| A window's frame position on X11 (rinch's own query) | cached, as part of `WindowFacts` |
+| A file drag: reading its types, `fetch_data_transfer` | round trips; the accepted actions are posted |
+| Attaching and removing the native menu by `HWND` | the event thread's, with the menu (E3) |
+| Windows touchpad: hooking a window, its queue of gestures | the event thread's; its relay calls `windows_touchpad::take_events` (E4) |
+
+`run_on_main_thread` keeps meaning "the interface thread", which is what every
+use of it means. `dialogs`, `hotkey`, `tray` and Apple's notifications never
+called it for the OS's main thread: they relied on *being called* there. E2 sends
+them through `on_event_thread` and `ask_event_thread`; the tray follows in E3.
 
 `shell::window::WinitWindow::raw` hands out the winit window. Called on a stand-in
 it still answers the trait's methods; a cast to a platform extension fails there.
@@ -572,10 +589,19 @@ GPU windows.
   is a round trip that also makes the `wgpu::Surface`; `set_control_flow` becomes
   the interface loop's own timeout; `exit` starts the shutdown below.
 - Casts to platform extension traits do not work on a stand-in. Each of them moves
-  into an `on_event_thread` closure (E2).
+  into an `on_event_thread` closure (E2). One is left: softbuffer keeps an
+  `Arc<dyn Window>` and takes the raw handles itself, so E4 must give the software
+  renderer handles taken on the event thread.
+- `Window` and `ActiveEventLoop` have methods with default bodies, which a stand-in
+  would answer wrongly without a compile error. The list in
+  `event_host/window_tests.rs` is compared with the stand-in's source; a winit bump
+  must be read for new ones.
 
 `request_redraw` is local to the interface loop: a flag, delivered as
 `RedrawRequested` once the presenter has taken the last frame.
+
+Reading `WindowFacts` costs several round trips to the X server, so the relay must
+read them for the events that can change them, not for each pointer move.
 
 On the event thread a small `Relay: ApplicationHandler` updates `WindowFacts`,
 sends `Os` to the presenter, runs raw input, and forwards the event. When
@@ -866,7 +892,8 @@ guide, and leaves every perf baseline unchanged unless stated.
 
 - **Files:** new `shell/event_host/{mod,facts,window,event_loop}.rs`; every
   `rinch_runtime/` file that casts to a platform extension or calls
-  `ActiveEventLoop`; `dialogs/`, `hotkey/`, `tray/`, notifications on Apple.
+  `ActiveEventLoop`; `dialogs/`, `hotkey/`, notifications on Apple. The tray moved
+  to E3: its backend cannot be sent anywhere while it holds the menu's callbacks.
 - **What:** `on_event_thread`, `ask_event_thread`, `WindowFacts`, `HostWindow` and
   `HostLoop`. In one-thread mode the real objects are still used and closures run
   at once.

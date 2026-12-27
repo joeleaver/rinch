@@ -12,8 +12,9 @@
 //!    test never opens a real dialog. Anywhere else (no runtime: before
 //!    `App::run`, an embed host, no `windowing`) it is shown at once,
 //!    unparented, from the calling thread.
-//! 2. Showing it ([`Ticket::show`]) asks the [backend](show_with_backend) for
-//!    rfd's asynchronous dialog **on the main thread**, which is where macOS
+//! 2. Showing it ([`Ticket::show`]) asks the [backend](begin) for rfd's
+//!    asynchronous dialog **on the event thread** (`shell::event_host`; today
+//!    the caller's own, the main thread), which is where macOS
 //!    begins its sheet (rfd's `AsyncFileDialog` is a sheet on the parent there,
 //!    so AppKit keeps the run loop going and blocks only the parent's input).
 //!    That future is then driven on a short-lived `rinch-dialog` thread, inside
@@ -32,6 +33,7 @@
 //! is spawned under `unowned` (the `spawn_local` rule).
 
 use super::request::{Answer, Request};
+use crate::shell::event_host::ask_event_thread;
 use rinch_core::HostThread;
 use std::future::Future;
 use std::pin::Pin;
@@ -170,8 +172,9 @@ impl Ticket {
     }
 
     /// Show the dialog, parented to `parent`, with the window of the document
-    /// `modal_doc` ignoring input until it closes. Call on the main thread
-    /// (macOS begins a sheet here). Returns at once; a no-op when it was shown
+    /// `modal_doc` ignoring input until it closes. Call on the interface's
+    /// thread; the dialog is begun on the event thread (macOS begins a sheet
+    /// there), which is asked for it. Returns as soon as it has begun; a no-op when it was shown
     /// or answered already.
     ///
     /// With a `modal_doc`, the answer comes back to this thread (whose
@@ -203,11 +206,11 @@ impl Ticket {
         // asked off the main thread with no app running) answers cancelled,
         // as one that panics later does, and holds no window: the hold
         // begins once the dialog has.
-        let begun = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            show_with_backend(&request, parent)
-        }));
-        let Ok(future) = begun else {
-            tracing::warn!("rinch dialogs: the file dialog panicked; answered as cancelled");
+        let begun = match parent {
+            Some(parent) => parent.begin(request),
+            None => ask_event_thread(move |_| begin(&request, &|dialog| dialog)).unwrap_or(None),
+        };
+        let Some(future) = begun else {
             shared.finish(None);
             return;
         };
@@ -264,8 +267,10 @@ fn drive(future: DialogFuture, done: Box<dyn FnOnce(Answer) + Send>) {
 
 /// The window a dialog is parented to.
 pub(crate) trait Parent {
-    /// `dialog` with this window as its parent.
-    fn parent(&self, dialog: rfd::AsyncFileDialog) -> rfd::AsyncFileDialog;
+    /// Begin `request`'s dialog with this window as its parent, on the
+    /// window's own thread: only there does its handle name it, and macOS
+    /// begins the sheet there. `None` when it could not be begun.
+    fn begin(&self, request: Request) -> Option<DialogFuture>;
 }
 
 /// A winit window as a dialog's parent.
@@ -274,27 +279,35 @@ pub(crate) struct WinitParent<'a>(pub(crate) &'a dyn winit::window::Window);
 
 #[cfg(feature = "windowing")]
 impl Parent for WinitParent<'_> {
-    fn parent(&self, dialog: rfd::AsyncFileDialog) -> rfd::AsyncFileDialog {
-        dialog.set_parent(&self.0)
+    fn begin(&self, request: Request) -> Option<DialogFuture> {
+        crate::shell::event_host::ask_window(self.0, move |window| {
+            begin(&request, &|dialog| dialog.set_parent(&window))
+        })
+        .unwrap_or(None)
     }
 }
 
-/// Shows a request: rfd's asynchronous dialog, or a test's own
-/// ([`backend::set`]).
-fn show_with_backend(request: &Request, parent: Option<&dyn Parent>) -> DialogFuture {
-    if let Some(fake) = backend::get() {
-        return fake(request);
-    }
-    show_rfd(request, parent)
+/// Gives rfd's dialog its parent, or leaves it with none.
+type SetParent<'a> = &'a dyn Fn(rfd::AsyncFileDialog) -> rfd::AsyncFileDialog;
+
+/// Begin `request`'s dialog, on the event thread: rfd's asynchronous one, or
+/// a test's own ([`backend::set`]). `None` when the backend panicked, which is
+/// not to end that thread.
+fn begin(request: &Request, set_parent: SetParent<'_>) -> Option<DialogFuture> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match backend::get() {
+        Some(fake) => fake(request),
+        None => show_rfd(request, set_parent),
+    }))
+    .inspect_err(|_| {
+        tracing::warn!("rinch dialogs: the file dialog panicked; answered as cancelled");
+    })
+    .ok()
 }
 
 /// rfd's asynchronous dialog for `request`, begun now.
-fn show_rfd(request: &Request, parent: Option<&dyn Parent>) -> DialogFuture {
+fn show_rfd(request: &Request, set_parent: SetParent<'_>) -> DialogFuture {
     use super::request::FileDialogKind as K;
-    let mut dialog = request.to_rfd_async();
-    if let Some(parent) = parent {
-        dialog = parent.parent(dialog);
-    }
+    let dialog = set_parent(request.to_rfd_async());
     let paths = |handles: Option<Vec<rfd::FileHandle>>| {
         handles.map(|h| h.iter().map(|h| h.path().to_path_buf()).collect())
     };

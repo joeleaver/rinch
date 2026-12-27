@@ -15,7 +15,6 @@ use wgpu::{
     PresentMode, Queue, Surface, SurfaceConfiguration, Texture, TextureFormat, TextureUsages,
     TextureView,
 };
-use winit::window::Window;
 
 // The device configuration both GPU render-callback halves take (#1768): the
 // same types on the web (`rinch::web_gpu`), so they live in `gpu_device`.
@@ -408,28 +407,6 @@ fn detached_configuration(format: TextureFormat, width: u32, height: u32) -> Sur
 }
 
 // ── WgpuRenderer ─────────────────────────────────────────────────────────────
-
-/// A surface on `window`, made from `instance`.
-fn window_surface(instance: &Instance, window: &dyn Window) -> Result<Surface<'static>, String> {
-    use winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle};
-    let target = wgpu::SurfaceTargetUnsafe::RawHandle {
-        raw_display_handle: Some(
-            window
-                .display_handle()
-                .map_err(|e| format!("no display handle for a GPU surface: {e}"))?
-                .as_raw(),
-        ),
-        raw_window_handle: window
-            .window_handle()
-            .map_err(|e| format!("no window handle for a GPU surface: {e}"))?
-            .as_raw(),
-    };
-    // SAFETY: The window outlives the surface — drop order in WgpuRenderer
-    // ensures surface is dropped before the window, and a hide drops it
-    // before the window it was made on (`WgpuRenderer::detach_surface`).
-    unsafe { instance.create_surface_unsafe(target) }
-        .map_err(|e| format!("Failed to create surface: {e}"))
-}
 
 /// How a window's `surface` is configured on `adapter`'s device: its format
 /// (`Rgba8Unorm` where offered, else `Bgra8Unorm`, else the first), the
