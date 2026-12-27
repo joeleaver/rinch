@@ -138,6 +138,10 @@ impl TextureSlot {
     }
 
     /// [`GpuTextureRegistrar::publish`]'s swap.
+    #[expect(
+        clippy::result_large_err,
+        reason = "the texture itself is handed back; a box would allocate to refuse it"
+    )]
     pub(super) fn publish(self: &Arc<Self>, frame: SurfaceTexture) -> Result<(), SurfaceTexture> {
         let mut state = self.state();
         // Asked under the lock: a texture of a device replaced before this is
@@ -396,6 +400,19 @@ pub(super) fn free_waiting_of_shown(ids: &[usize]) {
     }
 }
 
+#[cfg(test)]
+impl TextureSlot {
+    /// Put `source` in the slot past every check.
+    pub(crate) fn put_unchecked(&self, source: TextureSource) {
+        self.state().newest = Some(source);
+    }
+
+    /// Whether the slot has no texture, a stale one counting as one.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.state().newest.is_none()
+    }
+}
+
 /// Tests: runs a closure where a read of the app's textures is submitted, in
 /// [`readback_on`](super::readback_on) and in the window's composite.
 #[cfg(test)]
@@ -410,11 +427,13 @@ pub(crate) mod read_probe {
         Submitted,
     }
 
+    type Probe = Box<dyn FnMut(Point)>;
+
     thread_local! {
-        static PROBE: RefCell<Option<Box<dyn FnMut(Point)>>> = const { RefCell::new(None) };
+        static PROBE: RefCell<Option<Probe>> = const { RefCell::new(None) };
     }
 
-    pub(crate) fn set(probe: Option<Box<dyn FnMut(Point)>>) {
+    pub(crate) fn set(probe: Option<Probe>) {
         PROBE.with(|p| *p.borrow_mut() = probe);
     }
 
@@ -424,18 +443,5 @@ pub(crate) mod read_probe {
                 probe(point);
             }
         });
-    }
-}
-
-#[cfg(test)]
-impl TextureSlot {
-    /// Put `source` in the slot past every check.
-    pub(crate) fn put_unchecked(&self, source: TextureSource) {
-        self.state().newest = Some(source);
-    }
-
-    /// Whether the slot has no texture, a stale one counting as one.
-    pub(crate) fn is_empty(&self) -> bool {
-        self.state().newest.is_none()
     }
 }

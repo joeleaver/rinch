@@ -756,15 +756,38 @@ Mesa's GL, which the fixtures honour because they build their instance with
 `InstanceDescriptor::from_env_or_default()` (a new GPU fixture should too). With
 no lavapipe every fixture then fails on its `.expect("a GPU adapter")`.
 
-Each `cargo test` in the job states the **exact** number of tests it passes,
-and the job fails on any other number: a filter that matches nothing, or a
-fixture whose `cfg` went false, prints `0 passed` and exits 0. **A PR that adds
-or removes a GPU fixture changes the count in `release.yml`** (or the next release run goes
-red saying so). **A new `gpu_*` module of `crates/rinch/tests/it/` needs its
+Each `run <count> <cargo args> -- <test args>` line of the job states the **exact**
+number of tests it passes, and the job fails on any other number: a filter that
+matches nothing, or a fixture whose `cfg` went false, prints `0 passed` and exits 0.
+Every line runs whatever the ones before it did; each failure and each wrong count is
+an `::error::` and a line of the job summary, and the job fails at the end. (It used
+to stop at the first: from 2026-12-16 to 12-27 a stale count on the first line, 138
+for what was by then 149, kept every line after it from running at all.)
+
+**A PR that adds a GPU fixture to a line, or removes one, changes the count in
+`release.yml`, and is red until it does.** `the_release_tier_counts_match` (an ordinary test, in the per-PR and landing
+tiers) is in each of the four test programs the job runs: rinch's library, `tests/it` and
+`tests/main_thread`, and rinch-dom's `tests/it`. It reads the `run` lines for its own program
+and runs itself with each line's arguments and `--list`, so libtest's own filters say how many
+tests the line runs. That is exact and needs no adapter. It is
+`rinch_core::test_program::assert_release_tier_counts`, which also fails on a `run` line it
+cannot parse and on a line for a build no program checks (a new one calls it and is added to
+`BUILDS` there). The rinch ones are under `cfg(feature = "gpu-renderer")`, as the fixtures are,
+and rinch-dom's under the `--no-default-features` build its fixtures need, so it runs in the
+`feature-gated-2` shard. **A GPU fixture gated on any further feature** would make the listing
+differ between the job's build (`gpu,video`) and the PR's: gate it on `gpu-renderer` alone.
+A GPU test that **no** line selects changes no count, so nothing reports it: put it where a
+line's filter reaches it, or give it a line. Only the `gpu_*` modules of `tests/it/` are
+checked for that (below).
+What a PR cannot see is another PR: two that each add a test and write the same new count
+merge cleanly and are one short together. The landing run on `develop` fails on that, before
+a promotion.
+
+**A new `gpu_*` module of `crates/rinch/tests/it/` needs its
 own `run` line there**: the job names each module, and nothing else runs an
 `#[ignore]`d test, so until #3625 five modules ran nowhere. rinch's
-`the_release_tier_runs_every_gpu_module` (an ordinary test, in the per-PR and
-landing tiers) fails on a module `release.yml` does not name. To run the job's
+`the_release_tier_runs_every_gpu_module` (an ordinary test too) fails on a module
+`release.yml` does not name. To run the job's
 tests locally on lavapipe:
 
 ```bash
@@ -776,8 +799,8 @@ cargo test -p rinch-dom --no-default-features --test it -- --ignored background_
 
 (The ICD file is `lvp_icd.x86_64.json` on some Mesa packages.) Leave
 `VK_ICD_FILENAMES` out to run them on the host's own GPU. Not in the job:
-`a_later_window_presents_with_the_shared_device`, which opens a window, and
-`gpu_hover_probe`, a timing printout.
+`gpu_hover_probe`, a timing printout, the other `*_probe*` ones the first line skips, and
+`hide_show_geometry::gpu_a_show_after_a_hide_keeps_the_renderer`, which needs an X server.
 
 ## One integration-test program per crate
 

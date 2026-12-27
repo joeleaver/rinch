@@ -164,7 +164,8 @@ fn a_texture_replaced_during_a_readback_is_free_after_its_submit() {
     let registrar = surface.gpu_registrar();
     publish(&registrar, texture(&gpu, 1));
 
-    let seen: Arc<Mutex<Vec<(Point, Vec<u64>)>>> = Arc::default();
+    type Seen = Vec<(Point, Vec<u64>)>;
+    let seen: Arc<Mutex<Seen>> = Arc::default();
     let log = seen.clone();
     let (r, g) = (registrar.clone(), gpu.clone());
     read_probe::set(Some(Box::new(move |point| {

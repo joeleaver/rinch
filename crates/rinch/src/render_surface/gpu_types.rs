@@ -237,6 +237,10 @@ impl GpuTextureRegistrar {
     ///     }
     /// });
     /// ```
+    #[expect(
+        clippy::result_large_err,
+        reason = "the texture itself is handed back; a box would allocate to refuse it"
+    )]
     pub fn publish(&self, frame: SurfaceTexture) -> Result<(), SurfaceTexture> {
         self.texture_slot.publish(frame)?;
         self.notify_frame_ready();

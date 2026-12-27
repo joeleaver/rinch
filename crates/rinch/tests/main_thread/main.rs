@@ -124,3 +124,16 @@ fn every_file_is_a_module() {
         30,
     );
 }
+
+/// The count on each line of the release tier's GPU job that runs this
+/// program is the number of tests it runs (`tests/it/main.rs`'s test of the
+/// same name says more). Under the `cfg` of the modules those lines name.
+#[cfg(all(feature = "gpu-renderer", target_os = "linux"))]
+#[test]
+fn the_release_tier_counts_match() {
+    rinch_core::test_program::assert_release_tier_counts(
+        env!("CARGO_MANIFEST_DIR"),
+        "../../.github/workflows/release.yml",
+        "-p rinch --features gpu,video --test main_thread",
+    );
+}
