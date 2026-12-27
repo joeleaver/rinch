@@ -451,13 +451,25 @@ pub(super) fn finish_load(
     loader: Arc<dyn ImageLoader>,
     result: Result<DecodedImage, String>,
 ) -> HashSet<rinch_core::HostThread> {
+    finish_load_in(shared_images(), flight, src, loader, result)
+}
+
+/// [`finish_load`] with the store already locked, which it unlocks. The tests
+/// call it to set a load up and finish it with nothing in between: any
+/// document that drops, on any thread, buries every source's dead slots.
+pub(super) fn finish_load_in(
+    mut shared: std::sync::MutexGuard<'static, SharedImages>,
+    flight: u64,
+    src: &str,
+    loader: Arc<dyn ImageLoader>,
+    result: Result<DecodedImage, String>,
+) -> HashSet<rinch_core::HostThread> {
     let answer = result.map(Arc::new);
     let mut graveyard = Vec::new();
     // The load's loader, when the slot no longer holds it (the source was
     // reloaded meanwhile): it may be the last, so it drops after the lock.
     let mut unheld_loader = Some(loader);
     let homes = {
-        let mut shared = shared_images();
         let mut waiters = None;
         if let Some(slots) = shared.by_src.get_mut(src)
             && let Some(at) = slots.iter().position(|slot| {
