@@ -156,14 +156,52 @@ fn presenter_of(window: Option<u64>) -> Option<Arc<Mailbox>> {
 }
 
 /// Have the presenter thread of the window that shows `surface` show its new
-/// texture. `false` when the window has to be painted for it: it has no
+/// frame. `false` when the window has to be painted for it: it has no
 /// presenter thread, its frames do not place the surface, or place it for a
-/// texture of another size (shown stretched until that paint).
+/// frame of the other `kind`, or of another size (shown stretched until that
+/// paint).
 #[cfg(feature = "gpu-renderer")]
-pub(super) fn present_texture(surface: usize) -> bool {
+pub(super) fn present_frame(surface: usize, kind: FrameKind) -> bool {
+    // A render callback's frame is shown by the paint that runs it.
+    if IN_RENDER_CALLBACK.with(|f| f.get()) {
+        return false;
+    }
     window_of_surface(surface)
         .and_then(presenter_of)
-        .is_some_and(|presenter| presenter.surface_frame(surface))
+        .is_some_and(|presenter| presenter.surface_frame(surface, kind))
+}
+
+/// `surface` sets the pace of its window from now on, or no longer.
+#[cfg(feature = "gpu-renderer")]
+pub(super) fn pace_changed(surface: usize) {
+    if let Some(presenter) = window_of_surface(surface).and_then(presenter_of) {
+        presenter.pace_changed();
+    }
+}
+
+/// Whether `window` has not been hidden.
+#[cfg(feature = "windowing")]
+fn has_window(window: Option<u64>) -> bool {
+    REDRAW_CALLBACKS
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|(w, _)| *w == window)
+}
+
+/// The status of `surface` in the window that shows it; `None` when no
+/// window's last paint did.
+#[cfg(feature = "windowing")]
+pub(super) fn status_in_window(surface: usize) -> Option<SurfaceStatus> {
+    let window = window_of_surface(surface)?;
+    if !has_window(window) {
+        return Some(SurfaceStatus::Hidden);
+    }
+    #[cfg(feature = "gpu-renderer")]
+    if let Some(presenter) = presenter_of(window) {
+        return Some(presenter.status(surface));
+    }
+    Some(SurfaceStatus::InScene(InSceneReason::NoPresenterThread))
 }
 
 /// Whether the window whose last paint showed `surface` is shown: a hidden
@@ -172,18 +210,13 @@ pub(super) fn present_texture(surface: usize) -> bool {
 #[cfg(feature = "gpu-renderer")]
 pub(super) fn surface_shown(surface: usize) -> bool {
     window_of_surface(surface).is_some_and(|window| {
-        let has_window = REDRAW_CALLBACKS
-            .lock()
-            .unwrap()
-            .iter()
-            .any(|(w, _)| *w == window);
-        has_window && presenter_of(window).is_none_or(|p| p.is_visible())
+        has_window(window) && presenter_of(window).is_none_or(|p| p.is_visible())
     })
 }
 
 /// Request a repaint of the window that shows `surface`.
 #[cfg(feature = "windowing")]
-pub(super) fn repaint_window(surface: usize) {
+pub(crate) fn repaint_window(surface: usize) {
     // Suppress during invoke_render_callbacks — the paint cycle is already
     // in progress, so requesting another redraw would create an infinite loop.
     if IN_RENDER_CALLBACK.with(|f| f.get()) {

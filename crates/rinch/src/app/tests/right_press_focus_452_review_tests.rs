@@ -331,6 +331,7 @@ fn surface_app() -> (RinchApp, usize, Rc<RefCell<Vec<String>>>) {
         );
         let child = crate::render_surface::RenderSurface {
             surface: Some(mounted.clone()),
+            ..Default::default()
         }
         .render(scope, &[]);
         child.set_attribute("style", "width: 200px; height: 100px");

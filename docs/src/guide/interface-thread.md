@@ -15,15 +15,18 @@ fn main() {
 Then, while the interface is slow or even stuck for good:
 
 - the window still answers the desktop, and can be moved and resized;
-- the picture of a `GameViewport` or a GPU `RenderSurface` that your own thread
-  [publishes](game-engine.md#two-or-three-textures-from-your-own-thread) goes on at the display's
+- the picture of a `GameViewport` or a `RenderSurface` that your own thread
+  [publishes](game-engine.md#two-or-three-textures-from-your-own-thread), or submits through a
+  `SurfaceWriter`, goes on at the display's
   rate, with the interface around and over it as it was last painted (GPU renderer; it implies
   [`presenter_thread`](game-engine.md#while-the-interface-is-busy-presenter_thread));
 - a [raw input handler](game-engine.md#raw-input-one-ordered-stream) hears the mouse and keyboard at
   once, and the pointer lock is taken and released at once.
 
 What does not go on is the interface: its text, hover, animations, ordinary event handlers,
-`set_gpu_render_callback`, and pictures the interface draws itself (a surface's CPU frames, a `Video`).
+render callbacks (`set_render_callback`, `set_gpu_render_callback`), a `Video`, whose player hands
+over its frames on the interface thread, and a surface that the interface has to draw
+([ask its `status()`](game-engine.md#while-the-interface-is-busy-presenter_thread)).
 
 **When to use it.** For an app with a live picture beside the interface: a game or an engine's editor,
 a 3D or video view driven by its own thread. An app that is only interface gains little: move the slow

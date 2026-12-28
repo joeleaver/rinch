@@ -128,6 +128,7 @@ async fn mount_with(options: RawInputOptions, style: &str, act: Option<Act>) -> 
             });
             RenderSurface {
                 surface: Some(surface.clone()),
+                ..Default::default()
             }
             .render(scope, &[])
         },

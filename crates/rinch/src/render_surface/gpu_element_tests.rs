@@ -221,6 +221,7 @@ fn gpu_render_callback_frames_are_rounded_by_their_own_radius() {
             );
             let node = RenderSurface {
                 surface: Some(mounted.clone()),
+                ..Default::default()
             }
             .render(scope, &[]);
             node.set_style("border-radius", "30px");
@@ -330,6 +331,7 @@ fn gpu_render_callback_frames_sit_in_the_content_box() {
                 );
                 let node = RenderSurface {
                     surface: Some(mounted.clone()),
+                    ..Default::default()
                 }
                 .render(scope, &[]);
                 node.set_style("box-sizing", "border-box");
@@ -388,6 +390,7 @@ fn gpu_render_callback_target_is_the_content_box() {
         );
         let node = RenderSurface {
             surface: Some(mounted.clone()),
+            ..Default::default()
         }
         .render(scope, &[]);
         node.set_style("box-sizing", "border-box");

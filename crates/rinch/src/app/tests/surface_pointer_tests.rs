@@ -37,6 +37,7 @@ fn app_with_surface() -> (
         );
         let child = crate::render_surface::RenderSurface {
             surface: Some(mounted.clone()),
+            ..Default::default()
         }
         .render(scope, &[]);
         frame.append_child(&child);

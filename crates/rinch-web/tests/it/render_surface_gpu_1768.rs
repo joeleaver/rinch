@@ -156,6 +156,7 @@ async fn mount(continuous: Option<bool>) -> Mounted {
         move |scope: &mut RenderScope| {
             RenderSurface {
                 surface: Some(mounted.clone()),
+                ..Default::default()
             }
             .render(scope, &[])
         },

@@ -422,6 +422,13 @@ pub struct WgpuRenderer {
     /// split between its slices, with a presenter thread (#3894): held until
     /// the paint is submitted.
     pub(crate) image_holds: Vec<(usize, crate::render_surface::TextureSource)>,
+    /// The surfaces this paint collected a CPU frame of, for the presenter
+    /// thread to show the next ones (#3894); empty without one.
+    pub(crate) pixel_places: Vec<threaded::PixelPlace>,
+    /// With a presenter thread: the surfaces this paint found to take a paint
+    /// for each frame, and why; [`Self::place_surfaces`] leaves out those it
+    /// can place.
+    pub(crate) in_scene: Vec<(usize, crate::render_surface::InSceneReason)>,
     /// `RenderSurface` GPU frames registered with `renderer`, by surface id:
     /// the texture and the image it was registered as (#1768).
     surface_images: SurfaceImages,

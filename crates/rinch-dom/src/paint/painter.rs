@@ -326,7 +326,7 @@ impl GlyphSynthesis {
 
 #[path = "painter_split.rs"]
 mod split;
-pub use split::{BaseSplit, Refusal, SplitVerdict, SurfaceSplit};
+pub use split::{BaseSplit, Refusal, RefusedSplit, SplitVerdict, SurfaceSplit};
 
 // ── The Painter trait ───────────────────────────────────────────────────────
 

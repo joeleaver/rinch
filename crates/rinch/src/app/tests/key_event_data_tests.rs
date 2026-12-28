@@ -167,6 +167,7 @@ fn a_focused_render_surface_sees_the_meta_modifier() {
         let root = scope.create_element("div");
         let child = crate::render_surface::RenderSurface {
             surface: Some(mounted.clone()),
+            ..Default::default()
         }
         .render(scope, &[]);
         root.append_child(&child);
@@ -546,6 +547,7 @@ fn a_release_reaches_the_focused_surface() {
         let root = scope.create_element("div");
         let child = crate::render_surface::RenderSurface {
             surface: Some(mounted.clone()),
+            ..Default::default()
         }
         .render(scope, &[]);
         root.append_child(&child);
@@ -805,6 +807,7 @@ fn the_spacebar_reaches_a_focused_node_and_surface_as_the_character() {
         let root = scope.create_element("div");
         let child = crate::render_surface::RenderSurface {
             surface: Some(mounted.clone()),
+            ..Default::default()
         }
         .render(scope, &[]);
         root.append_child(&child);

@@ -245,6 +245,7 @@ impl RinchContext {
         let s = self.scale_factor as f32;
         self.surface_ids.clear();
         self.surface_ids = self.app.update_render_surface_layouts(s, false);
+        rs::note_embedded(&self.surface_ids);
         rs::invoke_render_callbacks_for(&self.surface_ids);
         let (pixels, fresh) = rs::collect_surface_pixels_for(&self.surface_ids);
         if !fresh.is_empty() {

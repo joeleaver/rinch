@@ -1,7 +1,7 @@
 //! #3894 on a real adapter (CI's `test-gpu (lavapipe)`): what a window with a
 //! presenter thread shows while its interface thread is stuck, or slow.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel, sync_channel};
 use std::time::{Duration, Instant};
@@ -12,15 +12,17 @@ use winit::window::WindowId;
 
 use super::super::fake_os_window::FakeOsWindow;
 use super::*;
+use crate::embed::GameViewport;
 use crate::render_surface::compositor_routing_tests::{presenting_lock, test_gpu};
 use crate::render_surface::{
-    GpuTextureRegistrar, REDRAW_CALLBACK_TEST_LOCK, SurfaceTexture, clear_redraw_callback,
-    create_render_surface_with_name, forget_window_surfaces, set_presenter, set_redraw_callback,
-    unregister_render_surface,
+    GpuTextureRegistrar, REDRAW_CALLBACK_TEST_LOCK, SurfaceStatus, SurfaceTexture,
+    clear_redraw_callback, create_render_surface_with_name, forget_window_surfaces, set_presenter,
+    set_redraw_callback, unregister_render_surface,
 };
 use crate::shell::desktop::gpu_generation;
 use crate::shell::event_host::presenters::presenter_started;
 use crate::shell::event_host::{Queue, test_host::TestHost};
+use rinch_core::Component;
 
 const SIZE: (u32, u32) = (200, 100);
 /// A pass takes a second or two.
@@ -28,17 +30,26 @@ const LONG: Duration = Duration::from_secs(60);
 const NAMES: [&str; 2] = ["stuck-left-3894", "stuck-right-3894"];
 /// What tells the two surfaces apart: their blue.
 const BLUES: [u8; 2] = [40, 200];
+/// The number before each surface's first. Nothing paces a producer, and on
+/// a loaded machine it draws tens of thousands of frames: the left one goes
+/// past 16 bits early on, the right one is past them from the start.
+const NUMBERED_FROM: [u64; 2] = [65_500, 100_000];
 
 thread_local! {
     static BOX: RefCell<Option<NodeHandle>> = const { RefCell::new(None) };
+    static PACED: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Two viewports side by side, a translucent box over the middle of both.
+/// [`PACED`]: the left one sets the pace.
 fn component(scope: &mut RenderScope) -> NodeHandle {
     let root = scope.create_element("div");
     for (name, x) in NAMES.iter().zip([0, 100]) {
-        let viewport = scope.create_element("div");
-        viewport.set_attribute("data-viewport", name);
+        let viewport = GameViewport {
+            name: name.to_string(),
+            pace: x == 0 && PACED.with(|p| p.get()),
+        }
+        .render(scope, &[]);
         viewport.set_attribute(
             "style",
             &format!("position: absolute; left: {x}px; top: 0; width: 100px; height: 100px"),
@@ -90,11 +101,13 @@ impl Os {
 /// The interface thread: two surfaces, and, once each has a frame, a window
 /// with a presenter thread, painted once.
 fn interface(
+    paced: bool,
     shown_to: std::sync::mpsc::SyncSender<wgpu::Texture>,
     registrars: Sender<GpuTextureRegistrar>,
     os: Sender<Os>,
     told: Receiver<Do>,
 ) {
+    PACED.with(|p| p.set(paced));
     let gpu = test_gpu();
     // The window is the event thread's.
     let host = TestHost::start();
@@ -131,8 +144,9 @@ fn interface(
     presenter_started(&*window.window, thread);
     rt.main.renderer = Some(r);
     set_redraw_callback(None, Arc::new(|| {}));
-    set_presenter(None, Some(mailbox));
+    set_presenter(None, Some(mailbox.clone()));
     rt.main.paint_gpu_at(1.0, SIZE).unwrap();
+    assert_eq!(mailbox.pacer(), paced.then(|| surfaces[0].id()));
     while let Ok(Do::Update(green, busy)) = told.recv() {
         BOX.with(|b| {
             let over = b.borrow();
@@ -154,8 +168,15 @@ fn interface(
 }
 
 /// Draw numbered frames as textures come free, until `stop` is dropped; say
-/// `first` when there is one. Answers the last number.
-fn produce(registrar: GpuTextureRegistrar, blue: u8, first: Sender<()>, stop: Receiver<()>) -> u64 {
+/// `first` when there is one. Answers the last number. The number's low 24
+/// bits are in the picture: the third byte in a strip along the top, in place
+/// of the surface's blue.
+fn produce(
+    registrar: GpuTextureRegistrar,
+    side: usize,
+    first: Sender<()>,
+    stop: Receiver<()>,
+) -> u64 {
     let gpu = test_gpu();
     let (freed, free) = channel();
     for _ in 0..3 {
@@ -187,15 +208,20 @@ fn produce(registrar: GpuTextureRegistrar, blue: u8, first: Sender<()>, stop: Re
             let _ = freed.send(texture);
         }
     });
-    let mut number = 0;
+    let mut number = NUMBERED_FROM[side];
+    let blue = BLUES[side];
     while stop.try_recv() != Err(TryRecvError::Disconnected) {
         let mut texture = free.recv_timeout(LONG).expect("one comes free");
         number += 1;
         texture.token = number;
-        let [low, high, ..] = number.to_le_bytes();
+        let [low, high, upper, ..] = number.to_le_bytes();
         gpu.queue.write_texture(
             texture.texture.as_image_copy(),
-            &[low, high, blue, 255].repeat(100 * 100),
+            &[
+                [low, high, upper, 255].repeat(100 * 10),
+                [low, high, blue, 255].repeat(100 * 90),
+            ]
+            .concat(),
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(400),
@@ -250,12 +276,12 @@ impl Screen {
         self.size = (width, height);
         self.corner = pixel(width as usize - 1, height as usize - 1);
         for (side, x) in [50, 150].into_iter().enumerate() {
-            let [low, high, blue, _] = pixel(x, 5);
-            if blue != BLUES[side] {
+            let [low, high, upper, _] = pixel(x, 5);
+            if pixel(x, 15)[2] != BLUES[side] {
                 // Its first texture has not come.
                 continue;
             }
-            let number = u64::from(low) | u64::from(high) << 8;
+            let number = u64::from_le_bytes([low, high, upper, 0, 0, 0, 0, 0]);
             assert!(number >= self.newest[side], "an older frame came back");
             self.frames[side] += u32::from(number > self.newest[side]);
             self.newest[side] = number;
@@ -271,31 +297,46 @@ impl Screen {
         }
     }
 
-    /// The box is this green, half over the newest numbers.
-    fn assert_box(&self, green: u8) {
-        for (side, blue) in BLUES.into_iter().enumerate() {
+    /// Whether the box is this green, half over the newest numbers.
+    fn has_box(&self, green: u8) -> bool {
+        let half = |over: u8, under: u8| (i32::from(over) + i32::from(under)) / 2;
+        BLUES.into_iter().enumerate().all(|(side, blue)| {
             let [low, high, ..] = self.newest[side].to_le_bytes();
-            let half = |over: u8, under: u8| (i32::from(over) + i32::from(under)) / 2;
-            let want = [half(0, low), half(green, high), half(0, blue)];
-            let got = self.covered[side];
-            for (want, got) in want.into_iter().zip(got) {
-                assert!(
-                    (want - i32::from(got)).abs() <= 2,
-                    "box {green} over {}: {got} for {want} in {:?}",
-                    self.newest[side],
-                    self.covered[side]
-                );
-            }
-        }
+            [half(0, low), half(green, high), half(0, blue)]
+                .into_iter()
+                .zip(self.covered[side])
+                .all(|(want, got)| (want - i32::from(got)).abs() <= 2)
+        })
+    }
+
+    fn assert_box(&self, green: u8) {
+        assert!(
+            self.has_box(green),
+            "box {green} over {:?} is {:?}",
+            self.newest,
+            self.covered
+        );
     }
 }
 
 /// Two viewports, each with its producer, over 100 frames of an interface
-/// that hangs, the window resized meanwhile, and then through 40 updates that each last until three more
-/// frames of both have been shown.
+/// that hangs, the window resized meanwhile, and then through 40 updates that
+/// each last until three more frames of both have been shown.
 #[test]
 #[ignore = "needs a GPU adapter"]
 fn gpu_two_viewports_go_on_while_the_interface_is_stuck_3894() {
+    two_viewports(false);
+}
+
+/// The same with the left one setting the pace: neither producer waits for
+/// good for a texture, and the interface's frames come through.
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn gpu_two_viewports_one_pacing_go_on_while_the_interface_is_stuck_3894() {
+    two_viewports(true);
+}
+
+fn two_viewports(paced: bool) {
     let _p = presenting_lock();
     let _redraw = REDRAW_CALLBACK_TEST_LOCK
         .lock()
@@ -305,17 +346,18 @@ fn gpu_two_viewports_go_on_while_the_interface_is_stuck_3894() {
     let (tell, told) = channel::<Do>();
     let (registrars, given) = channel();
     let (to_os, os) = channel();
-    let window = std::thread::spawn(move || interface(shown_to, registrars, to_os, told));
+    let window = std::thread::spawn(move || interface(paced, shown_to, registrars, to_os, told));
     let os = os.recv_timeout(LONG).expect("a window");
     let mut stops: Vec<Sender<()>> = Vec::new();
-    let producers: Vec<_> = BLUES
-        .into_iter()
-        .map(|blue| {
+    let mut asked = Vec::new();
+    let producers: Vec<_> = (0..BLUES.len())
+        .map(|side| {
             let registrar = given.recv_timeout(LONG).expect("a surface");
+            asked.push(registrar.clone());
             let (stop, stopped) = channel();
             stops.push(stop);
             let (first, published) = channel();
-            let producer = std::thread::spawn(move || produce(registrar, blue, first, stopped));
+            let producer = std::thread::spawn(move || produce(registrar, side, first, stopped));
             published.recv_timeout(LONG).expect("a first frame");
             producer
         })
@@ -337,6 +379,9 @@ fn gpu_two_viewports_go_on_while_the_interface_is_stuck_3894() {
     tell.send(Do::Update(100, hung)).unwrap();
     screen.frames_of_both(100);
     screen.assert_box(0);
+    for registrar in &asked {
+        assert_eq!(registrar.status(), SurfaceStatus::Presented);
+    }
 
     // The window grows meanwhile: the old picture stays where it was, the
     // rest is the window's base colour, and the surfaces go on.
@@ -379,12 +424,9 @@ fn gpu_two_viewports_go_on_while_the_interface_is_stuck_3894() {
     let (busy, done) = channel::<()>();
     tell.send(Do::Update(250, done)).unwrap();
     drop(busy);
-    let settled =
-        |s: &Screen| s.newest.to_vec() == last && (i32::from(s.covered[0][1]) - 125).abs() < 5;
-    while !settled(&screen) {
+    while screen.newest.to_vec() != last || !screen.has_box(250) {
         screen.next();
     }
-    screen.assert_box(250);
 
     tell.send(Do::Quit).unwrap();
     drop(screen);

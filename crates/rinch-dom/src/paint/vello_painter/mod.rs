@@ -50,6 +50,8 @@ pub struct VelloPainter {
     slicing: Option<Slicing>,
     /// See [`Self::node_starts`].
     node_starts: std::collections::HashMap<crate::node::RawNodeId, usize>,
+    /// See [`Self::refused_splits`].
+    refused: Vec<super::painter::RefusedSplit>,
     /// See [`Self::blocked_splits`].
     blocked: Vec<super::slicing::BlockedSplit>,
     /// This scene holds a layer that blends with its backdrop (grayscale's
@@ -230,6 +232,7 @@ impl VelloPainter {
             scene: Scene::new(),
             slicing: None,
             node_starts: Default::default(),
+            refused: Vec::new(),
             blocked: Vec::new(),
             reads_backdrop: false,
             coarse_curves: false,
@@ -411,6 +414,12 @@ impl VelloPainter {
     /// count only grows through a paint. Filled by [`Self::take_slices`].
     pub fn node_starts(&self) -> &std::collections::HashMap<crate::node::RawNodeId, usize> {
         &self.node_starts
+    }
+
+    /// The surfaces painted in the scene since [`Painter::reset`] that were
+    /// offered through [`Painter::split_surface`], and why.
+    pub fn refused_splits(&self) -> &[super::painter::RefusedSplit] {
+        &self.refused
     }
 
     /// The surfaces the last sliced frame left in the scene because their
