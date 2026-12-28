@@ -39,6 +39,10 @@ pub(crate) struct PendingFocusWork {
     /// check (`rinch_core::notify_focus_moved`, issue #434). Set on every
     /// transition.
     focus_moved: Option<u64>,
+    /// The blurred editor, if it was composing: the composition is committed into
+    /// it, as an `<input>`'s is. Deferred because its `on_change` is user code.
+    #[cfg(feature = "windowing")]
+    composition: Option<crate::editor::EditorHandle>,
 }
 
 impl RinchApp {
@@ -117,6 +121,12 @@ impl RinchApp {
     pub(crate) fn fire_focus_work(work: Option<PendingFocusWork>) -> bool {
         let Some(work) = work else { return false };
         let committed = work.input_commit.is_some();
+        // First, as `compositionend` comes before `blur`.
+        #[cfg(feature = "windowing")]
+        if let Some(editor) = work.composition {
+            crate::editor::while_composition_left(|| editor.finish_composition());
+            editor.hide_overlays();
+        }
         if let Some((handler_id, value)) = work.input_commit {
             events::dispatch_input_event(events::EventHandlerId(handler_id), value);
         }
@@ -306,6 +316,8 @@ impl RinchApp {
             focus_lost: None,
             freed_focus_lost: None,
             focus_moved: Some(self.doc_key()),
+            #[cfg(feature = "windowing")]
+            composition: None,
         };
         match self.focus_target {
             FocusTarget::None => {}
@@ -438,8 +450,10 @@ impl RinchApp {
                 // change doesn't dirty layout, so the post-layout caret pass may
                 // short-circuit; hide explicitly here at the focus choke-point.
                 if let Some(handle) = crate::editor::editor_for_doc(self.doc_key(), prev) {
-                    handle.ime_clear_preedit();
                     handle.hide_overlays();
+                    if handle.is_composing() {
+                        pending.composition = Some(handle);
+                    }
                 }
             }
         }
