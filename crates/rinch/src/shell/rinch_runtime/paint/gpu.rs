@@ -287,6 +287,10 @@ impl ShellWindow {
         // to CPU above and painted inline.
         {
             let mut holds = Vec::new();
+            #[cfg(test)]
+            crate::render_surface::read_probe::at(
+                crate::render_surface::read_probe::Point::Collected,
+            );
             let texture_sources = crate::render_surface::collect_texture_sources(&surfaces);
             for (surface_id, viewport_name, is_inline, tex_source_arc) in texture_sources {
                 // Skip inline surfaces — they're already read back to CPU pixels

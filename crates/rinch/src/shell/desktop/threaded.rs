@@ -21,9 +21,10 @@ use crate::shell::presenter::{
 
 /// A surface whose CPU frames the presenter thread may show. It is shown so
 /// though it has a texture by the end of the paint, which drew a place for
-/// pixels; the mailbox then asks for another ([`put_frame`]).
+/// pixels: a texture no frame places has the interface asked for a paint
+/// ([`Mailbox::surface_frame`]).
 ///
-/// [`put_frame`]: crate::shell::presenter::Mailbox::put_frame
+/// [`Mailbox::surface_frame`]: crate::shell::presenter::Mailbox::surface_frame
 pub(crate) struct PixelPlace {
     pub(crate) id: usize,
     source: PlacedPixels,
@@ -243,8 +244,12 @@ impl WgpuRenderer {
                     let seen = in_view(layer.viewport, layer.clip_rect, window);
                     (PlacedAt::PixelLayer(index), seen)
                 }
-                // A slice of one with a GPU render callback shows that.
-                None if split.contains(&place.id) && !drawn_by_callback(place.id) => {
+                // A slice of one with a GPU render callback shows that, and one
+                // whose first texture came amid the collection the texture.
+                None if split.contains(&place.id)
+                    && !drawn_by_callback(place.id)
+                    && !self.texture_holds.iter().any(|(id, _)| *id == place.id) =>
+                {
                     (PlacedAt::Split, true)
                 }
                 None => return None,

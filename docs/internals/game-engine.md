@@ -130,8 +130,8 @@ Pins: `render_surface/free_answers_3894_tests.rs` (wgpu's no-op backend) and
   partial frames, until damage covers the surface's ink. A window whose paints split nothing (the
   layered fallback) still offers its surfaces to the painter, for the refusal: that is how one in view
   is told from one that is not. `Presented` is only said of a placed one with `SurfacePlace::seen`: a
-  `GameViewport` out of view keeps its place, so that its frames ask for no paint, but is `Hidden` and
-  sets no pace.
+  `GameViewport` out of view that gives textures, or is a layer, keeps its place, so that its frames
+  ask for no paint, but is `Hidden` and sets no pace.
 - **Not seen** (`WindowEvent::Occluded`, minimised): nothing is presented or taken, `is_visible()` is
   false, and the thread itself frees one waiting texture of each surface a second.
 - **Closing** (`rinch_runtime/closing.rs`): hide and close send `Stop` and keep the OS window in a list

@@ -498,12 +498,17 @@ fn gpu_a_layered_viewports_cpu_frames_need_no_paint_3894() {
 /// A `GameViewport` that gives CPU frames, and whose first texture
 /// comes while the interface paints: after its paint looked, before what it
 /// places is looked up. Until the paint asked for, which shows the texture, the
-/// layer goes on with the CPU frames: another one is shown. Split, the same.
+/// layer goes on with the CPU frames: another one is shown. Split, the same;
+/// one that comes before the paint looks for textures is shown by that paint.
 #[test]
 #[ignore = "needs a GPU adapter"]
 fn gpu_a_viewport_that_changes_to_a_texture_during_a_paint_3894() {
     let _p = presenting_lock();
-    for grouped in [true, false] {
+    for (grouped, when) in [
+        (true, Point::Placing),
+        (false, Point::Placing),
+        (false, Point::Collected),
+    ] {
         let last = {
             let mut window = Window::new(grouped);
             window.submit_all((80, 80), 60);
@@ -537,7 +542,7 @@ fn gpu_a_viewport_that_changes_to_a_texture_during_a_paint_3894() {
         read_probe::set(Some(Box::new({
             let given = given.clone();
             move |point| {
-                if point == Point::Placing && !given.swap(true, Ordering::SeqCst) {
+                if point == when && !given.swap(true, Ordering::SeqCst) {
                     publish(&game, (80, 80), 90);
                 }
             }
@@ -549,13 +554,15 @@ fn gpu_a_viewport_that_changes_to_a_texture_during_a_paint_3894() {
             window.asked() > 0,
             "grouped {grouped}: a texture takes a paint"
         );
-        submit(&writer, (80, 80), 150);
-        until(
-            &shown,
-            &still,
-            &format!("grouped {grouped}: the CPU frame until then"),
-        );
-        window.paint();
+        if when == Point::Placing {
+            submit(&writer, (80, 80), 150);
+            until(
+                &shown,
+                &still,
+                &format!("grouped {grouped}: the CPU frame until then"),
+            );
+            window.paint();
+        }
         until(&shown, &last, &format!("grouped {grouped}: the texture"));
         window.stop_thread(shown);
     }
