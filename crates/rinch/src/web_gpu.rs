@@ -367,6 +367,20 @@ fn watch_for_loss(device: &wgpu::Device, generation: u64) {
 /// settled, or changed.
 fn wake_gpu_surfaces() {
     crate::render_surface::wake_gpu_surfaces();
+    if let Some(f) = ON_SETTLED.with(Cell::get) {
+        f();
+    }
+}
+
+thread_local! {
+    /// Called with the surfaces' wake: a surface worker's instance, which has
+    /// no surface. Set by it, so that a build without one links nothing of it.
+    static ON_SETTLED: Cell<Option<fn()>> = const { Cell::new(None) };
+}
+
+#[cfg(surface_worker)]
+pub(crate) fn set_on_settled(f: fn()) {
+    ON_SETTLED.with(|slot| slot.set(Some(f)));
 }
 
 // ── A surface's canvas ───────────────────────────────────────────────────────
@@ -382,6 +396,34 @@ pub(crate) enum CanvasGpu {
     /// The canvas would not take a WebGPU context (an app claimed another
     /// first): nothing is drawn on it until it is mounted again.
     Refused,
+}
+
+/// A canvas a GPU frame is drawn into.
+#[derive(Clone)]
+pub(crate) enum FrameCanvas {
+    /// One in the page.
+    Page(web_sys::HtmlCanvasElement),
+    /// One the page handed to a worker.
+    #[cfg(surface_worker)]
+    Offscreen(web_sys::OffscreenCanvas),
+}
+
+impl FrameCanvas {
+    fn size(&self) -> (u32, u32) {
+        match self {
+            Self::Page(c) => (c.width(), c.height()),
+            #[cfg(surface_worker)]
+            Self::Offscreen(c) => (c.width(), c.height()),
+        }
+    }
+
+    fn target(self) -> wgpu::SurfaceTarget<'static> {
+        match self {
+            Self::Page(c) => wgpu::SurfaceTarget::Canvas(c),
+            #[cfg(surface_worker)]
+            Self::Offscreen(c) => wgpu::SurfaceTarget::OffscreenCanvas(c),
+        }
+    }
 }
 
 /// Whether a surface's next frame must be drawn whatever its pacing: its
@@ -420,7 +462,31 @@ pub(crate) fn draw_frame(
     let Some(canvas) = surface.canvas.borrow().clone() else {
         return; // not mounted: the canvas's init asks for a frame
     };
-    let mut state = surface.web_gpu_canvas.borrow_mut();
+    draw_on_canvas(
+        &FrameCanvas::Page(canvas),
+        &surface.web_gpu_canvas,
+        gpu,
+        generation,
+        target,
+        &mut |frame| {
+            if let Some(callback) = surface.gpu_render_callback.borrow_mut().as_mut() {
+                callback(frame);
+            }
+        },
+    );
+}
+
+/// Have `draw` draw one frame into `canvas`'s current texture, whose wgpu
+/// surface is kept in `state`.
+pub(crate) fn draw_on_canvas(
+    canvas: &FrameCanvas,
+    state: &RefCell<Option<CanvasGpu>>,
+    gpu: &ExternalGpu,
+    generation: u64,
+    target: (u32, u32),
+    draw: &mut dyn FnMut(&GpuSurfaceFrame<'_>),
+) {
+    let mut state = state.borrow_mut();
     let stale = !matches!(&*state, Some(CanvasGpu::Ready { generation: g, .. }) if *g == generation)
         && !matches!(&*state, Some(CanvasGpu::Refused));
     if stale {
@@ -437,7 +503,7 @@ pub(crate) fn draw_frame(
     // The canvas's backing store is the texture's size: wgpu sizes it when it
     // configures, and rinch's ResizeObserver sizes it to the layout, which
     // passes the target when the device's limit scales it down.
-    let canvas_size = (canvas.width(), canvas.height());
+    let canvas_size = canvas.size();
     if (config.width, config.height) != target || canvas_size != target {
         config.width = target.0;
         config.height = target.1;
@@ -463,9 +529,7 @@ pub(crate) fn draw_frame(
         size: target,
         generation,
     };
-    if let Some(callback) = surface.gpu_render_callback.borrow_mut().as_mut() {
-        callback(&frame_info);
-    }
+    draw(&frame_info);
     gpu.queue.present(frame);
 }
 
@@ -494,15 +558,12 @@ fn acquire_texture(
 /// `…Srgb` view allowed as on the desktop, premultiplied alpha (the desktop
 /// draws a frame as premultiplied too), and the desktop target's usages.
 fn configure_canvas(
-    canvas: web_sys::HtmlCanvasElement,
+    canvas: FrameCanvas,
     gpu: &ExternalGpu,
     generation: u64,
     target: (u32, u32),
 ) -> CanvasGpu {
-    let surface = match gpu
-        .instance
-        .create_surface(wgpu::SurfaceTarget::Canvas(canvas))
-    {
+    let surface = match gpu.instance.create_surface(canvas.target()) {
         Ok(surface) => surface,
         Err(e) => {
             warn_refused_once(&e.to_string());

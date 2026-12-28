@@ -18,6 +18,13 @@ pub(super) fn is_worker() -> bool {
     IN_WORKER.with(Cell::get)
 }
 
+/// This thread is a worker's from here on.
+pub(crate) fn enter_worker_thread() {
+    IN_WORKER.with(|w| w.set(true));
+    // No loop runs rinch tasks or timers on this thread.
+    rinch_core::task::__enter_worker_context();
+}
+
 /// The UI side of a running worker thread.
 pub(super) struct Handle {
     tx: mpsc::Sender<Vec<u8>>,
@@ -75,9 +82,7 @@ pub(super) fn spawn<In: WorkerMessage, Out: WorkerMessage>(
     let started = std::thread::Builder::new()
         .name(format!("rinch-worker-{id}"))
         .spawn(move || {
-            IN_WORKER.with(|w| w.set(true));
-            // No loop runs rinch tasks or timers on this thread.
-            rinch_core::task::__enter_worker_context();
+            enter_worker_thread();
             let replies = Replies::<Out> {
                 sink: Sink {
                     id,
@@ -112,7 +117,7 @@ pub(super) fn spawn<In: WorkerMessage, Out: WorkerMessage>(
     Some(Handle { tx, stop })
 }
 
-fn panic_message(panic: &(dyn std::any::Any + Send)) -> String {
+pub(crate) fn panic_message(panic: &(dyn std::any::Any + Send)) -> String {
     if let Some(s) = panic.downcast_ref::<&str>() {
         (*s).to_string()
     } else if let Some(s) = panic.downcast_ref::<String>() {

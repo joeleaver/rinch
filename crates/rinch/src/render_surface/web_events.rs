@@ -256,6 +256,11 @@ pub(super) fn setup_canvas_events(
     (pointer_listeners, wheel_listener)
 }
 
+#[cfg(all(surface_worker, web_gpu))]
+fn surface_by_id(id: usize) -> Option<RenderSurfaceHandle> {
+    SURFACE_REGISTRY.with(|reg| reg.borrow().iter().find(|s| s.id == id).cloned())
+}
+
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 #[allow(clippy::type_complexity)]
 pub(super) fn setup_resize_observer(
@@ -281,6 +286,15 @@ pub(super) fn setup_resize_observer(
                 .unwrap_or(1.0);
             let width = (rect.width() * dpr).round() as u32;
             let height = (rect.height() * dpr).round() as u32;
+            #[cfg(all(surface_worker, web_gpu))]
+            let taken = surface_by_id(surface_id)
+                .and_then(|s| canvas_taker(&s))
+                .is_some_and(|taker| {
+                    taker.resized((width, height));
+                    taker.has_taken()
+                });
+            #[cfg(not(all(surface_worker, web_gpu)))]
+            let taken = false;
             if width > 0 && height > 0 {
                 // Size the canvas backing store to physical px so an app-owned
                 // GPU context renders sharp. Skip when rinch owns a 2D context for
@@ -293,7 +307,7 @@ pub(super) fn setup_resize_observer(
                         .map(|s| s.canvas_ctx.borrow().is_some())
                         .unwrap_or(false)
                 });
-                if !owns_2d_ctx {
+                if !owns_2d_ctx && !taken {
                     if canvas_for_cb.width() != width {
                         canvas_for_cb.set_width(width);
                     }

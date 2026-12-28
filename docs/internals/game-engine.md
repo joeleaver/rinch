@@ -685,7 +685,9 @@ desktop, the CPU callback's rAF loop unchanged (D6).
   --use-webgpu-adapter=swiftshader` gives an adapter, but SwiftShader loses every device a few
   frames after creation (plain JavaScript too), so the adapter half of
   `render_surface_gpu_1768` fails there; no CI job runs WebGPU until a reliable adapter (a
-  GPU runner) exists. The renewal's GPU-free half is covered without one (above). The
+  GPU runner) exists. (Chrome 159 over a software GL keeps its device while it is
+  drawn with: the options are in `surface_worker_3894.rs`, tried by hand only. After about a
+  second without a frame its GPU process goes, in plain JavaScript too.) The renewal's GPU-free half is covered without one (above). The
   "request a new device" loss path is untested: SwiftShader's loss and `destroy()` both
   report `Destroyed`.
 
@@ -904,6 +906,42 @@ Pins: `raw_input/tests` (the router's tables), `surface_map_tests.rs`,
 `rinch-web/tests/it/pointer/raw_input_3893.rs` (Chrome and Firefox, scripted
 events). Live: `examples/pointer-lock` in an isolated KWin session, Wayland and
 Xwayland.
+
+### Surface workers (#3894)
+
+`rinch::surface_worker` (feature `surface-worker`, cfg `surface_worker` in a build with
+`surface_gpu`). `steps.rs` is the same everywhere: a `SurfaceWorker` behind `dyn RunSteps`,
+given steps in order; a **due** flag says whether a frame is wanted. `mod.rs` has the handle.
+`FromWorker` is what a worker says; a thread-local map from id to receiver gives it to the
+handle, since the raw input handler and a `Link` are `Send` and hold only the id. The
+component that made the handle owns the worker (`on_cleanup` holds a strong `Rc`); with no
+owner, dropping the last handle ends it.
+
+- **Desktop** (`native.rs`): the thread waits on one condvar for steps, a request, or a
+  **watcher** call from the surface's `TextureSlot`: a texture came free, the newest was read
+  for the first time (`unread`, set by `publish`, cleared by `hold`), a mount, a size, a device
+  that came or was given up (`GpuSlot` and `set_gpu_presenting(false)` call `device_changed`). Without a device it reports
+  `NoGpu` only if there never was one or `gpu_presenting()` is false: after a loss the windows
+  wait for another first. It draws when a frame is due, or the size or
+  device is not the last frame's, and only if the newest texture has been read. Without that
+  rule it would spin: a texture replaced unread is free at once. `pool.rs` counts textures
+  alive, at most three, and every published one comes back through `take_free`, old devices'
+  too. No lock is held while app code runs. A panic is caught, reported and ends it.
+  `FinishAtExit` in `App::run` stops the threads and waits up to a second for a step to return,
+  so the process's exit does not take the driver from under one.
+- **Web, page side** (`web.rs`): `Asking` keeps everything until the worker answers `Probe`.
+  `CanDraw`: init, kept steps and the canvas go over (`Worker::give_object` posts the
+  `OffscreenCanvas`, `ToWorker::Canvas` follows it; messages keep their order). `NoGpu` or an
+  error: the worker is dropped and `in_turn.rs` runs the steps. `CanvasTaker` is how the
+  surface's mount, resize and unmount reach it; a canvas that was handed over must not be sized
+  by the page. A remount has a new `<canvas>`, handed over again.
+- **Web, worker side** (`instance.rs`): `web_gpu`'s device state, of this instance; its settle
+  hook is a thread-local `fn` set by the probe, so a build without a worker links none of it.
+  Frames are the worker's own `requestAnimationFrame`.
+- **In turn** (`in_turn.rs`): steps in a microtask, frames through the surface's GPU render
+  callback, on demand. The pixel render callback only reports that there is no device.
+- `wire.rs` is the byte codec. **A new `RawInput` variant or field goes there** (the `match` in
+  `write_input` does not compile without a variant; a field is caught by `tests/wire.rs`).
 
 ### Embed API
 

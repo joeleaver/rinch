@@ -65,6 +65,8 @@ fn new_surface_handle(id: usize, viewport_name: String, is_video: bool) -> Rende
         gpu_frame_fresh: std::rc::Rc::new(Cell::new(false)),
         #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
         web_cleanup: std::rc::Rc::new(RefCell::new(None)),
+        #[cfg(all(surface_worker, web_gpu))]
+        canvas_taker: std::rc::Rc::new(RefCell::new(None)),
         #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
         raf_running: std::rc::Rc::new(Cell::new(false)),
     }

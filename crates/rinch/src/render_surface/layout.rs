@@ -17,6 +17,8 @@ fn set_and_notify_size(surface: &RenderSurfaceHandle, width: u32, height: u32) {
         }
     };
     if changed {
+        #[cfg(all(surface_worker, feature = "gpu-renderer"))]
+        surface.texture_slot.tell_watcher();
         if let Some(cb) = surface.resize_callback.borrow_mut().as_mut() {
             cb(width, height);
         }

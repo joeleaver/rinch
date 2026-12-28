@@ -397,6 +397,107 @@ Metal the times are less exact.
 
 > **Use `rinch::wgpu` and `rinch::vello`.** rinch re-exports the exact crates it links: `rinch::wgpu` (**wgpu 30**, crates.io) and `rinch::vello` (**Vello 0.11** from `joeleaver/vello-fork` at a pinned rev, with `rinch::vello::peniko` and `rinch::vello::kurbo`). Construct every `wgpu` or Vello type you hand to rinch (`TextureView`, config features/limits, a `Scene`, colours, shapes, …) from these, instead of declaring your own `wgpu`/`vello` dependencies, so the versions can never drift. If you need an extra wgpu feature (e.g. `webgpu`), keep `wgpu = "30"` in your `Cargo.toml` with just that feature; Cargo unifies it with rinch's.
 
+### A surface on its own thread, desktop and web (`surface_worker`)
+
+A `SurfaceWorker` is your drawing as a value with four methods. rinch runs them away from the
+interface, so frames go on while the interface is busy, and the same code runs on the desktop
+and in a browser. Turn on the feature `surface-worker` (with `gpu` on the desktop):
+
+```rust
+use rinch::prelude::*;
+use rinch::surface_worker::{Next, SurfaceWorker, SurfaceWorkerContext, SurfaceWorkerHandle};
+use rinch::worker::WorkerEvent;
+
+struct Game {
+    cx: SurfaceWorkerContext<String>,
+    speed: f32,
+    angle: f32,
+    gpu: Option<Pipelines>, // yours
+}
+
+impl SurfaceWorker for Game {
+    type Init = String;     // String, Vec<u8>, (), or your own WorkerMessage
+    type Message = String;
+    type Reply = String;
+
+    fn start(level: String, cx: &SurfaceWorkerContext<String>) -> Self {
+        cx.reply(format!("loaded {level}"));
+        Game { cx: cx.clone(), speed: 1.0, angle: 0.0, gpu: None }
+    }
+
+    fn input(&mut self, input: &RawInput) {
+        if let RawInput::Button { pressed: true, .. } = input {
+            self.cx.request_lock(); // mouse look
+        }
+    }
+
+    fn message(&mut self, speed: String) {
+        self.speed = speed.parse().unwrap_or(self.speed);
+    }
+
+    fn frame(&mut self, frame: &GpuSurfaceFrame<'_>) -> Next {
+        // What was made on a device goes with it.
+        if self.gpu.as_ref().is_none_or(|g| g.generation != frame.generation) {
+            self.gpu = Some(Pipelines::new(frame.device, frame.format, frame.generation));
+        }
+        self.angle += 0.02 * self.speed;
+        let commands = self.gpu.as_ref().unwrap().draw(frame.target, frame.size, self.angle);
+        frame.submit([commands]);
+        Next::Frame // Next::Wait: draw again when something happens
+    }
+}
+
+#[component]
+fn app() -> NodeHandle {
+    let game = SurfaceWorkerHandle::<Game>::new("level-1".into());
+    let news = Signal::new(String::new());
+    game.on_event(move |event| match event {
+        WorkerEvent::Message(text) | WorkerEvent::Error(text) => news.set(text),
+        _ => {}
+    });
+    let fast = game.clone();
+    rsx! {
+        div {
+            Button { onclick: move || fast.send("4".into()), "Fast" }
+            p { {|| news.get()} }
+            div { style: "width: 640px; height: 480px;",
+                RenderSurface { surface: game.surface() }
+            }
+        }
+    }
+}
+```
+
+- **Input** is the surface's [raw input](#raw-input-one-ordered-stream), in one order with your
+  messages. What comes before the worker has started is kept for it. `SurfaceWorkerOptions`
+  sets which keys it hears.
+- **Frames** come at the screen's pace after `Next::Frame`; after `Next::Wait`, for input, a
+  message, a new size, a new device or `request_frame()`. None while the surface is unmounted,
+  has no size or is in a hidden window; one when it is back.
+- **Its life** is the component's that made it. The surface can unmount and mount again
+  meanwhile, and the worker keeps its state. Made outside a component, it lives as long as the
+  handle. `stop()` ends it.
+- **A panic** ends the worker, not the app: `on_event` gets an `Error`, `status()` is `Ended`, and
+  the last frame stays. In a Web Worker what it said is in the browser's console. (Where the steps
+  run on the page's thread a panic ends the page's instance, as always.)
+- **Data** crosses as bytes, so statics and thread-locals are not shared on the web.
+
+| | Where it runs (`status()`) | While the interface is busy |
+|---|---|---|
+| Desktop, `gpu` | `OwnThread` | Frames are drawn and shown with `App::presenter_thread(true)`; input arrives meanwhile with [`run_on_interface_thread`](interface-thread.md) |
+| Browser with WebGPU in workers | `OwnThread`: a Web Worker with an `OffscreenCanvas` | Frames are drawn and shown; input waits, as the page's thread is what hears it |
+| Browser with WebGPU on the page only | `InterfaceThread` | Nothing runs |
+| No GPU (software renderer, a browser without WebGPU) | `NoGpu`: input, messages and replies work, no frames, one `Error` event | |
+
+On the web it is a [`rinch::worker`](workers.md), with that page's conditions: no shared
+memory and no cross-origin isolation, but `wasm-bindgen --target web` glue (Trunk's) and a
+content security policy that allows `blob:` workers. **Your start function runs in the worker
+too**: return early if `rinch::worker::is_worker()`. Do not make a context on the surface's canvas
+yourself.
+
+Example: `examples/surface-worker`, one app for `cargo run` and `trunk serve`, with a button that
+keeps the interface busy.
+
 ### Submitting from your own threads
 
 An app may submit to the shared queue from any thread. Hold a guard around each submission:
@@ -2147,4 +2248,5 @@ runtime, call `ctx.set_theme(&props)`; the document restyles on its next
 - `examples/game-embed/` — Spinning cube with rinch HUD overlay (embed API)
 - `examples/gpu-surface/` — A RenderSurface drawn with wgpu through `set_gpu_render_callback`, as an element in the page, and two `GameViewport`s fed by threads (`--presenter-thread`)
 - `examples/render-surface-demo/` — Painting app with canvas and navigator (RenderSurface)
+- `examples/surface-worker/` — One app for the desktop and a browser, whose surface draws on its own thread (`surface-worker`)
 - `examples/webgpu-surface-web/` — **(web)** the `gpu-surface` triangle in a rinch DOM UI, drawn with `set_gpu_render_callback` on the page's WebGPU device (`web-gpu`)

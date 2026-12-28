@@ -141,7 +141,7 @@ rinch-editor-collab = { workspace = true, features = ["test-util"] }
 # image loader answered with. A same-origin `<iframe>` whose permissions policy
 # refuses `clipboard-write` (tests/clipboard_copy_then.rs, #1780). A
 # `BroadcastChannel` (tests/it/document/worker_1772.rs).
-web-sys = { version = "0.3", features = ["DragEventInit", "FilePropertyBag", "HtmlImageElement", "HtmlIFrameElement", "Clipboard", "BroadcastChannel"] }
+web-sys = { version = "0.3", features = ["DragEventInit", "FilePropertyBag", "HtmlImageElement", "HtmlIFrameElement", "Clipboard", "BroadcastChannel", "Worker", "MessageEvent", "console"] }
 # `rinch::worker` in a real browser (tests/it/document/worker_1772.rs). The browser's
 # message dialogs (tests/it/document/confirm_dialog_1773.rs) need no feature on wasm32
 # (#1821): `file-dialogs` stays off here so that test pins it.
@@ -174,12 +174,15 @@ word-dictionary = ["rinch-editor-core/word-dictionary"]
 # turns it on through `rinch` directly; here it builds the browser test
 # `tests/it/render_surface_gpu_1768.rs`.
 web-gpu = ["rinch/web-gpu"]
+# A surface drawn in a Web Worker (#3894): forwards to `rinch/surface-worker`.
+surface-worker = ["web-gpu", "rinch/surface-worker"]
 
 # What this package's sources read beyond its own directory, so that a pull
 # request changing those files runs this package's tests (`test-changed`,
 # docs/internals/ci.md "Tests of what changed"). `changed_crates.py` fails
 # the job when a source reads outside the package without an entry here.
 [package.metadata.ci.reads]
+"tests/it/surface_worker_3894.rs" = ["crates/rinch/tests/support/surface_worker_script.rs"]
 "tests/it/document/inner_html_char_refs_2239.rs" = ["crates/rinch-dom/tests/support/char_refs_2239.rs"]
 "tests/it/document/query_selector_1796.rs" = ["crates/rinch-dom/tests/support/query_selector_table.rs"]
 "tests/it/editor/editor_spellcheck_2862.rs" = ["crates/rinch-spell/tests/fixtures/"]
