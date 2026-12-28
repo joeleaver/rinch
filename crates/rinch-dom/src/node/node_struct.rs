@@ -479,9 +479,10 @@ pub struct Node {
     /// inherit and its own `em` lengths resolve against. The cascade's
     /// transition diff, a keyframe's underlying value and the transition and
     /// animation specs are read from this one, so a sample is never mistaken
-    /// for a change of the cascaded value. See
-    /// `RinchDocument::animation_override`.
-    pub base_style: Option<ServoArc<style::properties::ComputedValues>>,
+    /// for a change of the cascaded value. The samples are kept with it, so a
+    /// sample that comes, goes or is replaced is noticed
+    /// (`RinchDocument::animated_cascade_stale`, #3917).
+    pub base_style: Option<Box<crate::style_resolution::BaseStyle>>,
     /// This cell's or caption's place in its table (`table_layout`).
     pub table_cell: Option<Box<crate::table_layout::TableCell>>,
     /// This table's columns and spacing (`table_layout`).
