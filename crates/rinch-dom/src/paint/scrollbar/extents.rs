@@ -92,7 +92,7 @@ use crate::node::RawNodeId;
 /// carries no `overflow`).
 ///
 /// **Cost:** a box that scrolls on either axis is measured once, and asked
-/// again answers from [`KeptExtents`](super::KeptExtents) until something the
+/// again answers from what `kept.rs` holds until something the
 /// measure read may have changed; any other box is measured on every call.
 pub fn content_extents(tree: &NodeTree, node_id: RawNodeId) -> (f64, f64) {
     let measure = || content_extents_with(tree, node_id, true);
