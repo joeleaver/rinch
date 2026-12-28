@@ -360,7 +360,7 @@ impl Painter for VelloPainter {
         self.join_beneath();
     }
 
-    /// Erased from what is beneath the open clips too: see [`super::erase`].
+    /// Erased from what is beneath the open clips too: see the `erase` module.
     fn erase(&mut self, fill: Fill, transform: Affine, shape: &PaintShape) {
         self.erase_beneath(fill, transform, shape);
         crate::paint::painter::erase_in_layer(self, fill, transform, shape);

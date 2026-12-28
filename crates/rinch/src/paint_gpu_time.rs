@@ -1,5 +1,5 @@
 //! How long the GPU drew the interface's own paints (#3894): what
-//! [`paint_gpu_time`] answers, and the timestamps it comes from.
+//! [`paint_gpu_time()`] answers, and the timestamps it comes from.
 //!
 //! Vello records its passes into an encoder it submits itself, so rinch can
 //! write no timestamp around them in one submission. A paint's renders are
@@ -36,7 +36,7 @@ const SPANS: u32 = 2;
 const IN_FLIGHT: usize = 4;
 const BYTES: u64 = SPANS as u64 * 2 * wgpu::QUERY_SIZE as u64;
 
-/// What [`paint_gpu_time`] knows.
+/// What [`paint_gpu_time()`] knows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum PaintGpuTime {

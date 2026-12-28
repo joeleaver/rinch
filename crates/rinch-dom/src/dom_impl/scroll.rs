@@ -23,7 +23,7 @@ impl DomScroll for RinchDocument {
     ///
     /// The value is held to the box's range, as a browser holds it: here when
     /// the layout is current, else by the next `resolve_layout`, until which
-    /// `scroll_top()` reads what was written ([`crate::scroll_range`]).
+    /// `scroll_top()` reads what was written (the `scroll_range` module).
     ///
     /// An instant write that moves the box queues its `onscroll`
     /// ([`crate::NodeTree::queue_scroll_event`]), which the runtime fires
