@@ -76,6 +76,7 @@ impl RinchDocument {
         let style_before = self.tree.perf.get(Counter::TimeStyleNs);
         self.tree.perf.bump(Counter::LayoutResolves);
         let epoch = self.tree.invalidation.layout_epoch;
+        let shape = self.tree.hit_cache.shape_generation();
         self.resolve_layout_inner(width, height);
         self.align_table_cells();
         // Outside list markers are placed from the finished lines (#1356). An
@@ -87,6 +88,11 @@ impl RinchDocument {
             self.resolve_layout_inner(width, height);
             self.align_table_cells();
             self.place_list_markers();
+        }
+        // What the clamp measured, it measured before the cells and the
+        // markers were placed (#3934).
+        if self.tree.hit_cache.shape_generation() != shape {
+            self.tree.out_of_flow.kept_extents.forget_extents();
         }
         // Whichever way this pass went, what was written while it was owed is
         // held to the range it left (`crate::scroll_range`, #3928).

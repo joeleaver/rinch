@@ -1115,12 +1115,12 @@ page), `rinch/src/app/tests/rtl_scroll_2546_tests.rs` (wheel, bar, reveal,
 
 **Cost.** Only the in-flow boxes' margin boxes are read unrounded (the walk
 keeps them apart from its other contributions, `Measured::flow`), and that
-walk is memoized per container (`scrollbar::ExactFlow`) keyed on
+walk is memoized per container (`scrollbar::KeptExtents::flow`) keyed on
 `Invalidation::layout_epoch` — moved by a layout pass, a text-only IFC rebuild,
 `out_of_flow::replace_all` and a subtree's removal, and deliberately not by a
 paint-only restyle or a scroll (`HitCache::shape_generation` moves on every
 paint-dirty push, so a hover frame walked every row unrounded: +3.8% on
-`shell::hover_frame`). Every call makes the rounded walk it made before,
+`shell::hover_frame`). Every measure makes the rounded walk it made before,
 monomorphized so it has no per-box unrounded branch
 (`extend_with_children::<false>`), and then a lookup. Layout's clamp first
 asks the rounded in-flow measure (`content_extents_in_flow_rounded`) and
@@ -1128,6 +1128,45 @@ skips any offset more than `ROUNDED_RANGE_SLACK` (4px) inside it, so a
 relayout of a long list scrolled anywhere but its end measures nothing
 unrounded. Callgrind against main (`abs_badge_extents`, 500 rows): 143904 →
 142082; `abs_badge_relayout` unchanged.
+
+**A container's whole extents are kept too** (#3934,
+`scrollbar::KeptExtents::extents`), so a read of the range — a bar's paint, a
+wheel event, a drag, a write of `scrollTop` — with nothing changed since the
+last one walks nothing. Before, each made the rounded walk, and since #3928 so
+did every write (`abs_badge_scroll`, 500 rows: 73,393 → 169,152 instructions).
+Kept for a box that scrolls and for an `overflow: hidden` one; `scroll_height`
+of any other box walks each time. A `<textarea>` is measured each time too: its
+extent is its text, which a typed edit writes with no mutation that
+`shape_generation` counts, and it has no rows to walk. What drops them:
+
+| Change | What says so |
+|---|---|
+| A layout, a mutation, a restyle, a removal | `HitCache::shape_generation` (and `layout_epoch`, which clears the memo) |
+| A scroll of a box below that does not clip on both axes | `shape_generation`; a scroll of one that clips changes no extent |
+| A tick of a transform the extents read | `NodeTree::region_generation`, compared only by extents that read one, so an animation elsewhere drops nothing |
+| A tick that takes a transform to or from the identity | `KeptExtents::note_tick`, called by both ticks: a box at the identity is not noted as a transform read |
+| A push that changed the walk of what is below the children | `DeepOverflow::changes`: every read of a box that scrolls has that walk checked, as when every read measured (an `overflow: hidden` box does not use it) |
+| A box `resolve_layout` places after its clamp has measured (an aligned table cell's content, a list marker) | `resolve_layout` drops them before it settles the scroll writes, if anything in it invalidated |
+
+With a layout owed (`NodeTree::layout_is_current` is false) they are neither
+read nor stored: a tick or a restyle may have written a style whose boxes are
+not laid out yet. A paint-only restyle drops them although most cannot move a
+range; the paint it asks for measures them again for its bars, before the next
+write. A new way to move a box or change what `measure_content` reads, with
+none of these moving, must call `KeptExtents::forget_extents`. Pins:
+`tests/it/scroll_and_transforms/scroll_extents_kept_3934_tests.rs`, one test
+per kind of change, and the count of children measured
+(`testing::scroll_extent_children_measured`), 0 for a write at 50 and at 500
+rows. One read is not free: the first after a scroll of a scroller *inside* this
+one, whose push has the check go over this one's own children once, with none of
+them measured.
+
+A fault older than this, and left as it was: a table's cells are aligned after
+the layout's clamp may have walked what is below the children
+(`DeepOverflow`), and only a later push from below the cell has that measured
+again, so a scroller around or on a
+cell that is not aligned to the top can report the range it had with the
+content at the cell's top.
 
 Two limits. Only an in-flow box Taffy laid out directly in the scroller is
 read unrounded: an absolute, hoisted, `sticky` or `relative`-offset or

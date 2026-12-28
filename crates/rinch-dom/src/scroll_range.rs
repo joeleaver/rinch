@@ -22,6 +22,14 @@
 //! extent less the client size, therefore stands for the end itself and
 //! settles at the new one. So does an infinite value.
 //!
+//! **Cost.** The range is made from the box's extents, which are kept until
+//! something they were measured from may have changed
+//! (`paint::scrollbar::KeptExtents`, #3934). So with the layout current a
+//! write measures the content only if nothing has since that change: a paint
+//! of the box's bars, a wheel event over it or another write measures it for
+//! the rest. With a layout owed a write measures nothing (but an infinite
+//! one, which reads the end the box has now).
+//!
 //! A write's `onscroll` waits with it: whether the box moved is known once the
 //! offset has settled, against where it was before the first write.
 
@@ -202,7 +210,10 @@ impl NodeTree {
         let Some(node) = self.get(id) else { return };
         let before = node.scroll_offset;
         let settled = self.layout_is_current() && self.has_box(id);
-        let range = self.scroll_range(id);
+        // Only where it is used: with a layout owed the extents are measured
+        // afresh, for a range the value is not held to.
+        let to_end = [left, top].iter().flatten().any(|v| v.is_infinite());
+        let range = (settled || to_end).then(|| self.scroll_range(id)).flatten();
         let mut offset = before;
         let mut aims = [None, None];
         for (axis, value) in [left, top].into_iter().enumerate() {
