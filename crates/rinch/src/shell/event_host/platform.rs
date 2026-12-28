@@ -20,7 +20,6 @@ use winit::monitor::MonitorHandle;
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::{Window, WindowAttributes, WindowPositioner};
 
-#[cfg(any(freedesktop, feature = "gpu-renderer"))]
 use super::ask_window;
 use super::facts::HostMonitor;
 #[cfg(freedesktop)]

@@ -82,6 +82,10 @@ impl std::fmt::Display for LoopGone {
 }
 
 /// What a thread is to the seam.
+#[cfg_attr(
+    not(feature = "windowing"),
+    allow(dead_code, reason = "only a program with windows has two threads")
+)]
 #[derive(Clone, Copy)]
 pub(crate) enum Role {
     /// The interface and the event loop share this thread, or it is neither
@@ -123,6 +127,10 @@ pub(crate) fn role_for_test() -> Role {
 }
 
 /// Make the calling thread `role`.
+#[cfg_attr(
+    not(feature = "windowing"),
+    allow(dead_code, reason = "only a program with windows has two threads")
+)]
 pub(crate) fn set_role(role: Role) {
     ROLE.with(|r| r.set(role));
 }
@@ -246,7 +254,7 @@ impl<'a> EventSide<'a> {
 #[cfg(feature = "windowing")]
 impl EventSide<'_> {
     /// [`EventHost::tell_presenter`], as the relay calls it.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "gpu-renderer"))]
     pub(crate) fn tell_presenter(&mut self, id: WindowId, event: &winit::event::WindowEvent) {
         self.host.tell_presenter(id, event);
     }

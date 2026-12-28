@@ -31,6 +31,10 @@ impl std::fmt::Debug for Queue {
     }
 }
 
+#[cfg_attr(
+    not(feature = "windowing"),
+    allow(dead_code, reason = "only a program with windows has two threads")
+)]
 impl Queue {
     /// The queue of the calling thread, which is the event thread. It lives
     /// as long as the process: a thread-local dropped at any thread's end may
