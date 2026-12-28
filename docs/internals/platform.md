@@ -2892,16 +2892,44 @@ it outside the wasm heap. `generate_theme_css_string` and
   its object store only in `onupgradeneeded`, which an existing database never
   fires: a second store name in one database is never created
   (`rinch-storage/tests/idb.rs::a_second_store_in_an_existing_database_is_not_created`).
-- **Owner-only `FsStore` files** (#1819, `crates/rinch-storage/src/native.rs`):
+- **Owner-only `FsStore` files** (#1819, `crates/rinch-storage/src/native/files.rs`):
   on Unix each `put`'s temp file is opened `create_new` with mode `0600`
   (`OpenOptionsExt::mode`, so the mode is there from creation and the umask
   can only narrow it), then renamed into place, so a file written with another
   mode is replaced by a `0600` one at its next `put`; `FsStore::open` creates
   missing directories with `DirBuilder` mode `0700` and leaves an existing
   base alone; `open_app_store` `chmod`s its own store directory to `0700`
-  (`native::restrict_dir`), which covers files not written since. Windows:
+  (`native::files::restrict_dir`), which covers files not written since. Windows:
   nothing set, the parent's inherited ACL applies. Pin, its own binary because
   it sets the process umask to 0: `rinch-storage/tests/owner_only_1819.rs`.
+- **`FsStore`'s worker thread** (#3936, `crates/rinch-storage/src/native/worker.rs`):
+  one thread for the process, started by the first operation and never ended,
+  runs every store's file work from one queue. One queue rather than one per
+  directory: it gives a single order without having to tell when two paths are
+  one directory, and costs that a slow disk holds up stores on other disks. An
+  operation is queued by its future's first poll; the job owns all it needs, so
+  dropping the future changes nothing. Each job runs under `catch_unwind` (a
+  panic is a `StorageError::Io`), and so does the wake, which is called on the
+  worker: `spawn_local`'s waker only queues a poll on the task's `HostThread`, so
+  any interface thread is woken. `finish_writes` counts writes started and
+  finished and waits for those started before it; the count moves before the wake,
+  so it never needs the thread that waits. An `atexit` handler registered with the
+  thread calls it with a 10 s limit. That covers `main` returning and, except on
+  Windows (`ExitProcess` ends the other threads first), `std::process::exit`. It
+  does not cover `_exit`, which `interface_thread::end_process` uses for a stuck
+  interface: that comes 5 s or more after the interface last answered, so what it
+  had started has normally finished. The handler does nothing in a forked child,
+  which has no worker, and `finish_writes` on the worker itself never waits (a
+  waker or a panic hook that ends the process would wait for its own thread).
+  Handlers run last registered first, so a graphics driver loaded after the first
+  operation is taken apart before the wait, while other threads may still draw;
+  `finish_writes` before `std::process::exit` avoids that. `FsStore::open` and
+  `open_app_store` still make their directory on the calling thread.
+  `rinch-storage` does not depend on
+  `rinch-core`, so it cannot run tasks `spawn_local` has not polled yet: a save
+  spawned in the very handler that ends the app is not waited for (documented on
+  `finish_writes`). Pins: `rinch-storage/tests/worker_3936.rs`, where a FIFO in
+  the store's directory is the slow disk, and the worker's unit tests.
 
 ### Audio DSP output (#1963)
 

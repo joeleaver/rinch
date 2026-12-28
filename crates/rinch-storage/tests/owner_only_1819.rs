@@ -17,16 +17,8 @@ use std::path::Path;
 
 use rinch_storage::{FsStore, Store};
 
-fn block_on<F: std::future::Future>(fut: F) -> F::Output {
-    // Every `FsStore` future resolves on its first poll.
-    let waker = std::task::Waker::noop();
-    let mut cx = std::task::Context::from_waker(waker);
-    let mut fut = std::pin::pin!(fut);
-    match fut.as_mut().poll(&mut cx) {
-        std::task::Poll::Ready(v) => v,
-        std::task::Poll::Pending => panic!("an FsStore future did not resolve at once"),
-    }
-}
+mod support;
+use support::block_on;
 
 fn mode(p: &Path) -> u32 {
     std::fs::metadata(p).unwrap().permissions().mode() & 0o777
