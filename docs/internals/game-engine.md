@@ -71,7 +71,7 @@ later instead of handing it back, or a producer's loop would never end.
 Pins: `render_surface/free_answers_3894_tests.rs` (wgpu's no-op backend) and
 `shell/rinch_runtime/paint/free_answers_3894_tests.rs` (`gpu_`, lavapipe).
 
-**The presenter thread** (#3894, stage P3 of `docs/design/interface-threads.md`; off by default,
+**The presenter thread** (#3894, stages P3 and P4 of `docs/design/interface-threads.md`; off by default,
 `App::presenter_thread`, a process-wide choice in `shell/presenter_choice.rs`). With it a window's
 `WindowPresenter`, and so its `wgpu::Surface`, moves to a thread (`shell/presenter/thread.rs`):
 - **To the thread:** `Mailbox`, one place per message, the newest wins. Never call wgpu or the app,

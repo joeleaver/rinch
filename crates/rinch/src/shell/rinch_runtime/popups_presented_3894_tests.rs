@@ -293,10 +293,11 @@ fn a_close_at_the_end_of_a_turn_arms_its_wake() {
     runtime.close_soon(WindowRole::Other(sub));
     runtime.about_to_wait(&event_loop);
     assert_eq!(closing::old_popups(), OldPopups::Going, "closed, and stuck");
-    let ControlFlow::WaitUntil(at) = event_loop.control_flow.get() else {
-        panic!("nothing wakes the loop");
-    };
-    assert!(at <= closing::deadline().unwrap());
+    let give_up = closing::deadline().unwrap();
+    assert_eq!(
+        event_loop.control_flow.get(),
+        ControlFlow::WaitUntil(give_up)
+    );
     drop(sub_shown.pictures);
     drop(runtime);
     crate::popup::set_supported(false);
