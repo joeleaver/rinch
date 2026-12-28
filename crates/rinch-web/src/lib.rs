@@ -171,7 +171,8 @@ pub use rinch_editor_view::{
     ImageInputSource, KeyBindError, KeyBinding, LinkClick, LinkHover, LinkSpan, MarginAnchor,
     MarginAssoc, MarginAt, MarginLine, NODE_VIEW_ATTR, NodeViewCtx, NodeViewRegistration,
     NodeViewRender, NodeViewSpec, OVERLAY_SLOT_ATTR, ScrollAlign, SelectionAnchor, TabBehavior,
-    clear_image_source, create_editor, history_now_ms, host_is_macos, set_image_source,
+    clear_image_source, create_editor, create_editor_with_schema, history_now_ms, host_is_macos,
+    set_image_source,
 };
 
 // Collaborative editing (M9), behind the `collaboration` feature. The collab methods

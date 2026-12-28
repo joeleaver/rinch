@@ -245,3 +245,50 @@ fn handle_clones_share_one_editor() {
 }
 
 // ── Clipboard (copy / cut / paste) ───────────────────────────────────────
+
+/// A mark type of the app's own (`MarkSpan`) is drawn as its span; one that names itself in
+/// `excludes` is replaced, never doubled, when it is set again with other attributes.
+#[test]
+fn an_apps_own_mark_is_drawn_and_replaced() {
+    use rinch_editor_core::schema::{AttrSpec, MarkSpan, MarkSpec};
+    use rinch_editor_core::{AttrValue, Attrs, Mark};
+    let size = MarkSpec::builder("size")
+        .attr("step", AttrSpec::required())
+        .excludes("size")
+        .span(MarkSpan {
+            write: |a| Some(vec![("data-step", a.get_str("step")?.to_string())]),
+            read: |_| None,
+        })
+        .build();
+    let s = Rc::new(Schema::starter_kit_builder().mark("size", size).build());
+    let h = mount_with(s.clone(), doc_node(&s, vec![para(&s, "abcd")]));
+    let set = |step: &str| {
+        h.handle.update(|state| {
+            let mt = state.schema().mark_type("size")?.clone();
+            let mut tr = state.tr();
+            tr.add_mark(
+                1,
+                5,
+                Mark::new(mt, Attrs::from_iter([("step", AttrValue::from(step))])),
+            )
+            .ok()?;
+            Some(tr)
+        })
+    };
+    assert!(set("big"));
+    assert!(set("huge"));
+    let doc = h.handle.doc();
+    assert_eq!(
+        doc.child(0).child(0).marks().len(),
+        1,
+        "replaced, not added beside it"
+    );
+    let p = children(&h, h.container_id)[0];
+    let span = children(&h, p)[0];
+    assert_eq!(tag(&h, span).as_deref(), Some("span"));
+    assert_eq!(text(&h, span).as_deref(), Some("abcd"));
+    assert_eq!(
+        h.doc.borrow().get_attribute(span, "data-step").as_deref(),
+        Some("huge")
+    );
+}

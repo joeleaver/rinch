@@ -94,7 +94,16 @@ use rinch_editor_core::{Node, Plugin, Schema, default_plugins};
 /// (#2210), as in a Chrome `contenteditable`:
 /// [`EditorHandle::set_markdown_shortcuts`] turns them on.
 pub fn create_editor() -> EditorHandle {
-    let schema = Rc::new(Schema::starter_kit());
+    create_editor_with_schema(Rc::new(Schema::starter_kit()))
+}
+
+/// [`create_editor`] over an app's own schema: [`Schema::starter_kit_builder`] with node
+/// or mark types added to it. A schema that lacks what the editor starts with (`doc`
+/// holding a `paragraph`) panics here.
+///
+/// Every peer of a shared document must know the types the others write: a session that
+/// receives a mark type its schema lacks is refused loudly, as any unknown type is.
+pub fn create_editor_with_schema(schema: Rc<Schema>) -> EditorHandle {
     let empty = empty_doc(&schema);
     let handle = EditorHandle::unmounted(schema, empty, editor_plugins());
     spellcheck::watch_for_dictionaries(&handle);
