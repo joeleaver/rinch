@@ -54,7 +54,7 @@ runs:
         for target in aarch64-apple-darwin x86_64-apple-darwin; do
           echo "::group::$target"
           cargo clippy -p rinch --target "$target" \
-            --features desktop,gpu,components,theme,file-dialogs,clipboard,system-tray,notifications \
+            --features desktop,gpu,components,theme,file-dialogs,clipboard,system-tray,notifications,surface-worker \
             -- -D warnings
           cargo clippy -p rinch --target "$target" --no-default-features \
             --features desktop,components,theme -- -D warnings

@@ -343,7 +343,7 @@ overlays, the colour-scheme portal; #3723), the tokio, ksni and x11rb dependency
 tree names them together, and of the two with a prebuilt standard library (OpenBSD's and
 DragonFly's are tier 3) one target is enough to catch a Linux-only API. It checks `rinch --lib
 --tests` in three feature sets: the default features with every optional one rinch supports
-there (`system-tray,components,theme,file-dialogs,clipboard,a11y,video,html,notifications,global-hotkeys`), the bare default
+there (`system-tray,components,theme,file-dialogs,clipboard,a11y,video,html,notifications,global-hotkeys,surface-worker`), the bare default
 features, and the bare `windowing` (`--no-default-features`), where a helper only an optional
 feature calls goes unused. The default `desktop` builds there since muda 0.22 (#3716; muda has
 had a GTK 3 backend on the BSDs since 0.17.2). `notifications` and `global-hotkeys` run Linux's
@@ -359,7 +359,7 @@ installed):
 rustup target add x86_64-unknown-freebsd
 export PKG_CONFIG_ALLOW_CROSS=1
 cargo clippy -p rinch --lib --tests --target x86_64-unknown-freebsd \
-  --features system-tray,components,theme,file-dialogs,clipboard,a11y,video,html,notifications,global-hotkeys \
+  --features system-tray,components,theme,file-dialogs,clipboard,a11y,video,html,notifications,global-hotkeys,surface-worker \
   -- -D warnings
 cargo clippy -p rinch --lib --tests --target x86_64-unknown-freebsd -- -D warnings
 cargo clippy -p rinch --lib --tests --target x86_64-unknown-freebsd --no-default-features \
@@ -379,7 +379,7 @@ cache, as for `check-freebsd`. Locally:
 ```bash
 rustup target add x86_64-pc-windows-msvc
 cargo clippy -p rinch --lib --tests --target x86_64-pc-windows-msvc \
-  --features system-tray,components,theme,file-dialogs,clipboard,a11y,video,html,notifications,global-hotkeys \
+  --features system-tray,components,theme,file-dialogs,clipboard,a11y,video,html,notifications,global-hotkeys,surface-worker \
   -- -D warnings
 cargo clippy -p rinch --lib --tests --target x86_64-pc-windows-msvc -- -D warnings
 cargo clippy -p rinch --lib --tests --target x86_64-pc-windows-msvc --no-default-features \

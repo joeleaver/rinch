@@ -928,7 +928,8 @@ owner, dropping the last handle ends it.
   alive, at most three, and every published one comes back through `take_free`, old devices'
   too. No lock is held while app code runs. A panic is caught, reported and ends it.
   `FinishAtExit` in `App::run` stops the threads and waits up to a second for a step to return,
-  so the process's exit does not take the driver from under one.
+  so the process's exit does not take the driver from under one. Not at an end that never
+  returns to it: a stuck interface, or `App::run` on macOS quit from the application menu.
 - **Web, page side** (`web.rs`): `Asking` keeps everything until the worker answers `Probe`.
   `CanDraw`: init, kept steps and the canvas go over (`Worker::give_object` posts the
   `OffscreenCanvas`, `ToWorker::Canvas` follows it; messages keep their order). `NoGpu` or an

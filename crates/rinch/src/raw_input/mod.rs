@@ -312,8 +312,9 @@ impl RenderSurfaceHandle {
     /// ordered stream, before the interface acts on them.
     ///
     /// - The handler returns nothing and must not block: one that takes over
-    ///   4 ms is logged, once. It runs on the interface's thread today and
-    ///   will run on the event thread, so it must be `Send`; hand the events
+    ///   4 ms is logged, once. It runs on the thread that hears the window's
+    ///   events: the interface's own, or the process's main thread with
+    ///   `run_on_interface_thread`. So it must be `Send`; hand the events
     ///   to the game through a channel or an atomic.
     /// - What the raw stream carries the surface's ordinary
     ///   [`set_event_handler`](Self::set_event_handler) handler no longer

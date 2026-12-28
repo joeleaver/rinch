@@ -1418,7 +1418,8 @@ macOS. The process's main thread
 becomes the event thread; `rinch-interface` runs `build` and the whole `RinchRuntime`,
 over the stand-ins above. **The event thread never waits for another of rinch's
 threads.** The interface may wait for the event thread (round trips) and, 2 s at most,
-for a presenter; a presenter waits for neither.
+for a presenter; a presenter waits for neither. At its end it also waits, 1 s at most, for
+surface workers in a step (`FinishAtExit`; `game-engine.md` "Surface workers").
 
 | File | What |
 |---|---|

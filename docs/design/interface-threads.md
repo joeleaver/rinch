@@ -143,6 +143,7 @@ the event thread.
 ```
 interface ──may wait──► event       (round trips below, bounded where possible)
 interface ──may wait──► presenter   (stop, screenshot; at most 2 s)
+interface ──may wait──► surface workers (at its end, at most 1 s)
 presenter ──waits only──► its mailbox, the GPU driver, #3891's gate
 event     ──never waits for──► interface or presenter
 ```
@@ -1120,7 +1121,7 @@ guide, and leaves every perf baseline unchanged unless stated.
   - The relay takes the Windows touchpad's gestures, which the interface's thread
     could never see.
   - Blocking dialogs left the event thread (see [Calls that answer at
-    once](#calls-that-answer-at-once)).
+    once](#calls-that-answer-at-once-today)).
   - macOS gives a drag that enters again the id it had, so the two threads count
     entries.
   - `drag_window` on macOS needs a press of its own when AppKit's current event has
