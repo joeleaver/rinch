@@ -5,10 +5,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread::JoinHandle;
 
+use winit::dpi::PhysicalSize;
 use winit::event_loop::ActiveEventLoop;
 use winit::window::Window;
 
-use super::facts::{Redraws, SharedMonitors};
+use super::facts::{Redraws, SharedMonitors, WindowFacts};
 use super::window::Parts;
 use super::{EventHost, EventSide, HostWindow, Queue, Role, role, set_role};
 
@@ -108,14 +109,23 @@ pub(crate) fn os_window(window: Box<dyn Window>) -> Box<dyn Window> {
     ))
 }
 
+/// What the event thread owes the interface for the stand-in `window` now: the
+/// sizes granted to a posted request, and the facts that go with an event.
+pub(crate) fn mail_of(window: &dyn Window) -> (Vec<PhysicalSize<u32>>, WindowFacts) {
+    let id = window.id();
+    let mail = super::ask_event_thread(move |side| {
+        let sizes = side.host.take_resized().into_iter().map(|(_, size)| size);
+        Some((sizes.collect(), side.host.facts(id)?))
+    });
+    mail.expect("the event thread runs").expect("a window")
+}
+
 /// The OS changed the window behind `window`: send its facts, as the event
 /// thread does with the event that says so. Nothing for a real window.
 #[cfg(feature = "a11y")]
 pub(crate) fn os_changed(window: &dyn Window) {
-    use super::{WindowFacts, ask_window};
     if let Some(stand_in) = window.cast_ref::<HostWindow>() {
-        let facts = ask_window(window, WindowFacts::read).expect("the event thread runs");
-        stand_in.update(facts);
+        stand_in.update(mail_of(window).1);
     }
 }
 

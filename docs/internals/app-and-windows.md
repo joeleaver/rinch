@@ -1479,9 +1479,16 @@ its requests, since a shared-memory buffer carries no sync points.
 compositor after the frame that needed it. Two are round trips for that reason:
 - `platform::set_input_region` with `commit: false` on Wayland. The region is staged for
   the present that follows; posted, it went out a commit later.
-- `resize_window_now`, for a content-sized window's new size. The new content was
-  painted once at the old size and shown stretched. The granted size is also still sent as a
-  `SurfaceResized`, because mail already on its way carries the facts from before.
+- `resize_window`, for a content-sized window's new size and a layer surface's turn. The
+  new content was painted once at the old size and shown stretched. A size granted at once
+  is the caller's to handle, as with one thread, and no `SurfaceResized` follows. Mail
+  already on its way has the size from before: it carries fewer `WindowFacts::grants`,
+  so its facts and its `SurfaceResized` are skipped (`RinchRuntime::window_news`). Handled
+  late, it would pass for the compositor's answer to the last ask and limit the content's size to it.
+
+**A file drag is accepted in the turn that asks for its files** (`HostLoop`). A source may
+drop as soon as it hears the drag is accepted, and winit ends a drop nobody has asked the data
+of. The runtime accepts and asks in two calls, so the stand-in keeps the first until the second.
 
 **A closed popup ends the queue's run** (`Queue::run`). winit takes a popup down only at the
 end of its loop's iteration, and one made before that is a protocol error. The runtime
@@ -1514,10 +1521,10 @@ ways with the software renderer: activation tokens and raising (sway, KWin), foc
 method (sway, labwc), first-frame scale and input regions (sway), layer surfaces (KWin),
 geometry over hides (Xvfb, KWin), popup menus (sway, labwc, KWin).
 
-**Accessibility and the tray in one build** (with an interface thread or without): `ksni` puts the
-build's zbus in its tokio mode, and `accesskit_unix`, built for async-io, then panics on its
+**Accessibility with the tray or `file-dialogs` in one build** (an interface thread or not): `ksni` and
+rfd put the build's zbus in its tokio mode, and `accesskit_unix`, built for async-io, then panics on its
 own thread, so a screen reader gets nothing. The services test checks accessibility in
-a build without `system-tray`.
+a build without either.
 
 ### Pointer lock and raw motion (#2092)
 

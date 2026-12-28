@@ -12,7 +12,7 @@ use winit::window::WindowId;
 
 use super::ending::{Ending, Watch};
 use super::mail::{Mail, ToInterface};
-use crate::shell::event_host::{EventHost, EventSide, LoopFacts, Queue, WindowFacts, raw::RawTold};
+use crate::shell::event_host::{EventHost, EventSide, LoopFacts, Queue, raw::RawTold};
 
 pub(super) struct Relay {
     pub(super) host: EventHost,
@@ -45,9 +45,9 @@ impl Relay {
     fn send_window_event(&mut self, id: WindowId, event: WindowEvent) {
         self.host.tell_presenter(id, &event);
         let facts = changes_facts(&event)
-            .then(|| self.host.window(id))
+            .then(|| self.host.facts(id))
             .flatten()
-            .map(|window| Box::new(WindowFacts::read(window)));
+            .map(Box::new);
         self.mail.send(ToInterface::Window(id, event, facts));
     }
 

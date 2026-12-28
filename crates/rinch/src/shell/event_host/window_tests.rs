@@ -7,11 +7,11 @@ use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use winit::window::*;
 
 use super::platform::{self, WindowSystem};
-use super::test_host::{TestHost, os_window};
+use super::test_host::{TestHost, mail_of, os_window};
 use super::test_window::{Calls, TestWindow, take};
 use super::{
-    HostWindow, WindowFacts, ask_event_thread, ask_window, on_window, resize_window,
-    resize_window_now,
+    HostWindow, WindowFacts, ask_event_thread, ask_window, on_event_thread, on_window,
+    resize_window, update_facts,
 };
 
 /// How a stand-in answers.
@@ -361,49 +361,71 @@ fn an_ime_request_is_judged_by_the_ones_before_it() {
     );
 }
 
-/// winit sends no `SurfaceResized` for a size it grants at once. The
-/// interface could not be told, so the event thread is: it owes the event.
+/// winit sends no `SurfaceResized` for a size it grants at once. An interface
+/// that posted the request could not be told, so the event thread is: it owes
+/// the event.
 #[test]
 fn a_size_granted_at_once_is_owed_as_an_event() {
     let _host = TestHost::start();
     let (window, _) = stand_in();
     let size = PhysicalSize::new(10, 20);
     assert_eq!(window.request_surface_size(size.into()), None);
-    let granted = resize_window(&*window, |_| Some(PhysicalSize::new(1, 2)));
-    assert_eq!(granted, None);
-    assert_eq!(resize_window(&*window, |_| None), None);
     let owed = || ask_event_thread(|side| side.host.take_resized()).unwrap();
-    let id = window.id();
-    assert_eq!(
-        owed(),
-        [
-            (id, PhysicalSize::new(700, 500)),
-            (id, PhysicalSize::new(1, 2))
-        ]
-    );
-    assert_eq!(owed(), [], "once each");
+    assert_eq!(owed(), [(window.id(), PhysicalSize::new(700, 500))]);
+    assert_eq!(owed(), [], "once");
     // A real window's answer is the caller's, as it always was.
     let real = TestWindow::default();
     let now = resize_window(&real, move |w| w.request_surface_size(size.into()));
     assert_eq!(now, Some(PhysicalSize::new(700, 500)));
 }
 
-/// A frame that needs the new size waits for it: the stand-in answers it, has
-/// it from then on, and the event is owed all the same.
+/// A frame that needs the new size waits for it. The stand-in has it from then
+/// on, against mail that was on its way, and no event says it, or one posted
+/// before it, again.
 #[test]
-fn a_size_waited_for_is_answered_and_known() {
+fn a_size_waited_for_is_known_at_once_and_for_good() {
     let _host = TestHost::start();
     let (window, _) = stand_in();
-    let granted = resize_window_now(&*window, |_| Some(PhysicalSize::new(1, 2)));
-    assert_eq!(granted, Some(PhysicalSize::new(1, 2)));
-    let owed = ask_event_thread(|side| side.host.take_resized()).unwrap();
-    assert_eq!(owed, [(window.id(), PhysicalSize::new(1, 2))]);
-    // One that waits for the compositor is owed by it, not by us.
-    assert_eq!(resize_window_now(&*window, |_| None), None);
-    assert_eq!(
-        ask_event_thread(|side| side.host.take_resized()).unwrap(),
-        []
-    );
+    let (_, mail) = mail_of(&*window);
+    let asked = PhysicalSize::new(10, 20);
+    let granted = PhysicalSize::new(700, 500);
+    assert_eq!(window.request_surface_size(asked.into()), None);
+    let now = resize_window(&*window, move |w| w.request_surface_size(asked.into()));
+    assert_eq!(now, Some(granted));
+    assert_eq!(window.surface_size(), granted);
+    let (owed, since) = mail_of(&*window);
+    assert_eq!(owed, []);
+    assert!(!update_facts(&*window, mail), "older");
+    assert_eq!(window.surface_size(), granted);
+    assert!(update_facts(&*window, since), "read since");
+    // One that waits for the compositor: its event will say.
+    assert_eq!(resize_window(&*window, |_| None), None);
+}
+
+/// A region for the frame that follows is set when the call returns: the frame
+/// is presented from another thread, and would overtake it. One with a commit
+/// of its own is not waited for.
+#[cfg(freedesktop)]
+#[test]
+fn a_region_for_the_next_frame_is_waited_for() {
+    let _host = TestHost::start();
+    for commit in [false, true] {
+        let mut window = TestWindow::default();
+        window.wayland = true;
+        let window = os_window(Box::new(window));
+        assert_eq!(platform::window_system_of(&*window), WindowSystem::Wayland);
+        let (returned, has_returned) = std::sync::mpsc::channel();
+        let (say, waited) = std::sync::mpsc::channel();
+        // The event thread is held before it can come to the region, until the
+        // call has returned, or for as long as says that it waits.
+        on_event_thread(move |_| {
+            let limit = std::time::Duration::from_millis(300);
+            say.send(has_returned.recv_timeout(limit).is_err()).unwrap();
+        });
+        platform::set_input_region(&*window, None, None, commit);
+        returned.send(()).ok();
+        assert_eq!(waited.recv().unwrap(), !commit, "commit: {commit}");
+    }
 }
 
 /// Dropping the stand-in drops the window on its own thread, after what was

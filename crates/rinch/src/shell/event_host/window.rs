@@ -84,9 +84,16 @@ impl HostWindow {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The facts that came with an event, before the event is handled.
-    pub(crate) fn update(&self, facts: WindowFacts) {
-        self.state().facts = facts;
+    /// The facts that came with an event, before the event is handled. `false`,
+    /// and nothing changes, when they were read before a size this stand-in was
+    /// granted since.
+    pub(crate) fn update(&self, facts: WindowFacts) -> bool {
+        let mut state = self.state();
+        let news = facts.grants >= state.facts.grants;
+        if news {
+            state.facts = facts;
+        }
+        news
     }
 
     pub(super) fn system(&self) -> WindowSystem {
@@ -153,10 +160,10 @@ impl HostWindow {
         });
     }
 
-    /// [`Self::post_resize`], waiting for the answer: the stand-in has the
-    /// size granted at once from here on. The event is sent all the same, with
-    /// its facts: mail already on its way still tells the size before.
-    pub(super) fn resize_now(
+    /// [`Self::ask`] for a change of size: the stand-in has one granted at once
+    /// from here on, whatever mail is still on its way
+    /// ([`WindowFacts::grants`]), and no event comes for it.
+    pub(super) fn resize(
         &self,
         f: impl FnOnce(&dyn Window) -> Option<PhysicalSize<u32>> + Send + 'static,
     ) -> Option<PhysicalSize<u32>> {
@@ -164,11 +171,9 @@ impl HostWindow {
         let (size, facts) = self
             .queue
             .ask(move |side| {
-                let window = side.host.windows.get(&id)?;
-                let size = f(&**window)?;
-                let facts = WindowFacts::read(&**window);
-                side.host.resized.push((id, size));
-                Some((size, facts))
+                let size = f(side.host.window(id)?)?;
+                side.host.granted_to_waiting(id, size);
+                Some((size, side.host.facts(id)?))
             })
             .ok()??;
         self.update(facts);

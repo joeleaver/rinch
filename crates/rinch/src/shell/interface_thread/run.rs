@@ -80,8 +80,8 @@ fn turn_of(
                 runtime.monitors_changed(event_loop);
             }
             (ToInterface::Window(id, event, facts), Some(event_loop)) => {
-                if let Some(facts) = facts {
-                    runtime.update_window_facts(id, *facts);
+                if !runtime.window_news(id, facts.map(|facts| *facts), &event) {
+                    continue;
                 }
                 match event {
                     WindowEvent::RedrawRequested => event_loop.redraws().ask(id),

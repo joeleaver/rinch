@@ -28,6 +28,10 @@ pub(crate) struct TestWindow {
     /// It grabs the pointer when asked, and counts it.
     pub(super) grabs: Option<Arc<Mutex<Grabs>>>,
     pub(super) kind: WindowType,
+    /// Its handle is a Wayland surface's, not a Windows window's.
+    pub(super) wayland: bool,
+    /// The size it granted last.
+    pub(super) granted: Mutex<Option<PhysicalSize<u32>>>,
 }
 
 /// How often a [`TestWindow::that_grabs`] took the pointer and gave it back.
@@ -111,12 +115,15 @@ impl Window for TestWindow {
     }
     fn surface_size(&self) -> PhysicalSize<u32> {
         self.asked("surface_size");
-        PhysicalSize::new(640, 480)
+        let granted = *self.granted.lock().unwrap();
+        granted.unwrap_or(PhysicalSize::new(640, 480))
     }
     fn request_surface_size(&self, size: Size) -> Option<PhysicalSize<u32>> {
         self.asked("request_surface_size");
         self.given(&size);
-        Some(PhysicalSize::new(700, 500))
+        let size = PhysicalSize::new(700, 500);
+        *self.granted.lock().unwrap() = Some(size);
+        Some(size)
     }
     fn outer_size(&self) -> PhysicalSize<u32> {
         self.asked("outer_size");
@@ -329,8 +336,14 @@ impl rwh_06::HasDisplayHandle for TestWindow {
 impl rwh_06::HasWindowHandle for TestWindow {
     fn window_handle(&self) -> Result<rwh_06::WindowHandle<'_>, rwh_06::HandleError> {
         // An HWND that is only a number here: what `win32_hwnd` reads.
-        let raw = rwh_06::Win32WindowHandle::new(std::num::NonZeroIsize::new(77).unwrap());
+        let hwnd = rwh_06::Win32WindowHandle::new(std::num::NonZeroIsize::new(77).unwrap());
+        let surface = rwh_06::WaylandWindowHandle::new(std::ptr::NonNull::dangling());
+        let raw = if self.wayland {
+            surface.into()
+        } else {
+            hwnd.into()
+        };
         // SAFETY: nothing in these tests uses it as a window.
-        Ok(unsafe { rwh_06::WindowHandle::borrow_raw(raw.into()) })
+        Ok(unsafe { rwh_06::WindowHandle::borrow_raw(raw) })
     }
 }

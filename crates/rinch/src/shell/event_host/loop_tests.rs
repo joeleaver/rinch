@@ -136,6 +136,8 @@ impl ActiveEventLoop for FakeLoop {
             given: Default::default(),
             grabs: None,
             kind: Default::default(),
+            wayland: false,
+            granted: Default::default(),
         }))
     }
     fn create_custom_cursor(
@@ -399,12 +401,26 @@ fn a_file_drag_is_asked_of_the_event_loop() {
         Err(TransferError::UnknownTransfer(id)) if id == other
     ));
     assert!(event_loop.data_transfer(other).is_err());
-    let copy = [DndAction::Copy];
-    assert!(event_loop.set_valid_dnd_actions(DRAG, &copy).is_ok());
     event_loop.listen_device_events(DeviceEvents::Never);
     ask_event_thread(|_| ()).unwrap();
-    assert_eq!(*asked.actions.lock().unwrap(), copy);
     assert_eq!(*asked.devices.lock().unwrap(), [DeviceEvents::Never]);
+}
+
+/// A source that hears the drag is accepted may drop at once, and a drop finds
+/// its files only if they were asked for by then: the event loop hears of both
+/// in one turn.
+#[test]
+fn a_file_drag_is_accepted_when_its_files_are_asked_for() {
+    let (_host, event_loop, asked) = start();
+    let copy = [DndAction::Copy];
+    assert!(event_loop.set_valid_dnd_actions(DRAG, &copy).is_ok());
+    ask_event_thread(|_| ()).unwrap();
+    assert_eq!(*asked.actions.lock().unwrap(), [], "not asked for yet");
+    let fetch = || event_loop.fetch_data_transfer(DRAG, &TypeHint::UriList);
+    assert!(fetch().is_ok());
+    assert_eq!(*asked.actions.lock().unwrap(), copy);
+    assert!(fetch().is_ok());
+    assert_eq!(*asked.actions.lock().unwrap(), copy, "accepted once");
 }
 
 /// Once the event loop is over nothing waits for it: a window cannot be made

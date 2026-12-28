@@ -6,9 +6,10 @@
 //! must run its callback on the interface thread.
 //!
 //! The hotkey, the tray and accessibility are tried where their features are
-//! on, accessibility only without the tray: `ksni` puts the build's zbus in its
-//! tokio mode, where `accesskit_unix`, built for the other, panics on its own
-//! thread, with an interface thread or without. CI runs both builds.
+//! on, accessibility only without the tray: `ksni` (and `file-dialogs`' rfd)
+//! puts the build's zbus in its tokio mode, where `accesskit_unix`, built for
+//! the other, panics on its own thread, with an interface thread or without. CI
+//! runs both builds.
 //!
 //! The software renderer draws, so no GPU is touched. Without Xvfb on `PATH`
 //! (or at `$RINCH_XVFB`) it says so and passes, unless `RINCH_REQUIRE_XVFB` is
@@ -27,7 +28,6 @@ mod xdnd;
 
 #[cfg(all(target_os = "linux", feature = "windowing"))]
 mod linux {
-    use std::process::Command;
     use std::sync::Mutex;
     use std::sync::mpsc::{Receiver, Sender, channel};
     use std::thread::ThreadId;
@@ -40,7 +40,10 @@ mod linux {
     use x11rb::connection::Connection;
     use x11rb::rust_connection::RustConnection;
     use zbus::zvariant::OwnedObjectPath;
-    #[cfg(all(feature = "a11y", not(feature = "system-tray")))]
+    #[cfg(all(
+        feature = "a11y",
+        not(any(feature = "system-tray", feature = "file-dialogs"))
+    ))]
     use zbus::zvariant::OwnedValue;
     #[cfg(feature = "system-tray")]
     use zbus::zvariant::Value;
@@ -249,35 +252,59 @@ mod linux {
             B: zbus::export::serde::Serialize + zbus::zvariant::DynamicType,
             R: zbus::export::serde::de::DeserializeOwned + zbus::zvariant::Type,
         {
-            let reply = self
-                .runtime
-                .block_on(
-                    self.bus
-                        .call_method(Some(of.0), of.1, Some(interface), method, body),
-                )
-                .unwrap_or_else(|e| panic!("{interface}.{method} on {of:?}: {e}"));
-            reply.body().deserialize().expect("the reply's type")
+            self.try_call(of, interface, method, body)
+                .unwrap_or_else(|e| panic!("{interface}.{method} on {of:?}: {e}"))
         }
 
-        #[cfg(all(feature = "a11y", not(feature = "system-tray")))]
-        fn name_of(&self, of: (&str, &str)) -> String {
+        #[allow(dead_code, reason = "which are used depends on the features")]
+        fn try_call<B, R>(
+            &self,
+            of: (&str, &str),
+            interface: &str,
+            method: &str,
+            body: &B,
+        ) -> zbus::Result<R>
+        where
+            B: zbus::export::serde::Serialize + zbus::zvariant::DynamicType,
+            R: zbus::export::serde::de::DeserializeOwned + zbus::zvariant::Type,
+        {
+            let call = self
+                .bus
+                .call_method(Some(of.0), of.1, Some(interface), method, body);
+            self.runtime.block_on(call)?.body().deserialize()
+        }
+
+        #[cfg(all(
+            feature = "a11y",
+            not(any(feature = "system-tray", feature = "file-dialogs"))
+        ))]
+        fn name_of(&self, of: (&str, &str)) -> zbus::Result<String> {
             let body = ("org.a11y.atspi.Accessible", "Name");
-            let name: OwnedValue = self.call(of, "org.freedesktop.DBus.Properties", "Get", &body);
-            name.try_into().expect("a string")
+            let name: OwnedValue =
+                self.try_call(of, "org.freedesktop.DBus.Properties", "Get", &body)?;
+            Ok(name.try_into().expect("a string"))
         }
 
-        /// The accessible called `name` below `of`.
-        #[cfg(all(feature = "a11y", not(feature = "system-tray")))]
-        fn find(&self, of: &Accessible, name: &str) -> Option<Accessible> {
+        /// The accessible called `name` below `of`. The app puts its objects on
+        /// the bus after it has announced itself, and one at a time: an error
+        /// is one that is not there yet.
+        #[cfg(all(
+            feature = "a11y",
+            not(any(feature = "system-tray", feature = "file-dialogs"))
+        ))]
+        fn find(&self, of: &Accessible, name: &str) -> zbus::Result<Option<Accessible>> {
             let at = (of.0.as_str(), of.1.as_str());
             let children: Vec<Accessible> =
-                self.call(at, "org.a11y.atspi.Accessible", "GetChildren", &());
-            children.into_iter().find_map(|child| {
-                if self.name_of((&child.0, child.1.as_str())) == name {
-                    return Some(child);
+                self.try_call(at, "org.a11y.atspi.Accessible", "GetChildren", &())?;
+            for child in children {
+                if self.name_of((&child.0, child.1.as_str()))? == name {
+                    return Ok(Some(child));
                 }
-                self.find(&child, name)
-            })
+                if let Some(found) = self.find(&child, name)? {
+                    return Ok(Some(found));
+                }
+            }
+            Ok(None)
         }
     }
 
@@ -341,7 +368,10 @@ mod linux {
             let () = desktop.call(at, "com.canonical.dbusmenu", "Event", &click);
             heard.expect("tray menu");
         }
-        #[cfg(all(feature = "a11y", not(feature = "system-tray")))]
+        #[cfg(all(
+            feature = "a11y",
+            not(any(feature = "system-tray", feature = "file-dialogs"))
+        ))]
         {
             let app = desktop
                 .apps
@@ -350,10 +380,11 @@ mod linux {
             let started = std::time::Instant::now();
             // The window joins its app when its first tree is built.
             let button = loop {
-                if let Some(button) = desktop.find(&app, "Push") {
+                let found = desktop.find(&app, "Push");
+                if let Ok(Some(button)) = found {
                     break button;
                 }
-                assert!(started.elapsed() < HANG, "no button in the app's tree");
+                assert!(started.elapsed() < HANG, "no button in the app: {found:?}");
             };
             let at = (button.0.as_str(), button.1.as_str());
             let done: bool = desktop.call(at, "org.a11y.atspi.Action", "DoAction", &0i32);
@@ -365,6 +396,14 @@ mod linux {
         let name = exe.file_name().unwrap().to_str().unwrap();
         xdnd::drop_file(&x, root, TITLE, &exe);
         heard.expect(&format!("dropped {name}"));
+    }
+
+    /// The private X server and bus. Static, for the threads that end the
+    /// process past the app, which may hang.
+    static SERVERS: Mutex<Option<(PrivateX, PrivateBus)>> = Mutex::new(None);
+
+    fn stop_servers() {
+        drop(SERVERS.lock().unwrap().take());
     }
 
     pub fn main() {
@@ -388,13 +427,13 @@ mod linux {
         let desktop = Desktop::start(bus.address());
         let (to_test, said) = channel();
         *SAY.lock().unwrap() = Some(to_test);
-        let server = x.pid();
+        *SERVERS.lock().unwrap() = Some((x, bus));
         let (finished, watched) = channel::<()>();
         std::thread::spawn(move || {
             let outcome = watched.recv_timeout(2 * HANG);
             if outcome == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
                 eprintln!("interface_thread_services_3893: it hangs");
-                let _ = Command::new("kill").arg(server.to_string()).status();
+                stop_servers();
                 std::process::exit(1);
             }
         });
@@ -403,8 +442,7 @@ mod linux {
                 test(&display, &desktop, said);
             }));
             if passed.is_err() {
-                // Not through the app: its interface may hang.
-                let _ = Command::new("kill").arg(server.to_string()).status();
+                stop_servers();
                 std::process::exit(1);
             }
             run_on_main_thread(close_current_window);
@@ -414,8 +452,7 @@ mod linux {
         // Only a test that passed closes the window.
         assert!(ended.is_ok(), "{ended:?}");
         drop(finished);
-        drop(x);
-        drop(bus);
+        stop_servers();
         println!("interface_thread_services_3893 ... ok");
     }
 }

@@ -270,9 +270,9 @@ jobs:
               # workspace turns `a11y` on, so this line is where they run.
               cargo test -p rinch --no-default-features --features a11y,components,theme --lib a11y
               # #3893: a real app with an interface thread, on a private Xvfb and
-              # D-Bus. Twice: with the tray, accesskit_unix panics (see the test).
-              cargo test -p rinch --features a11y --test interface_thread_services_3893
-              cargo test -p rinch --features system-tray,global-hotkeys --test interface_thread_services_3893
+              # D-Bus. Twice: accesskit_unix panics beside the tray (see the test).
+              cargo test -p rinch --no-default-features --features a11y,components,theme --test interface_thread_services_3893
+              cargo test -p rinch --no-default-features --features system-tray,global-hotkeys --test interface_thread_services_3893
           - shard: feature-gated-2
             run: |
               cargo test -p rinch-editor-core --features serde,markdown

@@ -280,9 +280,7 @@ impl RinchRuntime {
         // Waiting for the answer: the frame that follows draws this content, and
         // at the old size it would be stretched to the new one.
         let Some(physical) = w.window.as_ref().and_then(|w| {
-            crate::shell::event_host::resize_window_now(w.raw(), move |w| {
-                w.request_surface_size(size)
-            })
+            crate::shell::event_host::resize_window(w.raw(), move |w| w.request_surface_size(size))
         }) else {
             return;
         };

@@ -113,7 +113,8 @@ Both limits ask which renderer the app *would* try, so `Renderer::Auto` counts a
 machine, also on one where it falls back to software.
 
 Everything else around a window works as with `App::run`: input methods, screen readers, dropped files,
-activation tokens, the tray and global hotkeys. Their callbacks run on the interface's thread, so they
+activation tokens, the tray and global hotkeys. (As with `App::run`,
+`a11y` does not work yet in a build that also has `system-tray` or `file-dialogs`.) Their callbacks run on the interface's thread, so they
 wait while it is stuck; a file dragged over a stuck window is not accepted.
 
 **The software renderer** works, but has no presenter: its picture waits for the interface, and only
