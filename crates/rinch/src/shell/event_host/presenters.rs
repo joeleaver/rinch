@@ -35,6 +35,10 @@ impl Presenters {
         let Some(window) = window else {
             return;
         };
+        if let Some(stopping) = self.stopping.get_mut(&id) {
+            // What an ended one reported can hold copies of its frames.
+            stopping.retain(|r| !r.has_ended());
+        }
         // What changed between the surface's making and now.
         let size = window.surface_size();
         let mailbox = &presenter.mailbox;
