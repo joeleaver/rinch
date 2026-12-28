@@ -41,6 +41,8 @@
 //!
 //! * `extents` — a box's scrollable range ([`content_extents`],
 //!   [`scroll_extents`]) and the in-flow ranges layout's clamp asks first;
+//! * `kept` — each scroll container's range, kept between the changes that
+//!   can move it (#3934);
 //! * `measure` — measuring a container's children where they are laid out or
 //!   drawn;
 //! * `overflow_abs` — the absolute boxes listed for a container from below
@@ -63,14 +65,16 @@ mod deep_record;
 mod deep_slots;
 mod deep_walk;
 mod extents;
+mod kept;
 mod measure;
 mod overflow_abs;
 
 pub(crate) use deep_memo::DeepOverflow;
 pub(crate) use extents::{
-    ExactFlow, ROUNDED_RANGE_SLACK, content_extents_in_flow, content_extents_in_flow_rounded,
+    ROUNDED_RANGE_SLACK, content_extents_in_flow, content_extents_in_flow_rounded,
 };
 pub use extents::{content_extents, scroll_extents};
+pub(crate) use kept::KeptExtents;
 pub(crate) use measure::taffy_origin;
 pub(crate) use overflow_abs::OverflowAbsolutes;
 

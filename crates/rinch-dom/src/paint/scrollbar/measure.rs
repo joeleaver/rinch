@@ -45,6 +45,7 @@ pub(super) fn measure_content(
             content_origin: (0.0, 0.0),
             content_right: 0.0,
             rtl: false,
+            transforms: false,
         };
     };
     let cs = &node.computed_style;
@@ -97,6 +98,7 @@ pub(super) fn measure_content(
         inline_measured,
         unrounded: unrounded.map(|id| (id, taffy_origin(&tree.taffy, id))),
         flow: std::cell::Cell::new(Reach::NONE),
+        transforms: std::cell::Cell::new(false),
         grid: matches!(
             cs.display,
             crate::computed_style::DisplayValue::Grid
@@ -119,6 +121,7 @@ pub(super) fn measure_content(
         content_origin: (content_left, content_top),
         content_right: content_left + frame.content_box.0,
         rtl,
+        transforms: frame.transforms.get(),
     }
 }
 
@@ -165,6 +168,9 @@ pub(super) fn extend_with_children<const UNROUNDED: bool>(
     let Some(parent) = tree.get_live(parent_id) else {
         return;
     };
+    tree.out_of_flow
+        .kept_extents
+        .note_children_measured(parent.children.len());
     // **The common case walks `children` once.** Where `parent` holds no
     // anonymous box and hosts no hoisted box, its box-tree children are its
     // `children` unless one of them is a split inline or a hoisted box — the
@@ -256,6 +262,7 @@ pub(super) fn extend_with_overflow_absolutes(
         if scroller != container_id {
             break;
         }
+        frame.transforms.set(true);
         // Freed, or no longer an absolute box with an area, since the layout
         // that listed it (`extend_with_child` skips an empty one too).
         if !tree
@@ -370,6 +377,8 @@ pub(super) struct ContainerFrame {
     /// The in-flow boxes' margin boxes' furthest `(right, bottom)`, kept
     /// apart from the walk's other contributions ([`Measured::flow`]).
     flow: std::cell::Cell<Reach>,
+    /// Whether a transform has been read ([`Measured::transforms`]).
+    transforms: std::cell::Cell<bool>,
     /// Whether it is a grid container, whose items count their border box
     /// alone: Chrome counts the grid's tracks, which layout does not keep
     /// (see [`extend_with_child`]).
@@ -515,6 +524,7 @@ pub(super) fn extend_with_child<const UNROUNDED: bool>(
     if cs.position == PositionValue::Absolute || transformed || offset != (0.0, 0.0) {
         let drawn = kurbo::Rect::new(x, y, x + w, y + h);
         let drawn = if transformed {
+            frame.transforms.set(true);
             crate::paint::compose_node_transform(child, x, y, 1.0, kurbo::Affine::IDENTITY)
                 .transform_rect_bbox(drawn)
         } else {

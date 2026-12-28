@@ -100,7 +100,8 @@ pub(super) struct DeepOverflowState {
 }
 
 impl DeepOverflow {
-    pub(super) fn reach(&self, tree: &NodeTree, container_id: RawNodeId) -> Reach {
+    /// `container_id`'s reach, and whether a transformed box is part of it.
+    pub(super) fn reach(&self, tree: &NodeTree, container_id: RawNodeId) -> (Reach, bool) {
         let mut state = self.state.borrow_mut();
         Self::check(tree, &mut state);
         if !state.entries.contains_key(&container_id) {
@@ -118,7 +119,7 @@ impl DeepOverflow {
                 reach.grow(drawn.x0, drawn.x1, drawn.y1);
             }
         }
-        reach
+        (reach, !entry.live.is_empty())
     }
 
     /// Walk `container_id`'s subtree and record it.
