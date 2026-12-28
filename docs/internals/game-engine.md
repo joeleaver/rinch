@@ -139,6 +139,10 @@ Pins: `render_surface/free_answers_3894_tests.rs` (wgpu's no-op backend) and
   Until then the composited frames of a window shown again wait behind the old one's, three at most.
   Only the end of the process waits (2 s at most). After a device loss the new surface waits for the old
   thread; `set_current_window_layer` makes the layer window after it, in line.
+- **The wait on Wayland** is for a frame callback or for mail, and only the callback wakes it for a
+  frame left in the mailbox. The event loop reads the connection too, so the callback can come
+  between the presenter's look at it and its wait: `WindowTarget::wait` then returns at once. Without
+  that the window kept its old picture until some other message (`callback_race_tests.rs`).
 - **Popups** (P4) have one each. An xdg popup must be destroyed before its parent, topmost first, and
   before a new grab, so `Closing` knows whose popup each window is: one goes when its own thread has
   ended and every popup above it has gone, an in-line window too. A new popup waits
@@ -172,7 +176,7 @@ Pins: `render_surface/free_answers_3894_tests.rs` (wgpu's no-op backend) and
 
 Pins: `composited_frame/on_presenter_tests.rs`, `paint_gpu_time/tests.rs`,
 `rinch_runtime/{closing_tests,popups_presented_3894_tests}.rs`,
-`shell/presenter/{thread,pacing,ring,stuck,cpu_frame}_tests.rs` (a target the test leads step by step),
+`shell/presenter/{thread,pacing,ring,stuck,cpu_frame,callback_race}_tests.rs` (a target the test leads step by step),
 `shell/rinch_runtime/{presenting,closing}_tests.rs` and
 `rinch_runtime/paint/surface_status_3894_tests.rs` (a fake OS window, wgpu's no-op backend), and
 `rinch_runtime/paint/{stuck,presenter_picture,cpu_frames}_3894_tests.rs` (`gpu_`, lavapipe). By hand:

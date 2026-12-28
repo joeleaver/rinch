@@ -26,6 +26,8 @@ use super::frame_upload::FrameUploader;
 use super::split_compositor::SplitCompositor;
 use crate::device_life::DeviceLife;
 
+#[cfg(all(test, freedesktop))]
+mod callback_race_tests;
 mod compose;
 #[cfg(test)]
 mod cpu_frame_tests;
