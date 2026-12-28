@@ -35,6 +35,8 @@ mod event_loop;
 #[cfg(feature = "windowing")]
 mod facts;
 #[cfg(feature = "windowing")]
+mod file_drags;
+#[cfg(feature = "windowing")]
 pub(crate) mod platform;
 #[cfg(feature = "gpu-renderer")]
 pub(crate) mod presenters;
@@ -157,6 +159,8 @@ pub(crate) struct EventHost {
     /// The raw surface input, and the pointer lock.
     #[cfg(feature = "windowing")]
     raw: raw::EventRaw,
+    #[cfg(feature = "windowing")]
+    file_drags: file_drags::FileDrags,
     /// A popup was closed by the command that has just run ([`Queue::run`]).
     #[cfg(feature = "windowing")]
     popup_closed: bool,
@@ -195,6 +199,15 @@ impl EventHost {
     pub(crate) fn tell_presenter(&mut self, id: WindowId, event: &winit::event::WindowEvent) {
         #[cfg(feature = "gpu-renderer")]
         self.presenters.window_event(id, event);
+    }
+
+    /// Answer the source of a file drag, whose `event` came for a window.
+    pub(crate) fn file_drag_event(
+        &mut self,
+        event_loop: &dyn winit::event_loop::ActiveEventLoop,
+        event: &winit::event::WindowEvent,
+    ) {
+        self.file_drags.window_event(event_loop, event);
     }
 
     fn take_popup_closed(&mut self) -> bool {

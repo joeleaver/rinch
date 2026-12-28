@@ -2,12 +2,14 @@
 
 use std::borrow::Cow;
 use std::ops::ControlFlow as Walk;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use winit::cursor::{CustomCursor, CustomCursorSource};
 use winit::data_transfer::{DataTransfer, DataTransferId, TransferType, TypeHint};
 use winit::dpi::PhysicalPosition;
 use winit::error::{CreateWindowError, CustomCursorError, TransferError};
+use winit::event::WindowEvent;
 use winit::event_loop::{
     ActiveEventLoop, AsyncRequestSerial, ControlFlow, DeviceEvents, DndAction, EventLoopProxy,
     EventLoopProxyProvider, OwnedDisplayHandle,
@@ -20,6 +22,7 @@ use super::facts::HostMonitor;
 use super::test_host::TestHost;
 use super::test_window::{Calls, TestWindow, take};
 use super::{HostLoop, HostWindow, LoopFacts, ask_event_thread, platform};
+use crate::shell::os_file_drag::ACCEPTED_ACTIONS;
 use crate::shell::overlay_window::Backend;
 
 /// What the [`FakeLoop`] was asked.
@@ -28,9 +31,10 @@ struct Asked {
     windows: Arc<Mutex<Vec<WindowAttributes>>>,
     calls: Calls,
     fetched: Arc<Mutex<Vec<TypeHint>>>,
+    serials: Arc<Mutex<Vec<AsyncRequestSerial>>>,
     actions: Arc<Mutex<Vec<DndAction>>>,
-    /// The requests there had been when the drag was accepted.
-    fetched_before: Arc<Mutex<Option<usize>>>,
+    /// winit has forgotten [`DRAG`].
+    over: Arc<AtomicBool>,
     devices: Arc<Mutex<Vec<DeviceEvents>>>,
 }
 
@@ -183,7 +187,7 @@ impl ActiveEventLoop for FakeLoop {
         id: DataTransferId,
         type_: &dyn TransferType,
     ) -> Result<AsyncRequestSerial, TransferError> {
-        if id != DRAG {
+        if id != DRAG || self.asked.over.load(Ordering::Relaxed) {
             return Err(TransferError::UnknownTransfer(id));
         }
         self.asked
@@ -191,10 +195,12 @@ impl ActiveEventLoop for FakeLoop {
             .lock()
             .unwrap()
             .push(type_.hint().unwrap());
-        Ok(AsyncRequestSerial::get())
+        let serial = AsyncRequestSerial::get();
+        self.asked.serials.lock().unwrap().push(serial);
+        Ok(serial)
     }
     fn data_transfer(&self, id: DataTransferId) -> Result<Box<dyn DataTransfer>, TransferError> {
-        if id != DRAG {
+        if id != DRAG || self.asked.over.load(Ordering::Relaxed) {
             return Err(TransferError::UnknownTransfer(id));
         }
         Ok(Box::new(Dragged))
@@ -205,8 +211,6 @@ impl ActiveEventLoop for FakeLoop {
         actions: &[DndAction],
     ) -> Result<(), TransferError> {
         self.asked.actions.lock().unwrap().extend(actions);
-        let fetched = self.asked.fetched.lock().unwrap().len();
-        *self.asked.fetched_before.lock().unwrap() = Some(fetched);
         Ok(())
     }
 }
@@ -410,23 +414,81 @@ fn a_file_drag_is_asked_of_the_event_loop() {
     assert_eq!(*asked.devices.lock().unwrap(), [DeviceEvents::Never]);
 }
 
-/// A source that hears the drag is accepted may drop at once, and a drop finds
-/// its files only if they were asked for by then: the event loop hears of both
-/// in one turn.
+/// `event` comes for a window.
+fn os_event(event: WindowEvent) {
+    ask_event_thread(move |side| {
+        let event_loop = side.event_loop.expect("a loop");
+        side.host.file_drag_event(event_loop, &event);
+    })
+    .unwrap();
+}
+
+fn entered(position: Option<PhysicalPosition<f64>>) -> WindowEvent {
+    WindowEvent::DragEntered { id: DRAG, position }
+}
+
+fn moved() -> WindowEvent {
+    WindowEvent::DragPosition {
+        id: DRAG,
+        position: (1.0, 2.0).into(),
+        proposed_action: None,
+    }
+}
+
+fn dropped() -> WindowEvent {
+    WindowEvent::DragDropped {
+        id: DRAG,
+        proposed_action: None,
+    }
+}
+
+/// A file drag's source is answered as its events come, and the interface that
+/// gets to them after the drag is over still finds the drag and its files.
 #[test]
-fn a_file_drag_is_accepted_when_its_files_are_asked_for() {
+fn a_file_drag_does_not_wait_for_the_interface() {
+    let here = Some((1.0, 2.0).into());
+    for (events, asked_after) in [
+        (vec![entered(None), moved(), moved(), dropped()], 1),
+        (vec![entered(here), moved(), dropped()], 0),
+        (vec![entered(None), dropped()], 1),
+    ] {
+        let (_host, event_loop, asked) = start();
+        for (at, event) in events.into_iter().enumerate() {
+            os_event(event);
+            let actions = asked.actions.lock().unwrap().clone();
+            assert_eq!(actions, ACCEPTED_ACTIONS, "accepted on entry, once");
+            let fetched = asked.fetched.lock().unwrap().clone();
+            let wanted = if at < asked_after { 0 } else { 1 };
+            assert_eq!(fetched, vec![TypeHint::UriList; wanted], "event {at}");
+        }
+        let made = asked.serials.lock().unwrap().clone();
+        asked.over.store(true, Ordering::Relaxed);
+
+        let transfer = event_loop.data_transfer(DRAG).expect("the drag");
+        assert!(transfer.has_type(&TypeHint::UriList));
+        let accept = event_loop.set_valid_dnd_actions(DRAG, &ACCEPTED_ACTIONS);
+        assert!(accept.is_ok());
+        let request = event_loop.fetch_data_transfer(DRAG, &TypeHint::UriList);
+        assert_eq!([request.expect("its files")], *made);
+        assert_eq!(*asked.actions.lock().unwrap(), ACCEPTED_ACTIONS, "once");
+        assert!(event_loop.data_transfer(DRAG).is_err(), "done with");
+    }
+}
+
+/// A request that failed is made again at the drop, and only then.
+#[test]
+fn a_file_drags_failed_request_is_made_again_at_the_drop() {
     let (_host, event_loop, asked) = start();
-    let copy = [DndAction::Copy];
-    assert!(event_loop.set_valid_dnd_actions(DRAG, &copy).is_ok());
-    ask_event_thread(|_| ()).unwrap();
-    assert_eq!(*asked.actions.lock().unwrap(), [], "not asked for yet");
-    let fetch = || event_loop.fetch_data_transfer(DRAG, &TypeHint::UriList);
-    assert!(fetch().is_ok());
-    assert_eq!(*asked.actions.lock().unwrap(), copy);
-    let before = *asked.fetched_before.lock().unwrap();
-    assert_eq!(before, Some(0), "accepted first, as an ordinary app does");
-    assert!(fetch().is_ok());
-    assert_eq!(*asked.actions.lock().unwrap(), copy, "accepted once");
+    os_event(entered(None));
+    asked.over.store(true, Ordering::Relaxed);
+    os_event(moved());
+    asked.over.store(false, Ordering::Relaxed);
+    os_event(moved());
+    assert_eq!(*asked.fetched.lock().unwrap(), []);
+    os_event(dropped());
+    let made = asked.serials.lock().unwrap().clone();
+    let request = event_loop.fetch_data_transfer(DRAG, &TypeHint::UriList);
+    assert_eq!([request.expect("its files")], *made);
 }
 
 /// Once the event loop is over nothing waits for it: a window cannot be made

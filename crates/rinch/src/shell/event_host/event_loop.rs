@@ -17,8 +17,10 @@ use winit::raw_window_handle::HasDisplayHandle;
 use winit::window::{Theme, Window, WindowAttributes, WindowId};
 
 use super::facts::{LoopFacts, Redraws, SharedMonitors, real_fullscreen};
+use super::file_drags::types_of;
 use super::window::Parts;
-use super::{EventSide, HostWindow, LoopGone, Queue, platform};
+use super::{EventHost, EventSide, HostWindow, LoopGone, Queue, platform};
+use crate::shell::os_file_drag::ACCEPTED_ACTIONS;
 use crate::shell::overlay_window::Backend;
 
 /// The event loop, as the interface thread's turns are handed it.
@@ -33,8 +35,6 @@ pub(crate) struct HostLoop {
     monitors: SharedMonitors,
     redraws: Redraws,
     display: OwnedDisplayHandle,
-    /// A file drag the interface accepts and has not asked the data of yet.
-    accepting: RefCell<Option<(DataTransferId, Vec<DndAction>)>>,
     control_flow: Cell<ControlFlow>,
     exiting: Cell<bool>,
 }
@@ -49,7 +49,6 @@ impl HostLoop {
             facts: RefCell::new(facts),
             monitors,
             redraws: Redraws::default(),
-            accepting: RefCell::default(),
             control_flow: Cell::new(ControlFlow::Wait),
             exiting: Cell::new(false),
         }
@@ -96,14 +95,22 @@ impl HostLoop {
         )))
     }
 
+    /// Ask the real event loop, and what the event thread keeps beside it.
+    fn ask_side<R: Send + 'static>(
+        &self,
+        f: impl FnOnce(&mut EventHost, &dyn ActiveEventLoop) -> R + Send + 'static,
+    ) -> Result<R, LoopGone> {
+        self.queue
+            .ask(move |side| Some(f(side.host, side.event_loop?)))?
+            .ok_or(LoopGone)
+    }
+
     /// Ask the real event loop.
     fn ask<R: Send + 'static>(
         &self,
         f: impl FnOnce(&dyn ActiveEventLoop) -> R + Send + 'static,
     ) -> Result<R, LoopGone> {
-        self.queue
-            .ask(move |side| side.event_loop.map(f))?
-            .ok_or(LoopGone)
+        self.ask_side(move |_, l| f(l))
     }
 }
 
@@ -193,12 +200,9 @@ impl ActiveEventLoop for HostLoop {
         &self.display
     }
     /// By the type's cross-platform hint, which is what can cross threads;
-    /// rinch asks for nothing else.
-    ///
-    /// A drag waiting to be accepted is accepted here, in the same turn of the
-    /// event thread ([`Self::set_valid_dnd_actions`]). First, as an ordinary
-    /// app does it: on Wayland both say which type is wanted, and the last to
-    /// say so counts.
+    /// rinch asks for nothing else. A file drag's files were asked for as its
+    /// events came ([`FileDrags`](super::file_drags::FileDrags)): the answer
+    /// is that request.
     fn fetch_data_transfer(
         &self,
         id: DataTransferId,
@@ -209,44 +213,44 @@ impl ActiveEventLoop for HostLoop {
             .ok_or(TransferError::NotSupported(NotSupportedError::new(
                 "a platform's own transfer type cannot be asked for here",
             )))?;
-        let accepting = self.accepting.take().filter(|(drag, _)| *drag == id);
-        self.ask(move |l| {
-            if let Some((id, actions)) = accepting
-                && let Err(e) = l.set_valid_dnd_actions(id, &actions)
-            {
-                tracing::debug!("the file drag's actions were refused: {e}");
+        self.ask_side(move |side, l| {
+            let made = (hint == TypeHint::UriList).then(|| side.file_drags.take_request(id));
+            match made.flatten() {
+                Some(serial) => Ok(serial),
+                None => l.fetch_data_transfer(id, &hint),
             }
-            l.fetch_data_transfer(id, &hint)
         })
         .unwrap_or(Err(TransferError::UnknownTransfer(id)))
     }
+    /// A file drag is known here though the drag is over.
     fn data_transfer(&self, id: DataTransferId) -> Result<Box<dyn DataTransfer>, TransferError> {
         let hints = self
-            .ask(move |l| {
-                l.data_transfer(id).map(|transfer| {
-                    transfer
-                        .available_types()
-                        .iter()
-                        .filter_map(|t| t.hint())
-                        .collect::<Vec<_>>()
-                })
+            .ask_side(move |side, l| match side.file_drags.types(id) {
+                Some(types) => Ok(types),
+                None => types_of(l, id),
             })
             .unwrap_or(Err(TransferError::UnknownTransfer(id)))?;
         Ok(Box::new(HostTransfer { hints }))
     }
-    /// Kept until the drag's data is asked for, so the answer is `Ok`: a
-    /// refusal is logged on the event thread.
-    ///
-    /// A source may drop as soon as it hears the drag is accepted, and a drop
-    /// that finds nobody asking for the data ends the drag there and then,
-    /// its files lost. An ordinary app accepts and asks before the source
-    /// hears anything; here the event thread runs between the two.
+    /// Posted, so the answer is `Ok`: a refusal is logged on the event
+    /// thread. A file drag was accepted there when it came.
     fn set_valid_dnd_actions(
         &self,
         id: DataTransferId,
         actions: &[DndAction],
     ) -> Result<(), TransferError> {
-        self.accepting.replace(Some((id, actions.to_vec())));
+        let actions = actions.to_vec();
+        self.queue.post(move |side| {
+            let Some(event_loop) = side.event_loop else {
+                return;
+            };
+            if actions == ACCEPTED_ACTIONS && side.host.file_drags.accepted(id) {
+                return;
+            }
+            if let Err(e) = event_loop.set_valid_dnd_actions(id, &actions) {
+                tracing::debug!("the file drag's actions were refused: {e}");
+            }
+        });
         Ok(())
     }
 }

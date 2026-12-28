@@ -120,7 +120,7 @@ impl ApplicationHandler for Relay {
             }
             // The desktop's theme is one of the loop's facts too.
             WindowEvent::ThemeChanged(_) => self.monitors_changed(event_loop),
-            _ => {}
+            _ => self.host.file_drag_event(event_loop, &event),
         }
         self.route_window_event(window_id, event);
     }

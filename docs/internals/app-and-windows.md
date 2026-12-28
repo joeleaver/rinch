@@ -1486,9 +1486,11 @@ compositor after the frame that needed it. Two are round trips for that reason:
   so its facts and its `SurfaceResized` are skipped (`RinchRuntime::window_news`). Handled
   late, it would pass for the compositor's answer to the last ask and limit the content's size to it.
 
-**A file drag is accepted in the turn that asks for its files** (`HostLoop`). A source may
-drop as soon as it hears the drag is accepted, and winit ends a drop nobody has asked the data
-of. The runtime accepts and asks in two calls, so the stand-in keeps the first until the second.
+**A file drag's source is answered on the event thread** (`event_host/file_drags.rs`). It hears
+whether the drag is accepted with its first position, may drop right after, and winit ends a drop
+nobody has asked the data of. So the event thread accepts a drag that offers a URI list and asks for
+the list as the events come, at the moments `OsFileDrag` does with one thread, and keeps the types and
+the request for the interface, which may get to the events after the drag is over.
 
 **A closed popup ends the queue's run** (`Queue::run`). winit takes a popup down only at the
 end of its loop's iteration, and one made before that is a protocol error. The runtime

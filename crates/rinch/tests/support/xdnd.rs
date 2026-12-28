@@ -46,14 +46,14 @@ pub fn drop_file(x: &RustConnection, root: u32, title: &str, file: &Path) {
         let message = ClientMessageEvent::new(32, target, atom(kind), [source, a, b, c, d]);
         x.send_event(false, target, EventMask::NO_EVENT, message)
             .unwrap();
-        x.flush().unwrap();
     };
     let position = (at.dst_x as u32) << 16 | at.dst_y as u32;
-    let hover = || send("XdndPosition", [0, position, x11rb::CURRENT_TIME, copy]);
     let (status, finished) = (atom("XdndStatus"), atom("XdndFinished"));
 
     send("XdndEnter", [5 << 24, uri_list, 0, 0]);
-    hover();
+    send("XdndPosition", [0, position, x11rb::CURRENT_TIME, copy]);
+    // Both at once, so that nothing answers the first before the second.
+    x.flush().unwrap();
     let mut dropped = false;
     loop {
         match x.wait_for_event().unwrap() {
@@ -82,13 +82,12 @@ pub fn drop_file(x: &RustConnection, root: u32, title: &str, file: &Path) {
                 x.flush().unwrap();
             }
             Event::ClientMessage(message) if message.type_ == status && !dropped => {
-                if message.data.as_data32()[1] & 1 == 1 {
-                    dropped = true;
-                    send("XdndDrop", [0, x11rb::CURRENT_TIME, 0, 0]);
-                } else {
-                    // As a pointer that goes on moving asks again.
-                    hover();
-                }
+                // The pointer rests: a refusal here is the last word.
+                let accepted = message.data.as_data32()[1] & 1 == 1;
+                assert!(accepted, "the first position is refused");
+                dropped = true;
+                send("XdndDrop", [0, x11rb::CURRENT_TIME, 0, 0]);
+                x.flush().unwrap();
             }
             Event::ClientMessage(message) if message.type_ == finished => return,
             _ => {}
