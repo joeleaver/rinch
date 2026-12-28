@@ -182,8 +182,8 @@ impl Drop for Desk {
         unregister_render_surface(self.worker.surface().id());
         clear_redraw_callback(WINDOW);
         forget_window_surfaces(WINDOW);
-        assert!(native::finish(LONG), "its thread ends");
         set_gpu_presenting(false);
+        assert!(native::finish(LONG), "its thread ends");
     }
 }
 

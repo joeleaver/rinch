@@ -1134,6 +1134,9 @@ guide, and leaves every perf baseline unchanged unless stated.
   Firefox (each on a software driver): 120 frames while the interface spins for 2 s.
 - **At exit** an app waits up to a second for a step that is running, so that no thread is
   inside the GPU driver when the process ends; a step stuck for longer is left behind.
+- **Size:** nothing without the feature. An app with `web-gpu` that turns it on and uses
+  no worker (`examples/webgpu-surface-web`): 3 KB more of 3.2 MB after `wasm-opt -Oz`,
+  no more after gzip.
 - **API:** additions only.
 - How it works: `docs/internals/game-engine.md` "Surface workers".
 
