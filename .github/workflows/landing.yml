@@ -347,7 +347,7 @@ jobs:
       #   `tests/raw_input_stuck_3893.rs`, which types into an app on one, and
       #   `tests/interface_thread_ends_3893.rs`, which closes one, and
       #   `RINCH_REQUIRE_XVFB` below makes them fail rather than skip without
-      #   Xvfb.
+      #   Xvfb. Those apps load libxkbcommon-x11 at run time.
       - name: Install system dependencies
         uses: ./.github/actions/apt-install
         with:
@@ -355,7 +355,7 @@ jobs:
             libgtk-3-dev libglib2.0-dev libatk1.0-dev libcairo2-dev
             libpango1.0-dev libgdk-pixbuf-2.0-dev
             libasound2-dev libpipewire-0.3-0t64 libmpv2 nasm valgrind
-            dbus-daemon xvfb
+            dbus-daemon xvfb libxkbcommon-x11-0
 
       # - libvpx-dev: VP8, rinch-rtc's opt-in `media-vp8` (M2, amended
       #   2026-10-28), which only the feature-gated-2 shard builds; nothing

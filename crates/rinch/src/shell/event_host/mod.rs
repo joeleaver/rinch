@@ -121,7 +121,7 @@ pub(crate) fn is_interface_thread() -> bool {
 }
 
 /// The calling thread's role, for a test that changes it for a while.
-#[cfg(test)]
+#[cfg(all(test, feature = "windowing"))]
 pub(crate) fn role_for_test() -> Role {
     role()
 }
