@@ -1036,8 +1036,8 @@ through `paint::scrollbar::overflows` — the same move #400 made for
 `scrollbars`' test and deliberately **not** its `--rinch-scrollbar-width: none`
 half: that removes the bar, not the scrolling (as `scrollbar-width: none` does
 in Chrome). The body fallback now also asks `scrolls_y()`/`scrolls_x()`, so an
-`overflow: hidden` body is no fallback wheel target (CSS-correct). Still open
-beside it: `clamp_scroll_offsets` never clamps the x offset (**#1368**).
+`overflow: hidden` body is no fallback wheel target (CSS-correct). The
+clamp holds the x offset too since #3928 (#1368).
 (`apply_scroll_into_view` measured a scroller's band from its border-box top
 against its content-box height until #842 made it the padding box, #1367.)
 

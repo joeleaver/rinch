@@ -22,7 +22,7 @@
 //! - `POPUP_TOPLEVEL=1` makes the bar a window like any other, with a
 //!   presenter thread too.
 //! - `POPUP_INTERFACE_THREAD=1` runs the interface on a thread of its own
-//!   ([`App::run_on_interface_thread`]). With the GPU renderer that wants
+//!   ([`rinch::run_on_interface_thread`]). With the GPU renderer that wants
 //!   `POPUP_TOPLEVEL=1` as well: a layer surface is refused there.
 //! - `POPUP_SCRIPT=1` prints what happens (`POPUP …` lines: each popup's
 //!   placement and why it went), shows the tooltip at once, closes the bar

@@ -6,6 +6,8 @@ use std::sync::mpsc::{Receiver, sync_channel};
 use std::sync::{Mutex, Weak};
 use std::time::{Duration, Instant};
 
+use winit::window::WindowType;
+
 use super::super::closing::{self, OldPopups};
 use super::super::fake_os_window::{FakeOsWindow, FakePlace};
 use super::*;
@@ -34,10 +36,19 @@ impl OsWindow {
 }
 
 impl Shown {
+    fn new(w: &mut ShellWindow, gpu: &GpuHandle) -> Self {
+        Self::of_type(WindowType::Window, w, gpu)
+    }
+
+    fn popup(w: &mut ShellWindow, gpu: &GpuHandle) -> Self {
+        Self::of_type(WindowType::Popup, w, gpu)
+    }
+
     /// Give `w` an OS window and a GPU renderer, whose presenter thread, if it
     /// is given one, is left holding its first picture.
-    fn new(w: &mut ShellWindow, gpu: &GpuHandle) -> Self {
+    fn of_type(window_type: WindowType, w: &mut ShellWindow, gpu: &GpuHandle) -> Self {
         let os_window = FakeOsWindow::new(1.0, SIZE);
+        os_window.place.lock().unwrap().window_type = window_type;
         let place = std::sync::Arc::downgrade(&os_window.place);
         w.window = Some(os_window.into_window());
         let mut r = WgpuRenderer::offscreen(
@@ -116,8 +127,8 @@ fn the_next_popup_waits_until_the_old_ones_are_gone() {
     let gpu = noop_gpu();
     let (mut runtime, bar, menu, sub, log) = bar_menu_sub();
     let bar_shown = Shown::new(runtime.w(WindowRole::Other(bar)), &gpu);
-    let menu_shown = Shown::new(runtime.w(WindowRole::Other(menu)), &gpu);
-    let sub_shown = Shown::new(runtime.w(WindowRole::Other(sub)), &gpu);
+    let menu_shown = Shown::popup(runtime.w(WindowRole::Other(menu)), &gpu);
+    let sub_shown = Shown::popup(runtime.w(WindowRole::Other(sub)), &gpu);
     for id in [bar, menu, sub] {
         assert!(runtime.w(WindowRole::Other(id)).is_presented_by_a_thread());
     }
@@ -172,7 +183,7 @@ fn popups_are_refused_while_one_is_stuck() {
     let gpu = noop_gpu();
     let (mut runtime, bar, menu, sub, log) = bar_menu_sub();
     let bar_shown = Shown::new(runtime.w(WindowRole::Other(bar)), &gpu);
-    let sub_shown = Shown::new(runtime.w(WindowRole::Other(sub)), &gpu);
+    let sub_shown = Shown::popup(runtime.w(WindowRole::Other(sub)), &gpu);
     runtime.close_other(menu);
     runtime.popups_end_of_turn(&RecordingLoop::default());
     log.borrow_mut().clear();
@@ -216,7 +227,7 @@ fn a_window_in_line_goes_after_its_popups() {
         w.layer = Some(LayerState::app_placed());
         let bar_shown = Shown::new(w, &gpu);
         assert!(!w.is_presented_by_a_thread(), "winit commits its surface");
-        let menu_shown = Shown::new(runtime.w(WindowRole::Other(menu)), &gpu);
+        let menu_shown = Shown::popup(runtime.w(WindowRole::Other(menu)), &gpu);
         runtime.close_other(bar);
         runtime.settle_presenters();
         assert!(bar_shown.os_window.is_there() && menu_shown.os_window.is_there());
@@ -260,7 +271,7 @@ fn a_popup_stuck_after_a_device_loss_closes() {
     let _p = presenting_lock();
     let gpu = noop_gpu();
     let (mut runtime, _bar, menu, sub, log) = bar_menu_sub();
-    let shown = Shown::new(runtime.w(WindowRole::Other(sub)), &gpu);
+    let shown = Shown::popup(runtime.w(WindowRole::Other(sub)), &gpu);
     let w = runtime.w(WindowRole::Other(sub));
     let long_ago = Instant::now().checked_sub(PRESENTER_LIMIT);
     let long_ago = long_ago.expect("this machine has been up for a minute");
@@ -290,7 +301,7 @@ fn a_close_at_the_end_of_a_turn_arms_its_wake() {
     let _p = presenting_lock();
     let gpu = noop_gpu();
     let (mut runtime, _bar, _menu, sub, _log) = bar_menu_sub();
-    let sub_shown = Shown::new(runtime.w(WindowRole::Other(sub)), &gpu);
+    let sub_shown = Shown::popup(runtime.w(WindowRole::Other(sub)), &gpu);
     let event_loop = RecordingLoop::default();
     runtime.close_soon(WindowRole::Other(sub));
     runtime.about_to_wait(&event_loop);

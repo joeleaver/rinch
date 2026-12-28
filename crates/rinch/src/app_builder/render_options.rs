@@ -190,7 +190,7 @@ where
     }
 
     /// Measure how long the GPU draws the interface's paints, for
-    /// [`paint_gpu_time`](crate::paint_gpu_time) to answer (issue #3894). Off
+    /// [`paint_gpu_time`](crate::paint_gpu_time()) to answer (issue #3894). Off
     /// by default.
     ///
     /// It needs a GPU device with `TIMESTAMP_QUERY`: rinch's own is asked for

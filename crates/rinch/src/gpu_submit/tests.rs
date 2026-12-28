@@ -121,6 +121,16 @@ fn a_thread_never_waits_for_itself() {
 /// would never be done. ([`every_wait_ends`] has the limit.)
 #[test]
 fn two_threads_configure_under_guards_one_after_the_other() {
+    two_configure(true);
+}
+
+/// With no guard to keep the second out, the first's configuring does.
+#[test]
+fn two_threads_configure_without_guards_one_after_the_other() {
+    two_configure(false);
+}
+
+fn two_configure(guarded: bool) {
     let gate = Arc::new(Gate::without_configure_limit());
     let at_it = Arc::new(AtomicUsize::new(0));
     let ready = Arc::new(std::sync::Barrier::new(2));
@@ -128,16 +138,21 @@ fn two_threads_configure_under_guards_one_after_the_other() {
         .map(|_| {
             let (gate, at_it, ready) = (gate.clone(), at_it.clone(), ready.clone());
             on_thread(move || {
-                let hold = gate.enter();
-                // Both hold a guard before either configures.
+                let hold = guarded.then(|| gate.enter());
+                // Both hold a guard, if they take one, before either configures.
                 ready.wait();
                 let alone = gate.configure();
                 let others = at_it.fetch_add(1, Ordering::SeqCst);
                 thread::sleep(Duration::from_millis(20));
-                drop(alone);
-                // It may submit under its guard still.
-                thread::sleep(Duration::from_millis(20));
-                at_it.fetch_sub(1, Ordering::SeqCst);
+                if guarded {
+                    // It may submit under its guard still.
+                    drop(alone);
+                    thread::sleep(Duration::from_millis(20));
+                    at_it.fetch_sub(1, Ordering::SeqCst);
+                } else {
+                    at_it.fetch_sub(1, Ordering::SeqCst);
+                    drop(alone);
+                }
                 drop(hold);
                 others
             })

@@ -182,20 +182,6 @@ impl RinchDocument {
             .collect()
     }
 
-    /// Whether the boxes are laid out as the document now says: nothing owes
-    /// a restyle, a layout or a text re-layout (the markers
-    /// `resolve_layout` acts on). `dirty_nodes` is not one: it holds paint's
-    /// list until the app takes it, after layout as well as before.
-    pub(crate) fn layout_is_current(&self) -> bool {
-        let inv = &self.tree.invalidation;
-        !inv.styles_dirty
-            && !inv.layout_dirty
-            && inv.text_checks.is_empty()
-            && inv.relative_offset_roots.is_empty()
-            && self.tree.ifc.dirty_ifc_text_roots.is_empty()
-            && self.tree.animations.animated_recascade.is_empty()
-    }
-
     /// Snap a programmatic scroll of `node` to `intended` (design §3): the
     /// End choice on the axes written (`axes`), or `None` when `node` is not a
     /// snap container or its layout is not current (the re-snap after the
@@ -207,7 +193,7 @@ impl RinchDocument {
         axes: (bool, bool),
     ) -> Option<Choice> {
         self.tree.get(node)?.computed_style.scroll_snap_type?;
-        if !self.layout_is_current() {
+        if !self.tree.layout_is_current() {
             // The next layout may move no box (a paint-only restyle), so it
             // is told to re-snap whether or not its epoch moves.
             self.tree.scroll.snap_owed = true;

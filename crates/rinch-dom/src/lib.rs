@@ -49,6 +49,7 @@ pub mod perf;
 pub mod query;
 pub mod reduced_motion;
 pub mod replaced;
+mod scroll_range;
 pub mod scroll_snap;
 pub mod select;
 pub mod shaped_text;
