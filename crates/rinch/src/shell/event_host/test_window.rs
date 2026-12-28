@@ -27,6 +27,7 @@ pub(crate) struct TestWindow {
     pub(super) given: Arc<Mutex<Vec<String>>>,
     /// It grabs the pointer when asked, and counts it.
     pub(super) grabs: Option<Arc<Mutex<Grabs>>>,
+    pub(super) kind: WindowType,
 }
 
 /// How often a [`TestWindow::that_grabs`] took the pointer and gave it back.
@@ -69,7 +70,7 @@ fn refused() -> Result<(), RequestError> {
 impl Window for TestWindow {
     fn window_type(&self) -> WindowType {
         self.asked("window_type");
-        WindowType::Window
+        self.kind
     }
     fn positioner(&self) -> WindowPositioner {
         self.asked("positioner");

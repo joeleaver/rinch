@@ -71,13 +71,17 @@ impl Relay {
         self.tell_raw(told);
     }
 
-    fn run_queue(&mut self, event_loop: &dyn ActiveEventLoop) {
-        self.queue
+    /// Answers whether all of it ran; what did not is run at the next wake,
+    /// which is on its way.
+    fn run_queue(&mut self, event_loop: &dyn ActiveEventLoop) -> bool {
+        let all = self
+            .queue
             .run(&mut EventSide::new(&mut self.host, Some(event_loop)));
         for (id, size) in self.host.take_resized() {
             self.send_window_event(id, WindowEvent::SurfaceResized(size));
         }
         self.settle_raw();
+        all
     }
 }
 
@@ -89,11 +93,10 @@ impl ApplicationHandler for Relay {
     }
 
     fn proxy_wake_up(&mut self, event_loop: &dyn ActiveEventLoop) {
-        self.run_queue(event_loop);
+        let all = self.run_queue(event_loop);
         // The interface's thread is over, its thread-locals dropped, and
         // what they posted has run.
-        if self.ending.is_over() {
-            self.run_queue(event_loop);
+        if all && self.ending.is_over() && self.run_queue(event_loop) {
             event_loop.exit();
         }
     }

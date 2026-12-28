@@ -421,7 +421,7 @@ impl RinchRuntime {
                     wayland_layer: Some((*surface).clone()),
                     ..Default::default()
                 };
-                // An interface thread has no layer windows yet (#3893):
+                // An interface thread has no GPU layer windows (#3893):
                 // nothing is stored, or the next show would make one.
                 if let Some(why) = crate::shell::layer_shell::refusal(&props, event_loop) {
                     tracing::error!("rinch: set_current_window_layer is ignored: {why}");

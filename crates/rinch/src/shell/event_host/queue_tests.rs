@@ -24,12 +24,13 @@ impl Drop for As {
     }
 }
 
-fn run(queue: &Queue) {
+fn run(queue: &Queue) -> bool {
     let mut host = EventHost::default();
     #[cfg(feature = "windowing")]
-    queue.run(&mut EventSide::new(&mut host, None));
+    let all = queue.run(&mut EventSide::new(&mut host, None));
     #[cfg(not(feature = "windowing"))]
-    queue.run(&mut EventSide::new(&mut host));
+    let all = queue.run(&mut EventSide::new(&mut host));
+    all
 }
 
 /// With one thread, both run in place, before the call returns.
@@ -178,4 +179,39 @@ fn a_command_that_panics_closes_the_queue() {
     assert_eq!(ask_event_thread(|_| 1), Err(LoopGone), "behind it");
     assert!(events.join().is_err(), "the panic is not swallowed");
     assert_eq!(ask_event_thread(|_| 2), Err(LoopGone), "after it");
+}
+
+/// winit takes a closed popup down only when the loop's iteration ends, and a
+/// popup made before that is a protocol error. So what is queued after a
+/// popup's close waits for the next iteration, which is asked for.
+#[cfg(feature = "windowing")]
+#[test]
+fn nothing_runs_between_a_popups_close_and_the_next_iteration() {
+    use super::test_window::TestWindow;
+    use winit::window::{Window, WindowType};
+    for (kind, waits) in [(WindowType::Popup, true), (WindowType::Window, false)] {
+        let (woken, wakes) = mpsc::channel();
+        let queue = Queue::new(move || woken.send(()).unwrap());
+        let mut host = EventHost::default();
+        let mut window = TestWindow::default();
+        window.kind = kind;
+        let window: Box<dyn Window> = Box::new(window);
+        let id = window.id();
+        host.windows.insert(id, window);
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let made = log.clone();
+        queue.post(move |side| side.host.remove_window(id));
+        queue.post(move |_| made.lock().unwrap().push("made"));
+        while wakes.try_recv().is_ok() {}
+        let all = queue.run(&mut EventSide::new(&mut host, None));
+        assert_eq!(all, !waits, "{kind:?}");
+        assert_eq!(log.lock().unwrap().is_empty(), waits, "{kind:?}");
+        assert_eq!(
+            wakes.try_recv().is_ok(),
+            waits,
+            "{kind:?}: the next is asked for"
+        );
+        assert!(queue.run(&mut EventSide::new(&mut host, None)));
+        assert_eq!(*log.lock().unwrap(), ["made"], "{kind:?}: once");
+    }
 }

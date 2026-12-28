@@ -19,8 +19,14 @@ impl ApplicationHandler for RinchRuntime {
         let on_wayland = crate::shell::overlay_window::Backend::of(event_loop)
             == crate::shell::overlay_window::Backend::Wayland;
         // Popup windows: on Wayland (#2552).
-        // Not from an interface thread yet (#3893, E5).
-        crate::popup::set_supported(on_wayland && !crate::shell::interface_thread::is_here());
+        // From an interface thread only with the software renderer (#3893): a
+        // GPU popup would be presented there, where nothing orders its commits
+        // against winit's.
+        crate::popup::set_supported(
+            on_wayland
+                && !(crate::shell::event_host::is_interface_thread()
+                    && crate::shell::renderer::windows_want_gpu()),
+        );
         // Whether a tray click waits for its activation token (#3626).
         #[cfg(all(feature = "system-tray", freedesktop))]
         crate::tray::set_event_loop_on_wayland(on_wayland);

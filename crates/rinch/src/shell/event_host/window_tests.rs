@@ -9,7 +9,10 @@ use winit::window::*;
 use super::platform::{self, WindowSystem};
 use super::test_host::{TestHost, os_window};
 use super::test_window::{Calls, TestWindow, take};
-use super::{HostWindow, WindowFacts, ask_event_thread, ask_window, on_window, resize_window};
+use super::{
+    HostWindow, WindowFacts, ask_event_thread, ask_window, on_window, resize_window,
+    resize_window_now,
+};
 
 /// How a stand-in answers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -385,6 +388,24 @@ fn a_size_granted_at_once_is_owed_as_an_event() {
     assert_eq!(now, Some(PhysicalSize::new(700, 500)));
 }
 
+/// A frame that needs the new size waits for it: the stand-in answers it, has
+/// it from then on, and the event is owed all the same.
+#[test]
+fn a_size_waited_for_is_answered_and_known() {
+    let _host = TestHost::start();
+    let (window, _) = stand_in();
+    let granted = resize_window_now(&*window, |_| Some(PhysicalSize::new(1, 2)));
+    assert_eq!(granted, Some(PhysicalSize::new(1, 2)));
+    let owed = ask_event_thread(|side| side.host.take_resized()).unwrap();
+    assert_eq!(owed, [(window.id(), PhysicalSize::new(1, 2))]);
+    // One that waits for the compositor is owed by it, not by us.
+    assert_eq!(resize_window_now(&*window, |_| None), None);
+    assert_eq!(
+        ask_event_thread(|side| side.host.take_resized()).unwrap(),
+        []
+    );
+}
+
 /// Dropping the stand-in drops the window on its own thread, after what was
 /// asked of it before.
 #[test]
@@ -399,7 +420,7 @@ fn the_window_goes_with_its_stand_in_on_its_own_thread() {
     assert!(!kept);
     assert_eq!(
         *calls.lock().unwrap(),
-        [("set_title", event_thread), ("drop", event_thread)]
+        ["set_title", "window_type", "drop"].map(|call| (call, event_thread))
     );
 }
 

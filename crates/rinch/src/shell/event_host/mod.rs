@@ -153,6 +153,9 @@ pub(crate) struct EventHost {
     /// The raw surface input, and the pointer lock.
     #[cfg(feature = "windowing")]
     raw: raw::EventRaw,
+    /// A popup was closed by the command that has just run ([`Queue::run`]).
+    #[cfg(feature = "windowing")]
+    popup_closed: bool,
 }
 
 #[cfg(feature = "windowing")]
@@ -175,10 +178,17 @@ impl EventHost {
         self.presenters.window_event(id, event);
     }
 
+    fn take_popup_closed(&mut self) -> bool {
+        std::mem::take(&mut self.popup_closed)
+    }
+
     /// The real window `id` goes, with what was kept for it.
     fn remove_window(&mut self, id: WindowId) {
         self.raw.window_gone(id, &self.windows);
         let window = self.windows.remove(&id);
+        self.popup_closed |= window
+            .as_ref()
+            .is_some_and(|w| w.window_type() == winit::window::WindowType::Popup);
         #[cfg(feature = "gpu-renderer")]
         {
             if self.presenters.uses(id) {
@@ -400,6 +410,19 @@ pub(crate) fn resize_window(
             stand_in.post_resize(f);
             None
         }
+        None => f(window),
+    }
+}
+
+/// [`resize_window`] for a frame that must have the new size: it waits for the
+/// event thread and answers the size granted at once from a stand-in too.
+#[cfg(feature = "windowing")]
+pub(crate) fn resize_window_now(
+    window: &dyn Window,
+    f: impl FnOnce(&dyn Window) -> Option<PhysicalSize<u32>> + Send + 'static,
+) -> Option<PhysicalSize<u32>> {
+    match window.cast_ref::<window::HostWindow>() {
+        Some(stand_in) => stand_in.resize_now(f),
         None => f(window),
     }
 }

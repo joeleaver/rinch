@@ -153,6 +153,28 @@ impl HostWindow {
         });
     }
 
+    /// [`Self::post_resize`], waiting for the answer: the stand-in has the
+    /// size granted at once from here on. The event is sent all the same, with
+    /// its facts: mail already on its way still tells the size before.
+    pub(super) fn resize_now(
+        &self,
+        f: impl FnOnce(&dyn Window) -> Option<PhysicalSize<u32>> + Send + 'static,
+    ) -> Option<PhysicalSize<u32>> {
+        let id = self.identity.id;
+        let (size, facts) = self
+            .queue
+            .ask(move |side| {
+                let window = side.host.windows.get(&id)?;
+                let size = f(&**window)?;
+                let facts = WindowFacts::read(&**window);
+                side.host.resized.push((id, size));
+                Some((size, facts))
+            })
+            .ok()??;
+        self.update(facts);
+        Some(size)
+    }
+
     /// A round trip whose own failure is the call's.
     fn request(
         &self,

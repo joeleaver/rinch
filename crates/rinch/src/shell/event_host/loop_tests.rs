@@ -135,6 +135,7 @@ impl ActiveEventLoop for FakeLoop {
             calls: self.asked.calls.clone(),
             given: Default::default(),
             grabs: None,
+            kind: Default::default(),
         }))
     }
     fn create_custom_cursor(

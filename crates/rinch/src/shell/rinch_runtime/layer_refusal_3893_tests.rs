@@ -1,11 +1,13 @@
-//! #3893, stage E4: an app with an interface thread gets no Wayland layer
-//! window, however it asks, and no toplevel in its place. The runtime runs
+//! #3893: an app with an interface thread and the GPU renderer gets no Wayland
+//! layer window, however it asks, and no toplevel in its place. With the
+//! software renderer it gets them. The runtime runs
 //! over a [`FakeDesktop`], the calling thread its interface. No window that
 //! is made here is shown, so no renderer starts.
 
 use super::*;
 use crate::shell::event_host::loop_tests::FakeDesktop;
 use crate::shell::layer_shell::uses_layer_shell;
+use crate::shell::renderer::Renderer;
 use crate::window_handle::WindowHandle;
 use rinch_core::element::{LayerSurface, WindowProps};
 use winit::application::ApplicationHandler;
@@ -43,6 +45,11 @@ fn runtime(props: &WindowProps) -> RinchRuntime {
     super::entry::build_runtime(component, props, None, &[])
 }
 
+/// The renderer the calling test's app asks for, whatever the environment says.
+fn renderer(choice: Renderer) {
+    crate::shell::renderer::CHOSEN_BY_TEST.set(Some(choice));
+}
+
 /// A runtime whose main window, an ordinary one, was made hidden.
 fn started(desktop: &FakeDesktop) -> RinchRuntime {
     let mut runtime = runtime(&hidden(WindowProps::default()));
@@ -51,8 +58,10 @@ fn started(desktop: &FakeDesktop) -> RinchRuntime {
     runtime
 }
 
+#[cfg(feature = "gpu-renderer")]
 #[test]
 fn a_main_window_ends_the_run_unmade() {
+    renderer(Renderer::Auto);
     let desktop = FakeDesktop::start(Backend::Wayland, LAYER_SHELL);
     for props in layer_windows() {
         for visible in [true, false] {
@@ -68,7 +77,9 @@ fn a_main_window_ends_the_run_unmade() {
             match runtime.take_refused() {
                 Some(crate::RunError::Unsupported(why)) => {
                     assert!(
-                        why.contains("\"asked\"") && why.contains("App::run"),
+                        why.contains("\"asked\"")
+                            && why.contains("App::run")
+                            && why.contains("Renderer::Software"),
                         "{why}"
                     );
                 }
@@ -115,8 +126,10 @@ fn counted(scope: &mut RenderScope) -> NodeHandle {
 
 /// `open_window` and the `Window` element: the handle closes, `on_closed`
 /// runs once and nothing is made.
+#[cfg(feature = "gpu-renderer")]
 #[test]
 fn an_opened_window_closes_unmade() {
+    renderer(Renderer::Auto);
     let desktop = FakeDesktop::start(Backend::Wayland, LAYER_SHELL);
     let mut runtime = started(&desktop);
     for (i, props) in layer_windows().into_iter().enumerate() {
@@ -143,8 +156,10 @@ fn an_opened_window_closes_unmade() {
 
 /// `set_current_window_layer`: the window stays what it is, shown or hidden,
 /// and is no layer surface at its next show either.
+#[cfg(feature = "gpu-renderer")]
 #[test]
 fn a_toplevel_stays_one() {
+    renderer(Renderer::Auto);
     let desktop = FakeDesktop::start(Backend::Wayland, LAYER_SHELL);
     let mut runtime = started(&desktop);
     let shown = winit::window::WindowAttributes::default().with_title("shown");
@@ -177,8 +192,10 @@ fn a_toplevel_stays_one() {
 
 /// `window_roles` says what an app here can have: no layer surfaces. With one
 /// thread it says what the compositor offers, and nothing is refused.
+#[cfg(feature = "gpu-renderer")]
 #[test]
 fn the_roles_offer_no_layer_surface() {
+    renderer(Renderer::Auto);
     use crate::shell::layer_shell::{refusal, roles_to_publish};
     let desktop = FakeDesktop::start(Backend::Wayland, LAYER_SHELL);
     assert!(!roles_to_publish(&desktop.event_loop).layer_shell);
@@ -189,4 +206,72 @@ fn the_roles_offer_no_layer_surface() {
     crate::shell::event_host::set_role(before);
     assert!(offered);
     assert_eq!(refused, None);
+}
+
+/// The software renderer: a main window and an opened one are layer windows,
+/// the roles say so, and popups are offered.
+#[test]
+fn the_software_renderer_has_them() {
+    use crate::shell::layer_shell::{refusal, roles_to_publish};
+    renderer(Renderer::Software);
+    for props in layer_windows() {
+        let desktop = FakeDesktop::start(Backend::Wayland, LAYER_SHELL);
+        assert!(roles_to_publish(&desktop.event_loop).layer_shell);
+        assert_eq!(refusal(&props, &desktop.event_loop), None);
+        let mut runtime = runtime(&props);
+        runtime.can_create_surfaces(&desktop.event_loop);
+        assert!(!desktop.event_loop.exiting());
+        assert_eq!(desktop.made(), ["asked"]);
+        assert!(crate::popup::popups_supported());
+    }
+}
+
+/// A GPU popup would be presented on the interface's thread.
+#[cfg(feature = "gpu-renderer")]
+#[test]
+fn the_gpu_renderer_has_no_popups() {
+    renderer(Renderer::Auto);
+    let desktop = FakeDesktop::start(Backend::Wayland, LAYER_SHELL);
+    let _runtime = started(&desktop);
+    assert!(!crate::popup::popups_supported());
+}
+
+/// An app that set the GPU up itself presents on it even when it asks for the
+/// software renderer, so it is refused too. In a process of its own: that
+/// setup is the process's.
+#[cfg(feature = "gpu-renderer")]
+#[test]
+fn a_gpu_of_the_apps_own_counts_whatever_the_choice() {
+    use crate::shell::desktop::{GpuInit, set_gpu_init};
+    use crate::shell::layer_shell::{refusal, roles_to_publish};
+    const ALONE: &str = "RINCH_TEST_OWN_GPU_3893";
+    if std::env::var_os(ALONE).is_some() {
+        renderer(Renderer::Software);
+        set_gpu_init(GpuInit::Config(Box::default()));
+        let desktop = FakeDesktop::start(Backend::Wayland, LAYER_SHELL);
+        assert!(!roles_to_publish(&desktop.event_loop).layer_shell);
+        for props in layer_windows() {
+            assert!(refusal(&props, &desktop.event_loop).is_some());
+        }
+        let _runtime = started(&desktop);
+        assert!(!crate::popup::popups_supported());
+        return;
+    }
+    let name = concat!(
+        module_path!(),
+        "::a_gpu_of_the_apps_own_counts_whatever_the_choice"
+    );
+    let name = name.split_once("::").map_or(name, |(_, rest)| rest);
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([name, "--exact", "--test-threads=1", "--nocapture"])
+        .env(ALONE, "1")
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    // A filter that matched nothing also exits successfully.
+    assert!(
+        out.status.success() && stdout.contains("test result: ok. 1 passed"),
+        "{stdout}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
