@@ -41,7 +41,7 @@ impl RinchApp {
             _ => None,
         };
         let pressed_in = press.and_then(|(x, y, _)| self.composing_press(x, y));
-        if self.finish_composition_before(event, pressed_in.is_some()) {
+        if self.finish_composition_before(event) {
             actions.push(AppAction::RequestRedraw);
             if press.is_none() || pressed_in.is_some() {
                 self.refresh_editor_overlays();
@@ -99,9 +99,8 @@ impl RinchApp {
     /// `compositionend` comes before `mousedown` is acted on, and the press may
     /// open another document in the same editor), the window losing the keyboard
     /// or being closed, and the input method switched off with the composition
-    /// still showing (Wayland's `leave`). `in_text`: it is a press in the composing
-    /// text, so the user has not left it. Answers whether one was ended.
-    fn finish_composition_before(&mut self, event: &PlatformEvent, in_text: bool) -> bool {
+    /// still showing (Wayland's `leave`). Answers whether one was ended.
+    fn finish_composition_before(&mut self, event: &PlatformEvent) -> bool {
         let ends = matches!(
             event,
             PlatformEvent::MouseDown { .. }
@@ -113,13 +112,8 @@ impl RinchApp {
             return false;
         };
         let finished = ends
-            && crate::editor::editor_for_doc(self.doc_key(), id).is_some_and(|handle| {
-                if in_text {
-                    handle.finish_composition()
-                } else {
-                    crate::editor::while_composition_left(|| handle.finish_composition())
-                }
-            });
+            && crate::editor::editor_for_doc(self.doc_key(), id)
+                .is_some_and(|handle| handle.finish_composition());
         if finished {
             self.editor_goal_x = None;
         }

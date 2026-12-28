@@ -2045,7 +2045,8 @@ editor any other way (deferred, because `on_change` is user code). A press insid
 composing text is laid out first and dispatched as far from the pointer as the character
 pressed has moved (`composing_press`, `moved_since`), with no drag-select armed if it
 moved; any other press is hit-tested on the page as it was pressed, because an app may
-hide the very thing pressed when `on_change` runs. Before this the preedit
+hide the very thing pressed when `on_change` runs. Before this (#3878) leaving the
+editor on the desktop dropped the text: the preedit
 was cleared, and an input method that committed late wrote into whatever the editor held.
 
 The input method is not told by any of that. `take_ime_restart` makes `sync_ime` ask winit
