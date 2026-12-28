@@ -15,6 +15,9 @@ use block_on::block_on;
 use main_thread::{init, pumped};
 use server::{Server, answer, redirect_to};
 
+/// Requests that set no limits (#3885, #3889).
+mod defaults;
+
 #[path = "../../tests/it/support/block_on.rs"]
 mod block_on;
 #[path = "../../tests/it/support/main_thread.rs"]
@@ -322,15 +325,23 @@ fn a_lookup_that_hangs_does_not_outlast_the_time_limit() {
 #[test]
 fn dropping_a_stream_ends_its_wait_for_a_name() {
     stuck_name("g.test:80");
-    let interrupt = Interrupt::default();
-    let request = Request::get("http://g.test/").timeout(Duration::MAX);
-    let (tx, rx) = std::sync::mpsc::channel();
-    let i = interrupt.clone();
-    std::thread::spawn(move || tx.send(open(request, i).is_err()));
-    let waits = rx.recv_timeout(Duration::from_millis(300));
-    assert!(waits.is_err(), "positive control: it is waiting");
-    interrupt.give_up();
-    assert_eq!(rx.recv_timeout(Duration::from_secs(10)), Ok(true));
+    let get = Request::get("http://g.test/");
+    for request in [get.clone(), get.timeout(Duration::MAX)] {
+        let interrupt = Interrupt::default();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let i = interrupt.clone();
+        std::thread::spawn(move || {
+            let failed = match request.timeout {
+                Some(_) => open(request, i).is_err(),
+                None => start(&request, i).is_err(),
+            };
+            tx.send(failed)
+        });
+        let waits = rx.recv_timeout(Duration::from_millis(300));
+        assert!(waits.is_err(), "positive control: it is waiting");
+        interrupt.give_up();
+        assert_eq!(rx.recv_timeout(Duration::from_secs(10)), Ok(true));
+    }
 }
 
 /// Limits that were lost on the way are an error, not a request without them.

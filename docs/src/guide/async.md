@@ -72,10 +72,28 @@ that can still be cancelled, `answer.into_response().await` collects the rest.
 Dropping the future or the `StreamingResponse` cancels the request, so aborting
 the task that holds it, or unmounting its component, does too. In the browser the
 request is aborted at once. Natively a thread reads the body a few pieces ahead,
-and closes the connection as soon as the read it is waiting in returns; one with
-a `timeout` or for public addresses only (below) closes it at once, except while
-it is connecting: that goes on until the time limit, or until the system gives
-the address up (about two minutes on Linux). The time limits are `fetch`'s: natively 60 seconds for the whole request.
+and the connection is closed at once, except while it is connecting: that goes
+on for up to 30 seconds, or until the request's own `timeout` (below), or until
+the system gives the address up (about two minutes on Linux).
+
+### Time and size without limits
+
+A request that sets no limit may take any time and its body may have any size,
+in a browser and natively alike: a slow download, upload or stream goes on to its
+end as long as something moves. The time an app takes between two `chunk()`s does
+not count. Natively a request fails when nothing happens:
+
+| Natively | Time | Error |
+|---|---|---|
+| Looking a name up | 30 seconds | `Network` |
+| Connecting, TLS included | 30 seconds | `Network` |
+| Nothing arrives, and nothing can be sent | 300 seconds | `Network` before the status and headers are in, `Body` after |
+
+`fetch`, `fetch_async` and `fetch_blocking` hold the whole body in memory, and a
+request of theirs goes on when nobody waits for it any more. Read a large body
+with `fetch_stream`, and give a request to a server you do not trust a `timeout`
+and `max_response_bytes`: one that sends a byte now and then, or without end, is
+otherwise never cut off.
 
 ### Bodies and redirects
 
@@ -119,8 +137,8 @@ match fetch_async(request).await {
 | Limit | What it covers | Good to know |
 |---|---|---|
 | `redirects(Redirects::Refuse)` | The first redirect is the error `Redirected`. | In a browser, a redirect from another origin that CORS does not let the page read is a `Network` error. It is not followed either. |
-| `timeout(limit)` | Everything from the name lookup to the last byte of the body, redirects included. For a stream also the time between two `chunk()`s. | Replaces the native 60 seconds, also with a longer time. Natively the request does not reuse a connection, and fails if the environment names a SOCKS proxy. |
-| `max_response_bytes(limit)` | The body as the app gets it, after decompression; exactly `limit` bytes pass. A stream hands over the first `limit` bytes, then the error. | Replaces the 10 MB `fetch` reads natively, also with more. |
+| `timeout(limit)` | Everything from the name lookup to the last byte of the body, redirects included. For a stream also the time between two `chunk()`s. | Replaces the native 30 and 300 seconds above, also with a longer time. Natively the request does not reuse a connection, and fails if the environment names a SOCKS proxy. |
+| `max_response_bytes(limit)` | The body as the app gets it, after decompression; exactly `limit` bytes pass. A stream hands over the first `limit` bytes, then the error. | Without it there is no limit. |
 | `public_addresses_only()` | Natively: every address connected to, checked right before connecting, for each redirect too. Nothing is sent to loopback, private, link-local (the clouds' metadata service), shared, multicast or reserved addresses. | Natively the request goes through no proxy. See below. |
 
 **`public_addresses_only` is not a protection in a browser.** A page is not told

@@ -1,21 +1,25 @@
-//! How the agent opens its connections: as `ureq` does by itself, unless the
-//! request running on this thread has a time limit or may reach public
-//! addresses only.
+//! How the agent looks names up, connects, and waits on its connections.
 //!
-//! Such a request gets a TCP connection of its own ([`LimitedTcp`]):
+//! `ureq` has time limits of its own, but none that starts anew whenever
+//! something moves in every version this crate takes, and it applies a *span* to
+//! every read below TLS, so a handshake dripped byte by byte never runs out of
+//! one. The TCP connections are therefore made here ([`OwnTcp`]), and `ureq` is
+//! given no limit but the caller's:
 //!
-//! - The address check stands right before the connect, on the very address
-//!   connected to. A name is looked up once and never again in between, so no
-//!   second answer can differ, and every way to a connection passes here: each
-//!   redirect, each address of a name. A public address of this machine, or of
-//!   its own IPv6 network, is refused there too.
-//! - Each read and write waits until the request's deadline at the latest.
-//!   `ureq` hands down a *span*, which TLS applies to every one of its reads: a
-//!   handshake dripped byte by byte would never time out.
-//! - Dropping a streamed request ends its wait ([`Interrupt`]): a time limit may
-//!   be a long one. Only a connect in progress goes on, for as long as the
-//!   system tries (about two minutes on Linux) or until the deadline.
-//! - It is never put in the agent's pool, and the request takes none from it
+//! - Without a time limit of the caller's, looking a name up and connecting (TLS
+//!   included) have [`Patience::connect`] each, and after that every single
+//!   wait has [`Patience::silence`].
+//! - With one, each wait lasts until that deadline at the latest.
+//! - For public addresses only, the address check stands right before the
+//!   connect, on the very address connected to. A name is looked up once and
+//!   never again in between, so no second answer can differ, and every way to a
+//!   connection passes here: each redirect, each address of a name. A public
+//!   address of this machine, or of its own IPv6 network, is refused there too.
+//! - Dropping a streamed request ends its wait ([`Interrupt`]), which may be a
+//!   long one. Only a connect in progress goes on, until its time is up or the
+//!   system gives up (about two minutes on Linux).
+//! - The connection of a request with a deadline or for public addresses only is
+//!   never put in the agent's pool, and the request takes none from it
 //!   (`limited.rs` asks for that): a pooled connection was made with no check.
 
 use std::cell::RefCell;
@@ -23,51 +27,90 @@ use std::fmt;
 use std::io::{self, Read, Write};
 use std::net::Shutdown;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream, ToSocketAddrs, UdpSocket};
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
+use std::thread::LocalKey;
 use std::time::{Duration, Instant};
 
 use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
 use ureq::unversioned::transport::{
-    Buffers, ChainedConnector, ConnectProxyConnector, ConnectionDetails, Connector,
-    DefaultConnector, Either, LazyBuffers, NextTimeout, RustlsConnector, Transport,
+    Buffers, ChainedConnector, ConnectProxyConnector, ConnectionDetails, Connector, Either,
+    LazyBuffers, NextTimeout, RustlsConnector, Transport,
 };
-use ureq::{Error, ProxyProtocol, Timeout};
+use ureq::{Error, ProxyProtocol};
 
 use super::interrupt::{GivenUp, Interrupt};
+use super::times::{Connecting, Missed, Patience, Until};
 use crate::address::{ipv4_inside, is_nearby, is_public};
 
 /// How the request running on this thread connects.
 #[derive(Clone)]
-pub(super) enum Dial {
-    /// As `ureq` does, pool and all.
-    Ordinary,
-    Limited {
-        deadline: Instant,
-        public_only: bool,
-        interrupt: Interrupt,
-    },
+pub(super) struct Dial {
+    /// The caller's time limit.
+    pub(super) deadline: Option<Instant>,
+    pub(super) public_only: bool,
+    pub(super) patience: Patience,
+    pub(super) interrupt: Interrupt,
+}
+
+impl Dial {
+    /// Whether the request must have a connection of its own.
+    pub(super) fn is_apart(&self) -> bool {
+        self.deadline.is_some() || self.public_only
+    }
+
+    /// Until when a step on the way to a connection may take, begun now.
+    fn connecting(&self) -> Until {
+        match self.deadline {
+            Some(deadline) => Until {
+                at: deadline,
+                missed: Missed::Deadline,
+            },
+            None => Until {
+                at: Instant::now() + self.patience.connect,
+                missed: Missed::Connecting(self.patience.connect),
+            },
+        }
+    }
 }
 
 thread_local! {
     /// Set around `Agent::run`, which resolves and connects on the thread that
     /// calls it.
     static DIAL: RefCell<Option<Dial>> = const { RefCell::new(None) };
+    /// The connection being made on this thread.
+    static CONNECTING: RefCell<Option<Connecting>> = const { RefCell::new(None) };
+}
+
+/// Run `f` with `value` in `key`.
+fn with_set<V: 'static, T>(
+    key: &'static LocalKey<RefCell<Option<V>>>,
+    value: V,
+    f: impl FnOnce() -> T,
+) -> T {
+    struct Restore<V: 'static>(&'static LocalKey<RefCell<Option<V>>>, Option<V>);
+    impl<V> Drop for Restore<V> {
+        fn drop(&mut self) {
+            self.0.set(self.1.take());
+        }
+    }
+    let _restore = Restore(key, key.replace(Some(value)));
+    f()
 }
 
 /// Run `f`, whose requests connect as `dial` says.
 pub(super) fn dialling<T>(dial: Dial, f: impl FnOnce() -> T) -> T {
-    struct Restore(Option<Dial>);
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            DIAL.set(self.0.take());
-        }
-    }
-    let _restore = Restore(DIAL.replace(Some(dial)));
-    f()
+    with_set(&DIAL, dial, f)
 }
 
-fn current() -> Option<Dial> {
+/// The dial of the request on this thread. Without one its limits were lost:
+/// refuse, rather than connect without them.
+fn current() -> Result<Dial, Error> {
     DIAL.with_borrow(Clone::clone)
+        .ok_or(Error::ConnectionFailed)
+}
+
+fn connecting() -> Option<Connecting> {
+    CONNECTING.with_borrow(Clone::clone)
 }
 
 /// A name that led to no public address, for a request that wants one.
@@ -94,45 +137,28 @@ impl From<GivenUp> for Error {
     }
 }
 
-fn timed_out() -> Error {
-    Error::Timeout(Timeout::Global)
-}
-
-/// What is left until `deadline`: an error once nothing is.
-fn left_until(deadline: Instant) -> Result<Duration, Error> {
-    match deadline.saturating_duration_since(Instant::now()) {
-        Duration::ZERO => Err(timed_out()),
-        left => Ok(left),
-    }
-}
-
 // --- names ----------------------------------------------------------------
 
 #[derive(Debug, Default)]
-pub(super) struct Names(DefaultResolver);
+pub(super) struct Names;
 
 impl Resolver for Names {
     fn resolve(
         &self,
         uri: &ureq::http::Uri,
-        config: &ureq::config::Config,
-        timeout: NextTimeout,
+        _config: &ureq::config::Config,
+        _timeout: NextTimeout,
     ) -> Result<ResolvedSocketAddrs, Error> {
-        let Some(Dial::Limited {
-            deadline,
-            interrupt,
-            ..
-        }) = current()
-        else {
-            return self.0.resolve(uri, config, timeout);
-        };
+        let dial = current()?;
+        // A proxy's name is looked up while connecting.
+        let until = connecting().map_or_else(|| dial.connecting(), |c| c.until);
         let host_and_port = uri
             .scheme()
             .zip(uri.authority())
             .and_then(|(scheme, authority)| DefaultResolver::host_and_port(scheme, authority))
             .ok_or_else(|| Error::BadUri(format!("{uri} has no host to connect to")))?;
         let mut found = self.empty();
-        let answers = lookup_until(deadline, &interrupt, lookup(host_and_port))?;
+        let answers = lookup_until(until, &dial.interrupt, lookup(host_and_port))?;
         for address in answers.into_iter().take(MAX_ADDRESSES) {
             found.push(address);
         }
@@ -162,7 +188,7 @@ fn lookup(host_and_port: String) -> Lookup {
 /// The system's lookup cannot be interrupted, so it runs on a thread of its
 /// own, left behind if it takes too long.
 fn lookup_until(
-    deadline: Instant,
+    until: Until,
     interrupt: &Interrupt,
     lookup: Lookup,
 ) -> Result<Vec<SocketAddr>, Error> {
@@ -174,37 +200,30 @@ fn lookup_until(
         .name("rinch-http-dns".into())
         .spawn(move || tx.send(Some(lookup())))?;
     // `interrupt` holds a sender, so there is no error but the time's.
-    let answer = rx
-        .recv_timeout(left_until(deadline)?)
-        .map_err(|_| timed_out())?;
+    let answer = rx.recv_timeout(until.left()?).map_err(|_| until.missed)?;
     Ok(answer.ok_or(GivenUp)??)
 }
 
 // --- connections ----------------------------------------------------------
 
 /// `ureq`'s own chain (its `DefaultConnector`, without SOCKS, which this crate
-/// does not enable) with [`LimitedTcp`] in place of its TCP connections.
-type Limited = ChainedConnector<
+/// does not enable) with [`OwnTcp`] in place of its TCP connections.
+type Chain = ChainedConnector<
     (),
-    ChainedConnector<(), ChainedConnector<(), (), ConnectProxyConnector>, LimitedTcp>,
+    ChainedConnector<(), ChainedConnector<(), (), ConnectProxyConnector>, OwnTcp>,
     RustlsConnector,
 >;
 
 #[derive(Debug)]
-pub(super) struct Connections {
-    ordinary: DefaultConnector,
-    limited: Limited,
-}
+pub(super) struct Connections(Chain);
 
 impl Default for Connections {
     fn default() -> Self {
-        Self {
-            ordinary: DefaultConnector::default(),
-            limited:
-                ().chain(ConnectProxyConnector::default())
-                    .chain(LimitedTcp)
-                    .chain(RustlsConnector::default()),
-        }
+        Self(
+            ().chain(ConnectProxyConnector::default())
+                .chain(OwnTcp)
+                .chain(RustlsConnector::default()),
+        )
     }
 }
 
@@ -216,29 +235,66 @@ impl Connector for Connections {
         details: &ConnectionDetails,
         chained: Option<()>,
     ) -> Result<Option<Self::Out>, Error> {
-        match current() {
-            Some(Dial::Limited { public_only, .. }) => {
-                // The check would see the proxy's address, not the server's.
-                if public_only && details.config.proxy().is_some() {
-                    return Err(proxy_error("a proxy hides which address is reached"));
-                }
-                let made = self.limited.connect(details, chained)?;
-                Ok(made.map(|transport| Box::new(transport) as Self::Out))
-            }
-            Some(Dial::Ordinary) => self.ordinary.connect(details, chained),
-            // Only a request with options has a configuration of its own. Its
-            // limits are lost: refuse, rather than connect without them.
-            None if details.request_level => Err(Error::ConnectionFailed),
-            None => self.ordinary.connect(details, chained),
+        let dial = current()?;
+        // The check would see the proxy's address, not the server's.
+        if dial.public_only && details.config.proxy().is_some() {
+            return Err(proxy_error("a proxy hides which address is reached"));
         }
+        if connecting().is_some() {
+            // The connection to a proxy, a part of the one being made.
+            let made = self.0.connect(details, chained)?;
+            return Ok(made.map(|transport| Box::new(transport) as Self::Out));
+        }
+        let connecting = Connecting::new(dial.connecting());
+        let made = with_set(&CONNECTING, connecting.clone(), || {
+            self.0.connect(details, chained)
+        })?;
+        Ok(made.map(|transport| {
+            Box::new(Connected {
+                transport,
+                connecting,
+            }) as Self::Out
+        }))
+    }
+}
+
+/// A whole connection. The first thing sent on it ends the time for connecting:
+/// `ureq` 3.2 leaves the TLS handshake until then.
+#[derive(Debug)]
+struct Connected<T> {
+    transport: T,
+    connecting: Connecting,
+}
+
+impl<T: Transport> Transport for Connected<T> {
+    fn buffers(&mut self) -> &mut dyn Buffers {
+        self.transport.buffers()
+    }
+
+    fn transmit_output(&mut self, amount: usize, timeout: NextTimeout) -> Result<(), Error> {
+        self.transport.transmit_output(amount, timeout)?;
+        self.connecting.end();
+        Ok(())
+    }
+
+    fn await_input(&mut self, timeout: NextTimeout) -> Result<bool, Error> {
+        self.transport.await_input(timeout)
+    }
+
+    fn is_open(&mut self) -> bool {
+        self.transport.is_open()
+    }
+
+    fn is_tls(&self) -> bool {
+        self.transport.is_tls()
     }
 }
 
 #[derive(Debug)]
-struct LimitedTcp;
+struct OwnTcp;
 
-impl<In: Transport> Connector<In> for LimitedTcp {
-    type Out = Either<In, LimitedStream>;
+impl<In: Transport> Connector<In> for OwnTcp {
+    type Out = Either<In, OwnStream>;
 
     fn connect(
         &self,
@@ -249,52 +305,86 @@ impl<In: Transport> Connector<In> for LimitedTcp {
         if let Some(through_proxy) = chained {
             return Ok(Some(Either::A(through_proxy)));
         }
-        let Some(Dial::Limited {
-            deadline,
-            public_only,
-            interrupt,
-        }) = current()
-        else {
-            return Err(Error::ConnectionFailed);
-        };
+        let dial = current()?;
+        let connecting = connecting().ok_or(Error::ConnectionFailed)?;
+        // A request without limits passes it by, as `ureq` does, if the name
+        // was looked up here.
         if let Some(proxy) = details.config.proxy()
             && !matches!(proxy.protocol(), ProxyProtocol::Http | ProxyProtocol::Https)
             && !proxy.is_no_proxy(details.uri)
+            && (dial.is_apart() || details.addrs.is_empty())
         {
             return Err(proxy_error("a SOCKS proxy is not supported"));
         }
-        // `ureq` gives connecting a part of the time when the caller set none.
-        let until = match details.timeout.not_zero() {
-            Some(span) if left_until(deadline)? > *span => Instant::now() + *span,
-            _ => deadline,
-        };
-        let stream = Arc::new(connect(&details.addrs, until, public_only, &interrupt)?);
-        // Weak: the connection must close with the request, not with this.
-        let socket = Arc::downgrade(&stream);
-        interrupt.on_give_up(move || {
-            if let Some(socket) = socket.upgrade() {
-                let _ = socket.shutdown(Shutdown::Both);
-            }
-        })?;
+        let stream = connect(
+            &details.addrs,
+            connecting.until,
+            dial.public_only,
+            &dial.interrupt,
+        )?;
         if details.config.no_delay() {
             stream.set_nodelay(true)?;
         }
-        Ok(Some(Either::B(LimitedStream {
+        let socket = Arc::new(Socket {
             stream,
+            user: Mutex::default(),
+        });
+        socket.used_by(&dial.interrupt)?;
+        Ok(Some(Either::B(OwnStream {
+            socket,
             buffers: LazyBuffers::new(
                 details.config.input_buffer_size(),
                 details.config.output_buffer_size(),
             ),
-            deadline,
+            apart: dial.is_apart(),
+            deadline: dial.deadline,
+            silence: dial.patience.silence,
+            connecting,
+            from_pool: false,
+            read_limit: None,
+            write_limit: None,
         })))
     }
 }
 
+/// A connection, which may serve one request after another. Only the one it
+/// serves can end it.
+struct Socket {
+    stream: TcpStream,
+    /// Counts the requests, and the times between them.
+    user: Mutex<u64>,
+}
+
+impl Socket {
+    /// Nobody whom the connection served before can end it any more.
+    fn next_user(&self) -> u64 {
+        let mut user = self.user.lock().unwrap_or_else(PoisonError::into_inner);
+        *user += 1;
+        *user
+    }
+
+    /// Let `interrupt` end the connection until it serves another request.
+    fn used_by(self: &Arc<Self>, interrupt: &Interrupt) -> Result<(), GivenUp> {
+        let me = self.next_user();
+        // Weak: the connection must close with the request, not with this.
+        let socket = Arc::downgrade(self);
+        interrupt.on_give_up(move || {
+            if let Some(socket) = socket.upgrade() {
+                let user = socket.user.lock().unwrap_or_else(PoisonError::into_inner);
+                if *user == me {
+                    let _ = socket.stream.shutdown(Shutdown::Both);
+                }
+            }
+        })
+    }
+}
+
 /// Connect to the first address that answers. With `public_only` the others
-/// are passed over, never connected to, and it is an error if none is left.
+/// are passed over, never connected to, and it is an error if none is left. One
+/// that says nothing has half of the time left, unless it is the last.
 fn connect(
     addresses: &[SocketAddr],
-    until: Instant,
+    until: Until,
     public_only: bool,
     interrupt: &Interrupt,
 ) -> Result<TcpStream, Error> {
@@ -303,7 +393,7 @@ fn connect(
     } else {
         Error::HostNotFound
     };
-    for address in addresses {
+    for (i, address) in addresses.iter().enumerate() {
         interrupt.on_give_up(|| {})?;
         // An IPv4 address in its IPv6 form is connected to, and compared, as
         // what it is.
@@ -320,10 +410,16 @@ fn connect(
                 }
             }
         }
-        match connect_one(address, left_until(until)?) {
+        let left = until.left()?;
+        let wait = if i + 1 < addresses.len() {
+            (left / 2).max(Duration::from_millis(1))
+        } else {
+            left
+        };
+        match connect_one(address, wait) {
             Ok(stream) => return Ok(stream),
             Err(e) => {
-                left_until(until)?;
+                until.left()?;
                 failed = Error::Io(e);
             }
         }
@@ -374,7 +470,7 @@ pub(super) fn source_address(target: &SocketAddr) -> io::Result<IpAddr> {
 
 fn connect_one(address: &SocketAddr, wait: Duration) -> io::Result<TcpStream> {
     #[cfg(test)]
-    let address = &super::test_net::route(*address)?;
+    let address = &super::test_net::route(*address, wait)?;
     TcpStream::connect_timeout(address, wait)
 }
 
@@ -386,7 +482,7 @@ fn is_timeout(e: &io::Error) -> bool {
     )
 }
 
-/// The most one write hands over. Where the system waits once for each part of
+/// The most one write hands over under a deadline. Where the system waits once for each part of
 /// a large write, a reader taking a little at a time would stretch the limit:
 /// this is the size below which macOS and the BSDs do not split one.
 const WRITE_AT_ONCE: usize = if cfg!(any(windows, target_os = "linux", target_os = "android")) {
@@ -395,36 +491,88 @@ const WRITE_AT_ONCE: usize = if cfg!(any(windows, target_os = "linux", target_os
     2048
 };
 
-struct LimitedStream {
-    stream: Arc<TcpStream>,
+struct OwnStream {
+    socket: Arc<Socket>,
     buffers: LazyBuffers,
-    deadline: Instant,
+    /// Never kept for another request: see [`Dial::is_apart`].
+    apart: bool,
+    deadline: Option<Instant>,
+    silence: Duration,
+    connecting: Connecting,
+    /// Kept from an earlier request, and not yet used by the next.
+    from_pool: bool,
+    /// The socket's own limits, as last set.
+    read_limit: Option<Duration>,
+    write_limit: Option<Duration>,
 }
 
-impl LimitedStream {
-    /// How long the next step may wait: until the deadline, or for the shorter
-    /// span `ureq` asks for (its wait for a `100 Continue`).
-    fn wait(&self, asked: NextTimeout) -> Result<Duration, Error> {
-        let left = left_until(self.deadline)?;
-        Ok(asked.not_zero().map_or(left, |span| left.min(*span)))
+impl OwnStream {
+    /// How long the next step may wait, and what it is called if that passes.
+    fn wait(&self, asked: NextTimeout) -> Result<(Duration, Missed), Error> {
+        let until = match self.deadline {
+            Some(at) => Some(Until {
+                at,
+                missed: Missed::Deadline,
+            }),
+            None => self.connecting.until(),
+        };
+        let (left, missed) = match until {
+            Some(until) => (until.left()?, until.missed),
+            None => (self.silence, Missed::Silence(self.silence)),
+        };
+        // `ureq`'s wait for a `100 Continue`.
+        Ok(match asked.not_zero() {
+            Some(span) if *span < left => (*span, Missed::Asked(asked.reason)),
+            _ => (left, missed),
+        })
     }
 }
 
-impl Transport for LimitedStream {
+/// Set a limit of the socket, unless it is `last`.
+fn limit(
+    last: &mut Option<Duration>,
+    wait: Duration,
+    set: impl FnOnce(Option<Duration>) -> io::Result<()>,
+) -> io::Result<()> {
+    if *last == Some(wait) {
+        return Ok(());
+    }
+    match set(Some(wait)) {
+        Ok(()) => *last = Some(wait),
+        // macOS refuses once the server has closed the connection. What it sent
+        // before can still be read, without any wait.
+        Err(e) if cfg!(target_vendor = "apple") && e.kind() == io::ErrorKind::InvalidInput => {}
+        Err(e) => return Err(e),
+    }
+    Ok(())
+}
+
+impl Transport for OwnStream {
     fn buffers(&mut self) -> &mut dyn Buffers {
         &mut self.buffers
     }
 
     fn transmit_output(&mut self, amount: usize, timeout: NextTimeout) -> Result<(), Error> {
+        if self.from_pool {
+            // A request begins by sending its head, on the thread that asks.
+            self.socket.used_by(&current()?.interrupt)?;
+            self.from_pool = false;
+        }
+        let at_once = match self.deadline {
+            Some(_) => WRITE_AT_ONCE,
+            None => usize::MAX,
+        };
         let mut sent = 0;
         while sent < amount {
-            self.stream.set_write_timeout(Some(self.wait(timeout)?))?;
-            let end = amount.min(sent.saturating_add(WRITE_AT_ONCE));
-            match (&*self.stream).write(&self.buffers.output()[sent..end]) {
+            let (wait, missed) = self.wait(timeout)?;
+            let mut stream = &self.socket.stream;
+            limit(&mut self.write_limit, wait, |w| stream.set_write_timeout(w))?;
+            let end = amount.min(sent.saturating_add(at_once));
+            match stream.write(&self.buffers.output()[sent..end]) {
                 Ok(0) => return Err(io::Error::from(io::ErrorKind::WriteZero).into()),
                 Ok(n) => sent += n,
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-                Err(e) if is_timeout(&e) => return Err(Error::Timeout(timeout.reason)),
+                Err(e) if is_timeout(&e) => return Err(missed.into()),
                 Err(e) => return Err(e.into()),
             }
         }
@@ -433,27 +581,44 @@ impl Transport for LimitedStream {
 
     fn await_input(&mut self, timeout: NextTimeout) -> Result<bool, Error> {
         loop {
-            self.stream.set_read_timeout(Some(self.wait(timeout)?))?;
-            match (&*self.stream).read(self.buffers.input_append_buf()) {
+            let (wait, missed) = self.wait(timeout)?;
+            let mut stream = &self.socket.stream;
+            limit(&mut self.read_limit, wait, |w| stream.set_read_timeout(w))?;
+            match stream.read(self.buffers.input_append_buf()) {
                 Ok(n) => {
                     self.buffers.input_appended(n);
                     return Ok(n > 0);
                 }
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-                Err(e) if is_timeout(&e) => return Err(Error::Timeout(timeout.reason)),
+                Err(e) if is_timeout(&e) => return Err(missed.into()),
                 Err(e) => return Err(e.into()),
             }
         }
     }
 
-    /// Never kept for another request, whose deadline is another.
+    /// Asked when a request is done with the connection, and before the next
+    /// takes it.
     fn is_open(&mut self) -> bool {
-        false
+        if self.apart {
+            return false;
+        }
+        self.socket.next_user();
+        self.from_pool = true;
+        is_idle(&self.socket.stream).unwrap_or(false)
     }
 }
 
-impl fmt::Debug for LimitedStream {
+/// Whether `stream` is open with nothing to read: what came unasked would be
+/// taken for the next answer.
+fn is_idle(mut stream: &TcpStream) -> io::Result<bool> {
+    stream.set_nonblocking(true)?;
+    let nothing = matches!(stream.read(&mut [0]), Err(e) if e.kind() == io::ErrorKind::WouldBlock);
+    stream.set_nonblocking(false)?;
+    Ok(nothing)
+}
+
+impl fmt::Debug for OwnStream {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("LimitedStream").finish_non_exhaustive()
+        f.debug_struct("OwnStream").finish_non_exhaustive()
     }
 }

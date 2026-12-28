@@ -93,8 +93,8 @@ pub use wasm::fetch;
 /// on the main (UI) thread, as `fetch`'s callback runs there. Poll it on the
 /// main thread — inside [`spawn_local`](rinch_core::spawn_local), say. Dropping
 /// it before it completes discards the result; the request itself is not
-/// cancelled (natively it is a blocking call on a worker thread). For one that
-/// can be cancelled, use [`fetch_stream`].
+/// cancelled (natively it is a blocking call on a worker thread, which goes on
+/// to the end of the body). For one that can be cancelled, use [`fetch_stream`].
 pub fn fetch_async(
     request: Request,
 ) -> impl std::future::Future<Output = Result<Response, HttpError>> + 'static {
@@ -305,9 +305,19 @@ impl Request {
     /// that comes a little at a time. Past it the request fails with
     /// [`HttpError::TimedOut`], and its connection is closed.
     ///
-    /// Without one a request has 60 seconds natively, of which 30 to connect,
-    /// and as long as the browser gives it on the web. A `limit` replaces both,
-    /// also a longer one.
+    /// Without one a request may take any time, as long as something moves: a
+    /// slow download, upload or stream goes on to its end. It has what the
+    /// browser gives it on the web. Natively it fails
+    ///
+    /// - after 30 seconds of looking the name up, or 30 seconds of connecting
+    ///   (TLS included), for each redirect anew, with [`HttpError::Network`];
+    /// - after 300 seconds in which nothing arrives and nothing can be sent,
+    ///   with [`HttpError::Network`] before the status and headers are in and
+    ///   [`HttpError::Body`] after.
+    ///
+    /// So a server that sends a byte now and then holds a request for ever: set
+    /// a `limit` for one that is not trusted. It replaces all of these, also a
+    /// longer one.
     ///
     /// For [`fetch_stream`] it runs from the first poll to the end of the body,
     /// and so includes the time the app takes between two
@@ -331,9 +341,9 @@ impl Request {
     /// body is never held in memory. [`fetch_stream`] hands over the first
     /// `limit` bytes, then the error.
     ///
-    /// Without a limit, [`fetch`] and [`fetch_async`] natively fail with
-    /// [`HttpError::Body`] past 10 MB; a `limit` replaces that, also a larger
-    /// one.
+    /// Without a limit a body may have any size, natively and in a browser, and
+    /// all but [`fetch_stream`] hold it whole in memory. Natively a body that
+    /// does not fit ends the app: set a limit for a server that is not trusted.
     pub fn max_response_bytes(mut self, limit: u64) -> Self {
         self.max_response_bytes = Some(limit);
         self
@@ -402,8 +412,8 @@ impl Request {
         self
     }
 
-    /// Whether any of the four limits is set. Without one a request is sent as
-    /// it was before there were any.
+    /// Whether any of the four limits is set. Without one `ureq`, or
+    /// the browser, follows the redirects.
     fn has_limits(&self) -> bool {
         self.redirects == Redirects::Refuse
             || self.timeout.is_some()

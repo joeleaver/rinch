@@ -7,7 +7,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::task::{Poll, Waker};
 use std::time::Instant;
 
-use crate::native::{Interrupt, collect_headers, open as open_limited, start};
+use crate::native::{Interrupt, body_error, collect_headers, open as open_limited, start};
 use crate::{HttpError, Request};
 
 /// Pieces read ahead of the reader. A full queue stops the thread, which stops
@@ -35,8 +35,7 @@ struct Shared {
     state: Mutex<State>,
     /// A piece was taken, or the reader is gone.
     room: Condvar,
-    /// Ends the wait of a request with limits. (Any other ends at its next
-    /// step, within the built-in time limit.)
+    /// Ends the wait the request is in, which may be a long one.
     interrupt: Interrupt,
 }
 
@@ -161,7 +160,7 @@ fn run(shared: &Shared, request: Request) -> Result<(), HttpError> {
     if request.has_limits() {
         return run_limited(shared, request);
     }
-    let response = start(&request)?;
+    let response = start(&request, shared.interrupt.clone())?;
     let head = (response.status().as_u16(), collect_headers(&response));
     shared.tell(|s| s.head = Some(head));
     let mut body = response.into_body().into_reader();
@@ -171,7 +170,7 @@ fn run(shared: &Shared, request: Request) -> Result<(), HttpError> {
             Ok(0) => return Ok(()),
             Ok(read) => read,
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(e) => return Err(HttpError::Body(e.to_string())),
+            Err(e) => return Err(body_error(e)),
         };
         if !matches!(shared.push(buffer[..read].to_vec(), None), Pushed::Queued) {
             // Dropping the unread body closes the connection.
@@ -193,10 +192,10 @@ fn run_limited(shared: &Shared, request: Request) -> Result<(), HttpError> {
         if read == 0 {
             return Ok(());
         }
-        match shared.push(buffer[..read].to_vec(), Some(body.deadline())) {
+        match shared.push(buffer[..read].to_vec(), body.deadline()) {
             Pushed::Queued => {}
             Pushed::ReaderGone => return Ok(()),
-            Pushed::TooLate => return Err(body.too_late()),
+            Pushed::TooLate => return Err(HttpError::TimedOut),
         }
     }
 }

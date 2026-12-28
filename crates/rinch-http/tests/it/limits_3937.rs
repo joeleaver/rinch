@@ -297,18 +297,29 @@ fn an_endless_body_is_cut_off() {
         .expect("the connection is closed");
 }
 
-/// The size limit takes the place of the 10 MB a request has without one, which
-/// another limit alone leaves as it is.
+/// None of the other limits brings one on the size (#3885).
 #[test]
-fn a_size_limit_replaces_the_one_there_is_without() {
-    let server = sized(11_000_000);
-    let get = || Request::get(server.url("/length"));
-    let plain = fetch_blocking(get()).unwrap_err();
-    assert!(matches!(plain, HttpError::Body(_)), "{plain}");
-    let timed = get().timeout(Duration::from_secs(20));
-    assert_eq!(name(fetch_blocking(timed).unwrap_err()), name(plain));
-    let larger = fetch_blocking(get().max_response_bytes(11_000_000));
-    assert_eq!(larger.unwrap().body.len(), 11_000_000);
+fn a_body_of_any_size_arrives_whole() {
+    const SIZE: usize = 11 << 20;
+    let server = sized(SIZE);
+    let get = Request::get(server.url("/length"));
+    for request in [
+        get.clone(),
+        get.clone().redirects(Redirects::Refuse),
+        get.clone().timeout(Duration::from_secs(60)),
+        get.max_response_bytes(SIZE as u64),
+    ] {
+        init();
+        let (tx, rx) = mpsc::channel();
+        fetch(request.clone(), move |r| tx.send(r).unwrap());
+        let called_back = pumped(&rx).unwrap().body;
+        let blocking = fetch_blocking(request.clone()).unwrap().body;
+        let streamed = stream(request);
+        for body in [called_back, blocking, streamed.0] {
+            assert!(body.len() == SIZE && body.iter().all(|b| *b == b'x'));
+        }
+        assert_eq!(streamed.1, None);
+    }
 }
 
 // --- time -------------------------------------------------------------------
@@ -443,11 +454,15 @@ fn a_stream_nobody_reads_runs_out_of_time() {
     });
 }
 
-/// A long limit does not keep the thread and the connection of a request that
-/// nobody waits for any more, whatever the request is waiting for.
+/// Neither a long limit nor none keeps the thread and the connection of a
+/// request that nobody waits for any more, whatever the request is waiting for.
 #[test]
 fn dropping_a_stream_closes_a_silent_connection() {
-    let long = |url: String| Request::get(url).timeout(Duration::MAX);
+    closes_a_silent_connection(Request::get);
+    closes_a_silent_connection(|url| Request::get(url).timeout(Duration::MAX));
+}
+
+fn closes_a_silent_connection(long: fn(String) -> Request) {
     let (tx, closed) = mpsc::channel();
     let server = Server::serving(move |head, s| {
         if head.starts_with("GET /body ") {
@@ -481,12 +496,15 @@ fn dropping_a_stream_closes_a_silent_connection() {
 /// request is held up sending, with more to send than any buffer on the way.
 #[test]
 fn dropping_a_stream_ends_its_sending() {
+    ends_its_sending(|request| request);
+    ends_its_sending(|request| request.timeout(Duration::MAX));
+}
+
+fn ends_its_sending(long: fn(Request) -> Request) {
     const SIZE: usize = 64 << 20;
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/", listener.local_addr().unwrap());
-    let request = Request::post(url)
-        .body(vec![0; SIZE])
-        .timeout(Duration::MAX);
+    let request = long(Request::post(url).body(vec![0; SIZE]));
     let mut accepted = None;
     drop_after(fetch_stream(request), || {
         let mut s = listener.accept().unwrap().0;

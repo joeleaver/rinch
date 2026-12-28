@@ -11,7 +11,7 @@
 //!   `ureq` panics on one its cookie jar cannot parse (`http://1.2.3.256/`),
 //!   which a server could send as a `Location`.
 //! - With a time limit or public addresses only, each step has a connection of
-//!   its own, made in `dial.rs`.
+//!   its own (`dial.rs`).
 //! - The body is counted as it is handed over, after decompression.
 
 use std::io::Read;
@@ -22,13 +22,9 @@ use url::Url;
 
 use super::dial::{Dial, NotPublic, dialling};
 use super::interrupt::Interrupt;
+use super::times::Patience;
 use super::{agent_for, collect_headers, map_ureq_error, start_with};
 use crate::{HttpError, Method, Redirects, Request, Response};
-
-/// The time a request without [`Request::timeout`] has, all of it.
-pub(super) const BUILT_IN_LIMIT: Duration = Duration::from_secs(60);
-/// The part of it that connecting may take.
-pub(super) const CONNECT_LIMIT: Duration = Duration::from_secs(30);
 
 /// The longest time limit; `Instant` has an end, which an app's
 /// `Duration::MAX` would pass.
@@ -37,30 +33,13 @@ const LONGEST: Duration = Duration::from_secs(365 * 24 * 60 * 60);
 /// Redirects followed before giving up, as `ureq` counts them.
 const MAX_REDIRECTS: usize = 10;
 
-/// The most [`fetch`] reads without [`Request::max_response_bytes`], as
-/// `ureq`'s `read_to_vec` does for a request without limits.
-const DEFAULT_MAX_BYTES: u64 = 10 * 1024 * 1024;
-
 /// One step of a request: the request itself, or a redirect followed.
 pub(super) struct Hop {
     clock: Clock,
-    public_only: bool,
-    interrupt: Interrupt,
+    dial: Dial,
 }
 
 impl Hop {
-    fn dial(&self) -> Dial {
-        if self.clock.asked || self.public_only {
-            Dial::Limited {
-                deadline: self.clock.deadline,
-                public_only: self.public_only,
-                interrupt: self.interrupt.clone(),
-            }
-        } else {
-            Dial::Ordinary
-        }
-    }
-
     pub(super) fn configure<Any>(
         &self,
         builder: ureq::RequestBuilder<Any>,
@@ -70,17 +49,13 @@ impl Hop {
             // Any redirect comes back as an answer.
             .max_redirects(0)
             .max_redirects_will_error(false)
-            .timeout_global(Some(self.clock.left()));
-        if self.clock.asked {
-            // The caller's limit is the only one.
-            config = config.timeout_connect(None);
-        }
-        if self.public_only {
+            .timeout_global(self.clock.left());
+        if self.dial.public_only {
             // Without this the environment's proxy would look the name up and
             // connect in our place.
             config = config.proxy(None);
         }
-        if matches!(self.dial(), Dial::Limited { .. }) {
+        if self.dial.is_apart() {
             // No connection is young enough to be taken from the pool, where
             // they were made with no check and no deadline.
             config = config.max_idle_age(Duration::ZERO);
@@ -89,42 +64,29 @@ impl Hop {
     }
 }
 
-/// When a request must be over.
+/// When a request must be over, if it has a [`Request::timeout`].
 #[derive(Clone, Copy)]
-struct Clock {
-    deadline: Instant,
-    /// By the caller, and not by [`BUILT_IN_LIMIT`].
-    asked: bool,
-}
+struct Clock(Option<Instant>);
 
 impl Clock {
     fn start(limit: Option<Duration>) -> Self {
-        Self {
-            deadline: Instant::now() + limit.unwrap_or(BUILT_IN_LIMIT).min(LONGEST),
-            asked: limit.is_some(),
-        }
+        Self(limit.map(|limit| Instant::now() + limit.min(LONGEST)))
     }
 
-    fn left(&self) -> Duration {
-        self.deadline.saturating_duration_since(Instant::now())
+    fn left(&self) -> Option<Duration> {
+        let deadline = self.0?;
+        Some(deadline.saturating_duration_since(Instant::now()))
     }
 
-    /// What running out of time is called. The built-in limit's errors are
-    /// those of a request without limits.
-    fn check(&self, otherwise: impl FnOnce(String) -> HttpError) -> Result<(), HttpError> {
-        if !self.left().is_zero() {
-            Ok(())
-        } else if self.asked {
-            Err(HttpError::TimedOut)
-        } else {
-            Err(otherwise(
-                ureq::Error::Timeout(ureq::Timeout::Global).to_string(),
-            ))
+    fn check(&self) -> Result<(), HttpError> {
+        match self.left() {
+            Some(Duration::ZERO) => Err(HttpError::TimedOut),
+            _ => Ok(()),
         }
     }
 
     fn is_timeout(&self, e: &ureq::Error) -> bool {
-        self.asked && (matches!(e, ureq::Error::Timeout(_)) || self.left().is_zero())
+        self.0.is_some() && (matches!(e, ureq::Error::Timeout(_)) || self.check().is_err())
     }
 }
 
@@ -136,23 +98,13 @@ pub(crate) struct Answer {
 }
 
 pub(super) fn fetch(request: Request) -> Result<Response, HttpError> {
-    let asked = request.max_response_bytes;
-    let request = Request {
-        max_response_bytes: Some(asked.unwrap_or(DEFAULT_MAX_BYTES)),
-        ..request
-    };
     let mut answer = open(request, Interrupt::default())?;
     let mut body = Vec::new();
     let mut buffer = vec![0; 64 * 1024];
     loop {
-        match answer.body.read(&mut buffer) {
-            Ok(0) => break,
-            Ok(read) => body.extend_from_slice(&buffer[..read]),
-            Err(HttpError::TooLarge) if asked.is_none() => {
-                let e = ureq::Error::BodyExceedsLimit(DEFAULT_MAX_BYTES);
-                return Err(HttpError::Body(e.to_string()));
-            }
-            Err(e) => return Err(e),
+        match answer.body.read(&mut buffer)? {
+            0 => break,
+            read => body.extend_from_slice(&buffer[..read]),
         }
     }
     Ok(Response {
@@ -163,26 +115,31 @@ pub(super) fn fetch(request: Request) -> Result<Response, HttpError> {
 }
 
 /// Issue `request`, following its redirects or refusing them, and return once
-/// the status and headers of the answer are in. `interrupt` ends a request with
-/// a connection of its own; any other has the built-in time limit.
+/// the status and headers of the answer are in. `interrupt` ends it.
 pub(crate) fn open(mut request: Request, interrupt: Interrupt) -> Result<Answer, HttpError> {
+    let clock = Clock::start(request.timeout);
     let hop = Hop {
-        clock: Clock::start(request.timeout),
-        public_only: request.public_addresses_only,
-        interrupt,
+        clock,
+        dial: Dial {
+            deadline: clock.0,
+            public_only: request.public_addresses_only,
+            patience: Patience::for_request(&request.url),
+            interrupt,
+        },
     };
     let agent = agent_for(request.credentials);
     let mut followed = 0;
     loop {
         let url = checked_url(&request.url)?;
-        hop.clock.check(HttpError::Network)?;
-        let response = dialling(hop.dial(), || start_with(&agent, &request, Some(&hop))).map_err(
-            |e| match e {
-                ureq::Error::Other(e) if e.is::<NotPublic>() => HttpError::AddressNotAllowed,
-                e if hop.clock.is_timeout(&e) => HttpError::TimedOut,
-                e => map_ureq_error(e),
-            },
-        )?;
+        hop.clock.check()?;
+        let response = dialling(hop.dial.clone(), || {
+            start_with(&agent, &request, Some(&hop))
+        })
+        .map_err(|e| match e {
+            ureq::Error::Other(e) if e.is::<NotPublic>() => HttpError::AddressNotAllowed,
+            e if hop.clock.is_timeout(&e) => HttpError::TimedOut,
+            e => map_ureq_error(e),
+        })?;
         // What `ureq` would follow: any 3xx but 304.
         let status = response.status();
         if status.is_redirection() && status != StatusCode::NOT_MODIFIED {
@@ -301,7 +258,7 @@ impl LimitedBody {
         }
         // Bytes already received are read without waiting, and so without
         // meeting the connection's own deadline.
-        self.clock.check(HttpError::Body)?;
+        self.clock.check()?;
         let Some(left) = self.left else {
             return Ok(read);
         };
@@ -314,15 +271,8 @@ impl LimitedBody {
         Ok(allowed)
     }
 
-    pub(crate) fn deadline(&self) -> Instant {
-        self.clock.deadline
-    }
-
-    /// The error for a body whose reader took longer than the time limit.
-    pub(crate) fn too_late(&self) -> HttpError {
-        self.clock
-            .check(HttpError::Body)
-            .err()
-            .unwrap_or(HttpError::TimedOut)
+    /// The time limit, which the wait for a reader has to keep as well.
+    pub(crate) fn deadline(&self) -> Option<Instant> {
+        self.clock.0
     }
 }

@@ -768,12 +768,13 @@ refused, and an app leaves it out with `is_worker()`.
   is called outside the lock. The end is told by a drop guard, so a panic there is
   an error and not a wait for ever.
 - **A request's limits** (#3937: `redirects`, `timeout`, `max_response_bytes`,
-  `public_addresses_only`). A request with none takes the code path it always
-  took. `public_addresses_only` is a security boundary: read
-  `rinch-http/src/address.rs` and `src/native/dial.rs` whole before changing
-  either, and `ureq`'s changes before raising the end of its version range (both
-  rest on `ureq::unversioned`). Run the crate's tests with the first and the
-  last version of the range (`cargo update -p ureq --precise …`).
+  `public_addresses_only`). Without any, `ureq` follows the redirects itself;
+  the connections are ours either way. `public_addresses_only` is a security
+  boundary: read `rinch-http/src/address.rs` and `src/native/dial.rs` whole
+  before changing either, and `ureq`'s changes before raising the end of its
+  version range (both rest on `ureq::unversioned`). Run the crate's tests with
+  the first and the last version of the range (`cargo update -p ureq --precise
+  …`).
   - *Native*, `src/native/limited.rs`: redirects are followed there, one `ureq`
     request per step with `max_redirects(0)`, on the same agents, so the cookies
     are shared (a jar cannot be copied: it does not tell a cookie's host).
@@ -782,28 +783,41 @@ refused, and an app leaves it out with `is_worker()`.
     address parsed too, but still panics on one in a `Location` (#3941):
     `ureq` reads the next address's cookies before it calls our resolver or
     connector, and its middleware runs once, not per redirect.
+  - *What a request without `timeout` has* (#3889, `Patience` in `times.rs`): 30
+    seconds to look a name up, 30 to connect, 300 for each wait after that, and
+    no total; no size limit either (#3885: `Body::read_to_vec` stops at 10 MB,
+    `into_reader` does not). `ureq` gets no time limit of its own. Its
+    `timeout_per_read` is missing in 3.2 to 3.4, and setting it per request
+    makes the request "request level", which `dial.rs` took for lost limits. TLS
+    counts as connecting: `Connected`, outside the TLS layer, ends that time
+    with the first thing sent, because `ureq` 3.2 begins the handshake only
+    then. The errors are `Network` before the head and `Body` after, never
+    `TimedOut`. "Sent" is what the system has taken: the last of an upload may
+    still be on its way when the wait for the answer begins.
   - `dial.rs` is the agent's resolver and connector. A thread-local says how the
     request running on this thread connects (`Agent::run` resolves and connects
-    on its caller's thread). With a time limit or public addresses only it is a
-    TCP connection of our own: the check stands right before the connect, on
-    the address connected to; each read and write waits until an absolute
-    deadline, where `ureq` passes a span that TLS starts anew for every read;
-    and it never enters the pool, nor is one taken from it (`max_idle_age(0)`,
-    `is_open() == false`; `ureq` drops the idle connections to that host it
-    passes over, so the next ordinary request makes a new one). A request with its own configuration but no
-    thread-local fails: its limits were lost.
+    on its caller's thread); a request without it fails, since its limits were
+    lost. Every TCP connection is our own (`OwnTcp`, `OwnStream`). With a time
+    limit each read and write waits until an absolute deadline, where `ureq`
+    passes a span that TLS starts anew for every read. For public addresses
+    only, the check stands right before the connect, on the address connected
+    to. With either, the connection never enters the pool, nor is one taken from
+    it (`max_idle_age(0)`, `is_open() == false`; `ureq` drops the idle
+    connections to that host it passes over, so the next ordinary request makes
+    a new one).
   - A public address of this machine, or in its own IPv6 /64, is refused as
     well (`is_nearby`): connecting a UDP socket, which sends nothing, tells the
     source address the system would use. No answer means no connection. An IPv4
     address inside the IPv6 one (`ipv4_inside`) is asked about as well; there
     "no route" means yes, since a machine has a way to its own addresses.
   - The name lookup runs on a helper thread, left behind at the deadline.
-  - Dropping a stream ends such a request's wait (`interrupt.rs`): the
+  - Dropping a stream ends any request's wait (`interrupt.rs`): the
     lookup's by a message, and on the connection, TLS included, by
-    `shutdown`. A connect in progress cannot be ended: it stops at the
-    deadline or when the system gives up (about two minutes on Linux), and
-    the thread with it. A request with only the other two limits has the
-    built-in 60 seconds, as one without.
+    `shutdown`. A connect in progress cannot be ended: it stops after its 30
+    seconds, at the deadline, or when the system gives up (about two minutes on
+    Linux), and the thread with it. A pooled connection serves one request after
+    another, so `Socket` counts its users: a stream that is over and dropped
+    late must not shut down the request that has the connection now.
   - `test_net.rs` gives the unit tests names and public addresses. It is
     `cfg(test)` of this crate, so no app's build can have it.
   - *Web*, `src/wasm/limits.rs`: any limit takes the streaming path. Redirects
@@ -828,7 +842,9 @@ Pins: `rinch-web/tests/it/document/worker_services_3896.rs` and
 `worker_start_tasks_3896.rs` (the real loader, on glue given an `async` start
 function), `rinch-storage/tests/idb_worker.rs`,
 `rinch-http/tests/it/stream_3896.rs`; the limits in
-`rinch-http/tests/it/limits_3937.rs`, `src/native/tests.rs`,
+`rinch-http/tests/it/limits_3937.rs`, `src/native/tests.rs`, what a request
+without them has in `src/native/tests/defaults.rs` (short waits through
+`test_net::set_patience`),
 `src/address/tests.rs` and `rinch-web/tests/it/document/http_limits_3937.rs`.
 
 ## App callbacks run untracked (#285, #931, #943)
