@@ -531,6 +531,38 @@ fn a_file_drag_keeps_its_own_files() {
     assert_eq!(taken, made.into_iter().rev().collect::<Vec<_>>());
 }
 
+/// macOS keeps a drag's id when it comes back to a window or goes on to
+/// another: each entry has its own files, asked for as its events came, and
+/// the interface that gets to them later finds each one's.
+#[test]
+fn a_file_drag_that_enters_again_with_its_id_is_a_new_one() {
+    for (windows, first_has_files) in [([1, 1], true), ([1, 2], true), ([1, 2], false)] {
+        let (_host, event_loop, asked) = start();
+        os_event(windows[0], entered(DRAG, None));
+        if first_has_files {
+            os_event(windows[0], moved(DRAG));
+        }
+        os_event(windows[1], entered(DRAG, None));
+        os_event(windows[1], moved(DRAG));
+        os_event(windows[1], dropped(DRAG));
+        let made = asked.serials.lock().unwrap().clone();
+        assert_eq!(made.len(), 1 + usize::from(first_has_files));
+        asked.over.store(true, Ordering::Relaxed);
+
+        let files = || event_loop.fetch_data_transfer(DRAG, &TypeHint::UriList);
+        event_loop.drag_entered(DRAG);
+        assert!(event_loop.data_transfer(DRAG).is_ok());
+        if first_has_files {
+            assert_eq!(files().expect("the first entry's"), made[0]);
+            assert!(files().is_err(), "not the second's");
+        }
+        event_loop.drag_entered(DRAG);
+        assert!(event_loop.data_transfer(DRAG).is_ok());
+        assert_eq!(files().expect("the second's"), *made.last().unwrap());
+        assert!(event_loop.data_transfer(DRAG).is_err(), "done with");
+    }
+}
+
 /// A drag nobody will ask about is not kept: one that never had a position
 /// when the next comes to its window, and any when its window goes.
 #[test]

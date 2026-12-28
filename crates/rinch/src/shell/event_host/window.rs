@@ -404,7 +404,7 @@ impl Window for HostWindow {
     /// thread.
     fn drag_window(&self) -> Result<(), RequestError> {
         self.post(|w| {
-            if let Err(e) = w.drag_window() {
+            if let Err(e) = super::platform::drag_window_late(w) {
                 tracing::warn!("drag_window failed: {e}");
             }
         });

@@ -17,10 +17,37 @@ use winit::window::WindowId;
 
 use crate::shell::os_file_drag::ACCEPTED_ACTIONS;
 
+/// One `DragEntered`. The id alone does not say which: macOS gives a drag that
+/// leaves a window and comes back, or goes on to another of the app's, the id
+/// it had. Both threads see every one, in the same order, and count them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Entry {
+    pub(super) id: DataTransferId,
+    pub(super) nth: u64,
+}
+
+/// The drag the interface asks about.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Asked {
+    /// The one whose events it handles.
+    Entry(Entry),
+    /// Another, by its id.
+    Id(DataTransferId),
+}
+
+impl Asked {
+    fn is(self, drag: &FileDrag) -> bool {
+        match self {
+            Self::Entry(entry) => entry == drag.entry,
+            Self::Id(id) => id == drag.entry.id,
+        }
+    }
+}
+
 /// A file drag the interface has not asked the files of yet.
 struct FileDrag {
     window: WindowId,
-    id: DataTransferId,
+    entry: Entry,
     types: Vec<TypeHint>,
     request: Request,
 }
@@ -37,6 +64,7 @@ enum Request {
 #[derive(Default)]
 pub(super) struct FileDrags {
     drags: Vec<FileDrag>,
+    entered: u64,
 }
 
 impl FileDrags {
@@ -63,6 +91,7 @@ impl FileDrags {
     /// A new drag ends the one before it. That one stays while the interface
     /// has files to take for it, which it does when it gets to its events.
     fn entered(&mut self, event_loop: &dyn ActiveEventLoop, window: WindowId, id: DataTransferId) {
+        self.entered += 1;
         self.drags
             .retain(|d| d.window != window || matches!(d.request, Request::Made(_)));
         let Ok(types) = types_of(event_loop, id) else {
@@ -76,16 +105,19 @@ impl FileDrags {
         }
         self.drags.push(FileDrag {
             window,
-            id,
+            entry: Entry {
+                id,
+                nth: self.entered,
+            },
             types,
             request: Request::NotMade,
         });
     }
 
-    /// Ask for the files of drag `id` unless that was done, or failed: then
+    /// Ask for the files of drag `id`, the last that entered with it, unless that was done, or failed: then
     /// they are asked for again if the drag was `dropped`.
     fn request(&mut self, event_loop: &dyn ActiveEventLoop, id: DataTransferId, dropped: bool) {
-        let Some(drag) = self.drags.iter_mut().find(|d| d.id == id) else {
+        let Some(drag) = self.drags.iter_mut().rfind(|d| d.entry.id == id) else {
             return;
         };
         if drag.request == Request::NotMade || (dropped && drag.request == Request::Failed) {
@@ -101,22 +133,22 @@ impl FileDrags {
         self.drags.retain(|d| d.window != window);
     }
 
-    /// The types drag `id` offers, if it is a file drag kept here. It may be
+    /// The types a drag offers, if it is a file drag kept here. It may be
     /// over for winit.
-    pub(super) fn types(&self, id: DataTransferId) -> Option<Vec<TypeHint>> {
-        let drag = self.drags.iter().find(|d| d.id == id)?;
+    pub(super) fn types(&self, asked: Asked) -> Option<Vec<TypeHint>> {
+        let drag = self.drags.iter().find(|d| asked.is(d))?;
         Some(drag.types.clone())
     }
 
-    /// Whether drag `id` was accepted here.
-    pub(super) fn accepted(&self, id: DataTransferId) -> bool {
-        self.drags.iter().any(|d| d.id == id)
+    /// Whether a drag was accepted here.
+    pub(super) fn accepted(&self, asked: Asked) -> bool {
+        self.drags.iter().any(|d| asked.is(d))
     }
 
-    /// The request made for the files of drag `id`, for the interface, which
-    /// asks for them once.
-    pub(super) fn take_request(&mut self, id: DataTransferId) -> Option<AsyncRequestSerial> {
-        let at = self.drags.iter().position(|d| d.id == id)?;
+    /// The request made for a drag's files, for the interface, which asks for
+    /// them once.
+    pub(super) fn take_request(&mut self, asked: Asked) -> Option<AsyncRequestSerial> {
+        let at = self.drags.iter().position(|d| asked.is(d))?;
         let Request::Made(serial) = self.drags[at].request else {
             return None;
         };

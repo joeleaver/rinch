@@ -145,3 +145,10 @@ macro_rules! over_host_window {
     };
 }
 pub(crate) use over_host_window;
+
+/// What the event thread owns, with `window`, for a test that is that thread.
+pub(crate) fn host_with(window: Box<dyn Window>) -> EventHost {
+    let mut host = EventHost::default();
+    host.windows.insert(window.id(), window);
+    host
+}

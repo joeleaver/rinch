@@ -12,7 +12,7 @@ use winit::raw_window_handle as rwh_06;
 use winit::window::*;
 
 /// The calls a [`TestWindow`] got, in order; its drop is the last.
-pub(super) type Calls = Arc<Mutex<Vec<(&'static str, ThreadId)>>>;
+pub(crate) type Calls = Arc<Mutex<Vec<(&'static str, ThreadId)>>>;
 
 /// The names in `calls`, taken.
 pub(super) fn take(calls: &Calls) -> Vec<&'static str> {
@@ -22,7 +22,7 @@ pub(super) fn take(calls: &Calls) -> Vec<&'static str> {
 
 #[derive(Debug, Default)]
 pub(crate) struct TestWindow {
-    pub(super) calls: Calls,
+    pub(crate) calls: Calls,
     /// What the calls with arguments were given, as `Debug` prints it.
     pub(super) given: Arc<Mutex<Vec<String>>>,
     /// It grabs the pointer when asked, and counts it.

@@ -128,7 +128,8 @@ surface's texture, so they need nothing from this design but the registrar.
 | Raw window handle off the event thread | yes | yes | yes, `borrow_raw` | **no** (`Unavailable`), so handles are taken at creation |
 | Window setters from another thread | safe | safe | posted, some `SendMessageW` | every method blocks until the main thread runs it, `id()` too |
 | Software present on | interface | interface | interface | **event** (softbuffer `cg.rs:136` refuses elsewhere) |
-| Menus, dialogs, tray, hotkeys | any | any | menu and touchpad: event | **event** |
+| Menus, tray, hotkeys | any | any | menu, tray and touchpad: event | **event** |
+| Blocking dialogs | interface | interface | interface | interface, which rfd has the main run loop show them for |
 
 One layout serves all four: windows, handles and `wgpu::Surface`s are made on the
 event thread and handed over. **No platform's window object is called from
@@ -236,7 +237,7 @@ interface has handled, so facts and events always agree.
 | `open_window`, `open_popup` | the handle is answered at once as today (the window is made later in the loop); making it is a round trip. A [refused layer window](#who-may-commit-a-wayland-surface) closes its handle then |
 | Clipboard | unchanged: it has its own thread, with blocking, timed and asynchronous forms |
 | `open_url`, notifications | unchanged (worker threads); on macOS and iOS notifications are posted |
-| File and message dialogs, blocking form | Windows and macOS: round trip; the dialog runs a nested loop on the event thread, which still dispatches window events. Linux and the BSDs: unchanged, on the caller's thread, because the wait is for the portal or `zenity`, and on the event thread it would stop the loop |
+| File and message dialogs, blocking form | on the caller's thread everywhere. Posted to the event thread, the dialog's nested loop would run inside winit's handler, which then delivers nothing (Windows) or panics (macOS) at the next event. macOS: rfd has the main run loop show a file dialog, outside the handler |
 | File dialogs, asynchronous form | *beginning* one is a round trip (it needs the parent's real window, and macOS begins its sheet there); its answer comes later, as today |
 | Hotkey `register`, `rebind`, `backend`, `permission`, `request_permission` | round trip on macOS, the one backend that lives on the event thread; unchanged elsewhere. Dropping a hotkey is posted there |
 | Tray `build`, `set_icon`, `set_tooltip`, drop | round trip on Windows and macOS: the first three have an error to return, and the drop releases the callbacks once the icon is gone. Unchanged on Linux |
@@ -260,7 +261,7 @@ E2 found these besides, all inside the runtime:
 | A window's frame position on X11 (rinch's own query) | cached, as part of `WindowFacts` |
 | A file drag: reading its types, accepting it, `fetch_data_transfer` | done on the event thread as the drag's events come; the interface asks for what was learned |
 | Attaching the native menu by `HWND` | round trip: whether it worked decides if rinch matches the bar's chords itself. On macOS (`init_for_nsapp`, which cannot fail) and removing it: posted |
-| Windows touchpad: hooking a window, its queue of gestures | the event thread's; its relay calls `windows_touchpad::take_events` (E4) |
+| Windows touchpad: hooking a window, its queue of gestures | the event thread's; its relay calls `windows_touchpad::take_events` at the end of the loop's turn (E6) |
 
 `run_on_main_thread` keeps meaning "the interface thread", which is what every
 use of it means. `dialogs`, `hotkey`, `tray` and Apple's notifications never
@@ -1033,7 +1034,7 @@ guide, and leaves every perf baseline unchanged unless stated.
 - **What:** `run_on_interface_thread`, one or more toplevel windows, X11 and
   Wayland, both renderers, raw input on the event thread, `on_unresponsive`,
   shutdown, and the [refusal of layer windows](#who-may-commit-a-wayland-surface). On
-  other systems it returns `RunError::Unsupported` until E6.
+  other systems it returned `RunError::Unsupported` until E6.
   `open_popup` answers `PopupError::Unsupported` until E5.
 - **Tests:** the [stuck test](#the-test-of-the-result), whole; closing while an
   update runs, while the presenter waits and with a dialog open; a panic on the
@@ -1086,13 +1087,25 @@ guide, and leaves every perf baseline unchanged unless stated.
   - A close and an open of popups that reach the event thread together are kept in
     separate iterations of winit's loop.
 
-### E6. Windows and macOS
+### E6. Windows and macOS (built, not run)
 
 - **What:** the same code, plus the macOS software present on the event thread.
-- **Tests:** `cargo check` in CI; the stuck test by hand on a Windows machine,
-  dragging and resizing the window during it.
-- **Done when:** that run is recorded in `docs/internals/app-and-windows.md`.
-  **macOS has no machine to run on: it ships marked untested.**
+- **As built** (`docs/internals/app-and-windows.md`, "Windows and macOS"), found by
+  reading winit, softbuffer, rfd and AppKit's documentation:
+  - The relay takes the Windows touchpad's gestures, which the interface's thread
+    could never see.
+  - Blocking dialogs left the event thread (see [Calls that answer at
+    once](#calls-that-answer-at-once)).
+  - macOS gives a drag that enters again the id it had, so the two threads count
+    entries.
+  - `drag_window` on macOS needs a press of its own when AppKit's current event has
+    moved on.
+  - The unresponsive end is `TerminateProcess` on Windows: `exit` would run each
+    library's detach code under the interface.
+- **Tests:** the logic on Linux, `clippy` for both targets in CI; the stuck test by
+  hand on a Windows machine, dragging and resizing the window during it.
+- **Done when:** that run is recorded in `docs/internals/app-and-windows.md`. Until
+  then both ship marked untested; **macOS has no machine to run on.**
 - **API or version change:** none.
 
 ### W1. A surface worker, desktop and web

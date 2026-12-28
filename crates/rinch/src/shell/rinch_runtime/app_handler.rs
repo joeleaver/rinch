@@ -151,10 +151,13 @@ impl ApplicationHandler for RinchRuntime {
             return;
         };
         // A precision touchpad's scrolls come through DirectManipulation
-        // (#3658), set up on the window's first event.
+        // (#3658), set up on the window's first event. The event thread's relay
+        // does this, and what `about_to_wait` does, when there is one (#3893).
         #[cfg(target_os = "windows")]
-        if let Some(w) = &self.w(role).window {
-            super::windows_touchpad::ensure(&*w.window);
+        if !crate::shell::interface_thread::is_here() {
+            if let Some(w) = &self.w(role).window {
+                super::windows_touchpad::ensure(&*w.window);
+            }
         }
         self.window_event_for(role, event_loop, event);
         self.settle_closes(event_loop);

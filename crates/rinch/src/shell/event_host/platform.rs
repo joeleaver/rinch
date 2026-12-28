@@ -14,7 +14,7 @@
 
 use peniko::kurbo::Rect;
 use winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize};
-use winit::error::{CreateWindowError, EventLoopError};
+use winit::error::{CreateWindowError, EventLoopError, RequestError};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::monitor::MonitorHandle;
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -32,6 +32,8 @@ use crate::shell::overlay_window::Backend;
 #[cfg(freedesktop)]
 pub(crate) mod x11;
 
+#[cfg(any(target_os = "macos", test))]
+mod late_drag;
 #[cfg(target_os = "macos")]
 pub(crate) mod macos;
 
@@ -114,6 +116,15 @@ pub(crate) fn new_x11_event_loop() -> Result<EventLoop, EventLoopError> {
     EventLoop::builder().with_x11().build()
 }
 
+/// Start dragging `window`, the real one, for an interface that asked from its
+/// own thread: later than the press it answers.
+pub(super) fn drag_window_late(window: &dyn Window) -> Result<(), RequestError> {
+    #[cfg(target_os = "macos")]
+    return macos::drag_window(window);
+    #[cfg(not(target_os = "macos"))]
+    window.drag_window()
+}
+
 /// `window`'s raw handles, taken on the event thread for a library that
 /// draws on it from the interface's.
 #[derive(Clone, Copy)]
@@ -129,8 +140,9 @@ impl RawHandles {
     pub(crate) unsafe fn take(window: &dyn Window) -> Result<Self, String> {
         struct Sent(RawHandles);
         // SAFETY: numbers and pointers; where another thread may use them
-        // is the caller's promise. Only Linux and the BSDs have two threads,
-        // and there any may.
+        // is the caller's promise. An X11 or Wayland window and an `HWND`
+        // may be drawn on from any; an `NSView` is the event thread's, where
+        // `softbuffer_hosted` draws on it.
         unsafe impl Send for Sent {}
         ask_window(window, |window| {
             use winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle};

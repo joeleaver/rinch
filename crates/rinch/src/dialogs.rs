@@ -94,7 +94,7 @@ mod native {
     use super::pending;
     pub use super::request::FileDialogKind;
     use super::request::Request;
-    use rfd::{MessageButtons, MessageDialog};
+    use rfd::{MessageButtons, MessageDialogResult};
     use std::future::Future;
     use std::path::{Path, PathBuf};
 
@@ -376,44 +376,66 @@ mod native {
     ///     .confirm();
     /// ```
     pub struct MessageDialogBuilder {
-        dialog: MessageDialog,
+        description: String,
+        title: String,
+        level: MessageLevel,
     }
 
     impl MessageDialogBuilder {
         /// Create a new message dialog with the given message.
         pub fn new(message: impl Into<String>) -> Self {
             Self {
-                dialog: MessageDialog::new().set_description(message),
+                description: message.into(),
+                title: String::new(),
+                level: MessageLevel::Info,
             }
         }
 
         /// Set the dialog title.
         pub fn set_title(mut self, title: impl Into<String>) -> Self {
-            self.dialog = self.dialog.set_title(title);
+            self.title = title.into();
             self
         }
 
         /// Set the message level (Info, Warning, Error).
         pub fn set_level(mut self, level: MessageLevel) -> Self {
-            self.dialog = self.dialog.set_level(level);
+            self.level = level;
             self
         }
 
         /// Show an OK button only.
         pub fn show(self) {
-            blocking::show(move || self.dialog.set_buttons(MessageButtons::Ok).show());
+            self.answer(MessageButtons::Ok);
         }
 
         /// Show OK/Cancel buttons and return whether OK was clicked.
         pub fn confirm(self) -> bool {
-            blocking::show(move || self.dialog.set_buttons(MessageButtons::OkCancel).show())
-                == Some(rfd::MessageDialogResult::Ok)
+            self.answer(MessageButtons::OkCancel) == Some(MessageDialogResult::Ok)
         }
 
         /// Show Yes/No buttons and return whether Yes was clicked.
         pub fn ask(self) -> bool {
-            blocking::show(move || self.dialog.set_buttons(MessageButtons::YesNo).show())
-                == Some(rfd::MessageDialogResult::Yes)
+            self.answer(MessageButtons::YesNo) == Some(MessageDialogResult::Yes)
+        }
+
+        /// Show the dialog and wait for what was clicked.
+        fn answer(self, buttons: MessageButtons) -> Option<MessageDialogResult> {
+            blocking::show(move || {
+                if blocking::spares_the_main_thread() {
+                    let dialog = rfd::AsyncMessageDialog::new()
+                        .set_description(self.description)
+                        .set_title(self.title)
+                        .set_level(self.level)
+                        .set_buttons(buttons);
+                    return pollster::block_on(dialog.show());
+                }
+                rfd::MessageDialog::new()
+                    .set_description(self.description)
+                    .set_title(self.title)
+                    .set_level(self.level)
+                    .set_buttons(buttons)
+                    .show()
+            })
         }
     }
 

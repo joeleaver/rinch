@@ -24,6 +24,8 @@ use super::event_host::platform::RawHandles;
 
 #[path = "softbuffer_damage.rs"]
 pub(crate) mod damage;
+#[path = "softbuffer_hosted.rs"]
+mod hosted;
 #[path = "softbuffer_presenter.rs"]
 mod presenter;
 #[cfg(test)]
@@ -36,10 +38,44 @@ pub(crate) use presenter::{IdleTrimmed, PresentTarget, Presenter};
 /// its idle period ([`IdleTrim`], #2843), the buffers with it, and the next
 /// present makes a new one. See `Presenter`.
 pub struct SoftbufferRenderer {
-    inner: IdleTrimmed<SoftSurface>,
+    inner: IdleTrimmed<WindowSurface>,
     /// Its frames are held to the monitor's refresh interval: not on
     /// Wayland, where each present waits for a frame callback (#3317).
     paced_by_interval: bool,
+}
+
+/// Whether only the event thread may draw on a window: macOS lets nothing but
+/// the process's main thread touch a view, and softbuffer refuses there.
+const EVENT_THREAD_ONLY: bool = cfg!(target_os = "macos");
+
+/// A window's softbuffer surface, drawn on by the interface or kept by the
+/// event thread.
+enum WindowSurface {
+    Own(SoftSurface),
+    Hosted(hosted::HostedSurface),
+}
+
+impl PresentTarget for WindowSurface {
+    fn present(&mut self, pixels: &[u8], width: u32, height: u32, changes: Changes<'_>) {
+        match self {
+            Self::Own(surface) => surface.present(pixels, width, height, changes),
+            Self::Hosted(surface) => surface.present(pixels, width, height, changes),
+        }
+    }
+
+    fn resize(&mut self, width: u32, height: u32) {
+        match self {
+            Self::Own(surface) => surface.resize(width, height),
+            Self::Hosted(surface) => surface.resize(width, height),
+        }
+    }
+
+    fn request_frame_callback(&self) {
+        match self {
+            Self::Own(surface) => surface.request_frame_callback(),
+            Self::Hosted(surface) => surface.request_frame_callback(),
+        }
+    }
 }
 
 /// A softbuffer surface on a window: a desktop window's [`PresentTarget`].
@@ -47,7 +83,8 @@ pub struct SoftbufferRenderer {
 pub(crate) struct SoftSurface {
     surface: softbuffer::Surface<RawHandles, RawHandles>,
     /// The window drawn on, which must outlive `surface`: declared after it.
-    window: Arc<dyn Window>,
+    /// `None` for one the event thread keeps, and drops before its window.
+    window: Option<Arc<dyn Window>>,
     width: u32,
     height: u32,
     /// Whether the surface was actually configured with premultiplied alpha (i.e.
@@ -96,19 +133,29 @@ impl SoftbufferRenderer {
         idle_trim: IdleTrim,
     ) -> Self {
         let retains = retains_contents(&*window);
-        // SAFETY: `make` and each surface it makes hold the window.
-        let handles = unsafe { RawHandles::take(&*window) }.unwrap();
-        let context = softbuffer::Context::new(handles).unwrap();
-        let make = move |w: u32, h: u32| {
-            SoftSurface::new(
-                &context,
-                handles,
-                window.clone(),
-                w,
-                h,
+        let hosted = EVENT_THREAD_ONLY && super::interface_thread::is_here();
+        let own = (!hosted).then(|| {
+            // SAFETY: `make` and each surface it makes hold the window.
+            let handles = unsafe { RawHandles::take(&*window) }.unwrap();
+            (softbuffer::Context::new(handles).unwrap(), handles)
+        });
+        let make = move |w: u32, h: u32| match &own {
+            Some((context, handles)) => WindowSurface::Own(SoftSurface::new(
+                context,
+                *handles,
+                Some(window.clone()),
+                (w, h),
                 transparent,
                 retains,
-            )
+            )),
+            None => {
+                WindowSurface::Hosted(hosted::HostedSurface::new(window.clone(), move |real| {
+                    // SAFETY: the event thread drops the surface before the window.
+                    let handles = unsafe { RawHandles::take(real) }.unwrap();
+                    let context = softbuffer::Context::new(handles).unwrap();
+                    SoftSurface::new(&context, handles, None, (w, h), transparent, retains)
+                }))
+            }
         };
         // The first surface is made now, as it always was: a window that
         // cannot have one fails here rather than at its first frame. Later
@@ -207,9 +254,8 @@ impl SoftSurface {
     fn new(
         context: &softbuffer::Context<RawHandles>,
         handles: RawHandles,
-        window: Arc<dyn Window>,
-        width: u32,
-        height: u32,
+        window: Option<Arc<dyn Window>>,
+        (width, height): (u32, u32),
         transparent: bool,
         retains: bool,
     ) -> Self {
@@ -250,10 +296,12 @@ impl SoftSurface {
     /// before it sleeps. From an interface thread that loop is asleep already
     /// (#3893), so it is woken: the last frame before an idle time would stay
     /// unseen until something else happened. softbuffer flushes Wayland's
-    /// itself.
+    /// itself, and Windows has the frame once it is presented.
     fn send_off(&self) {
-        if !self.retains && super::interface_thread::is_here() {
-            super::event_host::on_window(&*self.window, |_| {});
+        if cfg!(freedesktop) && !self.retains && super::interface_thread::is_here() {
+            if let Some(window) = &self.window {
+                super::event_host::on_window(&**window, |_| {});
+            }
         }
     }
 }
@@ -282,7 +330,9 @@ impl PresentTarget for SoftSurface {
     fn request_frame_callback(&self) {
         // Paced by the interval instead on an interface thread.
         if !super::interface_thread::is_here() {
-            self.window.pre_present_notify();
+            if let Some(window) = &self.window {
+                window.pre_present_notify();
+            }
         }
     }
 

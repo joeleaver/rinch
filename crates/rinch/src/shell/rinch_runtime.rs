@@ -105,7 +105,7 @@ pub(super) mod touchpad_failures;
 mod touchpad_failures_3686_tests;
 // A Windows precision touchpad through DirectManipulation (#3658).
 #[cfg(target_os = "windows")]
-mod windows_touchpad;
+pub(super) mod windows_touchpad;
 mod winit_input;
 
 #[cfg(all(test, feature = "a11y"))]

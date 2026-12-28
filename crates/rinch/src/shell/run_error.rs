@@ -55,9 +55,9 @@ pub enum RunError {
     EventLoop(String),
     /// What was asked for is not there on this system, or not in this form:
     /// an interface thread
-    /// ([`run_on_interface_thread`](crate::run_on_interface_thread)) on Windows
-    /// or macOS, or with a main window that is a Wayland layer surface. The
-    /// text says which, and what to do instead.
+    /// ([`run_on_interface_thread`](crate::run_on_interface_thread)) with a
+    /// main window that is a Wayland layer surface. The text says which, and
+    /// what to do instead.
     Unsupported(String),
 }
 

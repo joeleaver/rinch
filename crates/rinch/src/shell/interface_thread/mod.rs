@@ -151,6 +151,9 @@ fn start_loop() -> Option<Result<Started, RunError>> {
 /// thread does not belong in them. On the GPU renderer it implies
 /// [`App::presenter_thread`].
 ///
+/// On Windows and macOS this is untested: it is written from their
+/// documentation and checked by the compiler only.
+///
 /// An error ends the process with status 1, as [`App::run`] does; see
 /// [`try_run_on_interface_thread`] for the ones to expect.
 ///
@@ -170,8 +173,8 @@ where
 /// [`run_on_interface_thread`], returning when the app has ended instead of
 /// exiting on an error.
 ///
-/// [`RunError::Unsupported`] on Windows and macOS, and for a main window that
-/// is a Wayland layer surface; otherwise what [`App::try_run`] answers. A panic
+/// [`RunError::Unsupported`] for a main window that is a Wayland layer
+/// surface on the GPU renderer; otherwise what [`App::try_run`] answers. A panic
 /// on the interface thread is resumed on this one.
 pub fn try_run_on_interface_thread<F, M>(
     build: impl FnOnce() -> App<F, M> + Send + 'static,
@@ -180,9 +183,9 @@ where
     F: FnOnce(&mut RenderScope) -> NodeHandle + 'static,
     M: 'static,
 {
-    if !cfg!(freedesktop) {
+    if !cfg!(any(freedesktop, target_os = "windows", target_os = "macos")) {
         return Err(RunError::Unsupported(
-            "an interface thread is there on Linux and the BSDs only; use App::run".into(),
+            "an interface thread is there on the desktop systems only; use App::run".into(),
         ));
     }
     let (to_main, asked) = channel();
@@ -284,8 +287,15 @@ fn end_process(queue: &'static Queue) {
     unsafe {
         libc::_exit(1)
     }
+    // SAFETY: the pseudo handle of this process is always valid. This does not
+    // return, and no library hears of the end, as with `_exit`.
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
+        TerminateProcess(GetCurrentProcess(), 1);
+    }
     #[cfg(not(unix))]
-    std::process::exit(1)
+    std::process::abort()
 }
 
 /// Wait for them all, as long as one may take.
