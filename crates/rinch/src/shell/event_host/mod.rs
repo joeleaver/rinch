@@ -29,16 +29,24 @@
 mod queue;
 
 #[cfg(feature = "windowing")]
+pub(crate) mod dialogs;
+#[cfg(feature = "windowing")]
 mod event_loop;
 #[cfg(feature = "windowing")]
 mod facts;
 #[cfg(feature = "windowing")]
 pub(crate) mod platform;
+#[cfg(feature = "gpu-renderer")]
+pub(crate) mod presenters;
+#[cfg(feature = "windowing")]
+pub(crate) mod raw;
 #[cfg(feature = "windowing")]
 mod window;
 
 #[cfg(all(test, feature = "windowing"))]
-mod loop_tests;
+pub(crate) mod loop_tests;
+#[cfg(all(test, feature = "gpu-renderer"))]
+mod presenters_tests;
 #[cfg(test)]
 mod queue_tests;
 #[cfg(all(test, feature = "windowing"))]
@@ -57,16 +65,9 @@ use winit::{dpi::PhysicalSize, window::Window, window::WindowId};
 
 pub(crate) use queue::Queue;
 #[cfg(feature = "windowing")]
-#[cfg_attr(
-    not(test),
-    allow(
-        unused_imports,
-        reason = "made by the interface thread (#3893, stage E4); the tests drive them until then"
-    )
-)]
 pub(crate) use {
     event_loop::HostLoop,
-    facts::{LoopFacts, WindowFacts},
+    facts::{LoopFacts, Redraws, WindowFacts},
     window::HostWindow,
 };
 
@@ -81,14 +82,11 @@ impl std::fmt::Display for LoopGone {
 }
 
 /// What a thread is to the seam.
-#[derive(Clone, Copy)]
 #[cfg_attr(
-    not(test),
-    allow(
-        dead_code,
-        reason = "only the tests have two threads until #3893's stage E4"
-    )
+    not(feature = "windowing"),
+    allow(dead_code, reason = "only a program with windows has two threads")
 )]
+#[derive(Clone, Copy)]
 pub(crate) enum Role {
     /// The interface and the event loop share this thread, or it is neither
     /// (a worker the app started): closures run in place.
@@ -115,13 +113,23 @@ fn role() -> Role {
     ROLE.with(Cell::get)
 }
 
+/// Whether the calling thread is the interface's, and the event loop runs on
+/// another.
+#[cfg(feature = "windowing")]
+pub(crate) fn is_interface_thread() -> bool {
+    matches!(role(), Role::Interface(_))
+}
+
+/// The calling thread's role, for a test that changes it for a while.
+#[cfg(all(test, feature = "windowing"))]
+pub(crate) fn role_for_test() -> Role {
+    role()
+}
+
 /// Make the calling thread `role`.
 #[cfg_attr(
-    not(test),
-    allow(
-        dead_code,
-        reason = "only the tests have two threads until #3893's stage E4"
-    )
+    not(feature = "windowing"),
+    allow(dead_code, reason = "only a program with windows has two threads")
 )]
 pub(crate) fn set_role(role: Role) {
     ROLE.with(|r| r.set(role));
@@ -139,16 +147,15 @@ pub(crate) struct EventHost {
     /// answered, must be sent one for each ([`EventHost::take_resized`]).
     #[cfg(feature = "windowing")]
     resized: Vec<(WindowId, PhysicalSize<u32>)>,
+    /// The windows a thread of their own presents.
+    #[cfg(feature = "gpu-renderer")]
+    presenters: presenters::Presenters,
+    /// The raw surface input, and the pointer lock.
+    #[cfg(feature = "windowing")]
+    raw: raw::EventRaw,
 }
 
 #[cfg(feature = "windowing")]
-#[cfg_attr(
-    not(test),
-    allow(
-        dead_code,
-        reason = "the event thread's relay reads it from #3893's stage E4 on"
-    )
-)]
 impl EventHost {
     /// The sizes granted at once since the last call: each is to reach the
     /// interface as a `SurfaceResized`.
@@ -159,6 +166,53 @@ impl EventHost {
     /// The real window `id`.
     pub(crate) fn window(&self, id: WindowId) -> Option<&dyn Window> {
         self.windows.get(&id).map(|w| &**w)
+    }
+
+    /// Window `id` has `event`: tell its presenter thread what concerns it.
+    #[cfg_attr(not(feature = "gpu-renderer"), allow(unused_variables))]
+    pub(crate) fn tell_presenter(&mut self, id: WindowId, event: &winit::event::WindowEvent) {
+        #[cfg(feature = "gpu-renderer")]
+        self.presenters.window_event(id, event);
+    }
+
+    /// The real window `id` goes, with what was kept for it.
+    fn remove_window(&mut self, id: WindowId) {
+        self.raw.window_gone(id, &self.windows);
+        let window = self.windows.remove(&id);
+        #[cfg(feature = "gpu-renderer")]
+        {
+            if self.presenters.uses(id) {
+                leak(window);
+            } else {
+                drop(window);
+            }
+            self.presenters.window_gone(id);
+        }
+        #[cfg(not(feature = "gpu-renderer"))]
+        drop(window);
+    }
+}
+
+/// `window` stays for good: a presenter thread the GPU driver holds still uses
+/// its surface.
+#[cfg(feature = "gpu-renderer")]
+fn leak(window: Option<Box<dyn Window>>) {
+    if let Some(window) = window {
+        window.set_visible(false);
+        std::mem::forget(window);
+    }
+}
+
+#[cfg(feature = "gpu-renderer")]
+impl Drop for EventHost {
+    /// The program is over. The interface gave up on these windows
+    /// (`rinch_runtime/closing.rs`), but only on its stand-ins for them.
+    fn drop(&mut self) {
+        for (id, window) in self.windows.drain() {
+            if self.presenters.uses(id) {
+                leak(Some(window));
+            }
+        }
     }
 }
 
@@ -193,6 +247,37 @@ impl<'a> EventSide<'a> {
     pub(crate) fn new(_host: &'a mut EventHost) -> Self {
         Self {
             _host: std::marker::PhantomData,
+        }
+    }
+}
+
+#[cfg(feature = "windowing")]
+impl EventSide<'_> {
+    /// [`EventHost::tell_presenter`], as the relay calls it.
+    #[cfg(all(test, feature = "gpu-renderer"))]
+    pub(crate) fn tell_presenter(&mut self, id: WindowId, event: &winit::event::WindowEvent) {
+        self.host.tell_presenter(id, event);
+    }
+
+    /// The dialogs that block the interface.
+    pub(crate) fn dialogs(&mut self) -> &mut dialogs::Dialogs {
+        &mut self.host.raw.dialogs
+    }
+
+    /// Tell every presenter thread to stop, and answer what says when each
+    /// has.
+    #[cfg(feature = "gpu-renderer")]
+    pub(crate) fn stop_presenters(
+        &mut self,
+    ) -> Vec<std::sync::Arc<crate::shell::presenter::Reports>> {
+        self.host.presenters.stop_all()
+    }
+
+    /// Hide every real window: the process is about to end without the
+    /// interface.
+    pub(crate) fn hide_windows(&self) {
+        for window in self.host.windows.values() {
+            window.set_visible(false);
         }
     }
 }
@@ -252,6 +337,27 @@ pub(crate) fn ask_event_thread<R: Send + 'static>(
             Ok(in_place(f))
         }
         Role::Interface(queue) => queue.ask(f),
+    }
+}
+
+/// The calling thread is about to wait for the interface or a presenter: a
+/// mistake on the event thread of a program with an interface thread, which
+/// then answers neither the desktop nor those it waits for.
+#[cfg_attr(not(feature = "gpu-renderer"), allow(dead_code))]
+#[track_caller]
+pub(crate) fn assert_may_wait() {
+    debug_assert!(
+        !matches!(role(), Role::Event),
+        "the event thread would wait for another of rinch's threads"
+    );
+}
+
+/// `window`'s new facts, which came with an event: before the event is
+/// handled. Nothing for a real window, which knows them.
+#[cfg(feature = "windowing")]
+pub(crate) fn update_facts(window: &dyn Window, facts: WindowFacts) {
+    if let Some(stand_in) = window.cast_ref::<window::HostWindow>() {
+        stand_in.update(facts);
     }
 }
 

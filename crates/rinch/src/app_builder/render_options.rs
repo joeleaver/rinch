@@ -183,6 +183,50 @@ where
         self
     }
 
+    /// What to do when the user closes a window and the interface does not
+    /// answer, for an app run with
+    /// [`run_on_interface_thread`](crate::run_on_interface_thread) (without it,
+    /// this does nothing).
+    ///
+    /// Such an app goes on answering the desktop while its interface is stuck,
+    /// so the desktop does not offer to end it. Instead, a second request to
+    /// close a window, 5 seconds or more after one the interface has not
+    /// answered, calls `handler`. [`Unresponsive::Exit`](crate::Unresponsive::Exit)
+    /// ends the process with status 1; what the interface has not saved is
+    /// lost. [`Unresponsive::Wait`](crate::Unresponsive::Wait) goes on, and a
+    /// request 5 seconds later asks again. Without a handler the answer is
+    /// `Exit`.
+    ///
+    /// The handler runs on a thread of its own and may take as long as it
+    /// likes (to save something, or ask the user in another process): windows,
+    /// events and frames go on meanwhile, and it is never called twice at
+    /// once. It cannot read signals or the document, which are the stuck
+    /// interface's. A panic in it counts as `Exit`.
+    ///
+    /// `Exit` stops the threads that present, waits for them for 2 seconds at
+    /// most, and ends the process without running destructors or `atexit`
+    /// handlers. If the interface has answered by then, it goes on instead.
+    /// The app is asked once at a time: while the handler runs, further close
+    /// requests change nothing, so it must return in the end.
+    ///
+    /// A close request made while a file or message dialog blocks
+    /// the interface is not counted.
+    ///
+    /// ```ignore
+    /// App::new(app).on_unresponsive(|| {
+    ///     save_emergency_copy();
+    ///     rinch::Unresponsive::Exit
+    /// })
+    /// ```
+    #[cfg(feature = "windowing")]
+    pub fn on_unresponsive(
+        mut self,
+        handler: impl Fn() -> crate::Unresponsive + Send + 'static,
+    ) -> Self {
+        self.on_unresponsive = Some(Box::new(handler));
+        self
+    }
+
     /// Let the GPU renderer have at most `frames` frames in flight on the GPU
     /// (issue #2688): before a frame's GPU work starts, it waits until the
     /// frame `frames` frames back has finished. The default,

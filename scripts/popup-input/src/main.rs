@@ -10,8 +10,9 @@
 //! Steps, from the arguments or from stdin one line at a time (the devices
 //! stay connected between lines): `move X Y` (absolute, in the output's
 //! logical pixels, `POPUP_INPUT_W` x `POPUP_INPUT_H`, 1280 x 720 by
-//! default), `press`, `release`, `click` (the left button), `key CODE` (an
-//! evdev code, pressed and released) and `sleep MS`.
+//! default), `by DX DY` (relative), `press`, `release`, `click` (the left
+//! button), `rclick` (the right one), `key CODE` (an evdev code, pressed and
+//! released) and `sleep MS`.
 
 use std::io::Write;
 use std::os::fd::AsFd;
@@ -31,6 +32,7 @@ use wayland_protocols_wlr::virtual_pointer::v1::client::{
 };
 
 const BTN_LEFT: u32 = 0x110;
+const BTN_RIGHT: u32 = 0x111;
 
 #[derive(Default)]
 struct State {
@@ -60,9 +62,7 @@ impl Dispatch<wl_registry::WlRegistry, ()> for State {
                 "zwlr_virtual_pointer_manager_v1" => s.ptr_mgr = Some(r.bind(name, 1, qh, ())),
                 "zwp_virtual_keyboard_manager_v1" => s.kbd_mgr = Some(r.bind(name, 1, qh, ())),
                 // `keyboard_key` came with version 4.
-                "org_kde_kwin_fake_input" if version >= 4 => {
-                    s.fake = Some(r.bind(name, 4, qh, ()))
-                }
+                "org_kde_kwin_fake_input" if version >= 4 => s.fake = Some(r.bind(name, 4, qh, ())),
                 _ => {}
             }
         }
@@ -127,7 +127,12 @@ impl Input {
             );
         };
         queue.roundtrip(&mut state).unwrap();
-        let var = |k: &str, d: u32| std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d);
+        let var = |k: &str, d: u32| {
+            std::env::var(k)
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(d)
+        };
         Self {
             conn,
             queue,
@@ -157,7 +162,18 @@ impl Input {
         }
     }
 
-    fn button(&mut self, pressed: bool) {
+    fn motion_by(&mut self, dx: f64, dy: f64) {
+        let t = self.now();
+        match &self.devices {
+            Devices::Wlroots { pointer, .. } => {
+                pointer.motion(t, dx, dy);
+                pointer.frame();
+            }
+            Devices::Kwin(fake) => fake.pointer_motion(dx, dy),
+        }
+    }
+
+    fn button(&mut self, button: u32, pressed: bool) {
         let t = self.now();
         match &self.devices {
             Devices::Wlroots { pointer, .. } => {
@@ -166,10 +182,10 @@ impl Input {
                 } else {
                     ButtonState::Released
                 };
-                pointer.button(t, BTN_LEFT, state);
+                pointer.button(t, button, state);
                 pointer.frame();
             }
-            Devices::Kwin(fake) => fake.button(BTN_LEFT, u32::from(pressed)),
+            Devices::Kwin(fake) => fake.button(button, u32::from(pressed)),
         }
     }
 
@@ -194,14 +210,23 @@ impl Input {
                     self.motion(num(i + 1), num(i + 2));
                     i += 3;
                 }
-                "press" | "release" | "click" => {
+                "by" => {
+                    let by = |i: usize| -> f64 { args[i].parse().expect("a number") };
+                    self.motion_by(by(i + 1), by(i + 2));
+                    i += 3;
+                }
+                "press" | "release" | "click" | "rclick" => {
+                    let button = match args[i].as_str() {
+                        "rclick" => BTN_RIGHT,
+                        _ => BTN_LEFT,
+                    };
                     let states: &[bool] = match args[i].as_str() {
                         "press" => &[true],
                         "release" => &[false],
                         _ => &[true, false],
                     };
                     for &pressed in states {
-                        self.button(pressed);
+                        self.button(button, pressed);
                         self.flush();
                         std::thread::sleep(Duration::from_millis(30));
                     }

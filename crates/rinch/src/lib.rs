@@ -467,6 +467,10 @@ pub use shell::RunError;
 #[cfg(feature = "windowing")]
 pub use shell::activation::ActivationPolicy;
 #[cfg(feature = "windowing")]
+pub use shell::interface_thread::{
+    Unresponsive, run_on_interface_thread, try_run_on_interface_thread,
+};
+#[cfg(feature = "windowing")]
 pub use shell::renderer::Renderer;
 #[cfg(feature = "windowing")]
 #[allow(deprecated)]

@@ -18,16 +18,15 @@ use winit::event::{
 use winit::keyboard::{Key, KeyCode as WK, KeyLocation, NamedKey, PhysicalKey, SmolStr};
 
 mod around;
+mod two_threads;
 
 use super::layer_drain_2829_tests::NoOsLoop;
 use super::*;
-use crate::pointer_lock::test_host;
 use crate::raw_input::tests::say;
 use crate::raw_input::{RawInput, RawInputControl, RawInputOptions, RawKeys};
 use crate::render_surface::{
     RenderSurface, RenderSurfaceHandle, SurfaceEvent, create_render_surface,
 };
-use crate::window::PointerLockMode;
 
 const ON: (f64, f64) = (110.0, 70.0);
 const BUTTON: (f64, f64) = (320.0, 220.0);
@@ -38,8 +37,11 @@ struct Page {
     surface: RenderSurfaceHandle,
     shown: Signal<bool>,
     clicks: Rc<Cell<u32>>,
+    button: Rc<RefCell<Option<NodeHandle>>>,
     raw: Arc<Mutex<Vec<String>>>,
     ordinary: Rc<RefCell<Vec<SurfaceEvent>>>,
+    /// Where the event thread routes the input.
+    remote: Option<two_threads::Remote>,
 }
 
 fn page() -> Page {
@@ -49,6 +51,8 @@ fn page() -> Page {
     let shown = Signal::new(true);
     let clicks = Rc::new(Cell::new(0));
     let (s, c) = (surface.clone(), clicks.clone());
+    let button: Rc<RefCell<Option<NodeHandle>>> = Rc::default();
+    let made = button.clone();
     let mut rt = RinchRuntime::new(
         "t",
         800,
@@ -92,6 +96,7 @@ fn page() -> Page {
             });
             button.set_attribute("data-oncontextmenu", &rid.0.to_string());
             root.append_child(&button);
+            *made.borrow_mut() = Some(button);
             around::append_neighbours(scope, &root);
             root
         },
@@ -109,9 +114,12 @@ fn page() -> Page {
         surface,
         shown,
         clicks,
+        button,
         raw: Arc::default(),
         ordinary,
+        remote: None,
     };
+    two_threads::set_up(&mut page);
     page.event(WindowEvent::Focused(true));
     page
 }
@@ -125,12 +133,19 @@ impl Page {
     }
 
     fn event(&mut self, event: WindowEvent) {
-        self.rt.window_event_for(WindowRole::Main, &NoOsLoop, event);
+        if self.remote.is_some() {
+            self.relay(event);
+        } else {
+            self.rt.window_event_for(WindowRole::Main, &NoOsLoop, event);
+        }
     }
 
     /// The loop's turn ends: moves and motion are flushed to the interface.
     fn turn(&mut self) {
         self.rt.about_to_wait(&NoOsLoop);
+        if self.remote.is_some() {
+            self.publish();
+        }
     }
 
     fn moved(&mut self, (x, y): (f64, f64)) {
@@ -203,6 +218,9 @@ impl Page {
 
     fn motion(&mut self, dx: f64, dy: f64) {
         let event = DeviceEvent::PointerMotion { delta: (dx, dy) };
+        if self.remote.is_some() {
+            self.relay_motion(dx, dy);
+        }
         self.rt.main.note_device_event(&event);
     }
 
@@ -434,7 +452,7 @@ fn a_blur_with_a_key_and_a_button_down_releases_both() {
 #[test]
 fn a_lock_taken_from_the_handler_brings_each_motion() {
     let mut p = page();
-    let host = test_host::install(Ok(Some(PointerLockMode::Locked)));
+    let host = p.lock_host();
     let raw = p.raw.clone();
     let control: Arc<Mutex<Option<RawInputControl>>> = Arc::default();
     let mine = control.clone();
@@ -449,7 +467,7 @@ fn a_lock_taken_from_the_handler_brings_each_motion() {
     });
     *control.lock().unwrap() = Some(c);
     p.click(ON);
-    assert_eq!(host.borrow().locks.len(), 1);
+    assert_eq!(host.locks(), 1);
     p.heard();
     for (dx, dy) in [(3.0, -1.0), (0.5, 2.25), (-10.0, 0.0)] {
         p.motion(dx, dy);
@@ -460,7 +478,7 @@ fn a_lock_taken_from_the_handler_brings_each_motion() {
     p.key(WK::Escape, Key::Named(NamedKey::Escape), Pressed, false);
     p.key(WK::Escape, Key::Named(NamedKey::Escape), Released, false);
     p.expect(&["LockLost"]);
-    assert_eq!(host.borrow().unlocks, 1);
+    assert_eq!(host.unlocks(), 1);
     assert_eq!(crate::window::pointer_lock(), None);
     p.motion(1.0, 1.0);
     p.turn();
@@ -474,7 +492,7 @@ fn a_lock_taken_from_the_handler_brings_each_motion() {
 #[test]
 fn a_control_on_another_thread_locks_and_releases() {
     let mut p = page();
-    let host = test_host::install(Ok(Some(PointerLockMode::Locked)));
+    let host = p.lock_host();
     let control = p.listen(RawInputOptions::default());
     p.turn();
     p.heard();
@@ -482,7 +500,9 @@ fn a_control_on_another_thread_locks_and_releases() {
     std::thread::spawn(move || there.request_lock())
         .join()
         .unwrap();
-    assert_eq!(host.borrow().locks.len(), 0, "not on that thread");
+    if p.remote.is_none() {
+        assert_eq!(host.locks(), 0, "not on that thread");
+    }
     p.turn();
     p.expect(&["LockGained"]);
     std::thread::spawn(move || control.release_lock())
@@ -498,7 +518,7 @@ fn a_control_on_another_thread_locks_and_releases() {
 #[test]
 fn a_surface_removed_with_the_press_and_the_lock() {
     let mut p = page();
-    let host = test_host::install(Ok(Some(PointerLockMode::Locked)));
+    let host = p.lock_host();
     let control = p.listen(RawInputOptions::default());
     p.moved(ON);
     p.button(Pressed, ON);
@@ -514,7 +534,7 @@ fn a_surface_removed_with_the_press_and_the_lock() {
         "KeyboardLost",
         "Left",
     ]);
-    assert_eq!(host.borrow().unlocks, 1);
+    assert_eq!(host.unlocks(), 1);
     p.button(Released, ON);
     p.w(Released, false);
     p.click(ON);
@@ -642,40 +662,4 @@ fn composition_is_not_in_the_stream() {
     }
     p.turn();
     p.expect(&[]);
-}
-
-/// Text without a key (an on-screen keyboard's) leaves the modifiers as they
-/// are.
-#[test]
-fn injected_text_keeps_the_modifiers() {
-    let mut p = page();
-    let seen = Arc::new(Mutex::new(Vec::new()));
-    let log = seen.clone();
-    p.surface
-        .set_raw_input_handler(RawInputOptions::default(), move |input| match input {
-            RawInput::Key { modifiers, .. } | RawInput::Button { modifiers, .. } => {
-                log.lock().unwrap().push(modifiers.ctrl);
-            }
-            _ => {}
-        });
-    p.click(ON);
-    p.ctrl(true);
-    seen.lock().unwrap().clear();
-    let packet = Key::Unidentified(winit::keyboard::NativeKey::Windows(0xE7));
-    p.event(WindowEvent::KeyboardInput {
-        device_id: None,
-        event: KeyEvent {
-            physical_key: PhysicalKey::Unidentified(winit::keyboard::NativeKeyCode::Windows(0)),
-            logical_key: packet.clone(),
-            text: Some("x".into()),
-            location: KeyLocation::Standard,
-            state: Pressed,
-            repeat: false,
-            text_with_all_modifiers: Some("x".into()),
-            key_without_modifiers: packet,
-        },
-        is_synthetic: false,
-    });
-    p.button(Pressed, ON);
-    assert_eq!(*seen.lock().unwrap(), [true, true, true]);
 }

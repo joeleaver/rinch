@@ -121,6 +121,11 @@ impl ShellWindow {
         let Some(window) = self.window.as_ref() else {
             return;
         };
+        // Where the window is the event thread's, so are its raw input and its
+        // lock (#3893).
+        if let Some(id) = crate::shell::event_host::raw::routed_window(&*window.window) {
+            self.app.route_raw_on_event_thread(id);
+        }
         crate::pointer_lock::set_pointer_lock_host_for(
             self.facts_key,
             Some(Box::new(crate::shell::pointer_lock::WindowPointerLock {

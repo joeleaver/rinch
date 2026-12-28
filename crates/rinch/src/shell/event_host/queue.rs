@@ -32,11 +32,8 @@ impl std::fmt::Debug for Queue {
 }
 
 #[cfg_attr(
-    not(test),
-    allow(
-        dead_code,
-        reason = "made and run by the event thread from #3893's stage E4 on"
-    )
+    not(feature = "windowing"),
+    allow(dead_code, reason = "only a program with windows has two threads")
 )]
 impl Queue {
     /// The queue of the calling thread, which is the event thread. It lives
@@ -56,6 +53,12 @@ impl Queue {
 
     /// Queue `f`, or drop it when the loop is gone.
     pub(super) fn post(&self, f: impl FnOnce(&mut EventSide<'_>) + Send + 'static) {
+        self.push(Box::new(f));
+    }
+
+    /// [`Self::post`] from a thread that is neither the interface nor the
+    /// event thread.
+    pub(crate) fn post_from_anywhere(&self, f: impl FnOnce(&mut EventSide<'_>) + Send + 'static) {
         self.push(Box::new(f));
     }
 

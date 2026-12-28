@@ -20,6 +20,9 @@ fn show_on<R: Send + 'static>(
     dialog: impl FnOnce() -> R + Send + 'static,
 ) -> Option<R> {
     let show = move || super::portal_runtime::run(dialog);
+    // An interface that waits for the user is not stuck.
+    #[cfg(feature = "windowing")]
+    let _waits = crate::shell::event_host::dialogs::BlockingDialog::open();
     if event_thread {
         ask_event_thread(move |_| show()).ok()
     } else {

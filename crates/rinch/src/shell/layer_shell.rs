@@ -43,9 +43,11 @@ use rinch_core::element::{
 use super::overlay_window::Backend;
 use super::window_geometry::WindowOf;
 
+mod refusal;
 mod state;
 mod surface_kind;
 
+pub(crate) use refusal::{refusal, roles_to_publish};
 pub(crate) use state::{LayerState, moved_origin};
 pub(crate) use surface_kind::{
     forget_surface_kind, publish_surface_kind, published_surface_kind, published_surface_kind_of,

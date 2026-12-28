@@ -6,6 +6,11 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel, sync_channel};
 use std::time::{Duration, Instant};
 
+use winit::dpi::PhysicalSize;
+use winit::event::WindowEvent;
+use winit::window::WindowId;
+
+use super::super::fake_os_window::FakeOsWindow;
 use super::*;
 use crate::render_surface::compositor_routing_tests::{presenting_lock, test_gpu};
 use crate::render_surface::{
@@ -14,6 +19,8 @@ use crate::render_surface::{
     unregister_render_surface,
 };
 use crate::shell::desktop::gpu_generation;
+use crate::shell::event_host::presenters::presenter_started;
+use crate::shell::event_host::{Queue, test_host::TestHost};
 
 const SIZE: (u32, u32) = (200, 100);
 /// A pass takes a second or two.
@@ -64,14 +71,38 @@ enum Do {
     Quit,
 }
 
+/// The way to the window's event thread.
+struct Os {
+    queue: &'static Queue,
+    window: WindowId,
+}
+
+impl Os {
+    /// The user resizes the window.
+    fn resize(&self, (width, height): (u32, u32)) {
+        let id = self.window;
+        let event = WindowEvent::SurfaceResized(PhysicalSize::new(width, height));
+        self.queue
+            .post_from_anywhere(move |side| side.tell_presenter(id, &event));
+    }
+}
+
 /// The interface thread: two surfaces, and, once each has a frame, a window
 /// with a presenter thread, painted once.
 fn interface(
     shown_to: std::sync::mpsc::SyncSender<wgpu::Texture>,
     registrars: Sender<GpuTextureRegistrar>,
+    os: Sender<Os>,
     told: Receiver<Do>,
 ) {
     let gpu = test_gpu();
+    // The window is the event thread's.
+    let host = TestHost::start();
+    let window = FakeOsWindow::new(1.0, SIZE).into_window();
+    let _ = os.send(Os {
+        queue: host.queue,
+        window: window.window.id(),
+    });
     let surfaces = NAMES.map(create_render_surface_with_name);
     for surface in &surfaces {
         registrars.send(surface.gpu_registrar()).unwrap();
@@ -95,7 +126,9 @@ fn interface(
     r.presenter.stand_in = Some(Vec::new());
     r.presenter.shown_to = Some(shown_to);
     r.start_presenter(None, None, Box::new(|| {}));
-    let mailbox = r.thread.as_ref().expect("a thread").mailbox().clone();
+    let thread = r.thread.as_ref().expect("a thread");
+    let mailbox = thread.mailbox().clone();
+    presenter_started(&*window.window, thread);
     rt.main.renderer = Some(r);
     set_redraw_callback(None, Arc::new(|| {}));
     set_presenter(None, Some(mailbox));
@@ -187,6 +220,9 @@ struct Screen {
     frames: [u32; 2],
     /// Under the box, in each surface.
     covered: [[u8; 4]; 2],
+    /// The last picture's size, and its bottom right pixel.
+    size: (u32, u32),
+    corner: [u8; 4],
 }
 
 impl Screen {
@@ -196,20 +232,23 @@ impl Screen {
         let picture = self.shown.recv_timeout(left).unwrap_or_else(|e| {
             panic!("no more pictures ({e}): {:?} of each", self.frames);
         });
+        let (width, height) = (picture.width(), picture.height());
         let rgba = crate::shell::screenshot::capture_live_texture_rgba(
             &crate::device_life::DeviceLife::default(),
             &gpu.device,
             &gpu.queue,
             &picture,
-            SIZE.0,
-            SIZE.1,
+            width,
+            height,
             wgpu::TextureFormat::Rgba8Unorm,
         )
         .unwrap();
         let pixel = |x: usize, y: usize| -> [u8; 4] {
-            let at = (y * SIZE.0 as usize + x) * 4;
+            let at = (y * width as usize + x) * 4;
             rgba[at..at + 4].try_into().unwrap()
         };
+        self.size = (width, height);
+        self.corner = pixel(width as usize - 1, height as usize - 1);
         for (side, x) in [50, 150].into_iter().enumerate() {
             let [low, high, blue, _] = pixel(x, 5);
             if blue != BLUES[side] {
@@ -252,7 +291,7 @@ impl Screen {
 }
 
 /// Two viewports, each with its producer, over 100 frames of an interface
-/// that hangs, and then through 40 updates that each last until three more
+/// that hangs, the window resized meanwhile, and then through 40 updates that each last until three more
 /// frames of both have been shown.
 #[test]
 #[ignore = "needs a GPU adapter"]
@@ -265,7 +304,9 @@ fn gpu_two_viewports_go_on_while_the_interface_is_stuck_3894() {
     let (shown_to, shown) = sync_channel(0);
     let (tell, told) = channel::<Do>();
     let (registrars, given) = channel();
-    let window = std::thread::spawn(move || interface(shown_to, registrars, told));
+    let (to_os, os) = channel();
+    let window = std::thread::spawn(move || interface(shown_to, registrars, to_os, told));
+    let os = os.recv_timeout(LONG).expect("a window");
     let mut stops: Vec<Sender<()>> = Vec::new();
     let producers: Vec<_> = BLUES
         .into_iter()
@@ -286,6 +327,8 @@ fn gpu_two_viewports_go_on_while_the_interface_is_stuck_3894() {
         newest: [0; 2],
         frames: [0; 2],
         covered: [[0; 4]; 2],
+        size: SIZE,
+        corner: [0; 4],
     };
     screen.frames_of_both(10);
 
@@ -294,6 +337,23 @@ fn gpu_two_viewports_go_on_while_the_interface_is_stuck_3894() {
     tell.send(Do::Update(100, hung)).unwrap();
     screen.frames_of_both(100);
     screen.assert_box(0);
+
+    // The window grows meanwhile: the old picture stays where it was, the
+    // rest is the window's base colour, and the surfaces go on.
+    let grown = (SIZE.0 + 60, SIZE.1 + 30);
+    os.resize(grown);
+    while screen.size != grown {
+        screen.next();
+    }
+    // An opaque window's base colour is white.
+    assert_eq!(screen.corner, [255; 4]);
+    screen.frames_of_both(3);
+    assert_eq!(screen.size, grown);
+    screen.assert_box(0);
+    os.resize(SIZE);
+    while screen.size != SIZE {
+        screen.next();
+    }
     drop(hang);
 
     // It works again, slowly.
