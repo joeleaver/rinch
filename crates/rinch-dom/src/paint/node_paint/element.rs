@@ -395,9 +395,7 @@ fn open_element(
         // On the GPU window the viewport is offered to the split path
         // first, as a base layer (#1866): taken, the compositor puts
         // the game under the UI and replaces what is beneath it
-        // inside the box, and nothing is cleared here (an erase in
-        // the scene does not reach what Vello saved under an open
-        // clip). Refused, the box is cleared in the scene and the
+        // inside the box, and nothing is cleared here. Refused, the box is cleared in the scene and the
         // runtime composites this frame's game as a layer.
         let base_split = clears_for_viewport
             && offer_base_split(

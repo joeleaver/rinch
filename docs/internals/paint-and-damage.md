@@ -1370,9 +1370,14 @@ its border), one of two things happens:
   its own, appended to the one beneath it when it closes; the erase is added to the end of each
   scene beneath, cut to the clips inside it and to the tiles that clip's outline crosses, so each
   backdrop is erased once per pixel. It stops at the innermost group layer, whose backdrop is not
-  its to clear. Cost: one `Scene::append` per clip pushed on such a paint, two layers per clip
-  round an erased viewport, in edge tiles; a split frame, and a page with no viewport, pays one
-  thread-local read per clip. Closing the clips, erasing and reopening them (461d5e9e) also
+  its to clear. Cost: one scene and one `Scene::append` per clip pushed on such a paint (nested content is
+  copied once per level), and per erased viewport, beneath each open clip, a layer and that clip
+  and every one inside it again, in edge tiles. A desktop split frame, and a page that never had a
+  viewport, pays one thread-local read per clip; every embed frame of a page with one keeps the
+  scenes, as a base refused there is erased in the same paint. The tiles are those of a scene
+  rendered at its own origin: a host that appends `ctx.scene()` to its own scene moved by anything
+  but whole 16px tiles, or scaled, has part of the band again.
+  Closing the clips, erasing and reopening them (461d5e9e) also
   removed the band, but composited each clip's content in two halves, a halo of up to 64/255 along
   every closed clip's whole ring and a partial frame that differed from a full one. Pins:
   `gpu_a_layered_surface_fills_its_clipping_box{,_on_a_presenter_thread}_3927` (the window's own

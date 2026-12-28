@@ -1604,6 +1604,9 @@ replaced under the viewport's visible part, edges included, on all three.
 > **Rendering `ctx.scene()` yourself.** A host that renders the scene with
 > its own Vello renderer, instead of `RinchOverlayRenderer`, gets the
 > viewport cleared *in the scene*, clipping ancestors' backgrounds included.
+> Render it at its own origin and size: appended to another scene under a
+> transform (other than a move by whole 16px tiles), a clipping ancestor's
+> background can show over the game along that ancestor's edges.
 > The desktop GPU window falls back to the same in-scene clear for a frame in
 > which the viewport sits in a group effect or under a rotation (below), which
 > the debug warnings name.

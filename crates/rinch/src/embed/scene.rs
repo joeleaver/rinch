@@ -11,7 +11,10 @@ impl RinchContext {
     /// takes the context instead, and does not use this.
     ///
     /// Each [`GameViewport`]'s box is cleared **in the scene** (#1866), the
-    /// backgrounds of the clipping ancestors around it included.
+    /// backgrounds of the clipping ancestors around it included. That holds
+    /// for the scene rendered at its own origin and size: appended to another
+    /// under a transform (other than a move by whole 16px tiles), an
+    /// ancestor's background can show along its edges.
     /// `RinchOverlayRenderer::render` cuts the viewports out after Vello
     /// instead.
     ///

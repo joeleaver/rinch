@@ -450,74 +450,53 @@ fn gpu_game_viewport_base_layer_under_clipping_ancestors_on_the_embed_overlay() 
     });
 }
 
-/// Two overlapping viewports in one clipping box on the embed overlay: the
-/// first is split out and the second refused, so it is erased in the scene of
-/// a frame that is also sliced (#3927). Both are clear to the box's edges.
+/// Two viewports in one clipping box on the embed overlay, the second turned:
+/// the first is split out and the second refused, so it is erased in the scene
+/// of a frame that is also sliced (#3927). Both are clear to the box's edges.
+/// That this page paints so is pinned by
+/// `app::tests::viewport_erase_while_slicing_3927_tests`, on the same page.
 #[cfg(feature = "gpu-renderer")]
 #[test]
 #[ignore = "needs a GPU adapter"]
 fn gpu_game_viewport_base_layer_refused_beside_a_split_one_on_the_embed_overlay() {
     on_ui_thread(|| {
-        for radius in [0, 24] {
-            let mut ctx = RinchContext::new(
-                RinchContextConfig {
-                    width: W,
-                    height: H,
-                    scale_factor: 1.0,
-                    theme: None,
-                    fonts: Vec::new(),
-                },
-                move |scope: &mut RenderScope| {
-                    let root = scope.create_element("div");
-                    root.set_inner_html(&format!(
-                        "<div style=\"position: absolute; left: 0; top: 0; width: 400px; \
-                         height: 300px; background: rgb(0,128,0)\">\
-                         <div style=\"position: absolute; left: 21px; top: 21px; width: 358px; \
-                         height: 258px; overflow: hidden; border-radius: {radius}px; \
-                         background: rgb(0,0,128)\">\
-                         <div data-viewport=\"embed-two-a\" style=\"position: absolute; left: 0; \
-                         top: 0; width: 200px; height: 258px\"></div>\
-                         <div data-viewport=\"embed-two-b\" style=\"position: absolute; \
-                         left: 150px; top: 0; width: 300px; height: 258px\"></div>\
-                         <div style=\"position: absolute; left: 340px; top: 0; width: 20px; \
-                         height: 20px; background: rgb(255,0,0)\"></div></div></div>"
-                    ));
-                    root
-                },
-            );
-            ctx.update(&[]);
-            let px = render(&mut ctx);
-            let r = radius as f64;
-            let mut wrong = Vec::new();
-            for y in 0..H {
-                for x in 0..W {
-                    let (cx, cy) = (x as f64 + 0.5, y as f64 + 0.5);
-                    let (dx, dy) = (
-                        cx - cx.clamp(21.0 + r, 379.0 - r),
-                        cy - cy.clamp(21.0 + r, 279.0 - r),
-                    );
-                    let out = dx.hypot(dy) - r;
-                    let want = if out > 1.5 || (r == 0.0 && out > 0.0) {
-                        [0, 128, 0, 255]
-                    } else if out > -1.5 && r > 0.0 {
-                        continue;
-                    } else if (361..379).contains(&x) && (21..41).contains(&y) {
-                        [255, 0, 0, 255]
-                    } else {
-                        [0; 4]
-                    };
+        let mut ctx = RinchContext::new(
+            RinchContextConfig {
+                width: W,
+                height: H,
+                scale_factor: 1.0,
+                theme: None,
+                fonts: Vec::new(),
+            },
+            move |scope: &mut RenderScope| {
+                let root = scope.create_element("div");
+                root.set_inner_html(include_str!("embed_two_viewports_3927.html"));
+                root
+            },
+        );
+        ctx.update(&[]);
+        let px = render(&mut ctx);
+        let areas = [
+            ("the split one", 21..141, 21..279, [0; 4]),
+            (
+                "the turned one, at the box's edge",
+                340..379,
+                120..170,
+                [0; 4],
+            ),
+            ("the box between them", 145..180, 25..275, [0, 0, 128, 255]),
+            ("the page", 380..400, 0..300, [0, 128, 0, 255]),
+        ];
+        for (label, xs, ys, want) in areas {
+            for y in ys {
+                for x in xs.clone() {
                     let got = px[(y * W + x) as usize];
-                    if got.iter().zip(want).any(|(a, b)| a.abs_diff(b) > 2) {
-                        wrong.push(((x, y), got, want));
-                    }
+                    assert!(
+                        got.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 2),
+                        "{label}: ({x}, {y}) {got:?}, not {want:?}"
+                    );
                 }
             }
-            assert!(
-                wrong.is_empty(),
-                "radius {radius}: {} px, first {:?}",
-                wrong.len(),
-                wrong.first()
-            );
         }
     });
 }

@@ -556,7 +556,8 @@ pub trait Painter {
     ///
     /// The default opens a [`BlendMode::DestinationOut`] layer over the
     /// shape's bounding box and fills the shape in it (Vello has no per-draw
-    /// blend mode); the software painter erases in place, with no layer.
+    /// blend mode). The Vello painter also erases beneath the clips open around
+    /// it (#3927); the software painter erases in place, with no layer.
     fn erase(&mut self, fill: Fill, transform: Affine, shape: &PaintShape) {
         erase_in_layer(self, fill, transform, shape);
     }

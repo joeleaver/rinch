@@ -511,3 +511,6 @@ mod window_facts_1770_tests;
 mod window_surfaces_3c_tests;
 #[cfg(feature = "windowing")]
 mod zero_box_overlay_1696_tests;
+
+#[cfg(feature = "gpu-renderer")]
+mod viewport_erase_while_slicing_3927_tests;
