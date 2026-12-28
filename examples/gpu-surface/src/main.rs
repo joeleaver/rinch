@@ -14,14 +14,21 @@
 //! (`App::presenter_thread`, #3894), so the two go on while the interface is
 //! busy. "Block 5 s" keeps it busy once, "Slow" for 50 ms of every update;
 //! `--slow` starts slow, and `--stuck` blocks it for good after 60 frames.
+//!
+//! `--interface-thread` gives the interface a thread of its own
+//! (`run_on_interface_thread`, #3893). `--raw-input` prints what the large
+//! surface's raw input handler hears, from a thread of its own, which locks the
+//! pointer on a right press: with both, that goes on under `--stuck` too.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
 use rinch::prelude::*;
+use rinch::raw_input::{RawButton, RawInput, RawInputOptions};
 use rinch::render_surface::{
-    GpuSurfaceFrame, RenderSurface, create_render_surface, create_render_surface_with_name,
+    GpuSurfaceFrame, RenderSurface, RenderSurfaceHandle, create_render_surface,
+    create_render_surface_with_name,
 };
 use rinch::wgpu;
 
@@ -149,6 +156,27 @@ fn option(name: &str) -> bool {
     std::env::args().skip(1).any(|a| a == name)
 }
 
+/// Print what `surface` hears, and lock the pointer to it on a right press.
+fn print_raw_input(surface: &RenderSurfaceHandle) {
+    let (events, heard) = std::sync::mpsc::channel();
+    let control = surface.set_raw_input_handler(RawInputOptions::default(), move |input| {
+        let _ = events.send(input.clone());
+    });
+    std::thread::spawn(move || {
+        for input in heard {
+            eprintln!("raw: {input:?}");
+            if let RawInput::Button {
+                button: RawButton::Right,
+                pressed: true,
+                ..
+            } = input
+            {
+                control.request_lock();
+            }
+        }
+    });
+}
+
 #[component]
 fn app() -> NodeHandle {
     let surface = create_render_surface();
@@ -160,6 +188,9 @@ fn app() -> NodeHandle {
     let animate = Signal::new(true);
     let frames = Signal::new(0u64);
     surface.set_continuous(true);
+    if option("--raw-input") {
+        print_raw_input(&surface);
+    }
 
     let gpu: Rc<RefCell<Option<Gpu>>> = Rc::default();
     surface.set_gpu_render_callback(move |f| {
@@ -240,9 +271,15 @@ fn app() -> NodeHandle {
 }
 
 fn main() {
-    App::new(app)
-        .title("GPU RenderSurface")
-        .size(760, 480)
-        .presenter_thread(option("--presenter-thread"))
-        .run();
+    let build = || {
+        App::new(app)
+            .title("GPU RenderSurface")
+            .size(760, 480)
+            .presenter_thread(option("--presenter-thread"))
+    };
+    if option("--interface-thread") {
+        rinch::run_on_interface_thread(build);
+    } else {
+        build().run();
+    }
 }

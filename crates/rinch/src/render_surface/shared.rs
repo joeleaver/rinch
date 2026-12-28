@@ -108,8 +108,8 @@ impl RenderSurfaceHandle {
     /// counts at once, and through a hide or an unmount.
     ///
     /// It has an effect only in a window with a presenter thread
-    /// (`App::presenter_thread`): none with the software renderer, in an embedded context, on Android or on the
-    /// web, where the setting is kept and nothing else happens. Nor has it
+    /// (`App::presenter_thread`): none with the software renderer, in an
+    /// embedded context, on Android or on the web, where the setting is kept and nothing else happens. Nor has it
     /// while a frame of the surface takes a paint: see [`Self::status`].
     ///
     /// `pace: true` on [`RenderSurface`] or `GameViewport` calls this as the

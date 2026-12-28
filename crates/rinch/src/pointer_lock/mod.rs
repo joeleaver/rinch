@@ -176,6 +176,40 @@ thread_local! {
     /// The app whose fresh Escape just ended a lock, while that Escape is
     /// held: its auto-repeats are the lock's too.
     static ESCAPE_HELD: Cell<Option<u64>> = const { Cell::new(None) };
+    /// While an event is handled that the event thread has judged already
+    /// (#3893): whether it is the Escape that ended a lock. The lock's end
+    /// itself was told before it, and one held now is newer than the event.
+    static JUDGED: Cell<Option<bool>> = const { Cell::new(None) };
+    /// The `RenderSurface` of the request a host is being asked, which its
+    /// trait does not say.
+    static ASKING: Cell<Option<usize>> = const { Cell::new(None) };
+}
+
+/// The event about to be handled was judged by the event thread: `Some(true)`
+/// for the Escape that ended a lock. Answers what was so before.
+#[cfg(feature = "windowing")]
+pub(crate) fn set_judged(judged: Option<bool>) -> Option<bool> {
+    JUDGED.with(|j| j.replace(judged))
+}
+
+/// For a host inside [`PointerLockHost::lock`]: the surface that asks.
+#[cfg(feature = "windowing")]
+pub(crate) fn asking_surface() -> Option<usize> {
+    ASKING.with(Cell::get)
+}
+
+/// The event thread locked the pointer to `RenderSurface` `surface`, shown by
+/// `element`: the host has nothing left to do.
+#[cfg(feature = "windowing")]
+pub(crate) fn adopt(element: NodeHandle, surface: usize, mode: PointerLockMode) {
+    HELD.with(|h| {
+        *h.borrow_mut() = Some(Held {
+            doc: rinch_core::doc_identity(element.doc_key()),
+            target: PointerLockTarget::Element(element),
+            surface: Some(surface),
+        })
+    });
+    set_mode(Some(mode));
 }
 
 /// Install (or, with `None`, remove) this thread's [`PointerLockHost`].
@@ -297,8 +331,10 @@ pub(crate) fn request(
     if held_elsewhere {
         release();
     }
-    let granted =
-        with_host(doc, |host| host.lock(&target)).ok_or(PointerLockError::Unsupported)??;
+    let before = ASKING.with(|a| a.replace(surface));
+    let answer = with_host(doc, |host| host.lock(&target));
+    ASKING.with(|a| a.set(before));
+    let granted = answer.ok_or(PointerLockError::Unsupported)??;
     HELD.with(|h| {
         *h.borrow_mut() = Some(Held {
             target,
@@ -414,7 +450,7 @@ pub(crate) fn window_blurred(doc_key: u64) {
     if ESCAPE_HELD.with(Cell::get) == Some(doc_key) {
         ESCAPE_HELD.with(|e| e.set(None));
     }
-    if held_for(doc_key) {
+    if JUDGED.with(Cell::get).is_none() && held_for(doc_key) {
         release();
     }
 }
@@ -466,7 +502,10 @@ pub(crate) fn escape(doc_key: u64, fresh: bool) -> bool {
     if held_escape {
         ESCAPE_HELD.with(|e| e.set(None));
     }
-    if is_locked() && held_for(doc_key) && release() {
+    let ends = JUDGED
+        .with(Cell::get)
+        .unwrap_or_else(|| is_locked() && held_for(doc_key) && release());
+    if ends {
         ESCAPE_HELD.with(|e| e.set(Some(doc_key)));
         return true;
     }

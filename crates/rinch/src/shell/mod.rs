@@ -40,6 +40,8 @@ pub(crate) mod presenter_choice;
 #[cfg(feature = "windowing")]
 pub(crate) mod held_buttons;
 #[cfg(feature = "windowing")]
+pub(crate) mod interface_thread;
+#[cfg(feature = "windowing")]
 pub(crate) mod layer_gesture;
 #[cfg(feature = "windowing")]
 pub(crate) mod layer_shell;

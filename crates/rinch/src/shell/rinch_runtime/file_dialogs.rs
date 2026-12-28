@@ -16,6 +16,9 @@ impl RinchRuntime {
         let doc = window.app.doc_key();
         let parent = window.window.as_ref().map(|w| WinitParent(w.raw()));
         ticket.show(parent.as_ref().map(|p| p as &dyn Parent), Some(doc));
+        // The event thread refuses the raw surfaces' presses from now on too,
+        // and not only once this turn ends (#3893).
+        self.raw_refuses_more(role);
     }
 
     /// Whether `role`'s window drops `event`: a file dialog it parented is

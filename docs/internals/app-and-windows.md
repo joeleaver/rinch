@@ -1365,15 +1365,16 @@ wl_output named …".
 ### The event-thread seam (`shell/event_host/`, #3893)
 
 winit's loop, the real windows and the native backends belong to the **event
-thread**; signals, documents and app code to the **interface thread**. Both are
-the process's main thread today. `docs/design/interface-threads.md` parts them in
-stage E4, and this module is the one place that knows which case it is, by a
+thread**; signals, documents and app code to the **interface thread**. With
+`App::run` both are the process's main thread; `run_on_interface_thread` parts them
+(next section), and this module is the one place that knows which case it is, by a
 thread-local `Role`:
 
-- `OneThread` (every program today, and any thread nobody named): the real winit
+- `OneThread` (`App::run`, and any thread nobody named): the real winit
   objects are used and every closure runs at once, in place.
-- `Interface(queue)`: closures go through the `Queue`. Only tests set it so far.
-- `Event`: closures run in place; waiting fails a debug assertion.
+- `Interface(queue)`: closures go through the `Queue`.
+- `Event`: closures run in place; waiting for the interface or a presenter fails a
+  debug assertion (`assert_may_wait`, `ask_event_thread`).
 
 **What to call.** For a window: `on_window(w, f)` (posted), `ask_window(w, f)`
 (waits), `resize_window(w, f)` (posted; for calls that may grant a size at once,
@@ -1397,18 +1398,93 @@ neither: look for them.
 every `…Ext…` trait, `cast_ref` to a backend's type and raw handle. They fail on a
 stand-in, so the runtime calls that module's functions, which reach the real window
 in either case. `source_tests.rs` fails for a cast anywhere else in the crate.
-softbuffer's own use of the window handle is the exception until E4.
+On an interface thread softbuffer is given raw handles taken on the event thread.
 
 **Who else goes through it.** Dialogs: the blocking forms on Windows and macOS
 (`dialogs/blocking.rs`; on Linux they wait for the portal on the caller's thread),
 and beginning the asynchronous ones (`Parent::begin`). Hotkeys on macOS
-(`hotkey/host.rs`). macOS notifications. The native menu and the tray do not yet:
-muda holds `Rc`s and the app's callbacks (stage E3).
+(`hotkey/host.rs`). macOS notifications. The native menu and the tray, as plans
+(`docs/internals/menus.md`).
 
 **Tests.** `test_host::TestHost::start()` makes the test's thread the interface and
 starts an event thread; `os_window` puts a fake OS window there and hands back a
 `HostWindow`. `over_host_window! { a_test, … }` runs the enclosing module's tests
 once more that way; a runtime test that uses `FakeOsWindow` belongs in it.
+
+### The interface thread (`shell/interface_thread/`, #3893)
+
+`run_on_interface_thread` (guide: `docs/src/guide/interface-thread.md`; design:
+`docs/design/interface-threads.md`), on Linux and the BSDs. The process's main thread
+becomes the event thread; `rinch-interface` runs `build` and the whole `RinchRuntime`,
+over the stand-ins above. **The event thread never waits for another of rinch's
+threads.** The interface may wait for the event thread (round trips) and, 2 s at most,
+for a presenter; a presenter waits for neither.
+
+| File | What |
+|---|---|
+| `mod.rs` | the entry points, `serve` (the event thread's life), `end_process` |
+| `relay.rs` | the event thread's `ApplicationHandler`: presenter, raw input, then the mail |
+| `mail.rs` | event thread to interface, in order; a stuck interface's pointer moves are merged past 10 000 |
+| `run.rs` | the interface's loop: mail, queue, timers, `RedrawRequested`, `publish_raw_input` at the end of each turn |
+| `closes.rs`, `ending.rs` | unanswered close requests, `on_unresponsive`, how the two threads end |
+
+**What the event thread does alone.** It tells a presenter the window's size and
+whether it is seen (`event_host/presenters.rs`), and routes raw input and holds the
+pointer lock (`event_host/raw.rs`, `docs/internals/game-engine.md` "Raw input").
+
+**An event older than the facts.** The interface publishes the map, the focus and what
+it refuses; each press is counted, and its word on the keyboard is taken only when it
+has handled the last one (`Published::seen`). A `RawMark` sent before an event says
+what became of it: the interface goes by the mark, not by the handlers set by then.
+
+**Dialogs.** An asynchronous file dialog is published as a refusal the moment it is
+shown, not at the end of the turn. A blocking one stops the interface before it could
+publish anything, so `event_host::dialogs::BlockingDialog` posts its opening and its
+end: meanwhile raw surfaces get no presses, wheels or keys, and close requests are not
+counted; patience starts again when it closes.
+
+**An ordinary end.** The runtime's loop returns, its thread-locals drop (windows
+included, each after its presenter has ended), `rinch-interface-end` joins the thread
+and wakes the event loop, which runs what is left in the queue and exits. A panic goes
+the same way and is resumed on the main thread. If winit's loop ends first, it waits 5 s
+for the interface, then leaks the windows.
+
+**A presenter the driver holds.** The interface gives up on it after 2 s and leaks its
+stand-in; the event thread, which has the real window, keeps each presenter's
+`Reports` until it has ended, and hides and leaks a window still in use
+(`Presenters::uses`), when it is closed and when the program ends.
+
+**A redraw from another thread** (`Redraws::ask`, a worker's `submit_frame`) wakes the
+interface's loop through its mail, as winit's `request_redraw` would. On X11 a software
+present also wakes the event loop, which flushes the connection the two share: softbuffer
+does not, and an idle app's last frame would stay in the buffer
+(`softbuffer_renderer.rs::send_off`).
+
+**An unresponsive end.** A second close request 5 s after an unanswered one starts
+`rinch-unresponsive`, which asks the app. On `Exit` it posts to the event thread: stop
+every presenter's mailbox, hide the windows. It waits for the presenters'
+`Reports`, 2 s in all, and calls `_exit(1)`: not `exit`, whose handlers would take the
+graphics driver apart under the interface that still uses it.
+
+**Refusals (until stage E5).** `layer_shell/refusal.rs`: every layer window, on either
+renderer, at the three places one can be asked for (the main window, `open_window`,
+`set_current_window_layer`), only where the compositor has a layer shell;
+`window_roles().layer_shell` is `false`. Popups: `popup::set_supported(false)`.
+
+**Software pacing on Wayland** (`shell/soft_pacing.rs`). winit's `pre_present_notify`
+asks for the frame callback of the *next* commit; from another thread it could miss the
+commit it belongs to. So there the monitor's interval paces the frames, as on X11.
+Accepted: a frame can be a refresh late, and a window out of sight goes on drawing.
+
+**Tests.** `crates/rinch/tests/interface_thread_ends_3893.rs` (a real app on a private
+Xvfb: stuck, busy, in a blocking dialog, panicking, and idle until a worker submits a
+frame) and `raw_input_stuck_3893.rs` (raw
+input and the lock with the interface stuck), both `harness = false`; the unit tests are
+beside the code, and `raw_events_tests/two_threads.rs` runs the raw input table over a
+`TestHost`. By hand on 2026-12-27, on lavapipe: `gpu-surface --interface-thread
+--raw-input --stuck` and `ui-zoo-desktop --interface-thread` under Xvfb, headless sway
+and headless KWin (pointer lock, relative motion and two close requests included);
+with the interface stuck, both compositors got 60 commits a second.
 
 ### Pointer lock and raw motion (#2092)
 

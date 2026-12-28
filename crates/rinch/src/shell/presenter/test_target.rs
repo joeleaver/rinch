@@ -220,6 +220,7 @@ pub(super) fn frame(gpu: &GpuHandle, size: (u32, u32), slots: &[Arc<TextureSlot>
                 source: PlaceSource::Texture(Placement::new(slot.clone())),
                 painted_for: (4, 4),
                 at: PlacedAt::Split,
+                seen: true,
                 shared: Arc::default(),
             })
             .collect(),
@@ -235,6 +236,7 @@ pub(super) fn pixel_place(id: usize) -> SurfacePlace {
         source: PlaceSource::Pixels(PlacedPixels::new(buffer)),
         painted_for: (4, 4),
         at: PlacedAt::Split,
+        seen: true,
         shared: shared_of(id).expect("mounted"),
     }
 }

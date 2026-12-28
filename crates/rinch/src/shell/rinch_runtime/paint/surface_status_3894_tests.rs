@@ -13,7 +13,8 @@ use crate::render_surface::free_answers_3894_tests::noop_gpu;
 use crate::render_surface::{
     REDRAW_CALLBACK_TEST_LOCK, RenderSurface, RenderSurfaceHandle, SurfaceTexture,
     clear_redraw_callback, create_render_surface, create_render_surface_with_name,
-    forget_window_surfaces, set_presenter, set_redraw_callback, unregister_render_surface,
+    create_video_surface, forget_window_surfaces, set_presenter, set_redraw_callback,
+    unregister_render_surface,
 };
 use crate::shell::desktop::{GpuHandle, gpu_generation};
 use crate::shell::split_frame::CAP_OVERRIDE;
@@ -24,6 +25,8 @@ const SIZE: (u32, u32) = (300, 100);
 const PACE: &str = "/* pace */";
 /// The name of a `GameViewport`: a style with this in it makes one.
 const GAME: &str = "status-game-3894";
+/// That of a video, likewise.
+const VIDEO: &str = "status-video-3894";
 
 thread_local! {
     /// The style of each surface's box, and the surface; a box with none is
@@ -39,7 +42,10 @@ fn component(scope: &mut RenderScope) -> NodeHandle {
     for (style, surface) in BOXES.with(|b| b.borrow().clone()) {
         let node = scope.create_element("div");
         node.set_attribute("style", &style);
-        if let Some(game) = surface.as_ref().filter(|s| s.viewport_name() == GAME) {
+        if let Some(game) = surface
+            .as_ref()
+            .filter(|s| [GAME, VIDEO].contains(&s.viewport_name()))
+        {
             node.set_attribute("data-viewport", game.viewport_name());
         } else if surface.is_some() {
             let surface = RenderSurface {
@@ -86,6 +92,8 @@ impl Window {
             .map(|style| {
                 if style.contains(GAME) {
                     create_render_surface_with_name(GAME)
+                } else if style.contains(VIDEO) {
+                    create_video_surface(VIDEO)
                 } else {
                     create_render_surface()
                 }
@@ -271,11 +279,81 @@ fn a_filter_over_a_surface_suspends_it() {
 #[test]
 fn a_viewport_in_a_group_suspends_the_others() {
     let _p = presenting_lock();
-    let style = |more: &str| at(100, &format!("{more}; /* {GAME} */"));
-    let mut window = Window::new(&[at(0, ""), style("transform: rotate(1deg)")], &[]);
+    let boxes = [
+        at(0, ""),
+        at(70, &format!("transform: rotate(1deg); /* {GAME} */")),
+        at(140, &format!("/* {VIDEO} */")),
+        at(210, ""),
+        at(1000, ""),
+    ];
+    let mut window = Window::new(&boxes, &[]);
+    publish(&window, 3, wgpu::TextureFormat::Rgba8Unorm);
     window.start_thread();
+    let suspended = InScene(Suspended);
+    let all = [suspended, Presented, suspended, suspended, Hidden];
     window.paint();
-    assert_eq!(window.status(), [InScene(Suspended), Presented]);
+    assert_eq!(window.status(), all);
+    // The next paints try no split.
+    window.surfaces.iter().for_each(submit);
+    window.paint();
+    assert_eq!(window.status(), all);
+    window.restyle(
+        1,
+        &at(72, &format!("transform: rotate(1deg); /* {GAME} */")),
+    );
+    assert_eq!(window.status(), all);
+}
+
+/// Whatever it gives, and split or a layer; and what is out of view does not
+/// set the pace.
+#[test]
+fn a_viewport_out_of_view_is_hidden() {
+    let _p = presenting_lock();
+    for texture in [false, true] {
+        for more in ["", "transform: rotate(1deg)"] {
+            let what = format!("texture {texture}, {more:?}");
+            let place = |x: u32| at(x, &format!("{more}; /* {GAME} */"));
+            let mut window = Window::new(&[place(0)], &[]);
+            if texture {
+                publish(&window, 0, wgpu::TextureFormat::Rgba8Unorm);
+            }
+            window.surfaces[0].set_pace(true);
+            window.start_thread();
+            let pacer = |window: &Window| {
+                let renderer = window.rt.main.renderer.as_ref().unwrap();
+                renderer.thread.as_ref().unwrap().mailbox().pacer()
+            };
+            for _ in 0..2 {
+                window.paint();
+                assert_eq!(window.status(), [Presented], "{what}");
+                assert_eq!(pacer(&window), Some(window.surfaces[0].id()), "{what}");
+            }
+            window.restyle(0, &place(1000));
+            window.paint();
+            assert_eq!(window.status(), [Hidden], "{what}");
+            assert_eq!(pacer(&window), None, "{what}");
+        }
+    }
+}
+
+/// No texture can hold a viewport's frame, split or a layer.
+#[test]
+fn a_viewports_frame_that_is_too_large_says_so() {
+    let _p = presenting_lock();
+    for name in [GAME, VIDEO] {
+        for more in ["", "transform: rotate(1deg)"] {
+            let mut window = Window::new(&[at(0, &format!("{more}; /* {name} */"))], &[]);
+            let side = window.gpu.device.limits().max_texture_dimension_2d + 1;
+            let writer = window.surfaces[0].writer();
+            writer.submit_frame(&vec![200; side as usize * 4], side, 1);
+            window.start_thread();
+            for _ in 0..2 {
+                window.paint();
+                let what = format!("{name}, {more:?}");
+                assert_eq!(window.status(), [InScene(UnsuitableFrame)], "{what}");
+            }
+        }
+    }
 }
 
 #[test]

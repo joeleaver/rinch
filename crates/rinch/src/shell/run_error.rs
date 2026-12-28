@@ -53,6 +53,12 @@ pub enum RunError {
     /// built with: a library that would not load, a compositor without a
     /// protocol winit needs, a second event loop in one process.
     EventLoop(String),
+    /// What was asked for is not there on this system, or not in this form:
+    /// an interface thread
+    /// ([`run_on_interface_thread`](crate::run_on_interface_thread)) on Windows
+    /// or macOS, or with a main window that is a Wayland layer surface. The
+    /// text says which, and what to do instead.
+    Unsupported(String),
 }
 
 impl RunError {
@@ -126,6 +132,7 @@ impl std::fmt::Display for RunError {
                  took the connection): {detail}"
             ),
             Self::EventLoop(detail) => write!(f, "the event loop failed: {detail}"),
+            Self::Unsupported(detail) => write!(f, "not supported: {detail}"),
         }
     }
 }

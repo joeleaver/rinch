@@ -851,6 +851,8 @@ Any `<img>` can take a load failure itself: `img { src: â€¦, onerror: move || â€
 | `name` | `String` | `""` | The viewport's name: the one given to `create_render_surface_with_name()`, or asked of `RinchContext::viewport_rect` |
 | `pace` | `bool` | `false` | As `RenderSurface`'s, for the surface of that name, made before the viewport or after |
 
+`RenderSurface` and `GameViewport` have had `pace` since December 2026. In `rsx!` nothing changes; a struct literal in plain Rust has to name it, or end in `..Default::default()`: `RenderSurface { surface: Some(handle), ..Default::default() }`.
+
 ### List / ListItem
 
 **List:**

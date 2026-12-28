@@ -259,6 +259,12 @@ fn a_cpu_frame_is_uploaded_once() {
     assert!(uploads.get(a.id()).is_none(), "let go of");
     assert_eq!(update(&mut uploads, &both), 5, "shown again");
 
+    // One no texture can hold: the last stays until the interface painted.
+    let side = gpu.device.limits().max_texture_dimension_2d;
+    b.submit((side + 1, 1), 1);
+    assert_eq!(update(&mut uploads, &both), 5);
+    assert_eq!(uploads.get(b.id()).unwrap().1, (2, 8));
+
     b.submit((0, 0), 0);
     assert_eq!(update(&mut uploads, &both), 5);
     assert!(uploads.get(b.id()).is_none(), "nothing in it");

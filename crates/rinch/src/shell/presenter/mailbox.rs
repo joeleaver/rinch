@@ -66,6 +66,7 @@ struct Placed {
     source: NewsSource,
     /// The size of the surface's own frame that this one was painted for.
     size: (u32, u32),
+    seen: bool,
     shared: Arc<SurfaceShared>,
 }
 
@@ -91,6 +92,7 @@ impl Places {
     fn pacer(&self) -> Option<usize> {
         self.surfaces
             .iter()
+            .filter(|p| p.seen)
             .map(|p| (p.shared.pace(), p.id))
             .filter(|(pace, _)| *pace > 0)
             .max()
@@ -142,6 +144,7 @@ impl Mailbox {
                 id: place.id,
                 source: place.source.news(),
                 size: place.painted_for,
+                seen: place.seen,
                 shared: place.shared.clone(),
             })
             .collect();
@@ -235,7 +238,7 @@ impl Mailbox {
         if let Some((_, why)) = places.in_scene.iter().find(|(id, _)| *id == surface) {
             return SurfaceStatus::InScene(*why);
         }
-        if places.surfaces.iter().any(|p| p.id == surface) {
+        if places.surfaces.iter().any(|p| p.id == surface && p.seen) {
             SurfaceStatus::Presented
         } else {
             SurfaceStatus::Hidden
@@ -436,8 +439,10 @@ impl Reports {
         lock(&self.answers).end.take()
     }
 
-    /// Wait, at most `limit`, for the thread to end.
+    /// Wait, at most `limit`, for the thread to end. Never on the event
+    /// thread of a program with an interface thread.
     pub(crate) fn wait_ended(&self, limit: Duration) -> bool {
+        crate::shell::event_host::assert_may_wait();
         let until = Instant::now() + limit;
         let mut answers = lock(&self.answers);
         while !answers.ended {

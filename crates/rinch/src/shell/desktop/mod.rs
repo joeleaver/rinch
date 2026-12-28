@@ -29,7 +29,6 @@ mod partial_frame;
 mod platform_renderer;
 mod present_mode;
 pub(crate) mod threaded;
-pub(crate) use threaded::PixelPlace;
 
 #[cfg(test)]
 mod alpha_mode_tests;

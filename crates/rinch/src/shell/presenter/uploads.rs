@@ -48,11 +48,14 @@ impl Uploads {
 
     fn upload(&mut self, device: &Device, queue: &Queue, id: usize, newest: &NewestPixels) {
         let (width, height) = newest.size;
-        let bytes = width as usize * height as usize * 4;
-        let side = 1..=device.limits().max_texture_dimension_2d;
-        if !side.contains(&width) || !side.contains(&height) || newest.pixels.len() < bytes {
-            // The interface paints for its size.
+        if width == 0 || height == 0 {
             self.of.remove(&id);
+            return;
+        }
+        let bytes = width as usize * height as usize * 4;
+        let side = device.limits().max_texture_dimension_2d;
+        if width.max(height) > side || newest.pixels.len() < bytes {
+            // The one before stays until the interface has painted for this.
             return;
         }
         let size = wgpu::Extent3d {

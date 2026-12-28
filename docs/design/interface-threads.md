@@ -1,8 +1,9 @@
 # Interface, event and presenter threads (#3893, #3894)
 
-**Status:** design, 2026-12-27, being built from [Stages](#stages). P1, P2, P3, E1,
-E2 and E3 are in: the picture can be shown from a thread of its own; the interface
-still runs on the event thread.
+**Status:** design, 2026-12-27, being built from [Stages](#stages). P1 to P3
+and E1 to E4 are built, and half of P4 (CPU frames, pace and status; not popups, the
+presenter's hook and screenshots): the picture can be shown from a thread of its own,
+and on Linux the interface can run on one too.
 
 Related: #3891 (a guard around configure and submit) and #3895 (several
 interface threads), both merged; `windowing-layer.md` (stage 0's seam);
@@ -19,7 +20,7 @@ in three, each step opt-in.
 
 **What each stage gives.** "Picture" and "input" are those of a surface whose
 frames come from a thread of the app's: textures through `GpuTextureRegistrar`
-from P3, `SurfaceWriter` and video frames from P4. "Stuck" is an interface update
+from P3, `SurfaceWriter` frames from P4. "Stuck" is an interface update
 that never returns.
 
 | After stage | Picture, 50 ms update | Picture, stuck | Input, 50 ms | Input, stuck | Resize, close, compositor's ping while stuck |
@@ -565,8 +566,8 @@ carry no sync points, so no commit can part a buffer from them. At worst such a
 commit shows a finished buffer a moment before the interface's own commit gives its
 damage. On Wayland its frame callback (`shell/soft_pacing.rs`)
 comes today from winit's `pre_present_notify`; posted to another thread, that
-request could miss the commit it belongs to. So E4 uses the presenter's own
-callback queue there too. `RinchContext` hosts present for themselves. Android keeps its
+request could miss the commit it belongs to. So with an interface thread the
+monitor's interval paces it, as on X11. `RinchContext` hosts present for themselves. Android keeps its
 own loop. All three are out of scope.
 
 ## The interface thread (#3893)
@@ -904,7 +905,7 @@ guide, and leaves every perf baseline unchanged unless stated.
   - A new surface after a lost device is tried again until the old presenter has ended;
     if it does not in 2 s, the window is leaked and made again.
 
-### P4. Pace, status, remaining windows
+### P4. Pace, status, remaining windows (half built)
 
 - **Files:** `shell/presenter/{pacing,uploads}.rs`,
   `render_surface/{component,writer,frames}.rs`, `split_frame/mod.rs`,
@@ -934,7 +935,32 @@ guide, and leaves every perf baseline unchanged unless stated.
   on with the interface stuck; a split CPU frame has the pixels of the in-line one,
   half-transparent texels included.
 - **Done when:** ui-zoo-desktop runs wholly on it, screenshots equal to in-line.
-- **API:** additions only.
+- **API:** additions only, but for `pace` (below).
+- **Built: CPU frames, pace and status.** `docs/internals/game-engine.md`, "The presenter
+  thread". Different from the plan above:
+  - The files: a surface's shared pace is `render_surface/shared.rs`, the status
+    `render_surface/status.rs`, a placed CPU frame `render_surface/placed_pixels.rs`.
+  - `set_pace` counts at once, without a paint. The surface asked last wins; when it is
+    turned off or no longer placed, the one asked before does.
+  - `SurfaceStatus` and `InSceneReason` are `#[non_exhaustive]`. The reasons are those a
+    paint can give, a refusal of the split among them, and `NoFrame`: the first
+    frame takes a paint.
+  - `SurfaceWriter` keeps a spare buffer only while a presenter thread places its
+    surface. Elsewhere it copies under the lock, as before.
+  - A frame larger than the device's largest texture is not placed, nor is the CPU frame
+    of a surface with a GPU render callback (but for a `GameViewport` that is a layer), nor a texture that has to be read back.
+  - A frame that comes while the interface paints is checked against what that paint
+    placed, and asks for another paint if it does not suit it. P3 did not look, for
+    textures: one of the size before, published during the paint for a new size, stayed
+    stretched until the next paint.
+  - A `Video`'s frames are placed too, but do not go on under a stuck interface: the
+    player takes them out of libmpv on the interface thread (`MpvPlayer::poll_updates`).
+  - **`pace` is a new public field** of `RenderSurface` and `GameViewport`. A literal of
+    either written outside `rsx!` without `..Default::default()` no longer compiles.
+- **Not built yet:** presenters for popups, the check of overlays that are not layer
+  windows, screenshots of every window through its presenter,
+  `on_frame_composited_on_presenter`, and the "done when" above. Until then a popup is
+  presented in line, and its surfaces say `InScene(NoPresenterThread)`.
 
 ### E1. Raw input, on one thread (built)
 
@@ -979,7 +1005,7 @@ guide, and leaves every perf baseline unchanged unless stated.
 - **Done when:** no `Rc` or signal is captured by anything muda holds.
 - **API or version change:** none.
 
-### E4. The interface thread, on Linux
+### E4. The interface thread, on Linux (built)
 
 - **Files:** new `shell/interface_thread/{mod,relay,run,shutdown}.rs`;
   `app_builder/launch.rs`; `rinch_runtime/{entry,app_handler,wake,open_windows,
@@ -1000,6 +1026,21 @@ guide, and leaves every perf baseline unchanged unless stated.
 - **Done when:** they pass, and ui-zoo-desktop and `gpu-surface` run on it on Xvfb,
   KWin and sway.
 - **API:** additions only (`RunError` is `#[non_exhaustive]`).
+- **As built** (`docs/internals/app-and-windows.md`, "The interface thread"), where it
+  differs from the above:
+  - The files are `interface_thread/{mod,mail,run,relay,closes,ending}.rs`. The
+    layer-window refusal is `layer_shell/refusal.rs`, and it refuses software ones too:
+    they are E5's.
+  - The event thread does not join the interface: a thread of its own does and wakes
+    the loop, so windows are answered until the last thread-local is dropped.
+  - Software frames on Wayland are paced by the monitor's interval, not by a frame
+    callback on the presenter's queue: simpler, at the price of a frame that can be a
+    refresh late and of a hidden window that goes on drawing.
+  - Close requests are not counted while a blocking file or message dialog is open, and
+    raw surfaces hear no presses then.
+  - An unresponsive end waits for the presenters, 2 s in all, off the event thread.
+  - The ends (stuck, busy, in a dialog, panicking) are tested in real processes with the
+    real 5 s, not a fake clock; the fake clock is in the unit tests.
 
 ### E5. Parity on Linux
 
@@ -1047,11 +1088,14 @@ It counts and compares; it does not time, so a loaded runner cannot fail it.
    presenter waited for the interface this would never end; a 60 s limit fails it.
    Read back a frame: newest colour, old box over it, right blend.
 4. *(E4)* Send 200 moves, 20 keys and 20 buttons with XTEST. The handler has all
-   of them, in order, before anything is released.
+   of them, in order, before anything is released. **As built** this is a program of its
+   own, `crates/rinch/tests/raw_input_stuck_3893.rs`, a real app on a private Xvfb with
+   the software renderer (the lavapipe test's window has no event loop); it runs per
+   landing, and takes and loses the pointer lock too.
 5. *(E4)* Resize the window. A frame of the new size is presented, with the base
    colour in the new strip.
-6. *(E4)* Send `WM_DELETE_WINDOW` twice, 5 s apart (fake clock). `on_unresponsive`
-   runs; the process ends.
+6. *(E4)* Send `WM_DELETE_WINDOW` twice, 5 s apart. `on_unresponsive` runs; the
+   process ends. **As built:** `crates/rinch/tests/interface_thread_ends_3893.rs`.
 7. Again from the start with the interface blocked 50 ms in every update: at least
    90% as many surface frames are presented in the time the interface runs 40
    updates as in the same time with it idle. **As built (P3)** it compares no rates, which

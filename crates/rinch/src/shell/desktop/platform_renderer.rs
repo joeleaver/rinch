@@ -8,13 +8,16 @@ use vello::{Renderer as VelloRenderer, Scene};
 use wgpu::{Texture, TextureFormat};
 
 use super::{GpuTextureLayer, WgpuRenderer};
+use crate::shell::event_host::presenters::event_thread_tells_presenters;
 
 impl PlatformRenderer for WgpuRenderer {
     fn resize(&mut self, width: u32, height: u32) {
         let width = width.max(1);
         let height = height.max(1);
         self.presenter.resize(width, height);
-        if let Some(thread) = &self.thread {
+        if let Some(thread) = &self.thread
+            && !event_thread_tells_presenters()
+        {
             thread.mailbox().set_size(width, height);
         }
         self.render_texture =

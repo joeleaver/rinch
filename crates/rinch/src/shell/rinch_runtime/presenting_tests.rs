@@ -17,6 +17,9 @@ use crate::render_surface::free_answers_3894_tests::noop_gpu;
 use crate::shell::desktop::GpuHandle;
 use crate::shell::presenter_choice::set_presenter_threads;
 
+#[path = "presenting_tests/from_the_event_thread.rs"]
+mod from_the_event_thread;
+
 const SIZE: (u32, u32) = (80, 60);
 const LONG: Duration = Duration::from_secs(60);
 

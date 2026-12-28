@@ -1,5 +1,5 @@
 //! An event thread for the tests: the calling thread becomes the interface
-//! thread of a program with two, as #3893's stage E4 will make it.
+//! thread of a program with two, as `run_on_interface_thread` makes it.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
@@ -8,7 +8,7 @@ use std::thread::JoinHandle;
 use winit::event_loop::ActiveEventLoop;
 use winit::window::Window;
 
-use super::facts::SharedMonitors;
+use super::facts::{Redraws, SharedMonitors};
 use super::window::Parts;
 use super::{EventHost, EventSide, HostWindow, Queue, Role, role, set_role};
 
@@ -100,7 +100,12 @@ pub(crate) fn os_window(window: Box<dyn Window>) -> Box<dyn Window> {
             parts
         })
         .expect("the event thread runs");
-    Box::new(HostWindow::new(queue, parts, SharedMonitors::default()))
+    Box::new(HostWindow::new(
+        queue,
+        parts,
+        SharedMonitors::default(),
+        Redraws::default(),
+    ))
 }
 
 /// The OS changed the window behind `window`: send its facts, as the event

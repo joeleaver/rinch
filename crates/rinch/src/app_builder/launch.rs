@@ -44,6 +44,7 @@ where
             release_startup_pages: self.release_startup_pages,
             smooth_wheel_scroll: self.smooth_wheel_scroll,
             devtools: self.devtools,
+            on_unresponsive: self.on_unresponsive,
             debug_interface: self.debug_interface,
             vsync: self.vsync,
             animation: self.animation,
@@ -195,6 +196,7 @@ where
             release_startup_pages,
             smooth_wheel_scroll,
             devtools,
+            on_unresponsive,
             debug_interface,
             vsync,
             animation,
@@ -248,6 +250,7 @@ where
         crate::startup_pages::app_started(release_startup_pages);
         crate::app::set_smooth_wheel_scroll_default(smooth_wheel_scroll);
         crate::app::set_devtools_default(devtools);
+        crate::shell::interface_thread::set_on_unresponsive(on_unresponsive);
         crate::shell::rinch_runtime::set_debug_interface_default(debug_interface);
         // Stored before the window exists: its renderer takes it (#2095).
         if let Some(on) = vsync {

@@ -210,7 +210,7 @@ where
 
     // No display, or one gone before the loop is made (#2761): answered as
     // the running loop's errors are, before anything of the app is built.
-    let event_loop = overlay_window::new_event_loop()?;
+    let event_loop = crate::shell::interface_thread::AppLoop::start()?;
 
     let proxy = event_loop.create_proxy();
 
@@ -279,9 +279,7 @@ where
     // The runtime is dropped inside `run_app` whichever way it ends (its
     // `Drop` is the shutdown: windows closed, documents disposed), so an
     // error here finds nothing of the app left to clean up.
-    run_unless_exit_asked(runtime, |runtime| {
-        crate::shell::run_error::run_result(event_loop.run_app(runtime))
-    })
+    run_unless_exit_asked(runtime, |runtime| event_loop.run(runtime))
 }
 
 /// [`App::debug_interface`](crate::App::debug_interface), stored before the

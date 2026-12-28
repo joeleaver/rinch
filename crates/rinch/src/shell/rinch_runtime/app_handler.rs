@@ -19,7 +19,8 @@ impl ApplicationHandler for RinchRuntime {
         let on_wayland = crate::shell::overlay_window::Backend::of(event_loop)
             == crate::shell::overlay_window::Backend::Wayland;
         // Popup windows: on Wayland (#2552).
-        crate::popup::set_supported(on_wayland);
+        // Not from an interface thread yet (#3893, E5).
+        crate::popup::set_supported(on_wayland && !crate::shell::interface_thread::is_here());
         // Whether a tray click waits for its activation token (#3626).
         #[cfg(all(feature = "system-tray", freedesktop))]
         crate::tray::set_event_loop_on_wayland(on_wayland);
@@ -27,7 +28,15 @@ impl ApplicationHandler for RinchRuntime {
         // any window presents (#2669).
         #[cfg(feature = "gpu-renderer")]
         crate::shell::frame_pacing::note_compositor(event_loop);
-        if self.start_surfaces(crate::shell::layer_shell::window_roles_of(event_loop)) {
+        if self.start_surfaces(crate::shell::layer_shell::roles_to_publish(event_loop)) {
+            return;
+        }
+        // Shown or hidden: a hidden one would be a layer surface at its first
+        // show (#3893).
+        let props = self.main.app.window_props.as_ref();
+        if let Some(why) = props.and_then(|p| crate::shell::layer_shell::refusal(p, event_loop)) {
+            self.refused = Some(crate::RunError::Unsupported(why));
+            event_loop.exit();
             return;
         }
         // Mounted already means the window was hidden on purpose — started

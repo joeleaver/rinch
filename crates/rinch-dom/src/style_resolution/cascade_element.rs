@@ -9,6 +9,7 @@ use style::computed_value_flags::ComputedValueFlags;
 use style::properties::ComputedValues;
 use style::rule_tree::StrongRuleNode;
 
+use super::animated_cascade::BaseStyle;
 use super::cascade_sharing::{CascadeKey, shareable};
 
 use crate::RinchDocument;
@@ -39,6 +40,8 @@ impl RinchDocument {
         use style::stylist::RuleInclusion;
 
         use crate::stylo_impl::RinchNode;
+
+        self.rebase_stops_for_cascade(node_id);
 
         // Create the RinchNode wrapper for Stylo
         let rinch_node = RinchNode::new(node_id, &self.tree);
@@ -191,12 +194,13 @@ impl RinchDocument {
         {
             None
         } else {
-            let s = self.cascade_samples(node_id, self.animation_now_ms());
-            (!s.is_empty()).then_some(s)
+            let now = self.animation_now_ms();
+            let s = self.cascade_samples(node_id, now);
+            (!s.is_empty()).then_some((s, now))
         };
         let (computed, base_style) = match samples {
             None => (computed, None),
-            Some(samples) => {
+            Some((samples, sampled_at_ms)) => {
                 use style::rule_tree::{CascadeLevel, CascadeOrigin};
                 use style::stylesheets::layer_rule::LayerOrder;
                 let decls = self.sample_blocks(&samples);
@@ -245,7 +249,12 @@ impl RinchDocument {
                         break animated;
                     }
                 };
-                (animated, Some(computed))
+                let base = BaseStyle {
+                    style: computed,
+                    samples,
+                    sampled_at_ms,
+                };
+                (animated, Some(Box::new(base)))
             }
         };
         self.tree.nodes[node_id].base_style = base_style;
