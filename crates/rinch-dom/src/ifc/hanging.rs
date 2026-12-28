@@ -18,6 +18,26 @@ pub(crate) struct AlignWidth {
     pub up_to: f32,
 }
 
+/// How far past `width`, a box's content width, a line may reach and still
+/// fit: the rounding noise in that width, and no more.
+///
+/// A box sized from its text is as wide as the text plus its padding and
+/// border, summed with its siblings, their gaps and its container's own edges,
+/// and its content width is what is left when those are taken off again. In
+/// `f32` that is not the text's width: `(w + p) - p` can come out a step
+/// below `w`, a step being that of the largest number on the way (`6.1e-5`
+/// from 512px to 1024px). So the comparison "is the line wider than its box"
+/// has to allow for a few such steps, or a label is cut with "…", or wrapped,
+/// in a box made to hold it.
+///
+/// 1/1024px is 16 steps in a row of boxes under 1024px wide and two under
+/// 8192px, and past that two steps of `width` itself. It stays far below
+/// 1/64px, the unit Chrome lays out in and so the least overflow it can cut
+/// at: a declared width that much too narrow still cuts and still wraps.
+pub(super) fn fit_noise(width: f32) -> f32 {
+    (width.abs() * 2.0 * f32::EPSILON).max(1.0 / 1024.0)
+}
+
 /// What `break_lines_hanging_spaces` had to do to one layout, for the
 /// `ifc_hang_*` perf counters.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -157,10 +177,23 @@ pub(crate) fn break_lines_hanging_spaces<'p>(
     // ever), and then always again by the line-by-line pass, which places
     // them.
     let float_boxes = has_float_boxes(layout);
+    let mut max_width = max_width;
     if float_boxes {
         break_lines_up_to(layout, max_width, usize::MAX);
     } else {
         layout.break_all_lines(max_width);
+        // A piece that did not fit by no more than the noise in the width
+        // does fit: broken again with that much more room, so a box sized
+        // from these lines holds them (`fit_noise`). Asked of the breaker's
+        // own record of what it turned away, so no other paragraph is broken
+        // twice, and every width but this one is used as it was given.
+        if let Some(max) = max_width.filter(|max| max.is_finite()) {
+            let room = max + fit_noise(max);
+            if layout.break_fit_range().1 <= room {
+                layout.break_all_lines(Some(room));
+                max_width = Some(room);
+            }
+        }
     }
     let max = max_width.filter(|max| max.is_finite());
     // The widths parley's own break commits these lines at (#3249), while

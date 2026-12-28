@@ -865,7 +865,14 @@ input a shaped layout is built from:
   (#626, #691), meant for a shrink-to-fit box floored from its text, which
   let a stretched block's paint fit a word its measure had wrapped: the line
   ran up to a pixel past the box, and an `overflow-x: auto` ancestor showed a
-  scrollbar (`rinch/src/app/tests/html_view_overflow_3202_tests.rs`). **A paint
+  scrollbar (`rinch/src/app/tests/html_view_overflow_3202_tests.rs`). A box
+  sized from its text still comes out a step or two of `f32` narrower than it
+  (`(w + p) - p` is not always `w`), so what fits is judged with
+  `ifc::fit_noise` to spare (#3922: about 1/1024px, far below Chrome's 1/64px
+  unit): a paragraph parley turned a piece away from by no more than that is
+  broken again with that room, in measure and paint alike
+  (`break_lines_hanging_spaces`), and `text-overflow: ellipsis` cuts only a
+  line that passes the box by more. **A paint
   layout is kept across a width change that moves none of its lines**
   (#3243, `ifc::WidthKeep`): the unrounded width moves by a fraction of a
   pixel far more often than the box (an edit in one cell of an auto-layout
