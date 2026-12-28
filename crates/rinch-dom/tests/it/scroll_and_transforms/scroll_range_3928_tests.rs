@@ -267,8 +267,45 @@ fn a_batch_that_removes_rows_and_writes_ends_at_the_new_end() {
     assert_eq!(c.events(), 1);
 }
 
-/// A write past the end and a gesture after it, before the layout: the
-/// gesture's offset stands.
+/// A write to the end, then a gesture (which moves the offset itself), before
+/// the layout: the gesture's offset stands.
+#[test]
+fn a_gesture_after_a_write_to_the_end_stands() {
+    let mut c = Case::new("", 20);
+    c.push_row(RED);
+    c.follow();
+    c.doc.tree.nodes[c.scroller.0].scroll_offset.1 = 40.0;
+    c.doc.tree.mark_scrolled(c.scroller.0);
+    c.layout();
+    assert_eq!(c.top(), 40.0);
+}
+
+/// Items that gain their marker's line are laid out a second time in one
+/// `resolve_layout`, further down than the first.
+#[test]
+fn a_list_laid_out_twice_ends_at_its_final_end() {
+    let mut doc = RinchDocument::new();
+    let body = doc.body();
+    let list = el(
+        &mut doc,
+        body,
+        "ul",
+        "width: 200px; height: 100px; overflow: auto; margin: 0; line-height: 20px",
+    );
+    for _ in 0..20 {
+        el(&mut doc, list, "li", "height: 20px");
+    }
+    doc.resolve_layout(VP.0, VP.1);
+    for _ in 0..5 {
+        el(&mut doc, list, "li", "");
+    }
+    let height = doc.scroll_height(list);
+    doc.set_scroll_top(list, height);
+    doc.resolve_layout(VP.0, VP.1);
+    assert_eq!(doc.scroll_height(list), 500.0, "each marker has a line");
+    assert_eq!(doc.scroll_top(list), 400.0);
+}
+
 #[test]
 fn a_later_write_replaces_an_earlier_one() {
     let mut c = Case::new("", 20);

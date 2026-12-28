@@ -188,3 +188,38 @@ fn a_smooth_scroll_glides_to_the_new_end() {
     assert!(log.heard.borrow().len() > 5, "it glided");
     log.frame_at_end(60, "glided");
 }
+
+/// An animation of a laid-out property owes a layout at every turn of the
+/// loop, and holds no smooth scroll back.
+#[test]
+fn a_smooth_scroll_runs_beside_an_animated_width() {
+    let mut log = mount(20);
+    let doc = log.app.doc.clone().unwrap();
+    let clock = |ms: f64| doc.borrow_mut().set_animation_clock_ms(Some(ms));
+    clock(1000.0);
+    let animated = {
+        let mut d = doc.borrow_mut();
+        d.load_css("@keyframes w { from { width: 10px } to { width: 300px } }");
+        let body = d.body();
+        let bar = d.create_element("div");
+        d.set_attribute(
+            bar,
+            "style",
+            "position: absolute; left: 0; top: 200px; height: 5px; \
+             animation: w 1s linear infinite alternate",
+        );
+        d.append_child(body, bar);
+        bar
+    };
+    log.app.resolve_and_repaint(SIZE.0 as f32, SIZE.1 as f32);
+    let width = || doc.borrow().tree.get(animated.0).unwrap().layout.width;
+    let before = width();
+    log.scroller
+        .scroll_to(None, Some(200.0), ScrollBehavior::Smooth);
+    for frame in 1..=60 {
+        clock(1000.0 + 16.0 * f64::from(frame));
+        log.app.handle_event(PlatformEvent::AboutToWait, SIZE, 1.0);
+    }
+    assert!(width() > before + 50.0, "the animation laid out as it ran");
+    assert_eq!(log.scroller.scroll_top(), 200.0);
+}

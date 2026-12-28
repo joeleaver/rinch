@@ -147,7 +147,7 @@ impl NodeTree {
     /// Nothing for a box with a write still to settle: where that leaves it
     /// says whether it moved (`NodeTree::finish_scroll_writes`).
     pub(crate) fn queue_scroll_clamp(&mut self, id: RawNodeId, offset: f64) {
-        if self.scroll.unsettled.iter().any(|w| w.node == id) {
+        if self.scroll_unsettled(id) {
             return;
         }
         if let Some(pending) = self

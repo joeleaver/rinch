@@ -30,7 +30,7 @@ impl RinchDocument {
                 id,
             );
             let offset = self.tree.nodes[id].scroll_offset.1;
-            if offset == 0.0 {
+            if offset == 0.0 || self.tree.scroll_unsettled(id) {
                 continue;
             }
             // The range `clamp_scroll_offsets` holds every scroll container

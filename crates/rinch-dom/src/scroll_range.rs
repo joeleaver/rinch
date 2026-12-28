@@ -274,6 +274,11 @@ impl NodeTree {
         }
     }
 
+    /// Whether `id` has a write the end of the next `resolve_layout` settles.
+    pub(crate) fn scroll_unsettled(&self, id: RawNodeId) -> bool {
+        self.scroll.unsettled.iter().any(|w| w.node == id)
+    }
+
     /// The offset `id` starts from when it is shown again: 0, but for what
     /// was written since the last layout, which was meant for the box now
     /// shown.
@@ -332,6 +337,10 @@ impl RinchDocument {
     /// content or visible area may have changed, making the old scroll offset
     /// too large.
     ///
+    /// A write still to settle is left alone: this may not be the pass's last
+    /// layout (an item that gained its marker's line is laid out again), and a
+    /// write to the end, clamped to an earlier one, would have lost its aim.
+    ///
     /// `boxes_moved` says the caller is a pass that moves boxes and
     /// invalidates for it; otherwise each clamp is marked as the scroll it is.
     pub(crate) fn clamp_scroll_offsets(&mut self, boxes_moved: bool) {
@@ -382,7 +391,7 @@ impl RinchDocument {
                 continue;
             };
             let held = range.hold(offset);
-            if held != offset {
+            if held != offset && !self.tree.scroll_unsettled(id) {
                 // On the device pixel grid, inside the range (#1543), so the
                 // clamped offset is not clamped again next pass.
                 clamps.push((

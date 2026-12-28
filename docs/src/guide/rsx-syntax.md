@@ -543,7 +543,11 @@ log.set_scroll_top(log.scroll_height());   // or log.scroll_to_bottom()
 A browser lays out at the write. On desktop, a write made after a change that is
 not laid out yet is brought into range by the frame's layout instead: until then
 `scroll_top()` reads the value you wrote. A `scroll_height()` read after the
-change is still the old height, but writing it goes to the new end all the same.
+change is still the old height, but writing it goes to the new end all the same
+(so do not use it to cap an offset in the batch that grows the content: write the
+offset, and let the range cap it). What counts is what has changed by the time of
+the write: an effect that scrolls before the effect that adds the row has run
+stops at the old end, in a browser too.
 A write that ends where the box already was fires no `onscroll`.
 
 **`scroll-behavior: smooth`** (issue #2291) animates a *programmatic* scroll of

@@ -856,17 +856,21 @@ rules; its module docs are the reference. In short:
   would have laid out. `ScrollState::stale_extents` remembers what was
   answered, and a write of that value (or of it less the client size) in the
   same batch means the end and settles at the new one. An infinite value
-  always means the end (`NodeHandle::scroll_to_bottom` writes one). The cost: a
-  batch that changes something, reads `scroll_height()` and then writes an
-  offset that equals the old end by chance lands at the new end.
+  always means the end (`NodeHandle::scroll_to_bottom` writes one). The cost: in a
+  batch that has changed something, an offset the app clamped itself to
+  `scroll_height() - client_height()` is that old end too, and lands at the new
+  one, where a browser would have clamped to the new height.
 - One `onscroll` per real move: a settled write compares with the offset from
   before the batch's first write, after the re-snap, so a write that ends where
   the box was is silent. `queue_scroll_clamp` queues nothing for a box still in
   the list.
 - `clamp_scroll_offsets` clamps every other scrolled container after a layout,
-  a text-only pass and a cut-off text write.
-- A smooth write is aimed the same way, and the animator waits for the owed
-  layout (`start_smooth_scroll_requests`).
+  a text-only pass and a cut-off text write. It leaves the listed ones to the
+  settling: one `resolve_layout` can lay out twice (list markers), and a write
+  to the end clamped by the first would have lost its aim.
+- A smooth write is aimed the same way, and the animator starts it after
+  the owed layout (`start_smooth_scroll_requests`, from `after_layout`), in the
+  same frame, so an animation that dirties layout every turn cannot starve it.
 - A box that is no scroll container keeps whatever offset it is given, as
   before. A paint-only change that shrinks a range (a `transform` on a
   descendant) clamps nothing until the next layout or write.
