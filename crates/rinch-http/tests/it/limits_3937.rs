@@ -160,10 +160,8 @@ fn redirects_are_followed_alike_with_and_without_limits() {
             let keeps_the_method = matches!(path, "307" | "308");
             let follows = path.starts_with('3') && (method == "GET" || !keeps_the_method);
             let expected = if follows {
-                {
-                    let method = method.to_ascii_lowercase();
-                    Ok((200, format!("get /end?{method} http/1.1\nx-kept: yes")))
-                }
+                let method = method.to_ascii_lowercase();
+                Ok((200, format!("get /end?{method} http/1.1\nx-kept: yes")))
             } else {
                 Err("network")
             };

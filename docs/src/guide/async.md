@@ -216,6 +216,20 @@ chooses none of them fails the connect (`on_error` with `WsError::Connect`,
 from tungstenite's handshake check), where a browser opens the connection with
 `protocol() == ""`.
 
+### TLS
+
+On native, `https://` and `wss://` use `rustls` with the `ring` crypto provider and
+the root certificates of Mozilla that are built in. An app that needs another
+provider, for post-quantum key exchange or a certified one, installs it for its
+process before the first request, and both crates use it (here with `rustls` 0.23
+and its feature `aws_lc_rs` as a dependency of the app):
+
+```rust
+rustls::crypto::aws_lc_rs::default_provider().install_default().unwrap();
+```
+
+rinch installs none itself, so it never stands in the way of a library that does.
+
 ## Lifetime
 
 A task spawned **while a component renders** belongs to that component. When the

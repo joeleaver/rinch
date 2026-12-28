@@ -25,9 +25,10 @@ mod test_tls;
 mod tests;
 mod times;
 
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use rinch_core::{HostThread, park_main_callback, resume_main_callback};
+use rustls::crypto::CryptoProvider;
 
 use crate::{Credentials, HttpCallback, HttpError, Method, Request, Response};
 use exchange::Hop;
@@ -108,8 +109,25 @@ fn agent_for(credentials: Credentials) -> ureq::Agent {
     }
 }
 
+/// What does the cryptography of TLS: the provider the app installed for its
+/// process, if it did, and `ring` otherwise.
+///
+/// It is always named. Left to choose, `rustls` panics in an app that has two
+/// providers in its build, or installs one for the whole process, which is the
+/// app's to do. `rinch-ws` has the same function: the crates share no code.
+///
+/// `rustls` deprecates its `ring` for having no post-quantum key exchange; an
+/// app that needs one installs `aws-lc-rs`. The reasons for `ring` are in
+/// `docs/internals/dependencies.md`, "TLS and its crypto provider".
+#[allow(deprecated)]
+fn crypto_provider() -> Arc<CryptoProvider> {
+    CryptoProvider::get_default()
+        .cloned()
+        .unwrap_or_else(|| Arc::new(rustls::crypto::ring::default_provider()))
+}
+
 fn agent_config() -> ureq::config::Config {
-    let tls = ureq::tls::TlsConfig::builder();
+    let tls = ureq::tls::TlsConfig::builder().unversioned_rustls_crypto_provider(crypto_provider());
     #[cfg(test)]
     let tls = tls.root_certs(test_tls::roots());
     ureq::config::Config::builder()

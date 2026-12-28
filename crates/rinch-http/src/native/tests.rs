@@ -19,6 +19,8 @@ use server::{Server, answer, redirect_to};
 mod connections;
 /// Requests that set no limits (#3885, #3889).
 mod defaults;
+/// What does the cryptography.
+mod provider;
 
 #[path = "../../tests/it/support/block_on.rs"]
 mod block_on;
@@ -374,7 +376,10 @@ fn child_running(test: &str, target: &str, proxy: &str) {
         child.env_remove(variable);
         child.env_remove(variable.to_lowercase());
     }
-    let output = child.env("ALL_PROXY", proxy).output().unwrap();
+    if !proxy.is_empty() {
+        child.env("ALL_PROXY", proxy);
+    }
+    let output = child.output().unwrap();
     let said = String::from_utf8_lossy(&output.stdout);
     assert!(output.status.success(), "{said}");
     assert!(said.contains("the child is done"), "it did not run: {said}");

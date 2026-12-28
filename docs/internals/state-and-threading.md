@@ -646,12 +646,24 @@ would make it refuse the server's answer). The native worker writes the chosen
 protocol into the `Backend`'s `Arc<Mutex<String>>` before it emits `Open`; the
 web backend reads `WebSocket.protocol`. Headers exist on native only (a
 `#[cfg]`'d method), appended (a repeated name is sent twice), the handshake's
-own refused; the worker connects with `connect_with_config(.., 0)` because
-tungstenite's `connect` follows up to 3 redirects and copies every header to
-the `Location` target (`wss` to `ws` included), which a browser never does. tungstenite fails a handshake whose server chose none of
+own refused; the worker follows no redirect, where tungstenite's `connect` follows up to 3
+and copies every header to the `Location` target (`wss` to `ws` included),
+which a browser never does. tungstenite fails a handshake whose server chose none of
 the offered protocols, where a browser opens; pinned in
 `rinch-ws/tests/it/subprotocols_1773.rs`. Web pins: `web_subprotocols_1773.rs`,
 whose live half runs only when built with `RINCH_WS_TEST_URL` (CI sets none).
+
+The native connection is made in `rinch-ws/src/native/net.rs`, not by
+tungstenite's `connect`: TLS names its crypto provider there (#3940,
+`dependencies.md`, "TLS and its crypto provider"), and the TCP stream is wrapped
+in `Steady`, which makes a read or write that a signal interrupted again
+(#3884). Such a read used to end the connection as a protocol error. It takes no
+signal handler: on Linux a socket read with a time limit, which the worker's
+50 ms polls are, is interrupted whenever the process is stopped and goes on
+(Ctrl+Z, a debugger, a frozen container). While it polls, a read that has lasted its 50
+ms already returns as if nothing had come, so that signals without end do not
+keep queued sends waiting. Pins: `rinch-ws/src/native/tests.rs`,
+`rinch-ws/tests/it/interrupted_3884.rs` (a child process, stopped and let go on).
 
 `WsHandle::drop` unregisters the connection's callbacks from the thread-local
 `HANDLERS` table with `try_with`, and drops them after the borrow ends (#1952).
@@ -774,7 +786,8 @@ refused, and an app leaves it out with `is_worker()`.
   before changing either, and `ureq`'s changes before raising the end of its
   version range (both rest on `ureq::unversioned`). Run the crate's tests with
   the first and the last version of the range (`cargo update -p ureq --precise
-  …`).
+  …`). TLS names its crypto provider: `dependencies.md`, "TLS and its crypto
+  provider".
   - *Native*, `src/native/exchange.rs`: redirects are followed there, one `ureq`
     request per step (the agents have `max_redirects(0)`), on the same agents,
     so the cookies are shared (a jar cannot be copied: it does not tell a

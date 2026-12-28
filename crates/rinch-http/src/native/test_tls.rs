@@ -41,8 +41,7 @@ static IDENTITY: LazyLock<Identity> = LazyLock::new(|| {
     }
 });
 
-/// Deprecated for having no post-quantum key exchange, which a test on this
-/// machine does without.
+/// The server's own, whatever the process has: it tells what the client chose.
 #[allow(deprecated)]
 fn provider() -> Arc<CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())

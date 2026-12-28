@@ -5749,6 +5749,7 @@ dependencies = [
  "heck",
  "rinch-core",
  "rinch-macros",
+ "rustls",
  "serde_json",
  "ureq",
 ]
@@ -5859,13 +5860,16 @@ name = "rinch-ws"
 version = "0.1.0"
 dependencies = [
  "js-sys",
+ "rcgen",
  "rinch-core",
+ "rinch-http",
  "rustls",
  "tracing",
  "tungstenite",
  "wasm-bindgen",
  "wasm-bindgen-test",
  "web-sys",
+ "webpki-roots 1.0.12",
 ]
 
 [[package]]
@@ -7852,9 +7856,9 @@ checksum = "16062d030850f35054e37746427b9febb74a2f24c9c6dd6fa2d0c13c5f53221e"
 
 [[package]]
 name = "ureq"
-version = "3.5.2"
+version = "3.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3ac5cecf619ca81f66a96482db09687c9f7465af65f4300a8c30cca05bd5a59d"
+checksum = "b019e091c7f0b7d69ff216293c10bfaffc2073516b55ee4bb38e897fbed17559"
 dependencies = [
  "base64 0.23.1",
  "cookie_store",

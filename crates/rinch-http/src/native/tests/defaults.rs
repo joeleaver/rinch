@@ -199,7 +199,9 @@ fn an_upload_that_stops_is_given_up() {
             let e = body(request).unwrap_err();
             let took = began.elapsed();
             assert!(
-                matches!(&e, HttpError::Network(why) if why.contains("could be sent")),
+                // Of a failed write under TLS `ureq` 3.6 keeps only the kind.
+                matches!(&e, HttpError::Network(why)
+                    if why.contains("could be sent") || why.contains("timed out")),
                 "{address}: {e:?}"
             );
             assert!(took >= SILENCE && took < SILENCE * 2, "{address}: {took:?}");
