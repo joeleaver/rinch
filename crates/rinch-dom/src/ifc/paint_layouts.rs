@@ -317,7 +317,7 @@ impl RinchDocument {
                 && container_width > 0.0
                 // Cheap: the widest line, which parley already knows. A box
                 // sized from that line may be a float step narrower.
-                && inline_layout.layout.width() > container_width + fit_noise(container_width);
+                && inline_layout.layout.width() > container_width + cut_noise(container_width);
             // A `-webkit-line-clamp` ends its last kept line in "…" whatever
             // `text-overflow` and `overflow` say (#1703).
             let clamp_line = inline_layout

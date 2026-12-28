@@ -363,6 +363,61 @@ fn a_label_whose_preserved_spaces_hang_is_not_cut() {
     assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// The breaker's record of the nearest width it turned a piece away at can
+/// read as the box's own width: a `text-indent` added to the piece rounds to
+/// it, and spaces hung in part on one line hide what another line lost.
+#[test]
+fn a_near_miss_the_breakers_record_hides_is_still_found() {
+    for (kind, style, lines) in [
+        ("indent", "text-indent: 1.7em", 1),
+        ("padded indent", "text-indent: 1.7em; padding: 0 9.6px", 1),
+        ("hung line", "white-space: pre-wrap; padding: 0 9.6px", 2),
+        ("line then float", "padding: 0 9.6px", 2),
+    ] {
+        let mut wrong = Vec::new();
+        for size in FONT_SIZES {
+            for spacing in SPACINGS {
+                let mut d = doc();
+                let body = d.body();
+                let mut texts = Vec::new();
+                for label in LABELS {
+                    let row_style = format!("font-size: {size}px; letter-spacing: {spacing}");
+                    let row = element(&mut d, body, "", &row_style);
+                    let holder_style = format!("display: inline-block; {style}");
+                    let holder = element(&mut d, row, "label", &holder_style);
+                    let t = match kind {
+                        "hung line" => {
+                            let both = format!("{label}\u{a0}\n{label} ");
+                            text(&mut d, holder, &both)
+                        }
+                        "line then float" => {
+                            let t = text(&mut d, holder, label);
+                            let br = d.create_element("br");
+                            d.append_child(holder, br);
+                            let float = "float: left; width: 5px; height: 10px";
+                            element(&mut d, holder, "", float);
+                            text(&mut d, holder, "x");
+                            t
+                        }
+                        _ => text(&mut d, holder, label),
+                    };
+                    texts.push((t, format!("`{label}` {size}px, spacing {spacing}")));
+                }
+                d.resolve_layout(800.0, 600.0);
+                for (t, what) in texts {
+                    let p = painted(&d, t);
+                    let tall = p.height > 20.0 * lines as f32;
+                    if p.cut.is_some() || p.lines != lines || tall {
+                        wrong.push(format!("{what}: {p:?}"));
+                    }
+                }
+            }
+        }
+        let some = wrong[..wrong.len().min(8)].join("\n");
+        assert!(wrong.is_empty(), "{kind}: {} of them:\n{some}", wrong.len());
+    }
+}
+
 /// The allowance hides no real overflow: a box narrower than its text by
 /// Chrome's smallest unit, or by a quarter of it, cuts the label, and wraps
 /// one that may wrap; one as wide as the text does neither.

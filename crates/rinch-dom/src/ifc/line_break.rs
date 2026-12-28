@@ -204,7 +204,10 @@ pub(super) fn hang_pass<'p>(
                 line_start = breaker.state().clone();
                 room
             }
-            _ => full,
+            // Its own floats are still to come: the room a line has beside
+            // them, and has at paint, where they are placed (#3922).
+            None if placer.is_some() => full + fit_noise(full),
+            None => full,
         };
         let state = breaker.state_mut();
         state.set_layout_max_advance(full);
