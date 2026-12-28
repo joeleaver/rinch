@@ -496,3 +496,64 @@ fn a_tables_stretch_height_takes_its_captions_out_issue_3857() {
         wrong.join("\n")
     );
 }
+
+/// A table flexing beside a sibling in a column: a `stretch` min height that
+/// holds it, or a `stretch` basis it shrinks from, is still its wrapper's.
+#[test]
+fn a_flexed_tables_stretch_height_is_its_wrappers_issue_3857() {
+    // The table's style, its sibling's, and Chrome 159's table top and
+    // height, cell top and height, and each caption's top
+    let cases = [
+        (
+            "height:400px;min-height:stretch",
+            "flex:0 1 100px",
+            [0.0, 300.0, 20.0, 265.0, 0.0, 285.0],
+        ),
+        (
+            "flex-grow:1;min-height:stretch",
+            "flex:none;height:50px",
+            [0.0, 300.0, 20.0, 265.0, 0.0, 285.0],
+        ),
+        (
+            "height:stretch",
+            "flex:0 0 100px",
+            [0.0, 200.0, 20.0, 165.0, 0.0, 185.0],
+        ),
+        (
+            "height:stretch;min-height:stretch",
+            "flex:0 0 100px",
+            [0.0, 300.0, 20.0, 265.0, 0.0, 285.0],
+        ),
+        (
+            "height:400px;min-height:stretch",
+            "display:none",
+            [0.0, 300.0, 20.0, 265.0, 0.0, 285.0],
+        ),
+    ];
+    for (style, sibling, chrome) in cases {
+        let mut doc = RinchDocument::new();
+        doc.load_css("body { margin: 0 }");
+        let body = doc.body();
+        doc.set_inner_html(
+            body,
+            &format!(
+                "<div data-case style='position:relative;display:flex;flex-direction:column;width:200px;height:300px;align-items:start'>\
+                 <table data-m=t style='border-spacing:0;{style}'>\
+                 <caption data-m=c0 style='height:20px;padding:0'></caption>\
+                 <caption data-m=c1 style='caption-side:bottom;height:15px;padding:0'></caption>\
+                 <tr><td data-m=cell style='padding:0;height:30px;width:40px'></td></tr></table>\
+                 <div style='width:10px;{sibling}'></div></div>"
+            ),
+        );
+        doc.resolve_layout(800.0, 600.0);
+        let (ty, th) = top_and_height(&doc, "t");
+        let (cy, ch) = top_and_height(&doc, "cell");
+        let caption = |m| top_and_height(&doc, m).0;
+        let got = [ty, th, cy, ch, caption("c0"), caption("c1")];
+        let near = got.iter().zip(&chrome).all(|(g, c)| (g - c).abs() <= 0.5);
+        assert!(
+            near,
+            "{style} beside {sibling}: rinch {got:?}, Chrome {chrome:?}"
+        );
+    }
+}
