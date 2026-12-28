@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::shell::event_host::loop_tests::FakeDesktop;
+#[cfg(feature = "gpu-renderer")]
 use crate::shell::layer_shell::uses_layer_shell;
 use crate::shell::renderer::Renderer;
 use crate::window_handle::WindowHandle;
