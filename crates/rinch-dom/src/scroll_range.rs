@@ -341,8 +341,12 @@ impl RinchDocument {
     /// layout (an item that gained its marker's line is laid out again), and a
     /// write to the end, clamped to an earlier one, would have lost its aim.
     ///
-    /// `boxes_moved` says the caller is a pass that moves boxes and
-    /// invalidates for it; otherwise each clamp is marked as the scroll it is.
+    /// Each clamp is marked as the scroll it is, after a compute too: that
+    /// damages the boxes whose own rects changed, and a clamp moves the rest of
+    /// the scroller's content on screen with them.
+    ///
+    /// `boxes_moved` says the caller is a pass that moves boxes, and places
+    /// the absolute ones again after this.
     pub(crate) fn clamp_scroll_offsets(&mut self, boxes_moved: bool) {
         use crate::paint::scrollbar::{
             ROUNDED_RANGE_SLACK, content_extents_in_flow, content_extents_in_flow_rounded,
@@ -406,14 +410,12 @@ impl RinchDocument {
         for (id, offset) in clamps {
             let node = &mut self.tree.nodes[id];
             node.scroll_offset = offset;
-            node.scroll_remainder = (0.0, 0.0);
             if boxes_moved {
                 // An absolute box placed past this scroller summed the old
                 // offset (`out_of_flow::replace_all`).
                 self.tree.out_of_flow.abs_late_moves = true;
-            } else {
-                self.tree.mark_scrolled(id);
             }
+            self.tree.mark_scrolled(id);
             // Queue a deferred scroll notification so the clamp isn't a silent
             // mutation (#144).
             self.tree.queue_scroll_event(id);

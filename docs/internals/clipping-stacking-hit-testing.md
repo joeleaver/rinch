@@ -859,7 +859,10 @@ rules; its module docs are the reference. In short:
   always means the end (`NodeHandle::scroll_to_bottom` writes one). The cost: in a
   batch that has changed something, an offset the app clamped itself to
   `scroll_height() - client_height()` is that old end too, and lands at the new
-  one, where a browser would have clamped to the new height.
+  one, where a browser would have clamped to the new height. So is a saved
+  `scroll_top()` of a box that was at its end, written back to hold it there
+  in a batch that also reads `scroll_height()`; leaving the offset alone holds
+  it.
 - One `onscroll` per real move: a settled write compares with the offset from
   before the batch's first write, after the re-snap, so a write that ends where
   the box was is silent. `queue_scroll_clamp` queues nothing for a box still in
@@ -868,6 +871,9 @@ rules; its module docs are the reference. In short:
   a text-only pass and a cut-off text write. It leaves the listed ones to the
   settling: one `resolve_layout` can lay out twice (list markers), and a write
   to the end clamped by the first would have lost its aim.
+  Each clamp goes through `mark_scrolled`, after a compute too: a compute
+  damages only the boxes whose own rects changed, and the clamp moves
+  everything else in the scroller on screen.
 - A smooth write is aimed the same way, and the animator starts it after
   the owed layout (`start_smooth_scroll_requests`, from `after_layout`), in the
   same frame, so an animation that dirties layout every turn cannot starve it.

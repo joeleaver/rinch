@@ -223,3 +223,130 @@ fn a_smooth_scroll_runs_beside_an_animated_width() {
     assert!(width() > before + 50.0, "the animation laid out as it ran");
     assert_eq!(log.scroller.scroll_top(), 200.0);
 }
+
+/// A layout that takes range away moves everything in the scroller, not only
+/// the box that shrank: the squares are children whose own rects hold, and
+/// the box that shrinks is a grandchild, so nothing but the clamp says the
+/// scroller has to be painted again.
+#[test]
+fn a_clamp_by_a_layout_repaints_what_it_moved() {
+    // The direction, the axis that shrinks from 600px, what it shrinks to, the
+    // offset scrolled to and the one it is held to.
+    for (dir, axis, short, from, to) in [
+        ("ltr", "width", 230.0, 400.0, 30.0),
+        ("rtl", "width", 230.0, -400.0, -30.0),
+        ("ltr", "height", 130.0, 500.0, 30.0),
+    ] {
+        let what = format!("{dir} {axis}");
+        let slot: Rc<RefCell<Option<(NodeHandle, NodeHandle)>>> = Rc::default();
+        let out = slot.clone();
+        let mut app = RinchApp::new(move |scope: &mut RenderScope| {
+            let root = scope.create_element("div");
+            root.set_attribute(
+                "style",
+                &format!(
+                    "position: relative; width: 200px; height: 100px; \
+                     overflow: auto; background: white; direction: {dir}"
+                ),
+            );
+            let mut child = |parent: &NodeHandle, style: &str| {
+                let el = scope.create_element("div");
+                el.set_attribute("style", style);
+                parent.append_child(&el);
+                el
+            };
+            let side = if dir == "rtl" { "right" } else { "left" };
+            for i in 0..8 {
+                child(
+                    &root,
+                    &format!(
+                        "position: absolute; {side}: {}px; top: {}px; width: 15px; \
+                         height: 15px; background: rgb({}, 0, 200)",
+                        i * 25,
+                        i * 12,
+                        i * 30
+                    ),
+                );
+            }
+            let holder = child(&root, "width: 10px; height: 10px");
+            let long = child(&holder, "width: 10px; height: 10px");
+            long.set_style(axis, "600px");
+            *out.borrow_mut() = Some((root.clone(), long));
+            root
+        });
+        app.mount_component(SIZE.0 as f32, SIZE.1 as f32);
+        let mut frame = |full: bool| {
+            app.resolve_and_repaint(SIZE.0 as f32, SIZE.1 as f32);
+            if full {
+                app.scene_dirty = true;
+                app.has_previous_frame = false;
+            }
+            let px = app.build_pixels(1.0, SIZE, false).0.to_vec();
+            let _ = app.end_perf_frame();
+            px
+        };
+        frame(true);
+        let (scroller, long) = slot.borrow_mut().take().expect("built");
+        let offset = || {
+            if axis == "width" {
+                scroller.scroll_left()
+            } else {
+                scroller.scroll_top()
+            }
+        };
+        if axis == "width" {
+            scroller.set_scroll_left(from);
+        } else {
+            scroller.set_scroll_top(from);
+        }
+        let before = frame(false);
+        assert_eq!(offset(), from, "{what}");
+        long.set_style(axis, &format!("{short}px"));
+        let partial = frame(false);
+        assert_eq!(offset(), to, "{what}");
+        assert!(partial != before, "{what}: the squares came back");
+        assert!(
+            partial == frame(true),
+            "{what}: the partial frame differs from the full one"
+        );
+    }
+}
+
+/// A field's live value moves its text's extent and dirties no style, and a
+/// smooth scroll waits for that extent too.
+#[test]
+fn a_smooth_scroll_waits_for_the_extent_of_a_typed_value() {
+    let slot: Rc<RefCell<Option<NodeHandle>>> = Rc::default();
+    let out = slot.clone();
+    let mut app = RinchApp::new(move |scope: &mut RenderScope| {
+        let area = scope.create_element("textarea");
+        area.set_attribute(
+            "style",
+            "display: block; width: 200px; height: 60px; padding: 0; border: 0; \
+             font-size: 16px; line-height: 20px",
+        );
+        area.set_attribute("value", &["x"; 10].join("\n"));
+        *out.borrow_mut() = Some(area.clone());
+        area
+    });
+    app.mount_component(SIZE.0 as f32, SIZE.1 as f32);
+    app.resolve_and_repaint(SIZE.0 as f32, SIZE.1 as f32);
+    let _ = app.build_pixels(1.0, SIZE, false);
+    let area = slot.borrow_mut().take().expect("built");
+    let doc = app.doc.clone().unwrap();
+    let clock = |ms: f64| doc.borrow_mut().set_animation_clock_ms(Some(ms));
+    clock(1000.0);
+    {
+        let mut d = doc.borrow_mut();
+        let id = area.node_id().0;
+        d.tree.nodes[id].write_live_value(&["x"; 30].join("\n"));
+        d.note_field_value_changed(id);
+    }
+    let end = 30.0 * 20.0 - 60.0;
+    area.scroll_to(None, Some(area.scroll_height()), ScrollBehavior::Smooth);
+    for frame in 1..=100 {
+        app.handle_event(PlatformEvent::AboutToWait, SIZE, 1.0);
+        clock(1000.0 + 16.0 * f64::from(frame));
+    }
+    assert_eq!(area.scroll_top(), end);
+}
