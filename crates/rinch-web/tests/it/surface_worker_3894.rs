@@ -413,6 +413,11 @@ async fn sizes_and_remounts() {
     };
     if own {
         p.wait("the first size", size(200.0, 100.0)).await;
+        // On demand: nothing happens, so nothing is drawn.
+        pause(200).await;
+        let still = p.frames().len();
+        pause(200).await;
+        assert_eq!(p.frames().len(), still);
         p.host.style().set_property("width", "150px").unwrap();
         p.wait("the second", size(150.0, 100.0)).await;
         p.host.style().set_property("display", "none").unwrap();
@@ -540,6 +545,40 @@ async fn workers_are_apart() {
     b.worker.send("again".into());
     b.until_heard("message 2 again").await;
     assert_eq!(a.heard().iter().filter(|r| r.contains("again")).count(), 0);
+}
+
+/// A worker that ended while its surface stays: the canvas went to it, and a
+/// canvas that did throws when the page sizes it. The surface goes on being
+/// laid out, and its next canvas is the page's again.
+#[page_test]
+async fn a_surface_outlives_its_worker() {
+    let own = expected().await == SurfaceWorkerStatus::OwnThread;
+    let p = page();
+    p.worker.send("one".into());
+    p.until_heard("message 1 one").await;
+    if own {
+        p.wait("a frame", |p| !p.frames().is_empty()).await;
+    }
+    p.worker.stop();
+    let laid_out = |p: &Page| {
+        let (w, h) = p.worker.surface().layout_size();
+        format!("{w}x{h}")
+    };
+    p.host.style().set_property("width", "150px").unwrap();
+    p.wait("the new size", |p| laid_out(p) == physical(150.0, 100.0))
+        .await;
+    p.shown.set(false);
+    pause(50).await;
+    p.shown.set(true);
+    p.host.style().set_property("width", "120px").unwrap();
+    p.wait("another canvas", |p| {
+        let c = document().get_element_by_id(&format!("rinch-surface-{}", p.worker.surface().id()));
+        c.is_some_and(|c| {
+            let c: web_sys::HtmlCanvasElement = c.unchecked_into();
+            format!("{}x{}", c.width(), c.height()) == physical(120.0, 100.0)
+        })
+    })
+    .await;
 }
 
 /// The component's end is the worker's, though the app keeps the handle, also

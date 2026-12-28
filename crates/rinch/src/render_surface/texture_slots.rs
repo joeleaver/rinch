@@ -526,9 +526,9 @@ pub(super) fn drop_lost_textures() {
     }
 }
 
-/// A device has been made or has replaced a lost one: the producers that wait
-/// for one look again.
-pub(crate) fn device_arrived() {
+/// A device has been made or has replaced a lost one, or none will: the
+/// producers that wait for one look again.
+pub(crate) fn device_changed() {
     let slots: Vec<_> = SLOTS
         .lock()
         .unwrap()

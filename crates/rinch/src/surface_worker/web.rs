@@ -37,6 +37,9 @@ struct Page {
     worker: RefCell<Option<PageWorker>>,
     /// The surface's canvas in the page, while mounted.
     canvas: RefCell<Option<web_sys::HtmlCanvasElement>>,
+    /// The page may not size or draw into `canvas` any more, also once the worker
+    /// has ended: it went to the worker, and setting its size would throw.
+    transferred: Cell<bool>,
     size: Cell<(u32, u32)>,
     control: RefCell<Option<RawInputControl>>,
 }
@@ -97,6 +100,7 @@ pub(super) fn spawn<W: SurfaceWorker>(
         }),
         worker: RefCell::new(None),
         canvas: RefCell::new(None),
+        transferred: Cell::new(false),
         size: Cell::new((0, 0)),
         control: RefCell::new(None),
     });
@@ -211,6 +215,7 @@ impl Page {
         let Some(canvas) = canvas else { return };
         match canvas.transfer_control_to_offscreen() {
             Ok(offscreen) => {
+                self.transferred.set(true);
                 if let Some(worker) = self.worker.borrow().as_ref() {
                     worker.give_object(&offscreen);
                     let (w, h) = self.size.get();
@@ -253,12 +258,23 @@ impl Page {
         }
         let worker = self.worker.borrow_mut().take();
         drop(worker);
+        if !self.transferred.get() {
+            self.let_go();
+        }
+    }
+
+    /// The surface forgets this page, which holds the surface: else neither
+    /// would ever be freed.
+    fn let_go(&self) {
+        let taker = self.surface.canvas_taker.borrow_mut().take();
+        drop(taker);
     }
 }
 
 impl CanvasTaker for Page {
     fn mounted(&self, canvas: &web_sys::HtmlCanvasElement, size: (u32, u32)) {
         *self.canvas.borrow_mut() = Some(canvas.clone());
+        self.transferred.set(false);
         self.size.set(size);
         if matches!(&*self.phase.borrow(), Phase::Own) {
             self.hand_over_canvas();
@@ -274,12 +290,20 @@ impl CanvasTaker for Page {
 
     fn unmounted(&self) {
         self.canvas.borrow_mut().take();
-        if matches!(&*self.phase.borrow(), Phase::Own) {
+        self.transferred.set(false);
+        let (own, ended) = match &*self.phase.borrow() {
+            Phase::Own => (true, false),
+            Phase::Ended => (false, true),
+            _ => (false, false),
+        };
+        if own {
             self.tell(ToWorker::NoCanvas);
+        } else if ended {
+            self.let_go();
         }
     }
 
     fn has_taken(&self) -> bool {
-        matches!(&*self.phase.borrow(), Phase::Own)
+        self.transferred.get()
     }
 }

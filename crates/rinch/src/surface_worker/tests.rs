@@ -232,6 +232,36 @@ fn the_pool_has_three_textures() {
     assert!(pool.target(&registrar, &gpu(), (9, 9)).is_none());
 }
 
+/// A spare that was made on a device since replaced is not drawn into.
+#[test]
+fn a_spare_of_an_old_device_is_given_up() {
+    let desk = Desk::new();
+    mount_render_surface(&desk.worker.surface());
+    let registrar = desk.worker.surface().gpu_registrar();
+    let mut pool = pool::Pool::default();
+    let gpu = || crate::shell::desktop::gpu_handle().expect("published");
+    let taken: Vec<_> = (0..3)
+        .map(|_| pool.target(&registrar, &gpu(), (8, 8)).expect("room"))
+        .collect();
+    for texture in taken {
+        assert!(registrar.publish(texture).is_ok());
+    }
+    // Two were replaced: this is one, and the pool has the other.
+    let _drawn = pool.target(&registrar, &gpu(), (8, 8)).expect("free");
+    replace_device();
+    let next = pool.target(&registrar, &gpu(), (8, 8)).expect("room");
+    assert_eq!(next.generation, gpu_generation());
+}
+
+/// The process's device again, under the next generation: what was made before
+/// is an old device's.
+fn replace_device() {
+    let (instance, handle) = GPU.stack().expect("published");
+    GPU.retire();
+    forget_gpu_device();
+    GPU.publish(instance, handle).expect("published again");
+}
+
 /// Without [`Next::Frame`] it draws only for a reason.
 #[test]
 fn a_frame_is_drawn_for_what_happens_and_no_other() {
@@ -315,7 +345,7 @@ fn a_window_without_a_gpu_is_told_once() {
     assert_eq!(desk.errors().len(), 1, "{:?}", desk.errors());
     assert!(desk.frames().is_empty());
     native::NO_DEVICE_YET.store(false, Ordering::SeqCst);
-    crate::render_surface::device_arrived();
+    crate::render_surface::device_changed();
     desk.wait("a frame after all", |d| d.frames().len() == 1);
     assert_eq!(desk.worker.status(), SurfaceWorkerStatus::OwnThread);
 }
@@ -336,10 +366,7 @@ fn a_replaced_device_is_drawn_with() {
     let first = gpu_generation();
     for _ in 0..4 {
         let before = desk.frames().len();
-        let (instance, handle) = GPU.stack().expect("published");
-        GPU.retire();
-        forget_gpu_device();
-        GPU.publish(instance, handle).expect("published again");
+        replace_device();
         desk.wait("a frame on the new one", |d| d.frames().len() > before);
         let now = format!("device {}", gpu_generation());
         assert!(desk.frames().last().unwrap().ends_with(&now));

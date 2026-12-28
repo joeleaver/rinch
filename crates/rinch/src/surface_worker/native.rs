@@ -179,7 +179,6 @@ pub(super) fn spawn<W: SurfaceWorker>(
     let spawned = std::thread::Builder::new()
         .name(format!("rinch-surface-worker-{id}"))
         .spawn(move || {
-            let _alive = alive;
             // As a `rinch::worker`: it may start no worker, and no loop runs
             // rinch tasks or timers here.
             crate::worker::enter_worker_thread();
@@ -199,6 +198,9 @@ pub(super) fn spawn<W: SurfaceWorker>(
                 link.say(FromWorker::Failed(why));
             }
             link.shared.stop();
+            // The exit waits for `alive`: what may hold textures goes first.
+            drop((registrar, link));
+            drop(alive);
         });
     if let Err(e) = spawned {
         shared.stop();
@@ -217,8 +219,8 @@ enum Ground {
     Ready(Box<GpuHandle>, (u32, u32)),
     /// Something is missing whose arrival wakes the thread.
     Wait,
-    /// The surface has a size and there has been no device: is the window
-    /// drawn without one?
+    /// The surface has a size and there has been no device, or the last was
+    /// lost and no other could be made: is the window drawn without one?
     NoGpu,
 }
 
@@ -232,7 +234,7 @@ fn ground(surface: &GpuTextureRegistrar) -> Ground {
         return Ground::NoGpu;
     }
     let Some(gpu) = gpu_handle() else {
-        return if gpu_generation() == 0 {
+        return if gpu_generation() == 0 || crate::shell::gpu_device::GPU.gave_up() {
             Ground::NoGpu
         } else {
             Ground::Wait
@@ -287,9 +289,8 @@ fn run(
                     due = draw(&mut *worker, &gpu, &texture);
                     drawn = now;
                     if surface.publish(texture).is_err() {
-                        // The device was replaced meanwhile: again on the new.
+                        // The device was replaced meanwhile, which `drawn` tells.
                         pool.lost_one();
-                        drawn = None;
                     }
                     continue;
                 }

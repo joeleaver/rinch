@@ -200,6 +200,15 @@ fn animate() {
                     }
                 },
             );
+            if matches!(&*state.borrow(), Some(CanvasGpu::Refused)) {
+                // Not again at every animation frame: until another canvas.
+                CANVAS.with(|c| c.borrow_mut().take());
+                say(FromWorker::Error(
+                    "the surface's canvas takes no WebGPU context: the surface worker draws no \
+                     frames"
+                        .into(),
+                ));
+            }
         });
     });
     schedule();
