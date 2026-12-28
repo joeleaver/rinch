@@ -34,7 +34,7 @@ use ureq::unversioned::transport::{
 use ureq::{Error, ProxyProtocol, Timeout};
 
 use super::interrupt::{GivenUp, Interrupt};
-use crate::address::{is_nearby, is_public};
+use crate::address::{ipv4_inside, is_nearby, is_public};
 
 /// How the request running on this thread connects.
 #[derive(Clone)]
@@ -173,12 +173,11 @@ fn lookup_until(
     std::thread::Builder::new()
         .name("rinch-http-dns".into())
         .spawn(move || tx.send(Some(lookup())))?;
-    match rx.recv_timeout(left_until(deadline)?) {
-        Ok(Some(found)) => Ok(found?),
-        Ok(None) => Err(GivenUp.into()),
-        Err(mpsc::RecvTimeoutError::Timeout) => Err(timed_out()),
-        Err(mpsc::RecvTimeoutError::Disconnected) => Err(Error::HostNotFound),
-    }
+    // `interrupt` holds a sender, so there is no error but the time's.
+    let answer = rx
+        .recv_timeout(left_until(deadline)?)
+        .map_err(|_| timed_out())?;
+    Ok(answer.ok_or(GivenUp)??)
 }
 
 // --- connections ----------------------------------------------------------
@@ -310,12 +309,9 @@ fn connect(
         // what it is.
         let address = &SocketAddr::new(address.ip().to_canonical(), address.port());
         if public_only {
-            if !is_public(address.ip()) {
-                continue;
-            }
-            match source_address(address) {
-                Ok(source) if is_nearby(address.ip(), source) => continue,
-                Ok(_) => {}
+            match is_allowed(address) {
+                Ok(true) => {}
+                Ok(false) => continue,
                 // Most often there is no way to it (IPv6 on an IPv4 network).
                 // Unchecked, it is not connected to.
                 Err(e) => {
@@ -333,6 +329,31 @@ fn connect(
         }
     }
     Err(failed)
+}
+
+/// Whether a request for public addresses only may connect to `address`.
+fn is_allowed(address: &SocketAddr) -> io::Result<bool> {
+    let ip = address.ip();
+    if !is_public(ip) || is_nearby(ip, source_address(address)?) {
+        return Ok(false);
+    }
+    let Some(inside) = ipv4_inside(ip) else {
+        return Ok(true);
+    };
+    match source_address(&SocketAddr::new(inside.into(), address.port())) {
+        Ok(source) => Ok(!is_nearby(ip, source)),
+        // An IPv6-only network with NAT64. A machine always has a way to its own
+        // addresses, so this is none of them.
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::NetworkUnreachable | io::ErrorKind::HostUnreachable
+            ) =>
+        {
+            Ok(true)
+        }
+        Err(e) => Err(e),
+    }
 }
 
 /// The address the system sends from to reach `target`. Connecting a UDP socket

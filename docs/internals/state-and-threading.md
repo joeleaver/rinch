@@ -771,8 +771,9 @@ refused, and an app leaves it out with `is_worker()`.
   `public_addresses_only`). A request with none takes the code path it always
   took. `public_addresses_only` is a security boundary: read
   `rinch-http/src/address.rs` and `src/native/dial.rs` whole before changing
-  either, and `ureq`'s changes before moving its version (both rest on
-  `ureq::unversioned`).
+  either, and `ureq`'s changes before raising the end of its version range (both
+  rest on `ureq::unversioned`). Run the crate's tests with the first and the
+  last version of the range (`cargo update -p ureq --precise …`).
   - *Native*, `src/native/limited.rs`: redirects are followed there, one `ureq`
     request per step with `max_redirects(0)`, on the same agents, so the cookies
     are shared (a jar cannot be copied: it does not tell a cookie's host).
@@ -790,9 +791,11 @@ refused, and an app leaves it out with `is_worker()`.
     thread-local fails: its limits were lost.
   - A public address of this machine, or in its own IPv6 /64, is refused as
     well (`is_nearby`): connecting a UDP socket, which sends nothing, tells the
-    source address the system would use. No answer means no connection.
+    source address the system would use. No answer means no connection. An IPv4
+    address inside the IPv6 one (`ipv4_inside`) is asked about as well; there
+    "no route" means yes, since a machine has a way to its own addresses.
   - The name lookup runs on a helper thread, left behind at the deadline.
-  - Dropping a stream ends such a request's wait at once (`interrupt.rs`): the
+  - Dropping a stream ends such a request's wait (`interrupt.rs`): the
     lookup's by a message, and on the connection, TLS included, by
     `shutdown`. A connect in progress cannot be ended: it stops at the
     deadline or when the system gives up (about two minutes on Linux), and

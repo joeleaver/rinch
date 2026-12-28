@@ -363,6 +363,11 @@ impl Request {
     ///   prefix of its own, can lead a public address to a private one. Another
     ///   public address of this machine may be missed too.
     ///
+    /// **Some networks make it refuse ordinary sites**, whose addresses look
+    /// private there: those with a NAT64 gateway that uses 64:ff9b:1::/48 or a
+    /// unique-local prefix, and those behind a VPN or proxy tool that answers
+    /// names from 198.18.0.0/15.
+    ///
     /// The errors differ for a name that leads to a private address and one that
     /// does not exist, so give untrusted content one error for all of them.
     ///

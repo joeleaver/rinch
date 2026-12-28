@@ -21,9 +21,11 @@ use crate::{HttpError, Request, Response};
 /// [`StreamingResponse`] before its body has ended, and the request is over: in
 /// the browser it is aborted at once; natively nothing more is read and the
 /// connection is closed as soon as the wait in progress (for the server's
-/// answer, or for more of the body) returns, or at once for a request with a
-/// [`timeout`](Request::timeout()) or for public addresses only. A server that has received the
-/// request may still act on it.
+/// answer, or for more of the body) returns. A request with a
+/// [`timeout`](Request::timeout()) or for public addresses only does not wait
+/// for that and is closed at once, except while it is connecting: that goes on
+/// until the time limit, or until the system gives the address up (about two
+/// minutes on Linux). A server that has received the request may still act on it.
 ///
 /// The request starts when the future is first polled, on the page, in a web
 /// worker and natively alike; natively a thread of its own reads the body, a few

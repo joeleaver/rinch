@@ -143,9 +143,12 @@ fn redirects_are_followed_as_without_limits() {
     ];
     for path in ["301", "302", "303", "307", "308", "loop", "nowhere"] {
         for new in methods {
-            let request = new(server.url(&format!("/to/{path}")))
+            let mut request = new(server.url(&format!("/to/{path}")))
                 .header("Authorization", "secret")
                 .header("X-Kept", "yes");
+            if matches!(request.method.as_str(), "POST" | "PUT" | "PATCH") {
+                request = request.body_str("body");
+            }
             let said = |r: Request| match fetch_blocking(r) {
                 Ok(r) => Ok((r.status, r.text())),
                 // The wording of the errors is not a promise.
@@ -164,8 +167,7 @@ fn redirects_are_followed_as_without_limits() {
     }
 }
 
-/// A body is not sent on, nor its length: `ureq` 3.1 by itself keeps the length,
-/// and then hangs for want of the body, past its own time limit.
+/// Neither the body is sent on nor its length, for which the server would wait.
 #[test]
 fn a_post_with_a_body_is_followed_without_it() {
     let server = Server::answering(|head| {
@@ -180,8 +182,10 @@ fn a_post_with_a_body_is_followed_without_it() {
         }
     });
     let post = Request::post(server.url("/form")).body_str("body");
-    let second = every_way(post.max_response_bytes(1000)).unwrap().text();
-    assert_eq!(second, "get /done http/1.1, length: false");
+    for request in [post.clone(), post.max_response_bytes(1000)] {
+        let second = every_way(request).unwrap().text();
+        assert_eq!(second, "get /done http/1.1, length: false");
+    }
 }
 
 /// The jar is the agent's, whatever the limits: a cookie set on the way of one
@@ -470,6 +474,37 @@ fn dropping_a_stream_closes_a_silent_connection() {
         accepted = Some(listener.accept().unwrap().0);
     });
     assert_eq!(end_of(&mut accepted.unwrap()), "closed", "during TLS");
+}
+
+/// A server that takes the head of a large body and reads no further: the
+/// request is held up sending, with more to send than any buffer on the way.
+#[test]
+fn dropping_a_stream_ends_its_sending() {
+    const SIZE: usize = 64 << 20;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    let request = Request::post(url)
+        .body(vec![0; SIZE])
+        .timeout(Duration::MAX);
+    let mut accepted = None;
+    drop_after(fetch_stream(request), || {
+        let mut s = listener.accept().unwrap().0;
+        s.read_exact(&mut [0; 1024]).unwrap();
+        accepted = Some(s);
+    });
+    // Reading on makes room, and a request still there would send the rest.
+    let mut s = accepted.unwrap();
+    s.set_read_timeout(Some(SOON)).unwrap();
+    let (mut got, mut buffer) = (1024, vec![0; 1 << 20]);
+    let end = loop {
+        match s.read(&mut buffer) {
+            Ok(0) => break Ok(()),
+            Ok(n) => got += n,
+            Err(e) => break Err(e.kind()),
+        }
+    };
+    let closed = matches!(end, Ok(()) | Err(std::io::ErrorKind::ConnectionReset));
+    assert!(closed && got < SIZE, "{end:?} after {got} bytes");
 }
 
 /// Begin `request`, and drop it once `then` returns.

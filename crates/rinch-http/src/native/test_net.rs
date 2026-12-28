@@ -21,7 +21,7 @@ struct Net {
     names: HashMap<String, VecDeque<Vec<SocketAddr>>>,
     stuck: Vec<String>,
     routes: HashMap<SocketAddr, SocketAddr>,
-    sources: HashMap<SocketAddr, Option<IpAddr>>,
+    sources: HashMap<SocketAddr, Result<IpAddr, io::ErrorKind>>,
     dialled: Vec<SocketAddr>,
 }
 
@@ -55,7 +55,15 @@ pub(super) fn public_server(public: SocketAddr, server: SocketAddr) {
 
 /// This machine reaches `target` from `source`, or knows no way to it.
 pub(super) fn reached_from(target: SocketAddr, source: Option<IpAddr>) {
+    let source = source.ok_or(io::ErrorKind::NetworkUnreachable);
     net().sources.insert(target, source);
+}
+
+/// The system does not say from where it reaches `target`.
+pub(super) fn no_answer_from(target: SocketAddr) {
+    net()
+        .sources
+        .insert(target, Err(io::ErrorKind::PermissionDenied));
 }
 
 /// A machine behind a router, unless the test said otherwise. A target on this
@@ -65,8 +73,7 @@ pub(super) fn source(target: &SocketAddr) -> Option<io::Result<IpAddr>> {
         return None;
     }
     Some(match net().sources.get(target) {
-        Some(Some(source)) => Ok(*source),
-        Some(None) => Err(io::ErrorKind::NetworkUnreachable.into()),
+        Some(source) => source.map_err(io::Error::from),
         None => Ok(IpAddr::from([192, 168, 1, 2])),
     })
 }

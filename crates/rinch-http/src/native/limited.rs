@@ -7,10 +7,9 @@
 //! - Redirects are followed here and not by `ureq`, one request per step, by the
 //!   same rules, except that a `Host` header meant for the first server is not
 //!   sent to the next, and that a `Location` is read as browsers do
-//!   (`//host/path` names a host), and that a `GET` made of a `POST` does not
-//!   state the length of the body it lost (`ureq` 3.1 does, and hangs). Each address is thus read before it is used: `ureq` panics on
-//!   one its cookie jar cannot parse (`http://1.2.3.256/`), which a server could
-//!   send as a `Location`.
+//!   (`//host/path` names a host). Each address is thus read before it is used:
+//!   `ureq` panics on one its cookie jar cannot parse (`http://1.2.3.256/`),
+//!   which a server could send as a `Location`.
 //! - With a time limit or public addresses only, each step has a connection of
 //!   its own, made in `dial.rs`.
 //! - The body is counted as it is handed over, after decompression.

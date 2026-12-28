@@ -55,11 +55,8 @@ fn is_public_v6(ip: Ipv6Addr) -> bool {
         return is_public_v4(v4);
     }
     let s = ip.segments();
-    // NAT64's well-known prefix (RFC 6052): how an IPv6-only network with DNS64
-    // names every IPv4 server.
-    if s[..6] == [0x64, 0xff9b, 0, 0, 0, 0] {
-        let [.., a, b, c, d] = ip.octets();
-        return is_public_v4(Ipv4Addr::new(a, b, c, d));
+    if is_nat64(ip) {
+        return is_public_v4(last_half(ip));
     }
     let refused = matches!(
         (s[0], s[1]),
@@ -68,30 +65,60 @@ fn is_public_v6(ip: Ipv6Addr) -> bool {
             | (0x2002, _)             // 6to4, which carries an IPv4 address
             | (0x3fff, 0x0000..=0x0fff) // documentation
     );
-    s[0] & 0xe000 == 0x2000 && !refused && !isatap_to_refused(ip)
+    let isatap_to_refused = is_isatap(ip) && !is_public_v4(last_half(ip));
+    s[0] & 0xe000 == 0x2000 && !refused && !isatap_to_refused
 }
 
-/// ISATAP carries IPv6 to the IPv4 address in the last half of the address
+/// NAT64's well-known prefix (RFC 6052): how an IPv6-only network with DNS64
+/// names every IPv4 server.
+fn is_nat64(ip: Ipv6Addr) -> bool {
+    ip.segments()[..6] == [0x64, 0xff9b, 0, 0, 0, 0]
+}
+
+/// ISATAP carries IPv6 to the IPv4 address at the end of the address
 /// (`…:0:5efe:a.b.c.d`, or `…:200:5efe:…`), under any prefix.
-fn isatap_to_refused(ip: Ipv6Addr) -> bool {
+fn is_isatap(ip: Ipv6Addr) -> bool {
     let s = ip.segments();
+    s[4] & !0x0200 == 0 && s[5] == 0x5efe
+}
+
+/// The last 32 bits, where these forms carry an IPv4 address.
+fn last_half(ip: Ipv6Addr) -> Ipv4Addr {
     let [.., a, b, c, d] = ip.octets();
-    s[4] & !0x0200 == 0 && s[5] == 0x5efe && !is_public_v4(Ipv4Addr::new(a, b, c, d))
+    Ipv4Addr::new(a, b, c, d)
+}
+
+/// The IPv4 address a packet to `ip` ends up at, in every form [`is_public`]
+/// allows: mapped, NAT64 and ISATAP. (6to4 and Teredo are refused whole.)
+#[cfg(any(not(target_arch = "wasm32"), test))]
+pub(crate) fn ipv4_inside(ip: IpAddr) -> Option<Ipv4Addr> {
+    match ip {
+        IpAddr::V4(_) => None,
+        IpAddr::V6(ip) if is_nat64(ip) || is_isatap(ip) => Some(last_half(ip)),
+        IpAddr::V6(ip) => ip.to_ipv4_mapped(),
+    }
 }
 
 /// Whether `target`, a public address, is this machine or next to it.
 ///
-/// `source` is the address the system sends from to reach `target`. For an
-/// address of this machine that is the address itself. In IPv6 every device of
-/// a home has a public address, and those on one network share their first 64
-/// bits.
+/// `source` is the address the system sends from to reach `target`, or to reach
+/// the [`ipv4_inside`] it. For an address of this machine that is the address
+/// itself. In IPv6 every device of a home has a public address, and those on one
+/// network share their first 64 bits.
+///
+/// A source that is loopback stays on this machine, and an unspecified one says
+/// nothing: both count as near.
 #[cfg(any(not(target_arch = "wasm32"), test))]
 pub(crate) fn is_nearby(target: IpAddr, source: IpAddr) -> bool {
-    match (target.to_canonical(), source.to_canonical()) {
+    let (target, source) = (target.to_canonical(), source.to_canonical());
+    if source.is_unspecified() || source.is_loopback() {
+        return true;
+    }
+    match (target, source) {
         (IpAddr::V6(target), IpAddr::V6(source)) => {
             target.segments()[..4] == source.segments()[..4]
         }
-        (target, source) => target == source,
+        (target, source) => target == source || ipv4_inside(target).is_some_and(|v4| v4 == source),
     }
 }
 

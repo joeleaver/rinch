@@ -9,10 +9,15 @@ description = "Cross-platform callback-based HTTP client for rinch (web fetch / 
 rinch-core = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-# One minor version: `src/native/dial.rs` builds on `ureq::unversioned`, which
-# may change in any other, and `public_addresses_only` rests on how `ureq`
-# connects and pools. Read what changed there before moving this.
-ureq = { version = "~3.1", features = ["cookies"] }
+# A range tested at both ends: `src/native/dial.rs` builds on
+# `ureq::unversioned`, which any minor version may change, and
+# `public_addresses_only` rests on how `ureq` connects and pools. Read what
+# changed there, and run this crate's tests, before raising the end.
+#
+# 3.2.0 is the first to follow a redirected `POST` without its body. 3.6 turns on
+# rustls' `aws-lc-rs`; beside the `ring` of `rinch-ws` rustls then picks neither,
+# and every `wss://` panics: both crates have to move to one provider first.
+ureq = { version = ">=3.2.0, <3.6", features = ["cookies"] }
 # The parser `ureq`'s cookie jar puts every address through (its own dependency).
 url = "2"
 

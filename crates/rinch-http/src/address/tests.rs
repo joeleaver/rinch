@@ -236,6 +236,24 @@ fn nearby_is_this_machine_or_its_ipv6_network() {
         (false, "2606:4700:1:2::1", "fd00::1"),
         (false, "2606:4700:1:2::1", "8.8.8.8"),
         (false, "8.8.8.8", "2606:4700:1:2::1"),
+        // This machine's IPv4 address inside an IPv6 one.
+        (true, "64:ff9b::8.8.8.8", "8.8.8.8"),
+        (true, "64:ff9b::8.8.8.8", "::ffff:8.8.8.8"),
+        (false, "64:ff9b::8.8.8.8", "8.8.8.9"),
+        (false, "64:ff9b::8.8.8.8", "2606:4700:1:2::1"),
+        (true, "2606:4700:1:2:0:5efe:8.8.8.8", "8.8.8.8"),
+        (true, "2606:4700:1:2:200:5efe:8.8.8.8", "8.8.8.8"),
+        (false, "2606:4700:1:2:0:5efe:8.8.8.8", "8.8.8.9"),
+        (true, "2606:4700:1:2:0:5efe:8.8.8.8", "2606:4700:1:2::1"),
+        // Nothing is embedded in any other.
+        (false, "2606:4700:1:2::8.8.8.8", "8.8.8.8"),
+        // Answers that say nothing, or that it stays here.
+        (true, "8.8.8.8", "0.0.0.0"),
+        (true, "8.8.8.8", "127.0.0.1"),
+        (true, "8.8.8.8", "127.1.2.3"),
+        (true, "2606:4700:1:2::1", "::"),
+        (true, "2606:4700:1:2::1", "::1"),
+        (true, "2606:4700:1:2::1", "::ffff:127.0.0.1"),
     ] {
         let [t, s] = [target, source].map(|a| a.parse().unwrap());
         assert_eq!(is_nearby(t, s), nearby, "{target} from {source}");

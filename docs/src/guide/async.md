@@ -73,8 +73,9 @@ Dropping the future or the `StreamingResponse` cancels the request, so aborting
 the task that holds it, or unmounting its component, does too. In the browser the
 request is aborted at once. Natively a thread reads the body a few pieces ahead,
 and closes the connection as soon as the read it is waiting in returns; one with
-a `timeout` or for public addresses only (below) closes it at once. The time
-limits are `fetch`'s: natively 60 seconds for the whole request.
+a `timeout` or for public addresses only (below) closes it at once, except while
+it is connecting: that goes on until the time limit, or until the system gives
+the address up (about two minutes on Linux). The time limits are `fetch`'s: natively 60 seconds for the whole request.
 
 ### Limits on a request
 
@@ -119,6 +120,11 @@ what a request can reach and **is not a firewall**: it does not recognize the
 router's public address, devices in another IPv6 network of the home, IPv4
 neighbours on a network that hands out public addresses, or what a VPN or
 another interface leads to.
+
+On some networks it refuses ordinary sites, because their addresses look private
+there: a NAT64 gateway that uses `64:ff9b:1::/48` or a unique-local prefix (one
+with the usual `64:ff9b::/96` is fine), and a VPN or proxy tool that answers
+every name with an address from `198.18.0.0/15`.
 
 The error says more than untrusted content should know: `AddressNotAllowed` for
 a name that exists on the user's network, `Network` for one that does not. Give

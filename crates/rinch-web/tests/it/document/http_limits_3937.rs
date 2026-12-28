@@ -199,8 +199,12 @@ fn times_out(_: String, replies: &Replies<String>) {
         drop(answer);
         assert!(aborted());
 
-        // An endless body is aborted at its size.
+        // An endless body is aborted at its size, also while the stream is held.
         let endless = Request::get("/drip").max_response_bytes(3);
+        let mut held = fetch_stream(endless.clone()).await.unwrap();
+        while held.chunk().await.is_ok() {}
+        assert!(aborted());
+        drop(held);
         assert_eq!(error(endless).await, Some(name(HttpError::TooLarge)));
         assert!(aborted());
         replies.send("done".into());

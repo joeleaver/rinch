@@ -6,7 +6,9 @@ use std::net::SocketAddr;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use super::test_net::{answers_left, dialled, name, public_server, reached_from, stuck_name};
+use super::test_net::{
+    answers_left, dialled, name, no_answer_from, public_server, reached_from, stuck_name,
+};
 use super::*;
 use crate::{Redirects, fetch_async, fetch_stream};
 use block_on::block_on;
@@ -178,6 +180,51 @@ fn a_public_address_close_by_is_refused() {
     assert_eq!(body(public_only("http://h.test/")), Ok("far".into()));
     let redirected = public_only("http://[2606:4700:6:2::1]/near");
     assert_eq!(body(redirected), NOT_ALLOWED);
+    assert_eq!(near.connections(), 0);
+}
+
+/// This machine's own IPv4 address, reached over IPv6 by a NAT64 gateway or an
+/// ISATAP router.
+#[test]
+fn this_machine_inside_an_ipv6_address_is_refused() {
+    let near = Server::answering(|_| ok("near"));
+    let own = at("93.184.8.1:80");
+    reached_from(own, Some(own.ip()));
+    for host in ["[64:ff9b::93.184.8.1]", "[2606:4700:8::5efe:93.184.8.1]"] {
+        public_server(at(&format!("{host}:80")), near.address);
+        let got = body(public_only(&format!("http://{host}/")));
+        assert_eq!(got, NOT_ALLOWED, "{host}");
+    }
+    assert_eq!(near.connections(), 0);
+
+    // Another's is allowed: also where IPv4 has no way out, so that it cannot
+    // be this machine's, but not where the question fails otherwise.
+    let _far = public("[64:ff9b::93.184.8.2]:80", |_| ok("far"));
+    let far = || body(public_only("http://[64:ff9b::93.184.8.2]/"));
+    assert_eq!(far(), Ok("far".into()));
+    reached_from(at("93.184.8.2:80"), None);
+    assert_eq!(far(), Ok("far".into()));
+    no_answer_from(at("93.184.8.2:80"));
+    assert!(matches!(far(), Err(HttpError::Network(_))));
+    assert_eq!(dialled(at("[64:ff9b::93.184.8.2]:80")), 2);
+}
+
+/// A source address that says nothing, or that the way ends on this machine.
+#[test]
+fn a_useless_source_address_is_a_refusal() {
+    let near = Server::answering(|_| ok("near"));
+    for (host, source) in [
+        ("93.184.9.1", "0.0.0.0"),
+        ("93.184.9.2", "127.0.0.1"),
+        ("[2606:4700:9::1]", "::"),
+        ("[2606:4700:9::2]", "::1"),
+    ] {
+        let address = at(&format!("{host}:80"));
+        public_server(address, near.address);
+        reached_from(address, Some(source.parse().unwrap()));
+        let got = body(public_only(&format!("http://{host}/")));
+        assert_eq!(got, NOT_ALLOWED, "{host}");
+    }
     assert_eq!(near.connections(), 0);
 }
 
