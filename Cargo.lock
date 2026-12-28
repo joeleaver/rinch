@@ -5728,6 +5728,7 @@ dependencies = [
  "dirs",
  "js-sys",
  "libc",
+ "rinch-core",
  "tempfile",
  "thiserror 1.0.69",
  "wasm-bindgen",

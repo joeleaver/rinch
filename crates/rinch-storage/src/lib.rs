@@ -6,7 +6,8 @@
 //!
 //! - **Native** (`cfg(not(target_arch = "wasm32"))`): [`FsStore`], a directory
 //!   of blob files. Writes are atomic (temp file + rename) so a crash mid-write
-//!   never corrupts a value.
+//!   never corrupts a value. The file work runs on a worker thread, never on the
+//!   one that polls.
 //! - **Web** (`cfg(target_arch = "wasm32")`): `IdbStore`, one IndexedDB object
 //!   store keyed by string, values as `Uint8Array`. IndexedDB is **stable** in
 //!   `web-sys` (no `web_sys_unstable_apis` cfg), so this ships today without
@@ -66,11 +67,11 @@
 //! # Async model
 //!
 //! Every operation returns a [`StorageFuture`] — a boxed, **non-`Send`** future
-//! resolved by the consumer's executor (`spawn_local` on web; any local block-on
-//! on native). Futures (rather than [`rinch-http`]'s callbacks) are the right
-//! shape here because storage work is naturally *sequential and composable*
-//! (`get` then `put`), and the web backend (IndexedDB) is inherently an async,
-//! event-driven API. The futures are `!Send` on purpose: the web backend holds
+//! resolved by the consumer's executor (`spawn_local`; on native also any
+//! blocking one, such as `pollster::block_on`, with no event loop). Futures
+//! (rather than [`rinch-http`]'s callbacks) are the right shape here because
+//! storage work is naturally *sequential and composable* (`get` then `put`), and
+//! the web backend (IndexedDB) is inherently an async, event-driven API. The futures are `!Send` on purpose: the web backend holds
 //! JS handles (`IdbDatabase`, …) that are `!Send`, and the trait must not force a
 //! bound the web target cannot honor. The native futures could be `Send` but are
 //! not required to be, keeping one trait for both targets.
@@ -78,6 +79,16 @@
 //! Each returned future is `'static`: an operation clones the bytes/key and its
 //! backend handle (a cheap `Arc`/`Rc`) into the future, so it borrows nothing
 //! and can be spawned freely without lifetime plumbing.
+//!
+//! On native an operation **starts when its future is first polled**: from then
+//! on it finishes even if the future is dropped, and operations take effect in
+//! the order they were started. No file work runs on the polling thread, so a
+//! future is pending until the worker thread has done it. A normal exit waits a
+//! bounded time for the writes already started; [`finish_writes`] waits for them
+//! on demand, and says which exits do not. An `async` block that does several
+//! operations starts each one when it gets to it: spawned and then left behind
+//! by an app that ends, it may have done only the first. When closing, block on
+//! the whole task, not only on [`finish_writes`].
 //!
 //! [`rinch-http`]: https://docs.rs/rinch-http
 //!
@@ -114,6 +125,59 @@ pub use native::FsStore;
 mod wasm;
 #[cfg(target_arch = "wasm32")]
 pub use wasm::IdbStore;
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "../tests/support/mod.rs"]
+mod support;
+
+/// Block until every write already started in this process, on any native
+/// store, has finished, or until `limit` has passed. Answers whether they have
+/// all finished.
+///
+/// For ending an app whose saves run on their own, with nobody left to await
+/// them: in a window's close handler, or before an exit that waits for nothing.
+/// A normal exit waits by itself, for ten seconds at most: `main` returning, and
+/// on Unix `std::process::exit`. **`std::process::exit` on Windows**, `_exit`,
+/// an abort and a kill do not.
+///
+/// ```ignore
+/// on_close_requested: Some(Arc::new(|| {
+///     rinch_storage::finish_writes(Duration::from_secs(5));
+///     true
+/// })),
+/// ```
+///
+/// It needs no event loop and may be called on any thread, the interface thread
+/// included. `Duration::MAX` waits for as long as the disk takes, for ever if it
+/// hangs. A write (a [`put`](Store::put) or [`delete`](Store::delete)) started
+/// before the call is waited for even if its future was dropped, and of two to
+/// one key the one started later wins; one started during the call is not
+/// waited for.
+///
+/// - **Started means polled once.** `rinch_core::spawn_local` never polls at
+///   once: it does so on a later turn of the event loop. A save spawned in the
+///   same handler, just before this call, has not started, is not waited for,
+///   and is lost if the app then ends. So is what a task would write after an
+///   `await` it has not come back from. Run such a save to its end with a
+///   blocking executor (`pollster::block_on(store.put(..))`) instead of spawning
+///   it: that needs no event loop either. A task of several writes starts each
+///   one after the last: block on the whole task when closing.
+/// - **`true` says finished, not succeeded.** A write's error goes to its own
+///   future. Block on the future of a save whose failure must be known here.
+///
+/// On the web nothing can wait like this: it answers `false` at once, so that
+/// shared code compiles. Await the `put` there.
+pub fn finish_writes(limit: std::time::Duration) -> bool {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        native::finish_writes(limit)
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = limit;
+        false
+    }
+}
 
 /// The result of a [`Store`] operation.
 pub type StorageResult<T> = Result<T, StorageError>;
