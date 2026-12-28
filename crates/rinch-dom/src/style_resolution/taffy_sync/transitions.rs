@@ -1,6 +1,8 @@
 //! A restyled node's transitions (css-transitions-1), and the assignment of
 //! its new style.
 
+use std::collections::HashMap;
+
 use servo_arc::Arc as ServoArc;
 
 use style::properties::ComputedValues;
@@ -10,11 +12,41 @@ use crate::computed_style::ComputedStyle;
 use crate::computed_style::DisplayValue;
 use crate::node::RawNodeId;
 use crate::transition::{
-    AnimatableValue, TransitionProperty, TransitionSpec, apply_value_to_style,
-    cancel_unmatched_transitions, diff_animatable, start_transitions,
+    ActiveTransition, AnimatableValue, PropertyChange, TransitionProperty, TransitionSpec,
+    apply_value_to_style, cancel_unmatched_transitions, diff_animatable, start_transitions,
 };
 
 use super::TaffySyncPass;
+
+/// Add to `diffs` each property whose `running` transition no longer goes to
+/// its value in `new_style`, though the node shows that value already.
+///
+/// `diffs` compares what the node shows with the after-change style, so it
+/// misses a change taken back before it moved anything: a hover that ends in
+/// the transition's delay. The transition then ran on to the target taken
+/// back and left the node there for good (#3917). css-transitions-1 §3 asks
+/// about the transition's end value; `start_transitions` cancels it (item
+/// 4.1) or sends it to the new target, once it is told of the property.
+fn add_retargeted(
+    running: &HashMap<TransitionProperty, ActiveTransition>,
+    new_style: &ComputedStyle,
+    diffs: &mut Vec<PropertyChange>,
+) {
+    let unchanged = |p: &TransitionProperty| !diffs.iter().any(|d| d.property == *p);
+    let mut ends: Option<ComputedStyle> = None;
+    for (prop, transition) in running.iter().filter(|(p, _)| unchanged(p)) {
+        let ends = ends.get_or_insert_with(|| new_style.clone());
+        apply_value_to_style(ends, *prop, &transition.to);
+    }
+    let Some(ends) = ends else {
+        return;
+    };
+    let moved: Vec<PropertyChange> = diff_animatable(&ends, new_style)
+        .into_iter()
+        .filter(|d| running.contains_key(&d.property) && unchanged(&d.property))
+        .collect();
+    diffs.extend(moved);
+}
 
 impl RinchDocument {
     /// Start, retarget or cancel `node_id`'s transitions against `new_style`
@@ -149,13 +181,18 @@ impl RinchDocument {
         {
             let old_style = &self.tree.nodes[node_id].computed_style;
             let mut diffs = diff_animatable(old_style, new_style);
+            if let Some(running) = self.tree.animations.active_transitions.get(&node_id) {
+                add_retargeted(running, new_style, &mut diffs);
+            }
 
             // The restyle a finished no-fill animation asked for (#783):
             // `old_style` still holds its last sample, but the
             // before-change style css-transitions-1 compares against is
             // updated to the current time, when the animation has no
             // effect. So the way back to the cascaded value is not a
-            // change, and starts no transition.
+            // change, and starts no transition. One already running shows
+            // again from here, so its property stays in, or the box took the
+            // transition's end value for this frame (#3917).
             //
             // Known gap (review of #2000, F3): a *real* change of the same
             // property in the same frame as the end — a class moving
@@ -171,7 +208,11 @@ impl RinchDocument {
             if self.tree.animations.ended_animations.contains(&node_id)
                 && let Some(anims) = self.tree.animations.finished_animations.get(&node_id)
             {
-                diffs.retain(|d| !anims.iter().any(|a| a.animates(d.property)));
+                let running = self.tree.animations.active_transitions.get(&node_id);
+                diffs.retain(|d| {
+                    running.is_some_and(|r| r.contains_key(&d.property))
+                        || !anims.iter().any(|a| a.animates(d.property))
+                });
             }
 
             // css-transitions-1 §3 computes the before- and after-change

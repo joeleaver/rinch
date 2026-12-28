@@ -369,8 +369,10 @@ fn an_unchanged_ancestor_still_means_no_transition_and_the_same_style() {
 #[test]
 fn a_reparenting_move_does_not_restart_a_running_transition() {
     let (mut doc, wrap, boxed) = mounted_box();
-    // A second wrapper carrying the *same* class, so the move changes nothing
-    // about what the box resolves to and the only question is the transition.
+    // A second wrapper that carries the *same* class when the box moves, so the
+    // move changes nothing about what the box resolves to and the only question
+    // is the transition. (Left at `w--a`, the move would take the change back,
+    // which cancels the transition: css-transitions-1 §3, item 4.1, #3917.)
     let body = doc.body();
     let other = doc.create_element("div");
     doc.set_attribute(other, "class", "w--a");
@@ -378,6 +380,7 @@ fn a_reparenting_move_does_not_restart_a_running_transition() {
     doc.resolve_layout(801.0, 600.0);
 
     doc.set_attribute(wrap, "class", "w--b");
+    doc.set_attribute(other, "class", "w--b");
     doc.resolve_layout(802.0, 600.0);
     assert_eq!(running(&doc, boxed), 1, "precondition: in flight");
     let started_at = doc.tree.animations.active_transitions[&boxed.0]
