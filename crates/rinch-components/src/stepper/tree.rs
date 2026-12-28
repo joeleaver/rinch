@@ -33,11 +33,24 @@ pub(super) const POSITION_ATTR: &str = "data-step-position";
 /// stepper can land at the position it left, under different props.
 pub(super) const SETTLED_BY_ATTR: &str = "data-stepper-settled";
 
-/// The plain HTML `disabled` boolean attribute, read tag-agnostically
-/// (`node_is_disabled` honours it on any tag, not only the ones a browser
-/// does) to mean exactly what it means on a `<button>`: never clickable,
-/// never focusable, whatever else granted it the class.
-pub(super) const DISABLED_ATTR: &str = "disabled";
+/// `aria-disabled="true"`, set on a [`StepperStep::disabled`] step: never
+/// clickable, never focusable, whatever else granted it the class.
+///
+/// A step is a `<div>`, and HTML `disabled` does nothing on a `<div>` (in
+/// Chrome, and in rinch since #3874), so the step says it is disabled to
+/// assistive technology through ARIA and gates itself:
+/// [`settle_step_clickability`](super::derive::settle_step_clickability)
+/// never gives it a `tabindex` or a `data-rid`. Read back by
+/// [`step_is_disabled`].
+pub(super) const DISABLED_ATTR: &str = "aria-disabled";
+
+/// Whether a step is disabled: its [`DISABLED_ATTR`] says `true`, as
+/// assistive technology reads `aria-disabled` (white space trimmed, any
+/// case), so `aria-disabled="false"` does not disable it.
+pub(super) fn step_is_disabled(step: &NodeHandle) -> bool {
+    step.get_attribute(DISABLED_ATTR)
+        .is_some_and(|v| v.trim().eq_ignore_ascii_case("true"))
+}
 
 /// Set by [`StepperStep::render`] when the step asked for its own
 /// clickability (`allow_step_click` or `allow_step_select`), so

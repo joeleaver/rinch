@@ -131,11 +131,11 @@ impl Component for StepperStep {
         if own_clickable {
             step_el.set_attribute(OWN_CLICKABLE_ATTR, "");
         }
-        // The plain HTML boolean attribute, read tag-agnostically by rinch's
-        // own focus arbiter and by `settle_step_clickability` alike — never
-        // clickable, never focusable, whatever else grants it.
+        // `aria-disabled`, not `disabled`, which a `<div>` ignores (#3874):
+        // `settle_step_clickability` reads it back and never wires the step,
+        // so it is never clickable or focusable, whatever else grants it.
         if self.disabled {
-            step_el.set_attribute(DISABLED_ATTR, "");
+            step_el.set_attribute(DISABLED_ATTR, "true");
         }
 
         // Step number/icon

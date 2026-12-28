@@ -397,15 +397,23 @@ impl RinchApp {
         if self.text_selection.as_ref().is_some_and(|s| !s.is_empty()) {
             return;
         }
+        // The press's own test, asked again: the handler is still the one
+        // the press claimed, and no control the press started on or inside
+        // (or the handler's node) has been disabled since, say by a
+        // field's commit or a timer between the press and the release
+        // (#3873). A press on a disabled control dispatches nothing, and
+        // a click held for its release must not either.
         let live = self.doc.as_ref().is_some_and(|doc| {
-            doc.borrow()
-                .tree
+            let d = doc.borrow();
+            d.tree
                 .get(held.node_id)
                 .and_then(|n| n.attributes().get("data-rid"))
                 .and_then(|s| s.parse::<usize>().ok())
                 .is_some_and(|h| {
                     h == held.handler_id && events::has_click_handler(events::EventHandlerId(h))
                 })
+                && !rinch_dom::click_is_blocked(&d.tree, held.start)
+                && !rinch_dom::click_is_blocked(&d.tree, held.node_id)
         });
         if live {
             self.dispatch_rid_click(

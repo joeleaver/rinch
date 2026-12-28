@@ -110,7 +110,7 @@ impl Derivation {
 /// dispatch is suppressed for the length of any observer's callback.
 ///
 /// What the skip gives up: a step's own asks are read when it is derived, not
-/// on every pass. Code that edits a settled step's `disabled`, `data-state` or
+/// on every pass. Code that edits a settled step's `aria-disabled`, `data-state` or
 /// `data-step` attribute by hand is not noticed until the step next moves. It
 /// was noticed before only at the next unrelated change to the list, never when
 /// it happened; a [`StepperStep`] whose props change re-renders into a new node,
@@ -144,7 +144,7 @@ pub(super) fn settle_steps(scope: &mut RenderScope, steps_container: &NodeHandle
             step.set_attribute(POSITION_ATTR, &position_str);
         }
 
-        let disabled = step.get_attribute(DISABLED_ATTR).is_some();
+        let disabled = step_is_disabled(step);
 
         if d.allow_next_steps_select && position > d.active && !disabled {
             // A step that asked to be clickable itself already carries the
@@ -263,11 +263,11 @@ pub(super) fn settle_steps(scope: &mut RenderScope, steps_container: &NodeHandle
 /// `allow_next_steps_select` and `allow_step_click`/`allow_step_select` had
 /// before #737 (cursor and hover, nothing else) is unchanged; that is why the
 /// `allow_next_steps_select` class grant above lives in [`settle_steps`]
-/// rather than here, untouched. A `disabled` step (the plain HTML attribute,
-/// read tag-agnostically the way rinch's own focus arbiter reads it) is never
-/// clickable, whatever else grants it. And **the class always follows
-/// `reachable`, not only `disabled`**: a step that loses its wiring purely
-/// because a sibling insertion or removal shifted it past `active` must lose
+/// rather than here, untouched. A `disabled` step (`aria-disabled="true"`,
+/// [`DISABLED_ATTR`]) is never clickable, whatever else grants it. And **the
+/// class always follows `reachable`, not only `disabled`**: a step that loses
+/// its wiring purely because a sibling insertion or removal shifted it past
+/// `active` must lose
 /// the cursor too, or it goes on looking clickable with nothing behind it —
 /// the one exception is `own`, since a step's own ask keeps the class
 /// regardless of position (and such a step never becomes unreachable, so the

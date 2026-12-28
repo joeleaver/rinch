@@ -73,6 +73,9 @@ pub(crate) struct EndSide {
 /// A press on a link inside selectable text, held for the release: a click
 /// on a link follows it, a drag across it selects (`text_selection.rs`).
 pub(crate) struct HeldLinkClick {
+    /// The node the press started from (`click_start`): the release asks
+    /// `rinch_dom::click_is_blocked` of it again, as the press did (#3873).
+    pub(crate) start: u64,
     pub(crate) node_id: u64,
     pub(crate) handler_id: usize,
     pub(crate) text_hit: events::TextHitInfo,

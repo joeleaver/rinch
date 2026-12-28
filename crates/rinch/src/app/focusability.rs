@@ -30,10 +30,11 @@ impl RinchApp {
     /// below both of its consumers: this focus machinery and CSS
     /// `:disabled`/`:enabled` matching (issue #429). Two hand-rolled copies is
     /// how a control comes to refuse input while still *styling* itself as
-    /// enabled. Note CSS is deliberately **narrower** — it applies this rule
-    /// only to the elements HTML lets be disabled, while focus applies it to
-    /// any node, since rinch lets any `tabindex` node opt out of the Tab
-    /// order.
+    /// enabled. HTML `disabled` counts only on the elements HTML lets be
+    /// disabled (`<div disabled>` is enabled, as in Chrome, #3874); rinch's
+    /// `data-disabled` counts on any node, since rinch lets any `tabindex`
+    /// node opt out of the Tab order, and CSS `:disabled` is the narrower
+    /// one there, matching form controls only.
     pub(crate) fn node_is_disabled(node: &rinch_dom::Node) -> bool {
         rinch_dom::node_is_disabled(node)
     }

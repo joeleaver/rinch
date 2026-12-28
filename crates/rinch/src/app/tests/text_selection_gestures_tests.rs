@@ -6,6 +6,7 @@
 use super::text_selection_across_tests::{THREE, at, drag, highlighted, mount, press, release};
 use super::*;
 use rinch_core::{Component, InputCallback};
+use std::cell::Cell;
 
 const VP: (u32, u32) = (800, 600);
 const SELECTABLE: &str = "user-select: text; font: 16px/20px sans-serif; width: 600px";
@@ -157,4 +158,74 @@ fn a_drag_across_a_link_selects_it_and_follows_nothing() {
     );
     let text = app.text_selection_text().unwrap();
     assert!(text.contains("story") && text.contains("online"), "{text}");
+}
+
+/// A `<button>` with selectable text and a link in it, whose `onclick` counts
+/// its clicks; returns the button's handle so a test can disable it.
+fn button_with_a_link() -> (RinchApp, Rc<Cell<u32>>, Rc<RefCell<Option<NodeHandle>>>) {
+    let clicks = Rc::new(Cell::new(0));
+    let button: Rc<RefCell<Option<NodeHandle>>> = Rc::default();
+    let (c, b) = (clicks.clone(), button.clone());
+    let mut app = RinchApp::new(move |scope: &mut RenderScope| {
+        let root = scope.create_element("div");
+        root.set_attribute("style", SELECTABLE);
+        let btn = scope.create_element("button");
+        btn.set_attribute("id", "btn");
+        btn.set_attribute("style", SELECTABLE);
+        let c = c.clone();
+        let rid = scope.register_handler(move || c.set(c.get() + 1));
+        btn.set_attribute("data-rid", &rid.0.to_string());
+        let link = scope.create_element("a");
+        link.set_attribute("href", "https://shop.example/");
+        link.append_child(&scope.create_text("the whole story"));
+        btn.append_child(&link);
+        root.append_child(&btn);
+        *b.borrow_mut() = Some(btn);
+        root
+    });
+    app.mount_component(VP.0 as f32, VP.1 as f32);
+    app.resolve_and_repaint(VP.0 as f32, VP.1 as f32);
+    (app, clicks, button)
+}
+
+/// #3873: a click held for its release is refused when the control it was
+/// pressed in is disabled before the release, as a press on a disabled
+/// control is. Fails without the release's `click_is_blocked`.
+#[test]
+fn a_held_link_click_is_dropped_when_its_control_is_disabled_before_release() {
+    let (mut app, clicks, button) = button_with_a_link();
+    let (x, y) = at(&app, "btn", 0.0);
+    let on_link = (x + 40.0, y);
+    press(&mut app, on_link);
+    assert!(
+        app.held_link_click.is_some(),
+        "the press holds the link's click"
+    );
+    button
+        .borrow()
+        .as_ref()
+        .unwrap()
+        .set_attribute("disabled", "");
+    release(&mut app, on_link);
+    assert_eq!(
+        clicks.get(),
+        0,
+        "a disabled button's click is not dispatched"
+    );
+}
+
+/// The positive control for the test above: the same press and release with
+/// the button left enabled follows the link.
+#[test]
+fn a_held_link_click_in_an_enabled_control_is_followed() {
+    let (mut app, clicks, _button) = button_with_a_link();
+    let (x, y) = at(&app, "btn", 0.0);
+    let on_link = (x + 40.0, y);
+    press(&mut app, on_link);
+    assert!(
+        app.held_link_click.is_some(),
+        "the press holds the link's click"
+    );
+    release(&mut app, on_link);
+    assert_eq!(clicks.get(), 1);
 }

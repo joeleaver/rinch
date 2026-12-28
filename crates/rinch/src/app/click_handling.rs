@@ -548,6 +548,7 @@ impl RinchApp {
                 if started_selection && click_link.is_some() {
                     if self.click_count == 1 {
                         self.held_link_click = Some(HeldLinkClick {
+                            start: click_start,
                             node_id,
                             handler_id,
                             text_hit,
