@@ -2,7 +2,7 @@
 
 Read this page when your task touches: RenderSurface, GPU device sharing, the embed API, RinchContext.
 
-Showing a surface while the interface is busy or stuck (#3894): "The presenter thread" below. Giving it input meanwhile (#3893) is designed, not built: `docs/design/interface-threads.md`. Its raw input stream is built, on one thread ("Raw input" below).
+Showing a surface while the interface is busy or stuck (#3894): "The presenter thread" below. Its input meanwhile (#3893): "Raw input" below, with the interface on a thread of its own (`app-and-windows.md`, "The interface thread"). Drawing it on a thread rinch runs, on the web too: "Surface workers" below. Design: `docs/design/interface-threads.md`.
 
 Moved verbatim from `CLAUDE.md` on 2026-10-22 (the index there points here). New mechanism notes for this area go on this page, not in `CLAUDE.md`. A code comment that cites a `CLAUDE.md` section by name means a section now on one of these pages: `grep -rn '<name>' docs/internals/`.
 

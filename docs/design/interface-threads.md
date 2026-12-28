@@ -1,8 +1,9 @@
 # Interface, event and presenter threads (#3893, #3894)
 
-**Status:** design, 2026-12-27, being built from [Stages](#stages). P1 to P4
-and E1 to E5 are built: the picture can be shown from a thread of its own, and on
-Linux the interface can run on one too.
+**Status:** design, 2026-12-27; every stage of [Stages](#stages) is built. The
+picture can be shown from a thread of its own, the interface can run on one too, and
+a surface worker draws on one from the same code on the desktop and the web. The
+interface thread has not been run on Windows or macOS (E6).
 
 Related: #3891 (a guard around configure and submit) and #3895 (several
 interface threads), both merged; `windowing-layer.md` (stage 0's seam);

@@ -14,19 +14,14 @@ mod app;
 #[cfg(not(target_arch = "wasm32"))]
 fn main() {
     use rinch::prelude::*;
-    // The window shows the worker's frames while the interface is busy.
-    let build = || {
+    // The window shows the worker's frames while the interface is busy,
+    // and hears input for the worker meanwhile, too.
+    rinch::run_on_interface_thread(|| {
         App::new(app::app)
             .title("Surface worker")
             .size(720, 560)
             .presenter_thread(true)
-    };
-    // And here it hears input for the worker meanwhile, too.
-    if cfg!(any(target_os = "windows", target_os = "macos")) {
-        build().run();
-    } else {
-        rinch::run_on_interface_thread(build);
-    }
+    });
 }
 
 #[cfg(target_arch = "wasm32")]

@@ -18,7 +18,8 @@ Then, while the interface is slow or even stuck for good:
 - the window still answers the desktop, and can be moved and resized;
 - the picture of a `GameViewport` or a `RenderSurface` that your own thread
   [publishes](game-engine.md#two-or-three-textures-from-your-own-thread), or submits through a
-  `SurfaceWriter`, goes on at the display's
+  `SurfaceWriter`, or that a [surface
+  worker](game-engine.md#a-surface-on-its-own-thread-desktop-and-web-surface_worker) draws, goes on at the display's
   rate, with the interface around and over it as it was last painted (GPU renderer; it implies
   [`presenter_thread`](game-engine.md#while-the-interface-is-busy-presenter_thread));
 - a [raw input handler](game-engine.md#raw-input-one-ordered-stream) hears the mouse and keyboard at

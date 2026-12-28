@@ -36,7 +36,8 @@
 //! - **Desktop** (feature `gpu`): a thread, which draws into a pool of three
 //!   textures and publishes them. While the interface is stuck they are shown
 //!   if the window has a presenter thread (`App::presenter_thread`), and input
-//!   arrives if the interface has a thread of its own (`App::interface_thread`).
+//!   arrives if the interface has a thread of its own
+//!   (`run_on_interface_thread`).
 //! - **Web**: a Web Worker with an `OffscreenCanvas` and a WebGPU device of its
 //!   own, made as [`rinch::worker`](crate::worker) makes one, on its
 //!   conditions: a second instance of the app's module, glue built for
