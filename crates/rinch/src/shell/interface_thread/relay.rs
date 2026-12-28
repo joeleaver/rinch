@@ -12,7 +12,7 @@ use winit::window::WindowId;
 
 use super::ending::{Ending, Watch};
 use super::mail::{Mail, ToInterface};
-use crate::shell::event_host::{EventHost, EventSide, LoopFacts, Queue, WindowFacts, raw::RawTold};
+use crate::shell::event_host::{EventHost, EventSide, LoopFacts, Queue, raw::RawTold};
 
 pub(super) struct Relay {
     pub(super) host: EventHost,
@@ -45,9 +45,9 @@ impl Relay {
     fn send_window_event(&mut self, id: WindowId, event: WindowEvent) {
         self.host.tell_presenter(id, &event);
         let facts = changes_facts(&event)
-            .then(|| self.host.window(id))
+            .then(|| self.host.facts(id))
             .flatten()
-            .map(|window| Box::new(WindowFacts::read(window)));
+            .map(Box::new);
         self.mail.send(ToInterface::Window(id, event, facts));
     }
 
@@ -71,13 +71,17 @@ impl Relay {
         self.tell_raw(told);
     }
 
-    fn run_queue(&mut self, event_loop: &dyn ActiveEventLoop) {
-        self.queue
+    /// Answers whether all of it ran; what did not is run at the next wake,
+    /// which is on its way.
+    fn run_queue(&mut self, event_loop: &dyn ActiveEventLoop) -> bool {
+        let all = self
+            .queue
             .run(&mut EventSide::new(&mut self.host, Some(event_loop)));
         for (id, size) in self.host.take_resized() {
             self.send_window_event(id, WindowEvent::SurfaceResized(size));
         }
         self.settle_raw();
+        all
     }
 }
 
@@ -89,11 +93,10 @@ impl ApplicationHandler for Relay {
     }
 
     fn proxy_wake_up(&mut self, event_loop: &dyn ActiveEventLoop) {
-        self.run_queue(event_loop);
+        let all = self.run_queue(event_loop);
         // The interface's thread is over, its thread-locals dropped, and
         // what they posted has run.
-        if self.ending.is_over() {
-            self.run_queue(event_loop);
+        if all && self.ending.is_over() && self.run_queue(event_loop) {
             event_loop.exit();
         }
     }
@@ -117,7 +120,7 @@ impl ApplicationHandler for Relay {
             }
             // The desktop's theme is one of the loop's facts too.
             WindowEvent::ThemeChanged(_) => self.monitors_changed(event_loop),
-            _ => {}
+            _ => self.host.file_drag_event(event_loop, window_id, &event),
         }
         self.route_window_event(window_id, event);
     }

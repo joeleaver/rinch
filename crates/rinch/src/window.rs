@@ -85,6 +85,7 @@ use rinch_core::Signal;
 #[cfg(feature = "gpu-renderer")]
 pub use crate::composited_frame::{
     CompositedFrame, FrameAlpha, FrameSubscription, on_frame_composited,
+    on_frame_composited_on_presenter,
 };
 
 pub use crate::pointer_lock::{

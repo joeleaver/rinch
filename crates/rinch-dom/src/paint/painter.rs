@@ -328,6 +328,23 @@ impl GlyphSynthesis {
 mod split;
 pub use split::{BaseSplit, Refusal, RefusedSplit, SplitVerdict, SurfaceSplit};
 
+/// [`Painter::erase`] as one `destination-out` layer where the painter is.
+pub(crate) fn erase_in_layer<P: Painter + ?Sized>(
+    painter: &mut P,
+    fill: Fill,
+    transform: Affine,
+    shape: &PaintShape,
+) {
+    painter.push_layer(
+        BlendMode::DestinationOut,
+        1.0,
+        transform,
+        &PaintShape::Rect(shape.bounding_box()),
+    );
+    painter.fill_color(fill, transform, AlphaColor::<Srgb>::BLACK, shape);
+    painter.pop_layer();
+}
+
 // ── The Painter trait ───────────────────────────────────────────────────────
 
 /// Abstract 2D rendering backend.
@@ -539,16 +556,10 @@ pub trait Painter {
     ///
     /// The default opens a [`BlendMode::DestinationOut`] layer over the
     /// shape's bounding box and fills the shape in it (Vello has no per-draw
-    /// blend mode); the software painter erases in place, with no layer.
+    /// blend mode). The Vello painter also erases beneath the clips open around
+    /// it (#3927); the software painter erases in place, with no layer.
     fn erase(&mut self, fill: Fill, transform: Affine, shape: &PaintShape) {
-        self.push_layer(
-            BlendMode::DestinationOut,
-            1.0,
-            transform,
-            &PaintShape::Rect(shape.bounding_box()),
-        );
-        self.fill_color(fill, transform, AlphaColor::<Srgb>::BLACK, shape);
-        self.pop_layer();
+        erase_in_layer(self, fill, transform, shape);
     }
 
     /// Push a clip layer — all subsequent drawing is clipped to the shape.

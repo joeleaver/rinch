@@ -371,7 +371,7 @@ impl RinchRuntime {
     /// startup rule if the GPU will not start. Answers whether the window is
     /// settled: rebuilt, presenting with software, or gone from the screen
     /// (a hidden window builds its renderer at its show).
-    fn rebuild_window(&mut self, role: WindowRole, last: bool) -> bool {
+    pub(super) fn rebuild_window(&mut self, role: WindowRole, last: bool) -> bool {
         // A window closed since is settled (#2891).
         let Some(w) = self.open_w(role) else {
             return true;
@@ -409,6 +409,18 @@ impl RinchRuntime {
             SurfaceIs::Held => return false,
             // Its OS window is given up with it, and another one made.
             SurfaceIs::Stuck => {
+                // A popup is not made again, it closes.
+                if let WindowRole::Other(id) = role
+                    && crate::window_handle::with_popup(id, |_| ()).is_some()
+                {
+                    let why = "its GPU device was lost, and the driver holds its window";
+                    crate::window_handle::note_dismissal(
+                        id,
+                        rinch_core::element::Dismissal::Failed(why.into()),
+                    );
+                    self.close_other(id);
+                    return true;
+                }
                 self.hide_role(role);
                 self.w(role).show_when_closed();
                 return true;

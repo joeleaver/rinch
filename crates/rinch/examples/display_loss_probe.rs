@@ -29,6 +29,9 @@
 //! - Destroy the main window the same way: the app ends as when the main
 //!   window closes (`RUN ENDED: ok`, status 0).
 
+#[path = "support/probe_run.rs"]
+mod probe_run;
+
 use rinch::prelude::*;
 use rinch_core::reactive::unowned;
 
@@ -65,10 +68,7 @@ fn app() -> NodeHandle {
 }
 
 fn main() {
-    let result = App::new(app)
-        .title("loss probe main")
-        .size(300, 200)
-        .try_run();
+    let result = probe_run::try_run(|| App::new(app).title("loss probe main").size(300, 200));
     match result {
         Ok(()) => println!("RUN ENDED: ok"),
         Err(e) => {

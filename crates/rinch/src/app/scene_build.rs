@@ -182,10 +182,9 @@ impl RinchApp {
             // (grayscale's saturation layer, D5a): in an above slice that
             // backdrop holds no clear and none of what the viewport's corners
             // keep, so the frame is painted again with the viewports cleared in
-            // the scene, as `scene()` does (approximate inside clips). The embed
-            // overlay has no game to keep out of the scene, so it needs no
-            // suspension as the desktop window's does: the next sliced paint
-            // tries again (#1883 review).
+            // the scene, as `scene()` does. The embed overlay has no game to
+            // keep out of the scene, so it needs no suspension as the desktop
+            // window's does: the next sliced paint tries again (#1883 review).
             if sliced && slices.iter().any(|s| s.tainted) {
                 sliced = false;
                 continue;

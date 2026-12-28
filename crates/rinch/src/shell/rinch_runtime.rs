@@ -242,12 +242,16 @@ enum WindowRole {
 
 impl RinchRuntime {
     /// New facts of the window `id`, from the event thread, before the event
-    /// they came with (#3893).
-    pub(crate) fn update_window_facts(
+    /// they came with (#3893). `false` when `event` is not to be handled: a size
+    /// the window had before the one it was granted since, which was handled
+    /// when it was asked for.
+    pub(crate) fn window_news(
         &self,
         id: WindowId,
-        facts: crate::shell::event_host::WindowFacts,
-    ) {
+        facts: Option<crate::shell::event_host::WindowFacts>,
+        event: &WindowEvent,
+    ) -> bool {
+        let Some(facts) = facts else { return true };
         let windows = [Some(&self.main), self.devtools.as_ref()];
         let window = windows
             .into_iter()
@@ -255,9 +259,10 @@ impl RinchRuntime {
             .chain(self.others.iter())
             .filter_map(|w| w.window.as_ref())
             .find(|w| w.window.id() == id);
-        if let Some(window) = window {
-            crate::shell::event_host::update_facts(&*window.window, facts);
-        }
+        window.is_none_or(|window| {
+            crate::shell::event_host::update_facts(&*window.window, facts)
+                || !matches!(event, WindowEvent::SurfaceResized(_))
+        })
     }
 
     /// The window winit's `id` names, if it is one of the runtime's.

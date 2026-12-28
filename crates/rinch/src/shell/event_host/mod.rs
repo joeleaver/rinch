@@ -35,6 +35,8 @@ mod event_loop;
 #[cfg(feature = "windowing")]
 mod facts;
 #[cfg(feature = "windowing")]
+mod file_drags;
+#[cfg(feature = "windowing")]
 pub(crate) mod platform;
 #[cfg(feature = "gpu-renderer")]
 pub(crate) mod presenters;
@@ -121,7 +123,7 @@ pub(crate) fn is_interface_thread() -> bool {
 }
 
 /// The calling thread's role, for a test that changes it for a while.
-#[cfg(all(test, feature = "windowing"))]
+#[cfg(all(test, feature = "gpu-renderer"))]
 pub(crate) fn role_for_test() -> Role {
     role()
 }
@@ -147,12 +149,21 @@ pub(crate) struct EventHost {
     /// answered, must be sent one for each ([`EventHost::take_resized`]).
     #[cfg(feature = "windowing")]
     resized: Vec<(WindowId, PhysicalSize<u32>)>,
+    /// How many sizes each window granted at once to an interface that waited
+    /// ([`WindowFacts::grants`]).
+    #[cfg(feature = "windowing")]
+    grants: std::collections::HashMap<WindowId, u64>,
     /// The windows a thread of their own presents.
     #[cfg(feature = "gpu-renderer")]
     presenters: presenters::Presenters,
     /// The raw surface input, and the pointer lock.
     #[cfg(feature = "windowing")]
     raw: raw::EventRaw,
+    #[cfg(feature = "windowing")]
+    file_drags: file_drags::FileDrags,
+    /// A popup was closed by the command that has just run ([`Queue::run`]).
+    #[cfg(feature = "windowing")]
+    popup_closed: bool,
 }
 
 #[cfg(feature = "windowing")]
@@ -168,6 +179,21 @@ impl EventHost {
         self.windows.get(&id).map(|w| &**w)
     }
 
+    /// The facts of the real window `id`, as they are now.
+    pub(crate) fn facts(&self, id: WindowId) -> Option<WindowFacts> {
+        let mut facts = WindowFacts::read(self.window(id)?);
+        facts.grants = self.grants.get(&id).copied().unwrap_or(0);
+        Some(facts)
+    }
+
+    /// Window `id` granted `size` at once, and the interface waits to hear it:
+    /// no event is owed for it, nor for one before. Its presenter is told.
+    fn granted_to_waiting(&mut self, id: WindowId, size: PhysicalSize<u32>) {
+        *self.grants.entry(id).or_default() += 1;
+        self.resized.retain(|(resized, _)| *resized != id);
+        self.tell_presenter(id, &winit::event::WindowEvent::SurfaceResized(size));
+    }
+
     /// Window `id` has `event`: tell its presenter thread what concerns it.
     #[cfg_attr(not(feature = "gpu-renderer"), allow(unused_variables))]
     pub(crate) fn tell_presenter(&mut self, id: WindowId, event: &winit::event::WindowEvent) {
@@ -175,10 +201,29 @@ impl EventHost {
         self.presenters.window_event(id, event);
     }
 
+    /// Answer the source of a file drag, whose `event` came for window `id`.
+    pub(crate) fn file_drag_event(
+        &mut self,
+        event_loop: &dyn winit::event_loop::ActiveEventLoop,
+        id: WindowId,
+        event: &winit::event::WindowEvent,
+    ) {
+        self.file_drags.window_event(event_loop, id, event);
+    }
+
+    fn take_popup_closed(&mut self) -> bool {
+        std::mem::take(&mut self.popup_closed)
+    }
+
     /// The real window `id` goes, with what was kept for it.
     fn remove_window(&mut self, id: WindowId) {
         self.raw.window_gone(id, &self.windows);
+        self.grants.remove(&id);
+        self.file_drags.window_gone(id);
         let window = self.windows.remove(&id);
+        self.popup_closed |= window
+            .as_ref()
+            .is_some_and(|w| w.window_type() == winit::window::WindowType::Popup);
         #[cfg(feature = "gpu-renderer")]
         {
             if self.presenters.uses(id) {
@@ -353,11 +398,14 @@ pub(crate) fn assert_may_wait() {
 }
 
 /// `window`'s new facts, which came with an event: before the event is
-/// handled. Nothing for a real window, which knows them.
+/// handled. Nothing for a real window, which knows them. `false` when they are
+/// older than what the stand-in knows, which it keeps: a size in that event is
+/// not the window's any more.
 #[cfg(feature = "windowing")]
-pub(crate) fn update_facts(window: &dyn Window, facts: WindowFacts) {
-    if let Some(stand_in) = window.cast_ref::<window::HostWindow>() {
-        stand_in.update(facts);
+pub(crate) fn update_facts(window: &dyn Window, facts: WindowFacts) -> bool {
+    match window.cast_ref::<window::HostWindow>() {
+        Some(stand_in) => stand_in.update(facts),
+        None => true,
     }
 }
 
@@ -385,21 +433,18 @@ pub(crate) fn ask_window<R: Send + 'static>(
     }
 }
 
-/// [`on_window`] for a call that asks for a new surface size: `f` answers the
+/// [`ask_window`] for a call that asks for a new surface size: `f` answers the
 /// size winit granted at once, as `request_surface_size` does, or `None` when
-/// a `SurfaceResized` will bring it. A stand-in always answers `None`: the
-/// event thread sends the event for a size granted at once too
-/// ([`EventHost::take_resized`]).
+/// a `SurfaceResized` will bring it. A stand-in waits for the answer too: the
+/// frame that follows is drawn for the new size, and at the old one it would be
+/// stretched.
 #[cfg(feature = "windowing")]
 pub(crate) fn resize_window(
     window: &dyn Window,
     f: impl FnOnce(&dyn Window) -> Option<PhysicalSize<u32>> + Send + 'static,
 ) -> Option<PhysicalSize<u32>> {
     match window.cast_ref::<window::HostWindow>() {
-        Some(stand_in) => {
-            stand_in.post_resize(f);
-            None
-        }
+        Some(stand_in) => stand_in.resize(f),
         None => f(window),
     }
 }

@@ -205,6 +205,12 @@ let frame = doc.tree.perf.end_frame();
 assert_eq!(frame.get(Counter::TaffyRootComputes), 0, "a colour change must not lay out");
 ```
 
+### GPU time of a paint
+
+The counters time the CPU. For the GPU, `App::measure_paint_gpu_time(true)` has rinch time its own
+drawing, and `rinch::paint_gpu_time()` answers with the newest time: see
+[Is it the interface or your own drawing that is slow?](game-engine.md#while-the-interface-is-busy-presenter_thread)
+
 ## Memory the start leaves resident
 
 Starting an app runs code it never runs again: the dynamic linker, the

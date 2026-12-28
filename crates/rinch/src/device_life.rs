@@ -44,6 +44,12 @@ impl DeviceLife {
         self.0.load(Ordering::Acquire)
     }
 
+    /// Whether both are of one device.
+    #[cfg(feature = "gpu-renderer")]
+    pub(crate) fn same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+
     /// Poll `device`, whose life this is; `None`, and no poll, when it is
     /// lost. What the caller waits for may then never come: it must not go on
     /// to block on a callback.

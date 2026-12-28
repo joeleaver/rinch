@@ -319,11 +319,16 @@ interface paints again.
 - `is_visible()` is also `false` while the window is minimised or covered, where the system says so.
 - `on_frame_composited` handlers get a copy of each frame after it is shown. They miss frames when
   they are slower than the window (`composited_frames_dropped` in the
-  [counters](performance.md)).
+  [counters](performance.md)). A recorder that must miss none registers with
+  [`on_frame_composited_on_presenter`](windows.md#from-the-presenter-thread).
+- **Popups** have a thread each too, as have overlays that are not layer windows. A new popup's
+  window waits until those of closed ones are gone, which takes a turn or two of the event loop. If a
+  driver call holds one for more than two seconds, new popups are dismissed with
+  `Dismissal::Failed` until it returns.
 - **Cost:** three more textures of the window's size, a copy of what each interface paint changed
   (`presenter_pixels_copied`), and up to a frame more latency for the interface.
-- **As without it:** the software renderer, layer-shell windows on Wayland (most overlays too),
-  popups and the DevTools window. The log says so once for the first two.
+- **As without it:** the software renderer, layer-shell windows on Wayland (most overlays too)
+  and the DevTools window. The log says so once for the first two.
 
 `cargo run -p gpu-surface -- --presenter-thread` shows it: "Block 5 s" stops the interface, and both
 viewports go on.
@@ -367,6 +372,26 @@ Android or on the web.
 
 Both enums may grow, so match them with a `_` arm. Without a presenter thread, a surface that is out
 of view, or in a minimised or covered window, says `InScene(NoPresenterThread)`.
+
+**Is it the interface or your own drawing that is slow?** Both run on the one GPU. Ask rinch how long
+its part took:
+
+```rust
+App::new(app).measure_paint_gpu_time(true).run();
+
+// on any thread; it never waits
+if let PaintGpuTime::Measured { paint, time } = rinch::paint_gpu_time() {
+    // `paint` tells a new measurement from the one you have seen
+}
+```
+
+It is the GPU time of the newest paint of the interface that was measured, in any window. Compositing
+and presenting are not in it, nor is your own work, if every thread that submits holds a
+[`gpu_submit_guard`](#submitting-from-your-own-threads): a paint during which another thread
+submitted has no time, and the last one stays. `Pending` means that nothing has been measured yet,
+`NotAvailable` that nothing will be: it was not asked for, the window uses the software renderer, or
+the GPU has no `TIMESTAMP_QUERY`. With `App::external_gpu`, create your device with that feature. On
+Metal the times are less exact.
 
 `gpu_handle()` returns `None` until the window's GPU renderer has started, and for the whole session when the window presents with the software renderer: `Renderer::Software` was chosen, a user set `RINCH_RENDERER=cpu`, or the GPU would not start and `Renderer::Auto` fell back (see [Rendering Backends](windows.md#rendering-backends)). Under `Auto` a software GPU driver counts as a GPU that will not start: where the only adapter that can present is lavapipe or Windows' WARP (a headless compositor, a VM, CI), the window presents with the software renderer, GPU frames do not run and `gpu_handle()` is `None`. To use such an adapter anyway, ask for `Renderer::Gpu` or set `RINCH_RENDERER=gpu` (tests and CI jobs on lavapipe that need GPU frames must), or configure the device with `App::gpu_config`. An app that configures the device with `App::gpu_config` or `App::external_gpu` (below) is exempt: it always presents on the GPU, or panics at startup if the GPU will not start, so once its window is up the handle is there.
 
@@ -1603,13 +1628,13 @@ replaced under the viewport's visible part, edges included, on all three.
 
 > **Rendering `ctx.scene()` yourself.** A host that renders the scene with
 > its own Vello renderer, instead of `RinchOverlayRenderer`, gets the
-> viewport cleared *in the scene*, which is approximate inside a clip: along a
-> clipping ancestor's edges near the viewport (within one 16px tile), Vello
-> keeps what the clip saved, so a band of that ancestor's background can show
-> over the game. `RinchOverlayRenderer::render` cuts the viewport out after
-> Vello and has no band. The desktop GPU window falls back to the same
-> in-scene clear for a frame in which the viewport sits in a group effect or
-> under a rotation (below), which the debug warnings name.
+> viewport cleared *in the scene*, clipping ancestors' backgrounds included.
+> Render it at its own origin and size: appended to another scene under a
+> transform (other than a move by whole 16px tiles), a clipping ancestor's
+> background can show over the game along that ancestor's edges.
+> The desktop GPU window falls back to the same in-scene clear for a frame in
+> which the viewport sits in a group effect or under a rotation (below), which
+> the debug warnings name.
 >
 > Such a host also keeps its own Vello's buffers honest. `render_to_texture`
 > does not wait for the GPU, so a frame too large for its buffers goes out

@@ -2,24 +2,27 @@
 
 use std::borrow::Cow;
 use std::ops::ControlFlow as Walk;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use winit::cursor::{CustomCursor, CustomCursorSource};
 use winit::data_transfer::{DataTransfer, DataTransferId, TransferType, TypeHint};
 use winit::dpi::PhysicalPosition;
 use winit::error::{CreateWindowError, CustomCursorError, TransferError};
+use winit::event::WindowEvent;
 use winit::event_loop::{
     ActiveEventLoop, AsyncRequestSerial, ControlFlow, DeviceEvents, DndAction, EventLoopProxy,
     EventLoopProxyProvider, OwnedDisplayHandle,
 };
 use winit::monitor::{Fullscreen, MonitorHandle, MonitorHandleProvider, VideoMode};
 use winit::raw_window_handle::{DisplayHandle, HandleError, HasDisplayHandle, RawWindowHandle};
-use winit::window::{Theme, Window, WindowAttributes};
+use winit::window::{Theme, Window, WindowAttributes, WindowId};
 
 use super::facts::HostMonitor;
 use super::test_host::TestHost;
 use super::test_window::{Calls, TestWindow, take};
 use super::{HostLoop, HostWindow, LoopFacts, ask_event_thread, platform};
+use crate::shell::os_file_drag::ACCEPTED_ACTIONS;
 use crate::shell::overlay_window::Backend;
 
 /// What the [`FakeLoop`] was asked.
@@ -28,8 +31,18 @@ struct Asked {
     windows: Arc<Mutex<Vec<WindowAttributes>>>,
     calls: Calls,
     fetched: Arc<Mutex<Vec<TypeHint>>>,
+    serials: Arc<Mutex<Vec<AsyncRequestSerial>>>,
     actions: Arc<Mutex<Vec<DndAction>>>,
+    /// winit has forgotten the drags.
+    over: Arc<AtomicBool>,
     devices: Arc<Mutex<Vec<DeviceEvents>>>,
+}
+
+impl Asked {
+    fn forgotten(&self, id: DataTransferId) -> bool {
+        let known = [DRAG, SECOND, TEXT].contains(&id) || (100..150).contains(&id.into_raw());
+        !known || self.over.load(Ordering::Relaxed)
+    }
 }
 
 #[derive(Debug)]
@@ -95,8 +108,9 @@ fn os_monitor(id: u128) -> MonitorHandle {
     MonitorHandle(Arc::new(OsMonitor(id)))
 }
 
+/// What a drag offers: files, or text only.
 #[derive(Debug)]
-struct Dragged;
+struct Dragged(TypeHint);
 
 /// A type with no cross-platform name.
 #[derive(Debug)]
@@ -116,9 +130,7 @@ impl DataTransfer for Dragged {
         &'this self,
         func: &'_ mut dyn FnMut(&'this dyn TransferType) -> Walk<()>,
     ) {
-        let _ = func(&Private)
-            .is_continue()
-            .then(|| func(&TypeHint::UriList));
+        let _ = func(&Private).is_continue().then(|| func(&self.0));
     }
 }
 
@@ -135,6 +147,9 @@ impl ActiveEventLoop for FakeLoop {
             calls: self.asked.calls.clone(),
             given: Default::default(),
             grabs: None,
+            kind: Default::default(),
+            wayland: false,
+            granted: Default::default(),
         }))
     }
     fn create_custom_cursor(
@@ -178,7 +193,7 @@ impl ActiveEventLoop for FakeLoop {
         id: DataTransferId,
         type_: &dyn TransferType,
     ) -> Result<AsyncRequestSerial, TransferError> {
-        if id != DRAG {
+        if self.asked.forgotten(id) {
             return Err(TransferError::UnknownTransfer(id));
         }
         self.asked
@@ -186,13 +201,20 @@ impl ActiveEventLoop for FakeLoop {
             .lock()
             .unwrap()
             .push(type_.hint().unwrap());
-        Ok(AsyncRequestSerial::get())
+        let serial = AsyncRequestSerial::get();
+        self.asked.serials.lock().unwrap().push(serial);
+        Ok(serial)
     }
     fn data_transfer(&self, id: DataTransferId) -> Result<Box<dyn DataTransfer>, TransferError> {
-        if id != DRAG {
+        if self.asked.forgotten(id) {
             return Err(TransferError::UnknownTransfer(id));
         }
-        Ok(Box::new(Dragged))
+        let text = TypeHint::Plaintext;
+        Ok(Box::new(Dragged(if id == TEXT {
+            text
+        } else {
+            TypeHint::UriList
+        })))
     }
     fn set_valid_dnd_actions(
         &self,
@@ -205,6 +227,9 @@ impl ActiveEventLoop for FakeLoop {
 }
 
 const DRAG: DataTransferId = DataTransferId::from_raw(4);
+/// Another file drag, and one of text.
+const SECOND: DataTransferId = DataTransferId::from_raw(40);
+const TEXT: DataTransferId = DataTransferId::from_raw(41);
 
 /// An event thread with a [`FakeLoop`], and the interface's stand-in for it.
 fn start() -> (TestHost, HostLoop, Asked) {
@@ -398,12 +423,130 @@ fn a_file_drag_is_asked_of_the_event_loop() {
         Err(TransferError::UnknownTransfer(id)) if id == other
     ));
     assert!(event_loop.data_transfer(other).is_err());
-    let copy = [DndAction::Copy];
-    assert!(event_loop.set_valid_dnd_actions(DRAG, &copy).is_ok());
     event_loop.listen_device_events(DeviceEvents::Never);
     ask_event_thread(|_| ()).unwrap();
-    assert_eq!(*asked.actions.lock().unwrap(), copy);
     assert_eq!(*asked.devices.lock().unwrap(), [DeviceEvents::Never]);
+}
+
+/// `event` comes for window `window`.
+fn os_event(window: usize, event: WindowEvent) {
+    let window = WindowId::from_raw(window);
+    ask_event_thread(move |side| {
+        let event_loop = side.event_loop.expect("a loop");
+        side.host.file_drag_event(event_loop, window, &event);
+    })
+    .unwrap();
+}
+
+fn entered(id: DataTransferId, position: Option<PhysicalPosition<f64>>) -> WindowEvent {
+    WindowEvent::DragEntered { id, position }
+}
+
+fn moved(id: DataTransferId) -> WindowEvent {
+    WindowEvent::DragPosition {
+        id,
+        position: (1.0, 2.0).into(),
+        proposed_action: None,
+    }
+}
+
+fn dropped(id: DataTransferId) -> WindowEvent {
+    WindowEvent::DragDropped {
+        id,
+        proposed_action: None,
+    }
+}
+
+/// A file drag's source is answered as its events come, and the interface that
+/// gets to them after the drag is over still finds the drag and its files.
+#[test]
+fn a_file_drag_does_not_wait_for_the_interface() {
+    let here = Some((1.0, 2.0).into());
+    for (events, asked_after) in [
+        (
+            vec![entered(DRAG, None), moved(DRAG), moved(DRAG), dropped(DRAG)],
+            1,
+        ),
+        (vec![entered(DRAG, here), moved(DRAG), dropped(DRAG)], 0),
+        (vec![entered(DRAG, None), dropped(DRAG)], 1),
+    ] {
+        let (_host, event_loop, asked) = start();
+        for (at, event) in events.into_iter().enumerate() {
+            os_event(1, event);
+            let actions = asked.actions.lock().unwrap().clone();
+            assert_eq!(actions, ACCEPTED_ACTIONS, "accepted on entry, once");
+            let fetched = asked.fetched.lock().unwrap().clone();
+            let wanted = if at < asked_after { 0 } else { 1 };
+            assert_eq!(fetched, vec![TypeHint::UriList; wanted], "event {at}");
+        }
+        let made = asked.serials.lock().unwrap().clone();
+        asked.over.store(true, Ordering::Relaxed);
+
+        let transfer = event_loop.data_transfer(DRAG).expect("the drag");
+        assert!(transfer.has_type(&TypeHint::UriList));
+        let accept = event_loop.set_valid_dnd_actions(DRAG, &ACCEPTED_ACTIONS);
+        assert!(accept.is_ok());
+        let request = event_loop.fetch_data_transfer(DRAG, &TypeHint::UriList);
+        assert_eq!([request.expect("its files")], *made);
+        assert_eq!(*asked.actions.lock().unwrap(), ACCEPTED_ACTIONS, "once");
+        assert!(event_loop.data_transfer(DRAG).is_err(), "done with");
+    }
+}
+
+/// A request that failed is made again at the drop, and only then.
+#[test]
+fn a_file_drags_failed_request_is_made_again_at_the_drop() {
+    let (_host, event_loop, asked) = start();
+    os_event(1, entered(DRAG, None));
+    asked.over.store(true, Ordering::Relaxed);
+    os_event(1, moved(DRAG));
+    asked.over.store(false, Ordering::Relaxed);
+    os_event(1, moved(DRAG));
+    assert_eq!(*asked.fetched.lock().unwrap(), []);
+    os_event(1, dropped(DRAG));
+    let made = asked.serials.lock().unwrap().clone();
+    let request = event_loop.fetch_data_transfer(DRAG, &TypeHint::UriList);
+    assert_eq!([request.expect("its files")], *made);
+}
+
+/// Each drag keeps its own files however many come before the interface asks,
+/// and one that offers none is not accepted.
+#[test]
+fn a_file_drag_keeps_its_own_files() {
+    let (_host, event_loop, asked) = start();
+    os_event(1, entered(TEXT, None));
+    os_event(1, moved(TEXT));
+    assert_eq!(*asked.actions.lock().unwrap(), []);
+    assert_eq!(*asked.fetched.lock().unwrap(), []);
+    // The interface is stuck for all of these.
+    let drags: Vec<_> = (0..50).map(|n| DataTransferId::from_raw(100 + n)).collect();
+    for id in &drags {
+        os_event(1, entered(*id, None));
+        os_event(1, dropped(*id));
+    }
+    let made = asked.serials.lock().unwrap().clone();
+    asked.over.store(true, Ordering::Relaxed);
+    let files = |id: &DataTransferId| event_loop.fetch_data_transfer(*id, &TypeHint::UriList);
+    let taken: Vec<_> = drags.iter().rev().map(|id| files(id).unwrap()).collect();
+    assert_eq!(taken, made.into_iter().rev().collect::<Vec<_>>());
+}
+
+/// A drag nobody will ask about is not kept: one that never had a position
+/// when the next comes to its window, and any when its window goes.
+#[test]
+fn a_file_drag_nobody_asks_about_is_not_kept() {
+    let (_host, event_loop, asked) = start();
+    os_event(1, entered(DRAG, None));
+    os_event(2, entered(SECOND, None));
+    asked.over.store(true, Ordering::Relaxed);
+    assert!(event_loop.data_transfer(DRAG).is_ok(), "another window's");
+    os_event(1, entered(TEXT, None));
+    assert!(event_loop.data_transfer(DRAG).is_err(), "replaced");
+    asked.over.store(false, Ordering::Relaxed);
+    os_event(2, dropped(SECOND));
+    asked.over.store(true, Ordering::Relaxed);
+    ask_event_thread(|side| side.host.remove_window(WindowId::from_raw(2))).unwrap();
+    assert!(event_loop.data_transfer(SECOND).is_err(), "its window went");
 }
 
 /// Once the event loop is over nothing waits for it: a window cannot be made

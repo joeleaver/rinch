@@ -230,6 +230,9 @@ thread_local! {
     /// A base viewport in [`BASE_VIEWPORTS`] was cleared in the scene this
     /// paint instead (its split refused): see [`take_base_refused`].
     static BASE_REFUSED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// This paint may erase a viewport's box in the scene: see
+    /// [`viewport_frames::erases_expected`].
+    static ERASES_EXPECTED: Cell<bool> = const { Cell::new(false) };
     /// Every punching viewport is a base layer with no game of its own: the
     /// embed overlay, whose host draws the game (#1866).
     static BASES_WITHOUT_GAME: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };

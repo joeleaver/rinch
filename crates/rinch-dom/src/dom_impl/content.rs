@@ -251,6 +251,9 @@ impl DomContent for RinchDocument {
             self.tree.note_src_replaced(node.0, Some(value));
         }
         self.tree.nodes[node.0].write_attribute(name, value);
+        if name == "data-viewport" {
+            self.tree.paint_features.viewports = true;
+        }
         // A class of a component sheet's block installs that sheet (#3315).
         if name == "class" {
             self.note_component_classes(value);

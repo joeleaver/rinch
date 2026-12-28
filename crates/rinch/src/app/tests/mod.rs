@@ -395,6 +395,8 @@ mod scroll_into_view_nested_842_tests;
 mod scroll_into_view_review_2014_tests;
 mod scroll_into_view_tests;
 mod scroll_padding_tests;
+#[cfg(software_shell)]
+mod scroll_range_3928_tests;
 mod scroll_request_no_write_1145_tests;
 #[cfg(feature = "windowing")]
 mod scroll_snap_events_tests;
@@ -511,3 +513,6 @@ mod window_facts_1770_tests;
 mod window_surfaces_3c_tests;
 #[cfg(feature = "windowing")]
 mod zero_box_overlay_1696_tests;
+
+#[cfg(feature = "gpu-renderer")]
+mod viewport_erase_while_slicing_3927_tests;

@@ -56,7 +56,7 @@ fn is_covered(path: &Path) -> bool {
     let name = path.file_stem().unwrap_or_default().to_string_lossy();
     let in_dir = |dir: &str| path.components().any(|c| c.as_os_str() == dir);
     !(name.ends_with("tests")
-        || name == "fake_os_window"
+        || ["fake_os_window", "recording_loop"].contains(&&*name)
         || in_dir("tests")
         || in_dir("event_host")
         || in_dir("android_runtime"))

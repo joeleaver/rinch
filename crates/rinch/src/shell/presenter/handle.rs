@@ -1,7 +1,7 @@
 //! The interface's end of a window's presenter thread.
 
+use std::sync::Arc;
 use std::sync::mpsc::channel;
-use std::sync::{Arc, atomic::AtomicBool};
 use std::time::Duration;
 
 use super::frame_copies::FrameCopier;
@@ -9,11 +9,19 @@ use super::mailbox::{End, Mailbox, Reports, Wake};
 use super::thread::{Target, run};
 use super::window_target::WindowTarget;
 use super::{UiFrame, WindowPresenter};
+use crate::composited_frame::PresenterHandlers;
 
 /// How long the interface waits for a presenter that has to end, or that a
 /// screenshot asks: the driver may hold the thread for good. In tests it is
 /// longer than a loaded machine can take for what comes before it.
 pub(crate) const PRESENTER_LIMIT: Duration = Duration::from_secs(if cfg!(test) { 60 } else { 2 });
+
+#[cfg(test)]
+thread_local! {
+    /// Presenter threads started here cannot be made, as if the system had
+    /// none left.
+    pub(crate) static NO_THREADS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 
 /// A window's presenter thread. The window goes only after the thread's end:
 /// [`Self::stop`] answers what to wait for. One that is dropped instead waits
@@ -28,12 +36,12 @@ pub(crate) struct PresenterThread {
 impl PresenterThread {
     /// Move `presenter`, whose surface is on `window`, to a
     /// thread of its own. `wake` has the interface look at [`Self::reports`].
-    /// With `copies` the composited frames are copied for the interface while
-    /// that is set. The presenter comes back when no thread can be made.
+    /// The composited frames go to `handlers`. The presenter comes back as it
+    /// was when no thread can be made.
     pub(crate) fn start(
-        mut presenter: WindowPresenter,
+        presenter: WindowPresenter,
         window: Option<&dyn winit::window::Window>,
-        copies: Option<Arc<AtomicBool>>,
+        handlers: Option<PresenterHandlers>,
         wake: Wake,
     ) -> Result<Self, (Box<WindowPresenter>, String)> {
         let mailbox = Arc::new(Mailbox::default());
@@ -51,25 +59,44 @@ impl PresenterThread {
                 Err(e) => return Err((Box::new(presenter), e)),
             }
         };
-        presenter.pacing.pace_by_own_queue(window);
-        presenter.copier = copies.map(|wanted| FrameCopier::new(wanted, reports.clone()));
         let target = WindowTarget {
             presenter,
             failing: false,
             #[cfg(freedesktop)]
             wayland,
         };
-        Self::start_with(target, mailbox, reports)
-            .map_err(|(target, e)| (Box::new(target.presenter), e))
+        let copies_to = reports.clone();
+        Self::start_prepared(target, mailbox, reports, |target| {
+            let presenter = &mut target.presenter;
+            presenter.pacing.pace_by_own_queue(window);
+            presenter.handlers = handlers.as_ref().map(|h| h.sent.clone());
+            presenter.copier = handlers.map(|h| FrameCopier::new(h.wants_copies, copies_to));
+        })
+        .map_err(|(target, e)| (Box::new(target.presenter), e))
     }
 
-    /// [`Self::start`] with any target. It comes back when no thread can be
-    /// made.
+    /// [`Self::start`] with any target.
+    #[cfg(test)]
     pub(super) fn start_with<T: Target + Send + 'static>(
         target: T,
         mailbox: Arc<Mailbox>,
         reports: Arc<Reports>,
     ) -> Result<Self, (T, String)> {
+        Self::start_prepared(target, mailbox, reports, |_| {})
+    }
+
+    /// Give `target` to a new thread, after `prepare` has made it ready for
+    /// one. It comes back without that when no thread can be made.
+    fn start_prepared<T: Target + Send + 'static>(
+        mut target: T,
+        mailbox: Arc<Mailbox>,
+        reports: Arc<Reports>,
+        prepare: impl FnOnce(&mut T),
+    ) -> Result<Self, (T, String)> {
+        #[cfg(test)]
+        if NO_THREADS.get() {
+            return Err((target, "a test allows none".into()));
+        }
         // Sent once the thread runs: a spawn that fails drops its closure.
         let (give, take) = channel::<T>();
         let spawned = std::thread::Builder::new()
@@ -81,6 +108,7 @@ impl PresenterThread {
         if let Err(e) = spawned {
             return Err((target, e.to_string()));
         }
+        prepare(&mut target);
         // It waits for this: the send cannot fail.
         let _ = give.send(target);
         Ok(Self {
@@ -114,7 +142,7 @@ impl PresenterThread {
 
     /// The picture the window shows with the newest frame, waited for at most
     /// [`PRESENTER_LIMIT`].
-    #[cfg(feature = "debug")]
+    #[cfg(any(feature = "debug", test))]
     pub(crate) fn capture(&self) -> Result<super::picture::Picture, String> {
         crate::shell::event_host::assert_may_wait();
         let (to, picture) = channel();

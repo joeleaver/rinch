@@ -68,8 +68,12 @@ pub(crate) fn test_gpu() -> &'static crate::shell::desktop::GpuHandle {
             )
             .expect("a GPU adapter");
             let (device, queue) =
-                pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
-                    .expect("a device");
+                pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+                    // For the tests of `paint_gpu_time`.
+                    required_features: adapter.features() & wgpu::Features::TIMESTAMP_QUERY,
+                    ..Default::default()
+                }))
+                .expect("a device");
             let handle = crate::shell::desktop::GpuHandle::new(
                 Arc::new(device),
                 Arc::new(queue),

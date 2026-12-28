@@ -270,6 +270,59 @@ impl Drop for Window {
     }
 }
 
+/// The slices drawn around split surfaces are in the paint's time, apart from
+/// the window's picture: what is uploaded between the two is not.
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn gpu_a_split_paints_slices_are_in_its_time_3894() {
+    use crate::paint_gpu_time::tests::{Measuring, measured};
+    let _p = presenting_lock();
+    let mut window = Window::new(false);
+    window.submit_all((80, 80), 30);
+    let _on = Measuring::start();
+    window.paint();
+    assert!(!window.renderer().split_surface_ids().is_empty());
+    let wait = wgpu::PollType::wait_indefinitely();
+    test_gpu().device.poll(wait).unwrap();
+    measured();
+    assert_eq!(window.renderer().paint_timer.last_spans, 2);
+}
+
+/// The debug server's screenshot is the presenter's picture, with the surfaces'
+/// newest frames, also in a window that is minimised and shows none; before
+/// the first there is none, which is an error and no wait.
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn gpu_a_screenshot_is_the_presenters_picture_3894() {
+    let _p = presenting_lock();
+    let mut window = Window::new(false);
+    let size = (80, 80);
+    window.submit_all(size, 90);
+    let second = window.in_line();
+    window.submit_all(size, 30);
+    let first = window.in_line();
+    assert!(furthest(&first, &second).0 > 20, "two pictures");
+    let screenshot = |window: &mut Window| {
+        let r = window.renderer();
+        let (w, h, rgba) = r.capture_from(r.thread.as_ref().unwrap())?;
+        assert_eq!((w, h), SIZE);
+        Ok::<Picture, rinch_platform::RenderError>(rgba.as_chunks::<4>().0.to_vec())
+    };
+    let shown = window.start_thread();
+    let asked = std::time::Instant::now();
+    assert!(screenshot(&mut window).is_err());
+    assert!(asked.elapsed() < crate::shell::presenter::PRESENTER_LIMIT);
+    let thread = window.renderer().thread.as_ref().unwrap();
+    thread.mailbox().set_visible(false);
+    window.paint();
+    let painted = screenshot(&mut window).expect("the frame just painted");
+    assert!(furthest(&painted, &first).0 <= 1);
+    window.submit_all(size, 90);
+    let with_news = screenshot(&mut window).unwrap();
+    assert!(furthest(&with_news, &second).0 <= 1, "with no paint");
+    assert!(shown.try_recv().is_err(), "nothing was presented");
+}
+
 /// At the boxes' size, smaller, and of another shape: the first frame, and the
 /// next with no paint. Then a window hidden and shown, and one whose device was
 /// replaced, show the last frame though nobody submits it again.

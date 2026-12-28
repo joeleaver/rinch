@@ -173,10 +173,12 @@ where
     /// of the window's size, and up to a frame of latency for the interface.
     ///
     /// Presented as without it: the software renderer, layer-shell windows
-    /// (on Wayland also most overlays), popups and the DevTools window. The
-    /// first two are said once in the log. With it,
+    /// (on Wayland also most overlays) and the DevTools window. The first two
+    /// are said once in the log. With it,
     /// [`on_frame_composited`](crate::window::on_frame_composited) hands over
-    /// a copy, after the present.
+    /// a copy, after the present;
+    /// [`on_frame_composited_on_presenter`](crate::window::on_frame_composited_on_presenter)
+    /// runs on that thread, before it.
     ///
     /// ```ignore
     /// App::new(app).presenter_thread(true).run();
@@ -184,6 +186,21 @@ where
     #[cfg(feature = "windowing")]
     pub fn presenter_thread(self, on: bool) -> Self {
         crate::shell::presenter_choice::set_presenter_threads(on);
+        self
+    }
+
+    /// Measure how long the GPU draws the interface's paints, for
+    /// [`paint_gpu_time`](crate::paint_gpu_time()) to answer (issue #3894). Off
+    /// by default.
+    ///
+    /// It needs a GPU device with `TIMESTAMP_QUERY`: rinch's own is asked for
+    /// it where the adapter has it, one of the app's
+    /// ([`external_gpu`](Self::external_gpu)) is used as it is. It costs three
+    /// small submissions a paint (five where the paint draws slices around a
+    /// surface).
+    #[cfg(feature = "gpu-renderer")]
+    pub fn measure_paint_gpu_time(self, on: bool) -> Self {
+        crate::paint_gpu_time::set_on(on);
         self
     }
 

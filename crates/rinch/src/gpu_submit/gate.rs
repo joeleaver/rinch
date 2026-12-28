@@ -26,6 +26,8 @@ pub(super) const ENTER_WAIT: Duration = Duration::from_secs(1);
 pub(super) struct Gate {
     state: Mutex<State>,
     changed: Condvar,
+    /// [`CONFIGURE_WAIT`], but for a test.
+    configure_wait: Duration,
 }
 
 /// The threads at the gate, one entry for each time a thread entered.
@@ -33,6 +35,9 @@ struct State {
     submitting: Vec<ThreadId>,
     waiting_to_configure: Vec<ThreadId>,
     configuring: Vec<ThreadId>,
+    /// The threads that want to know of others' submissions, and whether
+    /// there was one ([`Gate::watch`]).
+    watching: Vec<(ThreadId, bool)>,
 }
 
 fn leave(threads: &mut Vec<ThreadId>, me: ThreadId) {
@@ -68,8 +73,19 @@ impl Gate {
                 submitting: Vec::new(),
                 waiting_to_configure: Vec::new(),
                 configuring: Vec::new(),
+                watching: Vec::new(),
             }),
             changed: Condvar::new(),
+            configure_wait: CONFIGURE_WAIT,
+        }
+    }
+
+    /// One whose configures wait for guards as long as it takes.
+    #[cfg(test)]
+    pub(super) fn without_configure_limit() -> Self {
+        Self {
+            configure_wait: Duration::MAX,
+            ..Self::new()
         }
     }
 
@@ -106,7 +122,21 @@ impl Gate {
         let me = std::thread::current().id();
         let mut state = self.wait(self.lock(), ENTER_WAIT, |s| s.keeps_out_submits(me));
         state.submitting.push(me);
+        for (watcher, saw) in &mut state.watching {
+            *saw |= *watcher != me;
+        }
         Hold { gate: self, me }
+    }
+
+    /// Note from now on whether another thread may submit: it holds a guard
+    /// already, or takes one. One watch at a time for a thread.
+    #[cfg(feature = "gpu-renderer")]
+    pub(super) fn watch(&self) -> Watch<'_> {
+        let me = std::thread::current().id();
+        let mut state = self.lock();
+        let saw = state.submitting.iter().any(|t| *t != me);
+        state.watching.push((me, saw));
+        Watch { gate: self, me }
     }
 
     /// A configure of this thread, until the answer is dropped.
@@ -121,7 +151,7 @@ impl Gate {
         state.waiting_to_configure.push(me);
         // This thread's own guards no longer count: another may go now.
         self.changed.notify_all();
-        let mut state = self.wait(state, CONFIGURE_WAIT, |s| s.keeps_out_configure(me));
+        let mut state = self.wait(state, self.configure_wait, |s| s.keeps_out_configure(me));
         leave(&mut state.waiting_to_configure, me);
         state.configuring.push(me);
         Configuring { gate: self, me }
@@ -138,6 +168,30 @@ impl Drop for Hold<'_> {
     fn drop(&mut self) {
         leave(&mut self.gate.lock().submitting, self.me);
         self.gate.changed.notify_all();
+    }
+}
+
+/// [`Gate::watch`]'s.
+#[cfg(feature = "gpu-renderer")]
+pub(crate) struct Watch<'a> {
+    gate: &'a Gate,
+    me: ThreadId,
+}
+
+#[cfg(feature = "gpu-renderer")]
+impl Watch<'_> {
+    /// Whether another thread may have submitted since it began.
+    pub(crate) fn saw_others(&self) -> bool {
+        let state = self.gate.lock();
+        state.watching.iter().any(|(t, saw)| *t == self.me && *saw)
+    }
+}
+
+#[cfg(feature = "gpu-renderer")]
+impl Drop for Watch<'_> {
+    fn drop(&mut self) {
+        let me = self.me;
+        self.gate.lock().watching.retain(|(t, _)| *t != me);
     }
 }
 

@@ -1,9 +1,8 @@
 # Interface, event and presenter threads (#3893, #3894)
 
-**Status:** design, 2026-12-27, being built from [Stages](#stages). P1 to P3
-and E1 to E4 are built, and half of P4 (CPU frames, pace and status; not popups, the
-presenter's hook and screenshots): the picture can be shown from a thread of its own,
-and on Linux the interface can run on one too.
+**Status:** design, 2026-12-27, being built from [Stages](#stages). P1 to P4
+and E1 to E5 are built: the picture can be shown from a thread of its own, and on
+Linux the interface can run on one too.
 
 Related: #3891 (a guard around configure and submit) and #3895 (several
 interface threads), both merged; `windowing-layer.md` (stage 0's seam);
@@ -259,7 +258,7 @@ E2 found these besides, all inside the runtime:
 | Popup reposition; input region; IME requests | posted. The answer is predicted from the windowing system, whose support for each is fixed |
 | Making the GPU surface | round trip |
 | A window's frame position on X11 (rinch's own query) | cached, as part of `WindowFacts` |
-| A file drag: reading its types, `fetch_data_transfer` | round trips; the accepted actions are posted |
+| A file drag: reading its types, accepting it, `fetch_data_transfer` | done on the event thread as the drag's events come; the interface asks for what was learned |
 | Attaching the native menu by `HWND` | round trip: whether it worked decides if rinch matches the bar's chords itself. On macOS (`init_for_nsapp`, which cannot fail) and removing it: posted |
 | Windows touchpad: hooking a window, its queue of gestures | the event thread's; its relay calls `windows_touchpad::take_events` (E4) |
 
@@ -502,8 +501,8 @@ compositor offers the layer shell, and the window would try the GPU: the build h
 (`shell/renderer.rs`). `resolved()` alone is not enough: with an app's own GPU setup
 (`external_gpu`, `gpu_config`) a request for `Software` still presents on the GPU, and
 a build without `gpu-renderer` resolves to `Auto`. An `Auto` that would fall back to
-software is refused too, so the answer is the same on every machine. Until E5, layer windows on the software renderer are refused as
-well. One function decides, before any OS window is made:
+software is refused too, so the answer is the same on every machine. Layer windows on the software renderer are made
+(E5; E4 refused them too). One function decides, before any OS window is made:
 
 | Asked through | What happens |
 |---|---|
@@ -512,7 +511,7 @@ well. One function decides, before any OS window is made:
 | `set_current_window_layer`, `WindowHandle::set_layer` | An error is logged and nothing else changes: the window stays the toplevel it is, shown or hidden. The check comes before the configuration is stored, or the next show would make a layer window, and before the check for an output that is gone, which closes the window |
 
 The error names the window, the reason and the ways out: `App::run`,
-`App::renderer(Renderer::Software)` (from E5), and for an overlay
+`App::renderer(Renderer::Software)`, and for an overlay
 `wayland_layer_shell: Some(false)` (a toplevel, which can take the keyboard) or
 `App::prefer_x11(true)`.
 
@@ -685,10 +684,9 @@ once.) How it is built: `docs/internals/game-engine.md`, "Raw input".
   Check marks, moved before E3 by an effect on the muda item, are posted
   `set_checked`s.
   The DOM menu bar is unaffected.
-- **Drag and drop.** DOM drags are the interface's own. For file drags the event
-  thread answers the OS with the interface's *last* answer and passes the event
-  on, so acceptance can lag one motion event. A drop fetches its data on the event
-  thread and sends it. A stuck interface refuses drops.
+- **Drag and drop.** DOM drags are the interface's own. The event thread accepts a
+  file drag and asks for its files as the events come, as an app with one thread does,
+  and passes the events on. A stuck interface gets the drop when it runs again.
 - **IME.** The area and purpose are posted. The OS's question "where is the caret"
   is answered from winit's stored area.
 - **Accessibility.** The adapter lives on the event thread; the interface posts
@@ -905,7 +903,7 @@ guide, and leaves every perf baseline unchanged unless stated.
   - A new surface after a lost device is tried again until the old presenter has ended;
     if it does not in 2 s, the window is leaked and made again.
 
-### P4. Pace, status, remaining windows (half built)
+### P4. Pace, status, remaining windows (built)
 
 - **Files:** `shell/presenter/{pacing,uploads}.rs`,
   `render_surface/{component,writer,frames}.rs`, `split_frame/mod.rs`,
@@ -957,10 +955,31 @@ guide, and leaves every perf baseline unchanged unless stated.
     player takes them out of libmpv on the interface thread (`MpvPlayer::poll_updates`).
   - **`pace` is a new public field** of `RenderSurface` and `GameViewport`. A literal of
     either written outside `rsx!` without `..Default::default()` no longer compiles.
-- **Not built yet:** presenters for popups, the check of overlays that are not layer
-  windows, screenshots of every window through its presenter,
-  `on_frame_composited_on_presenter`, and the "done when" above. Until then a popup is
-  presented in line, and its surfaces say `InScene(NoPresenterThread)`.
+- **Built: popups, the presenter's hook, screenshots.** `docs/internals/game-engine.md`,
+  "The presenter thread". Different from the plan above:
+  - *Closing* has an order of its own, in `rinch_runtime/closing.rs`: a popup's window goes
+    after the popups above it and before its parent, and a new popup waits until those of
+    all closed popups are gone, because a menu's grab is the seat's.
+  - A popup whose presenter does not end in 2 s is **not leaked**, as other windows are:
+    left on the screen it would stay the topmost popup, and the compositor would end the
+    app at the next one. It is kept, new popups are refused with `Dismissal::Failed`, and
+    they open again once its thread has ended.
+  - Popups of a layer window have presenters though the layer window itself has none.
+  - An overlay that is not a layer window is an ordinary toplevel, and needed only a test.
+  - `on_frame_composited_on_presenter` is the main window's only, as `on_frame_composited`
+    is. Its handlers are a list shared with the presenter, not part of the message.
+    A panic in one ends the app.
+  - A frame callback that came just before the presenter's wait left the newest frame in
+    the mailbox, and the window on its old picture, until some other message. This was in
+    P3 too, and a run of ui-zoo-desktop found it.
+- **Added: the GPU time of the interface's paints** (`paint_gpu_time.rs`), which "GPU time"
+  under [The result](#the-result) leaves an app to wonder about.
+  `App::measure_paint_gpu_time(true)`, and `rinch::paint_gpu_time()` from any thread. A paint
+  during which another thread submitted is not measured; `TIMESTAMP_QUERY` is needed.
+- **Checked:** ui-zoo-desktop in headless sway on lavapipe, its opened drawer and eleven of its
+  pages: every pixel as in line. `examples/popup-menu` with `POPUP_PRESENTER=1` in headless
+  sway and KWin: the same events in the same order as in line, and a menu's surface going on
+  while the interface is stuck.
 
 ### E1. Raw input, on one thread (built)
 
@@ -1053,6 +1072,19 @@ guide, and leaves every perf baseline unchanged unless stated.
 - **Done when:** the live tests that `scripts/isolated-session.sh` runs pass with
   the interface thread on.
 - **API or version change:** none.
+- **Built** (2026-12-27):
+  - Input methods, accessibility, activation tokens, the tray and hotkeys needed no
+    change; each is now tested from outside the app.
+  - File drags are answered on the event thread. With the interface answering, a drop right
+    after the drag was accepted lost its files, and a pointer that came to rest was refused.
+  - Overlays, layer windows and popups are made with the software renderer.
+  - GPU popups were refused until P4's popups with a presenter thread were merged with
+    this stage; now they are made too.
+  - Found by the live tests: an input region that missed its frame, and a
+    content-sized window that showed its new content once at the old size. The interface
+    now waits for the event thread at both.
+  - A close and an open of popups that reach the event thread together are kept in
+    separate iterations of winit's loop.
 
 ### E6. Windows and macOS
 

@@ -57,6 +57,10 @@ impl WindowPresenter {
             let (texture, alpha) = self.composited(frame);
             crate::composited_frame::hand_over_frame(&self.device, &self.queue, texture, alpha);
         }
+        if let Some(handlers) = &self.handlers {
+            let (texture, alpha) = self.composited(frame);
+            handlers.hand_over(&self.device, &self.queue, texture, alpha);
+        }
         end
     }
 

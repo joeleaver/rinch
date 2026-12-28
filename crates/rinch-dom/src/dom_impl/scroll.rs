@@ -21,6 +21,10 @@ impl DomScroll for RinchDocument {
     /// offset where it is for now, as `scrollTop` reads in a browser right
     /// after a smooth write. An instant write replaces a pending request.
     ///
+    /// The value is held to the box's range, as a browser holds it: here when
+    /// the layout is current, else by the next `resolve_layout`, until which
+    /// `scroll_top()` reads what was written (the `scroll_range` module).
+    ///
     /// An instant write that moves the box queues its `onscroll`
     /// ([`crate::NodeTree::queue_scroll_event`]), which the runtime fires
     /// after the frame's layout with the clamps' events; a smooth one is heard
@@ -42,7 +46,6 @@ impl DomScroll for RinchDocument {
             ScrollBehavior::Instant => false,
             ScrollBehavior::Auto => self.tree.scroll_behavior_smooth(node.0),
         };
-        let mut wrote = false;
         let before = self.tree.nodes[node.0].scroll_offset;
         let now = self.animation_now_ms();
         // A snap container's scroll ends at a snap position, chosen now from
@@ -56,43 +59,27 @@ impl DomScroll for RinchDocument {
             left = left.map(|_| choice.offset.0);
             top = top.map(|_| choice.offset.1);
         }
-        for (vertical, value) in [(false, left), (true, top)] {
-            let Some(value) = value else { continue };
-            if smooth {
+        if smooth {
+            for (vertical, value) in [(false, left), (true, top)] {
+                let Some(value) = value else { continue };
+                let target = self.tree.smooth_scroll_target(node.0, vertical, value);
                 self.tree
-                    .request_smooth_scroll(node.0, vertical, value, now);
-                continue;
+                    .request_smooth_scroll(node.0, vertical, target, now);
             }
-            self.tree
-                .scroll
-                .smooth_scroll_requests
-                .retain(|r| !(r.node == node.0 && r.vertical == vertical));
-            if let Some(n) = self.tree.nodes.get_mut(node.0) {
-                if vertical {
-                    n.scroll_offset.1 = value;
-                } else {
-                    n.scroll_offset.0 = value;
-                }
-                wrote = true;
-            }
+            return;
         }
-        if wrote {
-            // Paint-dirty, and the hit cache's scroll invalidation: the
-            // extents inside the scroller survive (#911).
-            self.tree.mark_scrolled(node.0);
-            // `onscroll`, as a browser fires `scroll` after a `scrollTop`
-            // write that moved the box, and only then: compared after
-            // `mark_scrolled`'s device snap, so a write that lands where the
-            // box already was (a handler writing back the offset it was told)
-            // fires nothing and cannot loop.
-            if self.tree.nodes[node.0].scroll_offset != before {
-                self.tree.queue_scroll_event(node.0);
-            }
-            // A snapped write is where the container rests: a later layout
-            // follows the areas it chose.
-            if snapped {
-                self.snap_gesture_ended(node.0);
-            }
+        if left.is_none() && top.is_none() {
+            return;
+        }
+        self.tree.scroll.smooth_scroll_requests.retain(|r| {
+            let written = if r.vertical { top } else { left };
+            r.node != node.0 || written.is_none()
+        });
+        self.tree.write_scroll_offset(node.0, left, top);
+        // A snapped write is where the container rests: a later layout
+        // follows the areas it chose.
+        if snapped {
+            self.snap_gesture_ended(node.0);
         }
     }
 
@@ -183,7 +170,9 @@ impl DomScroll for RinchDocument {
         let (_, visible) = crate::paint::scrollbar::visible_extents(&self.tree, node.0);
         let client = visible + pad.top + pad.bottom;
         if pad.scroll_container {
-            content.max(visible) + pad.top + pad.bottom
+            let extent = content.max(visible) + pad.top + pad.bottom;
+            self.tree.note_extent_read(node.0, true, extent, client);
+            extent
         } else {
             (content + pad.top).max(client)
         }
@@ -201,7 +190,9 @@ impl DomScroll for RinchDocument {
         let (visible, _) = crate::paint::scrollbar::visible_extents(&self.tree, node.0);
         let client = visible + pad.left + pad.right;
         if pad.scroll_container {
-            content.max(visible) + pad.left + pad.right
+            let extent = content.max(visible) + pad.left + pad.right;
+            self.tree.note_extent_read(node.0, false, extent, client);
+            extent
         } else {
             let start = if pad.rtl { pad.right } else { pad.left };
             (content + start).max(client)

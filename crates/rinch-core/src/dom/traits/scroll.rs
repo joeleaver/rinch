@@ -26,7 +26,9 @@ pub trait DomScroll {
     }
 
     /// Set the scroll position of an element.
-    /// For elements with overflow: auto/scroll, this sets the scroll offset.
+    /// For elements with overflow: auto/scroll, this sets the scroll offset,
+    /// held to the scroll range: `0` to `scroll_height - client_height`. An
+    /// infinite value means that end, wherever a layout still owed puts it.
     fn set_scroll_top(&mut self, node: NodeId, scroll_top: f64);
 
     /// Set the horizontal scroll position of an element.

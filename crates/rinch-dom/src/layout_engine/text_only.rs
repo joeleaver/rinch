@@ -19,12 +19,13 @@ impl RinchDocument {
         self.layout_cx = temp_layout_cx;
         self.tree.perf.add_elapsed(Counter::TimeBuildIfcNs, t);
         self.tree.ifc.dirty_ifc_text_roots.clear();
-        // A text write cut off here (#3313) would have run the compute,
-        // which clamps every scroll offset to its box's scrollable
-        // overflow; new lines reaching past a box's edge change that.
+        // New lines reaching further past a box's edge, or less far, change
+        // its scroll range as a compute's do: a text write cut off here
+        // (#3313), or a `text-align` that moved them.
         if text_cut {
-            self.clamp_scroll_offsets();
+            self.refresh_textarea_extents();
         }
+        self.clamp_scroll_offsets(false);
         // The rebuild may have moved an
         // atomic inline along its line (`text-align`), and no
         // read-back runs on this path. It moves an inline span the

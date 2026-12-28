@@ -1466,10 +1466,36 @@ every presenter's mailbox, hide the windows. It waits for the presenters'
 `Reports`, 2 s in all, and calls `_exit(1)`: not `exit`, whose handlers would take the
 graphics driver apart under the interface that still uses it.
 
-**Refusals (until stage E5).** `layer_shell/refusal.rs`: every layer window, on either
-renderer, at the three places one can be asked for (the main window, `open_window`,
+**Refusals, on the GPU renderer.** `layer_shell/refusal.rs`: every layer window, at the
+three places one can be asked for (the main window, `open_window`,
 `set_current_window_layer`), only where the compositor has a layer shell;
-`window_roles().layer_shell` is `false`. Popups: `popup::set_supported(false)`.
+`window_roles().layer_shell` is `false`. It asks `renderer::windows_want_gpu`: the build has
+`gpu-renderer`, and the choice is not `Software` or the app set the device up itself. Popups
+are not refused: each has a presenter thread. The
+software renderer has layer windows: winit's commits on the event thread may fall anywhere among
+its requests, since a shared-memory buffer carries no sync points.
+
+**What must be in a frame's own commit is waited for.** A posted request can reach the
+compositor after the frame that needed it. Two are round trips for that reason:
+- `platform::set_input_region` with `commit: false` on Wayland. The region is staged for
+  the present that follows; posted, it went out a commit later.
+- `resize_window`, for a content-sized window's new size and a layer surface's turn. The
+  new content was painted once at the old size and shown stretched. A size granted at once
+  is the caller's to handle, as with one thread, and no `SurfaceResized` follows. Mail
+  already on its way has the size from before: it carries fewer `WindowFacts::grants`,
+  so its facts and its `SurfaceResized` are skipped (`RinchRuntime::window_news`). Handled
+  late, it would pass for the compositor's answer to the last ask and limit the content's size to it.
+
+**A file drag's source is answered on the event thread** (`event_host/file_drags.rs`). It hears
+whether the drag is accepted with its first position, may drop right after, and winit ends a drop
+nobody has asked the data of. So the event thread accepts a drag that offers a URI list and asks for
+the list as the events come, at the moments `OsFileDrag` does with one thread, and keeps the types and
+the request for the interface, which may get to the events after the drag is over.
+
+**A closed popup ends the queue's run** (`Queue::run`). winit takes a popup down only at the
+end of its loop's iteration, and one made before that is a protocol error. The runtime
+puts a close and the next open in separate turns of its own loop, but the event thread can find both
+in its queue at once. So after a popup's close the rest waits for the next iteration.
 
 **Software pacing on Wayland** (`shell/soft_pacing.rs`). winit's `pre_present_notify`
 asks for the frame callback of the *next* commit; from another thread it could miss the
@@ -1478,13 +1504,37 @@ Accepted: a frame can be a refresh late, and a window out of sight goes on drawi
 
 **Tests.** `crates/rinch/tests/interface_thread_ends_3893.rs` (a real app on a private
 Xvfb: stuck, busy, in a blocking dialog, panicking, and idle until a worker submits a
-frame) and `raw_input_stuck_3893.rs` (raw
-input and the lock with the interface stuck), both `harness = false`; the unit tests are
+frame), `raw_input_stuck_3893.rs` (raw
+input and the lock with the interface stuck) and `interface_thread_services_3893.rs` (a
+dropped file, a global hotkey, the tray and an assistive technology's action, on a private
+D-Bus as well), all `harness = false`; the unit tests are
 beside the code, and `raw_events_tests/two_threads.rs` runs the raw input table over a
 `TestHost`. By hand on 2026-12-27, on lavapipe: `gpu-surface --interface-thread
 --raw-input --stuck` and `ui-zoo-desktop --interface-thread` under Xvfb, headless sway
 and headless KWin (pointer lock, relative motion and two close requests included);
 with the interface stuck, both compositors got 60 commits a second.
+
+**The live tests with an interface thread.** The probes they start
+(`crates/rinch/examples/*_probe.rs`, `hide_show_geometry.rs`) run through
+`examples/support/probe_run.rs`: set `PROBE_INTERFACE_THREAD=1` for a test's documented
+command and the same test runs that way. `POPUP_INTERFACE_THREAD=1` does it for the
+`popup-menu` example, so for `scripts/popup-measure.sh`. On 2026-12-27 all passed both
+ways with the software renderer: activation tokens and raising (sway, KWin), focus and an input
+method (sway, labwc), first-frame scale and input regions (sway), layer surfaces (KWin),
+geometry over hides (Xvfb, KWin), popup menus (sway, labwc, KWin).
+
+GPU popups the same day, on lavapipe, in headless sway and KWin (`RINCH_RENDERER=gpu
+POPUP_TOPLEVEL=1 POPUP_PRESENTER=1 POPUP_INTERFACE_THREAD=1`, with `scripts/popup-input`): a menu, a
+submenu and one on that; Escape closing the topmost only; a press on the button closing the
+chain; 10 rounds of two opens each with a press right after each close; 16 menus closed by Escape,
+half of them opened while the last one was closing; and the interface stuck for 3 s with a menu open,
+where its picture went on (seen in sway), an Escape waited and then closed it, and a press outside the
+app closed it (`Dismissal::System`) once the interface was back. No protocol error.
+
+**Accessibility with the tray or `file-dialogs` in one build** (an interface thread or not): `ksni` and
+rfd put the build's zbus in its tokio mode, and `accesskit_unix`, built for async-io, then panics on its
+own thread, so a screen reader gets nothing. The services test checks accessibility in
+a build without either.
 
 ### Pointer lock and raw motion (#2092)
 
@@ -2634,6 +2684,8 @@ switch at once.
     (`PopupState::closed_this_turn`) defers a new one to the next
     (`popups_end_of_turn`, at the end of `about_to_wait`, re-sends its
     `OpenWindow`): winit has no close-and-reopen in one iteration (#4834).
+    With presenter threads it waits until the closed popups' windows are gone
+    (`waits_for_old_popups`; `game-engine.md`, "The presenter thread").
   - An `OpenWindow` for a popup no longer pending (made, closed, the keyboard
     wait's late one) does nothing.
   - `max_size: None` becomes the parent output's logical size
@@ -2714,7 +2766,15 @@ switch at once.
   open closing the submenu then the menu (`ParentClosed`) with no protocol
   error, `keyboard_via_parent` raising and restoring. On KWin (6.6, virtual,
   no pointer input) only tooltips: placed, flipped at both edges
-  (`POPUP_TIP_FLIP=1`), closed with the bar.
+  (`POPUP_TIP_FLIP=1`), closed with the bar. With a presenter thread for each
+  menu (`--features gpu`, `POPUP_PRESENTER=1`, `RINCH_RENDERER=gpu`, on
+  lavapipe; #3894), on sway and on KWin with fake input: three nested menus
+  closed one by one with Escape, all at once by a press outside, by an item
+  and with the bar; presses and Escape within milliseconds of each other,
+  through the bar's keyboard too (`POPUP_KEYBOARD=1`); and the interface stuck
+  for 3 s (the "Busy" row) with a submenu open, dismissed by the compositor
+  meanwhile or not. The `POPUP …` lines are those of a run in line, and on
+  sway the menus' pictures went on.
 - **Not in stage 1:** the rsx `Popup { … }` element (a follow-up), portals
   into the content box (decision D: what a component appends to `<body>`
   stays outside the measured box), any component default (decision A),

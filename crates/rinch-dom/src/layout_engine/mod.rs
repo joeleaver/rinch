@@ -88,12 +88,16 @@ impl RinchDocument {
             self.align_table_cells();
             self.place_list_markers();
         }
+        // Whichever way this pass went, what was written while it was owed is
+        // held to the range it left (`crate::scroll_range`, #3928).
+        self.tree.settle_scroll_writes();
         // The boxes are where this pass put them: snap containers follow
         // their areas (`crate::scroll_snap`; nothing to do without one).
         let snap_owed = std::mem::take(&mut self.tree.scroll.snap_owed);
         if self.tree.invalidation.layout_epoch != epoch || snap_owed {
             self.resnap_after_layout();
         }
+        self.tree.finish_scroll_writes();
         let total = t0.elapsed().as_nanos() as u64;
         let style = self
             .tree
@@ -194,7 +198,7 @@ impl RinchDocument {
         //
         // A `<textarea>` whose value changed owes its scroll range and clamp
         // whichever way this goes: here when layout is skipped, and in
-        // `clamp_scroll_offsets` (which refreshes every textarea) when it runs.
+        // `refresh_textarea_extents` and the clamp after it when it runs.
         // A `field-sizing: content` textarea whose text was written owes a
         // layout when the text measures differently (#3203).
         // A text write checked here marks layout dirty only if its box
@@ -220,6 +224,11 @@ impl RinchDocument {
                     self.tree.hit_cache.invalidate();
                     self.tree.invalidation.layout_epoch =
                         self.tree.invalidation.layout_epoch.wrapping_add(1);
+                }
+                // As in `resolve_text_only`: text no formatting context owns
+                // (a flex item's own) is cut off without reaching it (#3928).
+                if text_cut {
+                    self.clamp_scroll_offsets(false);
                 }
                 self.tree.perf.bump(Counter::LayoutSkippedPaintOnly);
                 return;
@@ -543,7 +552,8 @@ impl RinchDocument {
         // which reads an IFC root's and an anonymous box's `text_layout`, and
         // before them that is last pass's lines or none (review of #1045 — a
         // bottom-pinned text scroller snapped to 0 when text was appended).
-        self.clamp_scroll_offsets();
+        self.refresh_textarea_extents();
+        self.clamp_scroll_offsets(true);
         // An absolute box was placed from its ancestors' layouts as it was
         // read back (#386), and two things on the way to its containing block
         // have only now been written: where `build_ifc_layouts` put an atomic

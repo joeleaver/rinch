@@ -52,6 +52,33 @@ pub(super) fn clear_viewport_box(
     );
 }
 
+/// Say whether the paint that starts (`document_has_viewports`) may erase a
+/// viewport's box in the scene ([`clear_viewport_box`]); `false` when it ends.
+///
+/// Not a desktop GPU paint whose punching viewports are all offered as base
+/// layers: it erases only on a refusal, and the runtime then paints the frame
+/// again with none offered.
+pub(super) fn expect_erases(document_has_viewports: bool) {
+    let expected = document_has_viewports
+        && ACTIVE_VIEWPORTS.with(|active| {
+            active.borrow().as_ref().is_none_or(|active| {
+                BASE_VIEWPORTS.with(|bases| {
+                    let bases = bases.borrow();
+                    active
+                        .iter()
+                        .any(|name| !bases.as_ref().is_some_and(|b| b.contains_key(name)))
+                })
+            })
+        });
+    ERASES_EXPECTED.with(|e| e.set(expected));
+}
+
+/// Whether this paint may call [`Painter::erase`]: the GPU painter then keeps
+/// what is beneath each open clip apart, for the erase to reach (#3927).
+pub(super) fn erases_expected() -> bool {
+    ERASES_EXPECTED.with(Cell::get)
+}
+
 /// Offer the `GameViewport` `node` (border box `rect`) to the painter as a
 /// base layer (#1866) when [`BASE_VIEWPORTS`] names it: true when the painter
 /// took it out of the scene. A refusal is recorded for [`take_base_refused`].

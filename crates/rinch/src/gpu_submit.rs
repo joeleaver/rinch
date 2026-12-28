@@ -115,6 +115,16 @@ pub fn gpu_submit_guard() -> GpuSubmitGuard {
     }
 }
 
+/// Note whether another thread may submit to the queue, for what this thread
+/// submits meanwhile to be timed ([`crate::paint_gpu_time()`]).
+#[cfg(feature = "gpu-renderer")]
+pub(crate) fn watch_others() -> OthersWatch {
+    GATE.watch()
+}
+
+#[cfg(feature = "gpu-renderer")]
+pub(crate) type OthersWatch = gate::Watch<'static>;
+
 /// rinch's own `queue.submit`, under a guard: a window may be configured on
 /// another thread.
 // The web's `web-gpu` half submits nothing itself.

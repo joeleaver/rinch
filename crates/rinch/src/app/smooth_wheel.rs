@@ -80,6 +80,7 @@
 
 use super::RinchApp;
 use super::scroll_curve::{CurveKind, EPSILON, ScrollCurve};
+use rinch_core::dom::DomLayout;
 use rinch_dom::RinchDocument;
 
 /// Whether a `RinchApp` created from now on, on this thread, animates wheel
@@ -362,10 +363,18 @@ impl SmoothWheelState {
 impl RinchApp {
     /// Turn the smooth scroll requests `rinch-dom` queued since the last frame
     /// (#2291) into animations, or, with the switch off, land them.
-    fn start_smooth_scroll_requests(
+    pub(crate) fn start_smooth_scroll_requests(
         &mut self,
         doc: &std::rc::Rc<std::cell::RefCell<RinchDocument>>,
     ) {
+        // The range a request glides to is the one the frame's layout finds:
+        // a batch that adds a row and then scrolls to the end means the new
+        // end (#3928). `after_layout` starts them there: waiting for a turn
+        // that finds nothing owed would wait for as long as an animation of a
+        // laid-out property dirties every one.
+        if doc.borrow().layout_pending() {
+            return;
+        }
         let requests = doc.borrow_mut().tree.take_smooth_scroll_requests();
         if requests.is_empty() {
             return;

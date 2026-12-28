@@ -80,11 +80,11 @@ impl WgpuRenderer {
     pub(crate) fn start_presenter(
         &mut self,
         window: Option<&dyn winit::window::Window>,
-        copies: Option<Arc<std::sync::atomic::AtomicBool>>,
+        handlers: Option<crate::composited_frame::PresenterHandlers>,
         wake: Box<dyn Fn() + Send + Sync>,
     ) {
         let presenter = self.presenter.take_for_thread();
-        match PresenterThread::start(presenter, window, copies, wake) {
+        match PresenterThread::start(presenter, window, handlers, wake) {
             Ok(thread) => {
                 self.thread = Some(Threaded {
                     thread,
@@ -275,8 +275,8 @@ impl WgpuRenderer {
     }
 
     /// The debug screenshot of a window a presenter thread presents.
-    #[cfg(feature = "debug")]
-    pub(super) fn capture_from(
+    #[cfg(any(feature = "debug", test))]
+    pub(crate) fn capture_from(
         &self,
         thread: &PresenterThread,
     ) -> Result<(u32, u32, Vec<u8>), rinch_platform::RenderError> {

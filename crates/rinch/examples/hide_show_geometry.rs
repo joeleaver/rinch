@@ -10,6 +10,9 @@
 //! Environment: `PROBE_NON_ACTIVATING=1` makes it a non-activating,
 //! skip-taskbar window (#1519); `PROBE_HIDDEN=1` starts it hidden (#1520).
 
+#[path = "support/probe_run.rs"]
+mod probe_run;
+
 use std::io::{BufRead, Write};
 
 use rinch::prelude::*;
@@ -59,7 +62,7 @@ fn main() {
         }
     });
 
-    let props = WindowProps {
+    let props = || WindowProps {
         title: "rinch-geom-probe".into(),
         width: 560,
         height: 280,
@@ -70,5 +73,5 @@ fn main() {
         skip_taskbar: flag("PROBE_NON_ACTIVATING"),
         ..Default::default()
     };
-    App::new(app).window_props(props).run();
+    probe_run::run(move || App::new(app).window_props(props()));
 }
