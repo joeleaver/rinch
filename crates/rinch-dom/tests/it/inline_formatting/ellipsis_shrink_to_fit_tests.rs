@@ -373,6 +373,7 @@ fn a_near_miss_the_breakers_record_hides_is_still_found() {
         ("padded indent", "text-indent: 1.7em; padding: 0 9.6px", 1),
         ("hung line", "white-space: pre-wrap; padding: 0 9.6px", 2),
         ("line then float", "padding: 0 9.6px", 2),
+        ("empty float", "padding: 0 9.6px", 1),
     ] {
         let mut wrong = Vec::new();
         for size in FONT_SIZES {
@@ -398,6 +399,10 @@ fn a_near_miss_the_breakers_record_hides_is_still_found() {
                             element(&mut d, holder, "", float);
                             text(&mut d, holder, "x");
                             t
+                        }
+                        "empty float" => {
+                            element(&mut d, holder, "", "float: left");
+                            text(&mut d, holder, label)
                         }
                         _ => text(&mut d, holder, label),
                     };

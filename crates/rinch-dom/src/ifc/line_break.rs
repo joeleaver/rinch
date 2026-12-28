@@ -161,6 +161,7 @@ pub(super) fn hang_pass<'p>(
     // own (`placer`), and the floats that did not fit beside the line they
     // stand in, placed at the next line's top.
     let mut bands: Option<FloatBands> = floats.cloned();
+    let holds_floats = has_float_boxes(layout);
     let mut below_line: Vec<RawNodeId> = Vec::new();
     let units = logical_units(layout, text, unhung);
     let has_edges = units.iter().any(|u| u.edge != 0);
@@ -204,9 +205,9 @@ pub(super) fn hang_pass<'p>(
                 line_start = breaker.state().clone();
                 room
             }
-            // Its own floats are still to come: the room a line has beside
-            // them, and has at paint, where they are placed (#3922).
-            None if placer.is_some() => full + fit_noise(full),
+            // Its own floats are still to come, or took no room: the room a
+            // line has beside them, in measure and paint alike (#3922).
+            None if holds_floats => full + fit_noise(full),
             None => full,
         };
         let state = breaker.state_mut();
