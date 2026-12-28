@@ -309,7 +309,9 @@ interface paints again.
   is drawn in the scene (inside an opacity group, or under another surface it overlaps).
 - For a `RenderSurface`, the texture must be `Rgba8Unorm`, single-sampled, and usable as
   `TEXTURE_BINDING | COPY_SRC`. Any other is read back at each paint, as without the thread.
-- CPU frames (`SurfaceWriter`) and video are shown this way too. What a render callback draws
+- CPU frames that a thread of yours submits (`SurfaceWriter`) are shown this way too. A `Video` player
+  is not freed by it: the thread shows its frames, but the player takes each one out of libmpv on the
+  interface thread, so a stuck interface stops the picture. What a render callback draws
   (`set_render_callback`, `set_gpu_render_callback`) waits for the interface, which runs it.
 - **Input is not included.** Events still come through the interface thread, and on most desktops a
   window whose interface is stuck is soon called unresponsive.
@@ -339,6 +341,9 @@ goes out with that surface's next frame. If it has none for 100 ms, everything i
 until it has one again. When several surfaces ask, the one that asked last sets the pace. A change
 counts at once. It does nothing in a window without a presenter thread, in an embedded context, on
 Android or on the web.
+
+`pace` is a new field of both components. Code that builds one outside `rsx!` now has to end it in
+`..Default::default()`: `GameViewport { name: "game".into(), ..Default::default() }`.
 
 **Ask how a surface is shown.** `status()`, on the `RenderSurfaceHandle`, the `SurfaceWriter` and the
 `GpuTextureRegistrar`, answers from any thread and never waits:

@@ -296,7 +296,8 @@ pub struct GameViewport {
     /// pace of its window, as
     /// [`RenderSurfaceHandle::set_pace`](crate::render_surface::RenderSurfaceHandle::set_pace)
     /// does. `false` leaves the handle's own setting alone. No effect in an
-    /// embedded context.
+    /// embedded context. A literal outside `rsx!` that does not name it ends
+    /// in `..Default::default()`.
     pub pace: bool,
 }
 

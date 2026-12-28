@@ -1,8 +1,9 @@
 # Interface, event and presenter threads (#3893, #3894)
 
-**Status:** design, 2026-12-27, being built from [Stages](#stages). P1, P2, P3, E1,
-E2 and E3 are in: the picture can be shown from a thread of its own; the interface
-still runs on the event thread.
+**Status:** design, 2026-12-27, being built from [Stages](#stages). P1 to P3
+and E1 to E4 are built, and half of P4 (CPU frames, pace and status; not popups, the
+presenter's hook and screenshots): the picture can be shown from a thread of its own,
+and on Linux the interface can run on one too.
 
 Related: #3891 (a guard around configure and submit) and #3895 (several
 interface threads), both merged; `windowing-layer.md` (stage 0's seam);
@@ -19,7 +20,7 @@ in three, each step opt-in.
 
 **What each stage gives.** "Picture" and "input" are those of a surface whose
 frames come from a thread of the app's: textures through `GpuTextureRegistrar`
-from P3, `SurfaceWriter` and video frames from P4. "Stuck" is an interface update
+from P3, `SurfaceWriter` frames from P4. "Stuck" is an interface update
 that never returns.
 
 | After stage | Picture, 50 ms update | Picture, stuck | Input, 50 ms | Input, stuck | Resize, close, compositor's ping while stuck |
@@ -904,7 +905,7 @@ guide, and leaves every perf baseline unchanged unless stated.
   - A new surface after a lost device is tried again until the old presenter has ended;
     if it does not in 2 s, the window is leaked and made again.
 
-### P4. Pace, status, remaining windows
+### P4. Pace, status, remaining windows (half built)
 
 - **Files:** `shell/presenter/{pacing,uploads}.rs`,
   `render_surface/{component,writer,frames}.rs`, `split_frame/mod.rs`,
@@ -934,7 +935,32 @@ guide, and leaves every perf baseline unchanged unless stated.
   on with the interface stuck; a split CPU frame has the pixels of the in-line one,
   half-transparent texels included.
 - **Done when:** ui-zoo-desktop runs wholly on it, screenshots equal to in-line.
-- **API:** additions only.
+- **API:** additions only, but for `pace` (below).
+- **Built: CPU frames, pace and status.** `docs/internals/game-engine.md`, "The presenter
+  thread". Different from the plan above:
+  - The files: a surface's shared pace is `render_surface/shared.rs`, the status
+    `render_surface/status.rs`, a placed CPU frame `render_surface/placed_pixels.rs`.
+  - `set_pace` counts at once, without a paint. The surface asked last wins; when it is
+    turned off or no longer placed, the one asked before does.
+  - `SurfaceStatus` and `InSceneReason` are `#[non_exhaustive]`. The reasons are those a
+    paint can give, a refusal of the split among them, and `NoFrame`: the first
+    frame takes a paint.
+  - `SurfaceWriter` keeps a spare buffer only while a presenter thread places its
+    surface. Elsewhere it copies under the lock, as before.
+  - A frame larger than the device's largest texture is not placed, nor is the CPU frame
+    of a surface with a render callback, nor a texture that has to be read back.
+  - A frame that comes while the interface paints is checked against what that paint
+    placed, and asks for another paint if it does not suit it. P3 did not look, for
+    textures: one of the size before, published during the paint for a new size, stayed
+    stretched until the next paint.
+  - A `Video`'s frames are placed too, but do not go on under a stuck interface: the
+    player takes them out of libmpv on the interface thread (`MpvPlayer::poll_updates`).
+  - **`pace` is a new public field** of `RenderSurface` and `GameViewport`. A literal of
+    either written outside `rsx!` without `..Default::default()` no longer compiles.
+- **Not built yet:** presenters for popups, the check of overlays that are not layer
+  windows, screenshots of every window through its presenter,
+  `on_frame_composited_on_presenter`, and the "done when" above. Until then a popup is
+  presented in line, and its surfaces say `InScene(NoPresenterThread)`.
 
 ### E1. Raw input, on one thread (built)
 

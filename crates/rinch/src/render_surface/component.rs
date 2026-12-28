@@ -25,7 +25,8 @@ pub struct RenderSurface {
     pub surface: Option<RenderSurfaceHandle>,
     /// `true` has the surface set the pace of its window from the mount on:
     /// [`RenderSurfaceHandle::set_pace`]. `false` leaves the handle's own
-    /// setting alone.
+    /// setting alone. A literal outside `rsx!` that does not name it ends in
+    /// `..Default::default()`.
     pub pace: bool,
 }
 
