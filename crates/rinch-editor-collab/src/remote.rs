@@ -35,6 +35,7 @@ pub const ORIGIN_REMOTE: &str = "collabOriginRemote";
 mod atoms;
 mod block_diff;
 mod carry;
+mod held;
 mod middle;
 
 pub(crate) use atoms::{
@@ -43,6 +44,7 @@ pub(crate) use atoms::{
 use block_diff::{block_diff_with, replace_changed_blocks};
 pub use carry::RemoteCarry;
 use carry::carried_position;
+pub(crate) use held::HeldEnds;
 use middle::{AtomMatch, AttrChange, Edit, changed_middle};
 
 #[cfg(test)]
@@ -52,7 +54,7 @@ mod tests;
 /// document `target`, as a minimal block-level replace. Returns `None` if nothing
 /// changed. The transaction is tagged remote + non-undoable.
 pub fn build_remote_transaction(state: &EditorState, target: &Node) -> Result<Option<Transaction>> {
-    build_remote_transaction_with(state, target, None)
+    build_remote_transaction_with(state, target, None, &|| None)
 }
 
 /// [`build_remote_transaction`], told the CRDT block of every leaf block atom on
@@ -68,10 +70,16 @@ pub fn build_remote_transaction(state: &EditorState, target: &Node) -> Result<Op
 /// * every other changed block is replaced on its own.
 ///
 /// Without `ids` it is the one block-level replace of the changed middle.
+///
+/// `held` answers where the characters at the selection's two ends (anchor, head) are in
+/// `target` ([`HeldEnds`]), for a caller that has the CRDT to ask. It costs a search of the
+/// document, so it is asked only where the text alone cannot tell ([`carried_position`]):
+/// more than one block changed, or one that is no longer the same shape.
 pub(crate) fn build_remote_transaction_with(
     state: &EditorState,
     target: &Node,
     ids: Option<&AtomIds>,
+    held: &dyn Fn() -> Option<(usize, usize)>,
 ) -> Result<Option<Transaction>> {
     let old = &state.doc;
     let ids = ids.filter(|ids| ids.fits(old, target));
@@ -102,10 +110,18 @@ pub(crate) fn build_remote_transaction_with(
     // edits below is the same document, position for position, as one replace of
     // the changed middle, so the same answer holds for either.
     let old_selection = &state.selection;
-    let carried = (
-        carried_position(old, target, prefix, suffix, start, old_selection.anchor().0),
-        carried_position(old, target, prefix, suffix, start, old_selection.head().0),
-    );
+    let (anchor, head) = (old_selection.anchor().0, old_selection.head().0);
+    let inside = |pos: usize| pos > start && pos < diff.end;
+    let by_text = |pos| carried_position(old, target, prefix, suffix, start, pos);
+    let one_for_one = [old, target].map(|doc| doc.child_count() - prefix - suffix) == [1, 1];
+    let mut carried = (by_text(anchor), by_text(head));
+    let told =
+        |pos: usize, by_text: Option<usize>| !inside(pos) || (one_for_one && by_text.is_some());
+    if (!told(anchor, carried.0) || !told(head, carried.1))
+        && let Some((anchor, head)) = held()
+    {
+        carried = (Some(anchor), Some(head));
+    }
 
     let mut tr = match edits {
         Some(edits) => {
@@ -128,9 +144,17 @@ pub(crate) fn build_remote_transaction_with(
         None => replace_changed_blocks(state, target, &diff)?,
     };
     let new_doc = tr.doc().clone();
+    // An end outside the change is where the step mapping says, exactly.
+    if matches!(old_selection, Selection::Text(_)) {
+        let mapped = |pos: usize| (!inside(pos)).then(|| tr.mapping().map(pos, 1));
+        carried = (
+            carried.0.or_else(|| mapped(anchor)),
+            carried.1.or_else(|| mapped(head)),
+        );
+    }
     match carried {
-        // Both ends sat in changed textblocks that are still there: put them back
-        // where they were in the text.
+        // Both ends are in textblocks that are still there: put them back where they
+        // were in the text.
         (Some(anchor), Some(head)) if anchor == head => {
             tr.set_selection(Selection::near(&new_doc, Pos(head), 1));
         }

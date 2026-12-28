@@ -11,7 +11,7 @@ use rinch_editor_core::{EditorState, Schema};
 use crate::atom_cache;
 use crate::error::{CollabError, Result};
 use crate::projection::CollabDoc;
-use crate::remote::{AtomIds, InlineIds, block_atoms, build_remote_transaction_with};
+use crate::remote::{AtomIds, HeldEnds, InlineIds, block_atoms, build_remote_transaction_with};
 
 use super::CollabSession;
 
@@ -203,6 +203,13 @@ impl CollabSession {
                     .unwrap_or_else(|| atom_cache::unproven_ids(block_atoms(&state.doc))),
             )
         };
+        // The selection by the characters it is at, noted before the update moves
+        // them: only while the model is the CRDT's read, which is what tells a
+        // position's character.
+        let held = self
+            .model_matches_crdt()
+            .then(|| HeldEnds::hold(&self.cdoc, state))
+            .flatten();
         if let Err(apply_err) = self.cdoc.apply_decoded(update) {
             // yrs commits on drop with no rollback, so a failed apply may have
             // partially integrated. Projectability decides how loud to be: if the
@@ -301,7 +308,9 @@ impl CollabSession {
             }),
             _ => None,
         };
-        let tr = build_remote_transaction_with(state, &target, ids.as_ref())?;
+        let tr = build_remote_transaction_with(state, &target, ids.as_ref(), &|| {
+            held.as_ref()?.now(&self.cdoc, &target)
+        })?;
         let next = tr
             .as_ref()
             .map_or_else(|| state.doc.clone(), |tr| tr.doc().clone());
