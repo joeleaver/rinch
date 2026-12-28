@@ -19,6 +19,7 @@ use super::steps::{self, RunSteps, Step};
 use super::*;
 use crate::render_surface::{DESKTOP_GPU_FRAME_FORMAT, GpuTextureRegistrar, scale_to_fit};
 use crate::shell::desktop::{GpuHandle, gpu_generation, gpu_handle};
+use crate::shell::renderer::gpu_presenting;
 
 /// The largest side the window's presenter thread shows as it is.
 const MAX_SIDE: u32 = 8192;
@@ -219,8 +220,8 @@ enum Ground {
     Ready(Box<GpuHandle>, (u32, u32)),
     /// Something is missing whose arrival wakes the thread.
     Wait,
-    /// The surface has a size and there has been no device, or the last was
-    /// lost and no other could be made: is the window drawn without one?
+    /// The surface has a size and there has been no device, or rinch gave the
+    /// GPU up after a loss: is the window drawn without one?
     NoGpu,
 }
 
@@ -234,7 +235,9 @@ fn ground(surface: &GpuTextureRegistrar) -> Ground {
         return Ground::NoGpu;
     }
     let Some(gpu) = gpu_handle() else {
-        return if gpu_generation() == 0 || crate::shell::gpu_device::GPU.gave_up() {
+        // Not while one is being replaced: the windows are the GPU's until
+        // rinch gives it up.
+        return if gpu_generation() == 0 || !gpu_presenting() {
             Ground::NoGpu
         } else {
             Ground::Wait

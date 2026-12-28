@@ -362,14 +362,10 @@ fn gpu_device_loss_is_detected_and_the_device_replaced_1788() {
         matches!(slot.take_announcement(), Some(None)),
         "between the two, the app hears of no device"
     );
-    #[cfg(surface_worker)]
-    assert!(slot.gave_up(), "and a surface worker of the same");
     let (instance, second) = new_device();
     let replacement = second.device.clone();
     let generation = slot.publish(instance, second).expect("the next device");
     assert_eq!(generation, 3, "a retirement and a publish later");
-    #[cfg(surface_worker)]
-    assert!(!slot.gave_up(), "there is one again");
     let Some(Some(announced)) = slot.take_announcement() else {
         panic!("the replacement is announced");
     };

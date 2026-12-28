@@ -23,6 +23,7 @@ use crate::render_surface::{
 };
 use crate::shell::desktop::gpu_generation;
 use crate::shell::gpu_device::GPU;
+use crate::shell::renderer::set_gpu_presenting;
 
 const LONG: Duration = Duration::from_secs(20);
 
@@ -237,6 +238,7 @@ fn the_pool_has_three_textures() {
 fn a_spare_of_an_old_device_is_given_up() {
     let desk = Desk::new();
     mount_render_surface(&desk.worker.surface());
+    desk.show_window();
     let registrar = desk.worker.surface().gpu_registrar();
     let mut pool = pool::Pool::default();
     let gpu = || crate::shell::desktop::gpu_handle().expect("published");
@@ -373,6 +375,31 @@ fn a_replaced_device_is_drawn_with() {
         assert_eq!(desk.show(), Some((64, 48)));
     }
     assert!(gpu_generation() > first);
+}
+
+/// A lost device is no news while the windows wait for another; once rinch
+/// has given the GPU up it is, once.
+#[test]
+fn a_gpu_given_up_is_told_once() {
+    let desk = Desk::mounted((64, 48));
+    desk.wait("a frame", |d| d.frames().len() == 1);
+    desk.show();
+    set_gpu_presenting(true);
+    let (instance, handle) = GPU.stack().expect("published");
+    GPU.retire();
+    forget_gpu_device();
+    crate::render_surface::device_changed();
+    desk.settle();
+    assert_eq!(desk.errors(), [""; 0], "it is being replaced");
+    set_gpu_presenting(false);
+    assert!(matches!(GPU.take_announcement(), Some(None)));
+    desk.wait("the news", |d| !d.errors().is_empty());
+    desk.settle();
+    assert_eq!(desk.errors().len(), 1, "{:?}", desk.errors());
+    assert_eq!(desk.worker.status(), SurfaceWorkerStatus::NoGpu);
+    GPU.publish(instance, handle).expect("published again");
+    desk.wait("a frame after all", |d| d.frames().len() > 1);
+    assert_eq!(desk.worker.status(), SurfaceWorkerStatus::OwnThread);
 }
 
 #[test]

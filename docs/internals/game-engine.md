@@ -920,7 +920,9 @@ owner, dropping the last handle ends it.
 - **Desktop** (`native.rs`): the thread waits on one condvar for steps, a request, or a
   **watcher** call from the surface's `TextureSlot`: a texture came free, the newest was read
   for the first time (`unread`, set by `publish`, cleared by `hold`), a mount, a size, a device
-  (`GpuDevice::publish` calls `device_arrived`). It draws when a frame is due, or the size or
+  that came or was given up (`GpuSlot` calls `device_changed`). Without a device it reports
+  `NoGpu` only if there never was one or `gpu_presenting()` is false: after a loss the windows
+  wait for another first. It draws when a frame is due, or the size or
   device is not the last frame's, and only if the newest texture has been read. Without that
   rule it would spin: a texture replaced unread is free at once. `pool.rs` counts textures
   alive, at most three, and every published one comes back through `take_free`, old devices'

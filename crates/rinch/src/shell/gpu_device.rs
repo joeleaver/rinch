@@ -80,9 +80,6 @@ pub(crate) struct GpuSlot {
     /// The device changed since the app was last told: a retirement, or a
     /// publish after the first.
     announce: AtomicBool,
-    /// The app was told that there is no device any more, and there has been
-    /// none since.
-    gave_up: AtomicBool,
     /// The device of an app given [`App::external_gpu`](crate::App::external_gpu).
     external: Mutex<External>,
 }
@@ -98,7 +95,6 @@ impl GpuSlot {
             due: Mutex::new(None),
             published_at: Mutex::new(None),
             announce: AtomicBool::new(false),
-            gave_up: AtomicBool::new(false),
             external: Mutex::new(External::new()),
         }
     }
@@ -137,7 +133,6 @@ impl GpuSlot {
         if generation > 1 {
             self.announce.store(true, Ordering::Release);
         }
-        self.gave_up.store(false, Ordering::Release);
         drop(shared);
         crate::render_surface::device_changed();
         Some(generation)
@@ -263,21 +258,12 @@ impl GpuSlot {
         if !self.announce.swap(false, Ordering::AcqRel) {
             return None;
         }
-        let shared = self.read();
-        let handle = shared.as_ref().map(|(_, handle)| handle.clone());
-        // Under the lock: a device published after this look clears it.
-        self.gave_up.store(handle.is_none(), Ordering::Release);
-        drop(shared);
+        let handle = self.handle();
         if handle.is_none() {
+            // Perhaps for good: a surface worker looks whether it is.
             crate::render_surface::device_changed();
         }
         Some(handle)
-    }
-
-    /// The last device is gone and none replaced it, as the app was told.
-    #[cfg(surface_worker)]
-    pub(crate) fn gave_up(&self) -> bool {
-        self.gave_up.load(Ordering::Acquire)
     }
 }
 
