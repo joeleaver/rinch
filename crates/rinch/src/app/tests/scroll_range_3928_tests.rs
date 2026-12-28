@@ -54,7 +54,7 @@ fn mount(rows: u32) -> Log {
                                      white-space: pre; color: {color}; background: {color}"
                                 )
                             }},
-                            {move || if tick.get() % 2 == 0 { "0 1" } else { "1 0" }}
+                            {move || if tick.get().is_multiple_of(2) { "0 1" } else { "1 0" }}
                         }
                     }
                 }
