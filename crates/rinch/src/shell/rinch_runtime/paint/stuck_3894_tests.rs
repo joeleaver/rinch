@@ -23,6 +23,10 @@ const LONG: Duration = Duration::from_secs(60);
 const NAMES: [&str; 2] = ["stuck-left-3894", "stuck-right-3894"];
 /// What tells the two surfaces apart: their blue.
 const BLUES: [u8; 2] = [40, 200];
+/// The number before each surface's first. Nothing paces a producer, and on
+/// a loaded machine it draws tens of thousands of frames: the left one goes
+/// past 16 bits early on, the right one is past them from the start.
+const NUMBERED_FROM: [u64; 2] = [65_500, 100_000];
 
 thread_local! {
     static BOX: RefCell<Option<NodeHandle>> = const { RefCell::new(None) };
@@ -131,8 +135,15 @@ fn interface(
 }
 
 /// Draw numbered frames as textures come free, until `stop` is dropped; say
-/// `first` when there is one. Answers the last number.
-fn produce(registrar: GpuTextureRegistrar, blue: u8, first: Sender<()>, stop: Receiver<()>) -> u64 {
+/// `first` when there is one. Answers the last number. The number's low 24
+/// bits are in the picture: the third byte in a strip along the top, in place
+/// of the surface's blue.
+fn produce(
+    registrar: GpuTextureRegistrar,
+    side: usize,
+    first: Sender<()>,
+    stop: Receiver<()>,
+) -> u64 {
     let gpu = test_gpu();
     let (freed, free) = channel();
     for _ in 0..3 {
@@ -164,15 +175,20 @@ fn produce(registrar: GpuTextureRegistrar, blue: u8, first: Sender<()>, stop: Re
             let _ = freed.send(texture);
         }
     });
-    let mut number = 0;
+    let mut number = NUMBERED_FROM[side];
+    let blue = BLUES[side];
     while stop.try_recv() != Err(TryRecvError::Disconnected) {
         let mut texture = free.recv_timeout(LONG).expect("one comes free");
         number += 1;
         texture.token = number;
-        let [low, high, ..] = number.to_le_bytes();
+        let [low, high, upper, ..] = number.to_le_bytes();
         gpu.queue.write_texture(
             texture.texture.as_image_copy(),
-            &[low, high, blue, 255].repeat(100 * 100),
+            &[
+                [low, high, upper, 255].repeat(100 * 10),
+                [low, high, blue, 255].repeat(100 * 90),
+            ]
+            .concat(),
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(400),
@@ -221,12 +237,12 @@ impl Screen {
             rgba[at..at + 4].try_into().unwrap()
         };
         for (side, x) in [50, 150].into_iter().enumerate() {
-            let [low, high, blue, _] = pixel(x, 5);
-            if blue != BLUES[side] {
+            let [low, high, upper, _] = pixel(x, 5);
+            if pixel(x, 15)[2] != BLUES[side] {
                 // Its first texture has not come.
                 continue;
             }
-            let number = u64::from(low) | u64::from(high) << 8;
+            let number = u64::from_le_bytes([low, high, upper, 0, 0, 0, 0, 0]);
             assert!(number >= self.newest[side], "an older frame came back");
             self.frames[side] += u32::from(number > self.newest[side]);
             self.newest[side] = number;
@@ -242,22 +258,25 @@ impl Screen {
         }
     }
 
-    /// The box is this green, half over the newest numbers.
-    fn assert_box(&self, green: u8) {
-        for (side, blue) in BLUES.into_iter().enumerate() {
+    /// Whether the box is this green, half over the newest numbers.
+    fn has_box(&self, green: u8) -> bool {
+        let half = |over: u8, under: u8| (i32::from(over) + i32::from(under)) / 2;
+        BLUES.into_iter().enumerate().all(|(side, blue)| {
             let [low, high, ..] = self.newest[side].to_le_bytes();
-            let half = |over: u8, under: u8| (i32::from(over) + i32::from(under)) / 2;
-            let want = [half(0, low), half(green, high), half(0, blue)];
-            let got = self.covered[side];
-            for (want, got) in want.into_iter().zip(got) {
-                assert!(
-                    (want - i32::from(got)).abs() <= 2,
-                    "box {green} over {}: {got} for {want} in {:?}",
-                    self.newest[side],
-                    self.covered[side]
-                );
-            }
-        }
+            [half(0, low), half(green, high), half(0, blue)]
+                .into_iter()
+                .zip(self.covered[side])
+                .all(|(want, got)| (want - i32::from(got)).abs() <= 2)
+        })
+    }
+
+    fn assert_box(&self, green: u8) {
+        assert!(
+            self.has_box(green),
+            "box {green} over {:?} is {:?}",
+            self.newest,
+            self.covered
+        );
     }
 }
 
@@ -290,15 +309,14 @@ fn two_viewports(paced: bool) {
     let window = std::thread::spawn(move || interface(paced, shown_to, registrars, told));
     let mut stops: Vec<Sender<()>> = Vec::new();
     let mut asked = Vec::new();
-    let producers: Vec<_> = BLUES
-        .into_iter()
-        .map(|blue| {
+    let producers: Vec<_> = (0..BLUES.len())
+        .map(|side| {
             let registrar = given.recv_timeout(LONG).expect("a surface");
             asked.push(registrar.clone());
             let (stop, stopped) = channel();
             stops.push(stop);
             let (first, published) = channel();
-            let producer = std::thread::spawn(move || produce(registrar, blue, first, stopped));
+            let producer = std::thread::spawn(move || produce(registrar, side, first, stopped));
             published.recv_timeout(LONG).expect("a first frame");
             producer
         })
@@ -346,12 +364,9 @@ fn two_viewports(paced: bool) {
     let (busy, done) = channel::<()>();
     tell.send(Do::Update(250, done)).unwrap();
     drop(busy);
-    let settled =
-        |s: &Screen| s.newest.to_vec() == last && (i32::from(s.covered[0][1]) - 125).abs() < 5;
-    while !settled(&screen) {
+    while screen.newest.to_vec() != last || !screen.has_box(250) {
         screen.next();
     }
-    screen.assert_box(250);
 
     tell.send(Do::Quit).unwrap();
     drop(screen);
