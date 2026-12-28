@@ -225,8 +225,11 @@ jobs:
           # going on while the interface is stuck, a frame that comes during a
           # paint, a frame of another size, a surface given a render callback,
           # a viewport that has one, one that changes to a texture during a
-          # paint, and one whose frame is too large (9, #3894).
-          run 168 -p rinch --features gpu,video --lib -- \
+          # paint, and one whose frame is too large (9, #3894), its screenshot
+          # (1, #3894), and the GPU time of a paint: with a present, a lost
+          # device, another thread's submissions, no feature, and split slices
+          # (4, #3894).
+          run 173 -p rinch --features gpu,video --lib -- \
             --ignored gpu_ --skip gpu_hover_probe --skip text_aa_cost_probe_2286 --skip lcd_cost_probe_2286 \
             --skip probe_2688 --test-threads=1
           # #2688's limit on the embed overlay's frames in flight (1; the

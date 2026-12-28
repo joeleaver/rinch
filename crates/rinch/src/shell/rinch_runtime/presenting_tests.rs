@@ -15,6 +15,7 @@ use super::*;
 use crate::render_surface::compositor_routing_tests::presenting_lock;
 use crate::render_surface::free_answers_3894_tests::noop_gpu;
 use crate::shell::desktop::GpuHandle;
+use crate::shell::presenter::NO_THREADS;
 use crate::shell::presenter_choice::set_presenter_threads;
 
 #[path = "presenting_tests/from_the_event_thread.rs"]
@@ -47,6 +48,14 @@ struct Win {
 
 impl Win {
     fn new(gpu: &GpuHandle) -> Self {
+        let mut win = Self::without_presenter(gpu);
+        win.present_from_a_thread();
+        assert!(win.rt.main.is_presented_by_a_thread());
+        GIVEN.with(|g| g.borrow_mut().clear());
+        win
+    }
+
+    fn without_presenter(gpu: &GpuHandle) -> Self {
         let mut rt = RinchRuntime::new("t", SIZE.0, SIZE.1, component, &[]);
         rt.main.app.mount_component(SIZE.0 as f32, SIZE.1 as f32);
         rt.main.window = Some(FakeOsWindow::new(1.0, SIZE).into_window());
@@ -59,10 +68,7 @@ impl Win {
         );
         rt.main.renderer = Some(r);
         let (_, shown) = sync_channel(0);
-        let mut win = Self { shown, rt };
-        win.present_from_a_thread();
-        GIVEN.with(|g| g.borrow_mut().clear());
-        win
+        Self { shown, rt }
     }
 
     /// Start a presenter thread for the renderer there is.
@@ -76,7 +82,6 @@ impl Win {
         set_presenter_threads(true);
         main.start_presenting();
         set_presenter_threads(false);
-        assert!(main.is_presented_by_a_thread());
     }
 
     /// Paint with the root this wide.
@@ -338,5 +343,99 @@ fn the_frames_before_a_hide_are_handed_over_first() {
         win.rt.settle_presenters();
         seen.get() == 2
     });
+    drop(handler);
+}
+
+/// A handler of the presenter's own thread gets every picture before it is
+/// shown, also while the interface does nothing, and goes on after a hide and
+/// show. Its panic ends the app on the interface thread.
+#[test]
+fn a_handler_on_the_presenter_gets_each_frame_before_it_is_shown() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    let _p = presenting_lock();
+    let gpu = noop_gpu();
+    let mut win = Win::new(&gpu);
+    let count = Arc::new(AtomicU32::new(0));
+    let interface = std::thread::current().id();
+    let handler = rinch_core::unowned(|| {
+        let count = count.clone();
+        crate::window::on_frame_composited_on_presenter(move |_| {
+            assert_ne!(std::thread::current().id(), interface);
+            if count.fetch_add(1, Ordering::Relaxed) == 3 {
+                std::panic::panic_any("the fourth");
+            }
+        })
+    });
+    for n in 1..=2 {
+        win.paint(10 + n);
+        // Nothing of the interface runs: only its picture is looked at.
+        win.look();
+        assert_eq!(count.load(Ordering::Relaxed), n);
+    }
+    win.rt.hide_window();
+    until(|| {
+        win.rt.settle_presenters();
+        !closing::has_window_of(win.rt.main.handle)
+    });
+    win.rt.main.renderer = win.rt.main.parked_renderer.take();
+    win.rt.main.window = Some(FakeOsWindow::new(1.0, SIZE).into_window());
+    win.rt.main.app.set_withdrawn(false);
+    win.present_from_a_thread();
+    win.paint(20);
+    win.look();
+    assert_eq!(count.load(Ordering::Relaxed), 3);
+    win.until_taken(1);
+    win.paint(21);
+    let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        until(|| {
+            win.rt.settle_presenters();
+            false
+        });
+    }));
+    assert_eq!(
+        *panic.unwrap_err().downcast::<&str>().expect("its payload"),
+        "the fourth"
+    );
+    drop(handler);
+}
+
+/// A window whose presenter thread cannot be made goes on in line as if it had
+/// never been asked for one: a handler runs once a frame, on this thread, and
+/// no frame is copied.
+#[test]
+fn a_window_that_gets_no_thread_is_presented_in_line() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    let _p = presenting_lock();
+    let gpu = noop_gpu();
+    let mut win = Win::without_presenter(&gpu);
+    win.rt
+        .main
+        .renderer
+        .as_mut()
+        .unwrap()
+        .presenter
+        .hands_over_frames = true;
+    NO_THREADS.set(true);
+    win.present_from_a_thread();
+    NO_THREADS.set(false);
+    assert!(!win.rt.main.is_presented_by_a_thread());
+    let presenter = &mut win.rt.main.renderer.as_mut().unwrap().presenter;
+    assert!(presenter.handlers.is_none() && presenter.copier.is_none());
+    presenter.shown_to = None;
+    let count = Arc::new(AtomicU32::new(0));
+    let interface = std::thread::current().id();
+    let handler = rinch_core::unowned(|| {
+        let count = count.clone();
+        crate::window::on_frame_composited_on_presenter(move |_| {
+            assert_eq!(std::thread::current().id(), interface);
+            count.fetch_add(1, Ordering::Relaxed);
+        })
+    });
+    for n in 1..=2 {
+        win.paint(10 + n);
+        assert_eq!(count.load(Ordering::Relaxed), n);
+    }
     drop(handler);
 }

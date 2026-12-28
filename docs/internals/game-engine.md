@@ -71,8 +71,8 @@ later instead of handing it back, or a producer's loop would never end.
 Pins: `render_surface/free_answers_3894_tests.rs` (wgpu's no-op backend) and
 `shell/rinch_runtime/paint/free_answers_3894_tests.rs` (`gpu_`, lavapipe).
 
-**The presenter thread** (#3894, stage P3 of `docs/design/interface-threads.md`; off by default,
-`App::presenter_thread`, a process-wide choice in `shell/presenter_choice.rs`). With it a toplevel's
+**The presenter thread** (#3894, stages P3 and P4 of `docs/design/interface-threads.md`; off by default,
+`App::presenter_thread`, a process-wide choice in `shell/presenter_choice.rs`). With it a window's
 `WindowPresenter`, and so its `wgpu::Surface`, moves to a thread (`shell/presenter/thread.rs`):
 - **To the thread:** `Mailbox`, one place per message, the newest wins. Never call wgpu or the app,
   or drop a frame or texture, under its lock. **Back:** `Reports` (taken serial, lost, copies,
@@ -139,13 +139,44 @@ Pins: `render_surface/free_answers_3894_tests.rs` (wgpu's no-op backend) and
   Until then the composited frames of a window shown again wait behind the old one's, three at most.
   Only the end of the process waits (2 s at most). After a device loss the new surface waits for the old
   thread; `set_current_window_layer` makes the layer window after it, in line.
+- **The wait on Wayland** is for a frame callback or for mail, and only the callback wakes it for a
+  frame left in the mailbox. The event loop reads the connection too, so the callback can come
+  between the presenter's look at it and its wait: `WindowTarget::wait` then returns at once. Without
+  that the window kept its old picture until some other message (`callback_race_tests.rs`).
+- **Popups** (P4) have one each. An xdg popup must be destroyed before its parent, topmost first, and
+  before a new grab, so `Closing` knows whose popup each window is: one goes when its own thread has
+  ended and every popup above it has gone, an in-line window too. A new popup waits
+  (`popups::waits_for_old_popups`) for all closed ones, not only its parent's: a grab is the seat's.
+  A popup whose thread is stuck past the limit is not leaked while the app runs, since a leaked one
+  stays the topmost for good: it is kept (`OldPopups::Stuck`), new ones are refused with
+  `Dismissal::Failed`, and all is well again if the thread ends. After a device loss such a popup
+  closes instead of being made again. winit commits a popup's surface only when it makes it, so the
+  thread may own every later commit. An overlay that is no layer window is a toplevel here.
+- **Screenshots** are the presenter's (`Mailbox::capture`, 2 s, then an error): the newest interface
+  frame with the surfaces' newest, taken also while the window is minimised or a pacer is waited for.
+- **`on_frame_composited_on_presenter`** (`composited_frame/on_presenter.rs`): the interface thread's
+  `SentHandlers` list is shared with its main window's presenter, which runs it in `compose_into`,
+  after the submit and before the present. Under the list's lock the entries are only cloned; each
+  handler has a lock of its own, which also keeps two presenters (a window hidden and shown) apart,
+  and a `removed` flag for one cancelled in between. In line `hand_over_frame` merges both kinds by
+  their registration number; a copy goes to the interface's kind only.
 - **A panic** on the thread is resumed on the interface thread.
 - **Wayland:** the thread asks for its own frame callback on its own queue (`shell/presenter/wayland.rs`)
   where `frame_pacing` says to pace, and only it commits the surface: the interface passes
   `commit: false` for input regions, once the region's frame is taken, and sends `Commit`.
 - **Submits and configures** go through `gpu_submit`, like everything else.
 
-Pins: `shell/presenter/{thread,pacing,ring,stuck,cpu_frame}_tests.rs` (a target the test leads step by step),
+- **GPU time of a paint** (`paint_gpu_time.rs`; also without a presenter thread). Vello submits by
+  itself, so no pass of it can carry rinch's timestamps: each render is put between two submissions of
+  an empty pass with one. Work submitted before the first is done when it is written; work another
+  thread submits before the second would count, so `gate.rs`'s `Watch` says whether another thread
+  held or took a guard, and that paint is dropped. A paint has two spans at most, the split slices and
+  the picture, as uploads come between them. Four paints' answers may be out; one more is not
+  measured. The answer belongs to a `DeviceLife`, so a lost device's is never given.
+
+Pins: `composited_frame/on_presenter_tests.rs`, `paint_gpu_time/tests.rs`,
+`rinch_runtime/{closing_tests,popups_presented_3894_tests}.rs`,
+`shell/presenter/{thread,pacing,ring,stuck,cpu_frame,callback_race}_tests.rs` (a target the test leads step by step),
 `shell/rinch_runtime/{presenting,closing}_tests.rs` and
 `rinch_runtime/paint/surface_status_3894_tests.rs` (a fake OS window, wgpu's no-op backend), and
 `rinch_runtime/paint/{stuck,presenter_picture,cpu_frames}_3894_tests.rs` (`gpu_`, lavapipe). By hand:

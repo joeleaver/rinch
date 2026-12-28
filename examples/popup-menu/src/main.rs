@@ -14,6 +14,13 @@
 //! - `POPUP_FONT_WARMUP=0` turns the font warm-up off (`start`: at start)
 //!   ([`App::font_warmup`]); `POPUP_RENDERERS_KEPT=N` keeps N closed popups'
 //!   GPU renderers ([`App::popup_renderers_kept`]): for measuring them.
+//! - `POPUP_PRESENTER=1`, with the GPU renderer: a presenter thread for each
+//!   window that can have one ([`App::presenter_thread`]), the menus among
+//!   them; the bar as a layer surface has none. Each menu has a picture that
+//!   a thread of the app's draws, and a "Busy" row that blocks the interface
+//!   for 3 seconds: the picture goes on.
+//! - `POPUP_TOPLEVEL=1` makes the bar a window like any other, with a
+//!   presenter thread too.
 //! - `POPUP_SCRIPT=1` prints what happens (`POPUP …` lines: each popup's
 //!   placement and why it went), shows the tooltip at once, closes the bar
 //!   after `POPUP_SCRIPT_MS` (8000) ms and exits: what the live checks read.
@@ -75,6 +82,52 @@ fn told(name: &'static str) -> Option<Rc<dyn Fn(Dismissal)>> {
     Some(Rc::new(move |why| {
         eprintln!("POPUP dismissed {name} {why:?}")
     }))
+}
+
+fn presenter() -> bool {
+    std::env::var("POPUP_PRESENTER").is_ok()
+}
+
+/// A picture that changes 60 times a second, from a thread of its own.
+#[component]
+fn moving_picture() -> NodeHandle {
+    const SIZE: (u32, u32) = (160, 24);
+    let surface = create_render_surface();
+    let writer = surface.writer();
+    let (shown, hidden) = std::sync::mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        let mut pixels = vec![255; (SIZE.0 * SIZE.1 * 4) as usize];
+        let tick = std::time::Duration::from_millis(16);
+        let mut at = 0;
+        while hidden.recv_timeout(tick) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+            at = (at + 2) % SIZE.0;
+            for (i, pixel) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                let bar = (i as u32 % SIZE.0).abs_diff(at) < 8;
+                let color = if bar { [255, 210, 60] } else { [40, 60, 130] };
+                pixel[..3].copy_from_slice(&color);
+            }
+            writer.submit_frame(&pixels, SIZE.0, SIZE.1);
+        }
+    });
+    rinch::core::reactive::on_cleanup(move || drop(shown));
+    if scripted() {
+        let surface = surface.clone();
+        set_timeout(400, move || {
+            println!("POPUP picture {:?}", surface.status())
+        });
+    }
+    rsx! {
+        div {
+            style: "width: 160px; height: 24px; margin: 6px 14px;",
+            RenderSurface { surface: Some(surface) }
+        }
+    }
+}
+
+fn be_busy() {
+    println!("POPUP busy");
+    std::thread::sleep(std::time::Duration::from_secs(3));
+    println!("POPUP no longer busy");
 }
 
 /// One menu: `items` rows; a row named with a trailing "▸" opens the next
@@ -139,6 +192,10 @@ fn menu_content(level: u32, depth: u32) -> impl FnOnce(&mut RenderScope) -> Node
                     }
                 }
                 div { style: row, onclick: activate("Quit"), "Quit" }
+                if presenter() {
+                    div { style: row, onclick: be_busy, "Busy" }
+                    {moving_picture(__scope)}
+                }
             }
         }
     }
@@ -280,20 +337,22 @@ fn main() {
     } else {
         LayerAnchor::BOTTOM
     };
-    App::new(bar)
+    let app = App::new(bar)
         .window_props(WindowProps {
             title: "Popup menu".into(),
             width: 800,
             height: BAR,
             borderless: true,
             app_id: Some("rinch-popup-menu".into()),
-            wayland_layer: Some(LayerSurface {
-                anchor: edge | LayerAnchor::LEFT | LayerAnchor::RIGHT,
-                exclusive_zone: LayerExclusiveZone::Reserve(BAR),
-                compositor_size: LayerAxes::WIDTH,
-                keyboard: LayerKeyboard::None,
-                ..Default::default()
-            }),
+            wayland_layer: std::env::var("POPUP_TOPLEVEL")
+                .is_err()
+                .then(|| LayerSurface {
+                    anchor: edge | LayerAnchor::LEFT | LayerAnchor::RIGHT,
+                    exclusive_zone: LayerExclusiveZone::Reserve(BAR),
+                    compositor_size: LayerAxes::WIDTH,
+                    keyboard: LayerKeyboard::None,
+                    ..Default::default()
+                }),
             ..Default::default()
         })
         .font_warmup(match std::env::var("POPUP_FONT_WARMUP").as_deref() {
@@ -306,6 +365,8 @@ fn main() {
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(rinch::popup::DEFAULT_RENDERERS_KEPT),
-        )
-        .run();
+        );
+    #[cfg(feature = "gpu")]
+    let app = app.presenter_thread(presenter());
+    app.run();
 }

@@ -43,11 +43,7 @@ impl ShellWindow {
     /// the app asked for that and the window can. After [`Self::window`] and
     /// the renderer are there, before the first paint.
     pub(super) fn start_presenting(&mut self) {
-        // A popup is always in line: it has to be gone at once when it closes,
-        // or the compositor refuses the next one of its parent.
-        if !presenter_threads_wanted()
-            || crate::window_handle::with_popup(self.handle, |_| ()).is_some()
-        {
+        if !presenter_threads_wanted() {
             return;
         }
         let Some(window) = &self.window else {
@@ -64,13 +60,14 @@ impl ShellWindow {
             return;
         }
         // Only the main window hands its frames over (#2215).
-        let copies = (!self.app.own_window_facts).then(crate::composited_frame::handlers_wanted);
+        let handlers =
+            (!self.app.own_window_facts).then(crate::composited_frame::presenter_handlers);
         let wake = Box::new(|| {
             if let Some(proxy) = GLOBAL_PROXY.get() {
                 proxy.wake_up();
             }
         });
-        renderer.start_presenter(Some(&*window.window), copies, wake);
+        renderer.start_presenter(Some(&*window.window), handlers, wake);
         if let Some(thread) = &renderer.thread {
             if self.app.is_hidden() && !presenters::event_thread_tells_presenters() {
                 thread.mailbox().set_visible(false);
@@ -100,25 +97,39 @@ impl ShellWindow {
         stopping.or_else(|| self.presenting.replaced.take().map(|(old, _)| old))
     }
 
-    /// Part with the OS window, if a presenter thread has its surface: it is
-    /// off the screen where the system can do that, and dropped by
-    /// [`closing`] once the thread has ended. Any other window stays.
+    /// Part with the OS window, if a presenter thread has its surface, or that
+    /// of a popup which has to go first: it is off the screen where the system
+    /// can do that, and dropped by [`closing`] in its turn. Any other window
+    /// stays.
     pub(super) fn let_window_go(&mut self) {
         let since = self.presenting.replaced.as_ref().map(|(_, since)| *since);
-        let Some(presenter) = self.stop_presenting() else {
-            return;
-        };
+        let popup_of = crate::window_handle::with_popup(self.handle, |p| p.parent);
+        let presenter = self.stop_presenting();
+        if presenter.is_none() {
+            if !closing::popups_go_before(self.handle, popup_of.is_some()) {
+                return;
+            }
+            // Its surface is this thread's, and goes before it.
+            if let Some(renderer) = &mut self.renderer {
+                renderer.detach_surface();
+            }
+            drop(self.soft_renderer.take());
+        }
         let Some(window) = self.window.take() else {
             // It ends before the renderer it came from is used again.
-            presenter.wait_ended(PRESENTER_LIMIT);
+            if let Some(presenter) = presenter {
+                presenter.wait_ended(PRESENTER_LIMIT);
+            }
             return;
         };
         window.raw().set_visible(false);
         closing::add(Closing {
             handle: self.handle,
+            popup_of,
             window,
             presenter,
             since: since.unwrap_or_else(Instant::now),
+            given_up: false,
             device: self
                 .renderer
                 .as_ref()
@@ -188,7 +199,7 @@ impl ShellWindow {
             let Some(copy) = reports.next_copy() else {
                 return;
             };
-            crate::composited_frame::hand_over_frame(
+            crate::composited_frame::hand_over_copy(
                 &renderer.device,
                 &renderer.queue,
                 &copy.texture,
@@ -277,7 +288,10 @@ impl RinchRuntime {
     /// [`Self::service_presenters`] without the event loop: answers the
     /// windows to make again now.
     pub(super) fn settle_presenters(&mut self) -> Vec<WindowRole> {
-        closing::settle(Instant::now());
+        if closing::settle(Instant::now()) {
+            // The next one is made a turn later, as after any popup's close.
+            self.note_popup_window_gone();
+        }
         for role in self.roles() {
             self.w(role).hear_presenter();
         }
@@ -306,7 +320,7 @@ pub(super) fn deliver_last_copies(
     while !life.is_lost()
         && let Some(copy) = presenter.reports().next_copy()
     {
-        crate::composited_frame::hand_over_frame(device, queue, &copy.texture, copy.alpha);
+        crate::composited_frame::hand_over_copy(device, queue, &copy.texture, copy.alpha);
     }
 }
 

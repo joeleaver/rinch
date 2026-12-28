@@ -244,6 +244,7 @@ impl WgpuRenderer {
             held: false,
             life,
             in_flight: Default::default(),
+            paint_timer: Default::default(),
         })
     }
 
@@ -457,6 +458,7 @@ impl WgpuRenderer {
             held: false,
             life,
             in_flight: Default::default(),
+            paint_timer: Default::default(),
         })
     }
 
@@ -526,6 +528,7 @@ impl WgpuRenderer {
             held: false,
             life,
             in_flight: Default::default(),
+            paint_timer: Default::default(),
         }
     }
 

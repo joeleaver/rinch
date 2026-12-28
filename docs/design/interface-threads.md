@@ -1,9 +1,8 @@
 # Interface, event and presenter threads (#3893, #3894)
 
-**Status:** design, 2026-12-27, being built from [Stages](#stages). P1 to P3
-and E1 to E4 are built, and half of P4 (CPU frames, pace and status; not popups, the
-presenter's hook and screenshots): the picture can be shown from a thread of its own,
-and on Linux the interface can run on one too.
+**Status:** design, 2026-12-27, being built from [Stages](#stages). P1 to P4
+and E1 to E4 are built: the picture can be shown from a thread of its own, and on
+Linux the interface can run on one too.
 
 Related: #3891 (a guard around configure and submit) and #3895 (several
 interface threads), both merged; `windowing-layer.md` (stage 0's seam);
@@ -905,7 +904,7 @@ guide, and leaves every perf baseline unchanged unless stated.
   - A new surface after a lost device is tried again until the old presenter has ended;
     if it does not in 2 s, the window is leaked and made again.
 
-### P4. Pace, status, remaining windows (half built)
+### P4. Pace, status, remaining windows (built)
 
 - **Files:** `shell/presenter/{pacing,uploads}.rs`,
   `render_surface/{component,writer,frames}.rs`, `split_frame/mod.rs`,
@@ -957,10 +956,31 @@ guide, and leaves every perf baseline unchanged unless stated.
     player takes them out of libmpv on the interface thread (`MpvPlayer::poll_updates`).
   - **`pace` is a new public field** of `RenderSurface` and `GameViewport`. A literal of
     either written outside `rsx!` without `..Default::default()` no longer compiles.
-- **Not built yet:** presenters for popups, the check of overlays that are not layer
-  windows, screenshots of every window through its presenter,
-  `on_frame_composited_on_presenter`, and the "done when" above. Until then a popup is
-  presented in line, and its surfaces say `InScene(NoPresenterThread)`.
+- **Built: popups, the presenter's hook, screenshots.** `docs/internals/game-engine.md`,
+  "The presenter thread". Different from the plan above:
+  - *Closing* has an order of its own, in `rinch_runtime/closing.rs`: a popup's window goes
+    after the popups above it and before its parent, and a new popup waits until those of
+    all closed popups are gone, because a menu's grab is the seat's.
+  - A popup whose presenter does not end in 2 s is **not leaked**, as other windows are:
+    left on the screen it would stay the topmost popup, and the compositor would end the
+    app at the next one. It is kept, new popups are refused with `Dismissal::Failed`, and
+    they open again once its thread has ended.
+  - Popups of a layer window have presenters though the layer window itself has none.
+  - An overlay that is not a layer window is an ordinary toplevel, and needed only a test.
+  - `on_frame_composited_on_presenter` is the main window's only, as `on_frame_composited`
+    is. Its handlers are a list shared with the presenter, not part of the message.
+    A panic in one ends the app.
+  - A frame callback that came just before the presenter's wait left the newest frame in
+    the mailbox, and the window on its old picture, until some other message. This was in
+    P3 too, and a run of ui-zoo-desktop found it.
+- **Added: the GPU time of the interface's paints** (`paint_gpu_time.rs`), which "GPU time"
+  under [The result](#the-result) leaves an app to wonder about.
+  `App::measure_paint_gpu_time(true)`, and `rinch::paint_gpu_time()` from any thread. A paint
+  during which another thread submitted is not measured; `TIMESTAMP_QUERY` is needed.
+- **Checked:** ui-zoo-desktop in headless sway on lavapipe, its opened drawer and eleven of its
+  pages: every pixel as in line. `examples/popup-menu` with `POPUP_PRESENTER=1` in headless
+  sway and KWin: the same events in the same order as in line, and a menu's surface going on
+  while the interface is stuck.
 
 ### E1. Raw input, on one thread (built)
 

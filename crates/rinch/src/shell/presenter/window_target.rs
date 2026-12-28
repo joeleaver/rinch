@@ -115,11 +115,17 @@ impl Target for WindowTarget {
     }
 
     fn wait(&mut self, mailbox: &Mailbox, with_frame: bool, until: Option<Instant>) {
+        // Still outstanding when `ready` last looked, which is what the caller's
+        // `with_frame` and `until` go by.
         #[cfg(freedesktop)]
-        if self.awaits_callback()
-            && let Some(wayland) = &mut self.wayland
-        {
-            wayland.wait(until);
+        if self.presenter.pacing.gate.awaiting && self.wayland.is_some() {
+            // Come since then (the event loop reads the connection too): the
+            // caller looks again, for a frame it has left in the mailbox.
+            if self.awaits_callback()
+                && let Some(wayland) = &mut self.wayland
+            {
+                wayland.wait(until);
+            }
             return;
         }
         mailbox.wait(with_frame, until);

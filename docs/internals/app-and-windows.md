@@ -2634,6 +2634,8 @@ switch at once.
     (`PopupState::closed_this_turn`) defers a new one to the next
     (`popups_end_of_turn`, at the end of `about_to_wait`, re-sends its
     `OpenWindow`): winit has no close-and-reopen in one iteration (#4834).
+    With presenter threads it waits until the closed popups' windows are gone
+    (`waits_for_old_popups`; `game-engine.md`, "The presenter thread").
   - An `OpenWindow` for a popup no longer pending (made, closed, the keyboard
     wait's late one) does nothing.
   - `max_size: None` becomes the parent output's logical size
@@ -2714,7 +2716,15 @@ switch at once.
   open closing the submenu then the menu (`ParentClosed`) with no protocol
   error, `keyboard_via_parent` raising and restoring. On KWin (6.6, virtual,
   no pointer input) only tooltips: placed, flipped at both edges
-  (`POPUP_TIP_FLIP=1`), closed with the bar.
+  (`POPUP_TIP_FLIP=1`), closed with the bar. With a presenter thread for each
+  menu (`--features gpu`, `POPUP_PRESENTER=1`, `RINCH_RENDERER=gpu`, on
+  lavapipe; #3894), on sway and on KWin with fake input: three nested menus
+  closed one by one with Escape, all at once by a press outside, by an item
+  and with the bar; presses and Escape within milliseconds of each other,
+  through the bar's keyboard too (`POPUP_KEYBOARD=1`); and the interface stuck
+  for 3 s (the "Busy" row) with a submenu open, dismissed by the compositor
+  meanwhile or not. The `POPUP …` lines are those of a run in line, and on
+  sway the menus' pictures went on.
 - **Not in stage 1:** the rsx `Popup { … }` element (a follow-up), portals
   into the content box (decision D: what a component appends to `<body>`
   stays outside the measured box), any component default (decision A),

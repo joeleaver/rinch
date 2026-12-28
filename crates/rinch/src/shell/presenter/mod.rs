@@ -26,6 +26,8 @@ use super::frame_upload::FrameUploader;
 use super::split_compositor::SplitCompositor;
 use crate::device_life::DeviceLife;
 
+#[cfg(all(test, freedesktop))]
+mod callback_race_tests;
 mod compose;
 #[cfg(test)]
 mod cpu_frame_tests;
@@ -58,7 +60,7 @@ mod window_target;
 
 use frame_copies::FrameCopier;
 #[cfg(test)]
-pub(crate) use handle::EndIt;
+pub(crate) use handle::{EndIt, NO_THREADS};
 pub(crate) use handle::{PRESENTER_LIMIT, PresenterThread, StoppingPresenter, resume_panic};
 pub(crate) use mailbox::{Mailbox, Reports};
 pub(crate) use present::{FrameWork, Outcome};
@@ -103,9 +105,11 @@ pub(crate) struct WindowPresenter {
     /// `on_frame_composited` handlers (#2215): the app's window, not the
     /// DevTools window.
     pub(crate) hands_over_frames: bool,
-    /// On a presenter thread, in place of [`Self::hands_over_frames`]: the
-    /// handlers run on the interface thread.
-    copier: Option<FrameCopier>,
+    /// On a presenter thread, in place of [`Self::hands_over_frames`]: these
+    /// run on the interface thread.
+    pub(crate) copier: Option<FrameCopier>,
+    /// And these on the presenter's.
+    pub(crate) handlers: Option<Arc<crate::composited_frame::SentHandlers>>,
     /// The window presented to and whether a frame callback is outstanding
     /// there (#2669): see [`super::frame_pacing`].
     pub(crate) pacing: FramePacing,
@@ -146,6 +150,7 @@ impl WindowPresenter {
             composited_texture: None,
             hands_over_frames: false,
             copier: None,
+            handlers: None,
             pacing: FramePacing::default(),
             #[cfg(test)]
             stand_in: None,

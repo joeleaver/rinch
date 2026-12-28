@@ -209,3 +209,23 @@ fn everything_goes_through_the_gate() {
     assert!(configures >= 6, "the known configures: {configures}");
     assert!(submits >= 9, "the known submits: {submits}");
 }
+
+/// A watch sees the guards of other threads, held already or taken while it
+/// lasts, and not its own thread's.
+#[cfg(feature = "gpu-renderer")]
+#[test]
+fn a_watch_sees_only_other_threads() {
+    static GATE: Gate = Gate::new();
+    let watch = GATE.watch();
+    drop(GATE.enter());
+    assert!(!watch.saw_others());
+    std::thread::spawn(|| drop(GATE.enter())).join().unwrap();
+    assert!(watch.saw_others());
+    drop(watch);
+    let _mine = GATE.enter();
+    let watch = GATE.watch();
+    assert!(!watch.saw_others(), "a new watch");
+    drop(watch);
+    let watch = std::thread::spawn(|| GATE.watch().saw_others());
+    assert!(watch.join().unwrap(), "held from before");
+}

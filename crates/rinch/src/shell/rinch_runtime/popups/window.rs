@@ -114,6 +114,8 @@ impl ShellWindow {
                 window_arc.request_redraw();
             }),
         );
+        #[cfg(feature = "gpu-renderer")]
+        self.start_presenting();
         // A tooltip takes no pointer input: its empty region goes with its
         // first frame.
         self.input_region = self

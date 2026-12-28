@@ -31,8 +31,8 @@ pub enum SurfaceStatus {
 pub enum InSceneReason {
     /// The window has no presenter thread: the app did not ask for one
     /// (`App::presenter_thread`), or the window cannot have one (the software
-    /// renderer, a popup, a layer surface), or its GPU device was lost and it
-    /// has none yet. Always so for a `RenderSurface` in an embedded context, on
+    /// renderer, a layer surface), or its GPU device was lost and it has none
+    /// yet. Always so for a `RenderSurface` in an embedded context, on
     /// Android and on the web, where the browser shows the canvas.
     NoPresenterThread,
     /// A render callback, which runs on the interface thread, draws it
