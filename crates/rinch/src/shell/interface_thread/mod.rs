@@ -123,7 +123,10 @@ pub(crate) fn is_here() -> bool {
 }
 
 /// Whether this process has an interface thread now, whoever asks.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code, reason = "macOS dialogs"))]
+#[cfg_attr(
+    not(feature = "file-dialogs"),
+    allow(dead_code, reason = "a message dialog asks")
+)]
 pub(crate) fn is_anywhere() -> bool {
     APART.load(Ordering::Acquire)
 }
@@ -225,6 +228,7 @@ where
         move || waker.wake()
     });
     let _apart = Apart::begin();
+    let _closed = CloseAtEnd(queue);
     let interface = std::thread::Builder::new()
         .name("rinch-interface".into())
         .stack_size(STACK)
@@ -256,6 +260,16 @@ where
         }
     };
     outcome.unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+}
+
+/// Closes the queue however the event thread's part ends, a panic before the
+/// loop included: what the interface's thread still asks would wait for ever.
+struct CloseAtEnd(&'static Queue);
+
+impl Drop for CloseAtEnd {
+    fn drop(&mut self) {
+        self.0.close();
+    }
 }
 
 /// Run `event_loop` for the interface, until both are over.

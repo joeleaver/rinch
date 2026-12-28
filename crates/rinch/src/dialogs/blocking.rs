@@ -49,10 +49,15 @@ fn show_on<R: Send + 'static>(
 /// rfd's own blocking one stops it until the user answers, run loop and all,
 /// and with it the event thread.
 pub(super) fn spares_the_main_thread() -> bool {
+    spares_on(cfg!(target_os = "macos"))
+}
+
+pub(crate) fn spares_on(macos: bool) -> bool {
     #[cfg(feature = "windowing")]
-    return cfg!(target_os = "macos") && crate::shell::interface_thread::is_anywhere();
+    let apart = crate::shell::interface_thread::is_anywhere();
     #[cfg(not(feature = "windowing"))]
-    false
+    let apart = false;
+    macos && apart
 }
 
 #[cfg(all(test, feature = "windowing"))]

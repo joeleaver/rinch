@@ -74,6 +74,41 @@ fn every_thread_knows_of_the_interface_thread_while_it_runs() {
     assert_eq!(heard.recv(), Ok(true));
 }
 
+#[cfg(feature = "file-dialogs")]
+#[test]
+fn a_workers_message_dialog_spares_the_main_thread_on_macos() {
+    use crate::dialogs::blocking::spares_on;
+    let (said, heard) = channel();
+    build_only(move || {
+        let worker = std::thread::spawn(|| (spares_on(true), spares_on(false)));
+        said.send(worker.join().unwrap()).unwrap();
+    });
+    assert_eq!(heard.recv(), Ok((true, false)));
+}
+
+/// What was sent while the loop was made is looked for once it runs, and what
+/// is sent later wakes it.
+#[test]
+fn the_waker_turns_to_the_loop() {
+    #[derive(Debug)]
+    struct Woken(std::sync::mpsc::Sender<()>);
+    impl EventLoopProxyProvider for Woken {
+        fn wake_up(&self) {
+            self.0.send(()).unwrap();
+        }
+    }
+    let (main, asked) = channel();
+    let (woken, wakes) = channel();
+    let waker = start::Waker::new(main);
+    waker.wake();
+    assert!(matches!(asked.try_recv(), Ok(start::FromInterface::Look)));
+    waker.wakes_loop(EventLoopProxy::new(Arc::new(Woken(woken))));
+    assert_eq!(wakes.try_iter().count(), 1);
+    waker.wake();
+    assert_eq!(wakes.try_iter().count(), 1);
+    assert!(asked.try_recv().is_err(), "nobody listens there any more");
+}
+
 /// The native bar is built before the loop, and must be on the thread that
 /// attaches it.
 #[cfg(feature = "native-menus")]

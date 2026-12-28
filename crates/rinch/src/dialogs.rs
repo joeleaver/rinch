@@ -77,7 +77,7 @@
 pub use native::*;
 
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
-mod blocking;
+pub(crate) mod blocking;
 
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 pub(crate) mod portal_runtime;
