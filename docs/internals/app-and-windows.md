@@ -1469,10 +1469,10 @@ graphics driver apart under the interface that still uses it.
 **Refusals, on the GPU renderer.** `layer_shell/refusal.rs`: every layer window, at the
 three places one can be asked for (the main window, `open_window`,
 `set_current_window_layer`), only where the compositor has a layer shell;
-`window_roles().layer_shell` is `false`. Popups: `popup::set_supported(false)`, until a
-popup has a presenter thread. Both ask `renderer::windows_want_gpu`: the build has
-`gpu-renderer`, and the choice is not `Software` or the app set the device up itself. The
-software renderer has both: winit's commits on the event thread may fall anywhere among
+`window_roles().layer_shell` is `false`. It asks `renderer::windows_want_gpu`: the build has
+`gpu-renderer`, and the choice is not `Software` or the app set the device up itself. Popups
+are not refused: each has a presenter thread. The
+software renderer has layer windows: winit's commits on the event thread may fall anywhere among
 its requests, since a shared-memory buffer carries no sync points.
 
 **What must be in a frame's own commit is waited for.** A posted request can reach the
@@ -1522,6 +1522,14 @@ command and the same test runs that way. `POPUP_INTERFACE_THREAD=1` does it for 
 ways with the software renderer: activation tokens and raising (sway, KWin), focus and an input
 method (sway, labwc), first-frame scale and input regions (sway), layer surfaces (KWin),
 geometry over hides (Xvfb, KWin), popup menus (sway, labwc, KWin).
+
+GPU popups the same day, on lavapipe, in headless sway and KWin (`RINCH_RENDERER=gpu
+POPUP_TOPLEVEL=1 POPUP_PRESENTER=1 POPUP_INTERFACE_THREAD=1`, with `scripts/popup-input`): a menu, a
+submenu and one on that; Escape closing the topmost only; a press on the button closing the
+chain; 10 rounds of two opens each with a press right after each close; 16 menus closed by Escape,
+half of them opened while the last one was closing; and the interface stuck for 3 s with a menu open,
+where its picture went on (seen in sway), an Escape waited and then closed it, and a press outside the
+app closed it (`Dismissal::System`) once the interface was back. No protocol error.
 
 **Accessibility with the tray or `file-dialogs` in one build** (an interface thread or not): `ksni` and
 rfd put the build's zbus in its tokio mode, and `accesskit_unix`, built for async-io, then panics on its

@@ -26,6 +26,8 @@ pub(super) const ENTER_WAIT: Duration = Duration::from_secs(1);
 pub(super) struct Gate {
     state: Mutex<State>,
     changed: Condvar,
+    /// [`CONFIGURE_WAIT`], but for a test.
+    configure_wait: Duration,
 }
 
 /// The threads at the gate, one entry for each time a thread entered.
@@ -74,6 +76,16 @@ impl Gate {
                 watching: Vec::new(),
             }),
             changed: Condvar::new(),
+            configure_wait: CONFIGURE_WAIT,
+        }
+    }
+
+    /// One whose configures wait for guards as long as it takes.
+    #[cfg(test)]
+    pub(super) fn without_configure_limit() -> Self {
+        Self {
+            configure_wait: Duration::MAX,
+            ..Self::new()
         }
     }
 
@@ -139,7 +151,7 @@ impl Gate {
         state.waiting_to_configure.push(me);
         // This thread's own guards no longer count: another may go now.
         self.changed.notify_all();
-        let mut state = self.wait(state, CONFIGURE_WAIT, |s| s.keeps_out_configure(me));
+        let mut state = self.wait(state, self.configure_wait, |s| s.keeps_out_configure(me));
         leave(&mut state.waiting_to_configure, me);
         state.configuring.push(me);
         Configuring { gate: self, me }

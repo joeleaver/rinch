@@ -1,7 +1,7 @@
 # Interface, event and presenter threads (#3893, #3894)
 
 **Status:** design, 2026-12-27, being built from [Stages](#stages). P1 to P4
-and E1 to E4 are built: the picture can be shown from a thread of its own, and on
+and E1 to E5 are built: the picture can be shown from a thread of its own, and on
 Linux the interface can run on one too.
 
 Related: #3891 (a guard around configure and submit) and #3895 (several
@@ -1078,8 +1078,8 @@ guide, and leaves every perf baseline unchanged unless stated.
   - File drags are answered on the event thread. With the interface answering, a drop right
     after the drag was accepted lost its files, and a pointer that came to rest was refused.
   - Overlays, layer windows and popups are made with the software renderer.
-  - GPU popups stay refused until a popup has a presenter thread (#3894). What is left then
-    is the condition in `app_handler.rs`.
+  - GPU popups were refused until P4's popups with a presenter thread were merged with
+    this stage; now they are made too.
   - Found by the live tests: an input region that missed its frame, and a
     content-sized window that showed its new content once at the old size. The interface
     now waits for the event thread at both.

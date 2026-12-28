@@ -229,14 +229,17 @@ fn the_software_renderer_has_them() {
     }
 }
 
-/// A GPU popup would be presented on the interface's thread.
+/// The GPU renderer has popups all the same: each is presented by a thread of
+/// its own, which a layer window cannot be.
 #[cfg(feature = "gpu-renderer")]
 #[test]
-fn the_gpu_renderer_has_no_popups() {
+fn the_gpu_renderer_has_popups() {
     renderer(Renderer::Auto);
-    let desktop = FakeDesktop::start(Backend::Wayland, LAYER_SHELL);
-    let _runtime = started(&desktop);
-    assert!(!crate::popup::popups_supported());
+    for (backend, has) in [(Backend::Wayland, true), (Backend::X11, false)] {
+        let desktop = FakeDesktop::start(backend, LAYER_SHELL);
+        let _runtime = started(&desktop);
+        assert_eq!(crate::popup::popups_supported(), has, "{backend:?}");
+    }
 }
 
 /// An app that set the GPU up itself presents on it even when it asks for the
@@ -257,7 +260,7 @@ fn a_gpu_of_the_apps_own_counts_whatever_the_choice() {
             assert!(refusal(&props, &desktop.event_loop).is_some());
         }
         let _runtime = started(&desktop);
-        assert!(!crate::popup::popups_supported());
+        assert!(crate::popup::popups_supported());
         return;
     }
     let name = concat!(

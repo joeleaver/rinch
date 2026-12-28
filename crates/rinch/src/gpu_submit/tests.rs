@@ -114,35 +114,41 @@ fn a_thread_never_waits_for_itself() {
     configured.recv().unwrap();
 }
 
-/// Two threads that each hold a guard and configure: neither waits for the
-/// other's guard, and they do not configure at the same time.
+/// Two threads that each hold a guard and configure: the first does not wait
+/// for the guard of the second, which waits here too, and the second goes
+/// once the first has let go of its own. No limit ends a wait here, so that a
+/// slow machine cannot pass for a wait: two that did wait for each other
+/// would never be done. ([`every_wait_ends`] has the limit.)
 #[test]
 fn two_threads_configure_under_guards_one_after_the_other() {
-    let gate = Arc::new(Gate::new());
-    let at_once = Arc::new(AtomicUsize::new(0));
+    let gate = Arc::new(Gate::without_configure_limit());
+    let at_it = Arc::new(AtomicUsize::new(0));
     let ready = Arc::new(std::sync::Barrier::new(2));
-    let start = Instant::now();
     let threads: Vec<_> = (0..2)
         .map(|_| {
-            let (gate, at_once, ready) = (gate.clone(), at_once.clone(), ready.clone());
-            thread::spawn(move || {
-                let _hold = gate.enter();
+            let (gate, at_it, ready) = (gate.clone(), at_it.clone(), ready.clone());
+            on_thread(move || {
+                let hold = gate.enter();
+                // Both hold a guard before either configures.
                 ready.wait();
                 let alone = gate.configure();
-                let others = at_once.fetch_add(1, Ordering::SeqCst);
+                let others = at_it.fetch_add(1, Ordering::SeqCst);
                 thread::sleep(Duration::from_millis(20));
-                at_once.fetch_sub(1, Ordering::SeqCst);
                 drop(alone);
-                // Both still hold their guards here.
-                ready.wait();
+                // It may submit under its guard still.
+                thread::sleep(Duration::from_millis(20));
+                at_it.fetch_sub(1, Ordering::SeqCst);
+                drop(hold);
                 others
             })
         })
         .collect();
-    let others: Vec<_> = threads.into_iter().map(|t| t.join().unwrap()).collect();
-    assert_eq!(others, [0, 0], "one at a time");
-    // The second waits out the first one's guard, no longer its limit.
-    assert!(start.elapsed() < CONFIGURE_WAIT + 4 * MOMENT);
+    for others in threads {
+        let others = others
+            .recv_timeout(Duration::from_secs(60))
+            .expect("the first does not wait for the second's guard");
+        assert_eq!(others, 0, "one at a time");
+    }
 }
 
 /// A guard whose thread waits for the configuring one: both go on.

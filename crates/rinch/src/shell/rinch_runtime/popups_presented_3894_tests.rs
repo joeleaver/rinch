@@ -27,6 +27,8 @@ struct OsWindow(Weak<Mutex<FakePlace>>);
 
 impl OsWindow {
     fn is_there(&self) -> bool {
+        // Over two threads the window goes on the other, when it gets to it.
+        let _ = crate::shell::event_host::ask_event_thread(|_| ());
         self.0.strong_count() > 0
     }
 }
@@ -302,3 +304,13 @@ fn a_close_at_the_end_of_a_turn_arms_its_wake() {
     drop(runtime);
     crate::popup::set_supported(false);
 }
+
+// The same with an interface thread (#3893): what it holds are stand-ins, and
+// the windows are the event thread's.
+crate::shell::event_host::test_host::over_host_window!(
+    the_next_popup_waits_until_the_old_ones_are_gone,
+    popups_are_refused_while_one_is_stuck,
+    a_window_in_line_goes_after_its_popups,
+    a_popup_stuck_after_a_device_loss_closes,
+    a_close_at_the_end_of_a_turn_arms_its_wake,
+);
