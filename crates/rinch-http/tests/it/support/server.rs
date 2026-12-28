@@ -31,23 +31,28 @@ impl Server {
     /// Call `serve` with the head of each request and its connection. Its
     /// writes may fail: the client is free to go.
     pub fn serving(serve: impl Fn(&str, &mut TcpStream) + Send + Sync + 'static) -> Self {
+        Self::raw(move |mut stream| {
+            while let Some(head) = read_head(&mut stream) {
+                serve(&head, &mut stream);
+            }
+        })
+    }
+
+    /// Call `serve` with each connection.
+    pub fn raw(serve: impl Fn(TcpStream) + Send + Sync + 'static) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let seen = Arc::new(Seen::default());
         let (s, serve) = (seen.clone(), Arc::new(serve));
         std::thread::spawn(move || {
             for stream in listener.incoming() {
-                let mut stream = stream.unwrap();
+                let stream = stream.unwrap();
                 if let Ok(peer) = stream.peer_addr() {
                     s.peers.lock().unwrap().push(peer);
                     s.more.notify_all();
                 }
                 let serve = serve.clone();
-                std::thread::spawn(move || {
-                    while let Some(head) = read_head(&mut stream) {
-                        serve(&head, &mut stream);
-                    }
-                });
+                std::thread::spawn(move || serve(stream));
             }
         });
         Self {
@@ -80,16 +85,8 @@ impl Server {
 
 /// The head of the next request, once its body has been read too. `None` once
 /// the client has gone.
-fn read_head(stream: &mut TcpStream) -> Option<String> {
-    let mut head = Vec::new();
-    let mut byte = [0];
-    while !head.ends_with(b"\r\n\r\n") {
-        if stream.read(&mut byte).ok()? == 0 {
-            return None;
-        }
-        head.push(byte[0]);
-    }
-    let head = String::from_utf8_lossy(&head).into_owned();
+pub fn read_head(stream: &mut impl Read) -> Option<String> {
+    let head = read_head_only(stream)?;
     let length = head
         .lines()
         .find_map(|l| {
@@ -101,6 +98,19 @@ fn read_head(stream: &mut TcpStream) -> Option<String> {
         .unwrap_or(0);
     stream.read_exact(&mut vec![0; length]).ok()?;
     Some(head)
+}
+
+/// [`read_head`] with the body still to be read.
+pub fn read_head_only(stream: &mut impl Read) -> Option<String> {
+    let mut head = Vec::new();
+    let mut byte = [0];
+    while !head.ends_with(b"\r\n\r\n") {
+        if stream.read(&mut byte).ok()? == 0 {
+            return None;
+        }
+        head.push(byte[0]);
+    }
+    Some(String::from_utf8_lossy(&head).into_owned())
 }
 
 /// An answer with `head`, a status line and headers, and `body`.

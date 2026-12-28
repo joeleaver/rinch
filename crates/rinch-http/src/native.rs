@@ -20,6 +20,8 @@ mod limited;
 #[cfg(test)]
 mod test_net;
 #[cfg(test)]
+mod test_tls;
+#[cfg(test)]
 mod tests;
 mod times;
 
@@ -113,7 +115,11 @@ fn agent_for(credentials: Credentials) -> ureq::Agent {
 }
 
 fn agent_config() -> ureq::config::Config {
+    let tls = ureq::tls::TlsConfig::builder();
+    #[cfg(test)]
+    let tls = tls.root_certs(test_tls::roots());
     ureq::config::Config::builder()
+        .tls_config(tls.build())
         // Do NOT treat non-2xx as an error: a 404/500 with a body round-trips into
         // `Ok(Response { .. })` so callers can read error JSON out of 4xx/5xx bodies.
         .http_status_as_error(false)

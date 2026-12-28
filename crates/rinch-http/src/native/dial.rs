@@ -341,6 +341,7 @@ impl<In: Transport> Connector<In> for OwnTcp {
             silence: dial.patience.silence,
             connecting,
             from_pool: false,
+            silent: false,
             read_limit: None,
             write_limit: None,
         })))
@@ -491,6 +492,18 @@ const WRITE_AT_ONCE: usize = if cfg!(any(windows, target_os = "linux", target_os
     2048
 };
 
+/// How often a write looks whether anything moved, in one [`Patience::silence`].
+///
+/// Elsewhere than on Windows a write that waits says too little: with room for
+/// a part it takes that, waits its whole limit for the rest and then answers
+/// with the part, as if that had just gone. So each waits for a short time only,
+/// and the silence is counted here. A server that stops is thus given up at most
+/// a few looks late.
+///
+/// On Windows a write waits until all of it is taken, and the connection is of
+/// no use once its limit has passed: it has the whole silence at once.
+const LOOKS: u32 = if cfg!(windows) { 1 } else { 20 };
+
 struct OwnStream {
     socket: Arc<Socket>,
     buffers: LazyBuffers,
@@ -501,6 +514,9 @@ struct OwnStream {
     connecting: Connecting,
     /// Kept from an earlier request, and not yet used by the next.
     from_pool: bool,
+    /// Given up for its silence. It is not waited for again: `rustls` tries a
+    /// failed write a second time and says nothing of the first.
+    silent: bool,
     /// The socket's own limits, as last set.
     read_limit: Option<Duration>,
     write_limit: Option<Duration>,
@@ -508,7 +524,8 @@ struct OwnStream {
 
 impl OwnStream {
     /// How long the next step may wait, and what it is called if that passes.
-    fn wait(&self, asked: NextTimeout) -> Result<(Duration, Missed), Error> {
+    /// `quiet` is how long nothing has moved already.
+    fn wait(&mut self, asked: NextTimeout, quiet: Duration) -> Result<(Duration, Missed), Error> {
         let until = match self.deadline {
             Some(at) => Some(Until {
                 at,
@@ -518,13 +535,26 @@ impl OwnStream {
         };
         let (left, missed) = match until {
             Some(until) => (until.left()?, until.missed),
-            None => (self.silence, Missed::Silence(self.silence)),
+            None => {
+                let missed = Missed::Silence(self.silence);
+                self.silent |= quiet >= self.silence;
+                if self.silent {
+                    return Err(missed.into());
+                }
+                (self.silence - quiet, missed)
+            }
         };
         // `ureq`'s wait for a `100 Continue`.
         Ok(match asked.not_zero() {
             Some(span) if *span < left => (*span, Missed::Asked(asked.reason)),
             _ => (left, missed),
         })
+    }
+
+    /// The error for a wait that ran out.
+    fn missed(&mut self, missed: Missed) -> Error {
+        self.silent |= matches!(missed, Missed::Silence(_));
+        missed.into()
     }
 }
 
@@ -563,16 +593,25 @@ impl Transport for OwnStream {
             None => usize::MAX,
         };
         let mut sent = 0;
+        let mut moved = Instant::now();
         while sent < amount {
-            let (wait, missed) = self.wait(timeout)?;
+            let (mut wait, missed) = self.wait(timeout, moved.elapsed())?;
+            let looks = matches!(missed, Missed::Silence(_)) && LOOKS > 1;
+            if looks {
+                wait = wait.min(self.silence / LOOKS);
+            }
             let mut stream = &self.socket.stream;
             limit(&mut self.write_limit, wait, |w| stream.set_write_timeout(w))?;
             let end = amount.min(sent.saturating_add(at_once));
             match stream.write(&self.buffers.output()[sent..end]) {
                 Ok(0) => return Err(io::Error::from(io::ErrorKind::WriteZero).into()),
-                Ok(n) => sent += n,
+                Ok(n) => {
+                    sent += n;
+                    moved = Instant::now();
+                }
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-                Err(e) if is_timeout(&e) => return Err(missed.into()),
+                Err(e) if is_timeout(&e) && looks => {}
+                Err(e) if is_timeout(&e) => return Err(self.missed(missed)),
                 Err(e) => return Err(e.into()),
             }
         }
@@ -580,8 +619,15 @@ impl Transport for OwnStream {
     }
 
     fn await_input(&mut self, timeout: NextTimeout) -> Result<bool, Error> {
+        let began = Instant::now();
+        let mut interrupted = false;
         loop {
-            let (wait, missed) = self.wait(timeout)?;
+            let quiet = if interrupted {
+                began.elapsed()
+            } else {
+                Duration::ZERO
+            };
+            let (wait, missed) = self.wait(timeout, quiet)?;
             let mut stream = &self.socket.stream;
             limit(&mut self.read_limit, wait, |w| stream.set_read_timeout(w))?;
             match stream.read(self.buffers.input_append_buf()) {
@@ -589,8 +635,8 @@ impl Transport for OwnStream {
                     self.buffers.input_appended(n);
                     return Ok(n > 0);
                 }
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-                Err(e) if is_timeout(&e) => return Err(missed.into()),
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => interrupted = true,
+                Err(e) if is_timeout(&e) => return Err(self.missed(missed)),
                 Err(e) => return Err(e.into()),
             }
         }
@@ -599,7 +645,7 @@ impl Transport for OwnStream {
     /// Asked when a request is done with the connection, and before the next
     /// takes it.
     fn is_open(&mut self) -> bool {
-        if self.apart {
+        if self.apart || self.silent {
             return false;
         }
         self.socket.next_user();

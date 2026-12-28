@@ -8,20 +8,21 @@ use std::sync::mpsc;
 
 use super::*;
 use crate::native::test_net::{set_patience, silent};
+use crate::native::test_tls::{TLS_SERVERS, accept_if};
 use crate::native::times::Patience;
 
 /// Long enough for a busy machine between two steps of [`STEP`].
-const SILENCE: Duration = Duration::from_millis(1500);
+pub(super) const SILENCE: Duration = Duration::from_millis(1500);
 const STEP: Duration = Duration::from_millis(150);
 const STEPS: usize = 25;
 /// Far longer than any wait here, and far shorter than the real ones.
-const LONG: Duration = Duration::from_secs(20);
+pub(super) const LONG: Duration = Duration::from_secs(20);
 
 const QUIET: Patience = Patience {
     connect: LONG,
     silence: SILENCE,
 };
-const FAR: Patience = Patience {
+pub(super) const FAR: Patience = Patience {
     connect: SILENCE,
     silence: LONG,
 };
@@ -139,49 +140,70 @@ fn an_answer_that_stops_halfway_is_given_up() {
 /// More than any buffer on the way takes in.
 const LARGE: usize = 24 << 20;
 
-/// A server for one request that reads `LARGE` bytes in pieces of a megabyte,
-/// waiting before each.
-fn slow_reader(address: &str, wait: Duration) -> Request {
+/// A server for one request, with TLS at one of [`TLS_SERVERS`], that reads
+/// `LARGE` bytes in pieces of `piece`, waiting before each.
+fn slow_reader(address: &str, piece: usize, wait: Duration) -> Request {
+    let tls = TLS_SERVERS.contains(&address);
+    let (scheme, port) = if tls { ("https", 443) } else { ("http", 80) };
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    public_server(at(&format!("{address}:80")), listener.local_addr().unwrap());
+    public_server(
+        at(&format!("{address}:{port}")),
+        listener.local_addr().unwrap(),
+    );
     set_patience(address, QUIET);
     std::thread::spawn(move || {
         for s in listener.incoming() {
-            let mut s = s.unwrap();
+            let mut s = accept_if(tls, s.unwrap());
             std::thread::spawn(move || {
-                let mut piece = vec![0; 1 << 20];
-                for _ in 0..LARGE >> 20 {
+                // The head shows that TLS is through.
+                server::read_head_only(&mut s)?;
+                let mut piece = vec![0; piece];
+                for _ in 0..LARGE / piece.len() {
                     std::thread::sleep(wait);
                     s.read_exact(&mut piece).ok()?;
                 }
                 s.write_all(&ok("taken")).ok()?;
-                // The head of the request is still to be read.
                 std::io::copy(&mut s, &mut std::io::sink()).ok()
             });
         }
     });
-    Request::post(format!("http://{address}/")).body(vec![0; LARGE])
+    Request::post(format!("{scheme}://{address}/")).body(vec![0; LARGE])
 }
 
+/// Also where nothing at all moves for most of the time allowed, again and
+/// again.
 #[test]
 fn a_slow_upload_that_keeps_moving_arrives_whole() {
-    let request = slow_reader("93.184.20.4", STEP);
-    for request in [request.clone(), request.public_addresses_only()] {
-        let began = Instant::now();
-        assert_eq!(body(request), Ok("taken".into()));
-        assert!(began.elapsed() > SILENCE * 2, "it was not slow");
+    for (address, piece, wait) in [
+        ("93.184.20.4", 1 << 20, STEP),
+        ("93.184.20.11", 6 << 20, SILENCE * 2 / 3),
+        ("93.184.21.1", 6 << 20, SILENCE * 2 / 3),
+    ] {
+        let request = slow_reader(address, piece, wait);
+        for request in [request.clone(), request.public_addresses_only()] {
+            let began = Instant::now();
+            assert_eq!(body(request), Ok("taken".into()), "{address}");
+            let took = began.elapsed();
+            assert!(took > SILENCE * 2, "{address}: {took:?}: it was not slow");
+        }
     }
 }
 
+/// After one silence, not after one for each part that the system took before.
 #[test]
 fn an_upload_that_stops_is_given_up() {
-    let request = slow_reader("93.184.20.5", LONG * 2);
-    for request in [request.clone(), request.public_addresses_only()] {
-        let began = Instant::now();
-        let e = body(request).unwrap_err();
-        assert!(matches!(e, HttpError::Network(_)), "{e:?}");
-        let took = began.elapsed();
-        assert!(took >= SILENCE && took < LONG, "{took:?}");
+    for address in ["93.184.20.5", "93.184.21.2"] {
+        let request = slow_reader(address, 1 << 20, LONG * 2);
+        for request in [request.clone(), request.public_addresses_only()] {
+            let began = Instant::now();
+            let e = body(request).unwrap_err();
+            let took = began.elapsed();
+            assert!(
+                matches!(&e, HttpError::Network(why) if why.contains("could be sent")),
+                "{address}: {e:?}"
+            );
+            assert!(took >= SILENCE && took < SILENCE * 2, "{address}: {took:?}");
+        }
     }
 }
 
@@ -206,7 +228,7 @@ fn a_stream_may_be_read_slowly() {
     }
 }
 
-fn not_connected(e: &HttpError) -> bool {
+pub(super) fn not_connected(e: &HttpError) -> bool {
     matches!(e, HttpError::Network(why) if why.contains("not connected"))
 }
 

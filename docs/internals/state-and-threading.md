@@ -794,6 +794,17 @@ refused, and an app leaves it out with `is_worker()`.
     then. The errors are `Network` before the head and `Body` after, never
     `TimedOut`. "Sent" is what the system has taken: the last of an upload may
     still be on its way when the wait for the answer begins.
+  - *An upload that stops.* A Unix `write` with `SO_SNDTIMEO` takes what there is
+    room for, waits its whole limit for the rest, and answers with the part it
+    took; the next one does the same once more, since a waiting writer is
+    woken only when a third of the buffer is free. Taking such an answer for
+    progress made 300 seconds 900. So a write waits a twentieth of the silence
+    (`LOOKS`) and the silence is counted in `OwnStream`. `poll` would not do: it
+    too reports room only from a third on, and so would end an upload that still
+    moves. On Windows a send waits for all of it and its connection is of no use
+    after a timeout, so there it has the whole silence at once. A silence is
+    remembered (`silent`): `rustls` tries a failed write again and tells
+    nobody of the first.
   - `dial.rs` is the agent's resolver and connector. A thread-local says how the
     request running on this thread connects (`Agent::run` resolves and connects
     on its caller's thread); a request without it fails, since its limits were

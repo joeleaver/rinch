@@ -15,6 +15,8 @@ use block_on::block_on;
 use main_thread::{init, pumped};
 use server::{Server, answer, redirect_to};
 
+/// Which connection a request goes out on.
+mod connections;
 /// Requests that set no limits (#3885, #3889).
 mod defaults;
 
@@ -362,12 +364,17 @@ fn a_request_with_its_own_configuration_and_no_limits_does_not_connect() {
 
 const CHILD: &str = "RINCH_HTTP_TEST_PROXY_CHILD";
 
-/// Run [`in_the_child`] in a process with `proxy` in its environment: the agent
-/// reads it once, and a variable set here would be every test's.
+/// Run [`in_the_child`] with `proxy`.
 fn child(target: &str, proxy: &str) {
+    child_running("native::tests::in_the_child", target, proxy);
+}
+
+/// Run `test` in a process with `proxy` in its environment: the agent reads it
+/// once, and a variable set here would be every test's.
+fn child_running(test: &str, target: &str, proxy: &str) {
     let mut child = Command::new(std::env::current_exe().unwrap());
     child
-        .args(["native::tests::in_the_child", "--exact", "--nocapture"])
+        .args([test, "--exact", "--nocapture"])
         .env(CHILD, target);
     for variable in ["ALL_PROXY", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY"] {
         child.env_remove(variable);

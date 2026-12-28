@@ -313,7 +313,13 @@ impl Request {
     ///   (TLS included), for each redirect anew, with [`HttpError::Network`];
     /// - after 300 seconds in which nothing arrives and nothing can be sent,
     ///   with [`HttpError::Network`] before the status and headers are in and
-    ///   [`HttpError::Body`] after.
+    ///   [`HttpError::Body`] after. For an upload that stops it
+    ///   can be up to a minute more.
+    ///
+    /// What the system has taken to send counts as sent, up to about 4 MB on
+    /// Linux. On an uplink slower than some 14 KB a second the end of an upload
+    /// can thus still be on its way when the 300 seconds for the answer are over,
+    /// and the request fails: give it a `limit`, which replaces them.
     ///
     /// So a server that sends a byte now and then holds a request for ever: set
     /// a `limit` for one that is not trusted. It replaces all of these, also a

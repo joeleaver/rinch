@@ -5605,7 +5605,9 @@ version = "0.1.0"
 dependencies = [
  "flate2",
  "js-sys",
+ "rcgen",
  "rinch-core",
+ "rustls",
  "ureq",
  "url",
  "wasm-bindgen",

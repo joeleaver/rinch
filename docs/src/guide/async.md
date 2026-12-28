@@ -89,6 +89,12 @@ not count. Natively a request fails when nothing happens:
 | Connecting, TLS included | 30 seconds | `Network` |
 | Nothing arrives, and nothing can be sent | 300 seconds | `Network` before the status and headers are in, `Body` after |
 
+An upload that stops is noticed up to about a minute after its 300 seconds. What
+the system has taken to send counts as sent, up to about 4 MB on Linux: on an
+uplink slower than some 14 KB a second the end of an upload can still be on its
+way when the 300 seconds for the answer are over, and the request fails. Give
+such an upload a `timeout`, which replaces them.
+
 `fetch`, `fetch_async` and `fetch_blocking` hold the whole body in memory, and a
 request of theirs goes on when nobody waits for it any more. Read a large body
 with `fetch_stream`, and give a request to a server you do not trust a `timeout`
