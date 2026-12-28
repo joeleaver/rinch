@@ -312,7 +312,7 @@ fn gpu_an_event_driven_host_gets_a_lost_overlay_frame_back_2071() {
 /// paints a background — square (content overflowing, so the clip is kept),
 /// rounded, and a scroller with the viewport part-scrolled out — every pixel
 /// of the viewport's visible part is transparent in `RinchOverlayRenderer`'s
-/// texture. Vello renders a clip as a layer in every tile its outline
+/// texture, and in one a host renders from `ctx.scene()` (#3927). Vello renders a clip as a layer in every tile its outline
 /// crosses, and an erase made only inside the clip left the panel's navy in
 /// a band along the clip's edges. The navy panel is (20, 20)..(380, 280) on
 /// a green page in every case; the desktop window's version is
@@ -378,7 +378,6 @@ fn gpu_game_viewport_base_layer_under_clipping_ancestors_on_the_embed_overlay() 
             ),
         ];
         let mut failures = Vec::new();
-        let mut bands = Vec::new();
         for (label, html, scroll, (x0, y0, x1, y1), r, ui) in cases {
             let scroller: Rc<RefCell<Option<NodeHandle>>> = Rc::new(RefCell::new(None));
             let keep = scroller.clone();
@@ -432,26 +431,94 @@ fn gpu_game_viewport_base_layer_under_clipping_ancestors_on_the_embed_overlay() 
             if wrong > 0 {
                 failures.push(format!("{label}: {wrong} px not clear, first {first:?}"));
             }
-            // `ctx.scene()` erases the box in the scene, where Vello's clip
-            // layers keep what the clip saved in the tiles its edge crosses:
-            // the band the overlay's compositor removes.
+            // `ctx.scene()` erases the box in the scene, through the clips
+            // open around it (#3927).
             let band = (0..H)
                 .flat_map(|y| (0..W).map(move |x| (x, y)))
                 .filter(|&(x, y)| read(x, y) && scene_px[(y * W + x) as usize][3] != 0)
                 .count();
-            bands.push((label, band));
+            if band > 0 {
+                failures.push(format!("{label}: ctx.scene() leaves {band} px"));
+            }
             for ((x, y), want) in ui {
                 if at(x, y).iter().zip(want).any(|(a, b)| a.abs_diff(b) > 2) {
                     failures.push(format!("{label}: ({x}, {y}) {:?}, want {want:?}", at(x, y)));
                 }
             }
         }
-        eprintln!("the band ctx.scene() leaves, by case: {bands:?}");
-        assert!(
-            bands.iter().all(|&(_, n)| n > 0),
-            "positive control: ctx.scene() leaves a band under every clip: {bands:?}"
-        );
         assert!(failures.is_empty(), "{failures:#?}");
+    });
+}
+
+/// Two overlapping viewports in one clipping box on the embed overlay: the
+/// first is split out and the second refused, so it is erased in the scene of
+/// a frame that is also sliced (#3927). Both are clear to the box's edges.
+#[cfg(feature = "gpu-renderer")]
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn gpu_game_viewport_base_layer_refused_beside_a_split_one_on_the_embed_overlay() {
+    on_ui_thread(|| {
+        for radius in [0, 24] {
+            let mut ctx = RinchContext::new(
+                RinchContextConfig {
+                    width: W,
+                    height: H,
+                    scale_factor: 1.0,
+                    theme: None,
+                    fonts: Vec::new(),
+                },
+                move |scope: &mut RenderScope| {
+                    let root = scope.create_element("div");
+                    root.set_inner_html(&format!(
+                        "<div style=\"position: absolute; left: 0; top: 0; width: 400px; \
+                         height: 300px; background: rgb(0,128,0)\">\
+                         <div style=\"position: absolute; left: 21px; top: 21px; width: 358px; \
+                         height: 258px; overflow: hidden; border-radius: {radius}px; \
+                         background: rgb(0,0,128)\">\
+                         <div data-viewport=\"embed-two-a\" style=\"position: absolute; left: 0; \
+                         top: 0; width: 200px; height: 258px\"></div>\
+                         <div data-viewport=\"embed-two-b\" style=\"position: absolute; \
+                         left: 150px; top: 0; width: 300px; height: 258px\"></div>\
+                         <div style=\"position: absolute; left: 340px; top: 0; width: 20px; \
+                         height: 20px; background: rgb(255,0,0)\"></div></div></div>"
+                    ));
+                    root
+                },
+            );
+            ctx.update(&[]);
+            let px = render(&mut ctx);
+            let r = radius as f64;
+            let mut wrong = Vec::new();
+            for y in 0..H {
+                for x in 0..W {
+                    let (cx, cy) = (x as f64 + 0.5, y as f64 + 0.5);
+                    let (dx, dy) = (
+                        cx - cx.clamp(21.0 + r, 379.0 - r),
+                        cy - cy.clamp(21.0 + r, 279.0 - r),
+                    );
+                    let out = dx.hypot(dy) - r;
+                    let want = if out > 1.5 || (r == 0.0 && out > 0.0) {
+                        [0, 128, 0, 255]
+                    } else if out > -1.5 && r > 0.0 {
+                        continue;
+                    } else if (361..379).contains(&x) && (21..41).contains(&y) {
+                        [255, 0, 0, 255]
+                    } else {
+                        [0; 4]
+                    };
+                    let got = px[(y * W + x) as usize];
+                    if got.iter().zip(want).any(|(a, b)| a.abs_diff(b) > 2) {
+                        wrong.push(((x, y), got, want));
+                    }
+                }
+            }
+            assert!(
+                wrong.is_empty(),
+                "radius {radius}: {} px, first {:?}",
+                wrong.len(),
+                wrong.first()
+            );
+        }
     });
 }
 

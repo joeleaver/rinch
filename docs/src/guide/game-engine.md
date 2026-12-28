@@ -1603,13 +1603,10 @@ replaced under the viewport's visible part, edges included, on all three.
 
 > **Rendering `ctx.scene()` yourself.** A host that renders the scene with
 > its own Vello renderer, instead of `RinchOverlayRenderer`, gets the
-> viewport cleared *in the scene*, which is approximate inside a clip: along a
-> clipping ancestor's edges near the viewport (within one 16px tile), Vello
-> keeps what the clip saved, so a band of that ancestor's background can show
-> over the game. `RinchOverlayRenderer::render` cuts the viewport out after
-> Vello and has no band. The desktop GPU window falls back to the same
-> in-scene clear for a frame in which the viewport sits in a group effect or
-> under a rotation (below), which the debug warnings name.
+> viewport cleared *in the scene*, clipping ancestors' backgrounds included.
+> The desktop GPU window falls back to the same in-scene clear for a frame in
+> which the viewport sits in a group effect or under a rotation (below), which
+> the debug warnings name.
 >
 > Such a host also keeps its own Vello's buffers honest. `render_to_texture`
 > does not wait for the GPU, so a frame too large for its buffers goes out

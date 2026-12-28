@@ -32,6 +32,7 @@ macro_rules! route {
 
 #[macro_use]
 mod dispatch;
+mod erase;
 mod flatten;
 mod glyphs;
 mod painter_impl;
@@ -68,6 +69,9 @@ pub struct VelloPainter {
     /// and the region drawing is confined to with it open: see
     /// [`Painter::push_clip`] here.
     open: Vec<OpenLayer>,
+    /// The scenes beneath the open clips, outermost first, on a paint that may
+    /// erase: see [`erase`]. Empty on any other.
+    beneath: Vec<erase::Beneath>,
     /// The render target tiles are counted inside: see [`Self::set_tile_target`].
     tile_target: Rect,
     /// How many of `open` are layers, not clips: subpixel (LCD) text is drawn
@@ -238,6 +242,7 @@ impl VelloPainter {
             coarse_curves: false,
             routing: false,
             open: Vec::new(),
+            beneath: Vec::new(),
             tile_target: EVERYWHERE,
             layers_open: 0,
             subpixel_text: true,

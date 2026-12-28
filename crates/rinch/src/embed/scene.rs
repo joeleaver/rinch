@@ -10,12 +10,10 @@ impl RinchContext {
     /// renders it with its own Vello setup. [`RinchOverlayRenderer::render`]
     /// takes the context instead, and does not use this.
     ///
-    /// Each [`GameViewport`]'s box is cleared **in the scene** (#1866), which
-    /// is approximate inside a clip: along a clipping ancestor's edges near the
-    /// viewport (in each 16px tile the clip's outline crosses), Vello keeps
-    /// what the clip saved, so a band of that ancestor's background can show
-    /// over the game. `RinchOverlayRenderer::render` cuts the viewports out
-    /// after Vello instead, exactly.
+    /// Each [`GameViewport`]'s box is cleared **in the scene** (#1866), the
+    /// backgrounds of the clipping ancestors around it included.
+    /// `RinchOverlayRenderer::render` cuts the viewports out after Vello
+    /// instead.
     ///
     /// **Use `rinch::vello`.** rinch depends on Vello 0.11 from
     /// `joeleaver/vello-fork` at a pinned commit (#1955), which fixes two

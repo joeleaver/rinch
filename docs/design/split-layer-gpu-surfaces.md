@@ -621,11 +621,11 @@ box transparent. It is a `SurfaceDraw` with a `base: bool`; PR 3's
 - **A refused base split** (D3a, D4a, D7a, D6, D5a: the same refusals as a
   surface's) is reported (`take_base_refused`), and the runtime paints the
   frame again with nothing split and the games as layers under the UI, with
-  a plain in-scene `DestinationOut` erase (no clip closed or reopened), for
-  120 frames before it tries again (R1, Joe 2026-10-27). That erase leaves a
+  an in-scene `DestinationOut` erase (no clip closed or reopened), for
+  120 frames before it tries again (R1, Joe 2026-10-27). That erase left a
   band of a clipping ancestor's background along the clip's edges near the
-  viewport, in the tiles its outline crosses; the group and transform cases
-  warn already.
+  viewport until #3927, which also erases beneath each clip; the group and
+  transform cases warn already.
 - **The embed overlay** splits too (Joe, 2026-10-27): `RinchOverlayRenderer::render`
   takes `&mut RinchContext` (it took `ctx.scene()`), paints with every
   viewport a base with no game (`set_bases_without_game`), and composites with
