@@ -80,6 +80,9 @@ fn turn_of(
                 runtime.monitors_changed(event_loop);
             }
             (ToInterface::Window(id, event, facts), Some(event_loop)) => {
+                if let WindowEvent::DragEntered { id, .. } = &event {
+                    event_loop.drag_entered(*id);
+                }
                 if !runtime.window_news(id, facts.map(|facts| *facts), &event) {
                     continue;
                 }

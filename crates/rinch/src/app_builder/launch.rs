@@ -176,6 +176,9 @@ where
         if crate::shell::rinch_runtime::take_exit_before_run() {
             return Ok(());
         }
+        // Dropped when the loop has ended and the app's state is gone.
+        #[cfg(all(surface_worker, feature = "gpu-renderer"))]
+        let _surface_workers = crate::surface_worker::FinishAtExit;
         let Startup {
             component,
             props,

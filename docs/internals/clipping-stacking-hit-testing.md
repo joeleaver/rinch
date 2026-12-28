@@ -847,6 +847,10 @@ rules; its module docs are the reference. In short:
   and scrolls to it would stop at the old end), so the value is stored as
   written, which is what `scroll_top()` reads meanwhile, and listed in
   `ScrollState::unsettled`.
+- The range comes from the box's kept extents (#3934, `paint-and-damage.md`
+  "A container's whole extents are kept too"), so a write measures the content
+  only if it is the first to ask since something changed; with a layout owed it
+  measures nothing.
 - Every `resolve_layout` ends by settling that list, **on the paths that run no
   Taffy compute too**. That is what #3928 was: only the compute clamped, and
   the text cut-off (#3313) skips the compute for a text whose box measures the

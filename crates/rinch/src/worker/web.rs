@@ -44,6 +44,10 @@ extern "C" {
 /// `{ rinchFailed }` and closes the worker, so nothing more runs in an instance
 /// a panic stopped halfway.
 ///
+/// A message `{ rinchObject }` hands over something bytes cannot carry (a
+/// surface worker's canvas): the loader keeps it for the byte messages after
+/// it, which find it with [`take_object`].
+///
 /// `__rinchWorkerScope` marks the scope as one of ours, and `base` is the page's base
 /// URL: the worker's own is a `blob:`, which no relative URL can be read
 /// against. `rinch-http` reads it. `started` is set by the first message
@@ -97,6 +101,10 @@ self.onmessage = async (event) => {
     queue = [];
     return;
   }
+  if (data.rinchObject) {
+    self.__rinchWorkerScope.object = data.rinchObject;
+    return;
+  }
   if (glue === null) {
     queue.push(new Uint8Array(data));
     return;
@@ -120,6 +128,16 @@ fn mark_started() {
     }
 }
 
+/// What the page handed over last, once (`Worker::give_object`).
+#[cfg(all(surface_worker, web_gpu))]
+pub(crate) fn take_object() -> Option<JsValue> {
+    let key = JsValue::from_str("object");
+    let scope = js_sys::Reflect::get(&js_sys::global(), &"__rinchWorkerScope".into()).ok()?;
+    let object = js_sys::Reflect::get(&scope, &key).ok()?;
+    let _ = js_sys::Reflect::set(&scope, &key, &JsValue::UNDEFINED);
+    object.is_object().then_some(object)
+}
+
 pub(super) fn is_worker() -> bool {
     js_sys::global()
         .dyn_into::<web_sys::DedicatedWorkerGlobalScope>()
@@ -141,6 +159,19 @@ impl Handle {
         let _ = self
             .worker
             .post_message_with_transfer(&array.buffer(), &transfer);
+    }
+
+    #[cfg(all(surface_worker, web_gpu))]
+    pub(super) fn give_object(&self, object: &JsValue) {
+        let message = js_sys::Object::new();
+        let _ = js_sys::Reflect::set(&message, &"rinchObject".into(), object);
+        let transfer = js_sys::Array::of1(object);
+        if let Err(e) = self.worker.post_message_with_transfer(&message, &transfer) {
+            tracing::error!(
+                "rinch: a worker was not handed its object: {}",
+                describe(&e)
+            );
+        }
     }
 
     pub(super) fn terminate(self) {

@@ -127,8 +127,6 @@ pub(crate) type OthersWatch = gate::Watch<'static>;
 
 /// rinch's own `queue.submit`, under a guard: a window may be configured on
 /// another thread.
-// The web's `web-gpu` half submits nothing itself.
-#[cfg(any(feature = "gpu-renderer", feature = "embed", feature = "android-gpu"))]
 pub(crate) fn submit<I: IntoIterator<Item = wgpu::CommandBuffer>>(
     queue: &wgpu::Queue,
     commands: I,

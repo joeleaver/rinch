@@ -12,16 +12,22 @@
 //!
 //! Start: the interface builds the app first, since its options choose the
 //! event loop (`App::prefer_x11`), then asks the main thread for the loop and
-//! waits. End: [`ending`].
+//! waits; the main thread answers it from the beginning ([`start`]). End:
+//! [`ending`].
 
 mod closes;
 mod ending;
 mod mail;
 mod relay;
 mod run;
+mod start;
+#[cfg(test)]
+#[path = "start_tests.rs"]
+mod start_tests;
 
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::time::Duration;
 #[cfg(feature = "gpu-renderer")]
@@ -31,7 +37,7 @@ use winit::event_loop::{EventLoop, EventLoopProxy, EventLoopProxyProvider};
 
 use crate::RunError;
 use crate::app_builder::App;
-use crate::shell::event_host::{Queue, Role, set_role};
+use crate::shell::event_host::{EventHost, Queue, Role, set_role};
 use rinch_core::{NodeHandle, RenderScope};
 
 pub(crate) use ending::Handler as UnresponsiveHandler;
@@ -104,7 +110,8 @@ impl EventLoopProxyProvider for WakeInterface {
 
 thread_local! {
     /// On an interface thread that has not asked for its loop yet.
-    static MAIN: RefCell<Option<Sender<StartLoop>>> = const { RefCell::new(None) };
+    static MAIN: RefCell<Option<Sender<start::FromInterface>>> =
+        const { RefCell::new(None) };
     static HERE: Cell<bool> = const { Cell::new(false) };
     static UNRESPONSIVE: RefCell<Option<UnresponsiveHandler>> = const { RefCell::new(None) };
 }
@@ -113,6 +120,33 @@ thread_local! {
 /// thread.
 pub(crate) fn is_here() -> bool {
     HERE.with(Cell::get)
+}
+
+/// Whether this process has an interface thread now, whoever asks.
+#[cfg_attr(
+    not(feature = "file-dialogs"),
+    allow(dead_code, reason = "a message dialog asks")
+)]
+pub(crate) fn is_anywhere() -> bool {
+    APART.load(Ordering::Acquire)
+}
+
+static APART: AtomicBool = AtomicBool::new(false);
+
+/// While it lives, [`is_anywhere`].
+struct Apart;
+
+impl Apart {
+    fn begin() -> Self {
+        APART.store(true, Ordering::Release);
+        Self
+    }
+}
+
+impl Drop for Apart {
+    fn drop(&mut self) {
+        APART.store(false, Ordering::Release);
+    }
 }
 
 /// `App::on_unresponsive`, from the app being started on this thread.
@@ -130,12 +164,11 @@ fn start_loop() -> Option<Result<Started, RunError>> {
         answer,
     };
     let gone = || RunError::EventLoop("the event thread has ended".into());
-    let started = match main.send(request) {
+    let started = match main.send(start::FromInterface::Start(request)) {
         Ok(()) => wait.recv().unwrap_or_else(|_| Err(gone())),
         Err(_) => Err(gone()),
     };
-    if let Ok(started) = &started {
-        set_role(Role::Interface(started.queue));
+    if started.is_ok() {
         crate::shell::presenter_choice::set_presenter_threads(true);
     }
     Some(started)
@@ -150,6 +183,9 @@ fn start_loop() -> Option<Result<Started, RunError>> {
 /// capture need not be `Send`; code that must run on the process's main
 /// thread does not belong in them. On the GPU renderer it implies
 /// [`App::presenter_thread`].
+///
+/// On Windows and macOS this is untested: it is written from their
+/// documentation and checked by the compiler only.
 ///
 /// An error ends the process with status 1, as [`App::run`] does; see
 /// [`try_run_on_interface_thread`] for the ones to expect.
@@ -170,8 +206,8 @@ where
 /// [`run_on_interface_thread`], returning when the app has ended instead of
 /// exiting on an error.
 ///
-/// [`RunError::Unsupported`] on Windows and macOS, and for a main window that
-/// is a Wayland layer surface; otherwise what [`App::try_run`] answers. A panic
+/// [`RunError::Unsupported`] for a main window that is a Wayland layer
+/// surface on the GPU renderer; otherwise what [`App::try_run`] answers. A panic
 /// on the interface thread is resumed on this one.
 pub fn try_run_on_interface_thread<F, M>(
     build: impl FnOnce() -> App<F, M> + Send + 'static,
@@ -180,64 +216,84 @@ where
     F: FnOnce(&mut RenderScope) -> NodeHandle + 'static,
     M: 'static,
 {
-    if !cfg!(freedesktop) {
+    if !cfg!(any(freedesktop, target_os = "windows", target_os = "macos")) {
         return Err(RunError::Unsupported(
-            "an interface thread is there on Linux and the BSDs only; use App::run".into(),
+            "an interface thread is there on the desktop systems only; use App::run".into(),
         ));
     }
     let (to_main, asked) = channel();
+    let waker = start::Waker::new(to_main.clone());
+    let queue = Queue::new({
+        let waker = waker.clone();
+        move || waker.wake()
+    });
+    let _apart = Apart::begin();
+    let _closed = CloseAtEnd(queue);
     let interface = std::thread::Builder::new()
         .name("rinch-interface".into())
         .stack_size(STACK)
         .spawn(move || {
             HERE.with(|h| h.set(true));
             MAIN.with(|m| *m.borrow_mut() = Some(to_main));
+            set_role(Role::Interface(queue));
             build().try_run()
         })
         .map_err(|e| RunError::EventLoop(format!("no thread for the interface: {e}")))?;
-    // Before there is a loop this thread has nothing to answer, so it may
-    // wait. The sender goes with the thread if it never asks.
-    let ended = match asked.recv() {
-        Err(_) => interface.join(),
-        Ok(request) => return serve(request, interface),
-    };
-    ended.unwrap_or_else(|panic| std::panic::resume_unwind(panic))
-}
-
-/// Make and run the event loop for `interface`, until both are over.
-fn serve(
-    request: StartLoop,
-    interface: std::thread::JoinHandle<Result<(), RunError>>,
-) -> Result<(), RunError> {
-    let event_loop: EventLoop = match crate::shell::overlay_window::new_event_loop() {
-        Ok(event_loop) => event_loop,
-        Err(error) => {
-            // The interface hands it back as its own result.
-            let _ = request.answer.send(Err(error));
-            return interface
-                .join()
-                .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+    let ending = Arc::new(ending::Ending::default());
+    ending.watch(interface, {
+        let waker = waker.clone();
+        move || waker.wake()
+    });
+    let mut host = EventHost::default();
+    let outcome = loop {
+        match start::wait(&asked, queue, &mut host, &ending) {
+            start::Asked::Over(outcome) => break outcome,
+            start::Asked::Start(request) => {
+                match crate::shell::overlay_window::new_event_loop() {
+                    Ok(event_loop) => {
+                        return serve(event_loop, request, queue, host, &waker, ending);
+                    }
+                    // The interface hands it back as its own result.
+                    Err(error) => drop(request.answer.send(Err(error))),
+                }
+            }
         }
     };
-    let proxy = event_loop.create_proxy();
-    let queue = Queue::new({
-        let proxy = proxy.clone();
-        move || proxy.wake_up()
-    });
+    outcome.unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+}
+
+/// Closes the queue however the event thread's part ends, a panic before the
+/// loop included: what the interface's thread still asks would wait for ever.
+struct CloseAtEnd(&'static Queue);
+
+impl Drop for CloseAtEnd {
+    fn drop(&mut self) {
+        self.0.close();
+    }
+}
+
+/// Run `event_loop` for the interface, until both are over.
+fn serve(
+    event_loop: EventLoop,
+    request: StartLoop,
+    queue: &'static Queue,
+    host: EventHost,
+    waker: &start::Waker,
+    ending: Arc<ending::Ending>,
+) -> Result<(), RunError> {
+    waker.wakes_loop(event_loop.create_proxy());
     let mail = Arc::new(mail::Mail::default());
     let watch = ending::Watch::new(request.unresponsive, move || {
         end_process(queue);
     });
-    let ending = Arc::new(ending::Ending::default());
     set_role(Role::Event);
-    ending.watch(interface, move || proxy.wake_up());
     let _ = request.answer.send(Ok(Started {
         queue,
         mail: mail.clone(),
         watch: watch.clone(),
     }));
     let ran = crate::shell::run_error::run_result(event_loop.run_app(relay::Relay {
-        host: Default::default(),
+        host,
         queue,
         mail,
         ending: ending.clone(),
@@ -284,8 +340,15 @@ fn end_process(queue: &'static Queue) {
     unsafe {
         libc::_exit(1)
     }
+    // SAFETY: the pseudo handle of this process is always valid. This does not
+    // return, and no library hears of the end, as with `_exit`.
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
+        TerminateProcess(GetCurrentProcess(), 1);
+    }
     #[cfg(not(unix))]
-    std::process::exit(1)
+    std::process::abort()
 }
 
 /// Wait for them all, as long as one may take.

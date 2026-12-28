@@ -55,7 +55,7 @@ pub struct Invalidation {
     /// Moved by every layout pass (and a text-only IFC rebuild), by
     /// `out_of_flow::replace_all` and by a subtree's removal: everything that
     /// can move a box's rect, and nothing that only restyles or scrolls. What
-    /// [`OutOfFlowState::exact_flow`](crate::OutOfFlowState::exact_flow) is keyed on — `HitCache::shape_generation` also
+    /// the unrounded reaches of [`OutOfFlowState::kept_extents`](crate::OutOfFlowState::kept_extents) are keyed on — `HitCache::shape_generation` also
     /// moves on every paint-only restyle (a hover), and the unrounded walk
     /// it would then repeat is the cost #2116's memo is there to save.
     pub(crate) layout_epoch: u64,

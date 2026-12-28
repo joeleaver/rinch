@@ -133,6 +133,8 @@ impl GpuSlot {
         if generation > 1 {
             self.announce.store(true, Ordering::Release);
         }
+        drop(shared);
+        crate::render_surface::device_changed();
         Some(generation)
     }
 
@@ -253,9 +255,15 @@ impl GpuSlot {
     /// told: `Some(None)` when there is none (no GPU would start, or no window
     /// is shown to make one).
     pub(crate) fn take_announcement(&self) -> Option<Option<GpuHandle>> {
-        self.announce
-            .swap(false, Ordering::AcqRel)
-            .then(|| self.handle())
+        if !self.announce.swap(false, Ordering::AcqRel) {
+            return None;
+        }
+        let handle = self.handle();
+        if handle.is_none() {
+            // Perhaps for good: a surface worker looks whether it is.
+            crate::render_surface::device_changed();
+        }
+        Some(handle)
     }
 }
 

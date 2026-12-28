@@ -1,0 +1,21 @@
+[package]
+name = "surface-worker"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "A surface drawn on a thread of its own, the same code on the desktop and in a browser (#3894)"
+
+[dependencies]
+web-time = "1"
+
+# `src/app.rs` knows nothing of where it runs: only the features and `main`
+# below differ.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rinch = { workspace = true, features = ["desktop", "gpu", "surface-worker", "debug", "components", "theme"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+rinch = { workspace = true, features = ["surface-worker", "components", "theme"] }
+rinch-web = { workspace = true }
+wasm-bindgen = "0.2"
+web-sys = { version = "0.3", features = ["Document", "Element", "Window"] }

@@ -1,8 +1,9 @@
 # Interface, event and presenter threads (#3893, #3894)
 
-**Status:** design, 2026-12-27, being built from [Stages](#stages). P1 to P4
-and E1 to E5 are built: the picture can be shown from a thread of its own, and on
-Linux the interface can run on one too.
+**Status:** design, 2026-12-27; every stage of [Stages](#stages) is built. The
+picture can be shown from a thread of its own, the interface can run on one too, and
+a surface worker draws on one from the same code on the desktop and the web. The
+interface thread has not been run on Windows or macOS (E6).
 
 Related: #3891 (a guard around configure and submit) and #3895 (several
 interface threads), both merged; `windowing-layer.md` (stage 0's seam);
@@ -128,7 +129,8 @@ surface's texture, so they need nothing from this design but the registrar.
 | Raw window handle off the event thread | yes | yes | yes, `borrow_raw` | **no** (`Unavailable`), so handles are taken at creation |
 | Window setters from another thread | safe | safe | posted, some `SendMessageW` | every method blocks until the main thread runs it, `id()` too |
 | Software present on | interface | interface | interface | **event** (softbuffer `cg.rs:136` refuses elsewhere) |
-| Menus, dialogs, tray, hotkeys | any | any | menu and touchpad: event | **event** |
+| Menus, tray, hotkeys | any | any | menu, tray and touchpad: event | **event** |
+| Blocking dialogs | interface | interface | interface | interface, which rfd has the main run loop show them for |
 
 One layout serves all four: windows, handles and `wgpu::Surface`s are made on the
 event thread and handed over. **No platform's window object is called from
@@ -141,6 +143,7 @@ the event thread.
 ```
 interface ──may wait──► event       (round trips below, bounded where possible)
 interface ──may wait──► presenter   (stop, screenshot; at most 2 s)
+interface ──may wait──► surface workers (at its end, at most 1 s)
 presenter ──waits only──► its mailbox, the GPU driver, #3891's gate
 event     ──never waits for──► interface or presenter
 ```
@@ -236,7 +239,7 @@ interface has handled, so facts and events always agree.
 | `open_window`, `open_popup` | the handle is answered at once as today (the window is made later in the loop); making it is a round trip. A [refused layer window](#who-may-commit-a-wayland-surface) closes its handle then |
 | Clipboard | unchanged: it has its own thread, with blocking, timed and asynchronous forms |
 | `open_url`, notifications | unchanged (worker threads); on macOS and iOS notifications are posted |
-| File and message dialogs, blocking form | Windows and macOS: round trip; the dialog runs a nested loop on the event thread, which still dispatches window events. Linux and the BSDs: unchanged, on the caller's thread, because the wait is for the portal or `zenity`, and on the event thread it would stop the loop |
+| File and message dialogs, blocking form | on the caller's thread everywhere. Posted to the event thread, the dialog's nested loop would run inside winit's handler, which then delivers nothing (Windows) or panics (macOS) at the next event. macOS: rfd has the main run loop show a file dialog, outside the handler |
 | File dialogs, asynchronous form | *beginning* one is a round trip (it needs the parent's real window, and macOS begins its sheet there); its answer comes later, as today |
 | Hotkey `register`, `rebind`, `backend`, `permission`, `request_permission` | round trip on macOS, the one backend that lives on the event thread; unchanged elsewhere. Dropping a hotkey is posted there |
 | Tray `build`, `set_icon`, `set_tooltip`, drop | round trip on Windows and macOS: the first three have an error to return, and the drop releases the callbacks once the icon is gone. Unchanged on Linux |
@@ -260,7 +263,7 @@ E2 found these besides, all inside the runtime:
 | A window's frame position on X11 (rinch's own query) | cached, as part of `WindowFacts` |
 | A file drag: reading its types, accepting it, `fetch_data_transfer` | done on the event thread as the drag's events come; the interface asks for what was learned |
 | Attaching the native menu by `HWND` | round trip: whether it worked decides if rinch matches the bar's chords itself. On macOS (`init_for_nsapp`, which cannot fail) and removing it: posted |
-| Windows touchpad: hooking a window, its queue of gestures | the event thread's; its relay calls `windows_touchpad::take_events` (E4) |
+| Windows touchpad: hooking a window, its queue of gestures | the event thread's; its relay calls `windows_touchpad::take_events` at the end of the loop's turn (E6) |
 
 `run_on_main_thread` keeps meaning "the interface thread", which is what every
 use of it means. `dialogs`, `hotkey`, `tray` and Apple's notifications never
@@ -734,34 +737,56 @@ From the study posted on #3891 and the checks above:
 - A DOM interface stays on the page's thread, and one `GPUDevice` serves one
   thread. So there is no interface thread, no presenter and no guard on the web.
 - `presenter_thread`, `set_pace` and `publish` exist there and do the natural
-  thing: a texture published is drawn to the canvas and free at once. The registrar
-  and its calls are desktop-only until W1 brings them, as `GpuTextureRegistrar`
-  itself is today.
+  thing: a texture published is drawn to the canvas and free at once. (As built, the
+  registrar and its calls are desktop-only: see the surface worker below.)
   `run_on_interface_thread(f)` runs `f` on the page.
 - Raw handlers run on the page's thread and may not wait, which is why `RawInput`
   is plain data, the handler returns nothing, and all mailboxes the handler can
   reach are swaps.
 
-**A surface on its own thread, from one piece of code** (stage W1):
+**A surface on its own thread, from one piece of code** (stage W1, built as
+`rinch::surface_worker`, feature `surface-worker`):
 
 ```rust
-pub trait SurfaceWorker: 'static {
-    type Init: WorkerMessage; type Message: WorkerMessage;
-    fn start(init: Self::Init, gpu: &SurfaceGpu) -> Self;   // built on its own thread
-    fn input(&mut self, input: &RawInput);
-    fn message(&mut self, message: Self::Message);
+pub trait SurfaceWorker: Sized + 'static {
+    type Init: WorkerMessage; type Message: WorkerMessage; type Reply: WorkerMessage;
+    fn start(init: Self::Init, cx: &SurfaceWorkerContext<Self::Reply>) -> Self; // on its own thread
+    fn input(&mut self, input: &RawInput) {}
+    fn message(&mut self, message: Self::Message) {}
     fn frame(&mut self, frame: &GpuSurfaceFrame<'_>) -> Next; // one step, then returns
 }
-RenderSurface { worker: SurfaceWorkerHandle::<MyWorker>::new(init) }
+let worker = SurfaceWorkerHandle::<MyWorker>::new(init);
+RenderSurface { surface: worker.surface() }
 ```
 
 - **Desktop:** a thread with a pool of three textures, `publish` and `take_free`
   run by rinch.
-- **Web:** a worker made as `rinch::worker` makes one today (a second instance of
-  the module, messages as bytes), with an `OffscreenCanvas` and its own device. It
+- **Web:** a worker made as `rinch::worker` makes one (a second instance of the
+  module, messages as bytes), with an `OffscreenCanvas` and its own device. It
   needs neither shared memory nor cross-origin isolation.
 - **Where workers cannot draw:** the same steps run in turn on the interface's
-  thread.
+  thread. (In the browser; on the desktop a window without a GPU draws none, and
+  the app is told.)
+
+**What the code changed in the design:**
+
+- `start` gets no GPU. A surface can wait for a device, lose it or never have one,
+  and still has input and messages to hear; and pipelines have to be made again
+  after a loss anyway, so `frame` makes them whenever `generation` is new. That is
+  one place instead of two.
+- `start` gets a context to reply, ask for a frame and lock the pointer, and there
+  is a `Reply` type: a score or an error has to reach the interface, and an
+  associated type cannot be added later without breaking every worker.
+- The surface is `worker.surface()`, not a field of `RenderSurface`: everything
+  else a surface does (status, pace, a key handler) works as it is, and the
+  component's props stay the same.
+- A frame is drawn once the last one was **read**. With `publish` and `take_free`
+  alone a texture replaced before anything read it is free at once, so a loop over
+  them draws as fast as it can.
+- The web's worker is asked first whether it can draw, and gets the init and the
+  canvas after its answer: a canvas handed over cannot be taken back.
+- The registrar stays desktop-only: the web's canvas has no textures to publish, and
+  a surface worker is the way to a thread there.
 
 The worker is constructed on its thread because wgpu objects are not `Send` in
 wasm builds with atomics. Whether rinch compiles with `+atomics` has not been
@@ -1033,7 +1058,7 @@ guide, and leaves every perf baseline unchanged unless stated.
 - **What:** `run_on_interface_thread`, one or more toplevel windows, X11 and
   Wayland, both renderers, raw input on the event thread, `on_unresponsive`,
   shutdown, and the [refusal of layer windows](#who-may-commit-a-wayland-surface). On
-  other systems it returns `RunError::Unsupported` until E6.
+  other systems it returned `RunError::Unsupported` until E6.
   `open_popup` answers `PopupError::Unsupported` until E5.
 - **Tests:** the [stuck test](#the-test-of-the-result), whole; closing while an
   update runs, while the presenter waits and with a dialog open; a panic on the
@@ -1086,24 +1111,51 @@ guide, and leaves every perf baseline unchanged unless stated.
   - A close and an open of popups that reach the event thread together are kept in
     separate iterations of winit's loop.
 
-### E6. Windows and macOS
+### E6. Windows and macOS (built, not run)
 
 - **What:** the same code, plus the macOS software present on the event thread.
-- **Tests:** `cargo check` in CI; the stuck test by hand on a Windows machine,
-  dragging and resizing the window during it.
-- **Done when:** that run is recorded in `docs/internals/app-and-windows.md`.
-  **macOS has no machine to run on: it ships marked untested.**
+- **As built** (`docs/internals/app-and-windows.md`, "Windows and macOS"), found by
+  reading winit, softbuffer, rfd and AppKit's documentation:
+  - The main thread answers the queue before it has a loop: the native menu bar and
+    what `build` makes (a tray icon, a hotkey) come earlier than the loop.
+  - The relay takes the Windows touchpad's gestures, which the interface's thread
+    could never see.
+  - Blocking dialogs left the event thread (see [Calls that answer at
+    once](#calls-that-answer-at-once-today)).
+  - macOS gives a drag that enters again the id it had, so the two threads count
+    entries.
+  - `drag_window` on macOS needs a press of its own when AppKit's current event has
+    moved on.
+  - The unresponsive end is `TerminateProcess` on Windows: `exit` would run each
+    library's detach code under the interface.
+- **Tests:** the logic on Linux, `clippy` for both targets in CI; the stuck test by
+  hand on a Windows machine, dragging and resizing the window during it.
+- **Done when:** that run is recorded in `docs/internals/app-and-windows.md`. Until
+  then both ship marked untested; **macOS has no machine to run on.**
 - **API or version change:** none.
 
-### W1. A surface worker, desktop and web
+### W1. A surface worker, desktop and web (built)
 
-- **Files:** new `surface_worker/{mod,native,web}.rs`; `render_surface/web.rs` (with
-  the registrar and P2's calls);
-  `rinch::worker` for the web side.
-- **Tests:** one worker, both targets, same input stream and messages; a browser
-  test that frames go on while the page's thread is busy.
-- **Done when:** one example runs unchanged on desktop and in Chrome.
+- **Files:** `crates/rinch/src/surface_worker/` (`native.rs` and `pool.rs` for the
+  desktop; `web.rs`, `instance.rs`, `in_turn.rs` and `wire.rs` for the web);
+  `render_surface/texture_slots.rs` (when a texture was read), `web_gpu.rs` (a frame on
+  either kind of canvas), `rinch::worker` (hands an object over).
+- **Tests:** one worker, both targets, same input stream and messages
+  (`tests/support/surface_worker_script.rs`); the desktop's rules without an adapter
+  (`surface_worker/tests.rs`) and in a window on lavapipe, also with the interface
+  stuck; in the browser that frames go on while the page's thread is busy
+  (`crates/rinch-web/tests/it/surface_worker_3894.rs`). CI's headless browsers have no
+  WebGPU, so there it is the steps in turn that run; how to see the other half is in
+  that file.
+- **Done:** `examples/surface-worker` runs unchanged on the desktop, in Chrome and in
+  Firefox (each on a software driver): 120 frames while the interface spins for 2 s.
+- **At exit** an app waits up to a second for a step that is running, so that no thread is
+  inside the GPU driver when the process ends; a step stuck for longer is left behind.
+- **Size:** nothing without the feature. An app with `web-gpu` that turns it on and uses
+  no worker (`examples/webgpu-surface-web`): 3 KB more of 3.2 MB after `wasm-opt -Oz`,
+  no more after gzip.
 - **API:** additions only.
+- How it works: `docs/internals/game-engine.md` "Surface workers".
 
 ## The test of the result
 

@@ -311,12 +311,19 @@ static GPU_PRESENTING: AtomicBool = AtomicBool::new(false);
 /// (video goes to the compositor on the GPU and paints inline on software).
 #[cfg(feature = "gpu-renderer")]
 pub(crate) fn gpu_presenting() -> bool {
-    GPU_PRESENTING.load(Ordering::Relaxed)
+    GPU_PRESENTING.load(Ordering::Acquire)
 }
 
 #[cfg(feature = "gpu-renderer")]
 pub(crate) fn set_gpu_presenting(on: bool) {
-    GPU_PRESENTING.store(on, Ordering::Relaxed);
+    let was = GPU_PRESENTING.swap(on, Ordering::AcqRel);
+    // Perhaps long after the device went: no announcement comes any more.
+    #[cfg(surface_worker)]
+    if was && !on {
+        crate::render_surface::device_changed();
+    }
+    #[cfg(not(surface_worker))]
+    let _ = was;
 }
 
 #[cfg(test)]

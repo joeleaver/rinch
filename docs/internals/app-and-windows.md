@@ -2,7 +2,7 @@
 
 Read this page when your task touches: App builder, app fonts, Wayland app_id, transparent/borderless windows, overlay windows, hide/show, window control.
 
-Which thread will own the window, its surface and its presents (#3893, #3894): `docs/design/interface-threads.md`. Built so far: the thread that presents, `App::presenter_thread` (`game-engine.md`, "The presenter thread").
+Which thread will own the window, its surface and its presents (#3893, #3894): `docs/design/interface-threads.md`. Built: the thread that presents, `App::presenter_thread` (`game-engine.md`, "The presenter thread"), and the interface on its own, `run_on_interface_thread` ("The interface thread" below; on Windows and macOS never run).
 
 Moved verbatim from `CLAUDE.md` on 2026-10-22 (the index there points here). New mechanism notes for this area go on this page, not in `CLAUDE.md`. A code comment that cites a `CLAUDE.md` section by name means a section now on one of these pages: `grep -rn '<name>' docs/internals/`.
 
@@ -1400,9 +1400,8 @@ stand-in, so the runtime calls that module's functions, which reach the real win
 in either case. `source_tests.rs` fails for a cast anywhere else in the crate.
 On an interface thread softbuffer is given raw handles taken on the event thread.
 
-**Who else goes through it.** Dialogs: the blocking forms on Windows and macOS
-(`dialogs/blocking.rs`; on Linux they wait for the portal on the caller's thread),
-and beginning the asynchronous ones (`Parent::begin`). Hotkeys on macOS
+**Who else goes through it.** Beginning an asynchronous dialog (`Parent::begin`); a
+blocking one stays on its caller's thread (`dialogs/blocking.rs` says why). Hotkeys on macOS
 (`hotkey/host.rs`). macOS notifications. The native menu and the tray, as plans
 (`docs/internals/menus.md`).
 
@@ -1414,11 +1413,13 @@ once more that way; a runtime test that uses `FakeOsWindow` belongs in it.
 ### The interface thread (`shell/interface_thread/`, #3893)
 
 `run_on_interface_thread` (guide: `docs/src/guide/interface-thread.md`; design:
-`docs/design/interface-threads.md`), on Linux and the BSDs. The process's main thread
+`docs/design/interface-threads.md`), on the desktop systems; never run on Windows and
+macOS. The process's main thread
 becomes the event thread; `rinch-interface` runs `build` and the whole `RinchRuntime`,
 over the stand-ins above. **The event thread never waits for another of rinch's
 threads.** The interface may wait for the event thread (round trips) and, 2 s at most,
-for a presenter; a presenter waits for neither.
+for a presenter; a presenter waits for neither. At its end it also waits, 1 s at most, for
+surface workers in a step (`FinishAtExit`; `game-engine.md` "Surface workers").
 
 | File | What |
 |---|---|
@@ -1474,6 +1475,35 @@ three places one can be asked for (the main window, `open_window`,
 are not refused: each has a presenter thread. The
 software renderer has layer windows: winit's commits on the event thread may fall anywhere among
 its requests, since a shared-memory buffer carries no sync points.
+
+**Windows and macOS.** Written from the code of winit, softbuffer and rfd and the
+systems' documentation; **no app has run this way on either** (2026-12-28). The logic is
+tested on Linux. What is theirs alone:
+- *Before the loop.* `build` and the start of `App::run` already need the main thread (muda's
+  bar, a tray icon), and the loop comes later, as the app's options choose it. So the main
+  thread answers the queue from the beginning (`interface_thread/start.rs`), on every system.
+  A blocking file dialog asked for then is shown by the main thread itself.
+- *Software frames, macOS.* Only the main thread may draw on an `NSView`, and softbuffer
+  refuses elsewhere. `shell/softbuffer_hosted.rs` keeps the real surface in `EventHost`,
+  hands it a copy of the newest frame, and drops it before its window.
+- *Touchpad, Windows.* DirectManipulation reports on the window's thread, so the relay hooks
+  each window (`ensure`) and takes the gestures at its `about_to_wait`. The runtime does both
+  only with one thread.
+- *Blocking dialogs* run on the interface's thread. A closure sent to the event thread runs
+  inside winit's handler, and a dialog's nested loop there would make the next event a
+  re-entry: winit-win32 buffers it until the dialog closes, winit-appkit panics. On macOS rfd
+  hands a file dialog to the main run loop itself, outside the handler; its blocking message
+  dialog would stop that loop, so the asynchronous one is waited for instead, on every thread of a
+  process with an interface thread (`is_anywhere`).
+- *Drags, macOS.* A drag keeps its id (`draggingSequenceNumber`) when it enters again, so
+  `FileDrags` and `HostLoop` both count `DragEntered`s (`Entry`) and the interface asks about
+  the one it handles.
+- *`drag_window`, macOS.* AppKit wants the press; a trackpad's pressure event may have come
+  since, and winit panics with no current event. `platform/late_drag.rs` decides: the current
+  event, a press made for the purpose, or none once the button is up.
+- *The unresponsive end, Windows* is `TerminateProcess`, for `_exit`'s reason.
+- *Quit, macOS.* `terminate:` drops the relay, which waits its 5 s for the interface; then
+  AppKit calls `exit` whatever the interface does.
 
 **What must be in a frame's own commit is waited for.** A posted request can reach the
 compositor after the frame that needed it. Two are round trips for that reason:

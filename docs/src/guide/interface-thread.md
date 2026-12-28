@@ -4,7 +4,8 @@ Normally everything a window does shares the process's main thread: answering th
 events, running your handlers and effects, laying out and painting. A handler that takes two seconds
 stops all of it, and the desktop soon says the app does not respond.
 
-An app can run its interface on a thread of its own instead (Linux and the BSDs):
+An app can run its interface on a thread of its own instead (on the desktop; [untested on Windows and
+macOS](#windows-and-macos)):
 
 ```rust
 fn main() {
@@ -17,7 +18,8 @@ Then, while the interface is slow or even stuck for good:
 - the window still answers the desktop, and can be moved and resized;
 - the picture of a `GameViewport` or a `RenderSurface` that your own thread
   [publishes](game-engine.md#two-or-three-textures-from-your-own-thread), or submits through a
-  `SurfaceWriter`, goes on at the display's
+  `SurfaceWriter`, or that a [surface
+  worker](game-engine.md#a-surface-on-its-own-thread-desktop-and-web-surface_worker) draws, goes on at the display's
   rate, with the interface around and over it as it was last painted (GPU renderer; it implies
   [`presenter_thread`](game-engine.md#while-the-interface-is-busy-presenter_thread));
 - a [raw input handler](game-engine.md#raw-input-one-ordered-stream) hears the mouse and keyboard at
@@ -97,9 +99,30 @@ A file or message dialog that blocks its caller (`pick_file`, `confirm`, …) is
 while one is open, close requests are not counted, and raw surfaces get no presses or keys. The
 interface answers nothing meanwhile, though, so prefer the `_async` ones.
 
+## Windows and macOS
+
+**Untested there.** The code is written from the systems' documentation and checked by the compiler and
+by tests of its logic on Linux; no app has run with it on either. Try yours before you ship it, and keep
+`App::run` where you cannot.
+
+What differs, by design:
+
+- **macOS, software renderer**: each frame is copied and shown by the process's main thread, the only one
+  that may draw on a view. A frame is skipped when a newer one is ready.
+- **macOS, quitting from the application menu or the Dock** ends the event loop at once, with no close
+  request. With a stuck interface the app waits 5 seconds for it, then ends, and `on_unresponsive` is not
+  asked.
+- **macOS, a window drag** (`drag_window`, a borderless window's title bar) starts when the interface gets
+  to the press; if the button is up by then, there is none.
+- **macOS, message dialogs that block** (`confirm`, `ask`, `show`) are the system's own notices, not tied to
+  a window of the app, so that they do not stop the main thread.
+- **Windows, a precision touchpad**: scrolling while a window is moved or resized by its frame arrives when
+  that ends, as with `App::run`.
+
+As with `App::run`, there are no screen readers and no popups in windows of their own there.
+
 ## Not supported yet
 
-- **Windows and macOS**: `RunError::Unsupported`. Use `App::run` there.
 - **Wayland layer surfaces on the GPU renderer** (`wayland_layer`, and overlay windows that would
   become one). A main window that is one ends the run with `RunError::Unsupported`; one opened later
   is not made, its `on_closed` runs and an error is logged; an ordinary window stays ordinary.
@@ -113,7 +136,7 @@ The limit on layer surfaces asks which renderer the app *would* try, so `Rendere
 GPU on every machine, also on one where it falls back to software.
 
 Everything else around a window works as with `App::run`: popups in windows of their own (`open_popup`,
-on Wayland), input methods, screen readers, dropped files,
+on Wayland), input methods, screen readers (Linux and the BSDs), dropped files,
 activation tokens, the tray and global hotkeys. (As with `App::run`,
 `a11y` does not work yet in a build that also has `system-tray` or `file-dialogs`.) Their callbacks run on the interface's thread, so they
 wait while it is stuck; a file dropped on a stuck window reaches the app when it runs again.

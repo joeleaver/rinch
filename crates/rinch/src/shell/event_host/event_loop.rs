@@ -17,7 +17,7 @@ use winit::raw_window_handle::HasDisplayHandle;
 use winit::window::{Theme, Window, WindowAttributes, WindowId};
 
 use super::facts::{LoopFacts, Redraws, SharedMonitors, real_fullscreen};
-use super::file_drags::types_of;
+use super::file_drags::{Asked, Entry, types_of};
 use super::window::Parts;
 use super::{EventHost, EventSide, HostWindow, LoopGone, Queue, platform};
 use crate::shell::os_file_drag::ACCEPTED_ACTIONS;
@@ -37,6 +37,9 @@ pub(crate) struct HostLoop {
     display: OwnedDisplayHandle,
     control_flow: Cell<ControlFlow>,
     exiting: Cell<bool>,
+    /// The file drag whose events are handled now.
+    drag: Cell<Option<Entry>>,
+    drags_entered: Cell<u64>,
 }
 
 impl HostLoop {
@@ -51,12 +54,31 @@ impl HostLoop {
             redraws: Redraws::default(),
             control_flow: Cell::new(ControlFlow::Wait),
             exiting: Cell::new(false),
+            drag: Cell::new(None),
+            drags_entered: Cell::new(0),
         }
     }
 
     /// The redraws the windows made here ask for.
     pub(crate) fn redraws(&self) -> &Redraws {
         &self.redraws
+    }
+
+    /// The interface is about to handle a `DragEntered`: what it asks about
+    /// drag `id` from here on is about this one, though the platform may have
+    /// used the id before, or since ([`Entry`]). Called for each.
+    pub(crate) fn drag_entered(&self, id: DataTransferId) {
+        let nth = self.drags_entered.get() + 1;
+        self.drags_entered.set(nth);
+        self.drag.set(Some(Entry { id, nth }));
+    }
+
+    /// Which drag a question about `id` is about.
+    fn asked(&self, id: DataTransferId) -> Asked {
+        match self.drag.get() {
+            Some(entry) if entry.id == id => Asked::Entry(entry),
+            _ => Asked::Id(id),
+        }
     }
 
     /// New facts from the event thread: a monitor came or went, or the
@@ -213,8 +235,9 @@ impl ActiveEventLoop for HostLoop {
             .ok_or(TransferError::NotSupported(NotSupportedError::new(
                 "a platform's own transfer type cannot be asked for here",
             )))?;
+        let asked = self.asked(id);
         self.ask_side(move |side, l| {
-            let made = (hint == TypeHint::UriList).then(|| side.file_drags.take_request(id));
+            let made = (hint == TypeHint::UriList).then(|| side.file_drags.take_request(asked));
             match made.flatten() {
                 Some(serial) => Ok(serial),
                 None => l.fetch_data_transfer(id, &hint),
@@ -224,8 +247,9 @@ impl ActiveEventLoop for HostLoop {
     }
     /// A file drag is known here though the drag is over.
     fn data_transfer(&self, id: DataTransferId) -> Result<Box<dyn DataTransfer>, TransferError> {
+        let asked = self.asked(id);
         let hints = self
-            .ask_side(move |side, l| match side.file_drags.types(id) {
+            .ask_side(move |side, l| match side.file_drags.types(asked) {
                 Some(types) => Ok(types),
                 None => types_of(l, id),
             })
@@ -240,11 +264,12 @@ impl ActiveEventLoop for HostLoop {
         actions: &[DndAction],
     ) -> Result<(), TransferError> {
         let actions = actions.to_vec();
+        let asked = self.asked(id);
         self.queue.post(move |side| {
             let Some(event_loop) = side.event_loop else {
                 return;
             };
-            if actions == ACCEPTED_ACTIONS && side.host.file_drags.accepted(id) {
+            if actions == ACCEPTED_ACTIONS && side.host.file_drags.accepted(asked) {
                 return;
             }
             if let Err(e) = event_loop.set_valid_dnd_actions(id, &actions) {

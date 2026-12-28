@@ -232,7 +232,13 @@ jobs:
           # line and there (2, #3927).
           run 175 -p rinch --features gpu,video --lib -- \
             --ignored gpu_ --skip gpu_hover_probe --skip text_aa_cost_probe_2286 --skip lcd_cost_probe_2286 \
-            --skip probe_2688 --test-threads=1
+            --skip probe_2688 --skip gpu_a_surface_worker --test-threads=1
+          # A surface worker's frames in a window: each colour it draws is
+          # shown, also on a replaced device, and they go on while the interface is
+          # stuck (2, #3894). With its feature, so a build of its own; the
+          # line above skips them, since a workspace build compiles both.
+          run 2 -p rinch --features gpu,video,surface-worker --lib -- \
+            --ignored gpu_a_surface_worker --test-threads=1
           # #2688's limit on the embed overlay's frames in flight (1; the
           # probes only print).
           run 2 -p rinch --features gpu,video --test main_thread -- \

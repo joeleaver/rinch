@@ -60,6 +60,15 @@ impl Relay {
         self.settle_raw();
     }
 
+    /// `events` came outside winit, for windows that may be gone since.
+    fn route_late(&mut self, events: Vec<(WindowId, WindowEvent)>) {
+        for (id, event) in events {
+            if self.host.window(id).is_some() {
+                self.route_window_event(id, event);
+            }
+        }
+    }
+
     fn tell_raw(&self, told: Vec<RawTold>) {
         for told in told {
             self.mail.send(ToInterface::Raw(told));
@@ -85,7 +94,21 @@ impl Relay {
     }
 }
 
+/// The window events the platform kept until the end of the loop's turn: a
+/// Windows touchpad's gestures, which DirectManipulation reports on this
+/// thread.
+fn late_events() -> Vec<(WindowId, WindowEvent)> {
+    #[cfg(target_os = "windows")]
+    return crate::shell::rinch_runtime::windows_touchpad::take_events();
+    #[cfg(not(target_os = "windows"))]
+    Vec::new()
+}
+
 impl ApplicationHandler for Relay {
+    fn about_to_wait(&mut self, _event_loop: &dyn ActiveEventLoop) {
+        self.route_late(late_events());
+    }
+
     fn can_create_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
         event_loop.set_control_flow(ControlFlow::Wait);
         let facts = Box::new(LoopFacts::read(event_loop));
@@ -112,6 +135,10 @@ impl ApplicationHandler for Relay {
         window_id: WindowId,
         event: WindowEvent,
     ) {
+        #[cfg(target_os = "windows")]
+        if let Some(window) = self.host.window(window_id) {
+            crate::shell::rinch_runtime::windows_touchpad::ensure(window);
+        }
         match &event {
             WindowEvent::CloseRequested => {
                 let dialogs = self.host.dialogs();
@@ -155,3 +182,7 @@ impl Drop for Relay {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "relay_tests.rs"]
+mod tests;

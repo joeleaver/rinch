@@ -18,6 +18,8 @@ use winit::event::{
 use winit::keyboard::{Key, KeyCode as WK, KeyLocation, NamedKey, PhysicalKey, SmolStr};
 
 mod around;
+#[cfg(surface_worker)]
+mod surface_worker_3894;
 mod two_threads;
 
 use super::layer_drain_2829_tests::NoOsLoop;
@@ -46,8 +48,11 @@ struct Page {
 
 fn page() -> Page {
     rinch_core::mark_host_thread();
+    page_with(create_render_surface())
+}
+
+fn page_with(surface: RenderSurfaceHandle) -> Page {
     crate::window::set_pointer_lock_host(None);
-    let surface = create_render_surface();
     let shown = Signal::new(true);
     let clicks = Rc::new(Cell::new(0));
     let (s, c) = (surface.clone(), clicks.clone());

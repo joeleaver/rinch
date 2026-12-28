@@ -39,10 +39,11 @@ pub struct OutOfFlowState {
     /// beside the list. Boxed: a document is moved by value, and this is
     /// one pointer of it.
     pub(crate) overflow_absolutes: Box<crate::paint::scrollbar::OverflowAbsolutes>,
-    /// Each scroll container's in-flow reach measured unrounded, for the
-    /// current geometry (#2116): `content_extents`' memo of the one walk that
-    /// reads Taffy's unrounded rects. Boxed for the reason above.
-    pub(crate) exact_flow: Box<crate::paint::scrollbar::ExactFlow>,
+    /// Each scroll container's extents, kept until something they were
+    /// measured from may have changed (#3934), and its in-flow reach
+    /// measured unrounded, kept for the layout (#2116). Boxed for the reason
+    /// above.
+    pub(crate) kept_extents: Box<crate::paint::scrollbar::KeptExtents>,
     /// Each scroll container's descendants' overflow below its first boxes
     /// (#2054), kept until something it read under it changes: `content_extents`' memo
     /// of the walk through every box that does not clip. Boxed for the
@@ -100,7 +101,7 @@ impl OutOfFlowState {
             ancestor_absolutes: BTreeSet::new(),
             placed_absolutes: Vec::new(),
             overflow_absolutes: Default::default(),
-            exact_flow: Default::default(),
+            kept_extents: Default::default(),
             deep_overflow: Default::default(),
             inline_font_boxes: Default::default(),
             abs_static_fits: Vec::new(),

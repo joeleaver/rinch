@@ -59,6 +59,9 @@ impl Drop for TextureHold {
 struct SlotState {
     /// The texture the surface shows.
     newest: Option<TextureSource>,
+    /// `newest` was published and nothing has read it yet: a producer that
+    /// draws one frame for each that is shown waits for this to end.
+    unread: bool,
     /// Textures the producer may take.
     free: Vec<SurfaceTexture>,
     /// Textures given back while the surface was not visible: one a second
@@ -86,6 +89,9 @@ pub(crate) struct TextureSlot {
     pub(super) home: rinch_core::HostThread,
     state: Mutex<SlotState>,
     on_free: Mutex<Option<OnFree>>,
+    /// rinch's own producer, a surface worker's thread: told when a texture
+    /// comes free, when the newest is first read, and at a mount.
+    watcher: Mutex<Option<OnFree>>,
     /// The surface is registered (its component is mounted, or it is a named
     /// one that has not been unregistered).
     mounted: AtomicBool,
@@ -107,6 +113,7 @@ impl TextureSlot {
             home: rinch_core::HostThread::current(),
             state: Mutex::default(),
             on_free: Mutex::new(None),
+            watcher: Mutex::new(None),
             mounted: AtomicBool::new(false),
         });
         let mut slots = SLOTS.lock().unwrap();
@@ -121,6 +128,29 @@ impl TextureSlot {
 
     pub(super) fn set_mounted(&self, mounted: bool) {
         self.mounted.store(mounted, Ordering::Release);
+        self.tell_watcher();
+    }
+
+    /// Have `f` told of what the slot's textures do (see `watcher`), from
+    /// whichever thread it happens on. It must not block.
+    #[cfg(surface_worker)]
+    pub(crate) fn watch(&self, f: Option<OnFree>) {
+        let replaced = std::mem::replace(&mut *self.watcher.lock().unwrap(), f);
+        drop(replaced);
+    }
+
+    pub(super) fn tell_watcher(&self) {
+        let watcher = self.watcher.lock().unwrap().clone();
+        if let Some(f) = watcher {
+            f();
+        }
+    }
+
+    /// Whether the newest texture was published and nothing has read it yet.
+    #[cfg(surface_worker)]
+    pub(crate) fn awaits_reader(&self) -> bool {
+        let state = self.state();
+        state.unread && state.newest.is_some()
     }
 
     /// Whether the surface is mounted and in a window that is shown, and not
@@ -136,6 +166,7 @@ impl TextureSlot {
         let replaced = if state.closed {
             Some(source)
         } else {
+            state.unread = false;
             state.newest.replace(source)
         };
         drop(state);
@@ -162,6 +193,7 @@ impl TextureSlot {
             return Ok(());
         }
         state.out += 1;
+        state.unread = true;
         let source = TextureSource {
             texture: frame.texture.clone(),
             view: frame.view.clone(),
@@ -185,13 +217,22 @@ impl TextureSlot {
     /// texture is left to [`Self::drop_lost`], which misses none: dropping it
     /// calls the app, and the caller may have the registry borrowed.
     fn with_live<R>(&self, f: impl FnOnce(Option<&TextureSource>) -> R) -> R {
+        self.with_live_and_unread(|source, _| f(source))
+    }
+
+    /// [`Self::with_live`], with [`SlotState::unread`] under the same lock.
+    fn with_live_and_unread<R>(&self, f: impl FnOnce(Option<&TextureSource>, &mut bool) -> R) -> R {
         let live = |source: &TextureSource| made_on_current_device(source.generation);
-        let mut state = self.state();
+        let mut guard = self.state();
+        let state = &mut *guard;
         let stale = state
             .newest
             .take_if(|source| !live(source) && source._hold.is_none());
-        let answer = f(state.newest.as_ref().filter(|source| live(source)));
-        drop(state);
+        let answer = f(
+            state.newest.as_ref().filter(|source| live(source)),
+            &mut state.unread,
+        );
+        drop(guard);
         if stale.is_some() {
             tracing::debug!("rinch: a texture registered on a replaced GPU device is dropped");
         }
@@ -201,7 +242,16 @@ impl TextureSlot {
     /// The newest texture, held until the answer is dropped: keep it until
     /// the submission that reads the texture has been made.
     pub(crate) fn hold(&self) -> Option<TextureSource> {
-        self.with_live(|source| source.map(TextureSource::share))
+        // One lock: a texture published after this one was taken stays unread.
+        let (held, first) = self.with_live_and_unread(|source, unread| {
+            let held = source.map(TextureSource::share);
+            let first = held.is_some() && std::mem::take(unread);
+            (held, first)
+        });
+        if first {
+            self.tell_watcher();
+        }
+        held
     }
 
     /// Whether the slot has a texture of the current device.
@@ -255,6 +305,7 @@ impl TextureSlot {
         state.out -= freed;
         drop(state);
         if freed > 0 {
+            self.tell_watcher();
             self.call_on_free();
         }
         self.drop_callback_when_done();
@@ -475,6 +526,20 @@ pub(super) fn drop_lost_textures() {
     }
 }
 
+/// A device has been made or has replaced a lost one, or none will: the
+/// producers that wait for one look again.
+pub(crate) fn device_changed() {
+    let slots: Vec<_> = SLOTS
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(Weak::upgrade)
+        .collect();
+    for slot in slots {
+        slot.tell_watcher();
+    }
+}
+
 /// A window has painted the surfaces `ids`: what waited for one that is
 /// visible again is free.
 pub(super) fn free_waiting_of_shown(ids: &[usize]) {
@@ -489,6 +554,18 @@ pub(super) fn free_waiting_of_shown(ids: &[usize]) {
         if slot.is_visible() {
             slot.free_all_waiting();
         }
+    }
+}
+
+/// What a surface worker's thread asks of its surface.
+#[cfg(surface_worker)]
+impl GpuTextureRegistrar {
+    pub(crate) fn slot(&self) -> &TextureSlot {
+        &self.texture_slot
+    }
+
+    pub(crate) fn is_mounted(&self) -> bool {
+        self.shared.is_mounted()
     }
 }
 

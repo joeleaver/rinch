@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Surface worker</title>
+    <style>
+        html, body { margin: 0; height: 100%; background: #111318; }
+        #loading { color: #c1c2c5; font-family: system-ui, sans-serif; padding: 24px; }
+    </style>
+    <!-- Glue for a page, which is `wasm-bindgen --target web`'s: a worker loads it too. -->
+    <link data-trunk rel="rust" data-wasm-opt="z" />
+</head>
+<body>
+    <div id="loading">Loading…</div>
+</body>
+</html>

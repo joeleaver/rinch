@@ -63,6 +63,8 @@ mod window_tests;
 use std::cell::Cell;
 
 #[cfg(feature = "windowing")]
+use crate::shell::softbuffer_renderer::PresentTarget;
+#[cfg(feature = "windowing")]
 use winit::{dpi::PhysicalSize, window::Window, window::WindowId};
 
 pub(crate) use queue::Queue;
@@ -141,6 +143,10 @@ pub(crate) fn set_role(role: Role) {
 /// run of the queue to the next.
 #[derive(Default)]
 pub(crate) struct EventHost {
+    /// The software surfaces kept for the interface, by key, each with its
+    /// window, before which it goes: declared first.
+    #[cfg(feature = "windowing")]
+    soft_surfaces: std::collections::HashMap<u64, (WindowId, Box<dyn PresentTarget>)>,
     /// The real windows the stand-ins stand for.
     #[cfg(feature = "windowing")]
     windows: std::collections::HashMap<WindowId, Box<dyn Window>>,
@@ -217,6 +223,7 @@ impl EventHost {
 
     /// The real window `id` goes, with what was kept for it.
     fn remove_window(&mut self, id: WindowId) {
+        self.soft_surfaces.retain(|_, (window, _)| *window != id);
         self.raw.window_gone(id, &self.windows);
         self.grants.remove(&id);
         self.file_drags.window_gone(id);
@@ -253,6 +260,7 @@ impl Drop for EventHost {
     /// The program is over. The interface gave up on these windows
     /// (`rinch_runtime/closing.rs`), but only on its stand-ins for them.
     fn drop(&mut self) {
+        self.soft_surfaces.clear();
         for (id, window) in self.windows.drain() {
             if self.presenters.uses(id) {
                 leak(Some(window));
@@ -302,6 +310,39 @@ impl EventSide<'_> {
     #[cfg(all(test, feature = "gpu-renderer"))]
     pub(crate) fn tell_presenter(&mut self, id: WindowId, event: &winit::event::WindowEvent) {
         self.host.tell_presenter(id, event);
+    }
+
+    /// Whether the event loop runs. With one thread it is never known here.
+    #[cfg_attr(
+        not(feature = "file-dialogs"),
+        allow(dead_code, reason = "a blocking dialog asks")
+    )]
+    pub(crate) fn in_loop(&self) -> bool {
+        self.event_loop.is_some()
+    }
+
+    /// Keep the software surface `make` makes on window `id`, as `key`'s.
+    /// Nothing when the window is gone.
+    pub(crate) fn host_soft_surface(
+        &mut self,
+        id: WindowId,
+        key: u64,
+        make: impl FnOnce(&dyn Window) -> Box<dyn PresentTarget>,
+    ) {
+        if let Some(window) = self.host.window(id) {
+            let surface = make(window);
+            self.host.soft_surfaces.insert(key, (id, surface));
+        }
+    }
+
+    /// The software surface kept as `key`'s.
+    pub(crate) fn soft_surface(&mut self, key: u64) -> Option<&mut dyn PresentTarget> {
+        let (_, surface) = self.host.soft_surfaces.get_mut(&key)?;
+        Some(&mut **surface)
+    }
+
+    pub(crate) fn drop_soft_surface(&mut self, key: u64) {
+        self.host.soft_surfaces.remove(&key);
     }
 
     /// The dialogs that block the interface.

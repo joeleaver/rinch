@@ -139,8 +139,11 @@ pub(crate) fn refresh_from_os() {
             READING.store(false, Ordering::Release);
         }
     }
-    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    #[cfg(target_os = "windows")]
     store_system(os::read());
+    // AppKit's objects are the main thread's.
+    #[cfg(target_os = "macos")]
+    crate::shell::event_host::on_event_thread(|_| store_system(os::read()));
 }
 
 #[cfg(all(
