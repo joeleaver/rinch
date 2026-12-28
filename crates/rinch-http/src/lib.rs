@@ -39,6 +39,11 @@
 //! [`public_addresses_only`](Request::public_addresses_only) **is not a
 //! protection**: read there what it can and cannot do.
 //!
+//! Natively a redirect to an address that cannot be parsed, such as
+//! `http://1.2.3.256/`, is an error for a request with any limit set, but
+//! without one it still panics on the thread that sends the request, and
+//! [`fetch`] and [`fetch_async`] never answer (issue #3941).
+//!
 //! # Example
 //!
 //! ```ignore
@@ -173,6 +178,13 @@ pub enum Credentials {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Redirects {
     /// Go where it leads (the default).
+    ///
+    /// Natively a 307 or 308 is followed only for a `GET`; for any other method
+    /// it is an [`HttpError::Network`]. After any other redirect the next
+    /// request is a `GET` without a body. A browser follows the Fetch standard:
+    /// 307 and 308 send the same method and body again, and so do 301 and 302
+    /// for a `PUT`, `PATCH` or `DELETE`; a `POST` they turn into a `GET`, as 303
+    /// does every method.
     Follow,
     /// Fail with [`HttpError::Redirected`]. Nothing is sent to the address the
     /// redirect names. Cookies set by the redirecting answer are kept, as they
@@ -259,13 +271,18 @@ impl Request {
         self
     }
 
-    /// Set the request body from raw bytes.
+    /// Set the request body from raw bytes. An empty one is sent as a body of
+    /// length 0.
+    ///
+    /// A `GET` has none: natively it is sent without the body, and a browser
+    /// refuses it with [`HttpError::InvalidRequest`].
     pub fn body(mut self, body: Vec<u8>) -> Self {
         self.body = Some(body);
         self
     }
 
-    /// Set the request body from a string (UTF-8 bytes).
+    /// Set the request body from a string (UTF-8 bytes), as [`body`](Request::body)
+    /// does from bytes.
     pub fn body_str(mut self, body: &str) -> Self {
         self.body = Some(body.as_bytes().to_vec());
         self

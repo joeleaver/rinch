@@ -778,7 +778,10 @@ refused, and an app leaves it out with `is_worker()`.
     request per step with `max_redirects(0)`, on the same agents, so the cookies
     are shared (a jar cannot be copied: it does not tell a cookie's host).
     Each address is parsed first, because `ureq`'s jar panics on one that `url`
-    refuses (`http://1.2.3.256/`); a request without limits still does.
+    refuses (`http://1.2.3.256/`). A request without limits has its own
+    address parsed too, but still panics on one in a `Location` (#3941):
+    `ureq` reads the next address's cookies before it calls our resolver or
+    connector, and its middleware runs once, not per redirect.
   - `dial.rs` is the agent's resolver and connector. A thread-local says how the
     request running on this thread connects (`Agent::run` resolves and connects
     on its caller's thread). With a time limit or public addresses only it is a

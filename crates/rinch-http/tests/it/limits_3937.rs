@@ -20,7 +20,7 @@ use crate::support::server::{Server, answer, redirect_to};
 
 /// Send `request` in every way there is; all must come to the same.
 #[track_caller]
-fn every_way(request: Request) -> Result<Response, HttpError> {
+pub(super) fn every_way(request: Request) -> Result<Response, HttpError> {
     init();
     let blocking = fetch_blocking(request.clone());
     let (tx, rx) = mpsc::channel();
@@ -140,6 +140,7 @@ fn redirects_are_followed_as_without_limits() {
         Request::put,
         Request::patch,
         Request::delete,
+        |url| Request::delete(url).body_str("body"),
     ];
     for path in ["301", "302", "303", "307", "308", "loop", "nowhere"] {
         for new in methods {

@@ -77,6 +77,20 @@ a `timeout` or for public addresses only (below) closes it at once, except while
 it is connecting: that goes on until the time limit, or until the system gives
 the address up (about two minutes on Linux). The time limits are `fetch`'s: natively 60 seconds for the whole request.
 
+### Bodies and redirects
+
+Every method but `GET` can carry a body, `DELETE` too. A body on a `GET` is not
+sent natively, and in a browser makes the request an `InvalidRequest` error.
+
+A redirect is followed by the platform's own rules, which differ for a method
+other than `GET`:
+
+| Answer | Natively | In a browser (the Fetch standard) |
+|---|---|---|
+| 301, 302 | `GET` without the body | `POST`: `GET` without the body. `PUT`, `PATCH`, `DELETE`: the same method and body |
+| 303 | `GET` without the body | the same |
+| 307, 308 | not followed: a `Network` error | the same method and body |
+
 ### Limits on a request
 
 An app that sends a request for content it did not write (a plug-in, a script,
@@ -129,6 +143,12 @@ every name with an address from `198.18.0.0/15`.
 The error says more than untrusted content should know: `AddressNotAllowed` for
 a name that exists on the user's network, `Network` for one that does not. Give
 such content one error for both.
+
+Natively a redirect to an address that cannot be parsed, such as
+`http://1.2.3.256/`, is an error for a request with any limit set, but without
+one it still panics on the thread that sends the request, and `fetch` and
+`fetch_async` never answer
+([#3941](https://github.com/joeleaver/rinch/issues/3941)).
 
 Cookies are not part of this: natively a request without `Credentials::Omit`
 sends and keeps the cookies all of the app's requests share.

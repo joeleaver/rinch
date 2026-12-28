@@ -6,8 +6,8 @@
 //!
 //! - Redirects are followed here and not by `ureq`, one request per step, by the
 //!   same rules, except that a `Host` header meant for the first server is not
-//!   sent to the next, and that a `Location` is read as browsers do
-//!   (`//host/path` names a host). Each address is thus read before it is used:
+//!   sent to the next. (`ureq` before 3.4.2 also takes a `Location` of
+//!   `//host/path` for a path.) Each address is thus read before it is used:
 //!   `ureq` panics on one its cookie jar cannot parse (`http://1.2.3.256/`),
 //!   which a server could send as a `Location`.
 //! - With a time limit or public addresses only, each step has a connection of
@@ -216,7 +216,7 @@ pub(crate) fn open(mut request: Request, interrupt: Interrupt) -> Result<Answer,
 }
 
 /// `url`, once both parsers `ureq` puts it through accept it.
-fn checked_url(url: &str) -> Result<Url, HttpError> {
+pub(super) fn checked_url(url: &str) -> Result<Url, HttpError> {
     let invalid = |e: &dyn std::fmt::Display| HttpError::InvalidRequest(format!("{e}: {url}"));
     let uri: Uri = url.parse().map_err(|e| invalid(&e))?;
     Url::parse(&uri.to_string()).map_err(|e| invalid(&e))

@@ -29,7 +29,7 @@ use rinch_core::{HostThread, park_main_callback, resume_main_callback};
 use crate::{Credentials, HttpCallback, HttpError, Method, Request, Response};
 pub(crate) use interrupt::Interrupt;
 pub(crate) use limited::open;
-use limited::{BUILT_IN_LIMIT, CONNECT_LIMIT, Hop};
+use limited::{BUILT_IN_LIMIT, CONNECT_LIMIT, Hop, checked_url};
 
 /// Issue `request` off the calling thread and deliver the result to `on_done` on
 /// the main (UI) thread.
@@ -65,7 +65,7 @@ pub fn fetch_blocking(request: Request) -> Result<Response, HttpError> {
     if request.has_limits() {
         return limited::fetch(request);
     }
-    do_request(&agent_for(request.credentials), request)
+    do_request(request)
 }
 
 /// Clear the shared agent's cookie jar — e.g. on logout / session reset.
@@ -126,12 +126,17 @@ fn agent_config() -> ureq::config::Config {
 
 /// Issue `request`, which has no limits, and return once the status and headers
 /// are in; the body is read from the answer.
+///
+/// The address is parsed first: `ureq` panics on one its cookie jar cannot
+/// parse. It still does on one that a redirect leads to (#3941): it reads the
+/// cookies for that before it calls anything of ours.
 pub(crate) fn start(request: &Request) -> Result<ureq::http::Response<ureq::Body>, HttpError> {
+    checked_url(&request.url)?;
     start_with(&agent_for(request.credentials), request, None).map_err(map_ureq_error)
 }
 
-fn do_request(agent: &ureq::Agent, request: Request) -> Result<Response, HttpError> {
-    let response = start_with(agent, &request, None).map_err(map_ureq_error)?;
+fn do_request(request: Request) -> Result<Response, HttpError> {
+    let response = start(&request)?;
 
     let status = response.status().as_u16();
 
@@ -174,10 +179,18 @@ fn start_with(
 
     // `get`/`delete` produce a bodyless builder (`.call()`); `post`/`put`/`patch`
     // produce a body builder (`.send(..)`). Both yield `Result<http::Response<Body>>`.
+    // A `DELETE` may have a body, as in a browser, and without one says nothing
+    // of its length.
     let headers = &request.headers;
     let with_body = match request.method {
         Method::Get => return prepare(agent.get(url), headers, hop).call(),
-        Method::Delete => return prepare(agent.delete(url), headers, hop).call(),
+        Method::Delete => {
+            let builder = prepare(agent.delete(url), headers, hop);
+            return match &request.body {
+                Some(bytes) => builder.force_send_body().send(&bytes[..]),
+                None => builder.call(),
+            };
+        }
         Method::Post => agent.post(url),
         Method::Put => agent.put(url),
         Method::Patch => agent.patch(url),

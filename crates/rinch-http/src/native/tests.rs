@@ -426,6 +426,11 @@ fn an_address_the_cookie_jar_cannot_read_is_an_error() {
         body(limited(url)),
         Err(HttpError::InvalidRequest(_))
     ));
+    // Without a limit as well, but only here and not in a `Location` (#3941).
+    assert!(matches!(
+        body(Request::get(url)),
+        Err(HttpError::InvalidRequest(_))
+    ));
     let server = Server::answering(move |_| redirect_to(url));
     assert!(matches!(
         body(limited(&server.url("/"))),

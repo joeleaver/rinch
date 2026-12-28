@@ -75,6 +75,10 @@ async fn real_requests(url: String) {
     let again = answer.chunk().await.err();
     assert_eq!(again.map(name), Some(name(HttpError::TooLarge)));
 
+    // Not a limit, but what the docs of `Request::body` say of a browser.
+    let with_body = error(get().body_str("x")).await.unwrap();
+    assert!(with_body.starts_with("InvalidRequest"), "{with_body}");
+
     // The test server is this machine.
     let public = get().public_addresses_only();
     assert_eq!(
@@ -202,7 +206,12 @@ fn times_out(_: String, replies: &Replies<String>) {
         // An endless body is aborted at its size, also while the stream is held.
         let endless = Request::get("/drip").max_response_bytes(3);
         let mut held = fetch_stream(endless.clone()).await.unwrap();
-        while held.chunk().await.is_ok() {}
+        // More pieces than there may be: a limit that fails must not hang this.
+        let mut pieces = 0;
+        while held.chunk().await.is_ok() {
+            pieces += 1;
+            assert!(pieces <= 3, "the size limit does not hold");
+        }
         assert!(aborted());
         drop(held);
         assert_eq!(error(endless).await, Some(name(HttpError::TooLarge)));
