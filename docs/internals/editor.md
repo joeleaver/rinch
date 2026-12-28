@@ -84,7 +84,27 @@ in), except that where the live selection is re-anchored to the nearest valid pl
 anchor answers `None`: its block was removed, split, joined or changed kind (the changed
 run has a different block count before and after), and "nearby" would be a guess. It used
 to die on every remote change. Pins: `rinch-editor-view/tests/it/review_1433.rs` `collab::c1`
-to `c5`. This is
+to `c5`.
+
+**A live selection the text cannot carry is carried by the CRDT** (#3890). `carried_position`
+knows where an end belongs while one block changed for one and the character before it is in
+the text the two share (`text_tells`). For the rest (a split, a join, several blocks changed in one
+update, changes on both sides of a caret) `integrate_remote` holds each end before the
+update is applied (`remote/held.rs`, `HeldEnds`): a sticky index with its block trailer, the
+CRDT id of the character the end keeps to (the one before a caret; the one inside for a
+range), and up to 16 characters on either side. Afterwards the sticky index is the answer if
+that character is still there. It often is not, since a split or a join writes the shorter
+half anew (#1850, below), and the sticky index then answers the split point; so the held
+characters are looked for in the changed blocks (`moved_to`), and a place counts only if the
+update **inserted** its text (`ID.clock` past the state vector from before) and four
+characters agree, or fewer when they are all that was inserted there. Text that was deleted and
+written nowhere leaves the caret where it was, and a deleted block leaves it at the start of the
+next. Limits: nothing is held in a table; a caret in a moved piece with fewer than four
+known characters in a row (the peer also typed right beside it) goes to the split point; and
+text a peer deleted and retyped elsewhere in the same update is followed. Pins:
+`rinch-editor-collab/tests/it/remote_caret.rs`.
+
+This is
 what makes the asynchronous Ctrl+V (#149) land in the right place — desktop's
 `dispatch_editor_paste` anchors, reads the clipboard off-thread, then inserts at the
 anchor.

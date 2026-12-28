@@ -308,8 +308,8 @@ impl CollabSession {
             }),
             _ => None,
         };
-        let tr = build_remote_transaction_with(state, &target, ids.as_ref(), &|| {
-            held.as_ref()?.now(&self.cdoc, &target)
+        let tr = build_remote_transaction_with(state, &target, ids.as_ref(), &|end, changed| {
+            held.as_ref()?.now(end, &self.cdoc, &target, changed)
         })?;
         let next = tr
             .as_ref()

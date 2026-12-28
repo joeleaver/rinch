@@ -43,8 +43,8 @@ pub(crate) use atoms::{
 };
 use block_diff::{block_diff_with, replace_changed_blocks};
 pub use carry::RemoteCarry;
-use carry::carried_position;
-pub(crate) use held::HeldEnds;
+use carry::{carried_position, text_tells};
+pub(crate) use held::{End, Found, HeldEnds};
 use middle::{AtomMatch, AttrChange, Edit, changed_middle};
 
 #[cfg(test)]
@@ -54,7 +54,7 @@ mod tests;
 /// document `target`, as a minimal block-level replace. Returns `None` if nothing
 /// changed. The transaction is tagged remote + non-undoable.
 pub fn build_remote_transaction(state: &EditorState, target: &Node) -> Result<Option<Transaction>> {
-    build_remote_transaction_with(state, target, None, &|| None)
+    build_remote_transaction_with(state, target, None, &|_, _| None)
 }
 
 /// [`build_remote_transaction`], told the CRDT block of every leaf block atom on
@@ -71,15 +71,16 @@ pub fn build_remote_transaction(state: &EditorState, target: &Node) -> Result<Op
 ///
 /// Without `ids` it is the one block-level replace of the changed middle.
 ///
-/// `held` answers where the characters at the selection's two ends (anchor, head) are in
-/// `target` ([`HeldEnds`]), for a caller that has the CRDT to ask. It costs a search of the
-/// document, so it is asked only where the text alone cannot tell ([`carried_position`]):
-/// more than one block changed, or one that is no longer the same shape.
+/// `held` answers where an end of the selection is in `target` ([`HeldEnds`]), told which
+/// top-level blocks of it changed, for a caller that has the CRDT to ask. It costs a search
+/// of the document, so it is asked only where the text alone cannot tell ([`text_tells`]):
+/// more than one block changed, one that is no longer the same shape, or an end between two
+/// changes of its own block.
 pub(crate) fn build_remote_transaction_with(
     state: &EditorState,
     target: &Node,
     ids: Option<&AtomIds>,
-    held: &dyn Fn() -> Option<(usize, usize)>,
+    held: &dyn Fn(End, std::ops::Range<usize>) -> Option<Found>,
 ) -> Result<Option<Transaction>> {
     let old = &state.doc;
     let ids = ids.filter(|ids| ids.fits(old, target));
@@ -112,16 +113,29 @@ pub(crate) fn build_remote_transaction_with(
     let old_selection = &state.selection;
     let (anchor, head) = (old_selection.anchor().0, old_selection.head().0);
     let inside = |pos: usize| pos > start && pos < diff.end;
-    let by_text = |pos| carried_position(old, target, prefix, suffix, start, pos);
-    let one_for_one = [old, target].map(|doc| doc.child_count() - prefix - suffix) == [1, 1];
-    let mut carried = (by_text(anchor), by_text(head));
-    let told =
-        |pos: usize, by_text: Option<usize>| !inside(pos) || (one_for_one && by_text.is_some());
-    if (!told(anchor, carried.0) || !told(head, carried.1))
-        && let Some((anchor, head)) = held()
-    {
-        carried = (Some(anchor), Some(head));
-    }
+    let changed = prefix..target.child_count() - suffix;
+    let one_for_one = old.child_count() - prefix - suffix == 1 && changed.len() == 1;
+    let find = |end: End, pos: usize| {
+        if !inside(pos) {
+            return None; // where the step mapping says, below
+        }
+        let by_text = carried_position(old, target, prefix, suffix, start, pos);
+        if one_for_one && text_tells(old.child(prefix), target.child(prefix), pos - start - 1) {
+            return by_text;
+        }
+        match held(end, changed.clone()) {
+            Some(Found::Character(at)) => Some(at),
+            // In the one block that changed, just after what replaced the text.
+            Some(Found::Near(_)) if one_for_one && by_text.is_some() => by_text,
+            Some(Found::Near(at)) => Some(at),
+            None => by_text,
+        }
+    };
+    let found = find(End::Anchor, anchor);
+    let mut carried = match anchor == head {
+        true => (found, found),
+        false => (found, find(End::Head, head)),
+    };
 
     let mut tr = match edits {
         Some(edits) => {

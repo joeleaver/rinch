@@ -98,7 +98,7 @@
 use crate::table::{cell_maps, is_table_map};
 
 use yrs::updates::encoder::Encode;
-use yrs::{ArrayRef, Assoc, IndexedSequence, MapRef, StickyIndex, TextRef, Transact};
+use yrs::{ArrayRef, Assoc, ID, IndexedSequence, MapRef, StickyIndex, TextRef, Transact};
 
 use rinch_editor_core::{Node, Pos, Schema};
 
@@ -154,6 +154,24 @@ pub struct StickyLocation {
     /// Never `true` for a block still in the CRDT that the model cannot show (a table
     /// too large to read): that index is not located at all.
     pub displaced: bool,
+}
+
+/// The bytes of [`CollabDoc::sticky_index_with`]: `sticky`, then the trailer naming the
+/// `entries` of its block and the containers around it in their parent arrays, outermost
+/// first.
+pub(crate) fn anchor_bytes(sticky: &StickyIndex, entries: &[StickyIndex]) -> Vec<u8> {
+    let mut bytes = sticky.encode_v1();
+    bytes.extend_from_slice(&TRAILER_MAGIC);
+    bytes.push(TRAILER_VERSION);
+    write_uvarint(&mut bytes, entries.len() as u64);
+    for entry in entries.iter().rev() {
+        let encoded = entry.encode_v1();
+        write_uvarint(&mut bytes, encoded.len() as u64);
+        bytes.extend_from_slice(&encoded);
+    }
+    let hash = fnv1a(&bytes);
+    bytes.extend_from_slice(&hash.to_be_bytes());
+    bytes
 }
 
 impl CollabDoc {
@@ -318,20 +336,22 @@ impl CollabDoc {
             // `Before` at offset 0 names the `Text` itself (its start).
             StickyAssoc::Before => text.sticky_index(&txn, at, Assoc::Before)?,
         };
-        let mut bytes = sticky.encode_v1();
-        if trailer {
-            bytes.extend_from_slice(&TRAILER_MAGIC);
-            bytes.push(TRAILER_VERSION);
-            write_uvarint(&mut bytes, entries.len() as u64);
-            for entry in entries.iter().rev() {
-                let encoded = entry.encode_v1();
-                write_uvarint(&mut bytes, encoded.len() as u64);
-                bytes.extend_from_slice(&encoded);
-            }
-            let hash = fnv1a(&bytes);
-            bytes.extend_from_slice(&hash.to_be_bytes());
+        Some(match trailer {
+            true => anchor_bytes(&sticky, &entries),
+            false => sticky.encode_v1(),
+        })
+    }
+
+    /// The CRDT identity of the character that starts at `pos` of `doc`, the model
+    /// document this CRDT projects. `None` where no character does (the end of a text, a
+    /// position outside every textblock) or [`Self::sticky_index`] answers none.
+    pub(crate) fn char_id(&self, doc: &Node, pos: Pos) -> Option<ID> {
+        let at = doc.resolve(pos).ok()?;
+        if at.parent_offset() >= at.parent().content_size() {
+            return None;
         }
-        Some(bytes)
+        let bytes = self.sticky_index(doc, pos)?;
+        decode_yrs_index(&bytes)?.0.id().copied()
     }
 
     /// Where the sticky index `bytes` (from [`Self::sticky_index`], on this replica or
