@@ -1466,10 +1466,27 @@ every presenter's mailbox, hide the windows. It waits for the presenters'
 `Reports`, 2 s in all, and calls `_exit(1)`: not `exit`, whose handlers would take the
 graphics driver apart under the interface that still uses it.
 
-**Refusals (until stage E5).** `layer_shell/refusal.rs`: every layer window, on either
-renderer, at the three places one can be asked for (the main window, `open_window`,
+**Refusals, on the GPU renderer.** `layer_shell/refusal.rs`: every layer window, at the
+three places one can be asked for (the main window, `open_window`,
 `set_current_window_layer`), only where the compositor has a layer shell;
-`window_roles().layer_shell` is `false`. Popups: `popup::set_supported(false)`.
+`window_roles().layer_shell` is `false`. Popups: `popup::set_supported(false)`, until a
+popup has a presenter thread. Both ask `renderer::windows_want_gpu`: the build has
+`gpu-renderer`, and the choice is not `Software` or the app set the device up itself. The
+software renderer has both: winit's commits on the event thread may fall anywhere among
+its requests, since a shared-memory buffer carries no sync points.
+
+**What must be in a frame's own commit is waited for.** A posted request can reach the
+compositor after the frame that needed it. Two are round trips for that reason:
+- `platform::set_input_region` with `commit: false` on Wayland. The region is staged for
+  the present that follows; posted, it went out a commit later.
+- `resize_window_now`, for a content-sized window's new size. The new content was
+  painted once at the old size and shown stretched. The granted size is also still sent as a
+  `SurfaceResized`, because mail already on its way carries the facts from before.
+
+**A closed popup ends the queue's run** (`Queue::run`). winit takes a popup down only at the
+end of its loop's iteration, and one made before that is a protocol error. The runtime
+puts a close and the next open in separate turns of its own loop, but the event thread can find both
+in its queue at once. So after a popup's close the rest waits for the next iteration.
 
 **Software pacing on Wayland** (`shell/soft_pacing.rs`). winit's `pre_present_notify`
 asks for the frame callback of the *next* commit; from another thread it could miss the
@@ -1478,13 +1495,29 @@ Accepted: a frame can be a refresh late, and a window out of sight goes on drawi
 
 **Tests.** `crates/rinch/tests/interface_thread_ends_3893.rs` (a real app on a private
 Xvfb: stuck, busy, in a blocking dialog, panicking, and idle until a worker submits a
-frame) and `raw_input_stuck_3893.rs` (raw
-input and the lock with the interface stuck), both `harness = false`; the unit tests are
+frame), `raw_input_stuck_3893.rs` (raw
+input and the lock with the interface stuck) and `interface_thread_services_3893.rs` (a
+dropped file, a global hotkey, the tray and an assistive technology's action, on a private
+D-Bus as well), all `harness = false`; the unit tests are
 beside the code, and `raw_events_tests/two_threads.rs` runs the raw input table over a
 `TestHost`. By hand on 2026-12-27, on lavapipe: `gpu-surface --interface-thread
 --raw-input --stuck` and `ui-zoo-desktop --interface-thread` under Xvfb, headless sway
 and headless KWin (pointer lock, relative motion and two close requests included);
 with the interface stuck, both compositors got 60 commits a second.
+
+**The live tests with an interface thread.** The probes they start
+(`crates/rinch/examples/*_probe.rs`, `hide_show_geometry.rs`) run through
+`examples/support/probe_run.rs`: set `PROBE_INTERFACE_THREAD=1` for a test's documented
+command and the same test runs that way. `POPUP_INTERFACE_THREAD=1` does it for the
+`popup-menu` example, so for `scripts/popup-measure.sh`. On 2026-12-27 all passed both
+ways with the software renderer: activation tokens and raising (sway, KWin), focus and an input
+method (sway, labwc), first-frame scale and input regions (sway), layer surfaces (KWin),
+geometry over hides (Xvfb, KWin), popup menus (sway, labwc, KWin).
+
+**Accessibility and the tray in one build** (with an interface thread or without): `ksni` puts the
+build's zbus in its tokio mode, and `accesskit_unix`, built for async-io, then panics on its
+own thread, so a screen reader gets nothing. The services test checks accessibility in
+a build without `system-tray`.
 
 ### Pointer lock and raw motion (#2092)
 

@@ -501,8 +501,8 @@ compositor offers the layer shell, and the window would try the GPU: the build h
 (`shell/renderer.rs`). `resolved()` alone is not enough: with an app's own GPU setup
 (`external_gpu`, `gpu_config`) a request for `Software` still presents on the GPU, and
 a build without `gpu-renderer` resolves to `Auto`. An `Auto` that would fall back to
-software is refused too, so the answer is the same on every machine. Until E5, layer windows on the software renderer are refused as
-well. One function decides, before any OS window is made:
+software is refused too, so the answer is the same on every machine. Layer windows on the software renderer are made
+(E5; E4 refused them too). One function decides, before any OS window is made:
 
 | Asked through | What happens |
 |---|---|
@@ -511,7 +511,7 @@ well. One function decides, before any OS window is made:
 | `set_current_window_layer`, `WindowHandle::set_layer` | An error is logged and nothing else changes: the window stays the toplevel it is, shown or hidden. The check comes before the configuration is stored, or the next show would make a layer window, and before the check for an output that is gone, which closes the window |
 
 The error names the window, the reason and the ways out: `App::run`,
-`App::renderer(Renderer::Software)` (from E5), and for an overlay
+`App::renderer(Renderer::Software)`, and for an overlay
 `wayland_layer_shell: Some(false)` (a toplevel, which can take the keyboard) or
 `App::prefer_x11(true)`.
 
@@ -1027,6 +1027,17 @@ guide, and leaves every perf baseline unchanged unless stated.
 - **Done when:** the live tests that `scripts/isolated-session.sh` runs pass with
   the interface thread on.
 - **API or version change:** none.
+- **Built** (2026-12-27):
+  - Input methods, accessibility, file drops, activation tokens, the tray and hotkeys
+    needed no change; each is now tested from outside the app.
+  - Overlays, layer windows and popups are made with the software renderer.
+  - GPU popups stay refused until a popup has a presenter thread (#3894). What is left then
+    is the condition in `app_handler.rs`.
+  - Found by the live tests: an input region that missed its frame, and a
+    content-sized window that showed its new content once at the old size. The interface
+    now waits for the event thread at both.
+  - A close and an open of popups that reach the event thread together are kept in
+    separate iterations of winit's loop.
 
 ### E6. Windows and macOS
 
