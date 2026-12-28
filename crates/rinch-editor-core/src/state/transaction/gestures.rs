@@ -12,8 +12,9 @@ impl Transaction {
     /// Type `text` at the current selection: replace the selected range with a text
     /// node carrying the transaction's `stored_marks`, else the marks inherited at a
     /// caret ([`ResolvedPos::marks`](crate::pos::ResolvedPos::marks)) or those of the
-    /// text replaced ([`marks_across`](crate::pos::ResolvedPos::marks_across)), then
-    /// place the cursor after it. The typing path.
+    /// text replaced ([`marks_across`](crate::pos::ResolvedPos::marks_across); from
+    /// an unmarked hard break on, the caret's), then place the cursor after it. The
+    /// typing path.
     pub fn insert_text(&mut self, text: &str) -> Result<&mut Self, StepError> {
         if text.is_empty() {
             return Ok(self);
@@ -31,7 +32,13 @@ impl Transaction {
             None => {
                 let end = self.doc.resolve(Pos(to));
                 let end = end.map_err(|e| StepError::new(e.to_string()))?;
-                r.marks_across(&end).unwrap_or_else(|| r.marks())
+                let across = r.marks_across(&end).filter(|m| {
+                    // A break the command inserted carries no marks of its own, so
+                    // it says nothing about the text it stands in.
+                    let first = r.parent().content().maybe_child(r.index(r.depth()));
+                    !(m.is_empty() && first.is_some_and(|n| n.type_name() == "hard_break"))
+                });
+                across.unwrap_or_else(|| r.marks())
             }
         };
         self.with_table_repair(from, to, false, Some(r), |tr, spot| {

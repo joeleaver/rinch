@@ -144,6 +144,40 @@ fn typing_over_a_bold_word_is_bold() {
     );
 }
 
+/// A hard break the command inserted has no marks, even between two bold words.
+#[test]
+fn typing_over_a_selection_from_a_hard_break_takes_the_text_before_it() {
+    let s = sk();
+    let bold = vec![crate::Mark::simple(s.mark_type("bold").unwrap().clone())];
+    let over = |before: Vec<crate::Mark>| {
+        let br = s
+            .create_node("hard_break", Attrs::new(), Fragment::empty())
+            .unwrap();
+        let p = s
+            .branch(
+                "paragraph",
+                Fragment::from_children(vec![
+                    s.text_with_marks("ab", before).unwrap(),
+                    br,
+                    s.text_with_marks("cd", bold.clone()).unwrap(),
+                ]),
+            )
+            .unwrap();
+        let selection = Selection::text(Pos(3), Pos(5));
+        let mut tr = Transaction::new(s.clone(), doc(&s, vec![p]), selection, None);
+        tr.insert_text("X").unwrap();
+        let line = tr.doc().child(0).clone();
+        (0..line.child_count())
+            .map(|i| {
+                let run = line.child(i);
+                (run.text().unwrap().to_string(), run.marks().len())
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(over(bold.clone()), [("abXd".to_string(), 1)]);
+    assert_eq!(over(vec![]), [("abX".to_string(), 0), ("d".to_string(), 1)]);
+}
+
 #[test]
 fn typing_over_a_whole_link_is_not_linked() {
     assert_eq!(type_over_marked("link", 5, 9), runs(&[("see X now", &[])]));
