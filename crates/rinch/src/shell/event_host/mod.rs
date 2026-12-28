@@ -312,6 +312,11 @@ impl EventSide<'_> {
         self.host.tell_presenter(id, event);
     }
 
+    /// Whether the event loop runs. With one thread it is never known here.
+    pub(crate) fn in_loop(&self) -> bool {
+        self.event_loop.is_some()
+    }
+
     /// Keep the software surface `make` makes on window `id`, as `key`'s.
     /// Nothing when the window is gone.
     pub(crate) fn host_soft_surface(

@@ -18,7 +18,7 @@ use crate::shell::event_host::dialogs::Dialogs;
 /// for the interface to end too.
 pub(super) const LATE: Duration = Duration::from_secs(5);
 
-type Outcome = Result<Result<(), RunError>, Box<dyn Any + Send>>;
+pub(super) type Outcome = Result<Result<(), RunError>, Box<dyn Any + Send>>;
 
 #[derive(Default)]
 struct Ended {

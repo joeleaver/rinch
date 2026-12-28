@@ -1092,6 +1092,8 @@ guide, and leaves every perf baseline unchanged unless stated.
 - **What:** the same code, plus the macOS software present on the event thread.
 - **As built** (`docs/internals/app-and-windows.md`, "Windows and macOS"), found by
   reading winit, softbuffer, rfd and AppKit's documentation:
+  - The main thread answers the queue before it has a loop: the native menu bar and
+    what `build` makes (a tray icon, a hotkey) come earlier than the loop.
   - The relay takes the Windows touchpad's gestures, which the interface's thread
     could never see.
   - Blocking dialogs left the event thread (see [Calls that answer at

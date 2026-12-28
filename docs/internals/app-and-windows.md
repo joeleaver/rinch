@@ -1478,6 +1478,10 @@ its requests, since a shared-memory buffer carries no sync points.
 **Windows and macOS.** Written from the code of winit, softbuffer and rfd and the
 systems' documentation; **no app has run this way on either** (2026-12-28). The logic is
 tested on Linux. What is theirs alone:
+- *Before the loop.* `build` and the start of `App::run` already need the main thread (muda's
+  bar, a tray icon), and the loop comes later, as the app's options choose it. So the main
+  thread answers the queue from the beginning (`interface_thread/start.rs`), on every system.
+  A blocking file dialog asked for then is shown by the main thread itself.
 - *Software frames, macOS.* Only the main thread may draw on an `NSView`, and softbuffer
   refuses elsewhere. `shell/softbuffer_hosted.rs` keeps the real surface in `EventHost`,
   hands it a copy of the newest frame, and drops it before its window.
@@ -1488,7 +1492,8 @@ tested on Linux. What is theirs alone:
   inside winit's handler, and a dialog's nested loop there would make the next event a
   re-entry: winit-win32 buffers it until the dialog closes, winit-appkit panics. On macOS rfd
   hands a file dialog to the main run loop itself, outside the handler; its blocking message
-  dialog would stop that loop, so the asynchronous one is waited for instead.
+  dialog would stop that loop, so the asynchronous one is waited for instead, on every thread of a
+  process with an interface thread (`is_anywhere`).
 - *Drags, macOS.* A drag keeps its id (`draggingSequenceNumber`) when it enters again, so
   `FileDrags` and `HostLoop` both count `DragEntered`s (`Entry`) and the interface asks about
   the one it handles.

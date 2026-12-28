@@ -634,3 +634,10 @@ fn the_loops_methods_are_answered_or_never_used() {
         });
     assert_eq!(used, None);
 }
+
+impl TestHost {
+    /// One whose event loop runs, as far as commands can tell.
+    pub(crate) fn with_fake_loop() -> Self {
+        start().0
+    }
+}
