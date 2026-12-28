@@ -237,9 +237,304 @@ registrar.notify_frame_ready();
 
 `GpuTextureRegistrar` is also `Send + Sync + Clone`. The texture must be created on the same `wgpu::Device` (available via `gpu_handle()`). That device can be replaced after a device loss; see [When the GPU device is lost](#when-the-gpu-device-is-lost).
 
+#### Two or three textures, from your own thread
+
+With one texture, the window may read it while your thread draws the next frame into it. To keep
+two or three, hand each finished one over with `publish`, and draw only into textures that
+`take_free` gives back:
+
+```rust
+let registrar = surface.gpu_registrar();
+let (freed, wait) = std::sync::mpsc::sync_channel(1); // one message is enough
+registrar.on_free(move || { let _ = freed.try_send(()); });
+
+std::thread::spawn(move || {
+    // SurfaceTexture { texture, view, size, generation: gpu.generation(), token }
+    let mut free: Vec<SurfaceTexture> = (0..3).map(|token| make_texture(&gpu, token)).collect();
+    loop {
+        free.extend(registrar.take_free());
+        let Some(target) = free.pop() else {
+            if wait.recv().is_err() { return } // the surface is gone
+            continue;
+        };
+        draw_and_submit(&gpu, &target.view); // the submit under gpu_submit_guard(), below
+        if registrar.publish(target).is_err() { return } // the device was replaced
+        wait_for_your_next_frame();
+    }
+});
+```
+
+- **`publish(texture)`** shows the texture from the window's next paint on, until another replaces
+  it. It needs no `notify_frame_ready`. Submit the drawing first, and leave the texture alone until
+  it comes back. `Err` hands back a texture of a [replaced device](#when-the-gpu-device-is-lost).
+- **`take_free()`** answers the textures rinch no longer reads, each once: replaced, and the last
+  submission that reads them made. You need not wait for the GPU: what you submit next on the
+  shared queue runs after it. The newest is not among them: it stays on screen, and is shown again
+  after the window was hidden or the surface unmounted, without publishing it again.
+- A texture a frame reads comes free after that frame's `on_frame_composited` handlers have run, so
+  a handler must not wait for one.
+- **`on_free(f)`** calls `f` when there is something to take, on whichever thread freed it. It must
+  not block; it may call `publish`, whose own frees do not call it again from inside. One callback
+  a surface. After the last `RenderSurfaceHandle` is dropped, the textures the surface had come
+  back and the callback is dropped, which ends the loop above. One published after that is
+  dropped and does not come back.
+- **`is_visible()`** is `false` while the window is hidden, or the surface unmounted or not painted
+  yet. Replaced textures then come back one a second, so the loop above slows down by itself. A
+  minimised or covered window counts as visible, unless a
+  [presenter thread](#while-the-interface-is-busy-presenter_thread) shows it.
+
+None of them waits, from any thread. `publish` does not pace you either: a texture replaced before
+the window read it is free at once, so keep your own frame rate. `token` is yours, to tell the
+textures apart. In a `GameViewport` the texture is composited as it is; in a `RenderSurface` it is
+read back to the CPU at each paint and needs `COPY_SRC` usage. Desktop with the GPU renderer only.
+`examples/gpu-surface` runs two such threads, resizes and device changes included.
+
+#### While the interface is busy (`presenter_thread`)
+
+By default a new texture is shown by the interface thread's next paint, so an update that takes
+50 ms delays your picture by 50 ms. Ask for a thread that presents:
+
+```rust
+App::new(app).presenter_thread(true).run();
+```
+
+Each window's picture is then composited and presented on a thread of its own. What you `publish`
+for a `GameViewport` or a `RenderSurface` is shown at the window's next refresh, whatever the
+interface thread is doing, even if it never comes back. Nothing else in your code changes. The
+interface over and around the surface stays as it was last painted, translucent parts included, and
+the surface keeps its place and size: a texture of another size is stretched to fill it until the
+interface paints again.
+
+- **The first texture of a surface needs a paint,** which gives it its place. So does a surface that
+  is drawn in the scene (inside an opacity group, or under another surface it overlaps).
+- For a `RenderSurface`, the texture must be `Rgba8Unorm`, single-sampled, and usable as
+  `TEXTURE_BINDING | COPY_SRC`. Any other is read back at each paint, as without the thread.
+- CPU frames that a thread of yours submits (`SurfaceWriter`) are shown this way too. A `Video` player
+  is not freed by it: the thread shows its frames, but the player takes each one out of libmpv on the
+  interface thread, so a stuck interface stops the picture. What a render callback draws
+  (`set_render_callback`, `set_gpu_render_callback`) waits for the interface, which runs it.
+- **Input is not included.** Events still come through the interface thread, and on most desktops a
+  window whose interface is stuck is soon called unresponsive.
+  [An interface on its own thread](interface-thread.md) changes both.
+- `is_visible()` is also `false` while the window is minimised or covered, where the system says so.
+- `on_frame_composited` handlers get a copy of each frame after it is shown. They miss frames when
+  they are slower than the window (`composited_frames_dropped` in the
+  [counters](performance.md)). A recorder that must miss none registers with
+  [`on_frame_composited_on_presenter`](windows.md#from-the-presenter-thread).
+- **Popups** have a thread each too, as have overlays that are not layer windows. A new popup's
+  window waits until those of closed ones are gone, which takes a turn or two of the event loop. If a
+  driver call holds one for more than two seconds, new popups are dismissed with
+  `Dismissal::Failed` until it returns.
+- **Cost:** three more textures of the window's size, a copy of what each interface paint changed
+  (`presenter_pixels_copied`), and up to a frame more latency for the interface.
+- **As without it:** the software renderer, layer-shell windows on Wayland (most overlays too)
+  and the DevTools window. The log says so once for the first two.
+
+`cargo run -p gpu-surface -- --presenter-thread` shows it: "Block 5 s" stops the interface, and both
+viewports go on.
+
+**Set the pace.** Without more, the window presents whenever anything in it is new. When one surface is
+what people watch, a game at 40 frames a second say, let it set the pace:
+
+```rust
+surface.set_pace(true);                          // from code, or
+rsx! { GameViewport { name: "game", pace: true } } // from the mount on
+```
+
+Everything else that is new in the window, the interface's changes and other surfaces' frames, then
+goes out with that surface's next frame. If it has none for 100 ms, everything is shown as it comes
+until it has one again. When several surfaces ask, the one that asked last sets the pace. A change
+counts at once. It does nothing in a window without a presenter thread, in an embedded context, on
+Android or on the web.
+
+`pace` is a new field of both components. Code that builds one outside `rsx!` now has to end it in
+`..Default::default()`: `GameViewport { name: "game".into(), ..Default::default() }`.
+
+**Ask how a surface is shown.** `status()`, on the `RenderSurfaceHandle`, the `SurfaceWriter` and the
+`GpuTextureRegistrar`, answers from any thread and never waits:
+
+| `SurfaceStatus` | Meaning |
+|---|---|
+| `Presented` | The presenter thread shows its next frame, whatever the interface is doing |
+| `InScene(reason)` | Its next frame waits for the interface. `reason` is an `InSceneReason` |
+| `Hidden` | It is not on the screen: not mounted or painted yet, out of view, or in a window that is hidden, minimised or covered |
+
+| `InSceneReason` | What to do about it |
+|---|---|
+| `NoPresenterThread` | Ask for one. Always the answer for a `RenderSurface` in an embedded context, on Android and on the web |
+| `RenderCallback` | Draw on a thread of your own, with a `SurfaceWriter` or `publish` |
+| `NoFrame` | Nothing: the first frame takes a paint |
+| `UnsuitableFrame` | See the texture's requirements above. A `SurfaceWriter`'s frame is larger than the device's largest texture |
+| `GroupEffect`, `Transform` | Take the surface out of the element with the `opacity`, or that is rotated or skewed |
+| `Overlap` | Move it off the other surface |
+| `MemoryCap` | Show fewer or smaller surfaces |
+| `Suspended` | Take away the CSS `filter` over a surface, or the opacity or rotation around a `GameViewport`; it is tried again after some frames |
+
+Both enums may grow, so match them with a `_` arm. Without a presenter thread, a surface that is out
+of view, or in a minimised or covered window, says `InScene(NoPresenterThread)`.
+
+**Is it the interface or your own drawing that is slow?** Both run on the one GPU. Ask rinch how long
+its part took:
+
+```rust
+App::new(app).measure_paint_gpu_time(true).run();
+
+// on any thread; it never waits
+if let PaintGpuTime::Measured { paint, time } = rinch::paint_gpu_time() {
+    // `paint` tells a new measurement from the one you have seen
+}
+```
+
+It is the GPU time of the newest paint of the interface that was measured, in any window. Compositing
+and presenting are not in it, nor is your own work, if every thread that submits holds a
+[`gpu_submit_guard`](#submitting-from-your-own-threads): a paint during which another thread
+submitted has no time, and the last one stays. `Pending` means that nothing has been measured yet,
+`NotAvailable` that nothing will be: it was not asked for, the window uses the software renderer, or
+the GPU has no `TIMESTAMP_QUERY`. With `App::external_gpu`, create your device with that feature. On
+Metal the times are less exact.
+
 `gpu_handle()` returns `None` until the window's GPU renderer has started, and for the whole session when the window presents with the software renderer: `Renderer::Software` was chosen, a user set `RINCH_RENDERER=cpu`, or the GPU would not start and `Renderer::Auto` fell back (see [Rendering Backends](windows.md#rendering-backends)). Under `Auto` a software GPU driver counts as a GPU that will not start: where the only adapter that can present is lavapipe or Windows' WARP (a headless compositor, a VM, CI), the window presents with the software renderer, GPU frames do not run and `gpu_handle()` is `None`. To use such an adapter anyway, ask for `Renderer::Gpu` or set `RINCH_RENDERER=gpu` (tests and CI jobs on lavapipe that need GPU frames must), or configure the device with `App::gpu_config`. An app that configures the device with `App::gpu_config` or `App::external_gpu` (below) is exempt: it always presents on the GPU, or panics at startup if the GPU will not start, so once its window is up the handle is there.
 
 > **Use `rinch::wgpu` and `rinch::vello`.** rinch re-exports the exact crates it links: `rinch::wgpu` (**wgpu 30**, crates.io) and `rinch::vello` (**Vello 0.11** from `joeleaver/vello-fork` at a pinned rev, with `rinch::vello::peniko` and `rinch::vello::kurbo`). Construct every `wgpu` or Vello type you hand to rinch (`TextureView`, config features/limits, a `Scene`, colours, shapes, …) from these, instead of declaring your own `wgpu`/`vello` dependencies, so the versions can never drift. If you need an extra wgpu feature (e.g. `webgpu`), keep `wgpu = "30"` in your `Cargo.toml` with just that feature; Cargo unifies it with rinch's.
+
+### A surface on its own thread, desktop and web (`surface_worker`)
+
+A `SurfaceWorker` is your drawing as a value with four methods. rinch runs them away from the
+interface, so frames go on while the interface is busy, and the same code runs on the desktop
+and in a browser. Turn on the feature `surface-worker` (with `gpu` on the desktop):
+
+```rust
+use rinch::prelude::*;
+use rinch::surface_worker::{Next, SurfaceWorker, SurfaceWorkerContext, SurfaceWorkerHandle};
+use rinch::worker::WorkerEvent;
+
+struct Game {
+    cx: SurfaceWorkerContext<String>,
+    speed: f32,
+    angle: f32,
+    gpu: Option<Pipelines>, // yours
+}
+
+impl SurfaceWorker for Game {
+    type Init = String;     // String, Vec<u8>, (), or your own WorkerMessage
+    type Message = String;
+    type Reply = String;
+
+    fn start(level: String, cx: &SurfaceWorkerContext<String>) -> Self {
+        cx.reply(format!("loaded {level}"));
+        Game { cx: cx.clone(), speed: 1.0, angle: 0.0, gpu: None }
+    }
+
+    fn input(&mut self, input: &RawInput) {
+        if let RawInput::Button { pressed: true, .. } = input {
+            self.cx.request_lock(); // mouse look
+        }
+    }
+
+    fn message(&mut self, speed: String) {
+        self.speed = speed.parse().unwrap_or(self.speed);
+    }
+
+    fn frame(&mut self, frame: &GpuSurfaceFrame<'_>) -> Next {
+        // What was made on a device goes with it.
+        if self.gpu.as_ref().is_none_or(|g| g.generation != frame.generation) {
+            self.gpu = Some(Pipelines::new(frame.device, frame.format, frame.generation));
+        }
+        self.angle += 0.02 * self.speed;
+        let commands = self.gpu.as_ref().unwrap().draw(frame.target, frame.size, self.angle);
+        frame.submit([commands]);
+        Next::Frame // Next::Wait: draw again when something happens
+    }
+}
+
+#[component]
+fn app() -> NodeHandle {
+    let game = SurfaceWorkerHandle::<Game>::new("level-1".into());
+    let news = Signal::new(String::new());
+    game.on_event(move |event| match event {
+        WorkerEvent::Message(text) | WorkerEvent::Error(text) => news.set(text),
+        _ => {}
+    });
+    let fast = game.clone();
+    rsx! {
+        div {
+            Button { onclick: move || fast.send("4".into()), "Fast" }
+            p { {|| news.get()} }
+            div { style: "width: 640px; height: 480px;",
+                RenderSurface { surface: game.surface() }
+            }
+        }
+    }
+}
+```
+
+- **Input** is the surface's [raw input](#raw-input-one-ordered-stream), in one order with your
+  messages. What comes before the worker has started is kept for it. `SurfaceWorkerOptions`
+  sets which keys it hears.
+- **Frames** come at the screen's pace after `Next::Frame`; after `Next::Wait`, for input, a
+  message, a new size, a new device or `request_frame()`. None while the surface is unmounted,
+  has no size or is in a hidden window; one when it is back.
+- **Its life** is the component's that made it. The surface can unmount and mount again
+  meanwhile, and the worker keeps its state. Made outside a component, it lives as long as the
+  handle. `stop()` ends it.
+- **A panic** ends the worker, not the app: `on_event` gets an `Error`, `status()` is `Ended`, and
+  the last frame stays. In a Web Worker what it said is in the browser's console. (Where the steps
+  run on the page's thread a panic ends the page's instance, as always.)
+- **Data** crosses as bytes, so statics and thread-locals are not shared on the web.
+
+| | Where it runs (`status()`) | While the interface is busy |
+|---|---|---|
+| Desktop, `gpu` | `OwnThread` | Frames are drawn and shown with `App::presenter_thread(true)`; input arrives meanwhile with [`run_on_interface_thread`](interface-thread.md) |
+| Browser with WebGPU in workers | `OwnThread`: a Web Worker with an `OffscreenCanvas` | Frames are drawn and shown; input waits, as the page's thread is what hears it |
+| Browser with WebGPU on the page only | `InterfaceThread` | Nothing runs |
+| No GPU (software renderer, a browser without WebGPU) | `NoGpu`: input, messages and replies work, no frames, one `Error` event | |
+
+On the web it is a [`rinch::worker`](workers.md), with that page's conditions: no shared
+memory and no cross-origin isolation, but `wasm-bindgen --target web` glue (Trunk's) and a
+content security policy that allows `blob:` workers. **Your start function runs in the worker
+too**: return early if `rinch::worker::is_worker()`. Do not make a context on the surface's canvas
+yourself.
+
+Example: `examples/surface-worker`, one app for `cargo run` and `trunk serve`, with a button that
+keeps the interface busy.
+
+### Submitting from your own threads
+
+An app may submit to the shared queue from any thread. Hold a guard around each submission:
+
+```rust
+use rinch::prelude::*;
+
+let commands = encoder.finish();
+let guard = gpu_submit_guard();
+gpu.queue.submit([commands]);
+drop(guard);
+```
+
+wgpu configures a window's surface (when the window opens, is resized, or changes its vsync) only
+while the queue is empty, and fails if another thread submits in the meantime. While you hold the
+guard rinch does not configure, and while rinch configures `gpu_submit_guard()` waits.
+
+- `Queue::on_submitted_work_done` and `Buffer::map_async` can submit too (writes wgpu has not sent
+  yet), so call them under the guard as well.
+- Any number of threads can hold a guard at once, and one thread can take several.
+- **Keep it short**, around the `submit` alone. The guard can wait for the GPU to finish its work
+  (a second at most), so take it on your render thread, not on the interface thread. Do not hold
+  it while you wait for the interface thread or for another thread that submits: rinch waits a
+  quarter of a second for a guard, then configures anyway. Do not take it while you hold a mutex
+  that one of your wgpu callbacks locks: rinch may be running that callback.
+- You need none inside rinch's callbacks (`set_gpu_render_callback`, `on_frame_composited`).
+- **Without the guard** the app keeps running (before #3891 it panicked), but a window can keep
+  showing its last frame for as long as other threads keep the queue busy, and wgpu can lose the
+  `map_async` and `on_submitted_work_done` callbacks of that work. Each try costs the interface thread 20 ms or
+  more, so the app also feels slow until then. rinch logs a warning once.
+- **On the web** the guard does nothing and never waits, so the same code runs on the page's main
+  thread. A browser configures a canvas without waiting for the queue, and a WebGPU device
+  belongs to one thread, so there is nothing to guard against.
+
+The guard is process-wide: it needs no window or device, and holds across a device's replacement.
+An app that configures surfaces of its own, or hosts rinch through the embed API, must keep its
+own submissions and configures apart.
 
 ### Sharing a High-Capability GPU Device
 
@@ -329,6 +624,13 @@ What your app sees:
   hears `None`). A window shown or opened in those 5 seconds (a tray app's window, DevTools), or prepared
   then with `prepare_current_window`, waits with the others instead of taking that rule at once;
   a prepared window is prepared again on the new device.
+- **A device that keeps getting lost is given up on.** With a failing driver every new device can
+  be lost again at once. A loss within 10 seconds of the device's first use counts as part of the
+  same recovery: rinch waits longer before each new device (500 ms, 1 s, 2 s), and at the fifth
+  such loss in a row the same startup rule decides, and the log says so once: the panic, or the
+  software renderer for every window, for the rest of the session. A device that ran for longer
+  and is then lost is replaced at once, however often that happens in a session. A device you hand
+  over with `replace_external_gpu` (below) is not a loss and is never counted.
 - **Textures registered with `GpuTextureRegistrar::set_texture_source` are dropped** (they belong
   to the dead device). Make your resources again on the new device and register the texture again,
   from the listener or when your render thread sees the generation move. A render thread that
@@ -336,7 +638,8 @@ What your app sees:
   `registrar.set_texture_source_on(handle.generation(), …)`: a texture of a device replaced in the
   meantime is then dropped instead of being drawn on the new one. (`set_texture_source` takes the
   texture as made on the device `gpu_handle()` has at the call.) A surface that was unmounted
-  during the replacement drops its old target and texture when it is mounted again.
+  during the replacement drops its old target and texture when it is mounted again. Textures you
+  gave to `publish` all come back from `take_free`, with their old `generation`: drop them.
 - **Do not set your own `set_device_lost_callback` on rinch's device.** wgpu keeps one per device,
   and yours would replace rinch's: rinch would no longer learn of the loss.
 - **A `RenderSurface` GPU render callback needs nothing:** its next frame has a new target on the
@@ -354,29 +657,40 @@ on_gpu_device_replaced(move |gpu| {
 
 **With `App::external_gpu` the device is yours, so the loss is too.** rinch does not watch it
 (wgpu keeps one device-lost callback per device, and rinch's would take yours away). Watch it with
-`device.set_device_lost_callback`, and from that callback call `note_external_gpu_lost()`: rinch
-then stops presenting frames on the lost device. Until you hand over a replacement every call on
+`device.set_device_lost_callback`, and from that callback report the loss with the stack's
+`loss_reporter()`: rinch then stops presenting frames on the lost device. Until you hand over a replacement every call on
 the device fails, and wgpu's default error handler panics on a validation error from a resource
 the loss made invalid, so install a `device.on_uncaptured_error` handler that drops errors once
 the device is lost (rinch installs one like it on its own device). Then make a new stack and hand
 it over with `replace_external_gpu(ExternalGpu { … })`, from any thread: rinch rebuilds its windows
 on it and calls the listeners as above. It works with no loss too, to move the app to another
-GPU.
+GPU. Give each device a callback with its own reporter, made from the `ExternalGpu` you hand over:
+it names that device, so a device that reports its loss late, or that you destroy after the move,
+leaves its successor alone, and a replacement lost before rinch takes it up is not drawn on.
+The reporter knows the device by the `Arc` in `ExternalGpu::device`, so hand rinch that stack or a
+clone of it, not one with the device in a new `Arc`. It does not keep the device alive.
 
 ```rust
+// For every stack: the one given App::external_gpu, and each replacement.
+let gpu = ExternalGpu { instance, adapter, device, queue };
+let loss = gpu.loss_reporter();
 let lost = Arc::new(AtomicBool::new(false));
 let l = lost.clone();
-device.set_device_lost_callback(move |_reason, _message| {
+gpu.device.set_device_lost_callback(move |_reason, _message| {
     l.store(true, Ordering::Release);
-    note_external_gpu_lost();
-    // tell your engine to make a new stack, then call replace_external_gpu
+    loss.report_lost();
+    // if this is the stack you use now, tell your engine to make a new one,
+    // then call replace_external_gpu
 });
-device.on_uncaptured_error(Arc::new(move |error| {
+gpu.device.on_uncaptured_error(Arc::new(move |error| {
     if !lost.load(Ordering::Acquire) {
         panic!("wgpu error: {error}");
     }
 }));
 ```
+
+`note_external_gpu_lost()`, which this replaces, is deprecated: it names no device, so rinch takes
+it to mean the one it draws on now, even when the report is a replaced device's.
 
 The embed API is unaffected: there the host owns the device and the `RinchOverlayRenderer`, and
 makes them again itself.
@@ -573,6 +887,70 @@ game steering with any of those must claim them via `set_key_handler`, or the pa
 under it. The same holds on the desktop since #2977: an unclaimed arrow, page key or
 Space scrolls the scroller around the surface, or the page.
 
+### Raw input: one ordered stream
+
+`set_event_handler` is the interface's view of a surface's input: pointer moves
+come once a frame, and focus changes after the events around them. A game that
+tracks held keys or steers a camera wants every event in the order it happened.
+Ask for that with `set_raw_input_handler` (issue #3893):
+
+```rust
+use rinch::raw_input::{RawInput, RawInputOptions, RawKeys};
+
+let (tx, rx) = std::sync::mpsc::channel();
+let control = surface.set_raw_input_handler(
+    RawInputOptions { keys: RawKeys::Exclusive, ..Default::default() },
+    move |input| {
+        let _ = tx.send(input.clone()); // plain data: hand it over and return
+    },
+);
+
+// The game's thread:
+for input in rx.try_iter() {
+    match input {
+        RawInput::Key { code, pressed, .. } => keys.set(&code, pressed),
+        RawInput::Motion { delta, .. } => camera.turn(delta),
+        RawInput::Button { pressed: true, .. } => control.request_lock(),
+        _ => {}
+    }
+}
+```
+
+| `RawInput` | Meaning |
+|---|---|
+| `PointerMoved`, `Entered`, `Left` | The mouse or a pen: every move, in the surface's logical pixels |
+| `Button`, `Wheel` | With position and modifiers. The wheel's sign is the DOM's: positive is towards the user |
+| `Touch` | One finger: `Started`, `Moved`, `Ended`, `Cancelled` |
+| `Key` | `code`, `key`, `text`, `repeat`, `pressed`, `modifiers` |
+| `KeyboardGained`, `KeyboardLost` | The surface has the keyboard, or not |
+| `Motion`, `LockGained`, `LockLost` | The pointer lock |
+| `Resized` | Physical size and scale, first and at each change |
+
+- **Nothing sticks.** Before `KeyboardLost` rinch sends the release of every held
+  key, and before `LockLost` of every held button. A click elsewhere, a window
+  switch and an unmount need no code of yours.
+- **Keys** (`RawKeys`): with `Shared`, the default, the interface acts on them as
+  well, menu shortcuts included. `Exclusive` keeps them from it, and from the
+  page's listeners in a browser. `None` leaves keys to the ordinary handler.
+- **A click gives the surface the keyboard** before the click itself arrives. With
+  `focus_on_press: false` the interface's own focus rules decide, a moment later.
+- **The control** works from any thread: `request_lock()`, `release_lock()`,
+  `remove()`. `LockGained` answers a request; a refusal is only logged. In a
+  browser, call `request_lock` inside the handler, on a press or a key: a lock
+  needs the user's gesture. Escape ends a lock and is not delivered as a key.
+- **The ordinary handler** no longer hears what the raw stream carries, only drags
+  onto the surface and trackpad pinches. The interface still hears everything, for
+  hover, focus and shortcuts.
+- **Text from an input method** goes to the interface only.
+- **Do not block.** The handler is `Send`, and runs on the thread that hears the desktop.
+  With `App::run` that is the interface's too, so a busy interface delays it; with
+  [an interface on its own thread](interface-thread.md) it does not. One that takes
+  over 4 ms is logged, once.
+
+The surface must be shown by a `RenderSurface` component. On Android and in an
+embedded context the stream holds what the host feeds in: one pointer, and the moves
+it sends. `examples/pointer-lock` runs on it.
+
 ### Mouse look (pointer lock)
 
 `surface.request_pointer_lock()` hides the cursor, keeps it in the window, and
@@ -598,7 +976,7 @@ surface.set_event_handler(move |event| match event {
 The lock ends on Escape (consumed: it closes nothing else), when the window
 loses focus, and when the surface unmounts. The whole API, the units and each
 platform's behaviour: [Pointer Lock and Raw Mouse Motion](windows.md#pointer-lock-and-raw-mouse-motion).
-`examples/pointer-lock` is a working mouse-look surface.
+`examples/pointer-lock` is a working mouse-look surface, on the raw stream above.
 
 #### A surface whose element you built
 
@@ -743,7 +1121,8 @@ Notes:
 | `create_render_surface()` | Create a new surface handle |
 | `RenderSurfaceHandle` | Main handle — set event handler, get writer/registrar |
 | `SurfaceWriter` | Thread-safe CPU pixel submission (`Send + Sync + Clone`) |
-| `GpuTextureRegistrar` | Thread-safe GPU texture registration (`Send + Sync + Clone`) |
+| `GpuTextureRegistrar` | Thread-safe GPU texture hand-over (`Send + Sync + Clone`): `publish`, `take_free`, `on_free`, `is_visible`, or `set_texture_source` |
+| `SurfaceTexture` | A texture to `publish`, and as `take_free` hands it back |
 | `RenderSurface` | Component — use in RSX with `surface: Some(handle)` |
 | `SurfaceEvent` | Input event enum dispatched to handler |
 
@@ -755,6 +1134,7 @@ Notes:
 | `gpu_registrar()` | Get a `GpuTextureRegistrar` for GPU texture compositing |
 | `set_event_handler(handler)` | Set input event callback (main thread closure) |
 | `set_key_handler(handler)` | `Fn(&SurfaceKeyData) -> bool`; whether a key already delivered to `set_event_handler` should stop here instead of continuing to a window-level host keybinding (web) or DevTools/inspect/Tab (desktop). Unset: claims nothing (issue #482) |
+| `set_raw_input_handler(options, handler)` | One ordered stream of keys, buttons, wheel, motion, focus and lock changes, to a `Send` handler ahead of the interface; returns a `RawInputControl` ([Raw input](#raw-input-one-ordered-stream)) |
 | `set_render_callback(cb)` | Per-frame `FnMut(&SurfaceWriter, w, h)` — drives `requestAnimationFrame` on web |
 | `set_continuous(on)` | `true`: run the render callback every frame; `false`: on demand (first size, each resize, each `request_frame`). Same on desktop and web (#1768) |
 | `request_frame()` | Run the render callback once more at the next frame; callable from inside it |
@@ -919,13 +1299,73 @@ created the context and apply it at the top of the **next `update()`** — befor
 the events of that frame, so a queued write and an event handler are absorbed by
 the same layout pass. Everything that rides that transport comes with it:
 `set_timeout`, `rinch-http` completions, `rinch-ws` events. `Signal::set()` and
-`Signal::update()` still panic off the main thread — only the `_send` variants
+`Signal::update()` still panic off that thread — only the `_send` variants
 marshal.
 
-The queue is process-global, so a `RinchContext` you drive drains work queued
-against *any* context on the thread. That is fine: the payload writes its own
-signals, signals are thread-local rather than per-document, and the document it
+The queue is the thread's, so a `RinchContext` you drive drains work queued
+against *any* context on that thread. That is fine: the payload writes its own
+signals, signals belong to a thread rather than a document, and the document it
 touches is still repainted by its own `update()`.
+
+**Contexts on several threads.** A context may live on a thread of its own,
+beside a rinch window (`App::run`) or other contexts. Create it there, and call
+`update()` there: it never moves. Each such *interface thread* runs by itself,
+with its own signals, timers, pictures and queue, so a slow frame or a blocked
+handler on one delays no other.
+
+```rust
+std::thread::spawn(|| {
+    let mut ctx = RinchContext::new(config, panel);
+    let me = std::thread::current();
+    ctx.set_waker(move || me.unpark()); // something arrived for this thread
+    loop {
+        for action in ctx.update(&next_events()) {
+            // draw on RequestRedraw, …
+        }
+        if !ctx.needs_update() {
+            std::thread::park();
+        }
+    }
+});
+```
+
+`set_waker` is for a host that sleeps between frames: it is called, on whichever
+thread the news came from, when a timer comes due, a `send` or a worker's answer
+arrives, a picture has loaded or a `RenderSurface` gets a frame. Have it only
+nudge your thread. A host that calls `update()` every frame does not need it.
+(The caret's blink is not an arrival: sleep no longer than
+[`next_wake()`](#rinchcontext) says.)
+
+What crosses threads:
+
+- `signal.send(..)` and `signal.update_send(..)` go to the thread that made the
+  signal. Writing or reading another interface thread's signal directly panics,
+  with a message that says so.
+- A worker's `run_on_main_thread(..)` goes to the **main** interface thread: the
+  window's, or the first context's where there is no window. To answer another
+  one, take a `HostThread` on it before the work starts:
+
+```rust
+let home = rinch::HostThread::current(); // on the context's thread
+std::thread::spawn(move || {
+    let answer = slow_work();
+    home.run(move || show(answer)); // runs in that context's next update()
+});
+```
+
+- Timers, `spawn_local`, `rinch-http`, `rinch-ws`, `rinch::worker`, the clipboard
+  and pictures answer on the thread that asked, with nothing to do.
+- Font defaults set once (`rinch::font::set_font_defaults`) hold on every thread
+  that starts laying out afterwards.
+- Menus, the tray, hotkeys, notifications and `rinch-rtc` are the main interface
+  thread's: use them there.
+
+Beside `App::run`, start timers, tasks and `run_on_main_thread` work in the root
+component, not in `main()` before `run()`: until the app starts, that work goes to
+a context that is already running.
+
+When an interface thread ends, its timers stop and what is still on its way to it
+is dropped.
 
 > Before issue #172 an embedded context registered the main thread but no
 > dispatcher, and a background-thread `send()` panicked on the calling thread.
@@ -935,7 +1375,7 @@ touches is still repainted by its own `update()`.
 **In a browser (wasm32).** A page whose only rinch host is a `RinchContext` —
 a game that owns the canvas and composites rinch's scene, with no `rinch-web`
 root — gets the browser's scheduling from the context: `RinchContext::new`
-installs the timer backend (`window.setTimeout`) and the task scheduler
+installs the timer backend (`setTimeout`) and the task scheduler
 (microtasks) on wasm32, so `set_timeout`, `set_interval`, `sleep`,
 `spawn_local` and the timers inside `rinch-ws` / `rinch-rtc` run with no
 `update()` needed to start them (issue #1956). `update()` still drains polled
@@ -1289,13 +1729,13 @@ replaced under the viewport's visible part, edges included, on all three.
 
 > **Rendering `ctx.scene()` yourself.** A host that renders the scene with
 > its own Vello renderer, instead of `RinchOverlayRenderer`, gets the
-> viewport cleared *in the scene*, which is approximate inside a clip: along a
-> clipping ancestor's edges near the viewport (within one 16px tile), Vello
-> keeps what the clip saved, so a band of that ancestor's background can show
-> over the game. `RinchOverlayRenderer::render` cuts the viewport out after
-> Vello and has no band. The desktop GPU window falls back to the same
-> in-scene clear for a frame in which the viewport sits in a group effect or
-> under a rotation (below), which the debug warnings name.
+> viewport cleared *in the scene*, clipping ancestors' backgrounds included.
+> Render it at its own origin and size: appended to another scene under a
+> transform (other than a move by whole 16px tiles), a clipping ancestor's
+> background can show over the game along that ancestor's edges.
+> The desktop GPU window falls back to the same in-scene clear for a frame in
+> which the viewport sits in a group effect or under a rotation (below), which
+> the debug warnings name.
 >
 > Such a host also keeps its own Vello's buffers honest. `render_to_texture`
 > does not wait for the GPU, so a frame too large for its buffers goes out
@@ -1718,7 +2158,8 @@ PlatformEvent::Resized { width: 1920, height: 1080 }
 | `ime_state() -> ImeState` | Whether the focused target wants the platform IME, and its caret area (logical px) — see [Input methods](#input-methods-ime) |
 | `take_ime_change() -> Option<ImeChange>` | The `Enable` / `Update` / `Disable` that takes the host's IME from what it last reported to `ime_state()` |
 | `take_window_requests() -> Vec<WindowRequest>` | What the context's code asked of its window since the last call (title, show/hide, size, exit, …), oldest first, for the host to honour — see [Window requests](#window-requests). `windowing` feature |
-| `needs_update() -> bool` | True if UI needs repaint (including a due `next_wake`, a new `RenderSurface` frame, or a wheel glide still running, #2287) |
+| `set_waker(impl Fn() + Send + Sync)` | Called, from any thread, when something arrives for the context's thread, for a host that sleeps between frames — see [Contexts on several threads](#rinchcontext) |
+| `needs_update() -> bool` | True if UI needs repaint (including work queued for the thread, a due `next_wake`, a new `RenderSurface` frame, or a wheel glide still running, #2287) |
 | `next_wake() -> Option<Instant>` | When to call `update()` again with no input (the caret blink), or `None` |
 | `register_font(data)` | Register font data for text rendering after the mount: `&'static [u8]` or owned bytes (`Vec<u8>`, `Arc<[u8]>`, `Blob<u8>`; see [Fonts](#fonts)) |
 | `register_app_font(AppFont)` | Register a face **and the generics it claims** (`AppFont::sans_serif`, `.with_generics(..)`), ahead of the platform's mapping |
@@ -1805,6 +2246,7 @@ runtime, call `ctx.set_theme(&props)`; the document restyles on its next
 ## Examples
 
 - `examples/game-embed/` — Spinning cube with rinch HUD overlay (embed API)
-- `examples/gpu-surface/` — A RenderSurface drawn with wgpu through `set_gpu_render_callback`, as an element in the page
+- `examples/gpu-surface/` — A RenderSurface drawn with wgpu through `set_gpu_render_callback`, as an element in the page, and two `GameViewport`s fed by threads (`--presenter-thread`)
 - `examples/render-surface-demo/` — Painting app with canvas and navigator (RenderSurface)
+- `examples/surface-worker/` — One app for the desktop and a browser, whose surface draws on its own thread (`surface-worker`)
 - `examples/webgpu-surface-web/` — **(web)** the `gpu-surface` triangle in a rinch DOM UI, drawn with `set_gpu_render_callback` on the page's WebGPU device (`web-gpu`)

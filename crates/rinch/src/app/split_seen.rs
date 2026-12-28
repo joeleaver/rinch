@@ -11,6 +11,7 @@
 //! partial frame repaints, so the picture does not change.
 
 use peniko::kurbo::Rect;
+use rinch_dom::paint::painter::{Refusal, RefusedSplit};
 use rinch_dom::paint::slicing::{BlockedSplit, SurfaceSlice};
 
 /// A surface where a sliced paint found it.
@@ -114,9 +115,62 @@ impl SeenSurfaces {
     }
 }
 
+/// The surfaces a window's paints left in the scene.
+#[derive(Default)]
+pub(super) struct RefusedSurfaces(Vec<RefusedSplit>);
+
+impl RefusedSurfaces {
+    /// After a paint of `painted` (`None`: the whole `window`): what it split
+    /// or refused is known, and what it found nowhere, although it painted all
+    /// of its place, is gone.
+    pub(super) fn note_pass(
+        &mut self,
+        painted: Option<&[Rect]>,
+        window: Rect,
+        slices: &[SurfaceSlice],
+        refused: &[RefusedSplit],
+    ) {
+        self.0.retain(|old| {
+            let id = old.surface_id;
+            !slices.iter().any(|s| s.surface_id == id)
+                && !refused.iter().any(|r| r.surface_id == id)
+                && painted.is_some_and(|rects| !covers(rects, &old.ink.intersect(window)))
+        });
+        self.0.extend_from_slice(refused);
+    }
+
+    pub(super) fn why(&self, id: usize) -> Option<Refusal> {
+        self.0.iter().find(|r| r.surface_id == id).map(|r| r.why)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refusal_lasts_until_its_place_is_painted_without_it() {
+        let window = Rect::new(0.0, 0.0, 100.0, 100.0);
+        // It sticks out of the window.
+        let refused = |why| RefusedSplit {
+            surface_id: 1,
+            ink: Rect::new(-10.0, 0.0, 20.0, 20.0),
+            why,
+        };
+        let mut all = RefusedSurfaces::default();
+        all.note_pass(None, window, &[], &[refused(Refusal::Transform)]);
+        let elsewhere = [Rect::new(15.0, 0.0, 60.0, 60.0)];
+        all.note_pass(Some(&elsewhere), window, &[], &[]);
+        assert_eq!(all.why(1), Some(Refusal::Transform));
+        all.note_pass(Some(&elsewhere), window, &[], &[refused(Refusal::Overlap)]);
+        assert_eq!(all.why(1), Some(Refusal::Overlap));
+        assert_eq!(all.0.len(), 1);
+        all.note_pass(Some(&[Rect::new(0.0, 0.0, 20.0, 20.0)]), window, &[], &[]);
+        assert_eq!(all.why(1), None);
+        all.note_pass(None, window, &[], &[refused(Refusal::Overlap)]);
+        all.note_pass(None, window, &[], &[]);
+        assert_eq!(all.why(1), None);
+    }
 
     fn blocked(id: usize, region: (u32, u32, u32, u32), by: usize) -> BlockedSplit {
         BlockedSplit {

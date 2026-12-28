@@ -123,6 +123,15 @@ impl FloatBands {
         (left, (end - left).max(0.0))
     }
 
+    /// [`Self::room`] for breaking a line in: with [`crate::ifc::fit_noise`]
+    /// to spare, for a box sized to hold the floats and the text beside them,
+    /// whose width less the floats' is a float step short of the text's
+    /// (#3922).
+    pub(crate) fn room_to_break(&self, top: f32, bottom: f32, full: f32) -> (f32, f32) {
+        let (left, width) = self.room(top, bottom, full);
+        (left, width + crate::ifc::fit_noise(full))
+    }
+
     /// The first height below `y` where the room changes: the bottom of a
     /// band that a line starting at `y` overlaps, or `None` when no band
     /// reaches below `y`.

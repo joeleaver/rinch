@@ -148,6 +148,7 @@ fn write_samples(
     completed: &[TransitionProperty],
 ) {
     let hit_key = crate::hit_cache::HitStyleKey::of(&tree.nodes[node_id].computed_style);
+    let was_identity = tree.nodes[node_id].computed_style.transform.is_identity;
     let region_key = crate::hit_cache::region_paint_key(&tree.nodes[node_id].computed_style);
     let mut needs_layout = false;
     let mut moves = false;
@@ -176,6 +177,10 @@ fn write_samples(
     if hit_key != crate::hit_cache::HitStyleKey::of(&tree.nodes[node_id].computed_style) {
         tree.hit_cache.invalidate();
     }
+    // A scroll range that counts this box may be kept (#3934).
+    tree.out_of_flow
+        .kept_extents
+        .note_tick(&tree.nodes[node_id].computed_style, was_identity);
     // An input region moves with every transform frame (the hit cache
     // sees only `none` or not) and with a colour fade across alpha 0
     // (#2741; `NodeTree::region_generation`).

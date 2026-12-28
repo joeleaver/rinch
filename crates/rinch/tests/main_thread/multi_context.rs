@@ -14,10 +14,8 @@
 //!
 //! ## Why every test body runs on one shared worker thread
 //!
-//! `RinchContext::new` calls `rinch_core::register_main_thread()`, a
-//! process-wide `OnceLock` — the FIRST test thread to create a context becomes
-//! "the main thread" forever, and `Signal::set` panics on every other thread.
-//! The libtest harness runs each `#[test]` on its own thread, so all bodies are
+//! The thread of the first `RinchContext` is the main interface thread, where a
+//! worker's `run_on_main_thread` goes, until it ends. The libtest harness runs each `#[test]` on its own thread, so all bodies are
 //! marshalled onto `tests/main_thread/`'s single long-lived UI thread
 //! (`ui_thread::on_ui_thread`), which also serializes them. Consequence: thread-local reactive state leaks from
 //! one test to the next, so each test cleans up what it can (contexts dropped,

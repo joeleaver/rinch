@@ -36,20 +36,25 @@ fn is_clickable(role: Role) -> bool {
 /// whole subtree again when it changes (`tree.rs`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct ClickGate {
-    /// It has a click handler (`data-rid`): what is inside it offers
-    /// `Click`, which the shell carries to the nearest handler
-    /// (`activate_focused_node`). `aria-disabled` takes nothing from it:
+    /// It has a live click handler (`rinch_dom::live_click_handler`: a
+    /// `data-rid` naming a handler still registered): what is inside it
+    /// offers `Click`, which the shell carries to the nearest live handler
+    /// (`activate_focused_node`). A stale `data-rid` is passed by, as the
+    /// shell passes it (#3770). `aria-disabled` takes nothing from it:
     /// Chrome offers its click-ancestor action through one, and a mouse
     /// click there reaches the handler (Chrome 159, #3762).
     handler: bool,
-    /// It is natively disabled (`disabled::natively_disabled`): a disabled
-    /// form control, or a `data-disabled` element. Nothing inside it is
-    /// clicked through it, since a mouse click on what is inside a disabled
-    /// `<button>` dispatches no click at all. (Chrome's tree offers
-    /// click-ancestor there too, and carries it out as a scripted
-    /// `click()`, which runs the disabled button's own handler; rinch does
-    /// not offer what a click there would not do.) It reads its
-    /// `<fieldset>` ancestors, whose own gate changing re-derives it.
+    /// It is a disabled form control (`rinch_dom::node_blocks_click`).
+    /// Nothing inside it is clicked, since a mouse click on what is inside
+    /// a disabled `<button>` dispatches no click at all, and the shell's
+    /// pointer path and keyboard activation stop there by the same test
+    /// (#3772). A `data-disabled` element or a `<div disabled>` stops
+    /// nothing: the browser does not know them, and a click inside reaches
+    /// the handler. (Chrome's tree offers click-ancestor inside a disabled
+    /// button too, and carries it out as a scripted `click()`, which runs
+    /// the disabled button's own handler; rinch does not offer what a click
+    /// there would not do.) It reads its `<fieldset>` ancestors, whose own
+    /// gate changing re-derives it.
     stops: bool,
     /// A `<fieldset>` or `<optgroup>` disabled by `disabled` or
     /// `data-disabled` (`disabled::disables_inside`): it stops nothing
@@ -75,26 +80,28 @@ pub(crate) fn click_gate(tree: &NodeTree, node: &Node) -> ClickGate {
         return ClickGate::default();
     }
     ClickGate {
-        handler: node.attributes().contains_key("data-rid"),
-        stops: disabled::natively_disabled(tree, node),
+        handler: rinch_dom::live_click_handler(node).is_some(),
+        stops: rinch_dom::node_blocks_click(tree, node.id),
         disables_inside: disabled::disables_inside(node),
         aria: disabled::aria_disabled(node),
     }
 }
 
-/// Whether the nearest ancestor of `node` that decides its click has a
-/// click handler: the first one above it that is natively disabled
-/// ([`ClickGate::stops`]: no) or has a handler (yes). Nothing above
-/// either: no.
+/// Whether a click on `node` reaches a click handler above it: no if `node`
+/// is on or inside a disabled form control (any [`ClickGate::stops`] from
+/// it up, `rinch_dom::click_is_blocked`), whether the handler is below that
+/// control or above it; otherwise whether an ancestor has a live handler
+/// ([`ClickGate::handler`]), and `None` if none has. The shell's pointer
+/// path (`click_handling.rs`) and keyboard activation
+/// (`keyboard_activation.rs`) ask the same of their start node.
 fn handler_above(tree: &NodeTree, node: &Node) -> Option<bool> {
+    if rinch_dom::click_is_blocked(tree, node.id) {
+        return Some(false);
+    }
     let mut cur = node.parent;
     while let Some(p) = cur {
         let n = tree.get(p)?;
-        let gate = click_gate(tree, n);
-        if gate.stops {
-            return Some(false);
-        }
-        if gate.handler {
+        if click_gate(tree, n).handler {
             return Some(true);
         }
         cur = n.parent;
@@ -102,10 +109,10 @@ fn handler_above(tree: &NodeTree, node: &Node) -> Option<bool> {
     None
 }
 
-/// Whether an ancestor of `node` has a click handler, with no natively
-/// disabled element between: Chrome's "click ancestor" action, which it
-/// offers on everything inside a clickable element, text included. A
-/// disabled fieldset stops nothing itself; only the disabled controls in
+/// Whether an ancestor of `node` has a live click handler, and `node` is not
+/// on or inside a disabled form control: Chrome's "click ancestor" action,
+/// which it offers on everything inside a clickable element, text included.
+/// A disabled fieldset stops nothing itself; only the disabled controls in
 /// it do ([`ClickGate::stops`]).
 pub(crate) fn inherits_click(tree: &NodeTree, node: &Node) -> bool {
     handler_above(tree, node) == Some(true)
@@ -113,8 +120,8 @@ pub(crate) fn inherits_click(tree: &NodeTree, node: &Node) -> bool {
 
 /// Whether an assistive technology's `Click` on `node` still goes ahead
 /// when it arrives: the node is there and not disabled now
-/// (`disabled::is_disabled`), and no natively disabled element stands
-/// between it and the nearest click handler above it. The tree offered the
+/// (`disabled::is_disabled`), and it is not on or inside a disabled form
+/// control (`rinch_dom::click_is_blocked`). The tree offered the
 /// click by the same rules; a handler may have changed them since.
 pub fn click_is_live(tree: &NodeTree, node: RawNodeId) -> bool {
     let Some(n) = tree.get(node) else {
@@ -129,23 +136,30 @@ pub(crate) fn add_actions(tree: &NodeTree, node: &Node, role: Role, ak: &mut AkN
     if hidden {
         return;
     }
+    // Scrolling does not depend on the disabled state: Chrome scrolls a
+    // disabled control into view, and the shell carries it out for any node
+    // still in the document (#3773).
     ak.add_action(Action::ScrollIntoView);
     if ak.is_disabled() {
         return;
     }
     // Click goes ahead whatever rinch's focus rules say (`click_is_live`);
     // the other actions the shell refuses on a node rinch's runtime holds
-    // disabled (`rinch_dom::node_is_disabled_in_tree`), which takes in
-    // every node inside a disabled fieldset, not only its controls. So such
-    // a node offers none of them, though Chrome reads it as enabled.
+    // disabled (`rinch_dom::node_is_disabled_in_tree`). That is Chrome's
+    // state for every form control and link (#3771), and wider only for a
+    // `<div disabled>` or a `data-disabled` element, which `is_disabled`
+    // already holds disabled.
     let refused = rinch_dom::node_is_disabled_in_tree(tree, node.id);
     let focusable = !refused && rinch_dom::effective_tabindex(node).is_some();
     if focusable {
         ak.add_action(Action::Focus);
     }
-    if is_clickable(role)
-        || node.attributes().contains_key("data-rid")
-        || inherits_click(tree, node)
+    // Nothing on or inside a disabled form control is clicked, its own
+    // handler included (#3772).
+    if !rinch_dom::click_is_blocked(tree, node.id)
+        && (is_clickable(role)
+            || rinch_dom::live_click_handler(node).is_some()
+            || inherits_click(tree, node))
     {
         ak.add_action(Action::Click);
     }

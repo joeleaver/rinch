@@ -185,6 +185,8 @@ pub struct RinchContext {
     /// The GPU textures the host registered for `data-host-texture`
     /// elements, by name (#2082).
     host_textures: crate::host_texture::HostTextures,
+    /// The host's waker, while it has one ([`RinchContext::set_waker`]).
+    waker: Option<rinch_core::HostWaker>,
     /// This context's signal-change subscription. Multi-subscriber: several
     /// concurrent contexts (plus a mounted shell/web root) each hold their own,
     /// and dropping this context detaches only its own callback — creating or
@@ -192,11 +194,11 @@ pub struct RinchContext {
     _signal_change_sub: rinch_core::SignalChangeSubscription,
 }
 
-/// Cross-thread dispatcher for an embedded context: queue only, no wake.
+/// Cross-thread dispatcher for an embedded context: queue only.
 ///
-/// An embedded host's frame loop is already turning — it calls
-/// [`RinchContext::update`] every frame, which drains the queue — so unlike the
-/// desktop shell there is nothing here to wake.
+/// An embedded host's frame loop is usually turning — it calls
+/// [`RinchContext::update`] every frame, which drains the queue — and one that
+/// sleeps is woken by the queue itself ([`RinchContext::set_waker`]).
 fn queue_on_main_thread(f: Box<dyn FnOnce() + Send>) {
     rinch_core::queue_main_callback(f);
 }
@@ -242,8 +244,8 @@ pub use crate::shell::screenshot::encode_png;
 /// transparent in [`RinchOverlayRenderer::render`]'s texture, so nothing
 /// painted beneath it — ancestor backgrounds, earlier siblings — covers the
 /// game, and anything painted after it — its children, later siblings,
-/// popups — draws over it. ([`RinchContext::scene`] clears it in the scene,
-/// approximate inside clips.) A debug build warns once
+/// popups — draws over it. ([`RinchContext::scene`] clears it in the
+/// scene.) A debug build warns once
 /// where that cannot hold: the viewport inside an `opacity < 1`, `mask-image`
 /// or `filter` group, or under a rotation, scale or skew.
 ///
@@ -290,10 +292,22 @@ pub fn game_viewport(__scope: &mut RenderScope, name: &str) -> NodeHandle {
 pub struct GameViewport {
     /// Name used to query this viewport's rect via [`RinchContext::viewport_rect`].
     pub name: String,
+    /// `true` has the viewport's render surface, made before or after, set the
+    /// pace of its window, as
+    /// [`RenderSurfaceHandle::set_pace`](crate::render_surface::RenderSurfaceHandle::set_pace)
+    /// does. `false` leaves the handle's own setting alone. No effect in an
+    /// embedded context. A literal outside `rsx!` that does not name it ends
+    /// in `..Default::default()`.
+    pub pace: bool,
 }
 
 impl rinch_core::Component for GameViewport {
     fn render(&self, scope: &mut RenderScope, _children: &[NodeHandle]) -> NodeHandle {
+        if self.pace {
+            crate::render_surface::mount_pacing_viewport(&self.name);
+            let name = self.name.clone();
+            scope.on_cleanup(move || crate::render_surface::unmount_pacing_viewport(&name));
+        }
         game_viewport(scope, &self.name)
     }
 }

@@ -17,7 +17,27 @@ pub(super) fn panic_off_main(called: &str, alt: &str) -> ! {
         "Signal::{called}() must run on the main thread. \
          Replace `signal.{called}(...)` with `signal.{alt}(...)` to dispatch \
          across threads, or wrap the call in `rinch::run_on_main_thread(...)` \
-         to schedule it manually."
+         to schedule it manually. (This thread runs no rinch interface. In an app \
+         with several interface threads, `{alt}` reaches the one that made the signal.)"
+    );
+}
+
+/// A direct write, on one interface thread, to a signal another live one made
+/// (#3895). Off an interface thread it is [`panic_off_main`]; this is the same
+/// mistake, made on a thread that may write signals of its own.
+#[cold]
+#[inline(never)]
+fn panic_wrong_thread(called: &str) -> ! {
+    let alt = if called == "update" {
+        "update_send"
+    } else {
+        "send"
+    };
+    panic!(
+        "Signal::{called}() to a signal made on another interface thread. A signal \
+         belongs to the thread that made it, and only that thread holds its value. \
+         Replace `signal.{called}(...)` with `signal.{alt}(...)`, which delivers the \
+         write to that thread."
     );
 }
 
@@ -28,7 +48,15 @@ pub(super) fn panic_off_main(called: &str, alt: &str) -> ! {
 /// [`warn_write_dropped`].
 #[cold]
 #[inline(never)]
-pub(super) fn panic_read_freed(called: &str) -> ! {
+pub(super) fn panic_read_freed(id: u32, called: &str) -> ! {
+    if SIGNAL_STORE.with(|store| store.borrow().is_foreign(id)) {
+        panic!(
+            "Signal::{called}() of a signal made on another thread. A signal belongs to \
+             the thread that made it, and only that thread holds its value. Read it \
+             there, and send the value to this thread (with a `Signal` of this thread's \
+             and `send()`, or a `HostThread`)."
+        );
+    }
     panic!(
         "Signal::{called}() on a freed signal. The scope that owned this signal \
          was disposed (its component was removed from the tree) while this handle \
@@ -57,6 +85,12 @@ pub(super) fn panic_read_freed(called: &str) -> ! {
 /// `send` to a signal of a thread that hosts no app, which `route_write`
 /// queues unrouted and a host thread's drain drops. No scope was disposed
 /// there, and `is_alive()` on the sender's thread reads the sender's store.
+///
+/// # Panics
+///
+/// If it is a **direct** write (`set`, `update`, `set_if_changed`) to a signal
+/// of another live interface thread: that thread is there to take it, and the
+/// caller asked this one (#3895).
 #[cold]
 #[inline(never)]
 pub(super) fn warn_write_dropped(id: u32, called: &str, loc: &'static Location<'static>) {
@@ -68,6 +102,9 @@ pub(super) fn warn_write_dropped(id: u32, called: &str, loc: &'static Location<'
     }
 
     let foreign = SIGNAL_STORE.with(|store| store.borrow().is_foreign(id));
+    if foreign && is_host_tag(signal_owner(id)) && !matches!(called, "send" | "update_send") {
+        panic_wrong_thread(called);
+    }
     let first = WARNED.with(|w| {
         w.borrow_mut()
             .insert((foreign, loc.file(), loc.line(), loc.column()))
@@ -87,20 +124,11 @@ pub(super) fn warn_write_dropped(id: u32, called: &str, loc: &'static Location<'
              still reachable. Check `signal.is_alive()` before writing if the write matters. \
              (Warned once per call site.)",
         );
-    } else if is_host_tag(signal_owner(id)) {
-        // A direct write from the wrong thread to a host thread's signal:
-        // `send` would have been routed there.
-        tracing::warn!(
-            "Signal::{called}() to a signal made on another thread, at {file}:{line}:{column} \
-             — the write was dropped. Only the thread that made a signal holds it. Write it \
-             from another thread with `send()` or `update_send()`, which deliver the write to \
-             that thread. (Warned once per call site.)",
-        );
     } else {
         tracing::warn!(
             "Signal::{called}() to a signal made on another thread, at {file}:{line}:{column} \
-             — the write was dropped. That thread hosts no app, so nothing applies writes to \
-             its signals. A signal written with `send()` or `update_send()` must be made on \
+             — the write was dropped. That thread hosts no app (or has ended), so nothing \
+             applies writes to its signals. A signal written with `send()` or `update_send()` must be made on \
              the main thread or a host thread (in a test, inside a `TestApp`). (Warned once \
              per call site.)",
         );

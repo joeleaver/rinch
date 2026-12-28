@@ -75,7 +75,7 @@ runs:
       run: |
         target=x86_64-unknown-freebsd
         cargo clippy -p rinch --lib --tests --target "$target" \
-          --features system-tray,components,theme,file-dialogs,clipboard,a11y,video,html,notifications,global-hotkeys \
+          --features system-tray,components,theme,file-dialogs,clipboard,a11y,video,html,notifications,global-hotkeys,surface-worker \
           -- -D warnings
         cargo clippy -p rinch --lib --tests --target "$target" -- -D warnings
         cargo clippy -p rinch --lib --tests --target "$target" --no-default-features \

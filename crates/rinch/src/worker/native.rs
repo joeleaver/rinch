@@ -18,6 +18,13 @@ pub(super) fn is_worker() -> bool {
     IN_WORKER.with(Cell::get)
 }
 
+/// This thread is a worker's from here on.
+pub(crate) fn enter_worker_thread() {
+    IN_WORKER.with(|w| w.set(true));
+    // No loop runs rinch tasks or timers on this thread.
+    rinch_core::task::__enter_worker_context();
+}
+
 /// The UI side of a running worker thread.
 pub(super) struct Handle {
     tx: mpsc::Sender<Vec<u8>>,
@@ -38,8 +45,11 @@ impl Handle {
 }
 
 /// The worker side of the channel back to the UI thread.
+#[derive(Clone)]
 pub(super) struct Sink {
     id: u64,
+    /// The interface thread that made the worker, where its messages arrive.
+    home: rinch_core::HostThread,
     stop: Arc<AtomicBool>,
 }
 
@@ -57,7 +67,7 @@ impl Sink {
             return;
         }
         let id = self.id;
-        rinch_core::dispatch_main_callback(Box::new(move || deliver(id, raw)));
+        self.home.run(move || deliver(id, raw));
     }
 }
 
@@ -68,15 +78,15 @@ pub(super) fn spawn<In: WorkerMessage, Out: WorkerMessage>(
     let (tx, rx) = mpsc::channel::<Vec<u8>>();
     let stop = Arc::new(AtomicBool::new(false));
     let sink_stop = stop.clone();
+    let home = rinch_core::HostThread::current();
     let started = std::thread::Builder::new()
         .name(format!("rinch-worker-{id}"))
         .spawn(move || {
-            IN_WORKER.with(|w| w.set(true));
-            // No loop runs rinch tasks or timers on this thread.
-            rinch_core::task::__enter_worker_context();
+            enter_worker_thread();
             let replies = Replies::<Out> {
                 sink: Sink {
                     id,
+                    home,
                     stop: sink_stop,
                 },
                 _out: PhantomData,
@@ -102,12 +112,12 @@ pub(super) fn spawn<In: WorkerMessage, Out: WorkerMessage>(
         });
     if let Err(e) = started {
         let message = format!("the worker thread could not start: {e}");
-        rinch_core::dispatch_main_callback(Box::new(move || deliver(id, Raw::Failed(message))));
+        home.run(move || deliver(id, Raw::Failed(message)));
     }
     Some(Handle { tx, stop })
 }
 
-fn panic_message(panic: &(dyn std::any::Any + Send)) -> String {
+pub(crate) fn panic_message(panic: &(dyn std::any::Any + Send)) -> String {
     if let Some(s) = panic.downcast_ref::<&str>() {
         (*s).to_string()
     } else if let Some(s) = panic.downcast_ref::<String>() {

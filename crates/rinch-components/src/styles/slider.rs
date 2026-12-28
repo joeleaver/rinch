@@ -40,14 +40,16 @@ pub fn styles() -> String {
 }
 
 /* Slider thumb wrapper - full-width container for transform-based positioning.
-   Uses translateX() instead of left for paint-only updates (no Taffy relayout). */
+   Uses translateX() instead of left for paint-only updates (no Taffy relayout).
+   It stands before the track and its end edge is moved to the value, so it
+   never reaches past the track's end, where it would be scrollable overflow. */
 .rinch-slider__thumb-wrapper {
     position: absolute;
-    left: 0;
+    left: -100%;
     width: 100%;
     display: flex;
     flex-direction: column;
-    align-items: flex-start;
+    align-items: flex-end;
     pointer-events: none;
     z-index: 1;
 }
@@ -104,6 +106,10 @@ pub fn styles() -> String {
    right, so the bar grows from the right (from the left when inverted). */
 .rinch-slider--rtl .rinch-slider__bar {
     transform-origin: right;
+}
+
+.rinch-slider--rtl .rinch-slider__thumb-wrapper {
+    left: 100%;
 }
 
 .rinch-slider--rtl.rinch-slider--inverted .rinch-slider__bar {

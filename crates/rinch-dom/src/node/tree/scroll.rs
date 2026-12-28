@@ -106,6 +106,12 @@ pub struct ScrollState {
     /// after the layout, beside the `onscroll`s. Empty in a document with
     /// no snap container.
     pub snap_events: Vec<SnapEventRecord>,
+    /// Offsets written while a layout was owed, for the next `resolve_layout`
+    /// to hold to their range (`crate::scroll_range`).
+    pub(crate) unsettled: Vec<crate::scroll_range::UnsettledScroll>,
+    /// The scroll extents read while a layout was owed: a write of one means
+    /// the end that layout will find (`crate::scroll_range`).
+    pub(crate) stale_extents: std::cell::RefCell<crate::scroll_range::StaleExtents>,
 }
 
 /// Which scroll snap event a [`SnapEventRecord`] is.
@@ -189,6 +195,8 @@ impl ScrollState {
             snap: Vec::new(),
             snap_owed: false,
             snap_events: Vec::new(),
+            unsettled: Vec::new(),
+            stale_extents: Default::default(),
         }
     }
 }

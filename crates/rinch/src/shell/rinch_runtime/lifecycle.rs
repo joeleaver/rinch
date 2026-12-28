@@ -4,6 +4,11 @@
 use super::*;
 
 impl RinchRuntime {
+    /// Why the run ended before its main window was made, once.
+    pub(crate) fn take_refused(&mut self) -> Option<crate::RunError> {
+        self.refused.take()
+    }
+
     pub(super) fn new(
         title: &str,
         width: u32,
@@ -76,6 +81,8 @@ impl RinchRuntime {
             devtools: None,
             #[cfg(feature = "gpu-renderer")]
             gpu_rebuild: None,
+            #[cfg(feature = "gpu-renderer")]
+            gpu_losses: Default::default(),
             devtools_closing: false,
             devtools_prev_hovered: None,
             others: Vec::new(),
@@ -88,6 +95,7 @@ impl RinchRuntime {
             windowless_root_warned: false,
             fonts,
             popups: Default::default(),
+            refused: None,
             #[cfg(test)]
             _queue_lock,
         }
@@ -107,6 +115,14 @@ impl RinchRuntime {
         // alive (#2552).
         #[cfg(feature = "gpu-renderer")]
         popups::drop_spare_renderers();
+
+        // The windows presented by threads, while the app is there to be
+        // handed their last frames (#3894).
+        #[cfg(feature = "gpu-renderer")]
+        let ended = {
+            self.main.let_window_go();
+            closing::finish()
+        };
 
         // 1. Clear the signal-change callback so no stale closures fire during drop.
         rinch_core::clear_on_signal_change();
@@ -134,6 +150,10 @@ impl RinchRuntime {
 
         // 7. No window is open.
         crate::window_handle::reset();
+
+        // 8. A presenter's panic, if one ended with it.
+        #[cfg(feature = "gpu-renderer")]
+        closing::go_on_with_panics(ended);
     }
 }
 

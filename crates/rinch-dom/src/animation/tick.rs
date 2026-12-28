@@ -41,6 +41,12 @@ use super::visible::Judge;
 /// [`Animations::finished_animations`](crate::Animations::finished_animations), which no tick walks. A caller of this
 /// function alone owns that restyle.
 pub fn tick_animations(tree: &mut NodeTree, current_time_ms: f64) -> bool {
+    // The twin of `tick_transitions`' (#777, #787): a moved `color` or
+    // `font-size` sample is cascaded to what inherits it. Read before the
+    // tick, which settles an animation that fills the moment it finishes:
+    // read after it, the finishing tick is missed and what inherits keeps the
+    // sample before the end (#3912).
+    let cascade_candidates = tree.animation_cascade_nodes();
     let node_ids: Vec<RawNodeId> = tree.animations.active_animations.keys().copied().collect();
     let mut any_active = false;
     tree.animations.ticked.clear();
@@ -56,12 +62,9 @@ pub fn tick_animations(tree: &mut NodeTree, current_time_ms: f64) -> bool {
         }
     }
 
-    // The twin of `tick_transitions`' (#777, #787): a moved `color` or
-    // `font-size` sample is cascaded to what inherits it. Only of the nodes
-    // whose sample this tick wrote: one judged unchanged (#3318) hands down
-    // what it handed down before.
-    let cascade_nodes: Vec<RawNodeId> = tree
-        .animation_cascade_nodes()
+    // Owed only by the nodes whose sample this tick wrote: one judged
+    // unchanged (#3318) hands down what it handed down before.
+    let cascade_nodes: Vec<RawNodeId> = cascade_candidates
         .into_iter()
         .filter(|id| tree.animations.ticked.contains(id))
         .collect();
@@ -193,6 +196,7 @@ fn tick_node(tree: &mut NodeTree, node_id: RawNodeId, current_time_ms: f64) -> b
             .any(|(prop, value, constant)| !constant && judge.differs(style, *prop, value))
     };
     let hit_key = crate::hit_cache::HitStyleKey::of(&tree.nodes[node_id].computed_style);
+    let was_identity = tree.nodes[node_id].computed_style.transform.is_identity;
     let region_key = crate::hit_cache::region_paint_key(&tree.nodes[node_id].computed_style);
     let moves = moving
         && animations
@@ -235,6 +239,10 @@ fn tick_node(tree: &mut NodeTree, node_id: RawNodeId, current_time_ms: f64) -> b
     if hit_key != crate::hit_cache::HitStyleKey::of(&tree.nodes[node_id].computed_style) {
         tree.hit_cache.invalidate();
     }
+    // A scroll range that counts this box may be kept (#3934).
+    tree.out_of_flow
+        .kept_extents
+        .note_tick(&tree.nodes[node_id].computed_style, was_identity);
     // An input region moves with every transform frame (the hit cache
     // sees only `none` or not) and with a colour fade across alpha 0
     // (#2741; `NodeTree::region_generation`).

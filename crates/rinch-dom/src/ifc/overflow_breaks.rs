@@ -24,7 +24,7 @@ pub(super) fn place_line_beside_floats(
     // One move per band boundary at most; the guard is against a band that
     // does not end.
     for _ in 0..1024 {
-        let (x, width) = floats.room(top, top, full);
+        let (x, width) = floats.room_to_break(top, top, full);
         let state = breaker.state_mut();
         state.set_line_y(top as f64);
         state.set_line_x(x);
@@ -42,7 +42,7 @@ pub(super) fn place_line_beside_floats(
             return (width, top - from);
         };
         let mut bottom = top + (line.line_y_end - line.line_y_start) as f32;
-        let (mut x, mut room) = floats.room(top, bottom, full);
+        let (mut x, mut room) = floats.room_to_break(top, bottom, full);
         // A band that starts partway down the line leaves it less room than
         // the trial had, where the line starts. Content that wrapped to that
         // trial width is not judged against the narrower room: the line is
@@ -70,7 +70,7 @@ pub(super) fn place_line_beside_floats(
             };
             line = again;
             bottom = top + (line.line_y_end - line.line_y_start) as f32;
-            let narrower = floats.room(top, bottom, full);
+            let narrower = floats.room_to_break(top, bottom, full);
             if narrower.1 >= room - 0.01 {
                 break;
             }

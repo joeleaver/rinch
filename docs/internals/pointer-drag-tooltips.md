@@ -756,6 +756,31 @@ FIFO or device is refused, `metadata().is_file()`), whole. Pins add
 activation, so the test's no-gesture phase runs only when
 `navigator.userActivation.isActive` is false.
 
+## A raw surface's pointer (#3893)
+
+A `RenderSurface` with a raw input handler hears the pointer from the router, ahead
+of everything on this page; the document still gets the same events for hover, focus
+and drags. The mechanism is in `game-engine.md` "Raw input"; the pointer's rules:
+
+- **Every move**, not one a frame: the shell routes each `PointerMoved` before it is
+  queued, the web each of `getCoalescedEvents()`.
+- **A press owns its pointer** until its last button is up, over a hole or out of
+  the window. A chord's buttons go to the first button's owner. A press that began
+  elsewhere sends the surface nothing, not even its release over it.
+- **Missed releases** are made up: a press of a button already down, winit's proof of
+  a missed release (#381), a web move with `buttons` 0.
+- **A press that goes on past an overlay it closed** (`events::repeat_press`, #2170;
+  an open `<select>` list, #3457) is routed again too, so a surface under the
+  overlay hears it once.
+- **Touch** is only `RawInput::Touch`, each finger its first surface's, never a
+  button or a move. A platform cancel, a blur and an unmount send `Cancelled`.
+- **Under a lock** there is motion and no positions. Buttons and the wheel go to the
+  lock's surface, at the place the lock found the pointer.
+- **A blur** releases every button and cancels every finger. The real releases,
+  later, are nobody's.
+- **An unmount** with a press or the lock sends the releases at the last place in the
+  surface's own space, as it has no box any more.
+
 ## The element wheel event (`onwheel`)
 
 `onwheel` is written to `data-onwheel` and registered with
@@ -1080,6 +1105,34 @@ removed in the turn the mouse leaves, or by a touch tap). And
 (`RinchDocument::is_in_document`): a detached one kept its attributes and,
 until its scope is disposed, its handlers, and heard `onmouseleave`. Pins:
 `rinch/src/app/tests/rehover_2766_tests.rs`.
+
+## A click on a disabled control (#3772)
+
+A click on a disabled `<button>`, `<input>`, `<select>` or `<textarea>`, or
+on anything inside one, runs no `data-rid`: neither the control's own nor
+one above it. Measured in Chrome 159 with a real mouse: no `click` is
+dispatched at all. A disabled `<fieldset>` is not such a control: a click
+on its box, its legend's text or the text in its body reaches its handlers
+and those above, and its first legend's controls are enabled. Neither is a
+`<div disabled>` or a `data-disabled` element.
+
+The rule is `rinch_dom::node_blocks_click` (one node) and
+`click_is_blocked` (the node and its ancestors), and every click path asks
+`click_is_blocked` of the node it starts from, before it looks for a
+handler, so a handler inside the disabled control is refused as well as
+one above it: the pointer path's claim (`click_handling.rs`, which asks
+again after a blurred field's commit, since that commit may disable the
+button), Enter and Space on a focused node (`activate_focused_node`), and
+the accessibility tree's `Click` (`rinch_a11y::click_is_live`, and the
+offer itself). The handler each walk stops at is
+`rinch_dom::live_click_handler`: a `data-rid` naming a handler still
+registered (a freed one, #141, is walked past). `rinch-web` runs a
+`data-rid` on `pointerdown`, which Chrome does dispatch on a disabled
+control, so `nearest_live_rid` answers nothing inside
+`button:disabled, input:disabled, select:disabled, textarea:disabled`, the
+browser's own `:disabled` for the same four tags (rinch's `data-disabled`
+has no web reader). Pins: `app/tests/disabled_click_3772_tests.rs`,
+`rinch-web/tests/it/pointer/disabled_click_3772.rs`.
 
 ## Double click (`ondblclick`, #3341)
 

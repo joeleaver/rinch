@@ -1534,9 +1534,24 @@ unproven beyond being the code Linux runs.
   a **coalesced** `KsniPending` (newest icon/tooltip/menu, latest state per
   check key) with `Handle::update`, which blocks — that thread, never the
   caller's — until the service emits; a hung watcher holds one pending set, not
-  a queue. Elsewhere `tray-icon`'s setters run on the main thread. `set_menu`
+  a queue. Elsewhere `tray-icon`'s setters run on the event thread (next
+  bullet). `set_menu`
   releases the old menu's `MenuRegistration` (callbacks and watchers) at once,
   as a rebuilt bar does.
+- **On Windows and macOS the tray lives on the event thread** (#3893, stage
+  E3). `tray/host.rs` keeps it in a thread-local table there; `TrayIcon` holds
+  a `HostedTray`: the key, the menu (a `NativeMenu`, see `menus.md`) and the
+  menu's `MenuRegistration`. What crosses is data: a `TrayPlan`, an image, a
+  string, a menu's key. `build`, `set_icon`, `set_tooltip` and the drop wait for
+  the event thread (the first three have an error to return; the drop so the
+  icon is gone before its callbacks are); `set_menu` is posted. With one thread
+  all run in place. The menu is kept before the swap, not after: app code a
+  Shell call lets in may set the menu again, and the callbacks kept must be
+  those of the menu shown last (before E3 they were the other's, and the menu on
+  show was dead). A replaced menu that is open stays on screen until the OS
+  closes it, its items dead. `tray/native.rs` is `tray-icon` itself behind the
+  `NativeTray` trait; `tray/host/tests.rs` runs the host on Linux with a
+  stand-in. **`tray/native.rs` is compiled and linted in CI and has never run.**
 - **Tray-only apps**: `WindowProps::visible: false` (#1520; the field was
   ignored before). `create_window` makes the window with `with_visible(false)`
   and no renderer, mounts the root, then `hide_window`s it — no frame is
@@ -1622,7 +1637,7 @@ unproven beyond being the code Linux runs.
   If that call panics, the waiting ones run at the start of the thread's next
   call, before it, not after (#3586: after, an older tooltip replaced the
   newer); running them as the panic unwinds would call `tray-icon` from a
-  drop, where a second panic aborts.
+  drop, where a second panic aborts. It is the event thread's, like the tray.
   The availability window's look goes through `reentry::try_call` and waits
   for its next tick instead. Pinned by `tray::reentry::tests` on a stand-in
   `RefCell`.
@@ -1678,12 +1693,11 @@ unproven beyond being the code Linux runs.
   `live_building_a_tray_under_a_hung_watcher_is_bounded` (fixture run with
   `--hang-first`).
 - **`TrayIcon` is `!Send`/`!Sync`** on every platform, deliberately: its
-  `MenuRegistration` holds `Rc`s (and `tray-icon`'s own handle off Linux holds
-  one too) because release must run on the thread whose
+  `MenuRegistration` holds `Rc`s because release must run on the thread whose
   thread-local `MENU_CALLBACKS` holds the entries. On Linux it was `Send` until
   #183, so a `static OnceLock<TrayIcon>` stopped compiling there. Keep it in a
   local of `main` or a `thread_local!`.
-- **A disabled item registers no callback** on either path: `build_muda_item`
+- **A disabled item registers no callback** on either path: `Planned::item`
   returns early, and the ksni conversion mints no `ksni-{N}` id for one.
 
 **Minimize-to-tray pattern:** Combine system tray with `on_close_requested` + `hide_current_window()`:
@@ -2599,8 +2613,19 @@ at the used size in device pixels by skrifa's autohinter in light mode
 it matched Chrome 157 for Times New Roman, Arial, Georgia, Verdana, Courier New
 and DejaVu Sans/Serif/Mono at 11-24px. The unhinted top rounded to a pixel did
 not (Times New Roman 16px `10ex`: 70, Chrome 80). `ch`
-is the `0` advance and `ic` the `水` advance, unrounded, `None` when the face
-lacks the glyph. `line-height: normal`, which `lh` and `rlh` read (#3695), is
+is the `0` advance and `ic` the `水` advance, `None` when the face
+lacks the glyph. **Every unit is read at Chrome's sizes** (#3847, Parley Fork
+item 33), with or without a `font-size-adjust`: the heights at the
+effective size (the computed size in whole hundredths, truncated in `f32`),
+the advances as FreeType's linear advances with the face set at that in whole
+1/64 px (`parley::style::freetype_advance`), a missing `0` half an em of the
+effective size. Unadjusted, Inter's `10ch` at 10.11px is 63.671875 in Chrome
+159, where the hmtx fraction of 10.11px gave 63.78; over every size from 10
+to 64px that Stylo keeps (`font_units_chrome_3847_tests.rs`, axis face and
+Inter), 12680 of Chrome's 12681 `10ch`/`10ex`/`10cap` widths, from 2101
+before. Stylo quantizes a computed font size to 10 bits, which Chrome does not
+(`10.051px` computes to 10.046875 here, #3861), and unadjusted text is still
+shaped at the computed size rather than at Chrome's 1/64 px size (#3860). `line-height: normal`, which `lh` and `rlh` read (#3695), is
 the face's ascent, descent and line gap at the used size, each rounded to whole
 pixels (Chrome's line, and parley's), `1.2em` before the face is resolved; every other `normal` in rinch reads the same line (`FontMetricsCache::normal_line`, `ComputedStyle::normal_line`, #3731). The provider is `Sync` and cannot borrow the document's
 `font_cx`, so it answers from a per-document cache (`DeviceParams::font_metrics`)
@@ -2645,7 +2670,7 @@ at the element's own weight, width, style, optical sizing and variations, which 
 cascades before `font-size-adjust` (#3719, item 10). A face that lacks the metric is
 sized and measured as Chrome 159 does (#3717, `font_metrics/size_adjust.rs`): no `x`
 glyph reads the ascent as the x-height, an `x` with no ink sizes at an aspect of `1`
-(its `ex` is half a computed em), `ch` with no `0` is half an em of the used size.
+(its `ex` is half a computed em), `ch` with no `0` is half an em of the effective size (#3847).
 The used size is whole 1/64 CSS px at every device pixel ratio.
 A variable
 face also keeps its metrics per location asked for, keyed on what the
@@ -2867,16 +2892,44 @@ it outside the wasm heap. `generate_theme_css_string` and
   its object store only in `onupgradeneeded`, which an existing database never
   fires: a second store name in one database is never created
   (`rinch-storage/tests/idb.rs::a_second_store_in_an_existing_database_is_not_created`).
-- **Owner-only `FsStore` files** (#1819, `crates/rinch-storage/src/native.rs`):
+- **Owner-only `FsStore` files** (#1819, `crates/rinch-storage/src/native/files.rs`):
   on Unix each `put`'s temp file is opened `create_new` with mode `0600`
   (`OpenOptionsExt::mode`, so the mode is there from creation and the umask
   can only narrow it), then renamed into place, so a file written with another
   mode is replaced by a `0600` one at its next `put`; `FsStore::open` creates
   missing directories with `DirBuilder` mode `0700` and leaves an existing
   base alone; `open_app_store` `chmod`s its own store directory to `0700`
-  (`native::restrict_dir`), which covers files not written since. Windows:
+  (`native::files::restrict_dir`), which covers files not written since. Windows:
   nothing set, the parent's inherited ACL applies. Pin, its own binary because
   it sets the process umask to 0: `rinch-storage/tests/owner_only_1819.rs`.
+- **`FsStore`'s worker thread** (#3936, `crates/rinch-storage/src/native/worker.rs`):
+  one thread for the process, started by the first operation and never ended,
+  runs every store's file work from one queue. One queue rather than one per
+  directory: it gives a single order without having to tell when two paths are
+  one directory, and costs that a slow disk holds up stores on other disks. An
+  operation is queued by its future's first poll; the job owns all it needs, so
+  dropping the future changes nothing. Each job runs under `catch_unwind` (a
+  panic is a `StorageError::Io`), and so does the wake, which is called on the
+  worker: `spawn_local`'s waker only queues a poll on the task's `HostThread`, so
+  any interface thread is woken. `finish_writes` counts writes started and
+  finished and waits for those started before it; the count moves before the wake,
+  so it never needs the thread that waits. An `atexit` handler registered with the
+  thread calls it with a 10 s limit. That covers `main` returning and, except on
+  Windows (`ExitProcess` ends the other threads first), `std::process::exit`. It
+  does not cover `_exit`, which `interface_thread::end_process` uses for a stuck
+  interface: that comes 5 s or more after the interface last answered, so what it
+  had started has normally finished. The handler does nothing in a forked child,
+  which has no worker, and `finish_writes` on the worker itself never waits (a
+  waker or a panic hook that ends the process would wait for its own thread).
+  Handlers run last registered first, so a graphics driver loaded after the first
+  operation is taken apart before the wait, while other threads may still draw;
+  `finish_writes` before `std::process::exit` avoids that. `FsStore::open` and
+  `open_app_store` still make their directory on the calling thread.
+  `rinch-storage` does not depend on
+  `rinch-core`, so it cannot run tasks `spawn_local` has not polled yet: a save
+  spawned in the very handler that ends the app is not waited for (documented on
+  `finish_writes`). Pins: `rinch-storage/tests/worker_3936.rs`, where a FIFO in
+  the store's directory is the slow disk, and the worker's unit tests.
 
 ### Audio DSP output (#1963)
 

@@ -218,3 +218,40 @@ fn input_is_held_only_while_a_dialog_is_open_and_releases_go_through() {
     modal::end(doc);
     assert!(!modal::drops(doc, &press));
 }
+
+/// A dialog with a parent is begun where the parent's real window is, its
+/// answer still coming back to the thread that asked.
+#[cfg(feature = "windowing")]
+#[test]
+fn a_parented_dialog_is_begun_on_the_event_thread() {
+    use crate::shell::event_host::ask_event_thread;
+    use crate::shell::event_host::test_host::{TestHost, os_window};
+    use crate::shell::event_host::test_window::TestWindow;
+
+    rinch_core::mark_host_thread();
+    let _host = TestHost::start();
+    let begun_on = Arc::new(Mutex::new(Vec::new()));
+    let begun = begun_on.clone();
+    let event_thread = ask_event_thread(move |_| {
+        // For as long as that thread lives.
+        std::mem::forget(backend::set(move |_| {
+            begun.lock().unwrap().push(std::thread::current().id());
+            Box::pin(async { Some(vec![PathBuf::from("/b.txt")]) })
+        }));
+        std::thread::current().id()
+    })
+    .unwrap();
+    let window = os_window(Box::new(TestWindow::default()));
+    let doc = 0x3893_0001;
+    for parent in [Some(WinitParent(&*window)), None] {
+        let (ticket, mut pending) = Ticket::new(request());
+        ticket.show(parent.as_ref().map(|p| p as &dyn Parent), Some(doc));
+        assert_eq!(*begun_on.lock().unwrap(), [event_thread]);
+        begun_on.lock().unwrap().clear();
+        deliver(doc);
+        assert_eq!(
+            poll(&mut pending, &Arc::default()),
+            Poll::Ready(Some(vec![PathBuf::from("/b.txt")]))
+        );
+    }
+}

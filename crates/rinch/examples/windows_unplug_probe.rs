@@ -33,6 +33,9 @@
 //! the output, which closes it with its row) and exits 0, or 1 at the first
 //! failed check.
 
+#[path = "support/probe_run.rs"]
+mod probe_run;
+
 use std::cell::RefCell;
 
 use rinch::prelude::*;
@@ -197,8 +200,8 @@ fn step_after(gone: String, names: Vec<String>) {
 fn main() {
     // `WINDOWLESS=1`: the panels are the app's only windows (#2416 stage 4c).
     if std::env::var("WINDOWLESS").as_deref() == Ok("1") {
-        App::windowless(app).run();
+        probe_run::run(|| App::windowless(app));
     } else {
-        App::new(app).title("unplug probe").size(200, 100).run();
+        probe_run::run(|| App::new(app).title("unplug probe").size(200, 100));
     }
 }

@@ -47,6 +47,8 @@ impl RinchApp {
             || !d.tree.scroll.scroll_to_fraction_requests.is_empty()
             // A gesture's snap that rested with nothing left to move (#3694).
             || !d.tree.scroll.snap_events.is_empty()
+            // A smooth scroll waits for the layout it glides in (#3928).
+            || (!d.tree.scroll.smooth_scroll_requests.is_empty() && d.layout_pending())
     }
 
     /// Whether an editor in this document is owed an overlay pass

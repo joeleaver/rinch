@@ -25,7 +25,7 @@ log = "0.4"
 # named here directly so `rinch::font` builds without the desktop text stack —
 # on wasm32 too. Already in Cargo.lock through parley; no dependencies of its own.
 # From parley's fork at parley's rev (the workspace Cargo.toml), or it is a second copy.
-parlance = { version = "0.1", git = "https://github.com/joeleaver/parley-fork", rev = "894251a1281523f7c6c751e7104dc4c46f91e4f4", default-features = false }
+parlance = { version = "0.1", git = "https://github.com/joeleaver/parley-fork", rev = "22d7775986507fd5857693b0d5b2510af3fa774e", default-features = false }
 
 # Spellchecking (#2862): the configuration `App::spellcheck` takes on every
 # target, and on the desktop the engine that marks text fields. Pure Rust; a
@@ -128,7 +128,9 @@ rinch-graph-view = { workspace = true }
 png = "0.17"
 # Test-only: `gpu_encoder_pool_2688_tests` counts wgpu-hal's command encoders
 # (`Device::get_internal_counters`), which only the `counters` feature keeps.
-wgpu = { workspace = true, features = ["counters"] }
+# `gpu_device_1788_tests` makes devices of wgpu's no-op backend (`noop`), which
+# need no adapter; an instance has it only when it asks for it.
+wgpu = { workspace = true, features = ["counters", "noop"] }
 # Test-only: `tests/it/testing_harness.rs` drives the public harness, so this
 # crate's own tests turn its `testing` feature on (and nothing else: default
 # features off, so the `--no-default-features` CI jobs stay what they are).
@@ -139,11 +141,14 @@ rinch = { path = ".", default-features = false, features = ["testing"] }
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 vello = { workspace = true, optional = true, features = ["naga_ir"] }
 
-[target.'cfg(target_os = "linux")'.dependencies]
+[target.'cfg(unix)'.dependencies]
 # `malloc_trim` after a GPU renderer compiles its shaders (#2468,
 # `gpu_init.rs`), and the startup pages' release (#3295,
 # `startup_pages.rs`). Already in Cargo.lock.
+# And `_exit`, for an app whose interface thread is stuck (#3893).
 libc = { version = "0.2", optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
 # The system font watch (#2537): inotify on the font directories, woken by an
 # eventfd, so an idle app makes no wake-ups for it. Already in Cargo.lock with
 # both features, through calloop, polling and smithay-client-toolkit.
@@ -196,7 +201,13 @@ calloop-wayland-source = { version = "0.4", features = ["log"], optional = true 
 # its `ConnectError` (no compositor) and `WaylandError` (a connection that
 # broke), on Linux and the BSDs alike (#3723). Already in Cargo.lock
 # (winit's Wayland backend).
-wayland-client = { version = "0.31", optional = true }
+# A window's presenter thread asks for its frame callbacks on the window's own
+# surface (#3894, `shell/presenter/wayland.rs`): `system` is what takes
+# winit's display and surface; winit's backend turns it on already.
+wayland-client = { version = "0.31", features = ["system"], optional = true }
+# Its wait for a callback or a message, whichever is first. Linux declares the
+# crate above; this row is the BSDs'. Already in Cargo.lock (calloop).
+rustix = { version = "1.1", features = ["event"], optional = true }
 # The freedesktop notification backend joins the server's signals and its
 # owner changes into one stream in the bus's order (#3635), as zbus does
 # inside its own signal streams; the BSDs run the same service (#3723).
@@ -254,11 +265,15 @@ web-sys = { version = "0.3", features = [
     # `rinch::worker` (#1772): a Web Worker running the app's own module.
     "Worker", "WorkerOptions", "WorkerType", "MessageEvent", "ErrorEvent",
     "DedicatedWorkerGlobalScope", "BlobPropertyBag", "Url",
+    # The canvas a surface worker draws into (`rinch::surface_worker`).
+    "OffscreenCanvas",
     # `rinch::notification` in the browser (#3372): page notifications, and
     # the service worker that shows them with action buttons.
     "Notification", "NotificationOptions", "NotificationPermission",
     "NotificationAction", "Navigator", "Location", "ServiceWorker",
     "ServiceWorkerContainer", "ServiceWorkerRegistration", "ServiceWorkerState",
+    # `raw_input` (#3893): keys, and the clock that finds a slow handler.
+    "KeyboardEvent", "Performance",
 ] }
 
 # `web-gpu` (#1768) and `notifications` (#3372): promises awaited in tasks of
@@ -273,15 +288,20 @@ wasm-bindgen-futures = "0.4"
 
 # Test-only: the live X11 hotkey test types through XTEST (`hotkey::backend::x11`),
 # and the held-buttons tests press buttons through it (`shell/held_buttons`,
-# Linux and the BSDs).
+# Linux and the BSDs); so does `tests/raw_input_stuck_3893.rs`.
+# `tests/interface_thread_ends_3893.rs` asks its windows to close.
 [target.'cfg(any(target_os = "linux", target_os = "freebsd", target_os = "dragonfly", target_os = "netbsd", target_os = "openbsd"))'.dev-dependencies]
 x11rb = { version = "0.13", features = ["xinput", "xtest"] }
 # Test-only: the colour-scheme portal reader's fake portal (#3277) is told what
 # to announce over a tokio channel. The reader runs on the BSDs too (#3723).
-tokio = { workspace = true, features = ["sync"] }
+tokio = { workspace = true, features = ["sync", "rt", "net", "time"] }
 
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
+# Test-only: a window on a private Xvfb for a real wgpu surface
+# (`gpu_submit/surface_tests.rs`, #3891), whose raw handle needs an Xlib
+# `Display`. Already in the graph through winit.
+x11-dl = "2.21"
 # Test-only: the live activation-token test (`tests/it/activation_token_2501/`)
 # presses a key on a nested compositor, through wlroots' virtual keyboard
 # (`zwp_virtual_keyboard_v1`, protocols-misc) or KWin's fake input
@@ -566,11 +586,42 @@ web-gpu = ["dep:wgpu", "dep:wasm-bindgen-futures"]
 # workers.
 worker = []
 
+# A surface drawn on a thread of its own, from one piece of code on the desktop
+# and the web (`rinch::surface_worker`, #3894): a thread on the desktop, which
+# needs a GPU renderer too (`gpu`), and a Web Worker with an `OffscreenCanvas`
+# and a WebGPU device of its own on the web, on `worker`'s conditions. Off by
+# default. A web build that turns it on and makes no surface worker links
+# none of it.
+surface-worker = ["worker", "web-gpu"]
+
 # Issue #2761: `try_run` with no display, or one gone before the loop runs.
 # Its own `main` (no libtest harness): each case re-runs the binary as a child
 # that builds the event loop on its main thread, as winit requires.
 [[test]]
 name = "start_without_display_2761"
+harness = false
+required-features = ["windowing"]
+
+# Issue #3893: an app on a private Xvfb whose interface thread hangs. Its own
+# `main`: winit's event loop wants the process's main thread, and there is one
+# interface thread in a process.
+[[test]]
+name = "raw_input_stuck_3893"
+harness = false
+required-features = ["windowing"]
+
+# How an app with an interface thread ends, stuck or not: each case is a
+# process of its own, which this program starts again as the app.
+[[test]]
+name = "interface_thread_ends_3893"
+harness = false
+required-features = ["windowing"]
+
+# An app with an interface thread on a private Xvfb and a private D-Bus: file
+# drops, global hotkeys, the tray and accessibility reach the interface, each
+# with its feature on.
+[[test]]
+name = "interface_thread_services_3893"
 harness = false
 required-features = ["windowing"]
 
@@ -648,12 +699,16 @@ required-features = ["windowing"]
 "tests/it/activation_token_2501/mod.rs" = ["target/"]
 "tests/it/first_frame_scale_2652.rs" = ["target/"]
 "tests/it/focus_race_2731/mod.rs" = ["target/"]
+"tests/it/hide_show_geometry/driver.rs" = ["target/"]
 "tests/it/input_region_2741/mod.rs" = ["target/"]
 "tests/it/support/layer_probe.rs" = ["target/"]
 # The workspace manifest's muda requirement (#3716).
 "tests/it/tray_backends_3716.rs" = ["Cargo.toml"]
-# The release tier's GPU job, which must name every gpu_ module (#3625).
+# The release tier's GPU job, which must name every gpu_ module (#3625) and
+# state how many tests each of its lines runs.
+"src/release_tier_tests.rs" = [".github/workflows/release.yml"]
 "tests/it/main.rs" = [".github/workflows/release.yml"]
+"tests/main_thread/main.rs" = [".github/workflows/release.yml"]
 # rinch-dom's shared test tables and fonts, run here on the GPU.
 "tests/it/gpu_backdrop_2719.rs" = ["crates/rinch-dom/tests/support/backdrop_2719_chrome.rs"]
 "tests/it/gpu_border_dashes_2371.rs" = ["crates/rinch-dom/tests/support/border_dashes_2371.rs"]

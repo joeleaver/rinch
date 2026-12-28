@@ -17,6 +17,8 @@ fn set_and_notify_size(surface: &RenderSurfaceHandle, width: u32, height: u32) {
         }
     };
     if changed {
+        #[cfg(all(surface_worker, feature = "gpu-renderer"))]
+        surface.texture_slot.tell_watcher();
         if let Some(cb) = surface.resize_callback.borrow_mut().as_mut() {
             cb(width, height);
         }
@@ -49,6 +51,8 @@ pub fn update_layout_size_by_id(surface_id: usize, width: u32, height: u32) {
             set_and_notify_size(surface, width, height);
         }
     });
+    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+    crate::raw_input::web::sync();
 }
 
 /// Update a surface's painted box by ID: its top-left in logical window pixels

@@ -127,6 +127,10 @@ pub(crate) fn device_features(
 ///
 /// The `instance` must be the one the `adapter`/`device` were created from, so
 /// that the surfaces rinch creates are compatible with them.
+///
+/// A thread of the app's that submits to `queue` holds a
+/// [`gpu_submit_guard`](crate::gpu_submit_guard) around each submission
+/// (#3891).
 #[derive(Clone)]
 pub struct ExternalGpu {
     pub instance: Instance,

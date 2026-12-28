@@ -20,6 +20,7 @@ mod ellipsis_anonymous_box_tests;
 mod ellipsis_display_flip_tests;
 mod ellipsis_overflowing_line_tests;
 mod ellipsis_route_tests;
+mod ellipsis_shrink_to_fit_tests;
 #[cfg(feature = "software-renderer")]
 mod ellipsis_text_ranges_1065_tests;
 #[cfg(feature = "software-renderer")]
@@ -45,6 +46,8 @@ mod inline_edge_space_offset_tests;
 #[cfg(feature = "software-renderer")]
 mod inline_edge_space_tests;
 mod inline_flex_first_baseline_2580_tests;
+#[cfg(feature = "software-renderer")]
+mod inline_held_boxes_3850_tests;
 #[cfg(feature = "software-renderer")]
 mod inline_outline_2973_tests;
 #[cfg(feature = "software-renderer")]

@@ -205,6 +205,12 @@ let frame = doc.tree.perf.end_frame();
 assert_eq!(frame.get(Counter::TaffyRootComputes), 0, "a colour change must not lay out");
 ```
 
+### GPU time of a paint
+
+The counters time the CPU. For the GPU, `App::measure_paint_gpu_time(true)` has rinch time its own
+drawing, and `rinch::paint_gpu_time()` answers with the newest time: see
+[Is it the interface or your own drawing that is slow?](game-engine.md#while-the-interface-is-busy-presenter_thread)
+
 ## Memory the start leaves resident
 
 Starting an app runs code it never runs again: the dynamic linker, the
@@ -392,6 +398,7 @@ scrolling, hover) are not capped.
 | | `removal_damage_steps` | Work a removal (or a move to another parent) did to record the old pixels of what it took out: one per node, plus one per ancestor its clip-chain walk stepped through (#909). Linear in what was removed, never in what else is pending |
 | | `stacking_order_builds` | Stacking sequences built, by paint and by hit testing |
 | | `inline_span_line_visits` | (span, line) pairs looked at to measure what paragraphs draw past their line boxes — inline backgrounds and borders, `vertical-align`-shifted text, wavy underlines — by paint, the clip check, damage and the painted-state refresh. A span costs only the lines it is on, and a paragraph is refreshed once per frame however many of its spans changed (#1815, #1817) |
+| | `inline_held_box_visits` | Boxes an inline element holds (the atomic inlines and inner elements' edge boxes in it) read to measure its fragments, in the same walks as `inline_span_line_visits`. Each line reads one entry, the union of what the element holds there, so a span around a paragraph of padded pills reads at most one entry per line, not every box on every line (#3850) |
 | | `inset_shadow_mask_px` | Pixels of blurred `inset` box-shadow computed by paint, cropped to the render target, the open clips and a partial repaint's damage. Rebuilt on every paint of the box, so a caret-sized repaint inside a large shadowed panel costs about its own area here (#974) |
 | | `filter_rasters` | Offscreen rasters drawn for a `filter` with `blur()` or `drop-shadow()` (#2719), one per filtered element painted, on either painter. Rebuilt on every paint of the element |
 | | `filter_raster_pixels` | Pixels of those rasters: the part of the element that can show, grown by how far its filter spreads, so a small repaint inside a large blurred panel costs about its own area grown by the blur |
@@ -418,6 +425,8 @@ scrolling, hover) are not capped.
 | | `opaque_image_copies` | Opaque frames copied straight into the surface instead of sampled: no rotation or skew, a positive scale, destination edges on whole pixels, and no clip partial where the frame lands. Byte-identical to the sampled draw (`opaque_image_copy_tests`) |
 | | `rect_erases` | A `GameViewport` clearing its box (#1866) done as a plain transparent rect fill: a square box under no rotation, skew or clip mask. Any other erase blends a path `destination-out`, about thirty times the cost at 1080p |
 | | `split_frame_uploads` | GPU window: video frames uploaded for the split compositor (#1865), one per new frame of a video composited outside the scene. A video drawn in the scene (hidden, culled, inside an opacity group, overlapping an earlier split surface) uploads none |
+| | `presenter_pixels_copied` | GPU window with [`App::presenter_thread`](game-engine.md#while-the-interface-is-busy-presenter_thread): pixels of the interface copied for the presenter thread. What the paint changed, and what the copy it writes into had missed. 0 without the thread |
+| | `composited_frames_dropped` | The same windows: frames `on_frame_composited` handlers were too slow for, and missed |
 | | `split_below_kept` | GPU window: regions of split surfaces that a partial frame left as they were in the UI texture, because every change inside them was painted after the surface (a video's controls, a label over a game): only their above slices are rendered again (#1865 S4) |
 | | `split_hoist_walk_nodes` | GPU window, frames with a surface kept split: nodes walked to find a negatively z-indexed descendant hoisted out of a changed box (at most 256 a box), which keeps that change from being placed after the surface (#1865 S4) |
 | | `gpu_renderers_built` | GPU window: Vello renderers built for it, its pipelines. One when the window first presents on the GPU. A window hidden and shown again keeps its renderer and makes only a new surface (#2545), so a show counts none, unless the kept renderer cannot present to the new window |

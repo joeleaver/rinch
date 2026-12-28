@@ -338,6 +338,15 @@ fn geometry_json(tree: &NodeTree, node: &crate::node::Node, id: RawNodeId) -> (V
     )
 }
 
+/// How many children the scroll ranges have measured, of each container and
+/// through its `display: contents` wrappers, over every measure made
+/// (#3934): a test reads it to see a scroll write measure none, however many
+/// rows there are. The boxes below them are counted apart
+/// ([`deep_overflow_measured`]).
+pub fn scroll_extent_children_measured(tree: &NodeTree) -> u64 {
+    tree.out_of_flow.kept_extents.children_measured()
+}
+
 /// How many times the scroll ranges have walked a scroll container's
 /// descendants (#2054): a test reads it to see a range answered from the
 /// memo rather than walked again.

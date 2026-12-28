@@ -37,6 +37,7 @@ fn context(with_surface: Option<RenderSurfaceHandle>) -> RinchContext {
             if let Some(surface) = with_surface {
                 let rs = RenderSurface {
                     surface: Some(surface),
+                    ..Default::default()
                 }
                 .render(scope, &[]);
                 root.append_child(&rs);

@@ -223,6 +223,47 @@ fn a_menu_closed_while_it_waits_for_the_keyboard_puts_the_bar_back() {
     crate::popup::set_supported(false);
 }
 
+/// A menu whose keyboard comes, or is given up on, in the loop iteration an
+/// old popup's window went in is made in the next one.
+#[test]
+fn a_menu_that_waited_for_the_keyboard_waits_for_the_next_turn_too() {
+    let opens = |id| {
+        let queued = NATIVE_EVENT_QUEUE.lock().unwrap().drain();
+        let is = |e: &RinchNativeEvent| matches!(e, RinchNativeEvent::OpenWindow(w) if *w == id);
+        queued.iter().filter(|(_, e)| is(e)).count()
+    };
+    crate::popup::set_supported(true);
+    for keyboard_came in [true, false] {
+        let mut runtime = runtime(crate::ExitWhen::MainWindowCloses);
+        let (_, bar) = open(&mut runtime, with_row);
+        crate::window_handle::note_press(doc_of(&runtime, bar));
+        let props = PopupProps {
+            anchor: PopupAnchor::Node(row()),
+            keyboard_via_parent: true,
+            ..PopupProps::default()
+        };
+        let menu = rinch_core::reactive::unowned(|| open_popup(props, with_row)).unwrap();
+        let pending = crate::window_handle::take_pending(menu.id()).unwrap();
+        runtime.popups.awaiting_keyboard.push((bar, pending));
+        let event_loop = RecordingLoop::default();
+        runtime.note_popup_closed();
+        opens(menu.id());
+        if keyboard_came {
+            runtime.parent_got_keyboard(bar, &event_loop);
+        } else {
+            runtime.open_pending_popup(menu.id(), &event_loop);
+        }
+        assert!(menu.is_open(), "not made yet, which would fail here");
+        assert_eq!(runtime.popups.awaiting_keyboard.len(), 1);
+        runtime.popups_end_of_turn(&event_loop);
+        assert_eq!(opens(menu.id()), 1);
+        // The next turn: made, for which there is no parent window here.
+        runtime.open_pending_popup(menu.id(), &event_loop);
+        assert!(runtime.popups.awaiting_keyboard.is_empty() && !menu.is_open());
+    }
+    crate::popup::set_supported(false);
+}
+
 #[test]
 fn a_blur_held_while_the_chain_is_open_is_told_when_it_closes() {
     let (mut runtime, bar, menu, _sub, _log) = bar_menu_sub();
@@ -293,7 +334,10 @@ fn gpu_a_closed_popups_renderer_is_kept_for_the_next_2552() {
 
     runtime.close_other(sub);
     let kept = take_spare_renderer().expect("the submenu's renderer");
-    assert!(kept.surface.is_none(), "kept with its surface gone");
+    assert!(
+        kept.presenter.surface.is_none(),
+        "kept with its surface gone"
+    );
     // One still holding its document's layers is not kept.
     runtime.close_other(menu);
     assert!(take_spare_renderer().is_none());
@@ -340,3 +384,7 @@ fn the_spare_pool_keeps_the_last_few_until_idle_2552() {
     );
     assert_eq!(pool.take(), Some(1));
 }
+
+#[cfg(feature = "gpu-renderer")]
+#[path = "popups_presented_3894_tests.rs"]
+mod presented;

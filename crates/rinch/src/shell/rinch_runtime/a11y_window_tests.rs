@@ -18,6 +18,7 @@ use super::fake_os_window::{FakeOsWindow, FakePlace};
 use super::layer_drain_2829_tests::NoOsLoop;
 use super::*;
 use crate::a11y::{WindowA11y, WindowBounds};
+use crate::shell::event_host::test_host::{os_changed, over_host_window};
 
 fn page(__scope: &mut RenderScope) -> NodeHandle {
     rsx! { div { "Page" } }
@@ -31,7 +32,7 @@ fn runtime_at(place: FakePlace) -> (RinchRuntime, Arc<Mutex<FakePlace>>) {
     let os = FakeOsWindow::new(1.0, (800, 600));
     *os.place.lock().unwrap() = place;
     let shared = Arc::clone(&os.place);
-    rt.main.window = Some(WinitWindow::new(Box::new(os)));
+    rt.main.window = Some(os.into_window());
     (rt, shared)
 }
 
@@ -95,6 +96,7 @@ fn at_leaves(rt: &mut RinchRuntime) {
 
 fn moved_to(rt: &mut RinchRuntime, place: &Mutex<FakePlace>, at: (i32, i32)) {
     place.lock().unwrap().outer = Some(at);
+    os_changed(rt.main.window.as_ref().unwrap().raw());
     rt.window_event_for(
         WindowRole::Main,
         &NoOsLoop,
@@ -165,6 +167,7 @@ fn a_resize_sends_the_new_size() {
         place.outer_size = (1020, 790);
         place.resized = Some((1000, 750));
     }
+    os_changed(rt.main.window.as_ref().unwrap().raw());
     rt.window_event_for(
         WindowRole::Main,
         &NoOsLoop,
@@ -207,6 +210,14 @@ fn a_zero_origin_is_sent_where_the_screen_position_is_unknown() {
         );
         assert_eq!(record(&rt).1, [unplaced, unplaced], "{place:?}");
     }
+}
+
+over_host_window! {
+    the_bridge_is_seeded_with_the_windows_focus_when_it_is_made,
+    the_screen_bounds_are_sent_when_an_assistive_technology_attaches_and_as_it_moves,
+    no_bounds_are_sent_while_no_assistive_technology_listens,
+    a_resize_sends_the_new_size,
+    a_zero_origin_is_sent_where_the_screen_position_is_unknown,
 }
 
 // --- An action in a second window.

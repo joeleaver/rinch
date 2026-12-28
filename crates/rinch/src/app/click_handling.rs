@@ -344,9 +344,18 @@ impl RinchApp {
         // node under the point (`text_node_at`): an inline `<a>` or `onclick`
         // span in a paragraph is on the way, as in a browser.
         let mut click_link: Option<String> = None;
-        let click_claim = {
+        let click_start = self.shared_event_target(&d, x, y).unwrap_or(hit_id);
+        // A disabled form control swallows the click: a press on it or on
+        // anything inside it reaches no handler, below or above it (#3772,
+        // Chrome 159). The rule is `rinch_dom::click_is_blocked`, which
+        // keyboard activation and the accessibility tree's `Click` ask of
+        // their start node too. A `data-drag-window` does not take such a
+        // press either: the press was on the control.
+        let click_claim = if rinch_dom::click_is_blocked(&d.tree, click_start) {
+            None
+        } else {
             let mut claim = None;
-            let mut cur = Some(self.shared_event_target(&d, x, y).unwrap_or(hit_id));
+            let mut cur = Some(click_start);
             while let Some(node_id) = cur {
                 let Some(node) = d.tree.get(node_id) else {
                     break;
@@ -357,9 +366,8 @@ impl RinchApp {
                 {
                     click_link = Some(href.to_string());
                 }
-                if let Some(rid_str) = node.attributes().get("data-rid")
-                    && let Ok(handler_id) = rid_str.parse::<usize>()
-                    && events::has_click_handler(events::EventHandlerId(handler_id))
+                if let Some(events::EventHandlerId(handler_id)) =
+                    rinch_dom::live_click_handler(node)
                 {
                     let backdrop = node
                         .attributes()
@@ -522,7 +530,12 @@ impl RinchApp {
                     .is_some_and(|h| {
                         h == handler_id
                             && events::has_click_handler(events::EventHandlerId(handler_id))
-                    });
+                    })
+                    // The commit may have disabled the control the press
+                    // was on (a submit button a field's `onchange`
+                    // disables), whether or not the handler is its own.
+                    && !rinch_dom::click_is_blocked(&d.tree, click_start)
+                    && !rinch_dom::click_is_blocked(&d.tree, node_id);
                 if !still_valid {
                     return actions;
                 }

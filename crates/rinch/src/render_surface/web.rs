@@ -67,6 +67,30 @@ pub(super) fn teardown_web_surface(surface: &RenderSurfaceHandle) {
     *surface.canvas_ctx.borrow_mut() = None;
     #[cfg(web_gpu)]
     surface.web_gpu_canvas.borrow_mut().take();
+    #[cfg(all(surface_worker, web_gpu))]
+    if let Some(taker) = canvas_taker(surface) {
+        taker.unmounted();
+    }
+}
+
+/// Takes a surface's canvas from the page, to draw into it from elsewhere (a
+/// surface worker).
+#[cfg(all(surface_worker, web_gpu))]
+pub(crate) trait CanvasTaker {
+    /// The surface has a new canvas in the page, of the last known size.
+    fn mounted(&self, canvas: &web_sys::HtmlCanvasElement, size: (u32, u32));
+    /// The canvas has another size in device pixels, or none (`display: none`).
+    fn resized(&self, size: (u32, u32));
+    /// The canvas is gone.
+    fn unmounted(&self);
+    /// Whether the canvas is not the page's to size and draw into.
+    fn has_taken(&self) -> bool;
+}
+
+/// The surface's [`CanvasTaker`], if it has one.
+#[cfg(all(surface_worker, web_gpu))]
+pub(super) fn canvas_taker(surface: &RenderSurfaceHandle) -> Option<std::rc::Rc<dyn CanvasTaker>> {
+    surface.canvas_taker.borrow().clone()
 }
 
 /// Start a `requestAnimationFrame` loop that invokes the render callback for
@@ -182,6 +206,8 @@ fn run_web_frame(surface: &RenderSurfaceHandle) -> bool {
             buffer: surface.buffer.clone(),
             needs_redraw: surface.needs_redraw.clone(),
             surface_id: surface.id,
+            home: surface.home,
+            shared: surface.shared.clone(),
         };
         callback(&writer, w, h);
     }
@@ -355,7 +381,11 @@ pub(super) fn schedule_canvas_init(surface: RenderSurfaceHandle) {
             // Store canvas ref. The 2D context is created lazily on the first
             // submit_frame() call. This allows users to call canvas_element()
             // and create a WebGPU or WebGL context first for GPU rendering.
-            *surface.canvas.borrow_mut() = Some(canvas_el);
+            *surface.canvas.borrow_mut() = Some(canvas_el.clone());
+            #[cfg(all(surface_worker, web_gpu))]
+            if let Some(taker) = canvas_taker(&surface) {
+                taker.mounted(&canvas_el, surface.layout_size());
+            }
 
             // On a remount, the render-callback rAF loop from the previous mount
             // has self-terminated (the surface was unregistered). Restart it if a
@@ -369,6 +399,7 @@ pub(super) fn schedule_canvas_init(surface: RenderSurfaceHandle) {
                 }
                 start_raf_loop(surface.id, surface.raf_running.clone());
             }
+            crate::raw_input::web::sync();
         }
     });
     let window = web_sys::window().unwrap();

@@ -75,7 +75,7 @@ impl RinchDocument {
         // implicit stop takes; the animated one is what it is assigned
         // (`animated_style`).
         let (computed_values, animated_values) = match &node.base_style {
-            Some(base) => (base.clone(), Some(primary)),
+            Some(base) => (base.style.clone(), Some(primary)),
             None => (primary, None),
         };
 

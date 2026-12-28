@@ -15,6 +15,9 @@
 //! an id no output has: none may open (`CLOSED <id>` for each, no `PANEL`). It never opens a window where
 //! `layer_shell_available()` is false: that is the point of asking first.
 
+#[path = "support/probe_run.rs"]
+mod probe_run;
+
 use rinch::prelude::*;
 
 #[component]
@@ -68,5 +71,5 @@ fn probe() -> NodeHandle {
 }
 
 fn main() {
-    App::windowless(probe).run();
+    probe_run::run(|| App::windowless(probe));
 }

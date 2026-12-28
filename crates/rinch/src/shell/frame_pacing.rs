@@ -22,6 +22,10 @@
 //! ([`PresentStep::Hold`]): the frame stays in the UI texture and a redraw
 //! is requested, which presents it once the callback is in.
 //!
+//! A window with a presenter thread (#3894) follows the same rule with a
+//! callback that thread asks for itself (`shell/presenter/wayland.rs`), and
+//! does not use winit's.
+//!
 //! Only `Fifo` and `FifoRelaxed` are paced: `Mailbox` and `Immediate` never
 //! wait for a callback, and pacing them would cap the uncapped frame rate
 //! `set_vsync(false)` asks for (#2095). Only Wayland surfaces are paced:
@@ -130,8 +134,6 @@ fn wayland_frame_pacing() -> WaylandFramePacing {
 }
 
 /// Whether a registry advertising `interfaces` offers `wp_fifo_v1`.
-// Only the Wayland check (Linux and the BSDs) and the tests ask it.
-#[cfg_attr(not(freedesktop), allow(dead_code))]
 pub(crate) fn offers_fifo_v1<'a>(interfaces: impl IntoIterator<Item = &'a str>) -> bool {
     interfaces.into_iter().any(|i| i == "wp_fifo_manager_v1")
 }
@@ -140,15 +142,14 @@ pub(crate) fn offers_fifo_v1<'a>(interfaces: impl IntoIterator<Item = &'a str>) 
 /// winit fork's registry holds. Called when the event loop can create
 /// surfaces, before any window presents; nothing off Wayland.
 pub(crate) fn note_compositor(event_loop: &dyn winit::event_loop::ActiveEventLoop) {
-    #[cfg(freedesktop)]
-    if super::overlay_window::Backend::of(event_loop) == super::overlay_window::Backend::Wayland {
-        use winit::platform::wayland::ActiveEventLoopExtWayland;
-        let globals = event_loop.wayland_globals();
-        let fifo = offers_fifo_v1(globals.iter().map(|g| g.interface.as_str()));
+    use super::event_host::platform;
+    use super::overlay_window::Backend;
+    if platform::backend_of(event_loop) == Backend::Wayland {
+        let interfaces = platform::wayland_interfaces(event_loop);
+        let fifo = offers_fifo_v1(interfaces.iter().map(String::as_str));
         COMPOSITOR_FIFO.store(fifo, Ordering::SeqCst);
         tracing::debug!("rinch: the compositor offers wp_fifo_v1: {fifo} (#2669)");
     }
-    let _ = event_loop;
 }
 
 /// Whether presents to a surface are paced by frame callbacks: a Wayland
@@ -249,6 +250,24 @@ impl FramePacing {
         };
     }
 
+    /// Pace the presents of a presenter thread (#3894), which asks for its own
+    /// frame callbacks on `window` and never calls it: only the gate is kept.
+    #[cfg(feature = "gpu-renderer")]
+    pub(crate) fn pace_by_own_queue(&mut self, window: Option<&dyn Window>) {
+        let by_callbacks = window.map_or(self.gate.by_callbacks, |window| {
+            paces(
+                is_wayland(window),
+                COMPOSITOR_FIFO.load(Ordering::SeqCst),
+                wayland_frame_pacing(),
+            )
+        });
+        self.window = None;
+        self.gate = FrameGate {
+            by_callbacks,
+            awaiting: false,
+        };
+    }
+
     /// The renderer's surface went (a hide, #2545): no window, nothing
     /// outstanding.
     pub(crate) fn detach(&mut self) {
@@ -277,10 +296,8 @@ impl FramePacing {
 
 /// Whether `window` is a Wayland surface.
 fn is_wayland(window: &dyn Window) -> bool {
-    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    window
-        .window_handle()
-        .is_ok_and(|h| matches!(h.as_raw(), RawWindowHandle::Wayland(_)))
+    use super::event_host::platform::{WindowSystem, window_system_of};
+    window_system_of(window) == WindowSystem::Wayland
 }
 
 #[cfg(test)]

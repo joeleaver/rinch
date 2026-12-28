@@ -245,6 +245,9 @@ jobs:
               # `rinch::worker` (#1772) on the desktop: off by default, and nothing
               # in the workspace turns it on for a host build.
               cargo test -p rinch --no-default-features --features worker --test main_thread -- worker_1772::
+              # A window's thread and a `RinchContext`'s own, workers included
+              # (#3895): the program needs `worker` too.
+              cargo test -p rinch --no-default-features --features embed,worker --test interface_threads_3895
               # #1526: rfd's portal dialogs run inside rinch's tokio runtime. In
               # zbus's tokio mode a portal call outside one panicked ("there is
               # no reactor running"). Since #3322 rfd's portal backend is ashpd
@@ -266,6 +269,10 @@ jobs:
               # `shell::rinch_runtime::a11y_events_tests`). Nothing in the
               # workspace turns `a11y` on, so this line is where they run.
               cargo test -p rinch --no-default-features --features a11y,components,theme --lib a11y
+              # #3893: a real app with an interface thread, on a private Xvfb and
+              # D-Bus. Twice: accesskit_unix panics beside the tray (see the test).
+              cargo test -p rinch --no-default-features --features a11y,components,theme --test interface_thread_services_3893
+              cargo test -p rinch --no-default-features --features system-tray,global-hotkeys --test interface_thread_services_3893
           - shard: feature-gated-2
             run: |
               cargo test -p rinch-editor-core --features serde,markdown
@@ -340,8 +347,12 @@ jobs:
       # - xvfb: the held-buttons tests (`shell/held_buttons/x11_tests.rs`,
       #   #3661) each start a private Xvfb and press buttons on it through
       #   XTEST, so the X11 query itself is tested, not only its arithmetic.
-      #   The `unit` shard runs them, and `RINCH_REQUIRE_XVFB` below makes
-      #   them fail there rather than skip without Xvfb.
+      #   The `unit` shard runs them, an integration shard runs
+      #   `tests/raw_input_stuck_3893.rs`, which types into an app on one, and
+      #   `tests/interface_thread_ends_3893.rs`, which closes one,
+      #   the feature-gated shard `tests/interface_thread_services_3893.rs`, and
+      #   `RINCH_REQUIRE_XVFB` below makes them fail rather than skip without
+      #   Xvfb. Those apps load libxkbcommon-x11 at run time.
       - name: Install system dependencies
         uses: ./.github/actions/apt-install
         with:
@@ -349,7 +360,7 @@ jobs:
             libgtk-3-dev libglib2.0-dev libatk1.0-dev libcairo2-dev
             libpango1.0-dev libgdk-pixbuf-2.0-dev
             libasound2-dev libpipewire-0.3-0t64 libmpv2 nasm valgrind
-            dbus-daemon xvfb
+            dbus-daemon xvfb libxkbcommon-x11-0
 
       # - libvpx-dev: VP8, rinch-rtc's opt-in `media-vp8` (M2, amended
       #   2026-10-28), which only the feature-gated-2 shard builds; nothing
@@ -394,7 +405,7 @@ jobs:
           RINCH_REQUIRE_LIBMPV: '1'
           RINCH_REQUIRE_LIBPIPEWIRE: '1'
           RINCH_REQUIRE_VALGRIND: ${{ matrix.shard == 'unit' && '1' || '' }}
-          RINCH_REQUIRE_XVFB: ${{ matrix.shard == 'unit' && '1' || '' }}
+          RINCH_REQUIRE_XVFB: '1'
         run: ${{ matrix.run }}
 
       # How much of the disk the job used, so we can learn whether "Free disk

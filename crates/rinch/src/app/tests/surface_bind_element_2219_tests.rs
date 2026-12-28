@@ -80,6 +80,7 @@ fn branch(
     if with_component {
         let canvas = crate::render_surface::RenderSurface {
             surface: Some(surface.clone()),
+            ..Default::default()
         }
         .render(__scope, &[]);
         root.append_child(&canvas);

@@ -34,10 +34,20 @@
 //!   It needs the wasm-bindgen glue built for `--target web` (trunk's default)
 //!   and a Content-Security-Policy that allows `blob:` workers.
 //!
-//! A handler is synchronous: nothing in a worker runs rinch tasks or timers,
-//! so [`spawn_local`](rinch_core::spawn_local),
-//! [`set_timeout`](rinch_core::set_timeout) and `set_interval` panic inside one, and a worker
-//! cannot [`spawn`](Worker::spawn) workers.
+//! **After the handler returns.** On the web a handler may leave work behind:
+//! [`spawn_local`](rinch_core::spawn_local),
+//! [`set_timeout`](rinch_core::set_timeout), `set_interval`, `sleep`,
+//! `rinch_http` and `rinch_storage` work in a worker as they do on the page,
+//! and [`Replies`] is `Clone`, so that work can reply (issue #3896). It runs
+//! between messages, so a later message may be handled while an earlier one's
+//! task is still waiting. When the worker ends, however it ends, that work ends
+//! with it: timers do not fire, tasks are not polled again and requests are
+//! cancelled. A panic in it ends the worker, as one in the handler does. On the
+//! desktop nothing runs tasks or timers on a worker's thread: `spawn_local`,
+//! `set_timeout` and `set_interval` panic there, and a request is made with
+//! `rinch_http::fetch_blocking`.
+//!
+//! A worker cannot [`spawn`](Worker::spawn) workers.
 //!
 //! Messages cross as bytes, through [`WorkerMessage`], on every platform, so a
 //! codec that loses something loses it on the desktop as well as on the web.
@@ -49,20 +59,21 @@
 //! A worker spawned while a component renders is terminated when that
 //! component unmounts, and dropping the [`Worker`] terminates it too.
 
-use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, VecDeque};
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::marker::PhantomData;
 use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::task::{Poll, Waker};
 
-use rinch_core::CallbackFrame;
-use rinch_core::reactive::{Owner, current_owner, unowned};
+mod inbox;
+pub(crate) use inbox::Inbox;
 
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 mod native;
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 use native as backend;
+#[cfg(all(surface_worker, feature = "gpu-renderer"))]
+pub(crate) use native::{enter_worker_thread, panic_message};
 
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 mod web;
@@ -72,6 +83,8 @@ use web as backend;
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 #[doc(hidden)]
 pub use web::__rinch_worker_run;
+#[cfg(all(surface_worker, web_gpu))]
+pub(crate) use web::take_object;
 
 /// How a message crosses to or from a worker: as bytes.
 ///
@@ -91,6 +104,16 @@ impl WorkerMessage for Vec<u8> {
     }
     fn from_bytes(bytes: Vec<u8>) -> Option<Self> {
         Some(bytes)
+    }
+}
+
+/// Nothing: for a worker with nothing to be told, or nothing to say.
+impl WorkerMessage for () {
+    fn into_bytes(self) -> Vec<u8> {
+        Vec::new()
+    }
+    fn from_bytes(bytes: Vec<u8>) -> Option<Self> {
+        bytes.is_empty().then_some(())
     }
 }
 
@@ -116,9 +139,21 @@ pub enum WorkerEvent<Out> {
 }
 
 /// The worker side: where a handler sends its replies.
+///
+/// A clone sends to the same place, so a task or timer the handler leaves behind
+/// (on the web) or a thread it starts (on the desktop) can hold one.
 pub struct Replies<Out> {
     sink: backend::Sink,
     _out: PhantomData<fn(Out)>,
+}
+
+impl<Out> Clone for Replies<Out> {
+    fn clone(&self) -> Self {
+        Self {
+            sink: self.sink.clone(),
+            _out: PhantomData,
+        }
+    }
 }
 
 impl<Out: WorkerMessage> Replies<Out> {
@@ -140,7 +175,9 @@ impl<Out: WorkerMessage> Replies<Out> {
 ///
 /// On the web the app's start function runs again in every worker; code there
 /// that needs a page (anything before `rinch_web::mount`) can return early when
-/// this is `true`.
+/// this is `true`. So should an `async` start function before it waits for the
+/// browser (a response, a timer): what it does afterwards is not held back in a
+/// worker, and would happen there too.
 pub fn is_worker() -> bool {
     backend::is_worker()
 }
@@ -182,29 +219,15 @@ fn end(id: u64, handle: &RefCell<Option<backend::Handle>>) {
     }
 }
 
-/// A callback registered with [`Worker::on_event`], with what it runs under.
-struct Slot<Out> {
-    owner: Option<Owner>,
-    frame: CallbackFrame,
-    f: Rc<dyn Fn(WorkerEvent<Out>)>,
-}
-
 struct Inner<Out> {
     id: u64,
     handle: RefCell<Option<backend::Handle>>,
-    events: RefCell<VecDeque<WorkerEvent<Out>>>,
-    /// Every task waiting in [`Worker::next`]; all are woken.
-    wakers: RefCell<Vec<Waker>>,
-    callback: RefCell<Option<Slot<Out>>>,
-    /// The callback's component has unmounted: events are dropped, not
-    /// queued for `next`, until `on_event` is called again.
-    discarding: Cell<bool>,
-    ended: Cell<bool>,
+    inbox: Inbox<Out>,
 }
 
 impl<Out: WorkerMessage> Inner<Out> {
     fn receive(&self, raw: Raw) {
-        if self.ended.get() {
+        if self.inbox.is_ended() {
             return;
         }
         let event = match raw {
@@ -218,50 +241,12 @@ impl<Out: WorkerMessage> Inner<Out> {
                 WorkerEvent::Error(e)
             }
         };
-        if self.discarding.get() {
-            return;
-        }
-        let callback = self
-            .callback
-            .borrow()
-            .as_ref()
-            .map(|s| (s.owner.clone(), s.frame, s.f.clone()));
-        match callback {
-            Some((owner, frame, f)) => {
-                if owner.as_ref().is_some_and(|o| !o.is_alive()) {
-                    // The receiver is gone with its component: drop this event
-                    // and the ones after it rather than piling them up for a
-                    // `next` nobody may call.
-                    self.callback.borrow_mut().take();
-                    self.discarding.set(true);
-                    return;
-                }
-                let _frame = frame.enter();
-                match owner {
-                    Some(owner) => rinch_core::batch(|| owner.run(|| f(event))),
-                    None => rinch_core::batch(|| unowned(|| f(event))),
-                }
-            }
-            None => {
-                self.events.borrow_mut().push_back(event);
-                self.wake();
-            }
-        }
+        self.inbox.push(event);
     }
 
-    /// Stop receiving: unlist the worker and stop its backend. Events already
-    /// queued stay readable; nothing new arrives.
     fn end(&self) {
-        self.ended.set(true);
+        self.inbox.end();
         end(self.id, &self.handle);
-        self.wake();
-    }
-
-    fn wake(&self) {
-        let wakers = std::mem::take(&mut *self.wakers.borrow_mut());
-        for waker in wakers {
-            waker.wake();
-        }
     }
 }
 
@@ -292,11 +277,7 @@ impl<In: WorkerMessage, Out: WorkerMessage> Worker<In, Out> {
         let inner = Rc::new(Inner {
             id,
             handle: RefCell::new(None),
-            events: RefCell::new(VecDeque::new()),
-            wakers: RefCell::new(Vec::new()),
-            callback: RefCell::new(None),
-            discarding: Cell::new(false),
-            ended: Cell::new(false),
+            inbox: Inbox::new(),
         });
         if is_worker() {
             // On the web the app's start function runs again in every worker
@@ -306,11 +287,8 @@ impl<In: WorkerMessage, Out: WorkerMessage> Worker<In, Out> {
                  workers (on the web the app's start function runs again in each worker: \
                  check rinch::worker::is_worker() there)";
             tracing::warn!("{REFUSED}");
-            inner
-                .events
-                .borrow_mut()
-                .push_back(WorkerEvent::Error(REFUSED.into()));
-            inner.ended.set(true);
+            inner.inbox.push(WorkerEvent::Error(REFUSED.into()));
+            inner.inbox.end();
             return Self {
                 inner,
                 _in: PhantomData,
@@ -345,6 +323,15 @@ impl<In: WorkerMessage, Out: WorkerMessage> Worker<In, Out> {
         }
     }
 
+    /// Hand `object` over to the worker's instance, where the messages after
+    /// this one find it with [`take_object`]. For once the worker has answered.
+    #[cfg(all(surface_worker, web_gpu))]
+    pub(crate) fn give_object(&self, object: &wasm_bindgen::JsValue) {
+        if let Some(handle) = self.inner.handle.borrow().as_ref() {
+            handle.give_object(object);
+        }
+    }
+
     /// Receive the worker's events with a callback, on the UI thread, one
     /// [`batch`](rinch_core::batch) each. Replaces an earlier callback.
     /// Events that arrive while a callback is set do not reach
@@ -354,12 +341,7 @@ impl<In: WorkerMessage, Out: WorkerMessage> Worker<In, Out> {
     /// when that component unmounts, and the worker's events from then on are
     /// dropped (not kept for `next`) until `on_event` is called again.
     pub fn on_event(&self, f: impl Fn(WorkerEvent<Out>) + 'static) {
-        self.inner.discarding.set(false);
-        *self.inner.callback.borrow_mut() = Some(Slot {
-            owner: current_owner(),
-            frame: CallbackFrame::current(),
-            f: Rc::new(f),
-        });
+        self.inner.inbox.on_event(Rc::new(f));
     }
 
     /// The next event, awaited — inside [`spawn_local`](rinch_core::spawn_local)
@@ -368,20 +350,7 @@ impl<In: WorkerMessage, Out: WorkerMessage> Worker<In, Out> {
     /// Several tasks may wait at once: each event goes to one of them, and all
     /// see the end.
     pub async fn next(&self) -> Option<WorkerEvent<Out>> {
-        std::future::poll_fn(|cx| {
-            if let Some(event) = self.inner.events.borrow_mut().pop_front() {
-                return Poll::Ready(Some(event));
-            }
-            if self.inner.ended.get() {
-                return Poll::Ready(None);
-            }
-            let mut wakers = self.inner.wakers.borrow_mut();
-            if !wakers.iter().any(|w| w.will_wake(cx.waker())) {
-                wakers.push(cx.waker().clone());
-            }
-            Poll::Pending
-        })
-        .await
+        self.inner.inbox.next().await
     }
 
     /// Stop the worker: on the web at once, on the desktop when the running
@@ -395,7 +364,7 @@ impl<In: WorkerMessage, Out: WorkerMessage> Worker<In, Out> {
 
     /// Whether the worker has ended (terminated, or failed).
     pub fn is_ended(&self) -> bool {
-        self.inner.ended.get()
+        self.inner.inbox.is_ended()
     }
 }
 

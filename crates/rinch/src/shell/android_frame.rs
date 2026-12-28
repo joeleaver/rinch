@@ -481,8 +481,12 @@ pub(crate) fn poll_timeout(
 /// screen presents nothing and owes nothing, and dropping that guard would put
 /// the loop back to waking at the refresh rate for ever — the battery half of
 /// card K37, and a worse bug than the one this fixes.
-pub(crate) fn retry_owed_frame(attempted: bool, presented: bool) -> bool {
-    attempted && !presented
+///
+/// `can_present` is false when no retry can succeed: the surface's GPU device
+/// is lost, and only a new window brings another. Retrying then would rebuild
+/// and fail a frame at the panel's rate for as long as the app is on screen.
+pub(crate) fn retry_owed_frame(attempted: bool, presented: bool, can_present: bool) -> bool {
+    attempted && !presented && can_present
 }
 
 /// Whether a repeating present fault is still news.

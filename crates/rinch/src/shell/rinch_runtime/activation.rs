@@ -37,8 +37,7 @@ fn ask_compositor(
     facts_key: Option<u64>,
     request: rinch_core::MainCallbackId,
 ) {
-    use winit::platform::startup_notify::WindowExtStartupNotify;
-    match window.raw().request_activation_token() {
+    match crate::shell::event_host::platform::request_activation_token(window.raw()) {
         Ok(serial) => crate::shell::activation_tokens::requested(serial, facts_key, request),
         // No `xdg_activation_v1` global.
         Err(error) => {

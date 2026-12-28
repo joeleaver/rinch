@@ -49,6 +49,7 @@ pub mod perf;
 pub mod query;
 pub mod reduced_motion;
 pub mod replaced;
+mod scroll_range;
 pub mod scroll_snap;
 pub mod select;
 pub mod shaped_text;
@@ -79,7 +80,8 @@ pub use node::{
     LayoutBoxId, LayoutBoxKind, LayoutResult, LayoutTree, Node, NodeContext, NodeKind, NodeTree,
     OutOfFlowState, PaintDamage, PaintFeatures, PendingImages, ReplacedMeasure, RootScrollStyle,
     ScrollState, SnapEventKind, SnapEventRecord, SnapRecord, SpellingMarks, TextData, TextMeasure,
-    effective_tabindex, first_legend_child, node_is_disabled, node_is_disabled_in_tree,
-    node_tabindex, tag_is_disableable, tag_is_focusable,
+    click_is_blocked, effective_tabindex, first_legend_child, live_click_handler,
+    node_blocks_click, node_is_disabled, node_is_disabled_in_tree, node_tabindex,
+    tag_is_disableable, tag_is_focusable,
 };
-pub use style_resolution::{ComputedStyleSharing, StyloStyleSharing};
+pub use style_resolution::{BaseStyle, ComputedStyleSharing, StyloStyleSharing};

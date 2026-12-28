@@ -207,7 +207,7 @@ fn the_attribute_works_on_the_button_itself() {
 /// escape through its `[data-nofocus]:not([data-nofocus="false" i])` selector.
 ///
 /// The sibling half of the pair lives in
-/// `disabled_input_tests::the_data_escape_survives_on_rinchs_own_attribute`;
+/// `disabled_input_tests::fieldset_and_spellings::the_data_escape_survives_on_rinchs_own_attribute`;
 /// together they are what makes "the escape is rinch-specific, not retired"
 /// a tested claim rather than a comment.
 #[test]

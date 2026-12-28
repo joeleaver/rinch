@@ -37,6 +37,12 @@ pub type PlatformStore = crate::IdbStore;
 ///   object store `store_name`. One database per store, so a second store of
 ///   the same app is a database of its own and is created like the first.
 ///
+/// **When it is ready differs.** In a browser it waits for the database to open.
+/// Natively it makes the directory on the calling thread and is ready at its
+/// first poll. Do not rely on that: `await` it, or drive it with a blocking
+/// executor, since the directory may come to be made on the storage thread, as
+/// every file of the store already is.
+///
 /// Both names must be usable directory names on every target, which means
 /// Windows' rule: non-empty, none of `/ \ : * ? " < > |` or a control
 /// character, not ending in `.` or a space, and not `.`, `..` or a device name
@@ -127,17 +133,7 @@ fn validate_name(what: &str, name: &str) -> StorageResult<()> {
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
-
-    fn block_on<F: std::future::Future>(f: F) -> F::Output {
-        // The native futures never pend: one poll finishes them.
-        let waker = std::task::Waker::noop();
-        let mut cx = std::task::Context::from_waker(waker);
-        let mut f = std::pin::pin!(f);
-        match f.as_mut().poll(&mut cx) {
-            std::task::Poll::Ready(v) => v,
-            std::task::Poll::Pending => panic!("a native storage future pended"),
-        }
-    }
+    use crate::support::block_on;
 
     #[test]
     fn bad_names_are_refused_before_anything_is_created() {

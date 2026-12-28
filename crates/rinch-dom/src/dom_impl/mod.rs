@@ -181,8 +181,9 @@ pub struct RinchDocument {
     /// A pinned animation clock (#2267), read in place of rinch's clock by
     /// [`Self::animation_now_ms`]. `None` — the default, and the only state
     /// the shell ever leaves it in — reads rinch's clock. See
-    /// [`Self::set_animation_clock_ms`].
-    animation_clock_ms: Option<f64>,
+    /// [`Self::set_animation_clock_ms`]; `resolve_frame_styles` also pins it
+    /// for as long as it runs.
+    pub(crate) animation_clock_ms: Option<f64>,
     /// The node tree.
     pub tree: NodeTree,
     /// Parley font context for text shaping.

@@ -140,8 +140,10 @@ impl RinchApp {
                 paste_read_arrived(handle, anchor, result, Self::paste_bitmap_or_html);
             },
         );
+        // The read is off this thread, and the answer comes back to it.
+        let home = rinch_core::HostThread::current();
         let deliver = move |result| {
-            rinch_core::run_on_main_thread(move || rinch_core::resume_main_callback(id, result));
+            home.run(move || rinch_core::resume_main_callback(id, result));
         };
         if plain_only {
             // Ctrl+Shift+V wants `text/plain` specifically — not "the text this
@@ -177,8 +179,9 @@ impl RinchApp {
             rinch_core::park_main_callback::<ClipboardResult<ImageData<'static>>>(move |result| {
                 apply_paste_at_anchor(&handle, &anchor, bitmap_or_html(result, html), text);
             });
+        let home = rinch_core::HostThread::current();
         crate::clipboard::paste_image_async(move |result| {
-            rinch_core::run_on_main_thread(move || rinch_core::resume_main_callback(id, result));
+            home.run(move || rinch_core::resume_main_callback(id, result));
         });
     }
 }

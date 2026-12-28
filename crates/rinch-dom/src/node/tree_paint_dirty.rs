@@ -160,6 +160,10 @@ impl NodeTree {
             crate::perf::Counter::InlineSpanLineVisits,
             crate::paint::take_span_line_visits(),
         );
+        self.perf.add(
+            crate::perf::Counter::InlineHeldBoxVisits,
+            crate::paint::take_held_box_visits(),
+        );
         dirty.clear();
         self.damage.paint_dirty_nodes = dirty;
         self.damage.paint_dirty_removed_rects.clear();

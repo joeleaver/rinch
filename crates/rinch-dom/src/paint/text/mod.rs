@@ -46,7 +46,7 @@ pub(crate) use decorations::{MarkLine, paint_layout_mark};
 pub(super) use draw::draw_text;
 pub use hit_test::{inline_box_reach, inline_element_at, inline_element_at_where};
 pub(super) use ink_reach::line_reach;
-pub(crate) use ink_reach::{inline_ink_past_lines, take_span_line_visits};
+pub(crate) use ink_reach::{inline_ink_past_lines, take_held_box_visits, take_span_line_visits};
 #[cfg(feature = "filter-raster")]
 pub(crate) use layered::layered_span_extent;
 pub use layered::paints_in_own_entry;

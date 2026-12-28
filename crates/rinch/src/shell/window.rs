@@ -40,7 +40,11 @@ impl WinitWindow {
 #[cfg(any(target_os = "windows", test))]
 impl Drop for WinitWindow {
     fn drop(&mut self) {
-        super::rinch_runtime::touchpad_failures::forget(self.window.id());
+        let id = self.window.id();
+        // On the event thread, where the setup failed and is remembered.
+        super::event_host::on_event_thread(move |_| {
+            super::rinch_runtime::touchpad_failures::forget(id);
+        });
     }
 }
 

@@ -153,6 +153,7 @@ mod numeric_input;
 mod pending_work;
 mod perf_frame;
 mod range_drag;
+pub(crate) mod raw_host;
 mod render_surfaces;
 mod rinch_app;
 mod scene_build;

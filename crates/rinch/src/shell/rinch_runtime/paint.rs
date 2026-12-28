@@ -2,9 +2,23 @@
 
 use super::*;
 
+#[cfg(all(test, feature = "gpu-renderer"))]
+mod cpu_frames_3894_tests;
+#[cfg(all(test, feature = "gpu-renderer"))]
+mod free_answers_3894_tests;
 mod gpu;
 #[cfg(test)]
 mod letterbox_backdrop;
+#[cfg(all(test, feature = "gpu-renderer"))]
+mod presenter_picture_3894_tests;
+#[cfg(all(test, feature = "gpu-renderer"))]
+mod stuck_3894_tests;
+#[cfg(all(test, feature = "gpu-renderer"))]
+mod surface_edges_3927_tests;
+#[cfg(all(test, feature = "gpu-renderer"))]
+mod surface_status_3894_tests;
+#[cfg(all(test, surface_worker))]
+mod surface_worker_3894_tests;
 #[cfg(test)]
 mod viewport_tests;
 

@@ -47,7 +47,7 @@ impl ShellWindow {
         window: &dyn winit::window::Window,
         first_appearance: bool,
     ) {
-        let kind = crate::shell::layer_shell::surface_kind_of(window);
+        let kind = crate::shell::event_host::platform::surface_kind_of(window);
         crate::shell::layer_shell::publish_surface_kind(self.facts_key, kind);
         self.take_surface_kind(kind, first_appearance);
     }
@@ -89,11 +89,8 @@ impl ShellWindow {
         let placed = self.note_layer_placement(position);
         #[cfg(freedesktop)]
         if let Some(w) = self.window.as_ref().filter(|_| placed) {
-            use winit::platform::wayland::{LayerShellAnchor, WindowExtWayland};
-            let raw = w.raw();
-            raw.set_layer_shell_anchor(LayerShellAnchor::TOP_LEFT);
             // Confirmed by a `WindowEvent::Moved` (`layer_moved`).
-            raw.set_layer_shell_margins(crate::shell::layer_shell::margins(position));
+            crate::shell::event_host::platform::place_layer(w.raw(), position);
         }
         #[cfg(not(freedesktop))]
         let _ = placed;
@@ -169,7 +166,7 @@ impl ShellWindow {
         &mut self,
     ) -> Option<winit::dpi::PhysicalSize<u32>> {
         let turn = self.take_layer_turn();
-        turn.send(self.window.as_ref()?.raw())
+        crate::shell::event_host::platform::send_layer_turn(turn, self.window.as_ref()?.raw())
     }
 
     /// Start a move or resize of a layer surface at the pointer (#1523): the
@@ -379,7 +376,16 @@ impl ShellWindow {
             // A toplevel asked for (becomes a layer surface), or given for a
             // layer surface (GNOME: stays one).
             if !was_layer && backend == Backend::Wayland {
+                #[cfg(feature = "gpu-renderer")]
+                let threaded = self.is_presented_by_a_thread();
                 self.hide_window(native_menu);
+                // Its surface is a presenter thread's until that ends: the
+                // new window is made then (#3894), as whatever is stored.
+                #[cfg(feature = "gpu-renderer")]
+                if threaded {
+                    self.show_when_closed();
+                    return;
+                }
                 self.show_window(event_loop, native_menu);
             }
             return;

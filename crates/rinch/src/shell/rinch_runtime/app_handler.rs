@@ -27,7 +27,15 @@ impl ApplicationHandler for RinchRuntime {
         // any window presents (#2669).
         #[cfg(feature = "gpu-renderer")]
         crate::shell::frame_pacing::note_compositor(event_loop);
-        if self.start_surfaces(crate::shell::layer_shell::window_roles_of(event_loop)) {
+        if self.start_surfaces(crate::shell::layer_shell::roles_to_publish(event_loop)) {
+            return;
+        }
+        // Shown or hidden: a hidden one would be a layer surface at its first
+        // show (#3893).
+        let props = self.main.app.window_props.as_ref();
+        if let Some(why) = props.and_then(|p| crate::shell::layer_shell::refusal(p, event_loop)) {
+            self.refused = Some(crate::RunError::Unsupported(why));
+            event_loop.exit();
             return;
         }
         // Mounted already means the window was hidden on purpose — started
@@ -48,6 +56,10 @@ impl ApplicationHandler for RinchRuntime {
         // A lost GPU device is replaced before anything draws (#1788).
         #[cfg(feature = "gpu-renderer")]
         self.settle_gpu_device();
+        // What the presenter threads answered: a window's next paint, its
+        // old OS window, frames for the app's handlers (#3894).
+        #[cfg(feature = "gpu-renderer")]
+        self.service_presenters(event_loop);
         // Keep the pointer ahead of whatever the wake carries (an injected
         // press, a debug command that reads the hover state).
         for role in self.roles() {
@@ -139,10 +151,13 @@ impl ApplicationHandler for RinchRuntime {
             return;
         };
         // A precision touchpad's scrolls come through DirectManipulation
-        // (#3658), set up on the window's first event.
+        // (#3658), set up on the window's first event. The event thread's relay
+        // does this, and what `about_to_wait` does, when there is one (#3893).
         #[cfg(target_os = "windows")]
-        if let Some(w) = &self.w(role).window {
-            super::windows_touchpad::ensure(&*w.window);
+        if !crate::shell::interface_thread::is_here() {
+            if let Some(w) = &self.w(role).window {
+                super::windows_touchpad::ensure(&*w.window);
+            }
         }
         self.window_event_for(role, event_loop, event);
         self.settle_closes(event_loop);
@@ -169,6 +184,9 @@ impl ApplicationHandler for RinchRuntime {
         // wake it armed lands here.
         #[cfg(feature = "gpu-renderer")]
         self.settle_gpu_device();
+        // A closed window's thread that did not end is given up on (#3894).
+        #[cfg(feature = "gpu-renderer")]
+        self.service_presenters(event_loop);
         // The batch's raw motion and last pointer move, before anything is
         // laid out.
         self.flush_pointer_motion(event_loop);
@@ -186,5 +204,15 @@ impl ApplicationHandler for RinchRuntime {
         self.settle_closes(event_loop);
         // Popups that waited for the next iteration are asked for again.
         self.popups_end_of_turn(event_loop);
+        // A closed window whose presenter thread does not end is given up on
+        // in time (#3894), one closed just now too.
+        #[cfg(feature = "gpu-renderer")]
+        if let Some(at) = closing::deadline() {
+            let at = match event_loop.control_flow() {
+                ControlFlow::WaitUntil(sooner) => sooner.min(at),
+                _ => at,
+            };
+            event_loop.set_control_flow(ControlFlow::WaitUntil(at));
+        }
     }
 }

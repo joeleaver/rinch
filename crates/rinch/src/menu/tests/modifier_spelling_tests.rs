@@ -280,9 +280,15 @@ fn a_bare_window_bar_chord_stays_in_rinchs_registry_after_the_bar_attaches() {
 #[cfg(feature = "native-menus")]
 #[test]
 fn an_unbound_window_bar_item_shows_its_key_after_a_tab_on_windows() {
-    assert_eq!(native_item_label_for(true, "Find", Some("/")), "Find\t/");
-    assert_eq!(native_item_label_for(false, "Find", Some("/")), "Find");
-    assert_eq!(native_item_label_for(true, "Find", None), "Find");
+    assert_eq!(
+        plan::native_item_label_for(true, "Find", Some("/")),
+        "Find\t/"
+    );
+    assert_eq!(
+        plan::native_item_label_for(false, "Find", Some("/")),
+        "Find"
+    );
+    assert_eq!(plan::native_item_label_for(true, "Find", None), "Find");
 }
 
 /// The `<input>` types with no text to type into, in any case, and the

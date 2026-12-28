@@ -28,10 +28,12 @@ impl RinchRuntime {
         let live = match &step {
             A11yStep::Done => true,
             A11yStep::Click(n) => app.a11y_click_live(*n),
-            A11yStep::Focus(n)
-            | A11yStep::Step { node: n, .. }
-            | A11yStep::SetValue(n, _)
-            | A11yStep::ScrollIntoView(n) => app.a11y_target_live(*n),
+            // Scrolling does not depend on the disabled state (#3773):
+            // Chrome scrolls a disabled control into view.
+            A11yStep::ScrollIntoView(n) => app.a11y_node_present(*n),
+            A11yStep::Focus(n) | A11yStep::Step { node: n, .. } | A11yStep::SetValue(n, _) => {
+                app.a11y_target_live(*n)
+            }
         };
         if !live {
             return;

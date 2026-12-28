@@ -251,9 +251,11 @@ impl RinchContext {
     /// Useful for game engines that want to skip rendering unchanged frames.
     /// True while a wheel glide (#2287) runs: each `update` moves it a
     /// frame's worth, so a host that updates only when this says so keeps it
-    /// going.
+    /// going. True while something waits for this thread's next `update`: a
+    /// timer that came due, a [`Signal::send`](rinch_core::Signal::send).
     pub fn needs_update(&self) -> bool {
         self.dirty.load(Ordering::Acquire)
+            || rinch_core::main_callbacks_pending()
             || self.app.has_dirty_nodes()
             || self.app.has_deferred_work()
             || crate::render_surface::inline_surfaces_dirty(&self.surface_ids)

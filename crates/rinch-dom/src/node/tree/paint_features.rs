@@ -37,6 +37,11 @@ pub struct PaintFeatures {
     /// one has, paint draws every run in its brush without looking per
     /// element. Set by the cascade; sticky.
     pub text_paint_effects: bool,
+    /// Whether any element has ever carried a `data-viewport`. Until one
+    /// has, no paint can erase through a clip, and the GPU painter keeps no
+    /// scene apart for one (`paint::vello_painter`'s `erase`, #3927). Set by
+    /// the attribute's write; sticky.
+    pub(crate) viewports: bool,
 }
 
 impl PaintFeatures {
@@ -49,6 +54,7 @@ impl PaintFeatures {
             backdrop_filters: false,
             font_synthesis_weight_off: false,
             text_paint_effects: false,
+            viewports: false,
         }
     }
 }

@@ -2,6 +2,8 @@
 
 Read this page when your task touches: RenderSurface, GPU device sharing, the embed API, RinchContext.
 
+Showing a surface while the interface is busy or stuck (#3894): "The presenter thread" below. Its input meanwhile (#3893): "Raw input" below, with the interface on a thread of its own (`app-and-windows.md`, "The interface thread"). Drawing it on a thread rinch runs, on the web too: "Surface workers" below. Design: `docs/design/interface-threads.md`.
+
 Moved verbatim from `CLAUDE.md` on 2026-10-22 (the index there points here). New mechanism notes for this area go on this page, not in `CLAUDE.md`. A code comment that cites a `CLAUDE.md` section by name means a section now on one of these pages: `grep -rn '<name>' docs/internals/`.
 
 ## Game Engine Integration
@@ -19,7 +21,7 @@ Rinch owns the window. Your renderer submits frames into a `RenderSurface` compo
 | `RenderSurfaceHandle` | Main handle — `writer()`, `gpu_registrar()`, `set_event_handler()`, `set_key_handler()`, `set_pointer_events()`, `set_render_callback()`, `set_continuous()`, `request_frame()`, `layout_rect()` |
 | `RenderSurface` | Component — `RenderSurface { surface: Some(handle) }` |
 | `SurfaceWriter` | Thread-safe CPU pixel submission (`Send + Sync + Clone`) |
-| `GpuTextureRegistrar` | Thread-safe GPU texture registration (`Send + Sync + Clone`) |
+| `GpuTextureRegistrar` | Thread-safe GPU texture hand-over (`Send + Sync + Clone`): `publish`/`take_free`/`on_free`/`is_visible`, or `set_texture_source` |
 | `SurfaceEvent` | Input events dispatched to surface handler (with `set_pointer_events(true)`: `PointerDown/Move/Up/Cancel` carrying a `SurfacePointer { id, kind, pressure, primary }`, and `Pinch`, instead of `MouseDown/Move/Up`) |
 | `create_render_surface()` | Factory function |
 
@@ -40,6 +42,145 @@ registrar.notify_frame_ready();
 
 rsx! { RenderSurface { surface: Some(surface), style: "flex: 1;" } }
 ```
+
+**Published textures and free answers** (#3894, stage P2 of `docs/design/interface-threads.md`;
+desktop GPU renderer only). Each surface has a `TextureSlot` (`render_surface/texture_slots.rs`),
+shared by its handle's clones (`Rc<SlotOwner>`, whose drop closes it) and its registrars. It keeps
+the newest texture through a hide, an unmount or a new window. A reader takes a *hold*
+(`TextureSlot::hold`: a `TextureSource` with an `Arc<TextureHold>`) and drops it after the
+submission that reads the texture; the slot's own entry is one too, so a published texture is
+free at the drop of the last `TextureHold`, and one queue's order makes waiting for the GPU
+needless. The readers:
+- the window's composite: `paint_gpu_at` gives the frame's holds to `WgpuRenderer::hold_textures`,
+  beside the layers and split base views that read them; `WgpuRenderer::present` drops them once
+  the presenter says it has presented the frame, so after the `on_frame_composited` handlers. A held or unacquired present keeps them, the next paint replaces them, and
+  `detach_surface` and a paint with no surface drop them. A new composite path must do the same.
+- `readback_on` (inline `RenderSurface`s), until its copy is submitted, not through the map wait.
+
+*Not visible* (unmounted, no window has painted it, or its window has no redraw callback, which a
+hide clears): replaced textures queue in `waiting`, and a timer on the surface's own interface
+thread frees one a second; `note_window_surfaces` frees the rest at the first paint that shows
+it. A minimised or occluded window counts as visible, unless a presenter thread shows it (below). *A lost device:*
+`forget_gpu_device` walks every slot (`SLOTS`), mounted or not, after the generation has moved,
+and `publish` checks the generation under the slot's lock, so no old texture stays behind.
+`on_free` runs with no lock held and not from inside itself (`CALLING`). Never drop a hold with a
+slot's lock, the registry or `REDRAW_CALLBACKS`/`SURFACE_WINDOWS` borrowed: the drop calls the app
+(so `with_live` skips a lost published texture and leaves it to `drop_lost`). *Closed* (the last
+handle is gone): the slot drops the callback once what it had is free, and drops what is published
+later instead of handing it back, or a producer's loop would never end.
+Pins: `render_surface/free_answers_3894_tests.rs` (wgpu's no-op backend) and
+`shell/rinch_runtime/paint/free_answers_3894_tests.rs` (`gpu_`, lavapipe).
+
+**The presenter thread** (#3894, stages P3 and P4 of `docs/design/interface-threads.md`; off by default,
+`App::presenter_thread`, a process-wide choice in `shell/presenter_choice.rs`). With it a window's
+`WindowPresenter`, and so its `wgpu::Surface`, moves to a thread (`shell/presenter/thread.rs`):
+- **To the thread:** `Mailbox`, one place per message, the newest wins. Never call wgpu or the app,
+  or drop a frame or texture, under its lock. **Back:** `Reports` (taken serial, lost, copies,
+  ended, a panic's payload) and a wake; `RinchRuntime::settle_presenters` (`rinch_runtime/presenting.rs`)
+  reads them each turn of the event loop. The next paint waits until the last frame is taken
+  (`defers_paint`).
+- **A frame** (`UiFrame`) has the interface in a texture of the `UiRing`: three, each written only
+  while no frame has it, and only where it lacks something. `Painted` must name every pixel a
+  paint wrote.
+- **Textures:** the frame carries a `Placement` per surface, not a texture. Each present takes the
+  newest from the slot, holds it through its submission, and stretches one of another size
+  (`split_frame/snapshot.rs::fitted`). `redraw.rs::present_texture` wakes the thread from `publish`.
+  A slot that is closed keeps its newest texture while something places it. A registrar's
+  `RenderSurface` texture is composited like this too when `draws_as_image` accepts it.
+- **CPU frames** (`SurfaceWriter`; video, `GameViewport`, `RenderSurface`) are placed too. A
+  `SurfacePlace` names its source, `PlaceSource::Texture` or `Pixels` (`render_surface/placed_pixels.rs`),
+  fixed at paint: a frame of the other `FrameKind`, or of another size, asks for a paint. The thread
+  clones the buffer's `Arc` under its lock and uploads outside it, only for a new `serial`, into one
+  texture per surface (`shell/presenter/uploads.rs`). The interface uploads none of them. A
+  `RenderSurface`'s CPU frame is offered to `split_surface` in such a window only
+  (`rinch_dom::paint::set_surface_split_ids`), and then a new one of the same size is no damage. In the
+  layered fallback the frame's `CompositeLayer` has no pixels (`PlacedAt::PixelLayer`). The buffer to
+  read is settled where the paint collects the frame (`WgpuRenderer::place_pixels`), so a surface that
+  gets a texture during the paint goes on with its CPU frames until the next one. A frame larger than
+  the device's largest texture is not placed: its layer has nothing, and the presenter skips it. While a
+  surface is placed by its pixels, `submit_frame` copies outside the lock into a spare buffer; the
+  last `PlacedPixels` drops the spare. A surface drawn in the scene (refused) still takes a paint
+  for each frame, as does a texture that is read back.
+- **A frame that comes during a paint** (CPU or texture), after the paint looked at its surface: the
+  mailbox still has the places of the frame before, so it notes the news (`Places::news`), and
+  `Mailbox::put_frame` answers the surfaces whose news the new places do not suit (another size or
+  kind, or no longer placed). `hand_to_thread` asks for a paint for those, so a producer that
+  submits once and stops ends with the exact picture.
+- **A `RenderSurface` with a GPU render callback** is never placed by its pixels, though its buffer
+  keeps the last CPU frame (nor is a viewport that has one, but as a layer, which shows the buffer in
+  line too). That frame marks the surface as damage at each paint, which is also what splits it
+  again: a slice made for CPU frames (straight alpha) does not suit the callback's premultiplied image.
+- **Pace** (`RenderSurfaceHandle::set_pace`; `shell/presenter/pacing.rs`). The setting is a number in
+  `SurfaceShared` (`render_surface/shared.rs`), 0 for off, which each `SurfacePlace` carries: the
+  placed surface with the highest one is `Mailbox::pacer()`, so a change needs no paint, only the wake
+  `pace_changed`. The inbox lists the ids with news. For 100 ms (`PACE_WAIT`) after the pacer's last
+  news nothing is presented and the interface's frame is not taken (`held_until`), so the interface
+  is paced too and the thread sleeps with a timer; the pacer's next news ends that and everything goes
+  out. That news is remembered until a present succeeds (`Pacing::fresh`): the compositor may have
+  asked for no frame yet. The first frame, a window that can be seen again, a lost device, a capture
+  and a stop wait for nothing. A held present holds no texture, so no producer waits longer for a
+  free one. Not the same list as `Places::news`, which only a new interface frame clears.
+- **Status** (`SurfaceStatus`, `render_surface/status.rs`). The answer is put together when asked, from
+  what the paint left and what changed since: mounted (`SurfaceShared`), the window that shows it and
+  its redraw callback (`redraw.rs`), then `Mailbox::status`: not visible, the presenter `done` (device
+  lost, ended), the newest frame's `in_scene` reasons, its places. The reasons are gathered in
+  `paint_gpu_at` (`needs_paint`, then `RinchApp::split_refusal`), and `place_surfaces` drops those of
+  the surfaces it places, but not a render callback's. The painter records what it leaves in the
+  scene (`VelloPainter::refused_splits`); `RefusedSurfaces` (`app/split_seen.rs`) keeps that over
+  partial frames, until damage covers the surface's ink. A window whose paints split nothing (the
+  layered fallback) still offers its surfaces to the painter, for the refusal: that is how one in view
+  is told from one that is not. `Presented` is only said of a placed one with `SurfacePlace::seen`: a
+  `GameViewport` out of view that gives textures, or is a layer, keeps its place, so that its frames
+  ask for no paint, but is `Hidden` and sets no pace.
+- **Not seen** (`WindowEvent::Occluded`, minimised): nothing is presented or taken, `is_visible()` is
+  false, and the thread itself frees one waiting texture of each surface a second.
+- **Closing** (`rinch_runtime/closing.rs`): hide and close send `Stop` and keep the OS window in a list
+  until the thread has ended, since the surface must go first. After 2 s it is leaked, with an error.
+  Until then the composited frames of a window shown again wait behind the old one's, three at most.
+  Only the end of the process waits (2 s at most). After a device loss the new surface waits for the old
+  thread; `set_current_window_layer` makes the layer window after it, in line.
+- **The wait on Wayland** is for a frame callback or for mail, and only the callback wakes it for a
+  frame left in the mailbox. The event loop reads the connection too, so the callback can come
+  between the presenter's look at it and its wait: `WindowTarget::wait` then returns at once. Without
+  that the window kept its old picture until some other message (`callback_race_tests.rs`).
+- **Popups** (P4) have one each. An xdg popup must be destroyed before its parent, topmost first, and
+  before a new grab, so `Closing` knows whose popup each window is: one goes when its own thread has
+  ended and every popup above it has gone, an in-line window too. A new popup waits
+  (`popups::waits_for_old_popups`) for all closed ones, not only its parent's: a grab is the seat's.
+  A popup whose thread is stuck past the limit is not leaked while the app runs, since a leaked one
+  stays the topmost for good: it is kept (`OldPopups::Stuck`), new ones are refused with
+  `Dismissal::Failed`, and all is well again if the thread ends. After a device loss such a popup
+  closes instead of being made again. winit commits a popup's surface only when it makes it, so the
+  thread may own every later commit. An overlay that is no layer window is a toplevel here.
+- **Screenshots** are the presenter's (`Mailbox::capture`, 2 s, then an error): the newest interface
+  frame with the surfaces' newest, taken also while the window is minimised or a pacer is waited for.
+- **`on_frame_composited_on_presenter`** (`composited_frame/on_presenter.rs`): the interface thread's
+  `SentHandlers` list is shared with its main window's presenter, which runs it in `compose_into`,
+  after the submit and before the present. Under the list's lock the entries are only cloned; each
+  handler has a lock of its own, which also keeps two presenters (a window hidden and shown) apart,
+  and a `removed` flag for one cancelled in between. In line `hand_over_frame` merges both kinds by
+  their registration number; a copy goes to the interface's kind only.
+- **A panic** on the thread is resumed on the interface thread.
+- **Wayland:** the thread asks for its own frame callback on its own queue (`shell/presenter/wayland.rs`)
+  where `frame_pacing` says to pace, and only it commits the surface: the interface passes
+  `commit: false` for input regions, once the region's frame is taken, and sends `Commit`.
+- **Submits and configures** go through `gpu_submit`, like everything else.
+
+- **GPU time of a paint** (`paint_gpu_time.rs`; also without a presenter thread). Vello submits by
+  itself, so no pass of it can carry rinch's timestamps: each render is put between two submissions of
+  an empty pass with one. Work submitted before the first is done when it is written; work another
+  thread submits before the second would count, so `gate.rs`'s `Watch` says whether another thread
+  held or took a guard, and that paint is dropped. A paint has two spans at most, the split slices and
+  the picture, as uploads come between them. Four paints' answers may be out; one more is not
+  measured. The answer belongs to a `DeviceLife`, so a lost device's is never given.
+
+Pins: `composited_frame/on_presenter_tests.rs`, `paint_gpu_time/tests.rs`,
+`rinch_runtime/{closing_tests,popups_presented_3894_tests}.rs`,
+`shell/presenter/{thread,pacing,ring,stuck,cpu_frame,callback_race}_tests.rs` (a target the test leads step by step),
+`shell/rinch_runtime/{presenting,closing}_tests.rs` and
+`rinch_runtime/paint/surface_status_3894_tests.rs` (a fake OS window, wgpu's no-op backend), and
+`rinch_runtime/paint/{stuck,presenter_picture,cpu_frames}_3894_tests.rs` (`gpu_`, lavapipe). By hand:
+`examples/gpu-surface --presenter-thread` with `--stuck` or `--slow`.
 
 **A press on a surface keeps the pointer** (#1502), on desktop and the web: its moves
 and releases go to that surface wherever they are, until the release of the button that
@@ -171,7 +312,7 @@ with another renderer panics in Vello). A future split-layer fast path (the UI r
 and above the surface, the compositor applying clip, radius, opacity and transform) is meant to
 be another variant there, behind the same callbacks. `draw_gpu_frame` draws into the surface's
 own `gpu_target` (`Rgba8Unorm`, `RENDER_ATTACHMENT | TEXTURE_BINDING | COPY_SRC | COPY_DST`,
-`Rgba8UnormSrgb` view), never the app's `texture_source` (review of #1861, D3), reallocating
+`Rgba8UnormSrgb` view), never the app's `texture_slot` (review of #1861, D3), reallocating
 it when the size moves, and sets `gpu_frame_fresh`. `paint_gpu` then takes
 `collect_gpu_surface_frames(&ids)` for its window's surfaces (#2416),
 has `WgpuRenderer::sync_surface_images` register each target
@@ -234,15 +375,54 @@ box now, where they reported the border box. Pins: `gpu_render_callback_frames_s
 (rounded background, square and rounded border, padding; GPU and CPU),
 `gpu_render_callback_target_is_the_content_box`.
 
+**Configuring while another thread submits (#3891).** `wgpu::Surface::configure` waits once for the
+queue to be empty; a submission made in that wait leaves work in flight, and wgpu 30 reports the
+validation error `ConfigureSurfaceError::GpuWaitTimeout`, a panic by default. wgpu-core returns it
+before it touches the swapchain, so configuring again is safe, but `wgpu::Surface` already holds
+the new size, so no frame may be acquired until a configure succeeds. Everything goes through
+`src/gpu_submit.rs`:
+- `gpu_submit_guard()` (public) is a shared hold on one process-wide gate (`gpu_submit/gate.rs`);
+  `gpu_submit::configure` takes the gate alone. Guarded submits never cause the error; `on_submitted_work_done` and
+  `map_async` flush pending writes, which submits, so they belong under the guard too.
+- For unguarded ones `configure` tries again for 20 ms. A retry alone is not enough: a thread that
+  always has work in flight never leaves the queue empty. It then answers `false`: the desktop's
+  `WindowPresenter` sets `reconfigure` and `configure_failed`, presents nothing, and `check_frames` answers
+  `Lost` once so that the loop asks for another frame; Android's `acquire` returns no frame, which
+  its loop retries anyway. Opening a window does not fail for it either.
+- A failed configure drops, uncalled, the callbacks of work that finished in its wait, Vello's
+  counter readbacks among them. `call_finished` has them called first, by submitting nothing until
+  the queue's earlier work is done (`Device::poll` would panic on a loss). It waits
+  250 ms at most: a destroyed device whose loss rinch has not heard of yet calls nothing back.
+- *No deadlock:* a thread's own holds never keep it waiting (a guard in a guard, a configure under
+  a guard, a guard in a callback wgpu runs while configuring); a thread waiting to configure does
+  not hold up another configure with its guards; a waiting configure goes before new guards; and
+  each wait is bounded (250 ms for a configure, 1 s for a guard).
+- *rinch's own submits* use `gpu_submit::submit`, and Vello's (`DeviceLife::render`), the app's GPU
+  render callback and `on_frame_composited` handlers run under a guard, so nothing assumes that
+  configuring and submitting share a thread. `queue.present` is not under it. A test
+  (`everything_goes_through_the_gate`) scans the sources for a call past the module.
+- *Web:* the guard is empty and `configure_canvas` calls wgpu directly: the page's main thread may
+  not block, and the browser's configure does not wait.
+Pins: `gpu_submit/tests.rs` (the gate), and `gpu_submit/surface_tests.rs`, a real X11 surface on a
+private Xvfb with lavapipe (in test-gpu).
+
 **Device loss (#1788).** The shared device lives in `shell/gpu_device.rs`'s `GpuSlot` (`GPU`):
 the published `(Instance, GpuHandle)` behind an `RwLock`, a **generation** moved on by every
 `publish` (a window's renderer starting with no device published) and every `retire`, a `due`
 flag and an `announce` flag. `gpu_handle()` returns a clone (three `Arc`s) of what is published —
 it returned `Option<&'static GpuHandle>` from a `OnceLock` before, which could never change — and
 `GpuHandle::generation()` / `gpu_generation()` say which device it is. *Detection:*
-`WgpuRenderer::try_new_for` watches the device it published with `set_device_lost_callback`
-(`GpuSlot::watch`), capturing its generation; the callback (any thread) marks the slot due and
-wakes the loop through `GLOBAL_PROXY`, and a callback from a device already retired is ignored.
+rinch sets `set_device_lost_callback` on a device as soon as it has made it (`DeviceWatch`,
+`shell/gpu_device/watch.rs`); once the device is published (`GpuSlot::watch`) the callback (any
+thread) marks the slot due and wakes the loop through `GLOBAL_PROXY`, and a callback from a device
+already retired is ignored. *Lost during setup:* wgpu 30 drops an `ErrorType::DeviceLost` error
+before the error scopes see it, so the scopes around `surface.configure` and Vello's pipelines
+pass on a device that died there; the callback used to be set only after them, so that device was
+published as working and its next poll reported `Destroyed` with no message (wgpu's answer for any
+invalid device whose callback has not run). `lost_in_setup` (`desktop/construct.rs`) now asks the
+watch, and such a device is an `Err`, the GPU did not start, with the driver's reason: the startup
+rule at startup, a retry in a rebuild. A hidden window's own unpublished device is asked again at
+`attach_window`.
 A driver's loss calls it at once (wgpu-core's `Device::lose`); `Device::destroy` marks the device
 invalid at once but calls it (with `Destroyed`) only at a poll that finds the queue empty.
 *Between the loss and the replacement* every call on the device fails. wgpu drops the
@@ -260,7 +440,7 @@ device is known lost after Vello's render; and `present` polls when it cannot ac
 app that sets its own `on_uncaptured_error` on rinch's device replaces the handler. *Replacement:* `RinchRuntime::settle_gpu_device`
 (`shell/rinch_runtime/device_loss.rs`), called at the top of `proxy_wake_up` and before every
 `RedrawRequested` paint, drops every window's renderer and parked renderer, retires the device,
-calls `render_surface::forget_gpu_device` (every surface's `gpu_target` and `texture_source`:
+calls `render_surface::forget_gpu_device` (every surface's `gpu_target` and registered texture:
 drawing either on the new device would be a device-mismatch validation error, which panics),
 then builds each window that presented on the GPU again exactly as at startup
 (`ShellWindow::start_gpu_renderer`; DevTools with `WgpuRenderer::try_new`) — the first makes and
@@ -289,7 +469,7 @@ is due once, a retired device's loss is ignored, a retire then a publish is anno
 new device, an external replacement is due and presented with; listeners), and
 `render_surface/device_loss_1788_tests.rs` (a surface's target and registered texture are
 dropped, and the next paint draws a frame unasked), and
-`gpu_device_errors_on_a_lost_device_do_not_panic_1788`. The runtime glue needs windows and has
+`gpu_device_errors_on_a_lost_device_do_not_panic_1788`. The rebuild of real windows has
 no test; it was checked live (Wayland, a Radeon 890M) by destroying the device from another
 thread under `gpu-device-config`'s `frames` mode: the listener heard generation 3 and the surface
 went on drawing at generation 3. An idle window (nothing drawing) notices a loss at its next
@@ -299,8 +479,9 @@ redraw, when `settle_gpu_device`'s poll reports it.
 generation of the device they were made on (`TextureSource::generation`, `GpuTarget::generation`),
 and `render_surface::made_on_current_device` says whether that is the current one (`0`, a texture
 an external-device app registered before rinch published, counts as the first device). Every use
-goes through it: `live_texture_source` (each `texture_source` reader, `has_texture_source`, the
-shell's `paint.rs` layer loop) drops a stale texture under the lock; `invoke_window_render_callbacks`
+goes through it: `TextureSlot::with_live` (each reader of a surface's slot, `has_texture_source`
+among them) answers no stale texture (it drops a texture source, and leaves a published one to
+`drop_lost`); `invoke_window_render_callbacks`
 treats a stale target as a resize and `draw_gpu_frame` makes a new one; `collect_gpu_surface_frames`
 skips one. So a surface unmounted during the replacement (not in `SURFACE_REGISTRY`, which
 `forget_gpu_device` walks) and a texture a render thread registers after `forget_gpu_device` are
@@ -348,13 +529,70 @@ device, else by the startup rule. Any other hidden window is settled at once, as
 and on test-gpu
 `gpu_device_loss_a_prepared_hidden_window_is_prepared_again_on_its_rebuilt_renderer_2891`
 (every window hidden, so only the parked renderer can carry the preparation). **External devices:**
-`note_external_gpu_lost()` marks the published generation lost (not due: the replacement is the
-app's), so `paint_frame` stops presenting; `poll_published` no longer polls an app's device. Pins:
+the app reports the loss through `ExternalGpu::loss_reporter()`, which marks that device's
+`DeviceLife` lost (not due: the replacement is the app's; see *Which external device* below), so its windows draw nothing until then; `poll_published` no longer polls an app's device. Pins:
 `render_surface/device_loss_1788_tests.rs` (the replacement done on the test device itself: retired,
 forgotten, published again, generation +2; an unmounted surface remounts with a fresh target; a
 late stale registration is refused, and one slipped in is dropped at use), `device_loss/tests.rs`
 (an injected first failure retries and succeeds; a device that never comes ends with the startup
 rule at 5 s).
+
+*A device lost again and again:* `GpuRebuild`'s backoff and limit are for a renderer that will not
+start. One that starts and loses its device at once used to begin a new rebuild, tried at once,
+every time, several times a second without end. `device_loss/recovery.rs`'s `QuickLosses` counts
+the losses in a row that each came within `GPU_SETTLED_AFTER` (10 s) of the device's publish
+(`GpuSlot::uptime`): the first is replaced at once, the next after 500 ms, 1 s and 2 s, and the
+fifth (`GPU_QUICK_LOSS_LIMIT`; Windows stops the machine at the sixth TDR in a minute) gives up
+(`give_up_on_gpu`): the startup rule's panic, or `gpu_given_up()`, set for the session, which
+`try_start_gpu_renderer`, `prepare_gpu` and `rebuild_window` ask first, so a popup opened later makes
+no device either (`open_devtools` need not ask: it tries the GPU only when the main window has it). A
+longer-lived device clears the count at its loss. `GpuSlot::take_due` says which it is, `Due::Loss`
+or `Due::Handover` (`replace_external_gpu`); a handover waits for nothing and does not touch the
+count. Pins: `device_loss/recovery_tests.rs`, through `settle_gpu_slot` on a slot of the test's
+own; `gpu_device_1788_tests.rs`'s `a_loss_before_the_publish_is_kept_and_reported` and, on
+test-gpu, `gpu_device_loss_during_setup_is_known_before_the_publish`.
+
+*Never poll a device known to be lost.* wgpu's `Device::poll` panics (`handle_error_fatal`) when the
+driver answers with "device lost", which Vulkan's semaphore query may do. A submission polls too,
+but returns the error, so submissions are safe. Vello polls as well: `Renderer::check_frames`, and
+every `render_to_texture`, while an earlier frame's counters are out. So each device has one
+`DeviceLife` (`device_life.rs`), marked by its `DeviceWatch` or, for an app's device, by
+its `ExternalGpuLossReporter`, and carried by the `GpuHandle` and by every renderer on the device,
+published or not. Its `poll`, `check_frames` and `render` are the only polls in the desktop and Android shells,
+`render_surface` and the embed overlay, and do nothing once the device is lost
+(`every_poll_goes_through_the_device_life` scans the sources for others). On a lost device a frame
+is dropped without an error; no Vello frame is pending; a window whose renderer's device is lost
+waits like one in a rebuild (`awaits_gpu`: no paint, no redraw requests); and `prepare_gpu` drops a
+parked renderer whose own unpublished device died and builds another. Skipping a poll means its
+callbacks may never run, so do not block on one afterwards. Pins: `device_life_tests.rs`, and
+`gpu_device_*` in `gpu_device_1788_tests.rs` and `device_loss/tests.rs`.
+What is left: a loss that a poll is the first to report (or that another thread causes between the
+check and the poll) still panics inside wgpu. The embed overlay is not told of the loss of its
+host's device, so the host must stop calling it.
+
+*On Android* (`android-gpu`) the `GpuContext` and its window's `GpuSurface` share the device's
+`DeviceLife`, marked by the device-lost callback, and their polls go through it too: the wait in
+`GpuSurface::drop` (pressing Home on a lost device used to be able to panic there), the frame
+(`present_scene`) and `check_vello_frames`. Since the shell does not build for the host, the source
+scan is what pins this; `retry_owed_frame`'s `can_present` is host-tested. What is left there: the
+device is replaced only at an `InitWindow` (`GpuContext::attach`, which also replaces, once, one
+whose loss only setting up that window's swapchain brings out), so an app that loses it in the
+foreground keeps running with its last frame on the glass, and retries nothing, until its window is
+made again (Home and back). There is no limit on repeated losses across windows either.
+
+*Which external device was lost* (`shell/gpu_device/external.rs`). `ExternalGpu::loss_reporter()`
+gives an `ExternalGpuLossReporter`, a `Weak` of the stack's `Arc<Device>`, so the device's own lost
+callback can hold it without a cycle. `GpuSlot`'s `External::lives` maps each device handed over or
+reported to its one `DeviceLife`, whatever the order: a report marks that entry only, so a late one
+from a replaced device leaves its successor alone, and one that comes before the handover, or before
+the replacement is published, is found by `external_source` when the device is taken up. A renderer
+does start on a lost device (wgpu gives device-lost errors to no error scope), so such a replacement
+is published and its windows wait on it, blank, for the next one. Devices are compared by
+`Weak::ptr_eq`, **never by `Device`'s `==`**: wgpu 30 compares ids that each `Instance` counts for
+itself, so the first devices of two instances are equal. The deprecated `note_external_gpu_lost()`
+names no device and keeps its old guess: the published device, or the configured one while nothing is
+published and no replacement waits. A loss laid by it is dropped when the same device is handed over
+again, as it may have been another's; a reported one is kept. Pins: `gpu_device_1788_tests.rs`.
 
 **The GPU render callback on the web (#1768 part 4).** Behind `rinch`'s off-by-default
 `web-gpu` feature (`dep:wgpu` with its default features, of which only `webgpu` builds on
@@ -447,7 +685,9 @@ desktop, the CPU callback's rAF loop unchanged (D6).
   --use-webgpu-adapter=swiftshader` gives an adapter, but SwiftShader loses every device a few
   frames after creation (plain JavaScript too), so the adapter half of
   `render_surface_gpu_1768` fails there; no CI job runs WebGPU until a reliable adapter (a
-  GPU runner) exists. The renewal's GPU-free half is covered without one (above). The
+  GPU runner) exists. (Chrome 159 over a software GL keeps its device while it is
+  drawn with: the options are in `surface_worker_3894.rs`, tried by hand only. After about a
+  second without a frame its GPU process goes, in plain JavaScript too.) The renewal's GPU-free half is covered without one (above). The
   "request a new device" loss path is untested: SwiftShader's loss and `destroy()` both
   report `Destroyed`.
 
@@ -477,8 +717,8 @@ under the UI; `build_gpu_frame_split` paints with `VelloPainter::begin_slicing`
 and hands back a `shell::split_frame::SplitChange` (the surfaces whose kept
 slices it replaces, and the new slices); `WgpuRenderer::apply_split` renders
 the new slices into region textures (`SplitFrame`, each slice rendered where
-the window draws it into a scratch target, region kept) and `present`
-composites (`SplitFrame::composite`) when anything is split. A fresh frame of
+the window draws it into a scratch target, region kept) and the window's
+presenter composites the frame's snapshot of them (`SplitSnapshot::composite`) when anything is split. A fresh frame of
 a split surface is not damage (`RinchApp::mark_fresh_surfaces`): the window
 composites without repainting. Damage meeting a kept region has the region
 added, so the region's slices are replaced whole. **A surface the frame may
@@ -555,7 +795,7 @@ padding shows it; `viewport_rect` reports that box), where a `RenderSurface` fra
 content box. On the GPU window and the embed overlay the viewport is not erased in the scene: it
 is split out as a **base** slice and the split compositor replaces what is beneath it inside its
 box (#1865's compositor with one term changed); a refused split falls back to the layered path
-with an in-scene erase, which is approximate inside clips. `RinchContext::scene()` erases in the
+with an in-scene erase, through the clips open around it (#3927). `RinchContext::scene()` erases in the
 scene too. Mechanism and pins:
 `paint-and-damage.md`, "Viewport holes". `RenderSurface` frames are drawn in the scene and erase
 nothing.
@@ -619,6 +859,91 @@ Pin: `gpu_memory_blocks_stay_at_4_mib_2473` (`#[ignore]`d, lavapipe in CI: ten 3
 open several blocks, none larger than 4 MiB).
 - `crates/rinch/src/app_builder/` — the `App` builder (`gpu_config` / `external_gpu` in `render_options.rs`); `crates/rinch/src/shell/mod.rs` holds the deprecated shims
 
+### Raw input (#3893)
+
+`RenderSurfaceHandle::set_raw_input_handler(options, FnMut(&RawInput) + Send)`:
+stage E1 of `docs/design/interface-threads.md`. One ordered stream, ahead of the
+interface's own dispatch. It is on the interface's thread today, so a busy
+interface still delays it; E4 moves the same router to the event thread.
+
+| Piece | What it is |
+|---|---|
+| `raw_input/route.rs`, `route/keys.rs` | `Router`: which surface an event is for, and what each has been told. Plain data in (`Facts`, a `Place`), a list of deliveries out. No document, signal or thread-local, which is what lets E4 move it. |
+| `raw_input/state.rs` | `RawSlot`, the `Send` home of the handler, its control's wishes (atomics) and the over-4-ms log. `deliver` runs handlers with nothing borrowed; `in_use()` is false until the thread's first raw handler, and nothing below runs until then. |
+| `raw_input/map.rs`, `app/hit_testing/surface_map.rs` | The desktop's `Place`: each surface's shape, clips and the boxes over it, made by the hit test's walk run forwards. Remade when the hit cache's generation, the region generation or the set of surfaces changes. |
+| `app/raw_host.rs` | The app's side: publishes the facts, routes an event, settles after the dispatch. |
+| `shell/rinch_runtime/raw_events.rs` | The desktop shell: each winit event, uncoalesced, before the runtime acts on it. It sets `RawHost::routed`, so `handle_event` does not route again. Embed, Android and the debug server call `handle_event`, which routes for itself. |
+| `raw_input/web.rs` | The page: `window` capture listeners, put in by the first handler; `Place` is the event's target, or `elementFromPoint`. Keys come from rinch-web's `keys.rs`. |
+
+**An event's course** (desktop): `publish_raw` (facts as they are), `Router::<event>`,
+the handlers, the interface's dispatch, then `settle_raw`: `apply_raw_wishes` (the
+lock, handlers taken off) and a second publish. Wishes wait for the dispatch: a
+lock taken before it would hold the pointer before the press gave its surface the
+focus. **On the web** the lock is asked for right after the handlers, still in
+the user's gesture, and a handler taken off goes at the next event, so that the
+canvas's own listeners do not hear the same one. Outside an event a wish is acted on in a
+timer's turn (`web::later`): nothing drains a page's main-thread queue. An embedded
+context's host, which does drain it, is woken as well.
+
+**`settle` sends differences, losses first.** The router keeps what is so apart from
+what each surface was told, so a press elsewhere, a blur, an unmount and a new
+handler all end things the same way: buttons up then `LockLost`, keys up then
+`KeyboardLost`, then `Left`; then the gains. A new handler is told everything
+from the start, and the old one nothing more.
+
+**The ordinary handler** is not given what the raw stream carries
+(`raw_carries`, `surface_is_raw`), whether or not the router told it. What the stream
+has no word for stays ordinary: drags (`DragEnter` to `Drop`), and a trackpad `Pinch`
+on the desktop. A surface only bound with
+`bind_element` has nothing that routes to it, and keeps its ordinary events.
+
+**The map against the hit test.** `surface_map_tests.rs` compares them point by
+point. They differ in one place, on purpose: a line of text over a surface counts
+whole, not glyph by glyph, and an inline element's padding does not count.
+
+Pins: `raw_input/tests` (the router's tables), `surface_map_tests.rs`,
+`shell/rinch_runtime/raw_events_tests.rs`,
+`rinch-web/tests/it/pointer/raw_input_3893.rs` (Chrome and Firefox, scripted
+events). Live: `examples/pointer-lock` in an isolated KWin session, Wayland and
+Xwayland.
+
+### Surface workers (#3894)
+
+`rinch::surface_worker` (feature `surface-worker`, cfg `surface_worker` in a build with
+`surface_gpu`). `steps.rs` is the same everywhere: a `SurfaceWorker` behind `dyn RunSteps`,
+given steps in order; a **due** flag says whether a frame is wanted. `mod.rs` has the handle.
+`FromWorker` is what a worker says; a thread-local map from id to receiver gives it to the
+handle, since the raw input handler and a `Link` are `Send` and hold only the id. The
+component that made the handle owns the worker (`on_cleanup` holds a strong `Rc`); with no
+owner, dropping the last handle ends it.
+
+- **Desktop** (`native.rs`): the thread waits on one condvar for steps, a request, or a
+  **watcher** call from the surface's `TextureSlot`: a texture came free, the newest was read
+  for the first time (`unread`, set by `publish`, cleared by `hold`), a mount, a size, a device
+  that came or was given up (`GpuSlot` and `set_gpu_presenting(false)` call `device_changed`). Without a device it reports
+  `NoGpu` only if there never was one or `gpu_presenting()` is false: after a loss the windows
+  wait for another first. It draws when a frame is due, or the size or
+  device is not the last frame's, and only if the newest texture has been read. Without that
+  rule it would spin: a texture replaced unread is free at once. `pool.rs` counts textures
+  alive, at most three, and every published one comes back through `take_free`, old devices'
+  too. No lock is held while app code runs. A panic is caught, reported and ends it.
+  `FinishAtExit` in `App::run` stops the threads and waits up to a second for a step to return,
+  so the process's exit does not take the driver from under one. Not at an end that never
+  returns to it: a stuck interface, or `App::run` on macOS quit from the application menu.
+- **Web, page side** (`web.rs`): `Asking` keeps everything until the worker answers `Probe`.
+  `CanDraw`: init, kept steps and the canvas go over (`Worker::give_object` posts the
+  `OffscreenCanvas`, `ToWorker::Canvas` follows it; messages keep their order). `NoGpu` or an
+  error: the worker is dropped and `in_turn.rs` runs the steps. `CanvasTaker` is how the
+  surface's mount, resize and unmount reach it; a canvas that was handed over must not be sized
+  by the page. A remount has a new `<canvas>`, handed over again.
+- **Web, worker side** (`instance.rs`): `web_gpu`'s device state, of this instance; its settle
+  hook is a thread-local `fn` set by the probe, so a build without a worker links none of it.
+  Frames are the worker's own `requestAnimationFrame`.
+- **In turn** (`in_turn.rs`): steps in a microtask, frames through the surface's GPU render
+  callback, on demand. The pixel render callback only reports that there is no device.
+- `wire.rs` is the byte codec. **A new `RawInput` variant or field goes there** (the `match` in
+  `write_input` does not compile without a variant; a field is caught by `tests/wire.rs`).
+
 ### Embed API
 
 Your game owns the window and wgpu device. Rinch runs headless — you feed it events, it produces a Vello scene.
@@ -635,9 +960,9 @@ build with `"gpu"` or `"gpu-renderer"`.
 
 | Type | Purpose |
 |------|---------|
-| `RinchContext` | Main handle — `new()`, `update()`, `scene()`. Multiple contexts can coexist on one thread (#134): each holds its own `subscribe_signal_change` guard, and bounds signals / editor registrations / focus requests are scoped per document via `DomTree::doc_key()`. Stores/contexts are namespaced per context with a thread-global fallback (#136): `create_store` inside a context lands in that context's namespace (cleared on drop), its effects/handlers resolve it first, and lookups fall back to stores created outside any context. |
+| `RinchContext` | Main handle — `new()`, `update()`, `scene()`. Stays on the thread that made it, which becomes an interface thread with its own queue, timers and wakers (`set_waker`, #3895; `state-and-threading.md` "Interface threads"). Multiple contexts can coexist on one thread (#134): each holds its own `subscribe_signal_change` guard, and bounds signals / editor registrations / focus requests are scoped per document via `DomTree::doc_key()`. Stores/contexts are namespaced per context with a thread-global fallback (#136): `create_store` inside a context lands in that context's namespace (cleared on drop), its effects/handlers resolve it first, and lookups fall back to stores created outside any context. |
 | `RinchContextConfig` | Width, height, scale factor, optional theme, and `fonts: Vec<FontData>` registered before the mount (owned or `'static`, #2101; font data, so it fills only empty generic slots, #2102). After the mount: `register_font(impl Into<FontData>)`, and `register_app_font(AppFont)` for a face that claims a generic |
-| `RinchOverlayRenderer` | Renders a context's UI to a texture: `render(device, queue, &mut ctx)` (since #1866; it took `ctx.scene()` before). Its `GameViewport`s are cut out by the split compositor, exactly; a host rendering `ctx.scene()` with its own Vello gets an in-scene erase, approximate inside clips. A renderer that does not hold the context's last sliced frame (new after a device loss, or another renderer or context took a turn) has the frame painted again: the stamp check below (#1976) |
+| `RinchOverlayRenderer` | Renders a context's UI to a texture: `render(device, queue, &mut ctx)` (since #1866; it took `ctx.scene()` before). Its `GameViewport`s are cut out by the split compositor, exactly; a host rendering `ctx.scene()` with its own Vello gets an in-scene erase (#3927). A renderer that does not hold the context's last sliced frame (new after a device loss, or another renderer or context took a turn) has the frame painted again: the stamp check below (#1976) |
 | `OverlayCheck` | From `RinchOverlayRenderer::check_frames(device)`, never waiting (#2071). `render` calls it, so a host rendering every frame can ignore it; an event-driven host must call it, because a lost frame is the renderer's and `needs_update` belongs to the context, of which several renderers may take turns. `needs_render` stays true until a `render`; `check_again_at` until Vello's counters are in. On a lost frame `fed` goes to 0, which repaints the slices. Pin: `gpu_an_event_driven_host_gets_a_lost_overlay_frame_back_2071` |
 | `GameViewport` | Component marking a transparent hole for game rendering. **Hittable by default** (#207): `wants_mouse` routes input by hit-testing the hole and walking up to `data-viewport`, so an unhittable hole makes the UI claim the mouse *everywhere*. `pointer-events: auto; background: transparent;` come from the UA stylesheet rule for `[data-viewport]` — not an inline style — so restyling the hole can't strip them, and a HUD root's inherited `pointer-events: none` can't reach it. Your own HUD controls under such a root still need `pointer-events: auto`. It also stamps **no** `data-viewport-ready`, and absence means ready, so its hole is unconditional (#186) — see the **Viewport holes** note under Rendering Backends. |
 | `LayoutRect` | `{x, y, width, height}` in logical pixels |

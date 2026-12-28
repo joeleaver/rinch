@@ -2,6 +2,8 @@
 
 Read this page when your task touches: Signal/Memo/stores, event-handler batches, effect flushing, cross-thread dispatch.
 
+Running the interface on a thread other than the event loop's (#3893): `app-and-windows.md`, "The interface thread"; design: `docs/design/interface-threads.md`.
+
 Moved verbatim from `CLAUDE.md` on 2026-10-22 (the index there points here). New mechanism notes for this area go on this page, not in `CLAUDE.md`. A code comment that cites a `CLAUDE.md` section by name means a section now on one of these pages: `grep -rn '<name>' docs/internals/`.
 
 ## State Management
@@ -339,7 +341,7 @@ stayed in a min-heap: the thread woke at its deadline and posted a
 `fire_timeout` that found nothing parked (deskrinch measured 7 wakes against 3
 in an idle 10 s). The web backend is installed with
 `set_timer_backend_with_cancel`: `rinch/src/web_runtime/mod.rs` keeps each
-pending `window.setTimeout` handle and `clearTimeout`s it. A backend installed
+pending `setTimeout` handle and `clearTimeout`s it. A backend installed
 with plain `set_timer_backend` (the tests' manual backends, a WASI guest's) has
 no cancel, so its wake still comes and no-ops. The test harness's virtual clock
 drops a cleared timer too. Not covered: a timeout that is never cleared but
@@ -350,7 +352,7 @@ counting the thread's deadline wakes and its posts to the main thread).
 ### The web runtime without a root (#1956)
 
 The browser's three scheduling halves live in `rinch/src/web_runtime/`
-(wasm32 only): the `window.setTimeout` timer backend (`set_timer_backend_with_cancel`),
+(wasm32 only): the `setTimeout` timer backend (`set_timer_backend_with_cancel`),
 the `queueMicrotask` task scheduler (`set_task_scheduler`) and the poll drain
 above. They are in `rinch`, not `rinch-web`, because `rinch-web` depends on
 `rinch` and an embed-on-web app depends on `rinch` alone. Three callers:
@@ -367,6 +369,12 @@ above. They are in `rinch`, not `rinch-web`, because `rinch-web` depends on
   frame, and the rAF drain on top would sample an `EveryFrame` poll twice. Without
   it an embed-only page's timers never fired, and its tasks were polled only by
   the next `update()`'s main-queue drain.
+
+**None of them names `window`** (#3896): `web_runtime/global.rs` binds the
+browser's functions with no object, so JavaScript finds them on the global scope
+the code runs in, a page's or a web worker's. A shared or service worker has no
+`requestAnimationFrame`, so an every-frame poll drains there on a 16 ms timeout. A
+fourth caller, `install_worker_scheduling`, is under "Background workers".
 
 A `set_timeout` armed before any install is lost (the backend-less branch of
 `timer::schedule` warns and drops it); a task spawned before is picked up.
@@ -416,8 +424,9 @@ before that frame's events, so a queued write and an event handler land in one
 layout pass. `run_on_main_thread` and everything riding it (`set_timeout`,
 `rinch-http`, `rinch-ws`) work in embed for the same reason. The queue itself
 lives in `rinch-core` (`queue_main_callback` / `drain_main_callbacks`) so the
-desktop shell, the Android loop and embed all share one. **Only the main thread,
-or a host thread, drains it** (#2637): a drain on any other thread — an embedded
+desktop shell, the Android loop and embed all use one mechanism; each interface
+thread has a queue of its own in it (below). **Only an interface thread drains**
+(#2637): a drain on any other thread — an embedded
 context updated on a worker beside a desktop window — runs nothing, leaves the
 work queued and logs one warning, since a fired timer resumed off the main thread
 finds no parked callback and is lost (a `sleep` loop on it stopped for good). A
@@ -466,129 +475,121 @@ dispatcher (or queues plainly when there is none) and, unlike
 inline — the shape a `Drop` needs. (The queue and the desktop dispatcher it
 reaches still `unwrap` their own locks.) A host's own dispatcher is the one place a bare push belongs.
 
-**Each queued closure names the thread it is for** (#2778). The queue is one
-per process, but the reactive system is per thread, and `rinch::testing::TestApp`
-runs one app per test thread, several at once in a binary. Every thread's drain
-used to run every entry, so test B's turn ran test A's `send`, on B's thread,
-into B's signal of the same slot id (ids alias across thread-local stores), and
-outside A's `tracing` subscriber. Now:
+### Interface threads (#2778, #3201, #3895)
 
-- **A signal names its thread.** Each thread takes a tag (`QueueThread::tag`,
-  from `TAG_POOL`) at its first signal, and every id in its store is
-  `tag << 24 | slot` (`SignalStore::tag_bits`; `signal_owner(id)` reads it
-  back). `Signal` stays `{ id, generation }` and the generation keeps all 32
-  bits. The first cut put the tag in the generation instead, which cut the
-  counter's period to 2^24 − 1: a stale handle came back to life after
-  16 777 215 allocations on one thread (review of #2780,
-  `tests/it/stale_handle_wrap_2780.rs`, `--ignored`). `SignalStore::slot_of` masks
-  the slot out of an id and answers `None` for an id carrying another thread's
-  tag, so two threads' ids never alias: a write run on the wrong thread finds
-  nothing where it used to write that thread's signal of the same slot. The
-  drop has a warning of its own (#2889, `warn_write_dropped`, which asks
-  `SignalStore::is_foreign`): "made on another thread", and either that the
-  thread hosts no app (where to make the signal: the main thread, a host
-  thread, a `TestApp`) or, for a host thread's signal written directly, to use
-  `send`. It used to give the freed-signal warning, naming a disposed scope
-  that never existed; a freed slot keeps that one. One thread holds at most 2^24 live signals (`alloc`
-  asserts it). A thread that ends gives its tag back (`SignalStore`'s `Drop`)
-  with its generation counter, and the next thread to take the tag continues
-  that counter, so a stale handle to the ended thread's signal never names the
-  new thread's signal in the same slot. Past 255 live tagged threads a thread
-  goes untagged (tag 0), and its signals are written as before #2778.
-- **A write goes to the signal's host thread.** `send`/`update_send` ask
-  `route_write`. Only a signal of a host thread is routed (`HOST_TAGS`, a
-  256-bit atomic set that `mark_host_thread` sets and the tag's release
-  clears): applied here when this is that thread, otherwise queued for it,
-  through the registered dispatcher when this thread is a worker beside a
-  registered main thread (so the desktop's `ReRender` wake is unchanged), and
-  through `dispatch_main_callback`'s path otherwise. Every other signal (an
-  app's, a worker's own) is routed exactly as before #2778, so nothing is ever
-  queued for a thread that does not drain; a write to a worker's own signal
-  still reaches the main thread's drain (or any host thread's), which now
-  drops it (the id's tag is the worker's, the "hosts no app" warning) instead
-  of writing the main thread's signal of that slot. The
-  tag reaches `queue_main_callback` through `QueueThread::route`, a
-  thread-local set around the dispatcher call (`dispatch_routed`), so the
-  dispatcher keeps its `fn(Box<dyn FnOnce() + Send>)` shape: every dispatcher
-  queues on the calling thread.
-- **A host thread drains its own.** `rinch_core::mark_host_thread` (the
-  harness calls it at each mount) makes a thread a host for its life:
-  `is_main_thread()` and `write_thread()` answer as on the main thread (so
-  `set` and effects work beside a registered main thread elsewhere, where
-  they used to panic), and any closure it queues (`run_on_main_thread` that
-  left it, `dispatch_main_callback`) is for it. `drain_main_callbacks`,
-  `main_callbacks_pending` and `clear_main_callbacks` act on the entries for
-  this thread's tag and the untargeted ones (`QueuedCallback::is_for`).
-- **Untargeted: a worker's own closure.** A closure a thread that is not a
-  host queues (a worker's `run_on_main_thread`, a `rinch-http` resume, a
-  `Drop` dispatching) names no thread, and the first drain runs it, as before.
-  In an app with no host threads every entry is untargeted, so the main thread
-  drains everything it did. Among parallel tests, a worker's
-  `run_on_main_thread(move || sig.set(..))` run by another test's drain now
-  writes nothing (the id names another thread), where it used to write that
-  test's signal of the same slot.
-- **A host that ends takes its entries with it** (#3394). When a host
-  thread's signal store is dropped (the thread is ending), `end_host` clears
-  its `HOST_TAGS` bit and host serial and takes every entry targeted at its
-  tag off the queue, all under the queue's lock, before the tag goes back to
-  `TAG_POOL`; the entries are dropped right after, outside the lock, on the
-  ending thread during its thread-local teardown, beside the values of its
-  own signals. `queue_main_callback` checks the bit and serial under the same
-  lock, so a closure for that host is either queued before and taken, or
-  refused (dropped unrun, with the #3201 warning). Entries used to wait until
-  a later thread took the tag and drained, holding what they captured until
-  then, or for the rest of the process when none did. A `send` that picked
-  its route while the host was live and pushes after `end_host` meets the
-  cleared bit and is refused (#3421). No thread taking a freed tag ever finds
-  an earlier host's entry, so a drain skips none; in debug builds it asserts
-  that no entry names its tag with another serial (`is_stale_for`, checked
-  before it takes anything and panicking with the lock released, so every
-  entry stays queued and nothing is poisoned), which catches a future path
-  that queues one past both. Pins: `host_thread::tests::a_closure_queued_for_a_host_is_dropped_when_the_host_ends`,
-  `host_threads_2778::a_write_queued_for_an_ended_host_is_dropped_when_it_ends`,
-  `main_thread::ended_host_tests` (the race, made deterministic by pushing
-  from inside `end_host`'s drop of the host's own entry, while the tag is
-  neither a host's nor back in the pool; and the drain's assertion).
-- **A worker's closure for a named host: `HostThread`** (#3146, #3201). A
-  worker has no tag of its own to give a closure, so the untargeted rule above
-  let another test's turn run it: a signal read there panics as freed, a write
-  is dropped, a `resume_main_callback` finds nothing parked. `HostThread::current()`
-  (`reactive/host_thread.rs`, re-exported as `rinch::HostThread`), taken on the
-  thread that starts the work, is `Copy + Send`; its `run(f)` queues `f` for
-  that thread through `dispatch_main_callback_to(tag, serial, f)`, which sets
-  `QueueThread::route` to `(tag, serial)` around the registered dispatcher. On
-  a thread that is not a host (an app's main thread) it is `{0, 0}` and `run`
-  is `dispatch_main_callback`. rinch's own workers answer this way:
-  `rinch_http::fetch` resumes its parked callback through one, and a
-  `spawn_local` task's waker (`task::TaskWaker::home`) polls the task through
-  one when no scheduler is installed. rinch-http's own integration tests used
-  a private turn mutex and queue to keep tests from running each other's
-  resumes; they now just mark their thread a host.
-- **A host's serial keeps a reused tag from inheriting its closures.** A tag
-  is given back when its thread ends and the next thread to tag takes it, so a
-  `HostThread` holding the tag alone would hand an ended test's closures to a
-  later test. Each host therefore takes a serial at `mark_host_thread`
-  (`claim_host_serial`, from a process-wide counter, kept in `HOST_SERIALS[tag]`
-  and `QueueThread::serial`), released with the tag's host bit. An entry
-  carries the serial it was sent for (`QueuedCallback::serial`, `0` for every
-  other entry): `queue_main_callback` drops a closure whose serial is no longer
-  its tag's (warning), checked under the queue's lock, and the host's own
-  entries leave the queue when it ends (#3394, above), so a later thread on
-  the tag never sees one (a drain used to drop them, `is_stale`). Pins:
-  `host_thread::tests` (a closure for an ended host, one queued for a host
-  that then ends), `rinch-core/tests/task_wake_host_thread_3201.rs`,
-  `rinch/tests/it/testing_host_thread_3201.rs`.
+An **interface thread** (in the code also "host thread", `mark_host_thread`) is
+one that lays out interfaces and drains its own queue: the desktop or Android
+loop's thread, the thread of a `RinchContext`, a `TestApp`'s test thread. A
+process may have several, and each has its own signals, queue, timers, wakes and
+answers. Nothing requires one to be the event loop's thread. One of them is the
+**main** interface thread, which gets the work that names no thread.
 
-What an app pays: a `send` on the main thread does one relaxed atomic load
-more (`HOST_TAGS`); a signal lookup masks the id and compares its tag; a
-queued entry carries a `u32` more; a drain is one `extract_if` pass where it
-was a `drain(..)`, with the same one allocation. No lock or allocation per send
-was added. Pins: `rinch-core/tests/it/host_threads_2778.rs`,
-`reactive::tests::a_reused_thread_tag_continues_its_generation_counter`,
-`a_signals_id_names_its_thread`, `a_signals_generation_keeps_its_32_bits`,
-`rinch/tests/it/testing_parallel_send_2778.rs` (no main thread registered) and
-`rinch/tests/testing_parallel_send_registered_2778.rs` (one registered on another
-thread, a program of its own).
+**What `run_on_main_thread` means, and why.** Called on an interface thread it
+runs its closure there (`rinch::run_on_main_thread` queues it there); called on
+any other thread it goes to the main one. A queued closure's thread is settled
+when it is queued, never by who drains first:
+
+| Queued by | For |
+|---|---|
+| `Signal::send` / `update_send`, from anywhere | the interface thread that made the signal |
+| `HostThread::run`, from anywhere | the thread the `HostThread` was taken on |
+| a closure queued on an interface thread | that thread |
+| a closure queued on any other thread | the main interface thread |
+
+The alternative was to have a worker remember the interface thread that started
+it. Nothing can do that in general: a `std::thread::spawn`, a tokio pool or a
+library's callback thread does not say who started it, and a pool thread serves
+several. A guess that is right for `spawn` and wrong for a pool is worse than a
+fixed answer, so a worker that answers another thread names it, with a
+`HostThread` or a signal. With one interface thread the two readings are the
+same, so such an app behaves as it did.
+
+- **Who is main.** The app's own runtime takes the role whatever came before
+  (`claim_main_thread`: `App::run`, Android). A `RinchContext` takes it only if
+  nobody has it (`register_main_thread`), so a context made first on its own
+  thread hands it to the window that starts later, and keeps its own work: that
+  was addressed to the thread, not to the role. A main thread that ends gives the
+  role up, before its queue closes; what names no thread then waits (`UNOWNED`)
+  for the next main one, or for any interface thread's drain while there is none.
+  A thread is an interface thread from its host's start: what `main()` queues (a
+  timer, a `spawn_local`) before `App::run` names no thread, so it goes to a
+  context that already runs elsewhere. Do that work in the root component.
+- **A signal belongs to the thread that made it.** Each thread takes a tag at its
+  first signal (`TAG_POOL`) and every id in its store is `tag << 24 | slot`
+  (`SignalStore::tag_bits`, `signal_owner`), so two threads' ids never alias. The
+  generation keeps its 32 bits (`tests/it/stale_handle_wrap_2780.rs`), and a tag
+  is reused with the ended thread's generation counter. One thread holds at most
+  2^24 live signals. Past 255 live tagged threads a thread goes untagged and
+  cannot be an interface thread (an error is logged). Memos carry the same tag.
+- **Wrong-thread use panics.** `set`, `update` and `set_if_changed` on another
+  live interface thread's signal panic and name `send`/`update_send`; until #3895
+  they warned and dropped the write. A read panics, saying the signal was made on
+  another thread. A write to the signal of a thread that has ended, or that is no
+  interface thread, is still dropped with a warning (#2889): there is no thread
+  the write could have gone to, and teardown order must not decide a panic.
+- **Queues** (`reactive/main_thread/inbox.rs`). One lock-free stack per tag: a
+  push is a compare-and-swap, a drain takes the whole list. So a thread that is
+  held delays no other, and nothing blocks where the browser's main thread may
+  not (the dispatcher and timer-backend slots are lock-free too, `fn_slot.rs`).
+  An entry has a process-wide order number, so the main thread runs what named it
+  and what named nobody in the order they were queued.
+- **Wakes** (`host_wake.rs`). The cross-thread dispatcher is the main thread's
+  alone: only what is for that thread goes through it, so a busy context never
+  wakes the window's loop. Another interface thread is woken by the wakers it
+  added (`add_host_waker`, `RinchContext::set_waker`). A waker is called at most
+  once until the thread looks in its queue again (`drain_main_callbacks`, or
+  `main_callbacks_pending`, which `needs_update` asks); that arms it *before*
+  looking, so a closure queued meanwhile is either seen or wakes again. Frames of a
+  `RenderSurface` call the wakers without queueing (`HostThread::call_wakers`).
+- **When an interface thread ends** (`end_host`, from its signal store's drop):
+  it gives up the main role, then its queue closes in one swap. What was queued
+  is dropped unrun on the ending thread, outside any lock (#3394); what is sent
+  later is refused and dropped with a warning (#3201, #3421). Its parked callbacks
+  and timers are thread-local and go with it, and a scheduled timer that comes due
+  finds the thread gone and is skipped. A load, a request or a worker still
+  running finishes; its answer is dropped, unless another document waits for the
+  same picture. Each interface thread has a serial no other shares, checked with
+  the tag, so a thread that takes a reused tag never gets the ended one's work.
+- **`HostThread`** (`reactive/host_thread.rs`) is `Copy + Send`. rinch's own
+  answers use one taken where the work started: timers, `spawn_local` wakes,
+  `rinch_http`, `rinch_ws`, `rinch::worker`, clipboard reads, dropped files, file
+  dialogs, spellcheck, picture loads. **New code that answers from a worker does
+  the same**; `run_on_main_thread` there is a bug on a context's thread.
+- **Process-wide changes** (the system's colour scheme, reduced motion, newly
+  installed fonts, a word added to the dictionary) go to every interface thread:
+  `HostThread::run_on_all`, or `run_on_others` where the calling thread applied
+  it at once (the event loop's `ThemeChanged`).
+- **Registries.** The thread-local ones keyed by bare node id cannot collide
+  *between* threads, having a copy per thread; between contexts on one thread they
+  are keyed by `doc_key` as before (#134). The process-wide ones are keyed by
+  numbers from process-wide counters: `doc_key` (picture loads, reloads), surface
+  ids, timer ids. A picture's load is shared by every document that names it, and
+  each document's own thread is woken (`LiveDocument::home`).
+- **Font defaults** are the thread's own, taken from the process's when a thread
+  first lays out. `App::font_defaults` and `rinch::font::set_font_defaults` set
+  both (`set_process_font_defaults`); a `TestApp` or `rinch_dom`'s
+  `set_font_defaults` sets the thread's only.
+
+**What stays on the main interface thread:** the window's own services, whose
+callbacks are kept there: menus, the tray, hotkeys, notifications, activation
+tokens, `rinch-rtc` peers and media, and `post_remote_delta`. Use them from that
+thread.
+
+**For an interface in a web worker** (not built; the browser services it needs,
+timers, tasks, HTTP and storage, work there since #3896): the context's `update`
+is one step that returns, timers there fire on the thread that armed them, and
+nothing above waits. The picture store, the render-surface registry's shared
+parts and the image-scheme table still use mutexes, held briefly and never
+contended while a page has one thread; a build with shared memory has to look at
+those first.
+
+What an app with one interface thread pays: a `send` reads two atomics more and
+allocates one queue entry; a surface's frame tries an empty waker slot. Pins:
+`rinch-core/tests/interface_threads_3895.rs` (routing, wakes, thread exit, the
+single-thread order), `rinch/tests/interface_threads_3895.rs` (a window's thread
+and a context's, end to end), `rinch-core/tests/it/host_threads_2778.rs`,
+`main_thread::ended_host_tests`, `rinch/tests/it/testing_host_thread_3201.rs`,
+`rinch/tests/testing_parallel_send_registered_2778.rs`.
 
 **A wake asks for a frame only when the document has something to draw**
 (#2608). After `proxy_wake_up`'s drain (and `monitors_changed`'s outputs
@@ -681,13 +682,10 @@ nobody may call) until the next `on_event`. `next()` keeps a list of wakers,
 all woken per event. `Worker::spawn` inside a worker (`is_worker()`) returns an
 already-ended worker holding one `Error`: on the web the app's start function
 re-runs in every instance and would otherwise spawn itself recursively. A
-worker thread and a worker instance call `rinch_core::task::__enter_worker_context`
-(desktop: at thread start; web: in `__rinch_worker_run`), after which
-`spawn_local`, `set_timeout` and `set_interval` panic (`refuse_in_worker`) — nothing drives
-tasks or timers there (on the desktop the task table and timer queue are the
-UI thread's; a web worker instance has no `window`, so even an
-`install_web_runtime` the app's start function re-runs there schedules
-nothing).
+desktop worker thread calls `rinch_core::task::__enter_worker_context` at its
+start, after which `spawn_local`, `set_timeout` and `set_interval` panic
+(`refuse_in_worker`): nothing drives tasks or timers there, and making the thread
+an interface thread would change what `run_on_main_thread` means in a handler.
 A startup failure on the web is reported from a `queueMicrotask`, not a rinch
 task: before the web runtime is installed (the first mount, a
 `RinchContext`, or `install_web_runtime`) no task scheduler is installed. Ending unlists the id first, so a reply already on its way is
@@ -721,11 +719,153 @@ decodes and calls the handler. Bytes travel as transferred `ArrayBuffer`s; a
 decode failure posts `{rinchError}`, a thrown call (a panic traps the instance)
 or a failed start posts `{rinchFailed}` and closes the worker, and the worker's
 `error` event (the loader itself refused, e.g. by a CSP without `blob:`) is
-`Failed` too. `terminate` is `Worker.terminate()`: Firefox stops a busy
-worker at once, Chrome after its ~2 s forcible-termination delay (measured: a
-1.5 s busy loop runs to its end, a 5 s one does not). Pins:
+`Failed` too. The loader listens to its own `error` event as well, for a panic in
+a timer or task a handler left (below): it closes the worker there and then, so
+nothing more runs in the trapped instance while the page hears of it. `terminate`
+is `Worker.terminate()`: Firefox stops a busy worker at once, Chrome after its
+~2 s forcible-termination delay (measured: a 1.5 s busy loop runs to its end, a
+5 s one does not). Pins:
 `crates/rinch/tests/main_thread/worker_1772.rs` (desktop), `crates/rinch-web/tests/it/document/worker_1772.rs`
 (Chrome 155 and Firefox 155; a `BroadcastChannel` shows whether a terminated
 handler reached its end), `crates/rinch-web/tests/it/document/worker_start_failure_1772.rs`
 (a failed start before any mount). CI runs the desktop file through its own
 line in the feature-gated step (`[[test]] required-features = ["worker"]`).
+
+**Browser services in a web worker (#3896).** `__rinch_worker_run` calls
+`install_worker_scheduling` before the first message: the timer, yield and task
+backends, not the poll drain (an app that polls signals there calls
+`install_web_runtime`). It installs the scheduler with
+`task::set_scheduler_for_new_tasks`, which leaves waiting tasks waiting: the
+app's start function has run in the instance, its mount returned early, and a task
+it spawned for the page must not run once more in every worker. For the same
+reason `install_web_runtime` does nothing in an instance before its first message
+(`starting_a_worker`, which reads the loader's mark, below): a page with no root
+calls it in its start function, and the timers armed there are the page's.
+`rinch-http` and `rinch-storage` read the mark too and answer with an error until
+then, since `fetch` runs on wasm-bindgen's own task queue: a POST in the start
+function would otherwise be sent again by every worker.
+
+That queue is microtasks, and so is what follows the loader's `await init`: a
+message already waiting could run, and set `started`, before a request the start
+function had made was looked at. So the loader waits for a browser task
+(`setTimeout`) between `init` and the first message. Every microtask has run by
+then, so an `async` start function has got as far as its first wait for the
+browser. After such a wait (a timer, a response) its code may resume when messages
+are being handled, and nothing tells it from what a handler left behind: it is not
+refused, and an app leaves it out with `is_worker()`.
+
+- **HTTP** (`rinch-http/src/wasm.rs`) takes `fetch` from the global scope. The
+  loader leaves `self.__rinchWorkerScope = { base, started }`: the page's
+  `document.baseURI`, and whether a message has come (`mark_started`).
+  `absolute_url` resolves against `base`: the worker's own is its `blob:` URL,
+  against which no relative URL resolves. The loader, `rinch-http`,
+  `rinch-storage` and `web_runtime` agree on that name; the crates share no code.
+- **`fetch_stream`** is in `rinch-http/src/stream.rs`, a backend per target.
+  Web: a `ReadableStreamDefaultReader`, and an `AbortController` aborted by a
+  drop. The pending read lives in the body, not in `chunk`'s future, so a dropped
+  `chunk` loses nothing. Native: a thread per request and a queue of four pieces
+  of 64 KiB; the thread waits for room, never the reader's thread, and the waker
+  is called outside the lock. The end is told by a drop guard, so a panic there is
+  an error and not a wait for ever.
+- **A request's limits** (#3937: `redirects`, `timeout`, `max_response_bytes`,
+  `public_addresses_only`). A request with none takes the code path it always
+  took. `public_addresses_only` is a security boundary: read
+  `rinch-http/src/address.rs` and `src/native/dial.rs` whole before changing
+  either, and `ureq`'s changes before raising the end of its version range (both
+  rest on `ureq::unversioned`). Run the crate's tests with the first and the
+  last version of the range (`cargo update -p ureq --precise …`).
+  - *Native*, `src/native/limited.rs`: redirects are followed there, one `ureq`
+    request per step with `max_redirects(0)`, on the same agents, so the cookies
+    are shared (a jar cannot be copied: it does not tell a cookie's host).
+    Each address is parsed first, because `ureq`'s jar panics on one that `url`
+    refuses (`http://1.2.3.256/`). A request without limits has its own
+    address parsed too, but still panics on one in a `Location` (#3941):
+    `ureq` reads the next address's cookies before it calls our resolver or
+    connector, and its middleware runs once, not per redirect.
+  - `dial.rs` is the agent's resolver and connector. A thread-local says how the
+    request running on this thread connects (`Agent::run` resolves and connects
+    on its caller's thread). With a time limit or public addresses only it is a
+    TCP connection of our own: the check stands right before the connect, on
+    the address connected to; each read and write waits until an absolute
+    deadline, where `ureq` passes a span that TLS starts anew for every read;
+    and it never enters the pool, nor is one taken from it (`max_idle_age(0)`,
+    `is_open() == false`; `ureq` drops the idle connections to that host it
+    passes over, so the next ordinary request makes a new one). A request with its own configuration but no
+    thread-local fails: its limits were lost.
+  - A public address of this machine, or in its own IPv6 /64, is refused as
+    well (`is_nearby`): connecting a UDP socket, which sends nothing, tells the
+    source address the system would use. No answer means no connection. An IPv4
+    address inside the IPv6 one (`ipv4_inside`) is asked about as well; there
+    "no route" means yes, since a machine has a way to its own addresses.
+  - The name lookup runs on a helper thread, left behind at the deadline.
+  - Dropping a stream ends such a request's wait (`interrupt.rs`): the
+    lookup's by a message, and on the connection, TLS included, by
+    `shutdown`. A connect in progress cannot be ended: it stops at the
+    deadline or when the system gives up (about two minutes on Linux), and
+    the thread with it. A request with only the other two limits has the
+    built-in 60 seconds, as one without.
+  - `test_net.rs` gives the unit tests names and public addresses. It is
+    `cfg(test)` of this crate, so no app's build can have it.
+  - *Web*, `src/wasm/limits.rs`: any limit takes the streaming path. Redirects
+    use `redirect: "manual"`, whose answer has the type `opaqueredirect`;
+    `"error"` fails like any network error. The time limit is a `setTimeout`
+    that aborts and leaves a flag, so its `AbortError` is not taken for another; the
+    clock is asked too whenever a piece arrives, since a page in the background
+    has its timers held back.
+- **Storage** stays IndexedDB. It is the only storage a worker has that the page
+  shares, a transaction is atomic across both, and a failed write is an error;
+  `localStorage` is missing in workers and blocks the page. The `Settle` future
+  detaches its event handlers on drop: an event reaching a dropped closure
+  throws, and an uncaught error ends a worker.
+- **The end.** `Worker.terminate()` and `close()` discard the instance's timers,
+  microtasks and requests, so rinch keeps no list. No destructor runs.
+- **Shared memory** (`+atomics`): each thread has its own tables, timers and
+  scheduler (thread-locals), and none of this takes a lock. Not covered: a task
+  woken from *another* wasm thread runs the waking thread's scheduler, which
+  looks for the task in the wrong table (#3907).
+
+Pins: `rinch-web/tests/it/document/worker_services_3896.rs` and
+`worker_start_tasks_3896.rs` (the real loader, on glue given an `async` start
+function), `rinch-storage/tests/idb_worker.rs`,
+`rinch-http/tests/it/stream_3896.rs`; the limits in
+`rinch-http/tests/it/limits_3937.rs`, `src/native/tests.rs`,
+`src/address/tests.rs` and `rinch-web/tests/it/document/http_limits_3937.rs`.
+
+## App callbacks run untracked (#285, #931, #943)
+
+Moved from `CLAUDE.md` on 2026-12-17, when that file was cut to the 8 KB limit (`~/.claude/rules/context-files.md`); a code comment or test that cites one of these CLAUDE.md section names means the section here.
+
+**Every app-callback `invoke` runs untracked** (`Callback`, `ValueCallback`,
+`InputCallback`, `FileDropCallback`, `ScrollCallback`; issue #285): called from
+inside a component's own effect, the handler's signal reads subscribe no effect
+at any nesting depth (`reactive::untracked_handler`; since #3047 plain
+`untracked` hides every observer too, as each effect run and memo recompute is
+its own tracking frame).
+Batching and flushing are unchanged. So `onchange.invoke(v)` in a coordinating
+effect needs no hand-written `untracked`. **The other synchronously-run app
+callbacks go through the same function** (issue #931): the editor's `Hook::invoke`
+(`on_change`/`on_selection_change`/`on_caret_moved`/`on_key`) and its
+`on_link_click`/`on_link_hover`; the child observers (`dom::late_child::notify`,
+reached from inside every `for`/`if`/component-re-render effect); the selection
+and selection-sync callbacks; `dispatch_dismiss`; `Drag::cancel`'s `on_cancel`
+(which #942's superseding `Drag::start` also reaches); and the keyboard and paste
+interceptors (`dispatch_keyboard_event` / `dispatch_paste_event` are public).
+`rinch_core::untracked_handler` is public for any new slot that stores an app's
+callback — use it there, not `untracked`. Not wrapped, because nothing reaches
+them from inside an effect: the focus-registry callbacks and menu callbacks
+(both `pub(crate)`, run by the runtime from events or the deferred focus work),
+and Drag's `on_move`/`on_end` (pointer events). **Editor plugin code runs
+untracked too** (issue #943), by a different route: `EditorHandle`'s core guards
+(`CoreGuard`, `CoreMutGuard`) hold a `rinch_core::reactive::suspend_tracking()`
+guard — `untracked_handler` as a value — for as long as the core is borrowed, so
+`Plugin::apply`, `init_state`, `decorations` (the view's diff), `handle_paste`, a
+plugin's command (`command` and `can_run` alike) and an input rule are untracked
+wherever the handle itself runs them, including through `add_plugin`, a load and
+`collab_receive`; the two constructors wrap `EditorState::create` and the first
+projection in `untracked_handler`. A new internal site under the guard needs
+nothing. The collaboration `outbound` sink runs under the same guard and wraps
+itself in `untracked_handler` as well (#948). Deliberately **not** untracked: the
+`EditorHandle::update` `build` closure, the caller's own code — `dispatch_inner`
+lifts the suspension for that closure alone, so plugin code *it* calls
+(`update(|s| { s.apply(..); … })`) is tracked as the caller's. The guard type
+`TrackingSuspended` is `!Send`/`!Sync`: the tracking state it releases is thread-local.

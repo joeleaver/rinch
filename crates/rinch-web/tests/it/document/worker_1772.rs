@@ -240,8 +240,9 @@ async fn a_panic_ends_the_worker() {
     assert!(worker.is_ended());
 }
 
-fn uses_spawn_local(_: String, _: &Replies<String>) {
-    spawn_local(async {});
+fn uses_spawn_local(text: String, replies: &Replies<String>) {
+    let replies = replies.clone();
+    spawn_local(async move { replies.send(text) });
 }
 
 fn spawns_a_worker(_: String, replies: &Replies<String>) {
@@ -250,18 +251,14 @@ fn spawns_a_worker(_: String, replies: &Replies<String>) {
 }
 
 #[page_test]
-async fn spawn_local_in_a_handler_refuses_loudly() {
+async fn spawn_local_works_in_a_handler() {
     let _root = mount_page();
     let worker = Worker::<String, String>::spawn(uses_spawn_local);
     let got = collect(&worker);
     worker.send("go".into());
     assert!(wait_for(|| !got.borrow().is_empty()).await);
-    assert!(
-        matches!(&got.borrow()[0], WorkerEvent::Error(_)),
-        "{:?}",
-        got.borrow()
-    );
-    assert!(worker.is_ended(), "a panic ends the worker");
+    assert_eq!(*got.borrow(), vec![msg("go")]);
+    assert!(!worker.is_ended());
 }
 
 #[page_test]

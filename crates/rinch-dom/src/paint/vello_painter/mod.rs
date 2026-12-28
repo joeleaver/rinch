@@ -32,6 +32,7 @@ macro_rules! route {
 
 #[macro_use]
 mod dispatch;
+mod erase;
 mod flatten;
 mod glyphs;
 mod painter_impl;
@@ -50,6 +51,8 @@ pub struct VelloPainter {
     slicing: Option<Slicing>,
     /// See [`Self::node_starts`].
     node_starts: std::collections::HashMap<crate::node::RawNodeId, usize>,
+    /// See [`Self::refused_splits`].
+    refused: Vec<super::painter::RefusedSplit>,
     /// See [`Self::blocked_splits`].
     blocked: Vec<super::slicing::BlockedSplit>,
     /// This scene holds a layer that blends with its backdrop (grayscale's
@@ -66,6 +69,9 @@ pub struct VelloPainter {
     /// and the region drawing is confined to with it open: see
     /// [`Painter::push_clip`] here.
     open: Vec<OpenLayer>,
+    /// The scenes beneath the open clips, outermost first, on a paint that may
+    /// erase: see [`erase`]. Empty on any other.
+    beneath: Vec<erase::Beneath>,
     /// The render target tiles are counted inside: see [`Self::set_tile_target`].
     tile_target: Rect,
     /// How many of `open` are layers, not clips: subpixel (LCD) text is drawn
@@ -230,11 +236,13 @@ impl VelloPainter {
             scene: Scene::new(),
             slicing: None,
             node_starts: Default::default(),
+            refused: Vec::new(),
             blocked: Vec::new(),
             reads_backdrop: false,
             coarse_curves: false,
             routing: false,
             open: Vec::new(),
+            beneath: Vec::new(),
             tile_target: EVERYWHERE,
             layers_open: 0,
             subpixel_text: true,
@@ -411,6 +419,12 @@ impl VelloPainter {
     /// count only grows through a paint. Filled by [`Self::take_slices`].
     pub fn node_starts(&self) -> &std::collections::HashMap<crate::node::RawNodeId, usize> {
         &self.node_starts
+    }
+
+    /// The surfaces painted in the scene since [`Painter::reset`] that were
+    /// offered through [`Painter::split_surface`], and why.
+    pub fn refused_splits(&self) -> &[super::painter::RefusedSplit] {
+        &self.refused
     }
 
     /// The surfaces the last sliced frame left in the scene because their

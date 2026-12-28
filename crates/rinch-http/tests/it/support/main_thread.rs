@@ -40,3 +40,20 @@ pub fn init() {
 pub fn pump() {
     drain_main_callbacks();
 }
+
+/// What comes through `rx`, with this thread playing the runtime until then.
+#[track_caller]
+pub fn pumped<T>(rx: &std::sync::mpsc::Receiver<T>) -> T {
+    let began = std::time::Instant::now();
+    loop {
+        pump();
+        if let Ok(it) = rx.try_recv() {
+            return it;
+        }
+        assert!(
+            began.elapsed() < std::time::Duration::from_secs(20),
+            "nothing came"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+}

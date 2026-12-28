@@ -167,7 +167,7 @@ fn x11_hints_land_on_the_window() {
             .unwrap();
     }
 
-    x11::set_hints_on(&conn, xid, true, true, true).unwrap();
+    event_host::platform::x11::set_hints_on(&conn, xid, true, true, true).unwrap();
 
     let hints = WmHints::get(&conn, xid).unwrap().reply().unwrap().unwrap();
     assert_eq!(hints.input, Some(false));
@@ -326,7 +326,7 @@ fn x11_overlay_windows_on_a_real_server() {
         );
         assert!(!a.visible, "created hidden");
         let overlay: Arc<dyn Window> = Arc::from(el.create_window(a).unwrap());
-        x11::set_hints(
+        event_host::platform::x11::set_hints(
             &*overlay,
             steps.x11_no_input,
             steps.x11_skip_taskbar,

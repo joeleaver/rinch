@@ -52,6 +52,7 @@ fn window(viewport_name: &'static str) -> Window {
         root.append_child(&wrap);
         let node = RenderSurface {
             surface: Some(mounted.clone()),
+            ..Default::default()
         }
         .render(scope, &[]);
         rinch_core::show::show_dom(

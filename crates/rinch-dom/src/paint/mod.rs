@@ -96,10 +96,10 @@ pub(crate) use svg::{
 };
 pub(crate) use text::LayeredSpans;
 pub use text::paints_in_own_entry;
-pub(crate) use text::take_span_line_visits;
 use text::*;
 pub use text::{inline_box_reach, inline_element_at, inline_element_at_where};
 pub use text::{set_reference_text_walk, take_text_glyphs_collected, take_text_line_walks};
+pub(crate) use text::{take_held_box_visits, take_span_line_visits};
 pub use text_shadow::{
     TAP_GLYPH_BUDGET, TAP_GLYPHS_PER_SHADOW, clear_text_shadow_cache, force_tapped_text_shadows,
     text_shadow_scratch_size,
@@ -142,7 +142,7 @@ use sequence_scopes::*;
 use surface_frames::*;
 pub use surface_frames::{
     has_surface_gpu_images, set_host_texture_images, set_paint_order_watch, set_surface_gpu_images,
-    set_surface_pixels,
+    set_surface_pixels, set_surface_split_ids,
 };
 pub use transform_compose::compose_node_transform;
 pub(crate) use transform_compose::compose_transform_parts;
@@ -221,12 +221,18 @@ thread_local! {
     /// (#1865, video on the GPU window), by `data-viewport` name: the id the
     /// split slice is keyed by.
     static VIEWPORT_SPLIT_IDS: RefCell<Option<HashMap<String, usize>>> = const { RefCell::new(None) };
+    /// The `RenderSurface`s whose CPU frames this paint may split out of the
+    /// scene (#3894), by surface id.
+    static SURFACE_SPLIT_IDS: RefCell<Option<HashSet<usize>>> = const { RefCell::new(None) };
     /// The `GameViewport`s this paint may split out of the scene as base
     /// layers (#1866, the GPU window), by `data-viewport` name.
     static BASE_VIEWPORTS: RefCell<Option<HashMap<String, BaseViewport>>> = const { RefCell::new(None) };
     /// A base viewport in [`BASE_VIEWPORTS`] was cleared in the scene this
     /// paint instead (its split refused): see [`take_base_refused`].
     static BASE_REFUSED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// This paint may erase a viewport's box in the scene: see
+    /// [`viewport_frames::erases_expected`].
+    static ERASES_EXPECTED: Cell<bool> = const { Cell::new(false) };
     /// Every punching viewport is a base layer with no game of its own: the
     /// embed overlay, whose host draws the game (#1866).
     static BASES_WITHOUT_GAME: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -286,11 +292,16 @@ thread_local! {
 
 /// Add the inline-ink walks' (span, line) visits made on this thread since
 /// the last fold — by this paint, and by the damage computed for it — to
-/// `tree`'s `inline_span_line_visits` counter.
+/// `tree`'s `inline_span_line_visits` counter, and the held boxes they read
+/// to its `inline_held_box_visits`.
 pub(crate) fn fold_span_line_visits(tree: &NodeTree) {
     tree.perf.add(
         crate::perf::Counter::InlineSpanLineVisits,
         text::take_span_line_visits(),
+    );
+    tree.perf.add(
+        crate::perf::Counter::InlineHeldBoxVisits,
+        text::take_held_box_visits(),
     );
     tree.perf.add(
         crate::perf::Counter::TextLinesCulled,

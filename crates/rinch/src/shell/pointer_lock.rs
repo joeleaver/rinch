@@ -9,10 +9,12 @@
 //! Wayland's relative-pointer, Windows raw input, macOS deltas), which the
 //! cursor's position does not clamp.
 
+use std::cell::Cell;
 use std::sync::Weak;
 
 use winit::window::{CursorGrabMode, Window};
 
+use super::event_host::{ask_window, on_window, raw};
 use crate::window::{PointerLockError, PointerLockHost, PointerLockMode, PointerLockTarget};
 
 /// The two calls a pointer lock makes on a window, apart so a test can stand
@@ -72,6 +74,35 @@ pub(crate) fn ungrab<W: CursorGrab + ?Sized>(window: &W) {
     window.show_cursor(true);
 }
 
+thread_local! {
+    /// The last change of the lock this interface knows of, where the lock is
+    /// the event thread's (`event_host/raw.rs`).
+    static KNOWN: Cell<u64> = const { Cell::new(0) };
+}
+
+/// A test has a new event thread, which counts from the start.
+#[cfg(test)]
+pub(crate) fn forget_changes() {
+    KNOWN.with(|k| k.set(0));
+}
+
+/// The event thread changed the lock (change `serial`): record it, unless
+/// something newer is known. `now` is the surface that has it, and how.
+pub(crate) fn changed_by_event_thread(serial: u64, now: Option<(usize, PointerLockMode)>) {
+    if serial <= KNOWN.with(Cell::get) {
+        return;
+    }
+    KNOWN.with(|k| k.set(serial));
+    let shown = match now {
+        Some((surface, mode)) => crate::render_surface::adopt_pointer_lock(surface, mode),
+        None => crate::window::pointer_lock_changed(None),
+    };
+    // The surface went while the grant was on its way.
+    if !shown {
+        raw::unlock(serial);
+    }
+}
+
 /// The main window's host. Holds the window weakly: the shell owns it, and
 /// replaces this host (or removes it) whenever it makes or drops one.
 pub(crate) struct WindowPointerLock {
@@ -86,12 +117,23 @@ impl PointerLockHost for WindowPointerLock {
         // An element's lock grabs for the whole window: the OS has no
         // narrower grab, and the element only decides how long it lasts.
         let window = self.window.upgrade().ok_or(PointerLockError::Unsupported)?;
-        grab(&*window).map(Some)
+        if let Some(id) = raw::routed_window(&*window) {
+            let (mode, serial) = raw::lock(id, crate::pointer_lock::asking_surface())?;
+            KNOWN.with(|k| k.set(serial));
+            return Ok(Some(mode));
+        }
+        // The whole grab in one round trip: focus, modes and cursor.
+        ask_window(&*window, grab)
+            .unwrap_or(Err(PointerLockError::Unsupported))
+            .map(Some)
     }
 
     fn unlock(&mut self) {
         if let Some(window) = self.window.upgrade() {
-            ungrab(&*window);
+            if raw::routed_window(&*window).is_some() {
+                return raw::unlock(KNOWN.with(Cell::get));
+            }
+            on_window(&*window, ungrab);
         }
     }
 }

@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use rinch::menu::{Menu, MenuItem};
 use rinch::prelude::*;
-use rinch::tray::TrayIconBuilder;
+use rinch::tray::{TrayIcon, TrayIconBuilder};
 use rinch_tabler_icons::{TablerIcon, TablerIconStyle, render_tabler_icon};
 use ui_zoo::{
     init_all_sections, nav_links, overlays_demo_overlays, section_content, theme_controls,
@@ -160,35 +160,41 @@ fn build_app(
     }
 }
 
+/// The tray icon. The tray is a feature of the showcase, not a requirement:
+/// without one (no D-Bus session, a broken tray host) the zoo still starts
+/// (#2474).
+fn tray_icon() -> Option<TrayIcon> {
+    let menu = Menu::new()
+        .item(MenuItem::new("Show Window").on_click(show_current_window))
+        .separator()
+        .item(MenuItem::new("Quit").on_click(close_current_window));
+    TrayIconBuilder::new()
+        .with_tooltip("UI Zoo")
+        .with_icon_png(include_bytes!("../../../rinch-icon.png"))
+        .expect("failed to load tray icon")
+        .with_menu(menu)
+        .build()
+        .inspect_err(|e| eprintln!("ui-zoo: no tray icon: {e}"))
+        .ok()
+}
+
+/// `--interface-thread` gives the interface a thread of its own (#3893).
+/// Everything of the zoo is made on that thread, so it is the same either way.
 fn main() {
-    // Create signals in main() so menu callbacks can reference them.
+    if std::env::args().any(|a| a == "--interface-thread") {
+        rinch::run_on_interface_thread(zoo);
+    } else {
+        zoo().run();
+    }
+}
+
+fn zoo() -> App<impl FnOnce(&mut RenderScope) -> NodeHandle + 'static> {
+    // Create signals here so menu callbacks can reference them.
     // Signal is Copy, so these can be captured by both menus and the app closure.
     let current_section = Signal::new(0_usize);
     let primary_color = Signal::new("blue");
     let default_radius = Signal::new("md");
     let dark_mode = Signal::new(false);
-
-    // ── System tray ──────────────────────────────────────────────────────
-    let tray_menu = Menu::new()
-        .item(MenuItem::new("Show Window").on_click(show_current_window))
-        .separator()
-        .item(MenuItem::new("Quit").on_click(close_current_window));
-
-    // The tray is a feature of the showcase, not a requirement: without one
-    // (no D-Bus session, a broken tray host) the zoo still starts (#2474).
-    let _tray = match TrayIconBuilder::new()
-        .with_tooltip("UI Zoo")
-        .with_icon_png(include_bytes!("../../../rinch-icon.png"))
-        .expect("failed to load tray icon")
-        .with_menu(tray_menu)
-        .build()
-    {
-        Ok(tray) => Some(tray),
-        Err(e) => {
-            eprintln!("ui-zoo: no tray icon: {e}");
-            None
-        }
-    };
 
     // ── Native menu bar ──────────────────────────────────────────────────
 
@@ -324,6 +330,9 @@ fn main() {
     rinch::setup_theme_css(&theme);
 
     App::new(move |scope| {
+        // Kept for as long as the app runs, and dropped on its own thread.
+        let tray = tray_icon();
+        scope.on_cleanup(move || drop(tray));
         build_app(
             current_section,
             primary_color,
@@ -335,5 +344,4 @@ fn main() {
     .window_props(window_props)
     .theme(theme)
     .menu(menus)
-    .run();
 }

@@ -26,7 +26,7 @@ struct Fixture {
 }
 
 /// `#field` (a text field), then:
-/// - `#row` (`tabindex=0`) holding `#dis`, a disabled `<button>` with a handler;
+/// - `#row` (`tabindex=0`) holding `#dis`, a disabled `<button>` with a handler (which never runs);
 /// - `#cerow` (`tabindex=0`) holding `#cef`, a `contenteditable=false` span with a handler;
 /// - `#ce` (`contenteditable`) holding `#cespan`, a span with a handler;
 /// - `#bar` (`data-nofocus`, with a handler) holding `#nfin`, a text field.
@@ -153,19 +153,28 @@ fn press(el: &web_sys::Element) -> web_sys::PointerEvent {
 }
 
 /// Finding 2: Chrome 155 (trusted press on a twin with no rinch) focuses the
-/// `tabindex` row when the press lands on a disabled button inside it; the
-/// PR stops its walk at the disabled button, whose `focus()` is refused.
+/// `tabindex` row when the press lands on a disabled button inside it.
+///
+/// Since #3772 rinch runs no handler for that press: Chrome and Firefox send
+/// no `click` for a press on a disabled control, so the button's handler
+/// never runs. With nothing run, rinch leaves the press to the browser (it
+/// prevents a press's default only when a handler ran), and the browser's
+/// own focus change is the one Chrome 155 measured. A synthetic press gets no
+/// browser focus, so what is pinned here is that the press is left alone.
 #[page_test]
-fn a_press_on_a_disabled_button_in_a_tabindex_row_focuses_the_row() {
+fn a_press_on_a_disabled_button_in_a_tabindex_row_is_left_to_the_browser() {
     let f = mount();
     f.focus_field();
-    press(&by_id("dis"));
-    assert_eq!(
-        *f.log.borrow(),
-        ["dis"],
-        "positive control: the handler ran"
+    let ev = press(&by_id("dis"));
+    assert!(
+        f.log.borrow().is_empty(),
+        "a disabled button's handler never runs (#3772): {:?}",
+        f.log.borrow()
     );
-    assert_eq!(active_id(), "row");
+    assert!(
+        !ev.default_prevented(),
+        "nothing ran, so the browser's focus change is not cancelled"
+    );
     f.teardown();
 }
 

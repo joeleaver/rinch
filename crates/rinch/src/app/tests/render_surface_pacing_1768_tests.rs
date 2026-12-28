@@ -52,6 +52,7 @@ fn a_hidden_captured_surface_is_not_run_and_asks_for_no_paint() {
         // so the component (and its registration) outlives every hide.
         let node = RenderSurface {
             surface: Some(mounted.clone()),
+            ..Default::default()
         }
         .render(scope, &[]);
         rinch_core::show::show_dom(

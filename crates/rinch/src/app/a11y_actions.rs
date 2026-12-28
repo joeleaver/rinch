@@ -20,6 +20,15 @@ impl RinchApp {
         })
     }
 
+    /// Whether `node_id` is still in the document, enabled or not: what a
+    /// `ScrollIntoView` needs (#3773), since Chrome scrolls a disabled
+    /// control into view as readily as an enabled one.
+    pub(crate) fn a11y_node_present(&self, node_id: u64) -> bool {
+        self.doc
+            .as_ref()
+            .is_some_and(|doc| doc.borrow().tree.get(node_id).is_some())
+    }
+
     /// [`Self::a11y_target_live`] for a `Click`, by the rules the tree
     /// offered it by (`rinch_a11y::click_is_live`): Chrome's disabled state,
     /// and no disabled control between the node and the handler. Not rinch's

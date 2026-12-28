@@ -39,6 +39,12 @@ impl Harness {
         let mut doc = RinchDocument::new();
         let body = doc.body();
         doc.set_inner_html(body, html);
+        // Each `data-rid` in the markup names a live handler, as an app's
+        // do: the tree offers `Click` only through a registered one (#3770).
+        for n in doc.query_selector_all("[data-rid]") {
+            let id = live_handler();
+            doc.set_attribute(n, "data-rid", &id);
+        }
         doc.resolve_layout(W, H);
         doc.tree.enable_a11y_changes();
         let mut a11y = A11yTree::new(&doc.tree);
@@ -176,15 +182,41 @@ impl Harness {
         out
     }
 
+    /// Set an attribute. A `data-rid` gets a live handler of its own, as
+    /// the markup's do (`value` is not read).
     pub fn set_attr(&mut self, sel: &str, name: &str, value: &str) {
         let n = self.dom(sel);
-        self.doc.set_attribute(n, name, value);
+        if name == "data-rid" {
+            self.doc.set_attribute(n, name, &live_handler());
+        } else {
+            self.doc.set_attribute(n, name, value);
+        }
+    }
+
+    /// Free the click handler `sel`'s `data-rid` names, as disposing its
+    /// scope does, leaving the attribute behind (a stale `data-rid`).
+    pub fn free_handler(&mut self, sel: &str) {
+        let node = self.by_selector(sel);
+        let id = self
+            .doc
+            .tree
+            .get(node)
+            .and_then(|n| n.attributes().get("data-rid"))
+            .and_then(|v| v.parse::<usize>().ok())
+            .unwrap_or_else(|| panic!("{sel} has no data-rid"));
+        rinch_core::events::unregister_handler(rinch_core::events::EventHandlerId(id));
     }
 
     pub fn set_text(&mut self, sel: &str, text: &str) {
         let n = self.dom(sel);
         self.doc.set_text_content(n, text);
     }
+}
+
+/// A newly registered click handler that does nothing, as a `data-rid`
+/// value.
+fn live_handler() -> String {
+    rinch_core::events::register_handler(std::rc::Rc::new(|| {})).to_string()
 }
 
 fn collect<'a>(node: Node<'a>, role: Role, out: &mut Vec<Node<'a>>) {

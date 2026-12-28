@@ -125,27 +125,48 @@ fn mvar_moved_ascent_and_x_height_are_rounded_to_whole_units() {
     assert_eq!(opsz(30.0).x_height, Some(569.0 / 1000.0), "568.75");
 }
 
-/// An OS/2 height is scaled as it is. A vertical query has no horizontal
-/// advances.
+/// An OS/2 height is its whole font units times the scale, unrounded. A
+/// vertical query has no horizontal advances.
 #[test]
 fn scaling_keeps_os2_heights_unrounded() {
-    let m = EmMetrics {
-        x_height: Some(0.546),
-        cap_height: Some(0.7275),
-        has_x: true,
-        measured: None,
-        zero_advance: Some(0.6309),
-        ic_width: None,
-        ascent: 0.96,
-        units_per_em: 2048,
-        descent: 0.24,
-        line_gap: 0.0,
-    };
+    let m = inter_like();
     let at = super::size_adjust::Used::Computed(16.0);
     let f = scale(&m, at, 1.0, false);
-    assert_eq!(f.x_height, Some(Length::new(0.546 * 16.0)));
-    assert_eq!(f.cap_height, Some(Length::new(0.7275 * 16.0)));
+    assert_eq!(f.x_height, Some(Length::new(1118.0 * (16.0 / 2048.0))));
+    assert_eq!(f.cap_height, Some(Length::new(1490.0 * (16.0 / 2048.0))));
     assert_eq!(scale(&m, at, 1.0, true).zero_advance_measure, None);
+}
+
+/// Inter's x-height, cap height and `0` advance, in ems.
+fn inter_like() -> EmMetrics {
+    EmMetrics {
+        x_height: Some(1118.0 / 2048.0),
+        cap_height: Some(1490.0 / 2048.0),
+        has_x: true,
+        measured: None,
+        zero_advance: Some(1292.0 / 2048.0),
+        ic_width: None,
+        ascent: 1984.0 / 2048.0,
+        units_per_em: 2048,
+        descent: 494.0 / 2048.0,
+        line_gap: 0.0,
+    }
+}
+
+/// With no adjustment the units are read at Chrome's sizes too (#3847):
+/// 10.11px is 10.10 in whole hundredths (`10.11 * 100` is 1010.99994 in
+/// `f32`), the face set at 10.09375px. Chrome 159's `10ch` of Inter there is
+/// 4075/64 px, `FreeType`'s linear advance (the hmtx fraction of 10.11px
+/// gives 4081/64), and its `10ex` 4/64 px under the fraction of 10.11px.
+#[test]
+fn an_unadjusted_face_reads_its_units_at_chromes_sizes() {
+    let m = inter_like();
+    let f = scale(&m, super::size_adjust::Used::Computed(10.11), 1.0, false);
+    assert_eq!(f.x_height, Some(Length::new(1118.0 * (10.1 / 2048.0))));
+    assert_eq!(f.ascent, Length::new(1984.0 * (10.1 / 2048.0)));
+    let ch = f.zero_advance_measure.unwrap().px();
+    assert_eq!(ch, parley::style::freetype_advance(1292.0, 2048, 10.1));
+    assert_eq!((f64::from(ch * 10.0) * 64.0).floor(), 4075.0);
 }
 
 /// Under a `font-size-adjust` the heights are read at the effective size

@@ -1324,6 +1324,28 @@ fn recorder() -> NodeHandle {
   (`rinch::window::presentation()` answers `Unsupported` there). Nor on the web,
   Android or in a native embed, where the host owns the frame.
 
+### From the presenter thread
+
+With [`App::presenter_thread`](game-engine.md#while-the-interface-is-busy-presenter_thread) the
+handler above gets a copy of each frame, on the UI thread, and misses frames while that is busy. A
+handler that is `Send` can run on the presenter thread instead, on every frame the window shows and
+with no copy made for it:
+
+```rust
+use rinch::window::on_frame_composited_on_presenter;
+
+let recording = on_frame_composited_on_presenter(move |frame| {
+    // The same `CompositedFrame`, before it is presented.
+});
+```
+
+- **The same in the rest:** the main window only, the same frame, owned by the component it is
+  registered in or by the `FrameSubscription`, which can be cancelled from any thread, also by the
+  handler itself. Without a presenter thread it runs where the other form does.
+- **Be quick, and never wait for the UI thread there:** nothing is presented meanwhile. Use
+  `Signal::send` or a channel to tell the interface something.
+- **A panic** in it ends the app, as one on the UI thread does.
+
 ## Overlay Windows
 
 An overlay — a status pill, a HUD, an indicator — sits on top of another
@@ -2446,7 +2468,7 @@ App::new(app)
 
 | `Renderer` | What it does |
 |------------|--------------|
-| `Auto` (default) | Presents on the GPU. When the GPU will not start (no adapter, no surface, no device, or a validation error while setting them up), or the only adapter that can present is a software driver, logs a warning and presents with the software renderer instead |
+| `Auto` (default) | Presents on the GPU. When the GPU will not start (no adapter, no surface, no device, or a validation error or a lost device while setting them up), or the only adapter that can present is a software driver, logs a warning and presents with the software renderer instead |
 | `Gpu` | Presents on the GPU, on whatever adapter can present (a software driver included), and panics when the GPU will not start |
 | `Software` | Presents with the software renderer without touching the GPU |
 

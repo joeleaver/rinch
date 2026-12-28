@@ -282,6 +282,7 @@ fn escape_over_a_surface_tells_the_surface_the_drag_left() {
         );
         let child = RenderSurface {
             surface: Some(mounted.clone()),
+            ..Default::default()
         }
         .render(scope, &[]);
         holder.append_child(&child);

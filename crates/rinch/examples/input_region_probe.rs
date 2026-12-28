@@ -16,6 +16,9 @@
 //!
 //! Both print `READY` on stderr once they have been up for a second.
 
+#[path = "support/probe_run.rs"]
+mod probe_run;
+
 use std::io::BufRead;
 
 use rinch::prelude::*;
@@ -73,21 +76,21 @@ fn overlay() -> NodeHandle {
 
 fn main() {
     match std::env::var("MODE").as_deref() {
-        Ok("under") => App::new(under)
-            .window_props(WindowProps {
+        Ok("under") => probe_run::run(|| {
+            App::new(under).window_props(WindowProps {
                 title: "under".into(),
                 width: 800,
                 height: 600,
                 ..Default::default()
             })
-            .run(),
+        }),
         _ => {
             let region = match std::env::var("REGION").as_deref() {
                 Ok("painted") => InputRegion::Painted,
                 _ => InputRegion::All,
             };
-            App::new(overlay)
-                .window_props(WindowProps {
+            probe_run::run(move || {
+                App::new(overlay).window_props(WindowProps {
                     title: "overlay".into(),
                     transparent: true,
                     input_region: region,
@@ -103,7 +106,7 @@ fn main() {
                     }),
                     ..Default::default()
                 })
-                .run()
+            })
         }
     }
 }

@@ -13,10 +13,13 @@
 
 mod support;
 
+mod delete_body_3942;
 mod fetch_async_1767;
+mod limits_3937;
 mod native_roundtrip;
+mod stream_3896;
 
 #[test]
 fn every_file_is_a_module() {
-    rinch_core::test_program::assert_every_file_is_a_module(env!("CARGO_MANIFEST_DIR"), 5);
+    rinch_core::test_program::assert_every_file_is_a_module(env!("CARGO_MANIFEST_DIR"), 10);
 }

@@ -82,6 +82,7 @@ mod detach_damage_966_tests;
 mod device_pixel_ratio_tests;
 mod devtools_keys_2689_tests;
 mod dir_auto_field_2272_tests;
+mod disabled_click_3772_tests;
 mod disabled_input_tests;
 mod display_props_2207_tests;
 mod dnd_teardown_tests;
@@ -394,6 +395,8 @@ mod scroll_into_view_nested_842_tests;
 mod scroll_into_view_review_2014_tests;
 mod scroll_into_view_tests;
 mod scroll_padding_tests;
+#[cfg(software_shell)]
+mod scroll_range_3928_tests;
 mod scroll_request_no_write_1145_tests;
 #[cfg(feature = "windowing")]
 mod scroll_snap_events_tests;
@@ -427,6 +430,7 @@ mod shared_hit_tests;
 mod single_line_insert_824_tests;
 mod slider_direction_3735_tests;
 mod slider_keys_3667_tests;
+mod slider_overflow_tests;
 #[cfg(feature = "windowing")]
 mod smooth_wheel_2287_tests;
 #[cfg(feature = "windowing")]
@@ -509,3 +513,6 @@ mod window_facts_1770_tests;
 mod window_surfaces_3c_tests;
 #[cfg(feature = "windowing")]
 mod zero_box_overlay_1696_tests;
+
+#[cfg(feature = "gpu-renderer")]
+mod viewport_erase_while_slicing_3927_tests;

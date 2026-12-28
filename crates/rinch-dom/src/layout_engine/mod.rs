@@ -76,6 +76,7 @@ impl RinchDocument {
         let style_before = self.tree.perf.get(Counter::TimeStyleNs);
         self.tree.perf.bump(Counter::LayoutResolves);
         let epoch = self.tree.invalidation.layout_epoch;
+        let shape = self.tree.hit_cache.shape_generation();
         self.resolve_layout_inner(width, height);
         self.align_table_cells();
         // Outside list markers are placed from the finished lines (#1356). An
@@ -88,12 +89,21 @@ impl RinchDocument {
             self.align_table_cells();
             self.place_list_markers();
         }
+        // What the clamp measured, it measured before the cells and the
+        // markers were placed (#3934).
+        if self.tree.hit_cache.shape_generation() != shape {
+            self.tree.out_of_flow.kept_extents.forget_extents();
+        }
+        // Whichever way this pass went, what was written while it was owed is
+        // held to the range it left (`crate::scroll_range`, #3928).
+        self.tree.settle_scroll_writes();
         // The boxes are where this pass put them: snap containers follow
         // their areas (`crate::scroll_snap`; nothing to do without one).
         let snap_owed = std::mem::take(&mut self.tree.scroll.snap_owed);
         if self.tree.invalidation.layout_epoch != epoch || snap_owed {
             self.resnap_after_layout();
         }
+        self.tree.finish_scroll_writes();
         let total = t0.elapsed().as_nanos() as u64;
         let style = self
             .tree
@@ -153,29 +163,8 @@ impl RinchDocument {
         self.tree.drain_deferred_minify();
 
         // Resolve Stylo styles and apply to Taffy nodes (only if dirty)
-        // The nodes a tick moved a `color` / `font-size` sample on (#777,
-        // #787) are restyled by this frame's one cascade.
-        for id in std::mem::take(&mut self.tree.animations.animated_recascade) {
-            self.mark_recascade(id);
-        }
-        if self.tree.invalidation.styles_dirty {
-            self.resolve_styles();
-            self.apply_stylo_styles_to_taffy();
-            self.tree.invalidation.styles_dirty = false;
-        }
-        // A `color` / `font-size` transition or animation that pass started
-        // or ended is cascaded once more, with its samples (#777, #787), so
-        // this frame's descendants and `em` lengths already see it. Once: the
-        // second pass starts nothing the first did not.
-        if !self.tree.animations.animated_recascade.is_empty() {
-            for id in std::mem::take(&mut self.tree.animations.animated_recascade) {
-                self.mark_recascade(id);
-            }
-            self.resolve_styles();
-            self.apply_stylo_styles_to_taffy();
-            self.tree.invalidation.styles_dirty = false;
-            self.tree.animations.animated_recascade.clear();
-        }
+        // and cascade in every `color` / `font-size` sample (#777, #787).
+        self.resolve_frame_styles();
         // Free the rule nodes, styles and declaration blocks no element holds
         // any more (`style_resolution::unused_styles`, #2564, #3343).
         self.release_unused_styles();
@@ -215,7 +204,7 @@ impl RinchDocument {
         //
         // A `<textarea>` whose value changed owes its scroll range and clamp
         // whichever way this goes: here when layout is skipped, and in
-        // `clamp_scroll_offsets` (which refreshes every textarea) when it runs.
+        // `refresh_textarea_extents` and the clamp after it when it runs.
         // A `field-sizing: content` textarea whose text was written owes a
         // layout when the text measures differently (#3203).
         // A text write checked here marks layout dirty only if its box
@@ -241,6 +230,11 @@ impl RinchDocument {
                     self.tree.hit_cache.invalidate();
                     self.tree.invalidation.layout_epoch =
                         self.tree.invalidation.layout_epoch.wrapping_add(1);
+                }
+                // As in `resolve_text_only`: text no formatting context owns
+                // (a flex item's own) is cut off without reaching it (#3928).
+                if text_cut {
+                    self.clamp_scroll_offsets(false);
                 }
                 self.tree.perf.bump(Counter::LayoutSkippedPaintOnly);
                 return;
@@ -358,6 +352,11 @@ impl RinchDocument {
 
         self.tidy_tables();
         self.sync_float_avoidance();
+        // Every compute of this pass adds to it, a repeated width taking the
+        // newer layout: a later compute answers the leaves that stand from
+        // Taffy's cache and measures none of them, so the layouts the earlier
+        // ones built are those leaves' own. Replaced instead, they were lost,
+        // and paint broke that text again, at a width of its own.
         let mut text_layout_cache = self.run_taffy_compute(root_taffy, available_space);
 
         // #120: an inline-block with a percentage main size is pre-measured detached
@@ -377,7 +376,7 @@ impl RinchDocument {
         // no further pass, as before.
         let mut inline_rounds_left = crate::ifc::MAX_INLINE_ROUNDS;
         while inline_rounds_left > 0 && self.resolve_percentage_inline_blocks() {
-            text_layout_cache = self.run_taffy_compute(root_taffy, available_space);
+            text_layout_cache.extend(self.run_taffy_compute(root_taffy, available_space));
             inline_rounds_left -= 1;
             if !self.tree.atomic.atomic_contributions_changed {
                 break;
@@ -462,13 +461,14 @@ impl RinchDocument {
                     if calcs {
                         self.tree.perf.bump(Counter::CalcFixpointPasses);
                     }
-                    text_layout_cache = self.run_taffy_compute(root_taffy, available_space);
+                    text_layout_cache.extend(self.run_taffy_compute(root_taffy, available_space));
                     // The re-measure above sized a percentage atomic inline with no
                     // containing block, as the pass before the first compute does.
                     if absolutes || calcs_in_atomic || clamps {
                         let mut inline_rounds_left = crate::ifc::MAX_INLINE_ROUNDS;
                         while inline_rounds_left > 0 && self.resolve_percentage_inline_blocks() {
-                            text_layout_cache = self.run_taffy_compute(root_taffy, available_space);
+                            text_layout_cache
+                                .extend(self.run_taffy_compute(root_taffy, available_space));
                             inline_rounds_left -= 1;
                             if !self.tree.atomic.atomic_contributions_changed {
                                 break;
@@ -558,7 +558,8 @@ impl RinchDocument {
         // which reads an IFC root's and an anonymous box's `text_layout`, and
         // before them that is last pass's lines or none (review of #1045 — a
         // bottom-pinned text scroller snapped to 0 when text was appended).
-        self.clamp_scroll_offsets();
+        self.refresh_textarea_extents();
+        self.clamp_scroll_offsets(true);
         // An absolute box was placed from its ancestors' layouts as it was
         // read back (#386), and two things on the way to its containing block
         // have only now been written: where `build_ifc_layouts` put an atomic

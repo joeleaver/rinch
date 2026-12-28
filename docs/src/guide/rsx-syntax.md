@@ -533,6 +533,24 @@ does in a browser: `html { overflow: hidden }` stops the page scrolling, and
 (`body { overflow: auto; height: 100% }`) keeps scrolling under a `hidden`
 `<html>`, as it does in Chrome.
 
+**A scroll offset stays in range**, as in a browser: `set_scroll_top()` and
+`set_scroll_left()` stop at either end, so "follow the newest line" is
+
+```rust
+log.set_scroll_top(log.scroll_height());   // or log.scroll_to_bottom()
+```
+
+A browser lays out at the write. On desktop, a write made after a change that is
+not laid out yet is brought into range by the frame's layout instead: until then
+`scroll_top()` reads the value you wrote. A `scroll_height()` read after the
+change is still the old height, but writing it goes to the new end all the same
+(so do not use it to cap an offset in the batch that grows the content: write the
+offset, and let the range cap it; and to stay at the old end while content is
+added below, write nothing, as the offset does not move by itself). What counts is what has changed by the time of
+the write: an effect that scrolls before the effect that adds the row has run
+stops at the old end, in a browser too.
+A write that ends where the box already was fires no `onscroll`.
+
 **`scroll-behavior: smooth`** (issue #2291) animates a *programmatic* scroll of
 the box it is on, as a browser does: a `set_scroll_top`/`set_scroll_left`, a
 `scroll_into_view()` / `scroll_to_fraction()` (the editor's caret reveal as you

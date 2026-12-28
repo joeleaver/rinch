@@ -62,7 +62,9 @@ where
     // and panic. In this order it is still unregistered there, and its write
     // is queued through the dispatcher (#1541).
     rinch_core::set_cross_thread_dispatcher(dispatch_to_main_thread);
-    rinch_core::register_main_thread();
+    // The app's own interface is the main one, though a `RinchContext` may
+    // have started before it on another thread (#3895).
+    rinch_core::claim_main_thread();
 
     // Set up signal change notification
     rinch_core::set_on_signal_change(move || {
@@ -183,7 +185,8 @@ pub fn run_rinch_with_window_props_and_menu<F>(
     crate::shell::run_error::exit_on_run_error(try_run_rinch_with_window_props_and_menu(
         component,
         props,
-        native_menu,
+        // Kept by its key, like a menu rinch built.
+        native_menu.map(crate::menu::NativeMenuBar::adopt),
         fonts,
     ));
 }
@@ -207,7 +210,7 @@ where
 
     // No display, or one gone before the loop is made (#2761): answered as
     // the running loop's errors are, before anything of the app is built.
-    let event_loop = overlay_window::new_event_loop()?;
+    let event_loop = crate::shell::interface_thread::AppLoop::start()?;
 
     let proxy = event_loop.create_proxy();
 
@@ -217,7 +220,9 @@ where
     // and panic. In this order it is still unregistered there, and its write
     // is queued through the dispatcher (#1541).
     rinch_core::set_cross_thread_dispatcher(dispatch_to_main_thread);
-    rinch_core::register_main_thread();
+    // The app's own interface is the main one, though a `RinchContext` may
+    // have started before it on another thread (#3895).
+    rinch_core::claim_main_thread();
 
     rinch_core::set_on_signal_change(move || {
         send_native_event(RinchNativeEvent::ReRender);
@@ -274,9 +279,7 @@ where
     // The runtime is dropped inside `run_app` whichever way it ends (its
     // `Drop` is the shutdown: windows closed, documents disposed), so an
     // error here finds nothing of the app left to clean up.
-    run_unless_exit_asked(runtime, |runtime| {
-        crate::shell::run_error::run_result(event_loop.run_app(runtime))
-    })
+    run_unless_exit_asked(runtime, |runtime| event_loop.run(runtime))
 }
 
 /// [`App::debug_interface`](crate::App::debug_interface), stored before the

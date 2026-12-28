@@ -23,6 +23,12 @@ impl RinchRuntime {
         if Self::refuse_stale_output(id, &pending.props, Backend::of(event_loop), &connected) {
             return;
         }
+        // An interface thread has no layer windows yet (#3893).
+        if let Some(why) = crate::shell::layer_shell::refusal(&pending.props, event_loop) {
+            tracing::error!("rinch: {why}; it is not made");
+            window_handle::note_closed(id);
+            return;
+        }
         let mut window = Self::mount_other_window(pending, &self.fonts, self.main.scale_factor());
         window.create_window(event_loop, None);
         self.others.push(window);
@@ -401,6 +407,8 @@ impl ShellWindow {
         self.app.dispose_document();
         self.forget_published();
         // A popup's renderer is kept for the next popup (#2552).
+        #[cfg(feature = "gpu-renderer")]
+        self.let_window_go();
         #[cfg(feature = "gpu-renderer")]
         if let Some(renderer) = self.renderer.take() {
             if window_handle::with_popup(self.handle, |_| ()).is_some() {

@@ -277,11 +277,11 @@ impl RinchRuntime {
         // display's, which the app's zoom makes larger.
         let zoom = crate::zoom::current();
         let size = Size::Logical(LogicalSize::new(width as f64 * zoom, height as f64 * zoom));
-        let Some(physical) = w
-            .window
-            .as_ref()
-            .and_then(|w| w.raw().request_surface_size(size))
-        else {
+        // Waiting for the answer: the frame that follows draws this content, and
+        // at the old size it would be stretched to the new one.
+        let Some(physical) = w.window.as_ref().and_then(|w| {
+            crate::shell::event_host::resize_window(w.raw(), move |w| w.request_surface_size(size))
+        }) else {
             return;
         };
         self.window_event_for(role, event_loop, WindowEvent::SurfaceResized(physical));

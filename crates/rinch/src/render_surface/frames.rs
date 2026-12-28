@@ -29,7 +29,7 @@ pub fn any_inline_surface_registered() -> bool {
 #[cfg(any(feature = "windowing", feature = "embed"))]
 fn draws_cpu_frames_inline(surface: &RenderSurfaceHandle) -> bool {
     #[cfg(feature = "gpu-renderer")]
-    if live_texture_source(&surface.texture_source).is_some() {
+    if surface.texture_slot.has_texture() {
         return false;
     }
     is_inline_surface(surface)
@@ -155,6 +155,23 @@ pub(super) fn surface_route(surface: &RenderSurfaceHandle, gpu_images: bool) -> 
     SurfaceRoute::Pixels
 }
 
+/// Whether `texture`, given to an inline surface by a registrar, is drawn as
+/// it is in a window that a presenter thread presents (#3894): as the GPU
+/// render callback's texture is ([`SurfaceRoute::GpuImage`]), so that thread
+/// can show the next one alone. Any other texture, and every one in a window
+/// presented in line, is read back and painted from the pixels.
+#[cfg(feature = "gpu-renderer")]
+pub(super) fn draws_as_image(texture: &wgpu::Texture) -> bool {
+    use wgpu::TextureUsages as U;
+    let side = VELLO_ATLAS_SIDE;
+    texture.format() == DESKTOP_GPU_FRAME_FORMAT
+        && texture.dimension() == wgpu::TextureDimension::D2
+        && texture.sample_count() == 1
+        && (1..=side).contains(&texture.width())
+        && (1..=side).contains(&texture.height())
+        && texture.usage().contains(U::TEXTURE_BINDING | U::COPY_SRC)
+}
+
 /// Whether a GPU compositor presents the window: never on a desktop build
 /// without `gpu-renderer`, and on a `gpu-renderer` build whenever the GPU
 /// renderer started (`shell::renderer`), which is a run-time question since a
@@ -237,7 +254,7 @@ pub fn collect_surface_frames() -> Vec<(String, Vec<u8>, u32, u32)> {
             }
             // Skip surfaces that use GPU texture source
             #[cfg(feature = "gpu-renderer")]
-            if live_texture_source(&surface.texture_source).is_some() {
+            if surface.texture_slot.has_texture() {
                 continue;
             }
             // Clear dirty flag (only used for triggering redraws)
@@ -284,7 +301,7 @@ pub fn collect_surface_frames_shared(
                 continue;
             }
             #[cfg(feature = "gpu-renderer")]
-            if live_texture_source(&surface.texture_source).is_some() {
+            if surface.texture_slot.has_texture() {
                 continue;
             }
             let fresh = surface.needs_redraw.swap(false, Ordering::AcqRel);
@@ -431,7 +448,7 @@ pub fn collect_viewport_frames_by_name(ids: &[usize]) -> ViewportFrames {
                 continue;
             }
             #[cfg(feature = "gpu-renderer")]
-            if live_texture_source(&surface.texture_source).is_some() {
+            if surface.texture_slot.has_texture() {
                 continue;
             }
             let fresh = surface.needs_redraw.swap(false, Ordering::AcqRel);

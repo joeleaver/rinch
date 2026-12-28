@@ -232,7 +232,9 @@ impl RinchDocument {
     /// a line ran up to a pixel past the box and its scroll container showed
     /// a horizontal scrollbar (#3202). The unrounded width is both answers at
     /// once: a shrink-to-fit box's is its text's own width, a stretched
-    /// box's is its container's, and a declared width's is that width.
+    /// box's is its container's, and a declared width's is that width. "Its
+    /// text's own width" is to within the rounding of the sums on the way,
+    /// which [`fit_noise`] allows for where a line is judged to fit (#3922).
     ///
     /// A box Taffy does not lay out (none here today) falls back to the
     /// rounded width.
@@ -313,8 +315,9 @@ impl RinchDocument {
             let text_overflow = may_cut
                 && container_width.is_finite()
                 && container_width > 0.0
-                // Cheap: the widest line, which parley already knows.
-                && inline_layout.layout.width() > container_width;
+                // Cheap: the widest line, which parley already knows. A box
+                // sized from that line may be a float step narrower.
+                && inline_layout.layout.width() > container_width + cut_noise(container_width);
             // A `-webkit-line-clamp` ends its last kept line in "…" whatever
             // `text-overflow` and `overflow` say (#1703).
             let clamp_line = inline_layout
