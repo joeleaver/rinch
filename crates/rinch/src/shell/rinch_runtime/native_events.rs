@@ -253,7 +253,10 @@ impl RinchRuntime {
                 match raise_step(backend, w.layer.is_some(), token.as_deref()) {
                     Raise::Focus => window.raw().focus_window(),
                     Raise::ActivateWithToken(token) => {
-                        if !activate_with_token(window.raw(), token) {
+                        if !crate::shell::event_host::platform::activate_with_token(
+                            window.raw(),
+                            token,
+                        ) {
                             request_attention(window.raw());
                         }
                     }
@@ -414,9 +417,16 @@ impl RinchRuntime {
                 // (#2658): the window closes rather than move to the
                 // compositor's choice of output.
                 let props = rinch_core::element::WindowProps {
+                    title: self.w(role).title.clone(),
                     wayland_layer: Some((*surface).clone()),
                     ..Default::default()
                 };
+                // An interface thread has no GPU layer windows (#3893):
+                // nothing is stored, or the next show would make one.
+                if let Some(why) = crate::shell::layer_shell::refusal(&props, event_loop) {
+                    tracing::error!("rinch: set_current_window_layer is ignored: {why}");
+                    return;
+                }
                 let connected: Vec<u64> = event_loop
                     .available_monitors()
                     .map(|m| m.native_id())
@@ -564,24 +574,6 @@ pub(super) fn raise_step(backend: Backend, layer: bool, token: Option<&str>) -> 
 /// own surface, activated.
 fn request_attention(window: &dyn winit::window::Window) {
     window.request_user_attention(Some(winit::window::UserAttentionType::Informational));
-}
-
-/// Activate `window` with an xdg-activation `token` (the winit fork's
-/// `WindowExtWayland::activate_with_token`). False when it could not be
-/// sent: not a Wayland window, or a compositor without `xdg_activation_v1`.
-fn activate_with_token(window: &dyn winit::window::Window, token: &str) -> bool {
-    #[cfg(freedesktop)]
-    {
-        use winit::platform::wayland::WindowExtWayland;
-        match window
-            .activate_with_token(winit::window::ActivationToken::from_raw(token.to_string()))
-        {
-            Ok(()) => return true,
-            Err(e) => tracing::debug!("Could not activate the window with a token: {e}"),
-        }
-    }
-    let _ = (window, token);
-    false
 }
 
 #[cfg(test)]

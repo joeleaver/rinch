@@ -1,16 +1,12 @@
 //! The built tray: what changes while it runs, and what dropping it does.
 
-#[cfg(not(freedesktop))]
-use super::TrayError;
 use super::TrayResult;
-#[cfg(not(freedesktop))]
-use super::activate::forget_activate;
 use super::availability::Availability;
 #[allow(unused_imports)] // rustdoc links
 use super::builder::TrayIconBuilder;
-use super::image::TrayIconImage;
 #[cfg(not(freedesktop))]
-use super::reentry;
+use super::host::HostedTray;
+use super::image::TrayIconImage;
 #[cfg(freedesktop)]
 use super::{
     menu::{convert_menu_to_ksni_entries, watch_ksni_toggles},
@@ -18,9 +14,8 @@ use super::{
     update::{KsniPending, KsniUpdater},
 };
 use crate::menu::Menu;
-use std::cell::RefCell;
 #[cfg(freedesktop)]
-use std::rc::Rc;
+use std::{cell::RefCell, rc::Rc};
 
 /// A system tray icon with optional menu.
 ///
@@ -71,8 +66,7 @@ use std::rc::Rc;
 /// anywhere else, it would reclaim nothing. The handle holds `Rc`s for exactly
 /// that reason, so the compiler enforces it. On Linux this became true with
 /// issue #183 (the handle had held only a `JoinHandle` before, and was `Send`);
-/// on other platforms `tray-icon`'s own handle holds an `Rc` and was never
-/// `Send`.
+/// on other platforms it never was.
 pub struct TrayIcon {
     /// On Linux: the running ksni service, shut down on drop.
     #[cfg(freedesktop)]
@@ -81,13 +75,13 @@ pub struct TrayIcon {
     /// first on drop.
     #[cfg(freedesktop)]
     pub(super) updates: Option<Rc<KsniUpdater>>,
-    /// On non-Linux: the tray-icon handle (must be kept alive).
+    /// On non-Linux: the tray on the event thread and its menu. Dropping it
+    /// waits until the icon is gone, and then releases the menu's callbacks.
     #[cfg(not(freedesktop))]
-    pub(super) _tray: Option<tray_icon::TrayIcon>,
-    /// Whether the icon has somewhere to be shown. Before the callbacks: on
-    /// Windows it holds a handle to the icon, which goes first.
+    pub(super) tray: HostedTray,
+    /// Whether the icon has somewhere to be shown.
     pub(super) availability: Availability,
-    /// The menu callbacks this tray registered.
+    /// On Linux: the menu callbacks this tray registered.
     ///
     /// Dropping the tray releases them (issue #183). Without this the registry
     /// only grew: a tray rebuilt at runtime left its whole previous menu behind,
@@ -101,15 +95,12 @@ pub struct TrayIcon {
     /// way round. If the shutdown does not finish in time, the `Drop` parks it
     /// (see `park_until_closed`) rather than releasing it under an icon that
     /// may still be up.
+    #[cfg(freedesktop)]
     pub(super) _menu: RefCell<Option<crate::menu::MenuRegistration>>,
     /// The [`on_activate`](TrayIconBuilder::on_activate) callback's
     /// registration, kept apart from the menu's so [`set_menu`](Self::set_menu)
     /// leaves it alone.
     pub(super) _activate: Option<crate::menu::MenuRegistration>,
-    /// On Windows: the tooltip as last set, which the availability watch
-    /// writes again to find out whether the icon is there.
-    #[cfg(target_os = "windows")]
-    pub(super) tooltip: std::rc::Rc<RefCell<Option<String>>>,
 }
 
 impl TrayIcon {
@@ -159,14 +150,7 @@ impl TrayIcon {
             Ok(())
         }
         #[cfg(not(freedesktop))]
-        {
-            let icon = image.to_tray_icon()?;
-            match self._tray.clone() {
-                Some(tray) => reentry::call("set_icon", move || tray.set_icon(Some(icon)))
-                    .map_err(|e| TrayError::IconLoadFailed(e.to_string())),
-                None => Ok(()),
-            }
-        }
+        self.tray.set_icon(image)
     }
 
     /// Replace the tray's icon from PNG bytes. Decodes on every call; prefer
@@ -194,17 +178,7 @@ impl TrayIcon {
             Ok(())
         }
         #[cfg(not(freedesktop))]
-        {
-            #[cfg(target_os = "windows")]
-            {
-                *self.tooltip.borrow_mut() = Some(tooltip.clone());
-            }
-            match self._tray.clone() {
-                Some(tray) => reentry::call("set_tooltip", move || tray.set_tooltip(Some(tooltip)))
-                    .map_err(|e| TrayError::MenuError(e.to_string())),
-                None => Ok(()),
-            }
-        }
+        self.tray.set_tooltip(tooltip)
     }
 
     /// Replace the tray's context menu, or remove it with `None`.
@@ -219,7 +193,7 @@ impl TrayIcon {
     /// is needed.
     pub fn set_menu(&self, menu: Option<Menu>) {
         #[cfg(freedesktop)]
-        let registration = {
+        {
             let (entries, mut registration, toggles) = match menu {
                 Some(menu) => convert_menu_to_ksni_entries(menu),
                 None => Default::default(),
@@ -233,33 +207,12 @@ impl TrayIcon {
                 // longer has.
                 p.checks.clear();
             });
-            registration
-        };
+            // Released outside the borrow: dropping a registration drops user
+            // closures, whose `Drop` may re-enter this tray.
+            let _previous = self._menu.borrow_mut().replace(registration);
+        }
         #[cfg(not(freedesktop))]
-        let registration = {
-            let (muda_menu, registration) = match menu {
-                Some(menu) => {
-                    let (m, r) = crate::menu::build_muda_menu(menu);
-                    (Some(m), r)
-                }
-                None => (None, Default::default()),
-            };
-            // Made during another call into the tray, the swap waits for it
-            // (`reentry`), and the old menu shows until then, its items dead
-            // once the registration below is replaced: the same as an old
-            // menu still on screen.
-            if let Some(tray) = self._tray.clone() {
-                let menu = muda_menu.map(|m| Box::new(m) as Box<dyn tray_icon::menu::ContextMenu>);
-                let _ = reentry::call("set_menu", move || {
-                    tray.set_menu(menu);
-                    Ok::<_, std::convert::Infallible>(())
-                });
-            }
-            registration
-        };
-        // Released outside the borrow: dropping a registration drops user
-        // closures, whose `Drop` may re-enter this tray.
-        let _previous = self._menu.borrow_mut().replace(registration);
+        self.tray.set_menu(menu);
     }
 
     /// Hand a change to the Linux update thread.
@@ -271,6 +224,7 @@ impl TrayIcon {
     }
 }
 
+#[cfg(freedesktop)]
 impl Drop for TrayIcon {
     fn drop(&mut self) {
         // The icon first, the callbacks after (they are released when `_menu`
@@ -278,32 +232,25 @@ impl Drop for TrayIcon {
         // service when dropped — its loop ignores a closed request channel and
         // runs until told to shut down — so without this the icon stayed on the
         // panel for the life of the process, with every item dead (#377).
-        #[cfg(freedesktop)]
-        {
-            // No more changes: an update still waiting would only be applied
-            // to an icon on its way out.
-            if let Some(updates) = self.updates.take() {
-                updates.close();
-            }
-            if let Some(service) = self.service.take() {
-                if let Shutdown::Pending(closed) = service.shutdown() {
-                    let parked: Vec<_> = self
-                        ._menu
-                        .get_mut()
-                        .take()
-                        .into_iter()
-                        .chain(self._activate.take())
-                        .collect();
-                    if !parked.is_empty() {
-                        park_until_closed(closed, parked);
-                    }
+        // No more changes: an update still waiting would only be applied
+        // to an icon on its way out.
+        if let Some(updates) = self.updates.take() {
+            updates.close();
+        }
+        if let Some(service) = self.service.take() {
+            if let Shutdown::Pending(closed) = service.shutdown() {
+                let parked: Vec<_> = self
+                    ._menu
+                    .get_mut()
+                    .take()
+                    .into_iter()
+                    .chain(self._activate.take())
+                    .collect();
+                if !parked.is_empty() {
+                    park_until_closed(closed, parked);
                 }
             }
-            release_closed_parked();
         }
-        #[cfg(not(freedesktop))]
-        if let Some(tray) = &self._tray {
-            forget_activate(&tray.id().0);
-        }
+        release_closed_parked();
     }
 }

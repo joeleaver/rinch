@@ -6,13 +6,33 @@
 //! background is beneath it, like any element's. The surface runs every frame while "Animate" is on (`set_continuous(true)`) and
 //! only on request otherwise. Under the software renderer
 //! (`RINCH_RENDERER=cpu`) the ordinary render callback draws a CPU fallback.
+//!
+//! Below it, two `GameViewport`s each show what a thread draws with three
+//! textures of its own ([`producer`]).
+//!
+//! `--presenter-thread` presents the window on a thread of its own
+//! (`App::presenter_thread`, #3894), so the two go on while the interface is
+//! busy. "Block 5 s" keeps it busy once, "Slow" for 50 ms of every update;
+//! `--slow` starts slow, and `--stuck` blocks it for good after 60 frames.
+//!
+//! `--interface-thread` gives the interface a thread of its own
+//! (`run_on_interface_thread`, #3893). `--raw-input` prints what the large
+//! surface's raw input handler hears, from a thread of its own, which locks the
+//! pointer on a right press: with both, that goes on under `--stuck` too.
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::time::Duration;
 
 use rinch::prelude::*;
-use rinch::render_surface::{GpuSurfaceFrame, RenderSurface, create_render_surface};
+use rinch::raw_input::{RawButton, RawInput, RawInputOptions};
+use rinch::render_surface::{
+    GpuSurfaceFrame, RenderSurface, RenderSurfaceHandle, create_render_surface,
+    create_render_surface_with_name,
+};
 use rinch::wgpu;
+
+mod producer;
 
 const SHADER: &str = r#"
 struct U { angle: f32, _p0: f32, _p1: f32, _p2: f32 };
@@ -131,12 +151,46 @@ impl Gpu {
     }
 }
 
+/// Whether `name` was given on the command line.
+fn option(name: &str) -> bool {
+    std::env::args().skip(1).any(|a| a == name)
+}
+
+/// Print what `surface` hears, and lock the pointer to it on a right press.
+fn print_raw_input(surface: &RenderSurfaceHandle) {
+    let (events, heard) = std::sync::mpsc::channel();
+    let control = surface.set_raw_input_handler(RawInputOptions::default(), move |input| {
+        let _ = events.send(input.clone());
+    });
+    std::thread::spawn(move || {
+        for input in heard {
+            eprintln!("raw: {input:?}");
+            if let RawInput::Button {
+                button: RawButton::Right,
+                pressed: true,
+                ..
+            } = input
+            {
+                control.request_lock();
+            }
+        }
+    });
+}
+
 #[component]
 fn app() -> NodeHandle {
     let surface = create_render_surface();
+    for (name, phase) in [("left", 0.0), ("right", 1.5)] {
+        producer::start(create_render_surface_with_name(name).gpu_registrar(), phase);
+    }
+    let slow = Signal::new(option("--slow"));
+    let stuck = option("--stuck");
     let animate = Signal::new(true);
     let frames = Signal::new(0u64);
     surface.set_continuous(true);
+    if option("--raw-input") {
+        print_raw_input(&surface);
+    }
 
     let gpu: Rc<RefCell<Option<Gpu>>> = Rc::default();
     surface.set_gpu_render_callback(move |f| {
@@ -147,8 +201,19 @@ fn app() -> NodeHandle {
         {
             *gpu = Some(Gpu::new(f));
         }
+        if slow.get() {
+            std::thread::sleep(Duration::from_millis(50));
+        }
         let n = frames.get() + 1;
         frames.set(n);
+        if stuck && n == 60 {
+            set_timeout(0, || {
+                eprintln!("the interface thread is stuck from here on");
+                loop {
+                    std::thread::park();
+                }
+            });
+        }
         gpu.as_ref().unwrap().draw(f, n as f32 * 0.02);
     });
     // The software renderer's fallback: a flat CPU frame.
@@ -182,19 +247,39 @@ fn app() -> NodeHandle {
                     },
                     "Hide for a moment"
                 }
+                Button {
+                    onclick: move || std::thread::sleep(Duration::from_secs(5)),
+                    "Block 5 s"
+                }
+                Button {
+                    onclick: move || slow.update(|s| *s = !*s),
+                    {|| if slow.get() { "Fast" } else { "Slow" }}
+                }
                 span { {|| format!("frames drawn: {}", frames.get())} }
             }
             div {
                 style: "flex: 1; margin: 0 12px 12px; border-radius: 8px; overflow: hidden;",
                 RenderSurface { surface: Some(surface) }
             }
+            div {
+                style: "display: flex; gap: 12px; height: 120px; margin: 0 12px 12px;",
+                GameViewport { name: "left", style: "flex: 1;" }
+                GameViewport { name: "right", style: "flex: 1;" }
+            }
         }
     }
 }
 
 fn main() {
-    App::new(app)
-        .title("GPU RenderSurface")
-        .size(640, 480)
-        .run();
+    let build = || {
+        App::new(app)
+            .title("GPU RenderSurface")
+            .size(760, 480)
+            .presenter_thread(option("--presenter-thread"))
+    };
+    if option("--interface-thread") {
+        rinch::run_on_interface_thread(build);
+    } else {
+        build().run();
+    }
 }

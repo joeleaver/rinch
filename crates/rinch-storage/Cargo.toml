@@ -11,12 +11,13 @@ thiserror.workspace = true
 # `open_app_store`'s native half: the user's data directory (#1773).
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 dirs = "6"
+# `atexit`: a normal exit waits for the writes still on the worker (#3936).
+libc = "0.2"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"
 js-sys = "0.3"
 web-sys = { version = "0.3", features = [
-    "Window",
     "Event",
     "DomException",
     "DomStringList",
@@ -30,15 +31,13 @@ web-sys = { version = "0.3", features = [
     "IdbTransactionMode",
 ] }
 
-# Native-only test deps. Deliberately just `tempfile`: a key/blob store persists
+# Native-only test deps. Few on purpose: a key/blob store persists
 # opaque bytes, so its tests must not depend on any particular consumer's payload
 # format. (`rinch-editor-collab` is the workspace's only CRDT-engine link.)
+# `rinch-core` for its `spawn_local`, which tests/worker_3936.rs drives.
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+rinch-core = { workspace = true }
 tempfile = "3"
-
-# `umask` for tests/owner_only_1819.rs, which sets a permissive one (#1819).
-[target.'cfg(unix)'.dev-dependencies]
-libc = "0.2"
 
 # Browser-driven tests for the IndexedDB backend. Run with a matching chromedriver:
 #   CHROMEDRIVER=/path/to/chromedriver \

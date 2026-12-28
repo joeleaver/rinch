@@ -15,17 +15,18 @@ static RELEASE_REQUESTED: LazyLock<Mutex<HashSet<u64>>> =
 /// its slab uses, with no grace period and no budget. Pictures still loading, being reloaded or retried,
 /// and pinned ones (inserted decoded by the app) are kept, as at any sweep.
 ///
-/// Callable from **any thread**: it records the request and wakes the UI
-/// thread, and [`has_pending`] answers `true` for each document until its
+/// Callable from **any thread**: it records the request and wakes each
+/// document's thread, and [`has_pending`] answers `true` for each document until its
 /// layout has acted on it, so a frame loop that only lays out when something
 /// is dirty comes round to it.
 pub fn release_unused_images() {
-    {
+    let homes = {
         let live = LIVE_DOCUMENTS.lock().unwrap_or_else(|e| e.into_inner());
         let mut asked = RELEASE_REQUESTED.lock().unwrap_or_else(|e| e.into_inner());
         asked.extend(live.keys().copied());
-    }
-    rinch_core::run_on_main_thread(|| {});
+        live.values().map(|doc| doc.home).collect()
+    };
+    wake_homes(homes);
 }
 
 /// Ask this one document to drop, at its next layout, every cached picture no

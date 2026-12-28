@@ -20,11 +20,13 @@
 //! The face is fontique's first available font for the element's computed
 //! `font-family` (rewritten by [`fonts::parley_font_family`] exactly as for its
 //! text), weight, width (`font-stretch`, #3687) and style: the first family in
-//! the stack with a face, which is what CSS and Chrome use. Under a
-//! `font-size-adjust` it is read at the used size the adjustment gives
-//! ([`size_adjust`], #3687), not the computed one: its heights at the
-//! effective size, its advances as FreeType's linear advances at the drawn
-//! one (#3833, [`scale`]). From it, as Chrome 157 on Linux (Skia over
+//! the stack with a face, which is what CSS and Chrome use. It is read at
+//! the sizes Chrome 159 makes the font at ([`scale`]): its heights at the
+//! **effective** size, the size in whole hundredths of a CSS px, and its
+//! advances as FreeType's linear advances at that in whole 1/64 px, the
+//! size FreeType is set to (#3833, #3847). Under a `font-size-adjust` that
+//! size is the used size the adjustment gives ([`size_adjust`], #3687),
+//! otherwise the computed one. From it, as Chrome on Linux (Skia over
 //! FreeType) reads them:
 //!
 //! - **x-height and cap height** from the OS/2 table (`sxHeight`,
@@ -38,9 +40,12 @@
 //!   ascent, as Skia reads a missing glyph; an `x` with no ink: `None`,
 //!   Stylo's half em of the computed size, as Blink. No `H`: `None`, which
 //!   Stylo takes as the ascent (#3717).
-//! - **`0` advance** from the `hmtx` advance of the face's `0` glyph,
-//!   unrounded; no `0` in the face, half an em of the used size, which is
-//!   Chrome 159's under a `font-size-adjust` (#3717). Horizontal only: rinch
+//! - **`0` advance** from the `hmtx` advance of the face's `0` glyph, as
+//!   FreeType's linear advance (16.16, its scale and the advance rounded as
+//!   FreeType rounds them; Inter's `10ch` at 10.11px is 63.671875 so, in
+//!   Chrome 159, where the fraction of 10.11px gives 63.78); no `0` in the
+//!   face, half an em of the effective size, which is Chrome 159's with or
+//!   without a `font-size-adjust` (#3717, #3847). Horizontal only: rinch
 //!   lays out no vertical writing mode, so a vertical query gets `None`.
 //! - **`水` advance** the same way; most Latin faces have none.
 //! - **`line-height: normal`**, which `lh` and `rlh` read (#3695), from the
@@ -470,17 +475,19 @@ impl style::device::servo::FontMetricsProvider for RinchFontMetricsProvider {
     }
 }
 
-/// `m` at the size it is used at.
-///
-/// Under a `font-size-adjust`, as Chrome 159 reads its font there (#3833,
-/// Parley Fork item 32): the heights (and the ascent `cap` falls back to)
-/// at the effective size, whole hundredths of a CSS px, each its font units
-/// times Skia's scale (the size over the units per em, in `f32`: the axis
-/// face's `10cap` is Chrome's in 1763 of 1764 cases so, 1744 as the em
-/// fraction times the size); the `0` and `水` advances as `FreeType`'s
-/// linear advances at the size it is set to, the effective size in whole
-/// 1/64 px; a measured glyph hinted at that size. Unadjusted, every metric
-/// is `m`'s fraction of the computed size.
+/// `m` at the size it is used at, as Chrome 159 reads its font there
+/// (#3833, #3847, Parley Fork items 32 and 33), with or without a
+/// `font-size-adjust` ([`size_adjust::Used::units`]): the heights (and the
+/// ascent `cap` falls back to) at the effective size, whole hundredths of a
+/// CSS px, each its font units times Skia's scale (the size over the units
+/// per em, in `f32`: the axis face's `10cap` under an adjustment is
+/// Chrome's in 1763 of 1764 cases so, 1744 as the em fraction times the
+/// size); the `0` and `水` advances as `FreeType`'s linear advances at the
+/// size it is set to, the effective size in whole 1/64 px; a measured glyph
+/// hinted at that size; a missing `0` half an em of the effective size.
+/// Unadjusted, Chrome's `10ch` of Inter at 10.11px is 63.671875 (the
+/// effective 10.10px, set at 10.09375px), where the hmtx fraction of
+/// 10.11px gives 63.78.
 fn scale(m: &EmMetrics, used: size_adjust::Used, dpr: f32, vertical: bool) -> FontMetrics {
     let dpr = if dpr.is_finite() && dpr > 0.0 {
         dpr
@@ -488,20 +495,15 @@ fn scale(m: &EmMetrics, used: size_adjust::Used, dpr: f32, vertical: bool) -> Fo
         1.0
     };
     let upem = f32::from(m.units_per_em);
-    let size = used.drawn();
-    // A height in ems, at the size heights are read at.
-    let at = |em: f32| match used {
-        size_adjust::Used::Computed(size) => em * size,
-        // Whole font units: an OS/2 height and an ascent are (`MVAR`'s
-        // deltas are rounded, module docs).
-        size_adjust::Used::Adjusted(used) => (em * upem).round() * (used.effective / upem),
-    };
-    let advance = |em: f32| match used {
-        size_adjust::Used::Computed(size) => em * size,
-        size_adjust::Used::Adjusted(used) => {
-            parley::style::freetype_advance(em * upem, m.units_per_em, used.effective)
-        }
-    };
+    let used = used.units();
+    // A height in ems at the effective size, in whole font units: an OS/2
+    // height and an ascent are (`MVAR`'s deltas are rounded, module docs).
+    let at = |em: f32| (em * upem).round() * (used.effective / upem);
+    // `freetype_advance` sets the face at the effective size in whole
+    // 1/64 px, `used.size`.
+    let advance =
+        |em: f32| parley::style::freetype_advance(em * upem, m.units_per_em, used.effective);
+    let size = used.size;
     let tops = match &m.measured {
         Some(face) if m.x_height.is_none() || m.cap_height.is_none() => face.tops(size * dpr),
         _ => (None, None),
@@ -513,8 +515,10 @@ fn scale(m: &EmMetrics, used: size_adjust::Used, dpr: f32, vertical: bool) -> Fo
     // Chrome 159's fallbacks (#3717): a face with no `x` reads the ascent
     // (Skia's height for a missing glyph); an `x` with no ink is `None`, the
     // half em of the *computed* size Stylo gives it, as Blink does. A face
-    // with no `0` is half an em of the size it is used at, where Stylo's
-    // default would read the computed size.
+    // with no `0` is half an em of the effective size (#3847: 5.05px at
+    // 10.11px in Chrome 159, 3.85 under `font-size-adjust: 0.61`, whose
+    // drawn size is 7.6875), where Stylo's default would read the computed
+    // size.
     let x_height = match height(m.x_height, tops.0) {
         None if !m.has_x => Some(Length::new(at(m.ascent))),
         found => found,
@@ -525,7 +529,9 @@ fn scale(m: &EmMetrics, used: size_adjust::Used, dpr: f32, vertical: bool) -> Fo
         zero_advance_measure: if vertical {
             None
         } else {
-            Some(Length::new(m.zero_advance.map_or(0.5 * size, advance)))
+            Some(Length::new(
+                m.zero_advance.map_or(0.5 * used.effective, advance),
+            ))
         },
         ic_width: if vertical {
             None

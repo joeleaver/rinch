@@ -422,7 +422,8 @@ pub(super) fn request_shared_locked(
 
 /// A load numbered `flight` of `src` through `loader` has answered: keep the
 /// picture (unless the source was reloaded meanwhile) and queue the answer for
-/// every document that was waiting for it. Returns whether any was queued.
+/// every document that was waiting for it. Returns those documents' threads,
+/// for the caller to wake ([`wake_homes`]) once the locks are let go.
 ///
 /// The load lets go of what it holds before the store's lock is let go
 /// (#3836). The picture: the last answer queued takes the load's `Arc`
@@ -449,14 +450,26 @@ pub(super) fn finish_load(
     src: &str,
     loader: Arc<dyn ImageLoader>,
     result: Result<DecodedImage, String>,
-) -> bool {
+) -> HashSet<rinch_core::HostThread> {
+    finish_load_in(shared_images(), flight, src, loader, result)
+}
+
+/// [`finish_load`] with the store already locked, which it unlocks. The tests
+/// call it to set a load up and finish it with nothing in between: any
+/// document that drops, on any thread, buries every source's dead slots.
+pub(super) fn finish_load_in(
+    mut shared: std::sync::MutexGuard<'static, SharedImages>,
+    flight: u64,
+    src: &str,
+    loader: Arc<dyn ImageLoader>,
+    result: Result<DecodedImage, String>,
+) -> HashSet<rinch_core::HostThread> {
     let answer = result.map(Arc::new);
     let mut graveyard = Vec::new();
     // The load's loader, when the slot no longer holds it (the source was
     // reloaded meanwhile): it may be the last, so it drops after the lock.
     let mut unheld_loader = Some(loader);
-    let queued = {
-        let mut shared = shared_images();
+    let homes = {
         let mut waiters = None;
         if let Some(slots) = shared.by_src.get_mut(src)
             && let Some(at) = slots.iter().position(|slot| {
@@ -485,9 +498,9 @@ pub(super) fn finish_load(
         let waiters = waiters
             .or_else(|| shared.superseded.remove(&flight))
             .unwrap_or_default();
-        let queued = hand_out(src, answer, waiters);
+        let homes = hand_out(src, answer, waiters);
         drop(shared);
-        queued
+        homes
     };
     // Dead slots (and the loaders they hold) drop outside the store's lock,
     // and before this load's own loader: `image_cache::tests`'s
@@ -495,36 +508,41 @@ pub(super) fn finish_load(
     // counts from a buried slot's loader `Drop`, while the load holds its own.
     drop(graveyard);
     drop(unheld_loader);
-    queued
+    homes
 }
 
 /// Queue `answer` for each of `waiters`, the last one taking it, so none of
-/// it is left with the caller (with no waiter it is dropped here). Returns
-/// whether any was queued.
-fn hand_out(src: &str, answer: Result<Arc<DecodedImage>, String>, waiters: Vec<u64>) -> bool {
+/// it is left with the caller (with no waiter it is dropped here). Returns the
+/// threads of the documents one was queued for, to wake once no lock is held
+/// ([`wake_homes`]).
+fn hand_out(
+    src: &str,
+    answer: Result<Arc<DecodedImage>, String>,
+    waiters: Vec<u64>,
+) -> HashSet<rinch_core::HostThread> {
+    let mut homes = HashSet::new();
     let Some((&last, rest)) = waiters.split_last() else {
-        return false;
+        return homes;
     };
-    let mut queued = false;
     for &doc_key in rest {
-        queued |= queue_answer(doc_key, src.to_string(), answer.clone());
+        homes.extend(queue_answer(doc_key, src.to_string(), answer.clone()));
     }
-    queue_answer(last, src.to_string(), answer) | queued
+    homes.extend(queue_answer(last, src.to_string(), answer));
+    homes
 }
 
 /// Queue a load's answer for `doc_key`'s next drain, if the document is still
 /// there: an answer queued for a dropped one is never drained. The live list
 /// is held across the push, and [`purge_pending`] leaves it first, so a
 /// document that drops meanwhile either purges this answer or stops it here.
+/// Answers the thread to wake for it: the document's, `None` when it is gone.
 pub(super) fn queue_answer(
     doc_key: u64,
     src: String,
     result: Result<Arc<DecodedImage>, String>,
-) -> bool {
+) -> Option<rinch_core::HostThread> {
     let live = LIVE_DOCUMENTS.lock().unwrap_or_else(|e| e.into_inner());
-    if !live.contains_key(&doc_key) {
-        return false;
-    }
+    let home = live.get(&doc_key)?.home;
     PENDING_IMAGES
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -533,23 +551,5 @@ pub(super) fn queue_answer(
             src,
             result,
         });
-    true
-}
-
-/// Wake the main thread for an answer just queued.
-///
-/// The desktop event loop runs on `ControlFlow::Wait`, so without this the
-/// decode sits in the queue until some other input happens to arrive — an
-/// `<img src>` set while the app is otherwise idle stays 0x0 and unpainted, in
-/// practice forever. Dispatching an empty callback is the cheapest thing that
-/// goes through the platform wake path.
-///
-/// The wake is *promptness only*, never the correctness guarantee, and must
-/// not be treated as one: hosts install their own dispatcher, and an embedded
-/// one deliberately wakes nothing (its game loop is already turning); the
-/// desktop one coalesces, so a wake can be swallowed when another closure is
-/// already queued. What actually guarantees the drain is [`has_pending`],
-/// which every host's "is there anything to do?" gate consults.
-pub(super) fn wake_main_thread() {
-    rinch_core::run_on_main_thread(|| {});
+    Some(home)
 }

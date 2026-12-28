@@ -62,7 +62,7 @@ impl WindowReading {
             maximized: window.is_maximized(),
             minimized: window.is_minimized() == Some(true),
             scale: window.scale_factor(),
-            position: super::overlay_window::outer_position(window),
+            position: super::event_host::platform::outer_position(window),
             surface: window.surface_size(),
         }
     }

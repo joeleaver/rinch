@@ -11,9 +11,8 @@ use std::collections::BTreeSet;
 /// still be distinct per test, because a test that leaves state behind would
 /// otherwise be indistinguishable from the leak being pinned.
 ///
-/// The callbacks never construct a `muda::MenuItem`: muda is GTK-backed on
-/// Linux and a headless runner has no `gtk_init`. Synthetic id strings
-/// exercise the registry directly, which is where the defect lives.
+/// The callbacks need no `muda::MenuItem` (`native_menu_tests` has those):
+/// synthetic id strings exercise the registry directly.
 fn probe() -> (Rc<Cell<u32>>, Rc<dyn Fn()>) {
     let fired = Rc::new(Cell::new(0u32));
     let seen = fired.clone();
@@ -47,6 +46,8 @@ mod layout_matching;
 mod key_table_refactor_differential;
 #[cfg(feature = "windowing")]
 mod modifier_spelling_tests;
+#[cfg(feature = "native-menus")]
+mod native_menu_tests;
 /// Issue #1520: checkbox and radio items. The signal is the state, both ways:
 /// activating an item writes it, and a write from the app is what every
 /// backend's mark follows.

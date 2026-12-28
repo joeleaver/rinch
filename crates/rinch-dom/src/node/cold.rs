@@ -87,7 +87,7 @@ pub(crate) struct FormCaches {
     /// width shape once. A few widths are kept; a new key drops them all.
     pub(crate) content_sized_heights: RefCell<ContentSizedHeights>,
     /// A `<textarea>`'s **unrounded** content-box width as of its last
-    /// layout (`clamp_scroll_offsets` writes it): the width its text is
+    /// layout (`refresh_textarea_extents` writes it): the width its text is
     /// broken at (`form_control::text_column`). A `field-sizing: content`
     /// textarea's measure breaks its text at Taffy's unrounded width, so
     /// paint, the caret and the scroll extent must too, or a line within the

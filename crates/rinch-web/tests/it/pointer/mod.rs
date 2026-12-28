@@ -17,6 +17,7 @@ mod element_wheel;
 mod files_1771;
 mod graph_canvas_wheel;
 mod pointer_lock_2092;
+mod raw_input_3893;
 mod render_surface_key_fallthrough_482;
 mod render_surface_pacing_1768;
 mod render_surface_pointer_events;

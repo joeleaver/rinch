@@ -30,6 +30,7 @@ mod font_size_adjust_chrome_matrix_3833_tests;
 mod font_size_adjust_fallbacks_3717_tests;
 mod font_size_adjust_searches_3781_tests;
 mod font_size_adjust_text_3700_tests;
+mod font_units_chrome_3847_tests;
 mod font_weight_normal_tests;
 mod font_width_size_adjust_3687_tests;
 mod from_font_own_font_3719_tests;

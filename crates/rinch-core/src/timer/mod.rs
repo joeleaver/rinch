@@ -12,8 +12,8 @@
 //!   [`clear_timeout`] takes the timer out of the heap, so a cleared timer
 //!   wakes neither that thread nor the main thread at its deadline (#2832).
 //! - **Web** has no threads, so the web runtime installs a backend
-//!   ([`set_timer_backend_with_cancel`]) that drives `window.setTimeout` and,
-//!   on a clear, `window.clearTimeout`:
+//!   ([`set_timer_backend_with_cancel`]) that drives `setTimeout` and,
+//!   on a clear, `clearTimeout`:
 //!   `rinch::install_web_runtime`, called by every `rinch_web` mount and by
 //!   `rinch::embed::RinchContext::new` on wasm32.
 //!
@@ -29,8 +29,7 @@
 //! A timeout armed during a render is also cancelled if that component unmounts
 //! before it fires — see [`set_timeout`].
 
-use std::sync::Mutex;
-
+use crate::fn_slot::FnSlot;
 use crate::main_thread::{
     MainCallbackId, cancel_main_callback, park_main_callback, resume_main_callback,
 };
@@ -43,7 +42,8 @@ type TimerBackend = fn(id: u64, delay_ms: u32);
 /// anything at its deadline: called by [`clear_timeout`].
 type TimerCancel = fn(id: u64);
 
-static BACKEND: Mutex<Option<(TimerBackend, Option<TimerCancel>)>> = Mutex::new(None);
+static BACKEND: FnSlot<TimerBackend> = FnSlot::new();
+static BACKEND_CANCEL: FnSlot<TimerCancel> = FnSlot::new();
 
 /// A scheduled timeout. Pass to [`clear_timeout`] to cancel it.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -51,7 +51,7 @@ pub struct TimeoutHandle(MainCallbackId);
 
 /// Install the platform's timer scheduler. Called by the runtime at startup;
 /// on wasm32 the web runtime (`rinch::install_web_runtime`, called by every
-/// `rinch_web` mount and by `RinchContext::new`) installs a `window.setTimeout`
+/// `rinch_web` mount and by `RinchContext::new`) installs a `setTimeout`
 /// backend. On native a built-in shared-thread scheduler is used when no
 /// backend is installed.
 ///
@@ -59,23 +59,26 @@ pub struct TimeoutHandle(MainCallbackId);
 /// still reaches it at its deadline, and [`fire_timeout`] then finds nothing
 /// to run. Install with [`set_timer_backend_with_cancel`] to withdraw it.
 pub fn set_timer_backend(backend: TimerBackend) {
-    *BACKEND.lock().unwrap() = Some((backend, None));
+    BACKEND_CANCEL.set(None);
+    BACKEND.set(Some(backend));
 }
 
 /// [`set_timer_backend`], plus `cancel`, which [`clear_timeout`] calls with
 /// the id it scheduled so the backend withdraws the wake (the web backend
-/// calls `window.clearTimeout`). `cancel` may get an id that has already
+/// calls `clearTimeout`). `cancel` may get an id that has already
 /// fired, or one it never saw; it ignores both.
 pub fn set_timer_backend_with_cancel(backend: TimerBackend, cancel: TimerCancel) {
-    *BACKEND.lock().unwrap() = Some((backend, Some(cancel)));
+    BACKEND_CANCEL.set(Some(cancel));
+    BACKEND.set(Some(backend));
 }
 
-/// Run `cb` on the main (UI) thread after `delay_ms` milliseconds.
+/// Run `cb` on this thread after `delay_ms` milliseconds.
 ///
-/// Call from the main thread: the callback is parked in the main-thread registry
-/// and invoked there, so it needn't be `Send` and may capture `Rc`-based UI state.
-/// The native scheduler additionally requires the runtime's cross-thread
-/// dispatcher to be registered (it hops the fired id back onto the main thread).
+/// Call from an interface thread (in an app with one, the main thread): the
+/// callback is parked there and invoked there, by that thread's next drain after
+/// the deadline, so it needn't be `Send` and may capture `Rc`-based UI state.
+/// Each interface thread's timers are its own: another one that is busy delays
+/// none of them (#3895), and they end with their thread.
 ///
 /// # Unmounting cancels it
 ///
@@ -109,9 +112,7 @@ pub fn set_timeout(delay_ms: u32, cb: impl FnOnce() + 'static) -> TimeoutHandle 
 /// For code whose correctness rests on a deferred check: where this is
 /// `false`, it decides at once rather than wait for a check that never comes.
 pub fn timers_fire() -> bool {
-    virtual_time::is_installed()
-        || cfg!(not(target_arch = "wasm32"))
-        || BACKEND.lock().unwrap().is_some()
+    virtual_time::is_installed() || cfg!(not(target_arch = "wasm32")) || BACKEND.get().is_some()
 }
 
 /// Schedules a [`yield_now`] wake: run timer `id` (through
@@ -119,14 +120,14 @@ pub fn timers_fire() -> bool {
 /// timer's delay.
 type YieldBackend = fn(id: u64);
 
-static YIELD_BACKEND: Mutex<Option<YieldBackend>> = Mutex::new(None);
+static YIELD_BACKEND: FnSlot<YieldBackend> = FnSlot::new();
 
 /// Install the platform's [`yield_now`] scheduler. The web runtime installs
 /// one that posts to a `MessageChannel`: a nested `setTimeout(0)` is clamped
 /// to 4 ms by browsers, a message is not. Without one, [`yield_now`] is a
 /// [`set_timeout`] of 0 ms.
 pub fn set_yield_backend(backend: YieldBackend) {
-    *YIELD_BACKEND.lock().unwrap() = Some(backend);
+    YIELD_BACKEND.set(Some(backend));
 }
 
 /// Run `cb` on the main thread in a task of its own, as soon as the page (or
@@ -141,7 +142,7 @@ pub fn set_yield_backend(backend: YieldBackend) {
 pub fn yield_now(cb: impl FnOnce() + 'static) -> TimeoutHandle {
     crate::task::refuse_in_worker("yield_now");
     let id = park_main_callback::<()>(move |()| cb());
-    let backend = *YIELD_BACKEND.lock().unwrap();
+    let backend = YIELD_BACKEND.get();
     match backend {
         Some(post) if !virtual_time::schedule(id.raw(), 0) => post(id.raw()),
         Some(_) => {}
@@ -155,7 +156,7 @@ pub fn yield_now(cb: impl FnOnce() + 'static) -> TimeoutHandle {
 /// This drops the parked callback and withdraws the timer from its scheduler,
 /// so nothing wakes at its deadline: on native the timer thread re-arms for the
 /// next deadline (or sleeps until a timer is set, when this was the last) and
-/// posts nothing to the main thread; on the web it is a `window.clearTimeout`
+/// posts nothing to the main thread; on the web it is a `clearTimeout`
 /// (#2832). A backend installed with plain [`set_timer_backend`] has no way to
 /// withdraw it, so there the wake still comes and finds nothing to run.
 ///
@@ -316,7 +317,7 @@ fn schedule(id: u64, delay_ms: u32) {
         sched.schedule(id, delay_ms);
         return;
     }
-    if let Some((backend, _)) = *BACKEND.lock().unwrap() {
+    if let Some(backend) = BACKEND.get() {
         backend(id, delay_ms);
         return;
     }
@@ -346,14 +347,13 @@ fn unschedule(id: u64) {
         sched.cancel(id);
         return;
     }
-    let backend = *BACKEND.lock().unwrap();
-    match backend {
-        Some((_, Some(cancel))) => cancel(id),
-        Some((_, None)) => {}
-        #[cfg(not(target_arch = "wasm32"))]
-        None => native::cancel(id),
-        #[cfg(target_arch = "wasm32")]
-        None => {}
+    #[cfg(not(target_arch = "wasm32"))]
+    if BACKEND.get().is_none() {
+        native::cancel(id);
+        return;
+    }
+    if let Some(cancel) = BACKEND_CANCEL.get() {
+        cancel(id);
     }
 }
 

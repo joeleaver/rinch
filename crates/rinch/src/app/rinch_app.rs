@@ -303,6 +303,8 @@ pub struct RinchApp {
     /// focused until the system says so, which `window_focused()` already
     /// answered.
     pub(crate) window_focused: bool,
+    /// Raw surface input (#3893): `app/raw_host.rs`.
+    pub(crate) raw: raw_host::RawHost,
     /// The element the last `focus` event was fired on, and no `blur` since
     /// (issue #2731): the active element while the window has the keyboard,
     /// `None` while it does not. [`Self::fire_focus_events`] fires the events

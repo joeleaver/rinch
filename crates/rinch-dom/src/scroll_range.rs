@@ -1,0 +1,437 @@
+//! Keeping `scrollTop` / `scrollLeft` inside their range (#3928, #1368).
+//!
+//! A browser brings layout up to date when a scroll offset is written and
+//! holds the value to the range it finds, so an offset is never read or
+//! painted past its end. rinch lays out once a frame, so a write is held in
+//! one of two places:
+//!
+//! - **At the write**, when nothing owes a layout
+//!   ([`NodeTree::layout_is_current`]): the range is the one the next paint
+//!   shows.
+//! - **By the next `resolve_layout`** otherwise ([`UnsettledScroll`]). The
+//!   range the box has now is not the one the value was meant for: a batch
+//!   that appends a row and then scrolls to it would stop at the old end. The
+//!   value stands as written until then, which is what `scroll_top()` reads.
+//!   Every `resolve_layout` settles them, whichever path it takes: the ones
+//!   that run no Taffy compute too, since a write may be all that is new.
+//!
+//! **"To the end" before the layout that says where the end is.**
+//! `set_scroll_top(scroll_height())` in a batch that has just added content
+//! reads the *old* height, here where a browser would have laid out. A value
+//! that is an extent read since the last layout ([`StaleExtents`]), or that
+//! extent less the client size, therefore stands for the end itself and
+//! settles at the new one. So does an infinite value.
+//!
+//! **Cost.** The range is made from the box's extents, which are kept until
+//! something they were measured from may have changed
+//! (`paint::scrollbar::KeptExtents`, #3934). So with the layout current a
+//! write measures the content only if nothing has since that change: a paint
+//! of the box's bars, a wheel event over it or another write measures it for
+//! the rest. With a layout owed a write measures nothing (but an infinite
+//! one, which reads the end the box has now).
+//!
+//! A write's `onscroll` waits with it: whether the box moved is known once the
+//! offset has settled, against where it was before the first write.
+
+use crate::RinchDocument;
+use crate::node::{NodeTree, RawNodeId};
+use crate::paint::scrollbar::{scroll_extents, scrolls_from_right, visible_extents};
+
+/// How far a written value may be from one of the [`StaleExtents`] and still be it:
+/// room for a trip through `f32`, less than any deliberate distance.
+const SAME_EXTENT: f64 = 0.1;
+
+/// The offsets a box can take, `(min, max)` on each axis, not snapped to the
+/// device grid.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ScrollRange {
+    pub x: (f64, f64),
+    pub y: (f64, f64),
+}
+
+impl ScrollRange {
+    /// `offset` held inside the range.
+    pub fn hold(&self, (x, y): (f64, f64)) -> (f64, f64) {
+        (x.clamp(self.x.0, self.x.1), y.clamp(self.y.0, self.y.1))
+    }
+}
+
+/// One axis of an [`UnsettledScroll`].
+#[derive(Debug, Clone, Copy)]
+struct Written {
+    /// The offset the write left, on the device grid. A gesture that moves
+    /// the box before the layout makes the offset something else, and the
+    /// write no longer says where it goes.
+    offset: f64,
+    /// Where it settles before it is clamped: `offset`, or an infinity for a
+    /// write to the end.
+    aim: f64,
+}
+
+/// A scroll write waiting for the layout that says what it may be.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct UnsettledScroll {
+    pub node: RawNodeId,
+    /// Where the box was before the first of the writes.
+    before: (f64, f64),
+    /// What was written, `[x, y]`.
+    written: [Option<Written>; 2],
+}
+
+/// The `scrollWidth`s and `scrollHeight`s answered while a layout was owed, and
+/// so from the layout before: `(node, vertical)` to the extent and the client
+/// size beside it.
+pub(crate) type StaleExtents = rustc_hash::FxHashMap<(RawNodeId, bool), (f64, f64)>;
+
+impl NodeTree {
+    /// Whether the boxes are laid out as the document now says: nothing owes
+    /// a restyle, a layout or a text re-layout (the markers
+    /// `resolve_layout` acts on). `dirty_nodes` is not one: it holds paint's
+    /// list until the app takes it, after layout as well as before.
+    pub(crate) fn layout_is_current(&self) -> bool {
+        let inv = &self.invalidation;
+        !inv.styles_dirty
+            && !inv.layout_dirty
+            && inv.text_checks.is_empty()
+            && inv.textarea_extent_dirty.is_empty()
+            && inv.relative_offset_roots.is_empty()
+            && !self.ifc.ifc_dirty
+            && self.ifc.ifc_seeds.is_empty()
+            && self.ifc.dirty_ifc_text_roots.is_empty()
+            && self.blocks.tables_owed.is_empty()
+            && self.animations.animated_recascade.is_empty()
+    }
+
+    /// The offsets `id` can take as it is laid out now: `scroll_height -
+    /// client_height` down, and across the same, negative in `direction: rtl`
+    /// (#2546). `None` for a box that is no scroll container (`overflow`
+    /// neither `hidden`, `scroll` nor `auto`; `hidden` scrolls by writes
+    /// alone), and for a node with no box: detached, in a `display: none`
+    /// subtree, or `display: contents`.
+    pub(crate) fn scroll_range(&self, id: RawNodeId) -> Option<ScrollRange> {
+        if !crate::out_of_flow::is_scroll_container(self.get(id)?) || !self.has_box(id) {
+            return None;
+        }
+        let (content_w, content_h) = scroll_extents(self, id);
+        let (visible_w, visible_h) = visible_extents(self, id);
+        let across = (content_w - visible_w).max(0.0);
+        Some(ScrollRange {
+            x: if scrolls_from_right(self, id) {
+                // `0.0 - across`: no `-0.0` for an empty range.
+                (0.0 - across, 0.0)
+            } else {
+                (0.0, across)
+            },
+            y: (0.0, (content_h - visible_h).max(0.0)),
+        })
+    }
+
+    /// Whether `id` is in the document and generates a box.
+    pub(crate) fn has_box(&self, id: RawNodeId) -> bool {
+        use crate::computed_style::DisplayValue;
+        if self
+            .get(id)
+            .is_none_or(|n| n.computed_style.display == DisplayValue::Contents)
+        {
+            return false;
+        }
+        let mut at = id;
+        while let Some(node) = self.get(at) {
+            if node.computed_style.display == DisplayValue::None {
+                return false;
+            }
+            match node.parent {
+                Some(parent) => at = parent,
+                None => return at == self.root_id,
+            }
+        }
+        false
+    }
+
+    /// Note that `id`'s `scrollHeight` (`vertical`) or `scrollWidth` was
+    /// answered as `extent`, beside a client size of `client`, if a layout is
+    /// owed: a write of that value means the end the layout will find.
+    pub(crate) fn note_extent_read(&self, id: RawNodeId, vertical: bool, extent: f64, client: f64) {
+        if self.layout_is_current() {
+            return;
+        }
+        self.scroll
+            .stale_extents
+            .borrow_mut()
+            .insert((id, vertical), (extent, client));
+    }
+
+    /// Where a write of `value`, made with a layout owed, is headed: an
+    /// infinity if it stands for an end (see the module docs), else `value`.
+    pub(crate) fn scroll_aim(&self, id: RawNodeId, vertical: bool, value: f64) -> f64 {
+        // A range that was empty makes the end 0, which is as likely to mean
+        // the start.
+        let is_end = |end: f64| end > 0.0 && (value.abs() - end).abs() < SAME_EXTENT;
+        let to_end = self
+            .scroll
+            .stale_extents
+            .borrow()
+            .get(&(id, vertical))
+            .is_some_and(|&(extent, client)| is_end(extent) || is_end(extent - client));
+        // Leftward is the end of an rtl box, and of no other.
+        if to_end && (value > 0.0 || !vertical) {
+            f64::INFINITY.copysign(value)
+        } else {
+            value
+        }
+    }
+
+    /// Where a smooth write of `value` is headed: held to the range if the
+    /// layout is current, else for the animator to hold once it is.
+    pub(crate) fn smooth_scroll_target(&self, id: RawNodeId, vertical: bool, value: f64) -> f64 {
+        let value = if value.is_nan() { 0.0 } else { value };
+        if !self.layout_is_current() || !self.has_box(id) {
+            return self.scroll_aim(id, vertical, value);
+        }
+        match self.scroll_range(id) {
+            Some(range) => {
+                let (x, y) = range.hold((value, value));
+                if vertical { y } else { x }
+            }
+            None if value.is_finite() => value,
+            None => 0.0,
+        }
+    }
+
+    /// Write `id`'s offset on the axes given, as an instant `scrollTo` does,
+    /// and queue its `onscroll` if that moved it. Held to the range here, or
+    /// by the next layout when one is owed (see the module docs).
+    pub(crate) fn write_scroll_offset(
+        &mut self,
+        id: RawNodeId,
+        left: Option<f64>,
+        top: Option<f64>,
+    ) {
+        let Some(node) = self.get(id) else { return };
+        let before = node.scroll_offset;
+        let settled = self.layout_is_current() && self.has_box(id);
+        // Only where it is used: with a layout owed the extents are measured
+        // afresh, for a range the value is not held to.
+        let to_end = [left, top].iter().flatten().any(|v| v.is_infinite());
+        let range = (settled || to_end).then(|| self.scroll_range(id)).flatten();
+        let mut offset = before;
+        let mut aims = [None, None];
+        for (axis, value) in [left, top].into_iter().enumerate() {
+            let Some(value) = value else { continue };
+            // As JavaScript converts it.
+            let value = if value.is_nan() { 0.0 } else { value };
+            let vertical = axis == 1;
+            aims[axis] = Some(if settled {
+                value
+            } else {
+                self.scroll_aim(id, vertical, value)
+            });
+            // Something to read until it settles: an infinity is the end the
+            // box has now.
+            let value = if value.is_finite() {
+                value
+            } else {
+                range.map_or(0.0, |r| {
+                    let (x, y) = r.hold((value, value));
+                    if vertical { y } else { x }
+                })
+            };
+            if vertical {
+                offset.1 = value.max(0.0);
+            } else {
+                offset.0 = value;
+            }
+        }
+        if settled && let Some(range) = range {
+            // Only what was written: a range that changed with no layout is
+            // the next one's to apply.
+            let held = range.hold(offset);
+            if left.is_some() {
+                offset.0 = held.0;
+            }
+            if top.is_some() {
+                offset.1 = held.1;
+            }
+        }
+        if let Some(node) = self.nodes.get_mut(id) {
+            node.scroll_offset = offset;
+        }
+        // Paint-dirty, and the hit cache's scroll invalidation: the extents
+        // inside the scroller survive (#911).
+        self.mark_scrolled(id);
+        let after = self.nodes[id].scroll_offset;
+        if settled {
+            // Compared after `mark_scrolled`'s device snap, so a write that
+            // lands where the box already was (a handler writing back the
+            // offset it was told) fires nothing and cannot loop.
+            if after != before {
+                self.queue_scroll_event(id);
+            }
+            return;
+        }
+        let writes = &mut self.scroll.unsettled;
+        let i = writes.iter().position(|w| w.node == id).unwrap_or_else(|| {
+            writes.push(UnsettledScroll {
+                node: id,
+                before,
+                written: [None, None],
+            });
+            writes.len() - 1
+        });
+        for (axis, at) in [after.0, after.1].into_iter().enumerate() {
+            if let Some(aim) = aims[axis] {
+                writes[i].written[axis] = Some(Written { offset: at, aim });
+            }
+        }
+    }
+
+    /// Whether `id` has a write the end of the next `resolve_layout` settles.
+    pub(crate) fn scroll_unsettled(&self, id: RawNodeId) -> bool {
+        self.scroll.unsettled.iter().any(|w| w.node == id)
+    }
+
+    /// The offset `id` starts from when it is shown again: 0, but for what
+    /// was written since the last layout, which was meant for the box now
+    /// shown.
+    pub(crate) fn offset_when_shown(&self, id: RawNodeId) -> (f64, f64) {
+        let written = self
+            .scroll
+            .unsettled
+            .iter()
+            .find(|w| w.node == id)
+            .map_or([None, None], |w| w.written);
+        let at = |axis: usize| written[axis].map_or(0.0, |w| w.offset);
+        (at(0), at(1))
+    }
+
+    /// Hold every offset written since the last layout to the range that
+    /// layout gave its box. The first half of settling, before the snap
+    /// containers are re-snapped; [`Self::finish_scroll_writes`] is the other.
+    pub(crate) fn settle_scroll_writes(&mut self) {
+        for i in 0..self.scroll.unsettled.len() {
+            let write = self.scroll.unsettled[i];
+            let Some(range) = self.scroll_range(write.node) else {
+                continue;
+            };
+            let now = self.nodes[write.node].scroll_offset;
+            let toward = |axis: usize, now: f64| match write.written[axis] {
+                Some(w) if w.offset == now => w.aim,
+                _ => now,
+            };
+            let (x, y) = range.hold((toward(0, now.0), toward(1, now.1)));
+            let to = (self.snap_scroll_offset(x), self.snap_scroll_offset(y));
+            if to != now {
+                self.nodes[write.node].scroll_offset = to;
+                self.mark_scrolled(write.node);
+            }
+        }
+    }
+
+    /// Queue the `onscroll` of each box a write since the last layout has
+    /// moved, now that it is where it stays.
+    pub(crate) fn finish_scroll_writes(&mut self) {
+        self.scroll.stale_extents.get_mut().clear();
+        for write in std::mem::take(&mut self.scroll.unsettled) {
+            if self
+                .get(write.node)
+                .is_some_and(|n| n.scroll_offset != write.before)
+            {
+                self.queue_scroll_event(write.node);
+            }
+        }
+    }
+}
+
+impl RinchDocument {
+    /// Clamp every scroll container's offset to its range, on both axes
+    /// (#1368). After layout changes (e.g., viewport resize), a container's
+    /// content or visible area may have changed, making the old scroll offset
+    /// too large.
+    ///
+    /// A write still to settle is left alone: this may not be the pass's last
+    /// layout (an item that gained its marker's line is laid out again), and a
+    /// write to the end, clamped to an earlier one, would have lost its aim.
+    ///
+    /// Each clamp is marked as the scroll it is, after a compute too: that
+    /// damages the boxes whose own rects changed, and a clamp moves the rest of
+    /// the scroller's content on screen with them.
+    ///
+    /// `boxes_moved` says the caller is a pass that moves boxes, and places
+    /// the absolute ones again after this.
+    pub(crate) fn clamp_scroll_offsets(&mut self, boxes_moved: bool) {
+        use crate::paint::scrollbar::{
+            ROUNDED_RANGE_SLACK, content_extents_in_flow, content_extents_in_flow_rounded,
+        };
+        let mut clamps: Vec<(RawNodeId, (f64, f64))> = Vec::new();
+        for (id, node) in self.tree.nodes.iter() {
+            let offset = node.scroll_offset;
+            if offset == (0.0, 0.0) || !crate::out_of_flow::is_scroll_container(node) {
+                continue;
+            }
+            let (visible_w, visible_h) = visible_extents(&self.tree, id);
+            let rtl = scrolls_from_right(&self.tree, id);
+            // Whether the offset is inside a range of `extents`, `slack` or
+            // more from its end.
+            let inside = |(w, h): (f64, f64), slack: f64| {
+                let across = if rtl { 0.0 - offset.0 } else { offset.0 };
+                let fits =
+                    |at: f64, range: f64| at == 0.0 || (at > 0.0 && at <= (range - slack).max(0.0));
+                fits(across, w - visible_w) && fits(offset.1, h - visible_h)
+            };
+            // The one extent walk (#995): the range the wheel, the bars and
+            // `scroll_height - client_height` answer. A walk of its own here
+            // (it was the direct `children` only) took back on every layout
+            // pass the range that one grants: an anonymous box's lines, a
+            // `display: contents` wrapper's children, an IFC root's inline
+            // content.
+            //
+            // First without the absolute boxes listed for this container
+            // from below its children (#770): they only add to the range, so
+            // an offset inside the rest needs no clamp and the walk measures
+            // none of them. That is the common case, a long list scrolled
+            // anywhere but its end, whose layout would otherwise measure
+            // every row's badge.
+            //
+            // And first from the rounded rects alone (#2116): an offset more
+            // than their slack inside that range is inside the whole-pixel
+            // one, so a layout measures no container unrounded for this.
+            if inside(
+                content_extents_in_flow_rounded(&self.tree, id),
+                ROUNDED_RANGE_SLACK,
+            ) || inside(content_extents_in_flow(&self.tree, id), 0.0)
+            {
+                continue;
+            }
+            let Some(range) = self.tree.scroll_range(id) else {
+                continue;
+            };
+            let held = range.hold(offset);
+            if held != offset && !self.tree.scroll_unsettled(id) {
+                // On the device pixel grid, inside the range (#1543), so the
+                // clamped offset is not clamped again next pass.
+                clamps.push((
+                    id,
+                    (
+                        self.tree.snap_scroll_offset(held.0),
+                        self.tree.snap_scroll_offset(held.1),
+                    ),
+                ));
+            }
+        }
+        for (id, offset) in clamps {
+            let node = &mut self.tree.nodes[id];
+            node.scroll_offset = offset;
+            if boxes_moved {
+                // An absolute box placed past this scroller summed the old
+                // offset (`out_of_flow::replace_all`).
+                self.tree.out_of_flow.abs_late_moves = true;
+                self.tree.mark_scrolled_in_place(id);
+            } else {
+                self.tree.mark_scrolled(id);
+            }
+            // Queue a deferred scroll notification so the clamp isn't a silent
+            // mutation (#144).
+            self.tree.queue_scroll_event(id);
+        }
+    }
+}

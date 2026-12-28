@@ -24,8 +24,8 @@ pub enum StorageError {
     #[error("invalid storage key: {0}")]
     InvalidKey(String),
 
-    /// The backend is not available in this environment — e.g. no `window` /
-    /// no IndexedDB (a worker without it, or a privacy mode that blocks it).
+    /// The backend is not available in this environment — e.g. no
+    /// IndexedDB (a scope without it, or a privacy mode that hides it).
     #[error("storage unavailable: {0}")]
     Unavailable(String),
 }

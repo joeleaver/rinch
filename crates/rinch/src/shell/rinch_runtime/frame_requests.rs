@@ -42,7 +42,15 @@ impl ShellWindow {
             return;
         };
         if !software {
-            window.request_redraw();
+            // One presented by a thread paints after that has taken the last
+            // frame, and is asked for then (#3894).
+            #[cfg(feature = "gpu-renderer")]
+            if self.defers_paint() {
+                return;
+            }
+            if let Some(window) = &self.window {
+                window.request_redraw();
+            }
             return;
         }
         let now = Instant::now();

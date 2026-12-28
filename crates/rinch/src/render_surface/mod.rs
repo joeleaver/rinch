@@ -74,9 +74,16 @@ mod gpu_frames;
 mod gpu_types;
 mod handle;
 mod layout;
+#[cfg(feature = "gpu-renderer")]
+mod placed_pixels;
+mod raw;
 #[cfg(feature = "windowing")]
 mod redraw;
 mod registry;
+mod shared;
+mod status;
+#[cfg(feature = "gpu-renderer")]
+mod texture_slots;
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 mod web;
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
@@ -95,11 +102,22 @@ pub use gpu_frames::*;
 pub use gpu_types::*;
 pub use handle::*;
 pub use layout::*;
+#[cfg(feature = "gpu-renderer")]
+pub(crate) use placed_pixels::*;
+pub(crate) use raw::*;
 #[cfg(feature = "windowing")]
 pub(crate) use redraw::*;
 pub use registry::*;
+pub(crate) use shared::*;
+pub use status::*;
+#[cfg(feature = "gpu-renderer")]
+pub use texture_slots::SurfaceTexture;
+#[cfg(feature = "gpu-renderer")]
+pub(crate) use texture_slots::*;
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 pub(crate) use web::*;
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+pub(crate) use web_events::pointer_of;
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 use web_events::*;
 pub use writer::*;
@@ -140,6 +158,45 @@ mod gpu_element_tests;
 #[cfg(all(test, feature = "windowing", feature = "gpu-renderer"))]
 mod gpu_atlas_tests;
 
+/// Request a frame for `surface`, on the interface thread `home`: a repaint of
+/// the window that shows it, directly, bypassing the event loop queue, or for an
+/// embedded context a call to its host's waker. A surface on another thread than
+/// the windows' never redraws a window (#3895).
+#[cfg_attr(not(feature = "windowing"), allow(unused_variables))]
+fn request_repaint(surface: usize, home: rinch_core::HostThread) {
+    #[cfg(feature = "windowing")]
+    if home.is_main() {
+        redraw::repaint_window(surface);
+    }
+    home.call_wakers();
+}
+
+/// Show a surface's new texture: see [`frame_ready`].
+#[cfg(feature = "gpu-renderer")]
+fn texture_ready(surface: usize, home: rinch_core::HostThread) {
+    frame_ready(surface, home, FrameKind::Texture);
+}
+
+/// Show a surface's new CPU frame: by its window's presenter thread when that
+/// composites it with no paint (#3894), else as [`request_repaint`].
+fn pixels_ready(surface: usize, home: rinch_core::HostThread) {
+    #[cfg(feature = "gpu-renderer")]
+    frame_ready(surface, home, FrameKind::Pixels);
+    #[cfg(not(feature = "gpu-renderer"))]
+    request_repaint(surface, home);
+}
+
+/// Show a surface's new frame: by its window's presenter thread when that
+/// composites it with no paint (#3894), else as [`request_repaint`].
+#[cfg(feature = "gpu-renderer")]
+fn frame_ready(surface: usize, home: rinch_core::HostThread, kind: FrameKind) {
+    if home.is_main() && redraw::present_frame(surface, kind) {
+        home.call_wakers();
+        return;
+    }
+    request_repaint(surface, home);
+}
+
 /// Held by every test that installs the process-global redraw callback, so
 /// one test's `clear_redraw_callback` cannot land inside another's count.
 #[cfg(all(test, feature = "windowing"))]
@@ -155,6 +212,9 @@ mod video_surface_lifetime_tests;
 
 #[cfg(all(test, feature = "gpu-renderer"))]
 mod device_loss_1788_tests;
+
+#[cfg(all(test, feature = "gpu-renderer"))]
+pub(crate) mod free_answers_3894_tests;
 
 #[cfg(all(test, feature = "gpu-renderer", software_shell))]
 #[path = "../split_runtime_1865_tests.rs"]

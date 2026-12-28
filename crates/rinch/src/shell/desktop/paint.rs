@@ -9,6 +9,7 @@ use wgpu::{
 };
 
 use super::{PartialFrame, WgpuRenderer, render_partial_into, ui_base_color};
+use crate::shell::presenter::{FrameWork, Outcome, Painted, UiFrame};
 
 impl WgpuRenderer {
     pub(super) fn create_render_texture(
@@ -44,13 +45,14 @@ impl WgpuRenderer {
         } else {
             Color::WHITE
         };
-        self.render_scene(
-            scene,
-            self.surface_config.width,
-            self.surface_config.height,
-            base_color,
-        )
-        .map_err(|e| format!("{e}"))
+        let (width, height) = self.size();
+        self.render_scene(scene, width, height, base_color)
+            .map_err(|e| format!("{e}"))
+    }
+
+    /// The UI texture's size: the window's surface's, in device pixels.
+    pub(super) fn size(&self) -> (u32, u32) {
+        (self.render_texture.width(), self.render_texture.height())
     }
 
     /// The colour Vello renders the UI over this frame: transparent under
@@ -88,10 +90,17 @@ impl WgpuRenderer {
     /// a full frame, which paints every split slice again as well. It takes a
     /// redraw to get one: the caller requests that on
     /// [`Lost`](vello::FrameCheck::Lost), and on
-    /// [`Pending`](vello::FrameCheck::Pending) looks again later.
+    /// [`Pending`](vello::FrameCheck::Pending) looks again later. On a lost
+    /// device nothing is pending. A frame not presented because the surface
+    /// could not be configured (#3891) is [`Lost`](vello::FrameCheck::Lost)
+    /// too, once for each time.
     pub fn check_frames(&mut self) -> vello::FrameCheck {
-        let check = self.renderer.check_frames(&self.device);
+        let check = self.life.check_frames(&mut self.renderer, &self.device);
         self.ui_state.note_check(check);
+        if self.presenter.take_configure_failed() {
+            // The UI texture is good; only its present is owed.
+            return vello::FrameCheck::Lost;
+        }
         check
     }
 
@@ -102,6 +111,10 @@ impl WgpuRenderer {
     /// nothing. Each then presents the UI texture (over the layers). The
     /// partial target is dropped after `PARTIAL_TARGET_IDLE_FRAMES` frames
     /// that did not use it (#3334).
+    ///
+    /// On a device known to be lost (#1788), before the frame or partway
+    /// through it, the rest is not drawn, and that is no error: what replaces
+    /// the device drops this renderer and draws the window again.
     pub fn paint_frame(
         &mut self,
         frame: crate::app::GpuFrame<'_>,
@@ -109,51 +122,157 @@ impl WgpuRenderer {
     ) -> Result<(), String> {
         use crate::app::GpuFrame;
         let base_color = Self::window_base_color(transparent);
-        let (w, h) = (self.surface_config.width, self.surface_config.height);
-        let mut encoder = self.begin_frame();
+        let (w, h) = self.size();
         self.presented = false;
         self.held = false;
+        let Some(mut encoder) = self.begin_frame() else {
+            self.paint_timer.cancel();
+            return Ok(());
+        };
         let partial = matches!(frame, GpuFrame::Partial { .. });
         if self.partial_target_idle.note_frame(partial) {
             self.partial_target = None;
         }
-        match frame {
+        let painted = match &frame {
+            GpuFrame::Full(_) => Painted::All,
+            GpuFrame::Partial { rects, .. } => Painted::Rects(rects.to_vec()),
+            GpuFrame::Unchanged => Painted::Rects(Vec::new()),
+        };
+        let draws = !matches!(frame, GpuFrame::Unchanged);
+        if draws {
+            self.paint_timer.open(&self.life, &self.device, &self.queue);
+        }
+        let drawn = match frame {
             GpuFrame::Full(scene) => self.render_ui(scene, w, h, base_color).map(|()| true),
             GpuFrame::Partial { scene, size, rects } => self
                 .render_ui_partial(scene, size, &rects, base_color, &mut encoder)
                 .map(|()| true),
             GpuFrame::Unchanged => Ok(false),
+        };
+        if drawn.is_err() {
+            self.paint_timer.cancel();
         }
-        .and_then(|rendered| {
-            // The device was lost while Vello drew (#1788): the rest of the
-            // frame is not drawn on it. The event loop replaces it next,
-            // with the renderer and its frames in flight.
-            if crate::shell::gpu_device::GPU.current_is_lost() {
-                return Ok(());
-            }
-            self.present(base_color, encoder, rendered)
-        })
-        .map_err(|e| format!("{e}"))
+        if draws {
+            self.paint_timer
+                .close(&self.life, &self.device, &self.queue);
+        }
+        self.paint_timer
+            .finish(&self.life, &self.device, &self.queue);
+        drawn
+            .and_then(|rendered| {
+                // Lost while Vello drew.
+                if self.life.is_lost() {
+                    return Ok(());
+                }
+                self.present(base_color, encoder, rendered, painted)
+            })
+            .or_else(|e| self.unless_lost(e))
+            .map_err(|e| format!("{e}"))
+    }
+
+    /// What compositing the UI texture as it is now reads (#3894).
+    pub(crate) fn ui_frame(&self, base_color: Color) -> UiFrame {
+        UiFrame {
+            ui: self.render_texture.clone(),
+            base_color,
+            layers: self.composite_layers.clone(),
+            gpu_layers: self.gpu_layers.clone(),
+            split: (!self.split.is_empty())
+                .then(|| self.split.snapshot(self.surface_images.textures())),
+            serial: 0,
+            generation: 0,
+            slot: None,
+            surfaces: Vec::new(),
+            in_scene: Vec::new(),
+        }
+    }
+
+    /// Present the UI texture (over the composite layers, if any) to the
+    /// window, with the frame's `encoder` from [`Self::begin_frame`]. Vello
+    /// has already rendered into it: a frame that is not presented is still
+    /// there for the next present. `rendered`: this frame submitted GPU work
+    /// (and may have recorded copies into `encoder`), which ends the frame
+    /// whether or not it is presented. `painted`: what it changed there.
+    pub(super) fn present(
+        &mut self,
+        base_color: Color,
+        encoder: wgpu::CommandEncoder,
+        rendered: bool,
+        painted: Painted,
+    ) -> Result<(), RenderError> {
+        if self.thread.is_some() {
+            self.hand_to_thread(base_color, encoder, &painted);
+            return Ok(());
+        }
+        let frame = self.ui_frame(base_color);
+        let done = self
+            .presenter
+            .present(&frame, FrameWork { encoder, rendered });
+        if let Some(end) = done.end {
+            self.in_flight.end(end);
+        }
+        self.presented = done.outcome == Outcome::Presented;
+        self.held = done.outcome == Outcome::Held;
+        // The reads of the app's textures are submitted, so they may come
+        // free; or there is no surface to composite them for. A present that
+        // was held, or skipped this time, reads them when it goes out (#3894).
+        if self.presented || (!self.held && !self.presenter.can_present()) {
+            self.texture_holds.clear();
+        }
+        done.result
+    }
+
+    /// Composite the frame into `target`, a stand-in for the swapchain's
+    /// texture (tests).
+    #[cfg(test)]
+    pub(crate) fn compose(
+        &mut self,
+        target: &Texture,
+        base_color: Color,
+    ) -> Result<(), RenderError> {
+        let encoder = self
+            .device
+            .create_command_encoder(&CommandEncoderDescriptor {
+                label: Some("rinch-dom copy encoder"),
+            });
+        let frame = self.ui_frame(base_color);
+        let end = self.presenter.compose_into(encoder, target, &frame);
+        self.in_flight.end(end);
+        self.texture_holds.clear();
+        Ok(())
+    }
+
+    /// `error`, unless the device is lost: then it is the loss's doing, and
+    /// the frame is only not drawn.
+    pub(super) fn unless_lost<E>(&self, error: E) -> Result<(), E> {
+        if self.life.is_lost() {
+            Ok(())
+        } else {
+            Err(error)
+        }
     }
 
     /// Start a frame's GPU work (#2688): wait while the frames in flight are
     /// at [`crate::gpu_frames_in_flight()`], poll so the finished frames'
     /// command encoders are back in wgpu's free list, and take the encoder
     /// the frame ends with (a partial frame's copies and the composite, one
-    /// submission).
+    /// submission). `None` on a lost device: there is no frame.
     ///
     /// The encoder is taken before Vello takes its own, so that each frame
     /// takes its encoders from wgpu's free list (a stack) in the order the
     /// last frame put them back: Vello's long command stream goes to the
     /// encoder that held the last one, not to a different encoder each
     /// frame, every one of which the driver would then keep at that size.
-    pub(super) fn begin_frame(&mut self) -> wgpu::CommandEncoder {
+    pub(super) fn begin_frame(&mut self) -> Option<wgpu::CommandEncoder> {
         let limit = self.in_flight.limit();
-        self.in_flight.begin(&self.device, limit);
-        self.device
-            .create_command_encoder(&CommandEncoderDescriptor {
-                label: Some("rinch-dom frame encoder"),
-            })
+        self.in_flight.begin(&self.device, &self.life, limit);
+        // Asked after the poll, which reports a destroyed device.
+        (!self.life.is_lost()).then(|| {
+            self.device
+                .create_command_encoder(&CommandEncoderDescriptor {
+                    label: Some("rinch-dom frame encoder"),
+                })
+        })
     }
 
     /// Render `scene` into the whole UI texture.
@@ -169,8 +288,9 @@ impl WgpuRenderer {
             .render_texture
             .create_view(&wgpu::TextureViewDescriptor::default());
         self.ui_state.begin_render();
-        self.renderer
-            .render_to_texture(
+        self.life
+            .render(
+                &mut self.renderer,
                 &self.device,
                 &self.queue,
                 scene,
@@ -182,7 +302,7 @@ impl WgpuRenderer {
                     antialiasing_method: crate::gpu_antialiasing::scene_aa(),
                 },
             )
-            .map_err(|e| RenderError::Internal(format!("render_to_texture failed: {:?}", e)))?;
+            .map_err(RenderError::Internal)?;
         self.ui_state.rendered(base);
         Ok(())
     }
@@ -204,6 +324,7 @@ impl WgpuRenderer {
         );
         self.ui_state.begin_render();
         render_partial_into(
+            &self.life,
             &self.device,
             &self.queue,
             &mut self.renderer,

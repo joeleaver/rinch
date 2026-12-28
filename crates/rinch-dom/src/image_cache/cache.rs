@@ -139,10 +139,10 @@ impl ImageCache {
     fn put_entry(&mut self, src: String, state: ImageState, pin: bool) {
         if self.doc_key != 0 && !src.starts_with("data:") && !self.entries.contains_key(&src) {
             let mut live = LIVE_DOCUMENTS.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(held) = live.get_mut(&self.doc_key)
-                && !held.contains(src.as_str())
+            if let Some(doc) = live.get_mut(&self.doc_key)
+                && !doc.held.contains(src.as_str())
             {
-                held.insert(Arc::from(src.as_str()));
+                doc.held.insert(Arc::from(src.as_str()));
             }
         }
         self.retention.note_put(&state);

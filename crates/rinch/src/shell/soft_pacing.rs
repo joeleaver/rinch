@@ -33,6 +33,11 @@
 //!   apart, so a frame that is painted a little late does not push every
 //!   later one back.
 //!
+//! With the interface on a thread of its own (#3893) the interval paces a
+//! Wayland window too: the callback, asked for from that thread, could miss the
+//! commit it belongs to. A window the compositor does not show then goes on
+//! drawing, as nothing says so there.
+//!
 //! **An occluded window draws nothing** where the system says it is
 //! (`WindowEvent::Occluded`: X11's visibility, macOS's occlusion state). Its
 //! frame requests are dropped, remembered as one, and the frame is asked for

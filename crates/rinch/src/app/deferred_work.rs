@@ -10,7 +10,7 @@
 //!
 //! So each app owns an inbox. An [`AppWorkSender`] (cheap to clone, `Send`)
 //! pushes a `Send` closure into it from any thread and wakes the host through
-//! `run_on_main_thread`; the host calls [`RinchApp::run_deferred_work`] after
+//! [`HostThread::wake`](rinch_core::HostThread::wake); the host calls [`RinchApp::run_deferred_work`] after
 //! it drains the main-thread queue, which is the turn that wake produces. The
 //! closure receives the app as an argument, so it needs to carry only `Send`
 //! data (the pasted text, the node it was aimed at) and never the app itself.
@@ -55,12 +55,20 @@ impl DeferredWork {
 /// a host's call to [`RinchApp::run_deferred_work`] does not depend on it.
 #[derive(Clone)]
 #[cfg_attr(not(feature = "clipboard"), allow(dead_code))]
-pub(crate) struct AppWorkSender(Weak<DeferredWork>);
+pub(crate) struct AppWorkSender {
+    inbox: Weak<DeferredWork>,
+    /// The interface thread the app is on, the one to wake.
+    home: rinch_core::HostThread,
+}
 
 #[cfg_attr(not(feature = "clipboard"), allow(dead_code))]
 impl AppWorkSender {
+    /// A sender to `inbox`, whose app is on this thread.
     pub(crate) fn new(inbox: &Arc<DeferredWork>) -> Self {
-        Self(Arc::downgrade(inbox))
+        Self {
+            inbox: Arc::downgrade(inbox),
+            home: rinch_core::HostThread::current(),
+        }
     }
 
     /// Queue `work` for the app's next [`RinchApp::run_deferred_work`] and
@@ -70,7 +78,7 @@ impl AppWorkSender {
     /// finds the work; a host that happens to run its deferred work earlier
     /// finds it sooner, and the wake's turn then finds nothing.
     pub(crate) fn send(&self, work: impl FnOnce(&mut RinchApp) + Send + 'static) {
-        let Some(inbox) = self.0.upgrade() else {
+        let Some(inbox) = self.inbox.upgrade() else {
             return;
         };
         inbox
@@ -79,12 +87,11 @@ impl AppWorkSender {
             .unwrap_or_else(|e| e.into_inner())
             .push(Box::new(work));
         drop(inbox);
-        // The wake: an empty main-thread callback. On a background thread it
-        // is queued through the host's dispatcher, which wakes the event loop
-        // (desktop, Android) or is drained at the next `update` (embed); on the
-        // main thread — or before any host registered one — it runs at once
-        // and does nothing, and the work waits for the host's next turn.
-        rinch_core::run_on_main_thread(|| {});
+        // The wake: an empty callback on the app's own thread, which wakes its
+        // event loop (desktop, Android) or its host's waker (embed). Sent from
+        // that thread — or before any host registered one — it is nothing, and
+        // the work waits for the host's next turn.
+        self.home.wake();
     }
 }
 

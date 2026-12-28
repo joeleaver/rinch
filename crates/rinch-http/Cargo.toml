@@ -9,17 +9,39 @@ description = "Cross-platform callback-based HTTP client for rinch (web fetch / 
 rinch-core = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-ureq = { version = "3", features = ["cookies"] }
+# A range tested at both ends: `src/native/dial.rs` builds on
+# `ureq::unversioned`, which any minor version may change, and
+# `public_addresses_only` rests on how `ureq` connects and pools. Read what
+# changed there, and run this crate's tests, before raising the end.
+#
+# 3.2.0 is the first to follow a redirected `POST` without its body. 3.6 turns on
+# rustls' `aws-lc-rs`; beside the `ring` of `rinch-ws` rustls then picks neither,
+# and every `wss://` panics: both crates have to move to one provider first.
+ureq = { version = ">=3.2.0, <3.6", features = ["cookies"] }
+# The parser `ureq`'s cookie jar puts every address through (its own dependency).
+url = "2"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
+# The clock of a time limit (`rinch-core`'s own dependency).
+web-time = "1"
 web-sys = { version = "0.3", features = [
-    "Request", "RequestInit", "RequestCredentials", "Response", "Headers", "Window",
+    "Request", "RequestInit", "RequestCredentials", "Response", "Headers",
+    # `fetch_stream`: a body read as it arrives, and a request cancelled by a drop.
+    "AbortController", "AbortSignal", "ReadableStream", "ReadableStreamDefaultReader",
+    # `Redirects::Refuse`.
+    "RequestRedirect", "ResponseType",
+    # A `rinch::worker`'s relative URLs, resolved against the page's (#3896).
+    "Url",
 ] }
 
 [dev-dependencies]
 # `rinch_core::test_program`: the `every_file_is_a_module` guard of the test
 # program (`tests/it/main.rs`), shared by every crate (#3196).
 rinch-core = { workspace = true, features = ["test-util"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+# Compressed answers for the size limit (`ureq`'s own dependency).
+flate2 = "1"

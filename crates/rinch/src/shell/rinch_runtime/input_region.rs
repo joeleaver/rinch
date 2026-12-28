@@ -54,6 +54,17 @@ impl ShellWindow {
         }
     }
 
+    /// The region [`Self::takes_press_at`] tests against, for the event
+    /// thread: `None`, the whole window.
+    pub(super) fn input_region_rects(&self) -> Option<Vec<(i32, i32, i32, i32)>> {
+        let current = self.window.as_ref().map(|w| w.raw().id());
+        match &self.applied_region {
+            Some(applied) if Some(applied.window) == current => applied.region.clone(),
+            _ if self.effective_input_region() == InputRegion::None => Some(Vec::new()),
+            _ => None,
+        }
+    }
+
     /// A new mode (`set_input_region_current_window`, a click-through
     /// toggle): computed again and given to the window at the next paint,
     /// which this asks for. `All` and `None` need no layout, so they go out
@@ -62,6 +73,13 @@ impl ShellWindow {
         self.input_region_state.invalidate();
         let mode = self.effective_input_region();
         if matches!(mode, InputRegion::All | InputRegion::None) {
+            #[cfg(feature = "gpu-renderer")]
+            if self.is_presented_by_a_thread() {
+                self.send_input_region_beside_presents();
+            } else {
+                self.send_input_region(true);
+            }
+            #[cfg(not(feature = "gpu-renderer"))]
             self.send_input_region(true);
         }
         if let Some(w) = &self.window {
@@ -86,6 +104,30 @@ impl ShellWindow {
         )
     }
 
+    /// Give the window a region now, with a presenter thread, which alone
+    /// commits its surface (#3894): it does so between two presents.
+    #[cfg(feature = "gpu-renderer")]
+    fn send_input_region_beside_presents(&mut self) {
+        // The one of a frame not taken yet is of an older mode.
+        self.presenting.keep_region(0, None);
+        if self.send_input_region(false) {
+            self.commit_by_presenter();
+        }
+    }
+
+    /// The region of a frame that a presenter thread has taken.
+    #[cfg(feature = "gpu-renderer")]
+    pub(super) fn give_region(&mut self, next: NextRegion) {
+        give(
+            self.window.as_ref(),
+            &self.app,
+            next,
+            &mut self.applied_region,
+            false,
+        );
+        self.commit_by_presenter();
+    }
+
     /// Commit a region [`Self::send_input_region`] staged for a present that
     /// did not happen (nothing changed on screen, or the present was held):
     /// the surface is committed with the buffer it already has, which shows
@@ -107,6 +149,13 @@ impl ShellWindow {
     }
 }
 
+/// A region the window does not have yet.
+pub(super) struct NextRegion {
+    applied: AppliedRegion,
+    /// What `applied` was made from; `None` is the whole window.
+    rects: Option<Vec<peniko::kurbo::Rect>>,
+}
+
 /// [`ShellWindow::send_input_region`] on the window's parts, for a caller
 /// that holds another of its fields (the GPU paint holds the renderer).
 pub(super) fn send_region(
@@ -117,15 +166,26 @@ pub(super) fn send_region(
     applied_region: &mut Option<AppliedRegion>,
     commit: bool,
 ) -> bool {
-    let Some(window) = window else {
+    let Some(next) = next_region(window, app, mode, state, applied_region) else {
         return false;
     };
-    let Some(doc) = app.doc.as_ref() else {
-        return false;
-    };
+    give(window, app, next, applied_region, commit);
+    !commit
+}
+
+/// The region of the window's current layout; `None` when it is the one the
+/// OS surface has.
+pub(super) fn next_region(
+    window: Option<&WinitWindow>,
+    app: &RinchApp,
+    mode: InputRegion,
+    state: &mut crate::app::input_region::InputRegionState,
+    applied_region: &mut Option<AppliedRegion>,
+) -> Option<NextRegion> {
+    let window = window?;
     let viewport = window.logical_size();
     let scale = window.scale_factor();
-    let doc = doc.borrow();
+    let doc = app.doc.as_ref()?.borrow();
     let rects = state.region(&doc.tree, mode, viewport);
     // What the surface is given, in Wayland's surface-local logical px;
     // `overlay_window::set_input_region` makes X11's physical px itself.
@@ -135,7 +195,7 @@ pub(super) fn send_region(
         scale_bits: scale.to_bits(),
     };
     if applied_region.as_ref() == Some(&applied) {
-        return false;
+        return None;
     }
     // A new OS window takes input everywhere: `All` there is already so, and
     // a window that never asks for anything else never sends a region.
@@ -144,12 +204,42 @@ pub(super) fn send_region(
         .is_none_or(|a| a.window != applied.window);
     if fresh && applied.region.is_none() {
         *applied_region = Some(applied);
-        return false;
+        return None;
     }
-    doc.tree
-        .perf
-        .bump(rinch_dom::perf::Counter::InputRegionSends);
-    overlay_window::set_input_region(window.raw(), rects, scale, commit);
-    *applied_region = Some(applied);
-    !commit
+    Some(NextRegion {
+        rects: rects.map(<[_]>::to_vec),
+        applied,
+    })
+}
+
+/// Set `next` on the OS surface.
+pub(super) fn give(
+    window: Option<&WinitWindow>,
+    app: &RinchApp,
+    next: NextRegion,
+    applied_region: &mut Option<AppliedRegion>,
+    commit: bool,
+) {
+    let Some(window) = window.filter(|w| w.raw().id() == next.applied.window) else {
+        return;
+    };
+    app.perf_add(rinch_dom::perf::Counter::InputRegionSends, 1);
+    #[cfg(test)]
+    GIVEN.with(|g| g.borrow_mut().push(commit));
+    overlay_window::set_input_region(
+        window.raw(),
+        next.rects.as_deref(),
+        f64::from_bits(next.applied.scale_bits),
+        commit,
+    );
+    *applied_region = Some(next.applied);
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Each region given to a window of this thread, by whether the window
+    /// was to commit it.
+    pub(super) static GIVEN: std::cell::RefCell<Vec<bool>> = const {
+        std::cell::RefCell::new(Vec::new())
+    };
 }

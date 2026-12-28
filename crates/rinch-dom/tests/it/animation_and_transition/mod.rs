@@ -24,6 +24,7 @@ mod easing_steps_linear_1564_tests;
 mod filled_animation_frame_tests;
 #[cfg(feature = "software-renderer")]
 mod finished_animation_no_fill_783_tests;
+mod finished_fill_cascade_3912_tests;
 #[cfg(feature = "software-renderer")]
 mod fractional_iteration_fill_tests;
 mod full_restyle_animation_refresh_tests;
@@ -37,6 +38,8 @@ mod pseudo_animation_keep_1023_tests;
 mod pseudo_full_restyle_3433_tests;
 #[cfg(feature = "software-renderer")]
 mod reinsertion_transition_tests;
+mod second_animated_value_3917_tests;
+mod sparse_tick_twin_3917_tests;
 mod transition_tests;
 mod transitionability_3320_tests;
 #[cfg(feature = "software-renderer")]

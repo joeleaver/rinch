@@ -94,6 +94,7 @@ async fn mount() -> Mounted {
             root.append_child(&p);
             let canvas = RenderSurface {
                 surface: Some(sf.clone()),
+                ..Default::default()
             }
             .render(scope, &[]);
             root.append_child(&canvas);

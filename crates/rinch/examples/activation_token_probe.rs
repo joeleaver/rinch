@@ -31,6 +31,9 @@
 //!   this file (by a rename, so the watcher never reads half of it) and
 //!   prints `PROBE relayed`, or `PROBE not relayed: <why>` and exits with 1.
 
+#[path = "support/probe_run.rs"]
+mod probe_run;
+
 use std::process::{Command, Stdio};
 
 use rinch::prelude::*;
@@ -178,10 +181,11 @@ fn main() -> std::process::ExitCode {
     } else {
         None
     };
-    App::new(app)
-        .activation_token(token)
-        .title("activation token probe")
-        .size(400, 300)
-        .run();
+    probe_run::run(move || {
+        App::new(app)
+            .activation_token(token)
+            .title("activation token probe")
+            .size(400, 300)
+    });
     std::process::ExitCode::SUCCESS
 }

@@ -180,6 +180,10 @@ impl ShellWindow {
         #[cfg(not(feature = "gpu-renderer"))]
         {
             super::renderer::announce_software_only();
+            if crate::shell::presenter_choice::presenter_threads_wanted() {
+                use crate::shell::presenter_choice::{InLine, note_in_line};
+                note_in_line(InLine::Software);
+            }
             if !hidden {
                 self.note_renderer_pacing();
             }
@@ -266,6 +270,8 @@ impl ShellWindow {
             return;
         }
 
+        #[cfg(feature = "gpu-renderer")]
+        self.start_presenting();
         // Request initial draw
         self.window.as_ref().unwrap().request_redraw();
     }
@@ -282,6 +288,8 @@ impl ShellWindow {
         // Changes staged for a surface that is going: the props and the saved
         // geometry already hold them for the next one (#2464), and a staged
         // size goes into the saved geometry below.
+        #[cfg(feature = "gpu-renderer")]
+        self.forget_show_when_closed();
         self.pending_layer.clear();
         let staged_size = self.pending_layer_size.take();
         if let Some(w) = &self.window {
@@ -341,9 +349,14 @@ impl ShellWindow {
         // The renderer's surface goes first — it holds a reference to the
         // window. The renderer itself is kept for the next show (#2545).
         #[cfg(feature = "gpu-renderer")]
-        if let Some(mut renderer) = self.renderer.take() {
-            renderer.detach_surface();
-            self.parked_renderer = Some(renderer);
+        {
+            // A presenter thread drops the surface itself, and the window
+            // waits for that (#3894).
+            self.let_window_go();
+            if let Some(mut renderer) = self.renderer.take() {
+                renderer.detach_surface();
+                self.parked_renderer = Some(renderer);
+            }
         }
         drop(self.soft_renderer.take());
         drop(self.window.take());
@@ -373,6 +386,11 @@ impl ShellWindow {
     ) {
         if self.window.is_some() {
             return; // Already visible
+        }
+        // Made again already, once its old OS window is gone (#3894).
+        #[cfg(feature = "gpu-renderer")]
+        if self.waits_for_old_window() {
+            return;
         }
 
         let backend = Backend::of(event_loop);
@@ -469,6 +487,8 @@ impl ShellWindow {
             }),
         );
         self.install_pointer_lock_host();
+        #[cfg(feature = "gpu-renderer")]
+        self.start_presenting();
 
         self.repaint_whole_after_show();
         self.prepared = None;

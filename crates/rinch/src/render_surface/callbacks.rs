@@ -114,6 +114,8 @@ fn invoke_render_callbacks_where(wanted: impl Fn(usize) -> bool, gpu_images: boo
                             buffer: surface.buffer.clone(),
                             needs_redraw: surface.needs_redraw.clone(),
                             surface_id: surface.id,
+                            home: surface.home,
+                            shared: surface.shared.clone(),
                         };
                         callback(&writer, w, h);
                     }
@@ -131,7 +133,7 @@ fn invoke_render_callbacks_where(wanted: impl Fn(usize) -> bool, gpu_images: boo
     // that called `request_frame`, gets the window's next paint (#1768).
     #[cfg(feature = "windowing")]
     if let Some(asker) = next_frame {
-        request_repaint(asker);
+        request_repaint(asker, rinch_core::HostThread::current());
     }
     #[cfg(not(feature = "windowing"))]
     let _ = next_frame;

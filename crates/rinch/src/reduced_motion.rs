@@ -101,15 +101,13 @@ pub fn system_reduced_motion() -> Option<bool> {
 
 /// Hand the effective preference to rinch-dom (which new documents start
 /// from, and which every window's frame compares its own document against),
-/// and tell the reactive getter, on the main thread, with a wake of the loop.
+/// and tell the reactive getter of each interface thread, with a wake of it.
 fn publish() {
     rinch_dom::reduced_motion::set_prefers_reduced_motion(effective_of(
         reduced_motion_override(),
         system_reduced_motion(),
     ));
-    rinch_core::dispatch_main_callback(Box::new(|| {
-        CHANGED.with(|s| s.update(|n| *n += 1));
-    }));
+    rinch_core::HostThread::run_on_all(|| CHANGED.with(|s| s.update(|n| *n += 1)));
 }
 
 #[cfg(feature = "windowing")]
@@ -141,8 +139,11 @@ pub(crate) fn refresh_from_os() {
             READING.store(false, Ordering::Release);
         }
     }
-    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    #[cfg(target_os = "windows")]
     store_system(os::read());
+    // AppKit's objects are the main thread's.
+    #[cfg(target_os = "macos")]
+    crate::shell::event_host::on_event_thread(|_| store_system(os::read()));
 }
 
 #[cfg(all(

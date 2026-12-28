@@ -149,6 +149,9 @@ pub struct App<F, M = NoMenuBar> {
     /// See [`devtools`](App::devtools).
     #[cfg(feature = "windowing")]
     pub(crate) devtools: bool,
+    /// See [`on_unresponsive`](App::on_unresponsive).
+    #[cfg(feature = "windowing")]
+    pub(crate) on_unresponsive: Option<crate::shell::interface_thread::UnresponsiveHandler>,
     /// See [`debug_interface`](App::debug_interface).
     #[cfg(feature = "windowing")]
     pub(crate) debug_interface: bool,
@@ -259,6 +262,8 @@ where
             #[cfg(feature = "windowing")]
             devtools: crate::app::DEVTOOLS_DEFAULT,
             #[cfg(feature = "windowing")]
+            on_unresponsive: None,
+            #[cfg(feature = "windowing")]
             debug_interface: false,
             #[cfg(feature = "windowing")]
             vsync: None,
@@ -362,6 +367,8 @@ pub(crate) struct Startup<F> {
     pub(crate) smooth_wheel_scroll: bool,
     /// See [`App::devtools`].
     pub(crate) devtools: bool,
+    /// See [`App::on_unresponsive`].
+    pub(crate) on_unresponsive: Option<crate::shell::interface_thread::UnresponsiveHandler>,
     /// See [`App::debug_interface`].
     pub(crate) debug_interface: bool,
     /// See [`App::vsync`].

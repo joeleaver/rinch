@@ -14,12 +14,22 @@
 //! it need not be `Send` and can capture `!Send` UI state (an `Rc`-based editor
 //! handle, a `Signal`).
 
+mod dial;
+mod interrupt;
+mod limited;
+#[cfg(test)]
+mod test_net;
+#[cfg(test)]
+mod tests;
+
 use std::sync::OnceLock;
-use std::time::Duration;
 
 use rinch_core::{HostThread, park_main_callback, resume_main_callback};
 
 use crate::{Credentials, HttpCallback, HttpError, Method, Request, Response};
+pub(crate) use interrupt::Interrupt;
+pub(crate) use limited::open;
+use limited::{BUILT_IN_LIMIT, CONNECT_LIMIT, Hop, checked_url};
 
 /// Issue `request` off the calling thread and deliver the result to `on_done` on
 /// the main (UI) thread.
@@ -48,15 +58,14 @@ pub fn fetch(request: Request, on_done: impl HttpCallback) {
 /// worker thread that wants to share the process-wide agent — its cookie jar,
 /// connection pool and timeouts. rinch's `NetworkImageLoader` uses this so image
 /// loads reuse the app's session instead of a fresh, cookie-less agent per call.
+///
+/// Without [`Request::max_response_bytes`], a body of more than 10 MB is an
+/// [`HttpError::Body`].
 pub fn fetch_blocking(request: Request) -> Result<Response, HttpError> {
-    match request.credentials {
-        // `Omit`: use a throwaway agent with its own empty cookie jar, so no
-        // cookies are sent or persisted — matching the web `credentials: "omit"`
-        // mode rather than silently attaching the shared jar's cookies.
-        Credentials::Omit => do_request(&ureq::Agent::new_with_config(agent_config()), request),
-        // `SameOrigin` (default) / `Include` share the process-wide agent + jar.
-        Credentials::SameOrigin | Credentials::Include => do_request(agent(), request),
+    if request.has_limits() {
+        return limited::fetch(request);
     }
+    do_request(request)
 }
 
 /// Clear the shared agent's cookie jar — e.g. on logout / session reset.
@@ -79,7 +88,27 @@ pub fn clear_cookies() {
 static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
 
 fn agent() -> &'static ureq::Agent {
-    AGENT.get_or_init(|| ureq::Agent::new_with_config(agent_config()))
+    AGENT.get_or_init(new_agent)
+}
+
+fn new_agent() -> ureq::Agent {
+    ureq::Agent::with_parts(
+        agent_config(),
+        dial::Connections::default(),
+        dial::Names::default(),
+    )
+}
+
+/// The agent `credentials` asks for.
+fn agent_for(credentials: Credentials) -> ureq::Agent {
+    match credentials {
+        // `Omit`: use a throwaway agent with its own empty cookie jar, so no
+        // cookies are sent or persisted — matching the web `credentials: "omit"`
+        // mode rather than silently attaching the shared jar's cookies.
+        Credentials::Omit => new_agent(),
+        // `SameOrigin` (default) / `Include` share the process-wide agent + jar.
+        Credentials::SameOrigin | Credentials::Include => agent().clone(),
+    }
 }
 
 fn agent_config() -> ureq::config::Config {
@@ -90,61 +119,28 @@ fn agent_config() -> ureq::config::Config {
         // ureq defaults to NO timeouts. A general HTTP primitive must not let a
         // hung/half-open server block a request thread (and leak its parked
         // callback) forever, so impose sane connect + overall ceilings.
-        .timeout_connect(Some(Duration::from_secs(30)))
-        .timeout_global(Some(Duration::from_secs(60)))
+        .timeout_connect(Some(CONNECT_LIMIT))
+        .timeout_global(Some(BUILT_IN_LIMIT))
         .build()
 }
 
-fn do_request(agent: &ureq::Agent, request: Request) -> Result<Response, HttpError> {
-    let url = request.url.as_str();
+/// Issue `request`, which has no limits, and return once the status and headers
+/// are in; the body is read from the answer.
+///
+/// The address is parsed first: `ureq` panics on one its cookie jar cannot
+/// parse. It still does on one that a redirect leads to (#3941): it reads the
+/// cookies for that before it calls anything of ours.
+pub(crate) fn start(request: &Request) -> Result<ureq::http::Response<ureq::Body>, HttpError> {
+    checked_url(&request.url)?;
+    start_with(&agent_for(request.credentials), request, None).map_err(map_ureq_error)
+}
 
-    // `get`/`delete` produce a bodyless builder (`.call()`); `post`/`put`/`patch`
-    // produce a body builder (`.send(..)`). Both yield `Result<http::Response<Body>>`.
-    let response = match request.method {
-        Method::Get => {
-            let mut builder = agent.get(url);
-            for (k, v) in &request.headers {
-                builder = builder.header(k, v);
-            }
-            builder.call()
-        }
-        Method::Delete => {
-            let mut builder = agent.delete(url);
-            for (k, v) in &request.headers {
-                builder = builder.header(k, v);
-            }
-            builder.call()
-        }
-        Method::Post | Method::Put | Method::Patch => {
-            let mut builder = match request.method {
-                Method::Post => agent.post(url),
-                Method::Put => agent.put(url),
-                _ => agent.patch(url),
-            };
-            for (k, v) in &request.headers {
-                builder = builder.header(k, v);
-            }
-            match request.body {
-                Some(bytes) => builder.send(&bytes[..]),
-                None => builder.send_empty(),
-            }
-        }
-    };
-
-    let response = response.map_err(map_ureq_error)?;
+fn do_request(request: Request) -> Result<Response, HttpError> {
+    let response = start(&request)?;
 
     let status = response.status().as_u16();
 
-    let headers = response
-        .headers()
-        .iter()
-        .map(|(name, value)| {
-            (
-                name.as_str().to_string(),
-                value.to_str().unwrap_or_default().to_string(),
-            )
-        })
-        .collect();
+    let headers = collect_headers(&response);
 
     let body = response
         .into_body()
@@ -156,6 +152,67 @@ fn do_request(agent: &ureq::Agent, request: Request) -> Result<Response, HttpErr
         headers,
         body,
     })
+}
+
+/// Send `request` with `agent`. `hop` is given for one step of a request with
+/// limits.
+fn start_with(
+    agent: &ureq::Agent,
+    request: &Request,
+    hop: Option<&Hop>,
+) -> Result<ureq::http::Response<ureq::Body>, ureq::Error> {
+    let url = request.url.as_str();
+
+    fn prepare<Any>(
+        mut builder: ureq::RequestBuilder<Any>,
+        headers: &[(String, String)],
+        hop: Option<&Hop>,
+    ) -> ureq::RequestBuilder<Any> {
+        for (k, v) in headers {
+            builder = builder.header(k, v);
+        }
+        match hop {
+            Some(hop) => hop.configure(builder),
+            None => builder,
+        }
+    }
+
+    // `get`/`delete` produce a bodyless builder (`.call()`); `post`/`put`/`patch`
+    // produce a body builder (`.send(..)`). Both yield `Result<http::Response<Body>>`.
+    // A `DELETE` may have a body, as in a browser, and without one says nothing
+    // of its length.
+    let headers = &request.headers;
+    let with_body = match request.method {
+        Method::Get => return prepare(agent.get(url), headers, hop).call(),
+        Method::Delete => {
+            let builder = prepare(agent.delete(url), headers, hop);
+            return match &request.body {
+                Some(bytes) => builder.force_send_body().send(&bytes[..]),
+                None => builder.call(),
+            };
+        }
+        Method::Post => agent.post(url),
+        Method::Put => agent.put(url),
+        Method::Patch => agent.patch(url),
+    };
+    let builder = prepare(with_body, headers, hop);
+    match &request.body {
+        Some(bytes) => builder.send(&bytes[..]),
+        None => builder.send_empty(),
+    }
+}
+
+pub(crate) fn collect_headers<B>(response: &ureq::http::Response<B>) -> Vec<(String, String)> {
+    response
+        .headers()
+        .iter()
+        .map(|(name, value)| {
+            (
+                name.as_str().to_string(),
+                value.to_str().unwrap_or_default().to_string(),
+            )
+        })
+        .collect()
 }
 
 /// Map a ureq error to [`HttpError`].

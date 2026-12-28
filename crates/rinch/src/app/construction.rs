@@ -101,6 +101,7 @@ impl RinchApp {
             deferred_work: Default::default(),
             spelling: Default::default(),
             window_focused: true,
+            raw: Default::default(),
             announced_focus: None,
             autofocus_pending: false,
             node_activation_held: None,

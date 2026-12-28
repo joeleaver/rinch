@@ -13,6 +13,9 @@
 //!   menu (or the foot of the chain) closes the menus in its way
 //!   ([`Dismissal::Replaced`]) and is made a turn later, once they have gone
 //!   (the fork has no close-and-reopen in one loop iteration).
+//!   It also waits until the OS windows of the closed ones are gone, which
+//!   with a presenter thread is once that has ended (`closing::OldPopups`,
+//!   #3894).
 //! - **Closed** ([`RinchRuntime::close_popups_above`]): before any window
 //!   closes or hides, every popup above it closes, topmost first, told
 //!   [`Dismissal::ParentClosed`]. `popup_done` (`CloseRequested` on a popup)
@@ -98,6 +101,10 @@ impl RinchRuntime {
             .iter()
             .position(|(_, p)| p.id == id)
         {
+            if self.waits_for_old_popups() {
+                self.defer_popup(id);
+                return;
+            }
             let (parent, pending) = self.popups.awaiting_keyboard.remove(at);
             tracing::debug!("popup {id}: its parent's keyboard did not arrive; made without");
             match self.role_of_window_id(parent) {
@@ -129,10 +136,8 @@ impl RinchRuntime {
                 self.close_other(m);
             }
         }
-        if self.popups.closed_this_turn {
-            if !self.popups.deferred.contains(&id) {
-                self.popups.deferred.push(id);
-            }
+        if self.waits_for_old_popups() {
+            self.defer_popup(id);
             return;
         }
         let Some(pending) = window_handle::take_pending(id) else {
@@ -163,6 +168,29 @@ impl RinchRuntime {
             return;
         }
         self.make_popup(pending, parent, parent_role, event_loop);
+    }
+
+    /// Open popup `id` in a later turn ([`Self::popups_end_of_turn`]).
+    fn defer_popup(&mut self, id: u64) {
+        if !self.popups.deferred.contains(&id) {
+            self.popups.deferred.push(id);
+        }
+    }
+
+    /// Whether the OS window of a closed popup is still to go, or went in this
+    /// loop iteration: no new popup can be made before the next.
+    fn waits_for_old_popups(&self) -> bool {
+        if self.popups.closed_this_turn {
+            return true;
+        }
+        #[cfg(feature = "gpu-renderer")]
+        {
+            super::closing::old_popups() == super::closing::OldPopups::Going
+        }
+        #[cfg(not(feature = "gpu-renderer"))]
+        {
+            false
+        }
     }
 
     /// Popup `id` could not be made: it closes, told why.
@@ -203,6 +231,17 @@ impl RinchRuntime {
     /// made now.
     pub(super) fn parent_got_keyboard(&mut self, parent: u64, event_loop: &dyn ActiveEventLoop) {
         tracing::debug!("popups: window {parent} has the keyboard");
+        if self.waits_for_old_popups() {
+            let waiting = self.popups.awaiting_keyboard.iter();
+            let ids: Vec<u64> = waiting
+                .filter(|(p, _)| *p == parent)
+                .map(|(_, pending)| pending.id)
+                .collect();
+            for id in ids {
+                self.defer_popup(id);
+            }
+            return;
+        }
         let (ready, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.popups.awaiting_keyboard)
             .into_iter()
             .partition(|(p, _)| *p == parent);
@@ -249,6 +288,11 @@ impl RinchRuntime {
         event_loop: &dyn ActiveEventLoop,
     ) {
         let id = pending.id;
+        // Its window would end the connection to the compositor.
+        #[cfg(feature = "gpu-renderer")]
+        if super::closing::old_popups() == super::closing::OldPopups::Stuck {
+            return Self::popup_failed(id, "the GPU driver still holds a closed popup's window");
+        }
         let Some((props, asked_at)) =
             window_handle::with_popup(id, |p| (p.props.clone(), p.asked_at))
         else {
@@ -346,6 +390,12 @@ impl RinchRuntime {
         self.restore_raised_keyboards();
     }
 
+    /// The OS window of a popup closed earlier went in this iteration.
+    #[cfg(feature = "gpu-renderer")]
+    pub(super) fn note_popup_window_gone(&mut self) {
+        self.popups.closed_this_turn = true;
+    }
+
     /// The end of a loop iteration: the popups that waited for it are asked
     /// for again, made in the next.
     pub(super) fn popups_end_of_turn(&mut self, event_loop: &dyn ActiveEventLoop) {
@@ -362,6 +412,11 @@ impl RinchRuntime {
             } else {
                 self.window_event_for(role, event_loop, WindowEvent::Focused(false));
             }
+        }
+        // The end of an old popup's thread wakes the loop, or the time to give
+        // up on it does (`closing::deadline`).
+        if self.waits_for_old_popups() {
+            return;
         }
         for id in std::mem::take(&mut self.popups.deferred) {
             send_native_event_for(EventFor::Window(id), RinchNativeEvent::OpenWindow(id));
@@ -523,7 +578,7 @@ impl RinchRuntime {
             let Some(window) = self.w(role).window.as_ref() else {
                 continue;
             };
-            if reposition(window.raw(), positioner) {
+            if crate::shell::event_host::platform::reposition_popup(window.raw(), positioner) {
                 window_handle::with_popup(id, |p| p.sent_anchor = Some(rect));
             }
         }
@@ -552,31 +607,9 @@ fn output_size_of(window: &dyn winit::window::Window) -> Option<(f64, f64)> {
 fn set_layer_keyboard(window: &ShellWindow, keyboard: LayerKeyboard) -> bool {
     #[cfg(freedesktop)]
     if let Some(w) = &window.window {
-        use winit::platform::wayland::WindowExtWayland;
-        w.raw()
-            .set_layer_shell_keyboard_interactivity(crate::shell::layer_shell::winit_keyboard(
-                keyboard,
-            ));
+        crate::shell::event_host::platform::set_layer_keyboard(w.raw(), keyboard);
         return true;
     }
     let _ = (window, keyboard);
-    false
-}
-
-/// Re-place the popup `window` with `positioner`. Answers whether it was
-/// asked.
-fn reposition(
-    window: &dyn winit::window::Window,
-    positioner: winit::window::WindowPositioner,
-) -> bool {
-    #[cfg(freedesktop)]
-    {
-        use winit::platform::wayland::WindowExtWayland;
-        match window.request_popup_reposition(Some(positioner), None) {
-            Ok(_) => return true,
-            Err(e) => tracing::debug!("a popup could not be placed again: {e}"),
-        }
-    }
-    let _ = (window, positioner);
     false
 }

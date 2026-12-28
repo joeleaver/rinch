@@ -274,7 +274,14 @@ compute's (`measure_inline_blocks`, which keeps them in
 `AtomicInlineCaches::atomic_leaf_layouts` until `copy_cached_text_layouts`, filed under
 the width they were wrapped at and picked by the box's **unrounded** width) for
 an `inline-flex` / `inline-grid`; before #904 the latter kept none, and paint
-re-shaped every such label on every frame.
+re-shaped every such label on every frame. **A resolve that runs the root
+compute more than once keeps every compute's layouts** (the newest for a width
+built twice): a later compute answers the leaves that stand from Taffy's cache
+and builds nothing for them. `resolve_layout` used to keep the last compute's
+alone, so an absolute box sized from a positioned ancestor that is not its
+parent (the second compute) took the lines from every such leaf on the page,
+and paint's fallback broke the text again up to 2% wider than its box
+(`tests/it/leaf_layouts_across_computes_tests.rs`).
 
 **A text write whose box keeps its size lays out nothing above it (#3313;
 `layout_engine/text_cutoff.rs`).** A text write used to mark its box dirty in
@@ -314,7 +321,9 @@ figures that came out the size they were (72 clocks ticking: 3.4 ms a frame,
   through the root compute's own measure closure and compares every answer
   exactly. All equal: nothing is marked, the resolve takes the text-only path
   (`layout_engine/text_only.rs`), which rebuilds the roots' lines at the sizes
-  they have and clamps scroll offsets (`text_writes_cut_off`). Any different:
+  they have and clamps scroll offsets (`text_writes_cut_off`); a leaf that no
+  root holds (a flex item's own text) leaves the paint-only path, which clamps
+  too (#3928). Any different:
   the leaf is marked dirty, `layout_dirty` set, and the compute runs
   (`text_writes_relaid_out`). The answers the check took go into the leaf's
   cache and log (`LayoutTree::seed_measures`), and its root's sizes are kept
@@ -858,7 +867,15 @@ input a shaped layout is built from:
   (#626, #691), meant for a shrink-to-fit box floored from its text, which
   let a stretched block's paint fit a word its measure had wrapped: the line
   ran up to a pixel past the box, and an `overflow-x: auto` ancestor showed a
-  scrollbar (`rinch/src/app/tests/html_view_overflow_3202_tests.rs`). **A paint
+  scrollbar (`rinch/src/app/tests/html_view_overflow_3202_tests.rs`). A box
+  sized from its text still comes out a step or two of `f32` narrower than it
+  (`(w + p) - p` is not always `w`), so what fits is judged with
+  `ifc::fit_noise` to spare (#3922: about 1/1024px, far below Chrome's 1/64px
+  unit): a paragraph parley turned a piece away from by no more than that is
+  broken again with that room, in measure and paint alike
+  (`ifc::hanging::break_with_noise`), a line beside a float is broken in that much
+  more room (`FloatBands::room_to_break`), and `text-overflow: ellipsis` cuts
+  only a line that passes the box by more than twice that (`cut_noise`). **A paint
   layout is kept across a width change that moves none of its lines**
   (#3243, `ifc::WidthKeep`): the unrounded width moves by a fraction of a
   pixel far more often than the box (an edit in one cell of an auto-layout

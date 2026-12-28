@@ -393,5 +393,7 @@ API, so they can be smaller.
 - Zed: `crates/gpui_linux/src/linux/wayland/{layer_shell,popup}.rs`
 - rinch: #1523, #1597, #1962, #2114, #2413, #2414, #2416, #2434, #2453,
   #2489, #2501, #2531, #2552, #2577, #2633, #89
+- `docs/design/interface-threads.md`: the event, interface and presenter
+  threads (#3893, #3894), whose messages take stage 0's event types
 - `docs/internals/app-and-windows.md`: "winit Fork", "Overlay windows",
   "Layer surfaces of the app's own", "Outputs", "Pointer lock and raw motion"

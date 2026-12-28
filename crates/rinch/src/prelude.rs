@@ -168,10 +168,16 @@ pub use crate::focus_registry::{FocusEntry, register_focus_target};
 #[cfg(any(feature = "windowing", feature = "android", feature = "embed"))]
 pub use rinch_platform::ImeEvent;
 
+// A render surface's raw input (#3893)
+pub use crate::raw_input::{
+    RawButton, RawInput, RawInputControl, RawInputOptions, RawKeys, RawModifiers, RawTouchPhase,
+};
+
 // Render surface API for embedding external renderers
 pub use crate::render_surface::{
-    RenderSurface, RenderSurfaceHandle, SurfaceEvent, SurfaceKeyData, SurfaceMouseButton,
-    SurfaceWriter, create_render_surface, invoke_render_callbacks,
+    InSceneReason, RenderSurface, RenderSurfaceHandle, SurfaceEvent, SurfaceKeyData,
+    SurfaceMouseButton, SurfaceStatus, SurfaceWriter, create_render_surface,
+    invoke_render_callbacks,
 };
 
 // New ProseMirror-style rich-text editor (M5+)
@@ -193,18 +199,24 @@ pub use crate::editor::{CollabError, OversizedTable, collab_receive_for, post_re
 
 // Desktop-only GPU types for render surfaces
 #[cfg(feature = "gpu-renderer")]
-pub use crate::render_surface::{GpuTextureRegistrar, TextureSource};
+pub use crate::render_surface::{GpuTextureRegistrar, SurfaceTexture, TextureSource};
 // The GPU render callback's frame, desktop and web (#1768)
 #[cfg(surface_gpu)]
 pub use crate::render_surface::GpuSurfaceFrame;
+// Held around an app thread's own submits, desktop and web (#3891)
+#[cfg(surface_gpu)]
+pub use crate::{GpuSubmitGuard, gpu_submit_guard};
 // The web's device configuration: the desktop's types (#1768)
 #[cfg(web_gpu)]
 pub use crate::web_gpu::{ExternalGpu, RinchGpuConfig};
 
 // Shared GPU handle + device-sharing entry points for zero-copy compositing
 #[cfg(feature = "gpu-renderer")]
+#[allow(deprecated)]
+pub use crate::shell::desktop::note_external_gpu_lost;
+#[cfg(feature = "gpu-renderer")]
 pub use crate::shell::desktop::{
-    ExternalGpu, GpuHandle, RinchGpuConfig, gpu_generation, gpu_handle, note_external_gpu_lost,
+    ExternalGpu, ExternalGpuLossReporter, GpuHandle, RinchGpuConfig, gpu_generation, gpu_handle,
     on_gpu_device_replaced, replace_external_gpu,
 };
 #[cfg(feature = "gpu-renderer")]

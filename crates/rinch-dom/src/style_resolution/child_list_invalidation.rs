@@ -326,6 +326,7 @@ impl RinchDocument {
         self.note_table_children_changed(parent);
         self.note_style_subtree_inserted(parent, child);
         self.note_dir_auto_content(parent);
+        self.note_animated_colour_insertion(parent, child);
         // The `:has()` anchors the new child can complete, and those reading
         // a position its arrival moved (`relative_invalidation.rs`).
         self.note_relative_insertion(child, at);

@@ -88,7 +88,7 @@ impl RinchDocument {
             return BodyResync::None;
         };
         let computed_values = match &html.base_style {
-            Some(base) => base.clone(),
+            Some(base) => base.style.clone(),
             None => {
                 let data = html.stylo_element_data.borrow();
                 let Some(primary) = data.as_ref().and_then(|d| d.styles.get_primary()) else {

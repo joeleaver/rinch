@@ -20,6 +20,7 @@ mod ellipsis_anonymous_box_tests;
 mod ellipsis_display_flip_tests;
 mod ellipsis_overflowing_line_tests;
 mod ellipsis_route_tests;
+mod ellipsis_shrink_to_fit_tests;
 #[cfg(feature = "software-renderer")]
 mod ellipsis_text_ranges_1065_tests;
 #[cfg(feature = "software-renderer")]

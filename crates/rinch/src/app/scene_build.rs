@@ -19,6 +19,8 @@ pub(super) struct SplitPaint {
     /// Where sliced paints last found each surface, split or blocked: the
     /// region a frame that may split one adds before it paints (#2511).
     pub(super) seen: split_seen::SeenSurfaces,
+    /// The surfaces the paints left in the scene, and why.
+    pub(super) refused: split_seen::RefusedSurfaces,
     /// Paint passes, for the tests (#1899 review: the fallback must stay a
     /// safety net).
     #[cfg(test)]
@@ -180,10 +182,9 @@ impl RinchApp {
             // (grayscale's saturation layer, D5a): in an above slice that
             // backdrop holds no clear and none of what the viewport's corners
             // keep, so the frame is painted again with the viewports cleared in
-            // the scene, as `scene()` does (approximate inside clips). The embed
-            // overlay has no game to keep out of the scene, so it needs no
-            // suspension as the desktop window's does: the next sliced paint
-            // tries again (#1883 review).
+            // the scene, as `scene()` does. The embed overlay has no game to
+            // keep out of the scene, so it needs no suspension as the desktop
+            // window's does: the next sliced paint tries again (#1883 review).
             if sliced && slices.iter().any(|s| s.tainted) {
                 sliced = false;
                 continue;
@@ -292,6 +293,12 @@ impl RinchApp {
         }
         Self::paint_title_tooltip(self.title_tooltip.shown.as_ref(), &mut self.painter, scale);
         let slices = self.painter.take_slices();
+        self.split.refused.note_pass(
+            rects,
+            peniko::kurbo::Rect::new(0.0, 0.0, w, h),
+            &slices,
+            self.painter.refused_splits(),
+        );
         if slicing.is_some() {
             self.split.seen.note_pass(
                 rects,
@@ -301,6 +308,13 @@ impl RinchApp {
             );
         }
         slices
+    }
+
+    /// Why the last paint that reached surface `id` left it in the scene;
+    /// `None` when it was split, or not drawn.
+    #[cfg(all(feature = "gpu-renderer", software_shell))]
+    pub(crate) fn split_refusal(&self, id: usize) -> Option<rinch_dom::paint::painter::Refusal> {
+        self.split.refused.why(id)
     }
 
     /// How many frames were painted again for the split memory cap (D6).

@@ -359,6 +359,7 @@ pub(crate) fn oracle(html: &str, frames: &[Frame]) -> Outcome {
     let mut frame = SplitFrame::default();
     frame
         .apply(
+            &Default::default(),
             &device,
             &queue,
             &mut vello,

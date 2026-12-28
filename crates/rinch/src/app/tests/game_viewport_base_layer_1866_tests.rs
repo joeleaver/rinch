@@ -672,7 +672,13 @@ mod gpu {
             );
             if let Some(change) = change {
                 self.split
-                    .apply(&self.device, &self.queue, &mut self.vello, change)
+                    .apply(
+                        &Default::default(),
+                        &self.device,
+                        &self.queue,
+                        &mut self.vello,
+                        change,
+                    )
                     .expect("slices");
             }
             let game_view = self.game.create_view(&TextureViewDescriptor::default());
@@ -818,7 +824,13 @@ mod gpu {
             self.ui_base = Some(base);
             if let Some(change) = change {
                 self.split
-                    .apply(&self.device, &self.queue, &mut self.vello, change)
+                    .apply(
+                        &Default::default(),
+                        &self.device,
+                        &self.queue,
+                        &mut self.vello,
+                        change,
+                    )
                     .expect("slices");
             }
             if layered {
@@ -956,6 +968,7 @@ mod gpu {
             window
                 .split
                 .apply(
+                    &Default::default(),
                     &window.device,
                     &window.queue,
                     &mut window.vello,

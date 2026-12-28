@@ -354,3 +354,79 @@ fn hidden_windows_are_rebuilt_after_the_shown_ones() {
     );
     assert_eq!(tries, [(shown, true), (hidden, true)]);
 }
+
+/// Takes the device other tests published out of the way, so that a renderer
+/// makes its own, and publishes it again when dropped.
+struct NoSharedDevice(Option<(wgpu::Instance, crate::shell::desktop::GpuHandle)>);
+
+impl NoSharedDevice {
+    fn new() -> Self {
+        let stack = GPU.stack();
+        GPU.retire();
+        Self(stack)
+    }
+}
+
+impl Drop for NoSharedDevice {
+    fn drop(&mut self) {
+        if let Some((instance, handle)) = self.0.take() {
+            GPU.publish(instance, handle);
+        }
+        GPU.take_announcement();
+    }
+}
+
+/// A hidden window prepared on a device of its own, which only its renderer's
+/// watch hears of: once that is lost the loop's look at the window's frames
+/// leaves the device alone and waits for nothing, and the next preparation
+/// builds another renderer.
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn gpu_device_loss_of_a_prepared_windows_own_device() {
+    use crate::device_life::probe;
+    use crate::shell::renderer::Renderer;
+    use std::sync::atomic::Ordering;
+    let _presenting = crate::render_surface::compositor_routing_tests::presenting_lock();
+    let _alone = NoSharedDevice::new();
+    let mut rt = RinchRuntime::new("t", 800, 600, |s| s.create_element("div"), &[]);
+    rt.main.app.mount_component(800.0, 600.0);
+    rt.main.prepare_hidden_as(Renderer::Gpu, Some(1.0));
+    assert!(GPU.handle().is_none(), "published nowhere");
+    let parked = rt.main.parked_renderer.as_ref().expect("prepared");
+    let (device, queue) = (parked.device.clone(), parked.queue.clone());
+    assert!(!parked.lost_its_own_device());
+
+    // For real: rinch's callback on the device marks the renderer's life.
+    device.destroy();
+    let _ = device.poll(wgpu::PollType::wait_indefinitely());
+    assert!(parked.lost_its_own_device(), "the renderer knows");
+    let polled = probe::polled(&device, &queue);
+    let again = rt.check_vello_frames();
+    assert_eq!(again, None, "nothing comes back from it");
+    assert!(!polled.load(Ordering::SeqCst), "polled by the look");
+
+    rt.main.prepare_hidden_as(Renderer::Gpu, Some(1.0));
+    assert!(!polled.load(Ordering::SeqCst), "polled by the preparation");
+    let parked = rt.main.parked_renderer.as_ref().expect("prepared again");
+    assert!(!std::sync::Arc::ptr_eq(&parked.device, &device));
+    assert!(!parked.lost_its_own_device(), "on a device that works");
+}
+
+/// A window on an app's own device, reported lost, paints nothing and asks
+/// for no redraws (nothing would pace them) until the app's replacement.
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn gpu_device_loss_a_window_waits_for_the_apps_replacement() {
+    let _presenting = crate::render_surface::compositor_routing_tests::presenting_lock();
+    let _alone = NoSharedDevice::new();
+    let mut rt = RinchRuntime::new("t", 800, 600, |s| s.create_element("div"), &[]);
+    let choice = crate::shell::renderer::Renderer::Gpu;
+    let renderer = WgpuRenderer::try_new_offscreen(8, 8, choice).expect("a renderer");
+    let life = renderer.life.clone();
+    rt.main.renderer = Some(renderer);
+    assert!(!rt.awaits_gpu(WindowRole::Main));
+    life.note_lost();
+    assert!(rt.awaits_gpu(WindowRole::Main));
+    rt.replace_gpu_device(&GPU, Due::Handover, Instant::now());
+    assert!(rt.main.renderer.is_none(), "dropped for the replacement");
+}

@@ -312,7 +312,7 @@ fn gpu_an_event_driven_host_gets_a_lost_overlay_frame_back_2071() {
 /// paints a background — square (content overflowing, so the clip is kept),
 /// rounded, and a scroller with the viewport part-scrolled out — every pixel
 /// of the viewport's visible part is transparent in `RinchOverlayRenderer`'s
-/// texture. Vello renders a clip as a layer in every tile its outline
+/// texture, and in one a host renders from `ctx.scene()` (#3927). Vello renders a clip as a layer in every tile its outline
 /// crosses, and an erase made only inside the clip left the panel's navy in
 /// a band along the clip's edges. The navy panel is (20, 20)..(380, 280) on
 /// a green page in every case; the desktop window's version is
@@ -378,7 +378,6 @@ fn gpu_game_viewport_base_layer_under_clipping_ancestors_on_the_embed_overlay() 
             ),
         ];
         let mut failures = Vec::new();
-        let mut bands = Vec::new();
         for (label, html, scroll, (x0, y0, x1, y1), r, ui) in cases {
             let scroller: Rc<RefCell<Option<NodeHandle>>> = Rc::new(RefCell::new(None));
             let keep = scroller.clone();
@@ -432,26 +431,73 @@ fn gpu_game_viewport_base_layer_under_clipping_ancestors_on_the_embed_overlay() 
             if wrong > 0 {
                 failures.push(format!("{label}: {wrong} px not clear, first {first:?}"));
             }
-            // `ctx.scene()` erases the box in the scene, where Vello's clip
-            // layers keep what the clip saved in the tiles its edge crosses:
-            // the band the overlay's compositor removes.
+            // `ctx.scene()` erases the box in the scene, through the clips
+            // open around it (#3927).
             let band = (0..H)
                 .flat_map(|y| (0..W).map(move |x| (x, y)))
                 .filter(|&(x, y)| read(x, y) && scene_px[(y * W + x) as usize][3] != 0)
                 .count();
-            bands.push((label, band));
+            if band > 0 {
+                failures.push(format!("{label}: ctx.scene() leaves {band} px"));
+            }
             for ((x, y), want) in ui {
                 if at(x, y).iter().zip(want).any(|(a, b)| a.abs_diff(b) > 2) {
                     failures.push(format!("{label}: ({x}, {y}) {:?}, want {want:?}", at(x, y)));
                 }
             }
         }
-        eprintln!("the band ctx.scene() leaves, by case: {bands:?}");
-        assert!(
-            bands.iter().all(|&(_, n)| n > 0),
-            "positive control: ctx.scene() leaves a band under every clip: {bands:?}"
-        );
         assert!(failures.is_empty(), "{failures:#?}");
+    });
+}
+
+/// Two viewports in one clipping box on the embed overlay, the second turned:
+/// the first is split out and the second refused, so it is erased in the scene
+/// of a frame that is also sliced (#3927). Both are clear to the box's edges.
+/// That this page paints so is pinned by
+/// `app::tests::viewport_erase_while_slicing_3927_tests`, on the same page.
+#[cfg(feature = "gpu-renderer")]
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn gpu_game_viewport_base_layer_refused_beside_a_split_one_on_the_embed_overlay() {
+    on_ui_thread(|| {
+        let mut ctx = RinchContext::new(
+            RinchContextConfig {
+                width: W,
+                height: H,
+                scale_factor: 1.0,
+                theme: None,
+                fonts: Vec::new(),
+            },
+            move |scope: &mut RenderScope| {
+                let root = scope.create_element("div");
+                root.set_inner_html(include_str!("embed_two_viewports_3927.html"));
+                root
+            },
+        );
+        ctx.update(&[]);
+        let px = render(&mut ctx);
+        let areas = [
+            ("the split one", 21..141, 21..279, [0; 4]),
+            (
+                "the turned one, at the box's edge",
+                340..379,
+                120..170,
+                [0; 4],
+            ),
+            ("the box between them", 145..180, 25..275, [0, 0, 128, 255]),
+            ("the page", 380..400, 0..300, [0, 128, 0, 255]),
+        ];
+        for (label, xs, ys, want) in areas {
+            for y in ys {
+                for x in xs.clone() {
+                    let got = px[(y * W + x) as usize];
+                    assert!(
+                        got.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 2),
+                        "{label}: ({x}, {y}) {got:?}, not {want:?}"
+                    );
+                }
+            }
+        }
     });
 }
 

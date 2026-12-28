@@ -48,6 +48,14 @@ impl Default for FakePlace {
 }
 
 impl FakeOsWindow {
+    /// The fake as the shell's window: itself, or a stand-in for it when the
+    /// test runs over two threads (`event_host::test_host`).
+    pub(super) fn into_window(self) -> crate::shell::window::WinitWindow {
+        crate::shell::window::WinitWindow::new(crate::shell::event_host::test_host::os_window(
+            Box::new(self),
+        ))
+    }
+
     pub(super) fn new(scale: f64, size: (u32, u32)) -> Self {
         FakeOsWindow {
             scale,
@@ -116,7 +124,7 @@ mod window_impl {
             self.place.lock().unwrap().outer_size.into()
         }
         fn safe_area(&self) -> PhysicalInsets<u32> {
-            unimplemented!("FakeOsWindow::safe_area")
+            PhysicalInsets::new(0, 0, 0, 0)
         }
         fn set_min_surface_size(&self, min_size: Option<Size>) {
             self.min_sizes.lock().unwrap().push(min_size);
@@ -125,7 +133,7 @@ mod window_impl {
             self.max_sizes.lock().unwrap().push(max_size);
         }
         fn surface_resize_increments(&self) -> Option<PhysicalSize<u32>> {
-            unimplemented!("FakeOsWindow::surface_resize_increments")
+            None
         }
         fn set_surface_resize_increments(&self, increments: Option<Size>) {
             unimplemented!("FakeOsWindow::set_surface_resize_increments")
@@ -139,23 +147,21 @@ mod window_impl {
         fn set_blur(&self, blur: bool) {
             unimplemented!("FakeOsWindow::set_blur")
         }
-        fn set_visible(&self, visible: bool) {
-            unimplemented!("FakeOsWindow::set_visible")
-        }
+        fn set_visible(&self, _: bool) {}
         fn is_visible(&self) -> Option<bool> {
-            unimplemented!("FakeOsWindow::is_visible")
+            Some(true)
         }
         fn set_resizable(&self, resizable: bool) {
             unimplemented!("FakeOsWindow::set_resizable")
         }
         fn is_resizable(&self) -> bool {
-            unimplemented!("FakeOsWindow::is_resizable")
+            true
         }
         fn set_enabled_buttons(&self, buttons: WindowButtons) {
             unimplemented!("FakeOsWindow::set_enabled_buttons")
         }
         fn enabled_buttons(&self) -> WindowButtons {
-            unimplemented!("FakeOsWindow::enabled_buttons")
+            WindowButtons::all()
         }
         fn set_minimized(&self, minimized: bool) {
             unimplemented!("FakeOsWindow::set_minimized")
@@ -179,7 +185,7 @@ mod window_impl {
             unimplemented!("FakeOsWindow::set_decorations")
         }
         fn is_decorated(&self) -> bool {
-            unimplemented!("FakeOsWindow::is_decorated")
+            true
         }
         fn set_window_level(&self, level: WindowLevel) {
             unimplemented!("FakeOsWindow::set_window_level")
@@ -192,13 +198,13 @@ mod window_impl {
             Ok(())
         }
         fn ime_capabilities(&self) -> Option<ImeCapabilities> {
-            unimplemented!("FakeOsWindow::ime_capabilities")
+            None
         }
         fn focus_window(&self) {
             unimplemented!("FakeOsWindow::focus_window")
         }
         fn has_focus(&self) -> bool {
-            unimplemented!("FakeOsWindow::has_focus")
+            false
         }
         fn request_user_attention(&self, request_type: Option<UserAttentionType>) {
             unimplemented!("FakeOsWindow::request_user_attention")
@@ -207,13 +213,13 @@ mod window_impl {
             unimplemented!("FakeOsWindow::set_theme")
         }
         fn theme(&self) -> Option<Theme> {
-            unimplemented!("FakeOsWindow::theme")
+            None
         }
         fn set_content_protected(&self, protected: bool) {
             unimplemented!("FakeOsWindow::set_content_protected")
         }
         fn title(&self) -> String {
-            unimplemented!("FakeOsWindow::title")
+            String::new()
         }
         fn set_cursor(&self, cursor: Cursor) {
             unimplemented!("FakeOsWindow::set_cursor")
@@ -240,19 +246,46 @@ mod window_impl {
             unimplemented!("FakeOsWindow::set_cursor_hittest")
         }
         fn current_monitor(&self) -> Option<MonitorHandle> {
-            unimplemented!("FakeOsWindow::current_monitor")
+            None
         }
         fn available_monitors(&self) -> Box<dyn Iterator<Item = MonitorHandle>> {
-            unimplemented!("FakeOsWindow::available_monitors")
+            Box::new(std::iter::empty())
         }
         fn primary_monitor(&self) -> Option<MonitorHandle> {
-            unimplemented!("FakeOsWindow::primary_monitor")
+            None
         }
         fn rwh_06_display_handle(&self) -> &dyn rwh_06::HasDisplayHandle {
-            unimplemented!("FakeOsWindow::rwh_06_display_handle")
+            self
         }
         fn rwh_06_window_handle(&self) -> &dyn rwh_06::HasWindowHandle {
-            unimplemented!("FakeOsWindow::rwh_06_window_handle")
+            self
         }
     }
+
+    impl rwh_06::HasDisplayHandle for FakeOsWindow {
+        fn display_handle(&self) -> Result<rwh_06::DisplayHandle<'_>, rwh_06::HandleError> {
+            Err(rwh_06::HandleError::Unavailable)
+        }
+    }
+
+    impl rwh_06::HasWindowHandle for FakeOsWindow {
+        fn window_handle(&self) -> Result<rwh_06::WindowHandle<'_>, rwh_06::HandleError> {
+            Err(rwh_06::HandleError::Unavailable)
+        }
+    }
+}
+
+/// Run `f` with the fake behind `window` and answer what it answers: the fake
+/// itself, or the one its stand-in ([`HostWindow`]) stands for, after
+/// everything the test had asked of it so far.
+///
+/// [`HostWindow`]: crate::shell::event_host::HostWindow
+pub(super) fn with_fake<R: Send + 'static>(
+    window: &dyn winit::window::Window,
+    f: impl FnOnce(&FakeOsWindow) -> R + Send + 'static,
+) -> R {
+    crate::shell::event_host::ask_window(window, |w| {
+        f(w.cast_ref::<FakeOsWindow>().expect("the fake"))
+    })
+    .expect("the fake's thread runs")
 }

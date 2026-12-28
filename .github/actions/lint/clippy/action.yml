@@ -224,7 +224,7 @@ runs:
       shell: bash
       run: |
         cargo clippy -p rinch --all-targets --features \
-          windowing,native-menus,desktop,gpu-renderer,gpu,embed,file-dialogs,clipboard,system-tray,memory-profile,theme,components,debug,video,image-network,a11y,serde,collaboration,notifications,global-hotkeys,worker,testing \
+          windowing,native-menus,desktop,gpu-renderer,gpu,embed,file-dialogs,clipboard,system-tray,memory-profile,theme,components,debug,video,image-network,a11y,serde,collaboration,notifications,global-hotkeys,worker,surface-worker,testing \
           -- -D warnings
 
     # Every feature set the landing tier's `test (feature-gated*)` shards
@@ -245,10 +245,12 @@ runs:
         python3 .github/scripts/feature_gated_lints.py
         cargo clippy -p rinch --no-default-features --features desktop,embed,theme,clipboard,debug --all-targets -- -D warnings
         cargo clippy -p rinch --no-default-features --features worker --all-targets -- -D warnings
+        cargo clippy -p rinch --no-default-features --features embed,worker --all-targets -- -D warnings
         cargo clippy -p rinch --no-default-features --features file-dialogs,system-tray --all-targets -- -D warnings
         cargo clippy -p rinch --no-default-features --features file-dialogs --all-targets -- -D warnings
         cargo clippy -p rinch --no-default-features --features windowing,file-dialogs,testing --all-targets -- -D warnings
         cargo clippy -p rinch --no-default-features --features a11y,components,theme --all-targets -- -D warnings
+        cargo clippy -p rinch --no-default-features --features system-tray,global-hotkeys --all-targets -- -D warnings
         cargo clippy -p rinch-editor-core --features serde,markdown --all-targets -- -D warnings
         cargo clippy -p rinch-editor-view --features collaboration --all-targets -- -D warnings
         # rinch-dom without the software painter: rinch-html's and

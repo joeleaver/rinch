@@ -43,6 +43,7 @@ fn surface_branch(
     root.append_child(&element);
     let canvas = crate::render_surface::RenderSurface {
         surface: Some(surface),
+        ..Default::default()
     }
     .render(__scope, &[]);
     root.append_child(&canvas);

@@ -15,7 +15,10 @@
 //! one its descendants inherit, and the one its `ComputedStyle` is built
 //! from. The rules alone are cascaded too, into `Node::base_style`: that is
 //! the cascaded value a transition diffs against and an animation's implicit
-//! stop takes, so a sample is never read back as a change.
+//! stop takes, so a sample is never read back as a change. The samples are
+//! kept there too, so that one the same pass starts, ends or replaces is
+//! noticed and the node cascaded again ([`RinchDocument::animated_cascade_stale`],
+//! #3917).
 //!
 //! Each tick that moves such a sample puts the node on
 //! `Animations::animated_recascade`, which the next `resolve_layout` cascades
@@ -32,7 +35,9 @@
 //! text is its own pays no per-frame restyle for its colour transition.
 
 use servo_arc::Arc as ServoArc;
-use style::properties::{Importance, PropertyDeclaration, PropertyDeclarationBlock};
+use style::properties::{
+    ComputedValues, Importance, PropertyDeclaration, PropertyDeclarationBlock,
+};
 use style::values::specified;
 
 use crate::RinchDocument;
@@ -42,7 +47,7 @@ use crate::transition::{AnimatableValue, TransitionProperty};
 
 /// One node's samples of the properties that go through the cascade: those
 /// of its animations, and those of its transitions, which Stylo cascades
-/// above animations (and above `!important`).
+/// above animations (and above `!important`). No property is in both.
 #[derive(Default)]
 pub(crate) struct CascadeSamples {
     pub(crate) animations: Vec<(TransitionProperty, AnimatableValue)>,
@@ -53,6 +58,31 @@ impl CascadeSamples {
     pub(crate) fn is_empty(&self) -> bool {
         self.animations.is_empty() && self.transitions.is_empty()
     }
+
+    /// Whether a cascade with `other` would give the same style: the same
+    /// properties at each level, each at the same computed value. The order
+    /// says nothing (a level holds a property once, and the transitions come
+    /// out of a hash map).
+    fn same_as(&self, other: &Self) -> bool {
+        let same = |a: &[(TransitionProperty, AnimatableValue)],
+                    b: &[(TransitionProperty, AnimatableValue)]| {
+            a.len() == b.len()
+                && a.iter()
+                    .all(|(p, v)| b.iter().any(|(q, w)| p == q && v.same_computed_value(w)))
+        };
+        same(&self.animations, &other.animations) && same(&self.transitions, &other.transitions)
+    }
+}
+
+/// What an element cascaded with animation samples keeps beside its primary
+/// style (`Node::base_style`).
+pub struct BaseStyle {
+    /// Its style by the rules alone, without the samples.
+    pub style: ServoArc<ComputedValues>,
+    /// The samples its primary style was cascaded with, never empty.
+    pub(crate) samples: CascadeSamples,
+    /// The animation-clock time (ms) those samples were taken at.
+    pub(crate) sampled_at_ms: f64,
 }
 
 fn set(
@@ -166,10 +196,112 @@ fn cascades(p: TransitionProperty, reaches_children: impl FnOnce() -> bool) -> b
     }
 }
 
+/// How often one frame cascades again for samples its own cascade started,
+/// ended or replaced. A chain of nested transitions takes one pass a level;
+/// what a deeper one still owes stays queued for the next frame.
+const MAX_ANIMATED_RECASCADES: usize = 16;
+
 impl RinchDocument {
+    /// Bring every style up to date for one frame: the cascade what changed
+    /// asks for, then the cascades its animated values owe.
+    ///
+    /// All of it at one time, as a browser's frame has one. Read afresh by
+    /// each step, a running clock moved a sample between the cascade and the
+    /// sync, so an `em` stop beside an animated `font-size` never settled and
+    /// each frame ran to the limit below (#3917).
+    pub(crate) fn resolve_frame_styles(&mut self) {
+        let pinned = self.animation_clock_ms;
+        self.animation_clock_ms = Some(self.animation_now_ms());
+        // The nodes a tick moved a sample on are restyled by the frame's own
+        // cascade.
+        self.mark_animated_recascade();
+        if self.tree.invalidation.styles_dirty {
+            self.cascade_and_sync();
+        }
+        // Then those whose samples that pass started, ended or replaced, so
+        // this frame's descendants and `em` lengths already see them. Such a
+        // pass can owe another: the value it hands down starts a child's own
+        // transition, or moves the base of a child's keyframes, and what it
+        // takes away lets the node's own transition start. Each settles what
+        // the one before it changed, so the common case is one.
+        for _ in 0..MAX_ANIMATED_RECASCADES {
+            if self.tree.animations.animated_recascade.is_empty() {
+                break;
+            }
+            self.mark_animated_recascade();
+            self.cascade_and_sync();
+        }
+        self.animation_clock_ms = pinned;
+    }
+
+    fn mark_animated_recascade(&mut self) {
+        for id in std::mem::take(&mut self.tree.animations.animated_recascade) {
+            self.mark_recascade(id);
+        }
+    }
+
+    fn cascade_and_sync(&mut self) {
+        self.resolve_styles();
+        self.apply_stylo_styles_to_taffy();
+        self.tree.invalidation.styles_dirty = false;
+    }
+
+    /// Bring `node_id`'s keyframe stops to the time its cascade samples them
+    /// at. The last tick left them at its own, and the sync after the cascade
+    /// brings them to this one: an `em` stop beside an animated `font-size`
+    /// would differ between the two, and owe a second cascade every frame.
+    pub(crate) fn rebase_stops_for_cascade(&mut self, node_id: RawNodeId) {
+        let Some(anims) = self.tree.animations.active_animations.get_mut(&node_id) else {
+            return;
+        };
+        let mut anims = std::mem::take(anims);
+        let now = self.animation_now_ms();
+        {
+            let guard = self.tree.guard.read();
+            crate::animation::rebase_node_stops(&mut anims, &self.tree, node_id, &guard, now);
+        }
+        self.tree
+            .animations
+            .active_animations
+            .insert(node_id, anims);
+    }
+
+    /// `child` was inserted into `parent`: the first element child makes a
+    /// `color` sample one the cascade needs ([`cascades`]). A running one is
+    /// cascaded by the next tick; a held one by nothing, so it is queued here.
+    ///
+    /// Compared as of now, unlike [`Self::animated_cascade_stale`]: the ticks
+    /// that went by with no element child queued nothing. So a sample that
+    /// moved since its cascade queues the parent too, once for a list built
+    /// in one go.
+    pub(crate) fn note_animated_colour_insertion(&mut self, parent: RawNodeId, child: RawNodeId) {
+        let animations = &self.tree.animations;
+        if !(animations.active_animations.contains_key(&parent)
+            || animations.active_transitions.contains_key(&parent))
+            || !self.tree.nodes[child].is_element()
+            || animations.animated_recascade.last() == Some(&parent)
+        {
+            return;
+        }
+        let samples = self.cascade_samples(parent, self.animation_now_ms());
+        let cascaded_with_them = match &self.tree.nodes[parent].base_style {
+            None => samples.is_empty(),
+            Some(base) => samples.same_as(&base.samples),
+        };
+        if !cascaded_with_them {
+            self.tree.animations.animated_recascade.push(parent);
+        }
+    }
+
     /// The samples of `node_id`'s running `color` / `font-size` transitions
     /// and animations at `now`, the ones the cascade has to see (module doc).
     /// Empty — and cheap — for a node with none.
+    ///
+    /// A property that an animation gives a value takes no transition's: an
+    /// animation started on a property already in transition wins, for the
+    /// element and for what inherits from it, and the transition shows again
+    /// if the animation goes first (Chrome 159). Stylo's cascade alone would
+    /// let the transition win, and the children differ from their parent.
     pub(crate) fn cascade_samples(&self, node_id: RawNodeId, now: f64) -> CascadeSamples {
         let mut out = CascadeSamples::default();
         let anims = self.tree.animations.active_animations.get(&node_id);
@@ -197,7 +329,7 @@ impl RinchDocument {
         }
         if let Some(trans) = trans {
             for (&p, t) in trans {
-                if !cascades(p, &mut wants_colour) {
+                if !cascades(p, &mut wants_colour) || out.animations.iter().any(|(q, _)| *q == p) {
                     continue;
                 }
                 if let Some(v) = t.value_at(now) {
@@ -230,11 +362,20 @@ impl RinchDocument {
     }
 
     /// Whether `node_id`'s primary style is out of step with what
-    /// [`Self::cascade_samples`] asks of it: it has samples the cascade did
-    /// not see, or it was cascaded with samples that have since gone.
+    /// [`Self::cascade_samples`] asks of it: its set of samples, or one of
+    /// their values, is not what it was cascaded with (#3917).
+    ///
+    /// Asked for the time of that cascade, not for `now`: what the sync after
+    /// it started, ended or replaced is a difference, and the time that went
+    /// by between the two is not, or every frame of a running animation would
+    /// cascade its node twice.
     pub(crate) fn animated_cascade_stale(&self, node_id: RawNodeId, now: f64) -> bool {
-        let has_samples = !self.cascade_samples(node_id, now).is_empty();
-        has_samples != self.tree.nodes[node_id].base_style.is_some()
+        match &self.tree.nodes[node_id].base_style {
+            None => !self.cascade_samples(node_id, now).is_empty(),
+            Some(base) => !self
+                .cascade_samples(node_id, base.sampled_at_ms)
+                .same_as(&base.samples),
+        }
     }
 }
 
@@ -271,6 +412,9 @@ impl NodeTree {
     /// The animation twin of [`Self::transition_cascade_nodes`], for the
     /// animations a tick can move (not paused, not settled: their sample is
     /// constant and the cascade that wrote it already put it in the cascade).
+    /// Read before the tick too: the one that finishes a filling animation
+    /// settles it, and that tick's sample, the fill, is not yet in the
+    /// cascade (#3912).
     pub(crate) fn animation_cascade_nodes(&self) -> Vec<RawNodeId> {
         self.animations
             .active_animations

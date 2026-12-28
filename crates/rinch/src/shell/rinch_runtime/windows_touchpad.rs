@@ -65,10 +65,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{Ref, implement};
 use winit::event::{MouseScrollDelta, ScrollSource, TouchPhase, WindowEvent};
-use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::{Window, WindowId};
 
 use super::touchpad_failures;
+use crate::shell::event_host::{on_window, platform::win32_hwnd};
 
 /// The subclass's id, and its update timer's.
 const SUBCLASS_ID: usize = 0x7269_6e63; // "rinc"
@@ -97,20 +97,21 @@ thread_local! {
     static QUEUE: RefCell<Vec<(WindowId, WindowEvent)>> = const { RefCell::new(Vec::new()) };
 }
 
-fn hwnd_of(window: &dyn Window) -> Option<isize> {
-    match window.window_handle().ok()?.as_raw() {
-        RawWindowHandle::Win32(h) => Some(h.hwnd.get()),
-        _ => None,
-    }
-}
-
 /// Give `window` a DirectManipulation viewport, once: called for each event
 /// a window gets, so every window the shell makes has one from its first.
 pub(crate) fn ensure(window: &dyn Window) {
+    // On the window's own thread, whose window procedure and thread-locals
+    // these are.
+    on_window(window, ensure_here);
+}
+
+fn ensure_here(window: &dyn Window) {
     if UNAVAILABLE.get() {
         return;
     }
-    let Some(hwnd) = hwnd_of(window) else { return };
+    let Some(hwnd) = win32_hwnd(window) else {
+        return;
+    };
     // A window it failed for is not tried again until the shell drops it
     // (#3686: `touchpad_failures`).
     let known = ENTRIES.with_borrow(|e| e.iter().any(|e| e.hwnd == hwnd))

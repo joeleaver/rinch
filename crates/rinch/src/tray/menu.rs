@@ -81,7 +81,7 @@ pub(super) fn convert_menu_entries_inner(
                 // an id and registering its callback anyway left a registry entry
                 // that could never be dispatched, holding the closure's captures
                 // alive for the life of the tray (#377) — the muda side returns
-                // early in `build_muda_item` for the same reason.
+                // early in `Planned::item` for the same reason.
                 let callback = callback.filter(|_| enabled);
                 let menu_id = callback.map(|cb| {
                     let id = format!("ksni-{}", next_ksni_id());

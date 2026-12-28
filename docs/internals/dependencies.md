@@ -4,6 +4,21 @@ Read this page when your task touches: a Taffy, Parley, skrifa, Stylo, wgpu, Vel
 
 Moved verbatim from `CLAUDE.md` on 2026-10-22 (the index there points here). New mechanism notes for this area go on this page, not in `CLAUDE.md`. A code comment that cites a `CLAUDE.md` section by name means a section now on one of these pages: `grep -rn '<name>' docs/internals/`.
 
+## The pins at a glance
+
+Moved from `CLAUDE.md` on 2026-12-17, when that file was cut to the 8 KB limit (`~/.claude/rules/context-files.md`); a code comment or test that cites one of these CLAUDE.md section names means the section here.
+
+Load-bearing dependency facts (detail and history in `docs/internals/dependencies.md`):
+- **Taffy 0.14 from `joeleaver/taffy-fork` at a pinned rev** (#2080: a leaf's measure gets the float context, `compute_layout_with_block_measure`; a dependency, not a patch), declared in one place, `crates/rinch-dom/Cargo.toml`; its `[dependencies]` and `[dev-dependencies]` lines must agree, features included (four default features stay off, `float_layout` is on), except the dev-dependency's `taffy_tree`, for the test oracle only: rinch-dom keeps no `TaffyTree`. See `docs/internals/dependencies.md` "Taffy Fork".
+- **parley 0.12.0 from `joeleaver/parley-fork` at a pinned rev** (a dependency, not a patch; `rinch`'s `parlance` pins the same rev; see `docs/internals/dependencies.md` "Parley Fork") with `features = ["complex-scripts", "bytemuck"]`; `complex-scripts` must stay on (without it Thai/Lao/Khmer/Burmese text has no line breaks). `parley::Glyph::y` is Y-down.
+- **skrifa 0.44**, the version parley uses; move it with any parley bump.
+- **wgpu 30** (crates.io) and **Vello 0.11 from `joeleaver/vello-fork` at a pinned rev** (#1955, image-atlas fixes; a dependency, not a patch). Apps use `rinch::wgpu` and `rinch::vello`. See `docs/internals/app-and-windows.md` "Vello Fork".
+- **Stylo 0.22.0 (with `selectors` 0.41.0 and `servo_arc` 0.5.0) from `joeleaver/stylo-fork` at a pinned rev**, every Stylo-family crate from that one checkout (root `Cargo.toml`; `[patch.crates-io]` names only `selectors`, for css-inline). See `docs/internals/dependencies.md` "Stylo Fork".
+- **winit 0.31.0-beta.4 from `joeleaver/winit-fork` at a pinned rev** (#1962, the layer-shell role; a dependency, not a `[patch]`). See `docs/internals/app-and-windows.md` "winit Fork".
+- **yrs 0.28.2 from `joeleaver/yrs-fork` at a pinned rev** (#3485: deleting and garbage-collecting nested shared types iterate, so a peer's deep nesting cannot overflow the stack; a dependency, not a patch), one `[workspace.dependencies]` line. See `docs/internals/dependencies.md` "yrs Fork".
+- **tiny-skia 0.12.0 from `joeleaver/tiny-skia-fork` at a pinned rev** in `rinch-dom` (#3314, masks with an origin, so clip masks are clip-sized; a dependency, not a patch). resvg and sctk-adwaita keep crates.io's copy; no type crosses between the two. See `docs/internals/dependencies.md` "tiny-skia Fork".
+- **webrtc-rs 0.21.1 (`webrtc` and `rtc`) from `joeleaver/webrtc-fork` at a pinned rev**, whose `rtc` submodule is `joeleaver/rtc-fork` (#3267, a stopped transceiver on port 0; a dependency, not a patch). Both lines name the same repository and rev, so there is one `rtc`. See `docs/internals/dependencies.md` "webrtc-rs Forks".
+
 ## Project Overview
 
 Rinch is a lightweight cross-platform GUI library for Rust, built on rinch-dom, Taffy, Parley, and dual rendering backends (Vello for GPU, tiny-skia for software). The goal is to provide a reactive GUI framework using HTML/CSS for layout.
@@ -1282,15 +1297,15 @@ passed with the defaults, 6,412 with all features, `tests/deep_nesting_stack.rs`
 
 **Carried since the parley 0.12 upgrade.** The workspace depends on `parley` from
 https://github.com/joeleaver/parley-fork, pinned by rev
-(`894251a1281523f7c6c751e7104dc4c46f91e4f4`, on `rinch-patch`, its merge of fork PR
-joeleaver/parley-fork#28, item 32).
+(`22d7775986507fd5857693b0d5b2510af3fa774e`, on `rinch-patch`, its merge of fork PR
+joeleaver/parley-fork#29, item 33).
 `rinch-patch` has fork PRs joeleaver/parley-fork#6 and #8 (items 7 and 8), #7 (item 9), #9 (item
 10), #10 (items 11 and 12), #12 (`BreakLines::line_indent`, #2628), #13 (items 14 and 15), #14
 (items 16 and 17), #15 (item 18), #16 (items 19 and 20, rinch #2940 and #2950), #17 (item 22,
 rinch #2962), #18 (item 21, rinch #2944), #19 (item 23), #20 (item 24, rinch #3249), #21
 (item 25, rinch #3380), #22 (item 26, rinch #3450), #23 (item 27, rinch #3157), #24 (item
 28, rinch #3700), #25 (item 29, rinch #3717), #26 (item 30, rinch #3782 and #3781), #27 (item 31,
-rinch #3831) and #28 (item 32, rinch #3833 and #3834) merged. All
+rinch #3831), #28 (item 32, rinch #3833 and #3834) and #29 (item 33, rinch #3847) merged. All
 of them are commits on parley's `v0.12.0` tag. Like the Taffy and Vello forks it is a
 dependency, not a `[patch]` entry. The git dependency brings the fork's whole workspace (`parley_engine`, `parley_data`, `parley_emoji`,
 `fontique`, `parlance`), so `rinch`'s own `parlance` line names the same repository and rev:
@@ -1942,6 +1957,15 @@ commit here; a parley bump rebases these commits onto the new tag. Nothing is fi
     `the_used_size_carries_the_effective_and_optical_sizes`, and rinch's
     `font_size_adjust_chrome_matrix_3833_tests.rs` (Chrome's answers in
     `font_size_adjust_chrome_3833/chrome_159.txt`).
+33. **The sizes Chrome uses an unadjusted font at** (`237990f0`, merged as `22d77759`; fork PR
+    joeleaver/parley-fork#29, rinch #3847). `UsedSize::made_at(size)` gives them: the effective
+    size, `size` in whole hundredths truncated in `f32` (`10.11 * 100` is 1010.99994, so 10.10),
+    drawn at that in whole 1/64 px, with `size` as the optical size. Chrome 159 makes every font
+    so, adjusted or not, and reads every font-relative unit there: a hundred `x`s of the axis
+    face at 10.11px are 50 times 10.09375px, at 13.3333px 50 times 13.328125px. rinch's provider
+    reads `ex`/`cap`/`ch`/`ic` at these sizes with no adjustment (`font_metrics::scale`); text is
+    still shaped at the computed size (#3860). Pinned by the fork's
+    `an_unadjusted_font_is_made_at_chromes_sizes` and rinch's `font_units_chrome_3847_tests.rs`.
 
 **Hebrew and hyphens** (#2622): the UAX #14 data and rules ICU4X carries allow no break after a
 hyphen or a soft hyphen between Hebrew letters (the old LB21a, `HL (HY | BA) ×`); Unicode 15.1 has

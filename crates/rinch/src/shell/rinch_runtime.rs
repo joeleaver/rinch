@@ -63,6 +63,8 @@ mod actions;
 mod activation;
 mod app_handler;
 mod app_identity;
+#[cfg(feature = "gpu-renderer")]
+mod closing;
 mod content_window;
 #[cfg(feature = "testing")]
 pub(crate) use content_window::app_for_window;
@@ -87,6 +89,10 @@ mod native_events;
 mod open_windows;
 mod paint;
 mod popups;
+#[cfg(feature = "gpu-renderer")]
+mod presenting;
+mod raw_events;
+pub(super) mod raw_translate;
 mod registered_fonts;
 mod release_watch;
 mod size_limits;
@@ -99,7 +105,7 @@ pub(super) mod touchpad_failures;
 mod touchpad_failures_3686_tests;
 // A Windows precision touchpad through DirectManipulation (#3658).
 #[cfg(target_os = "windows")]
-mod windows_touchpad;
+pub(super) mod windows_touchpad;
 mod winit_input;
 
 #[cfg(all(test, feature = "a11y"))]
@@ -115,7 +121,11 @@ mod fake_os_window;
 #[cfg(test)]
 mod layer_drain_2829_tests;
 #[cfg(test)]
+mod layer_refusal_3893_tests;
+#[cfg(test)]
 mod physical_size_tests;
+#[cfg(test)]
+mod raw_events_tests;
 #[cfg(test)]
 mod registered_fonts_tests;
 #[cfg(test)]
@@ -160,6 +170,10 @@ pub struct RinchRuntime {
     /// loss, trying again while the driver recovers (#1788).
     #[cfg(feature = "gpu-renderer")]
     gpu_rebuild: Option<device_loss::GpuRebuild>,
+    /// The device losses that each came soon after the device was made: what
+    /// bounds the replacements of a device that keeps getting lost.
+    #[cfg(feature = "gpu-renderer")]
+    gpu_losses: device_loss::QuickLosses,
     // ── DevTools ─────────────────────────────────────────────────
     /// Shared DevTools store (persists across open/close cycles).
     devtools_store: Option<super::devtools_store::DevToolsStore>,
@@ -200,6 +214,9 @@ pub struct RinchRuntime {
     fonts: Vec<crate::font::AppFont>,
     /// The popups' state beside the windows (#2552).
     popups: popups::PopupState,
+    /// Why the main window was not made and the run ends (#3893): what the
+    /// run then answers.
+    refused: Option<crate::RunError>,
 
     /// Test builds only (#1733): the lock every test that queues or drains the
     /// process-wide main-thread and native queues holds. Dropping a runtime
@@ -224,6 +241,30 @@ enum WindowRole {
 }
 
 impl RinchRuntime {
+    /// New facts of the window `id`, from the event thread, before the event
+    /// they came with (#3893). `false` when `event` is not to be handled: a size
+    /// the window had before the one it was granted since, which was handled
+    /// when it was asked for.
+    pub(crate) fn window_news(
+        &self,
+        id: WindowId,
+        facts: Option<crate::shell::event_host::WindowFacts>,
+        event: &WindowEvent,
+    ) -> bool {
+        let Some(facts) = facts else { return true };
+        let windows = [Some(&self.main), self.devtools.as_ref()];
+        let window = windows
+            .into_iter()
+            .flatten()
+            .chain(self.others.iter())
+            .filter_map(|w| w.window.as_ref())
+            .find(|w| w.window.id() == id);
+        window.is_none_or(|window| {
+            crate::shell::event_host::update_facts(&*window.window, facts)
+                || !matches!(event, WindowEvent::SurfaceResized(_))
+        })
+    }
+
     /// The window winit's `id` names, if it is one of the runtime's.
     fn role_of(&self, id: WindowId) -> Option<WindowRole> {
         let is = |w: &ShellWindow| w.window.as_ref().is_some_and(|w| w.window.id() == id);
@@ -309,6 +350,9 @@ struct ShellWindow {
     /// too, which takes it at its next turn (#1788).
     #[cfg(feature = "gpu-renderer")]
     awaits_gpu: bool,
+    /// What the window keeps for its presenter thread (#3894).
+    #[cfg(feature = "gpu-renderer")]
+    presenting: presenting::Presenting,
     /// Software renderer (CPU pixel presentation via softbuffer). Every
     /// desktop build has it; a `gpu-renderer` build presents with it when `renderer` is
     /// `None` (software chosen, or the GPU could not start).
@@ -465,6 +509,8 @@ impl ShellWindow {
             parked_renderer: None,
             #[cfg(feature = "gpu-renderer")]
             awaits_gpu: false,
+            #[cfg(feature = "gpu-renderer")]
+            presenting: Default::default(),
             #[cfg(feature = "gpu-renderer")]
             prepared_with: super::renderer::Renderer::Auto,
             prepared: None,

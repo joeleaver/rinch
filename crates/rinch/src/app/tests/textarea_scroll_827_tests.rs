@@ -417,6 +417,25 @@ fn typing_past_the_bottom_scrolls_by_a_line() {
     assert_eq!(ink(&mut app).1, 0);
 }
 
+/// The same with the first scroll painted, whose bars have measured the text:
+/// the range is the new text's.
+#[test]
+fn typing_past_the_bottom_after_a_paint_scrolls_by_a_line() {
+    let (mut app, id, field) = area(TEN);
+    focus(&mut app, &field, id);
+    ctrl(&mut app, KeyCode::End);
+    repaint(&mut app);
+    ink(&mut app);
+    let before = scroll_top(&app, id);
+    key(&mut app, KeyCode::Enter);
+    repaint(&mut app);
+    let after = scroll_top(&app, id);
+    assert!(
+        (15.0..25.0).contains(&(after - before)),
+        "one line further: {before} → {after}"
+    );
+}
+
 /// A press maps through the scroll: after Ctrl+End, a press on the line
 /// painted at the bottom of the box lands in "row nine", and the caret is
 /// drawn under the press.

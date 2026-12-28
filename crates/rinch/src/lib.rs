@@ -64,6 +64,9 @@ mod input_token;
 #[cfg(all(test, feature = "testing", feature = "windowing"))]
 mod input_token_window_tests;
 
+#[cfg(all(test, feature = "gpu-renderer", target_os = "linux"))]
+mod release_tier_tests;
+
 /// Per-frame performance counters (`RINCH_PERF`, the `perf_stats` debug
 /// command, [`app::RinchApp::last_frame_perf`]): rinch-dom's, and on the
 /// desktop each window's ([`perf::windows`], #2657). Guide:
@@ -90,6 +93,8 @@ pub mod app_builder;
 pub mod animation_policy;
 /// The preferred colour scheme (#3277): the desktop's light/dark setting, the app's override.
 pub mod color_scheme;
+#[doc(hidden)]
+pub use color_scheme::set_system_color_scheme_here;
 pub use color_scheme::{ColorScheme, color_scheme, set_color_scheme, set_system_color_scheme};
 /// The windows' accessibility trees, while an assistive technology listens.
 #[cfg(feature = "a11y")]
@@ -115,11 +120,28 @@ pub use gpu_antialiasing::{GpuAntialiasing, gpu_antialiasing, set_gpu_antialiasi
 /// Present pacing by Wayland frame callbacks (#2669).
 #[cfg(feature = "gpu-renderer")]
 pub use shell::frame_pacing::{WaylandFramePacing, set_wayland_frame_pacing};
+#[cfg(any(feature = "gpu-renderer", feature = "embed", feature = "android-gpu"))]
+mod device_life;
+/// Submitting to the shared device's queue while a surface is configured (#3891).
+#[cfg(any(
+    feature = "gpu-renderer",
+    feature = "embed",
+    feature = "android-gpu",
+    web_gpu
+))]
+mod gpu_submit;
+#[cfg(surface_gpu)]
+pub use gpu_submit::{GpuSubmitGuard, gpu_submit_guard};
 /// How many frames a GPU renderer lets the GPU work on at once (#2688).
 #[cfg(any(feature = "gpu-renderer", feature = "embed"))]
 pub mod gpu_frames_in_flight;
 #[cfg(any(feature = "gpu-renderer", feature = "embed"))]
 pub use gpu_frames_in_flight::{gpu_frames_in_flight, set_gpu_frames_in_flight};
+/// How long the GPU drew the interface's paints (#3894).
+#[cfg(feature = "gpu-renderer")]
+mod paint_gpu_time;
+#[cfg(feature = "gpu-renderer")]
+pub use paint_gpu_time::{PaintGpuTime, paint_gpu_time};
 /// The threads a GPU renderer compiles its shaders on (#2468).
 #[cfg(any(feature = "gpu-renderer", feature = "embed", feature = "android-gpu"))]
 pub mod gpu_init;
@@ -170,6 +192,7 @@ mod pointer_lock;
 /// [`PopupProps`], [`PopupAnchor`].
 #[cfg(feature = "windowing")]
 pub mod popup;
+pub mod raw_input;
 /// Reduced motion (#2209): the OS's setting, the app's override
 /// ([`App::reduced_motion`]) and the reactive
 /// [`prefers_reduced_motion`].
@@ -178,6 +201,19 @@ pub mod reduced_motion;
 pub mod render_surface;
 #[cfg(any(feature = "windowing", feature = "android"))]
 pub mod shell;
+/// A build without windows has no shell, but its native dialogs, hotkeys and
+/// notifications still belong to the operating system's main thread.
+#[cfg(all(
+    not(any(feature = "windowing", feature = "android")),
+    any(
+        feature = "file-dialogs",
+        feature = "global-hotkeys",
+        feature = "notifications"
+    )
+))]
+mod shell {
+    pub(crate) mod event_host;
+}
 #[cfg(feature = "windowing")]
 pub(crate) mod size_limits;
 /// The split-layer compositor and a window's split surfaces (#1865), shared
@@ -325,6 +361,12 @@ pub mod hotkey;
 #[cfg(feature = "worker")]
 pub mod worker;
 
+#[cfg(surface_worker)]
+pub mod surface_worker;
+// `tests/support/surface_worker_script.rs` is compiled here and in rinch-web.
+#[cfg(all(test, surface_worker))]
+extern crate self as rinch;
+
 /// Memory profiling utilities (enable with `memory-profile` feature).
 #[cfg(any(feature = "windowing", feature = "android"))]
 pub mod memory {
@@ -435,6 +477,10 @@ pub use rinch_macros::{component, rsx};
 pub use shell::RunError;
 #[cfg(feature = "windowing")]
 pub use shell::activation::ActivationPolicy;
+#[cfg(feature = "windowing")]
+pub use shell::interface_thread::{
+    Unresponsive, run_on_interface_thread, try_run_on_interface_thread,
+};
 #[cfg(feature = "windowing")]
 pub use shell::renderer::Renderer;
 #[cfg(feature = "windowing")]

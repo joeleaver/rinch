@@ -1,25 +1,27 @@
 //! The [`PlatformRenderer`] impl, GPU layers, and what a frame is presented from.
 
+use std::sync::Arc;
+
 use peniko::Color;
 use rinch_platform::{CompositeLayer, PlatformRenderer, RenderError};
 use vello::{Renderer as VelloRenderer, Scene};
 use wgpu::{Texture, TextureFormat};
 
 use super::{GpuTextureLayer, WgpuRenderer};
+use crate::shell::event_host::presenters::event_thread_tells_presenters;
 
 impl PlatformRenderer for WgpuRenderer {
     fn resize(&mut self, width: u32, height: u32) {
         let width = width.max(1);
         let height = height.max(1);
-        self.surface_config.width = width;
-        self.surface_config.height = height;
-        if let Some(surface) = &self.surface {
-            surface.configure(&self.device, &self.surface_config);
+        self.presenter.resize(width, height);
+        if let Some(thread) = &self.thread
+            && !event_thread_tells_presenters()
+        {
+            thread.mailbox().set_size(width, height);
         }
-        self.reconfigure = false;
         self.render_texture =
             Self::create_render_texture(&self.device, TextureFormat::Rgba8Unorm, width, height);
-        self.composited_texture = None;
         self.ui_state.resized();
     }
 
@@ -30,13 +32,26 @@ impl PlatformRenderer for WgpuRenderer {
         height: u32,
         base_color: Color,
     ) -> Result<(), RenderError> {
-        let encoder = self.begin_frame();
-        self.render_ui(scene, width, height, base_color)?;
-        self.present(base_color, encoder, true)
+        let Some(encoder) = self.begin_frame() else {
+            return Ok(()); // a lost device: see `paint_frame`
+        };
+        let ui = self.render_ui(scene, width, height, base_color);
+        ui.and_then(|()| {
+            if self.life.is_lost() {
+                return Ok(());
+            }
+            self.present(
+                base_color,
+                encoder,
+                true,
+                crate::shell::presenter::Painted::All,
+            )
+        })
+        .or_else(|e| self.unless_lost(e))
     }
 
     fn set_composite_layers(&mut self, layers: Vec<CompositeLayer>) {
-        self.composite_layers = layers;
+        self.composite_layers = Arc::new(layers);
     }
 
     fn has_composite_layers(&self) -> bool {
@@ -46,14 +61,16 @@ impl PlatformRenderer for WgpuRenderer {
     fn capture_screenshot(&self) -> Result<(u32, u32, Vec<u8>), RenderError> {
         #[cfg(feature = "debug")]
         {
-            let w = self.surface_config.width;
-            let h = self.surface_config.height;
+            if let Some(thread) = &self.thread {
+                return self.capture_from(thread);
+            }
+            let (w, h) = self.size();
 
             // The texture the window is presented from: the composited one
             // (layers + UI blended) while there are layers, else the UI
             // texture (#1799: the composited texture outlives its layers).
             let tex = presented_texture(
-                self.composited_texture.as_ref(),
+                self.presenter.composited_texture(),
                 &self.render_texture,
                 self.has_composite_layers() || !self.split.is_empty(),
             );
@@ -61,14 +78,15 @@ impl PlatformRenderer for WgpuRenderer {
             // Ask the texture, not the surface. `composited_texture` is created
             // in the surface format, but `render_texture` is ALWAYS Rgba8Unorm
             // (Vello's storage-texture requirement) even when the surface is
-            // Bgra8Unorm — so using `surface_config.format` here made
+            // Bgra8Unorm — so using the surface's format here made
             // `capture_texture_rgba` apply a BGRA→RGBA swizzle to bytes that
             // were already RGBA, and every screenshot on an X11/Bgra8Unorm
             // surface came out with red and blue swapped while the window on
             // screen was correct.
             let fmt = tex.format();
 
-            let rgba = crate::shell::screenshot::capture_texture_rgba(
+            let rgba = crate::shell::screenshot::capture_live_texture_rgba(
+                &self.life,
                 &self.device,
                 &self.queue,
                 tex,
@@ -94,16 +112,40 @@ impl WgpuRenderer {
     /// These layers are composited alongside CPU pixel layers but skip
     /// the upload step — the compositor reads the TextureView directly.
     pub fn set_gpu_layers(&mut self, layers: Vec<GpuTextureLayer>) {
-        self.gpu_layers = layers;
+        self.gpu_layers = Arc::new(layers);
+    }
+
+    /// Hold the app textures this frame's layers and base slices read, in
+    /// place of the last frame's, until the composite that reads them is
+    /// submitted: past a present held for a frame callback too (#3894). Each
+    /// comes with its surface's id, in the order of the GPU layers.
+    pub(crate) fn hold_textures(
+        &mut self,
+        holds: Vec<(usize, crate::render_surface::TextureSource)>,
+    ) {
+        self.texture_holds = holds;
     }
 
     /// Apply a painted frame's split change (#1865): render the new slices.
+    /// On a lost device they are not, which is no error ([`Self::paint_frame`]).
     pub fn apply_split(
         &mut self,
         change: crate::shell::split_frame::SplitChange,
     ) -> Result<(), String> {
-        self.split
-            .apply(&self.device, &self.queue, &mut self.renderer, change)
+        let (life, device, queue) = (&self.life, &self.device, &self.queue);
+        let draws = !change.add.is_empty();
+        if draws {
+            self.paint_timer.open(life, device, queue);
+        }
+        let applied = self
+            .split
+            .apply(life, device, queue, &mut self.renderer, change);
+        if applied.is_err() {
+            self.paint_timer.cancel();
+        } else if draws {
+            self.paint_timer.close(life, device, queue);
+        }
+        applied.or_else(|e| self.unless_lost(e))
     }
 
     /// The split surfaces whose texture changed size under their slice.
@@ -124,6 +166,22 @@ impl WgpuRenderer {
         frames: impl Iterator<Item = (usize, Texture)>,
     ) -> std::collections::HashMap<usize, vello::peniko::ImageData> {
         self.surface_images.sync(&mut self.renderer, frames)
+    }
+
+    /// Hold the app's textures `frames` draws ([`Self::image_holds`]).
+    /// Answers the surfaces that show another texture than at the last paint.
+    pub(crate) fn hold_images(
+        &mut self,
+        frames: Vec<(usize, crate::render_surface::TextureSource)>,
+    ) -> Vec<usize> {
+        let shown = &self.surface_images.by_surface;
+        let changed = frames
+            .iter()
+            .filter(|(id, t)| shown.get(id).is_none_or(|(was, _)| *was != t.texture))
+            .map(|(id, _)| *id)
+            .collect();
+        self.image_holds = frames;
+        changed
     }
 }
 

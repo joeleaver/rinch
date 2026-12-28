@@ -10,12 +10,13 @@ impl RinchContext {
     /// renders it with its own Vello setup. [`RinchOverlayRenderer::render`]
     /// takes the context instead, and does not use this.
     ///
-    /// Each [`GameViewport`]'s box is cleared **in the scene** (#1866), which
-    /// is approximate inside a clip: along a clipping ancestor's edges near the
-    /// viewport (in each 16px tile the clip's outline crosses), Vello keeps
-    /// what the clip saved, so a band of that ancestor's background can show
-    /// over the game. `RinchOverlayRenderer::render` cuts the viewports out
-    /// after Vello instead, exactly.
+    /// Each [`GameViewport`]'s box is cleared **in the scene** (#1866), the
+    /// backgrounds of the clipping ancestors around it included. That holds
+    /// for the scene rendered at its own origin and size: appended to another
+    /// under a transform (other than a move by whole 16px tiles), an
+    /// ancestor's background can show along its edges.
+    /// `RinchOverlayRenderer::render` cuts the viewports out after Vello
+    /// instead.
     ///
     /// **Use `rinch::vello`.** rinch depends on Vello 0.11 from
     /// `joeleaver/vello-fork` at a pinned commit (#1955), which fixes two
@@ -245,6 +246,7 @@ impl RinchContext {
         let s = self.scale_factor as f32;
         self.surface_ids.clear();
         self.surface_ids = self.app.update_render_surface_layouts(s, false);
+        rs::note_embedded(&self.surface_ids);
         rs::invoke_render_callbacks_for(&self.surface_ids);
         let (pixels, fresh) = rs::collect_surface_pixels_for(&self.surface_ids);
         if !fresh.is_empty() {

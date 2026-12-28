@@ -36,6 +36,9 @@
 //! 100 x 20 each, as many to a row as the output's width less the left
 //! margin holds.
 
+#[path = "support/probe_run.rs"]
+mod probe_run;
+
 use std::io::BufRead;
 
 use rinch::prelude::*;
@@ -153,17 +156,24 @@ fn main() {
         }
     });
 
-    if std::env::var("PROBE_CONTENT").is_ok_and(|v| v == "1") {
-        let props = WindowProps {
+    let content = std::env::var("PROBE_CONTENT").is_ok_and(|v| v == "1");
+    probe_run::run(move || {
+        App::new(move |scope: &mut RenderScope| if content { boxes(scope) } else { app(scope) })
+            .window_props(window(content, overlay))
+    });
+}
+
+/// The probe's window.
+fn window(content: bool, overlay: bool) -> WindowProps {
+    if content {
+        return WindowProps {
             title: "rinch-layer-commit-probe".into(),
             size_to_content: Some(ContentSizing::new()),
             wayland_layer: Some(corner(0)),
             ..Default::default()
         };
-        App::new(boxes).window_props(props).run();
-        return;
     }
-    let props = if overlay {
+    if overlay {
         WindowProps {
             title: "rinch-layer-commit-probe".into(),
             width: 240,
@@ -183,6 +193,5 @@ fn main() {
             app_id: std::env::var("PROBE_APP_ID").ok(),
             ..Default::default()
         }
-    };
-    App::new(app).window_props(props).run();
+    }
 }

@@ -1,8 +1,9 @@
 //! A box's scrollable range: [`content_extents`] and [`scroll_extents`], the
-//! in-flow ranges layout's clamp asks first, and the per-container memo of
-//! the exact in-flow measure ([`ExactFlow`]).
+//! in-flow ranges layout's clamp asks first. A scroll container's are kept
+//! ([`KeptExtents`](super::KeptExtents)).
 
 use super::deep_walk::{deep_overflow, descend_into};
+use super::kept::Extents;
 use super::measure::{PaddingAdded, measure_content};
 use super::visible_extents;
 use crate::NodeTree;
@@ -89,8 +90,19 @@ use crate::node::RawNodeId;
 /// this one measures a scroll container's own scrollable overflow, and a
 /// scroll container is never an anonymous box (an anonymous box's style
 /// carries no `overflow`).
+///
+/// **Cost:** a box that scrolls on either axis is measured once, and asked
+/// again answers from what `kept.rs` holds until something the
+/// measure read may have changed; any other box is measured on every call.
 pub fn content_extents(tree: &NodeTree, node_id: RawNodeId) -> (f64, f64) {
-    content_extents_with(tree, node_id, true)
+    let measure = || content_extents_with(tree, node_id, true);
+    match tree.get(node_id) {
+        Some(node) if node.scrolls_x() || node.scrolls_y() => tree
+            .out_of_flow
+            .kept_extents
+            .extents(tree, node_id, measure),
+        _ => measure().size,
+    }
 }
 
 /// The scrollable overflow behind `element.scrollWidth` / `scrollHeight` on
@@ -125,8 +137,9 @@ pub fn content_extents(tree: &NodeTree, node_id: RawNodeId) -> (f64, f64) {
 /// holding a `460px` grandchild has a `scrollWidth` of 460 in Chrome 157,
 /// where [`content_extents`], which stops at the first box, answers 260.
 ///
-/// **Cost:** the whole subtree, walked on every call (nothing is cached), for
-/// a box that does not scroll; a scroll container pays [`content_extents`].
+/// **Cost:** a scroll container's are kept, as [`content_extents`]' are (an
+/// `overflow: hidden` box's too, which a write scrolls); any other box's whole
+/// subtree is walked on every call.
 pub fn scroll_extents(tree: &NodeTree, node_id: RawNodeId) -> (f64, f64) {
     let Some(node) = tree.get(node_id) else {
         return content_extents(tree, node_id);
@@ -134,11 +147,26 @@ pub fn scroll_extents(tree: &NodeTree, node_id: RawNodeId) -> (f64, f64) {
     if node.scrolls_x() || node.scrolls_y() {
         return content_extents(tree, node_id);
     }
-    let padding = if crate::out_of_flow::is_scroll_container(node) {
-        PaddingAdded::Both
-    } else {
-        PaddingAdded::StartOnly
-    };
+    if !crate::out_of_flow::is_scroll_container(node) {
+        return walked_extents(tree, node_id, node, PaddingAdded::StartOnly);
+    }
+    tree.out_of_flow
+        .kept_extents
+        .extents(tree, node_id, || Extents {
+            size: walked_extents(tree, node_id, node, PaddingAdded::Both),
+            // The walk below the children does not say.
+            transforms: true,
+        })
+}
+
+/// [`scroll_extents`] of a box with no bars of its own: its children
+/// measured and everything below them walked.
+fn walked_extents(
+    tree: &NodeTree,
+    node_id: RawNodeId,
+    node: &crate::node::Node,
+    padding: PaddingAdded,
+) -> (f64, f64) {
     let measured = measure_content(tree, node_id, true, None, padding);
     let (w, h) = measured.content(measured.flow);
     let Some(reach) = deep_reach(tree, node_id, padding) else {
@@ -192,15 +220,12 @@ fn deep_reach(tree: &NodeTree, node_id: RawNodeId, padding: PaddingAdded) -> Opt
 /// layout's clamp asks this first, and measures them only for an offset past
 /// it.
 pub(crate) fn content_extents_in_flow(tree: &NodeTree, node_id: RawNodeId) -> (f64, f64) {
-    content_extents_with(tree, node_id, false)
+    content_extents_with(tree, node_id, false).size
 }
 
-pub(super) fn content_extents_with(
-    tree: &NodeTree,
-    node_id: RawNodeId,
-    listed: bool,
-) -> (f64, f64) {
+pub(super) fn content_extents_with(tree: &NodeTree, node_id: RawNodeId, listed: bool) -> Extents {
     let mut rounded = measure_content(tree, node_id, listed, None, PaddingAdded::Both);
+    let mut transforms = rounded.transforms;
     // The descendants' overflow below the children (#2054), of a scroll
     // container: like the listed absolutes, it only adds to the range, so
     // layout's clamp asks the in-flow range first and this only past it.
@@ -208,7 +233,8 @@ pub(super) fn content_extents_with(
         && let Some(node) = tree.get(node_id)
         && (node.scrolls_x() || node.scrolls_y())
     {
-        let deep = deep_overflow(tree, node_id);
+        let (deep, deep_transforms) = deep_overflow(tree, node_id);
+        transforms |= deep_transforms;
         if deep != Reach::NONE {
             let cs = &node.computed_style;
             // Measured where it is drawn: no end padding (Chrome 158), as
@@ -220,13 +246,12 @@ pub(super) fn content_extents_with(
             );
         }
     }
-    if let Some(node) = tree.get(node_id)
-        && (node.scrolls_x() || node.scrolls_y())
-        && let Some(extents) = scroller_extents(tree, node_id, node, &rounded)
-    {
-        return extents;
-    }
-    rounded.content(rounded.flow)
+    let size = tree
+        .get(node_id)
+        .filter(|node| node.scrolls_x() || node.scrolls_y())
+        .and_then(|node| scroller_extents(tree, node_id, node, &rounded))
+        .unwrap_or_else(|| rounded.content(rounded.flow));
+    Extents { size, transforms }
 }
 
 /// [`content_extents_in_flow`] from the rounded rects alone: within
@@ -271,12 +296,12 @@ pub(crate) const ROUNDED_RANGE_SLACK: f64 = 4.0;
 /// (a size written after layout); the rounded measure then stands.
 ///
 /// **Cost.** Only the in-flow boxes' margin boxes are read unrounded, and that
-/// walk is memoized per container for the current geometry ([`ExactFlow`]):
+/// walk is memoized per container for the current geometry ([`KeptExtents`](super::KeptExtents)):
 /// every other contribution — the container's lines, its absolute, offset and
 /// transformed boxes where they are drawn — is the rounded walk's
-/// (`rounded`), which the caller has made anyway. So a scroller asked again
-/// with nothing moved (each paint, each pointer move) pays the rounded walk
-/// and a lookup, as before #2116, and the unrounded walk once per layout.
+/// (`rounded`), which the caller has made anyway. So a scroller measured again
+/// for a paint-only change pays the rounded walk and a lookup, and the
+/// unrounded walk once per layout.
 pub(super) fn scroller_extents(
     tree: &NodeTree,
     node_id: RawNodeId,
@@ -297,7 +322,7 @@ pub(super) fn scroller_extents(
     let border_v = (cs.border_top_width.to_px() + cs.border_bottom_width.to_px()) as f64;
     let client_w = (u.size.width as f64 - border_h).max(pad_h);
     let client_h = (u.size.height as f64 - border_v).max(pad_v);
-    let flow = tree.out_of_flow.exact_flow.get(tree, node_id, || {
+    let flow = tree.out_of_flow.kept_extents.flow(tree, node_id, || {
         measure_content(tree, node_id, false, Some(taffy_id), PaddingAdded::Both).flow
     });
     let (content_w, content_h) = rounded.content(flow);
@@ -336,6 +361,9 @@ pub(crate) struct Measured {
     /// Whether the container's inline axis runs right to left, so its
     /// scrollable overflow is measured leftward from `content_right` (#2546).
     pub(super) rtl: bool,
+    /// Whether a transform other than the identity may be part of it, whose
+    /// value a tick writes with no other sign.
+    pub(super) transforms: bool,
 }
 
 impl Measured {
@@ -381,44 +409,5 @@ impl Reach {
         self.left = self.left.min(x0);
         self.right = self.right.max(x1);
         self.bottom = self.bottom.max(y1);
-    }
-}
-
-/// Each scroll container's in-flow reach measured unrounded
-/// ([`scroller_extents`], #2116), for the geometry it was measured in —
-/// **keyed on `Invalidation::layout_epoch`**: the in-flow margin boxes are the
-/// layout's rects and the styles that layout read (no scroll, no transform,
-/// nothing a paint-only restyle changes), and every layout pass moves it. Not
-/// on `HitCache::shape_generation`, which every paint-dirty push moves too:
-/// a hover frame would walk every row unrounded (+3.8% on
-/// `shell::hover_frame`).
-#[derive(Debug, Default)]
-pub(crate) struct ExactFlow {
-    state: std::cell::RefCell<ExactFlowState>,
-}
-
-#[derive(Debug, Default)]
-pub(super) struct ExactFlowState {
-    /// The `layout_epoch` the entries were measured in.
-    epoch: Option<u64>,
-    /// `(scroll container, its in-flow reach)`, in the order first asked.
-    entries: Vec<(RawNodeId, Reach)>,
-}
-
-impl ExactFlow {
-    fn get(&self, tree: &NodeTree, id: RawNodeId, measure: impl FnOnce() -> Reach) -> Reach {
-        let generation = tree.invalidation.layout_epoch;
-        {
-            let mut state = self.state.borrow_mut();
-            if state.epoch != Some(generation) {
-                state.epoch = Some(generation);
-                state.entries.clear();
-            } else if let Some(&(_, flow)) = state.entries.iter().find(|e| e.0 == id) {
-                return flow;
-            }
-        }
-        let flow = measure();
-        self.state.borrow_mut().entries.push((id, flow));
-        flow
     }
 }

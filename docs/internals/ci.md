@@ -343,7 +343,7 @@ overlays, the colour-scheme portal; #3723), the tokio, ksni and x11rb dependency
 tree names them together, and of the two with a prebuilt standard library (OpenBSD's and
 DragonFly's are tier 3) one target is enough to catch a Linux-only API. It checks `rinch --lib
 --tests` in three feature sets: the default features with every optional one rinch supports
-there (`system-tray,components,theme,file-dialogs,clipboard,a11y,video,html,notifications,global-hotkeys`), the bare default
+there (`system-tray,components,theme,file-dialogs,clipboard,a11y,video,html,notifications,global-hotkeys,surface-worker`), the bare default
 features, and the bare `windowing` (`--no-default-features`), where a helper only an optional
 feature calls goes unused. The default `desktop` builds there since muda 0.22 (#3716; muda has
 had a GTK 3 backend on the BSDs since 0.17.2). `notifications` and `global-hotkeys` run Linux's
@@ -359,7 +359,7 @@ installed):
 rustup target add x86_64-unknown-freebsd
 export PKG_CONFIG_ALLOW_CROSS=1
 cargo clippy -p rinch --lib --tests --target x86_64-unknown-freebsd \
-  --features system-tray,components,theme,file-dialogs,clipboard,a11y,video,html,notifications,global-hotkeys \
+  --features system-tray,components,theme,file-dialogs,clipboard,a11y,video,html,notifications,global-hotkeys,surface-worker \
   -- -D warnings
 cargo clippy -p rinch --lib --tests --target x86_64-unknown-freebsd -- -D warnings
 cargo clippy -p rinch --lib --tests --target x86_64-unknown-freebsd --no-default-features \
@@ -379,7 +379,7 @@ cache, as for `check-freebsd`. Locally:
 ```bash
 rustup target add x86_64-pc-windows-msvc
 cargo clippy -p rinch --lib --tests --target x86_64-pc-windows-msvc \
-  --features system-tray,components,theme,file-dialogs,clipboard,a11y,video,html,notifications,global-hotkeys \
+  --features system-tray,components,theme,file-dialogs,clipboard,a11y,video,html,notifications,global-hotkeys,surface-worker \
   -- -D warnings
 cargo clippy -p rinch --lib --tests --target x86_64-pc-windows-msvc -- -D warnings
 cargo clippy -p rinch --lib --tests --target x86_64-pc-windows-msvc --no-default-features \
@@ -756,15 +756,38 @@ Mesa's GL, which the fixtures honour because they build their instance with
 `InstanceDescriptor::from_env_or_default()` (a new GPU fixture should too). With
 no lavapipe every fixture then fails on its `.expect("a GPU adapter")`.
 
-Each `cargo test` in the job states the **exact** number of tests it passes,
-and the job fails on any other number: a filter that matches nothing, or a
-fixture whose `cfg` went false, prints `0 passed` and exits 0. **A PR that adds
-or removes a GPU fixture changes the count in `release.yml`** (or the next release run goes
-red saying so). **A new `gpu_*` module of `crates/rinch/tests/it/` needs its
+Each `run <count> <cargo args> -- <test args>` line of the job states the **exact**
+number of tests it passes, and the job fails on any other number: a filter that
+matches nothing, or a fixture whose `cfg` went false, prints `0 passed` and exits 0.
+Every line runs whatever the ones before it did; each failure and each wrong count is
+an `::error::` and a line of the job summary, and the job fails at the end. (It used
+to stop at the first: from 2026-12-16 to 12-27 a stale count on the first line, 138
+for what was by then 149, kept every line after it from running at all.)
+
+**A PR that adds a GPU fixture to a line, or removes one, changes the count in
+`release.yml`, and is red until it does.** `the_release_tier_counts_match` (an ordinary test, in the per-PR and landing
+tiers) is in each of the four test programs the job runs: rinch's library, `tests/it` and
+`tests/main_thread`, and rinch-dom's `tests/it`. It reads the `run` lines for its own program
+and runs itself with each line's arguments and `--list`, so libtest's own filters say how many
+tests the line runs. That is exact and needs no adapter. It is
+`rinch_core::test_program::assert_release_tier_counts`, which also fails on a `run` line it
+cannot parse and on a line for a build no program checks (a new one calls it and is added to
+`BUILDS` there). The rinch ones are under `cfg(feature = "gpu-renderer")`, as the fixtures are,
+and rinch-dom's under the `--no-default-features` build its fixtures need, so it runs in the
+`feature-gated-2` shard. **A GPU fixture gated on any further feature** would make the listing
+differ between the job's build (`gpu,video`) and the PR's: gate it on `gpu-renderer` alone.
+A GPU test that **no** line selects changes no count, so nothing reports it: put it where a
+line's filter reaches it, or give it a line. Only the `gpu_*` modules of `tests/it/` are
+checked for that (below).
+What a PR cannot see is another PR: two that each add a test and write the same new count
+merge cleanly and are one short together. The landing run on `develop` fails on that, before
+a promotion.
+
+**A new `gpu_*` module of `crates/rinch/tests/it/` needs its
 own `run` line there**: the job names each module, and nothing else runs an
 `#[ignore]`d test, so until #3625 five modules ran nowhere. rinch's
-`the_release_tier_runs_every_gpu_module` (an ordinary test, in the per-PR and
-landing tiers) fails on a module `release.yml` does not name. To run the job's
+`the_release_tier_runs_every_gpu_module` (an ordinary test too) fails on a module
+`release.yml` does not name. To run the job's
 tests locally on lavapipe:
 
 ```bash
@@ -774,10 +797,11 @@ cargo test -p rinch --features gpu,video --test it -- gpu_gradient_mask_1798:: -
 cargo test -p rinch-dom --no-default-features --test it -- --ignored background_tiling_embed_tests::gpu:: --test-threads=1
 ```
 
-(The ICD file is `lvp_icd.x86_64.json` on some Mesa packages.) Leave
+(The ICD file is `lvp_icd.x86_64.json` on some Mesa packages. `gpu_configure_3891_*` also needs
+Xvfb, on `PATH` or named by `RINCH_XVFB`.) Leave
 `VK_ICD_FILENAMES` out to run them on the host's own GPU. Not in the job:
-`a_later_window_presents_with_the_shared_device`, which opens a window, and
-`gpu_hover_probe`, a timing printout.
+`gpu_hover_probe`, a timing printout, the other `*_probe*` ones the first line skips, and
+`hide_show_geometry::gpu_a_show_after_a_hide_keeps_the_renderer`, which needs an X server.
 
 ## One integration-test program per crate
 
@@ -838,7 +862,7 @@ all modules of one program, `tests/it/`: the areas are `tests/it/<area>/mod.rs`
 (`components`, `document`, `editor`, `editor_caret`, `focus`, `pointer`), and a few modules sit
 beside them (`drag_auto_scroll`, `editor_read_only`, `editor_word_dictionary`,
 `render_surface_gpu_1768`, `render_surface_gpu_lost_1768`, `review2_1592`,
-`review_1449_caret_point`, `rv6_frozen_keys`). The shared helpers are `tests/it/support/`; the
+`review_1449_caret_point`, `rv6_frozen_keys`, `surface_worker_3894`). The shared helpers are `tests/it/support/`; the
 non-Rust files the runner serves or runs (`page.html`, `page_frame.js`, `real_keys.mjs`, the
 scripts) stay in `tests/support/`, with `real_input.rs`, which only the programs of their own use.
 A module that needs a feature is gated on its `mod` line, and CI runs it with that feature by its
@@ -1055,14 +1079,16 @@ same before and after (as `<file>::<test>`), plus one `every_file_is_a_module` p
   environment, the tracing subscriber, the reduced-motion preference, fontconfig's one
   initialisation, a `OnceLock` it needs unset), needs a process where nothing was made before it
   (`exit_before_run_3015`, `embed_timer_due_during_mount_1032`, `embed_cross_thread`), re-runs
-  its own binary (`start_without_display_2761`, `init_logging_1773`), or whose failure is the
+  its own binary (`start_without_display_2761`, `init_logging_1773`), runs a real app
+  (`interface_thread_ends_3893`, which does both; `raw_input_stuck_3893`;
+  `interface_thread_services_3893`), or whose failure is the
   process's exit (`video_sink_thread_exit`). Being named by `--test` in CI is not a reason.
 
 Shared helpers are modules of the program: `it/support/` (declared once in `it/support/mod.rs`
 and named from a module with `use crate::support::<it> as <name>;`, as one file loaded as two
 modules is clippy's `duplicate_mod`), and `main_thread/ui_thread.rs`. `tests/support/` keeps the
 files a merged program and a program of its own both use (`font_variants.rs`,
-`parallel_send.rs`), reached with `#[path = "../support/…"]`; `fixtures/` stays where it was, so
+`parallel_send.rs`) or two programs do (`private_x.rs`), reached with `#[path = "../support/…"]`; `fixtures/` stays where it was, so
 a module's `include_bytes!("../…")` became `"../../…"`. `every_file_is_a_module` in each
 `main.rs` (`rinch_core::test_program`) fails for a file under the program's directory
 that no `mod` line reaches, which cargo would otherwise skip without a word.
@@ -1176,3 +1202,67 @@ result depended on which image the job got. `crates/rinch-web/webdriver.json` no
 as Chrome does (`docs/src/guide/wasm.md`). When a Firefox-only failure appears that touches no
 code in the PR, compare `firefox --version` and the "Image Release" line in the job log with
 those of a passing run before calling it a flake.
+
+## The Rust toolchain pin
+
+Moved from `CLAUDE.md` on 2026-12-17, when that file was cut to the 8 KB limit (`~/.claude/rules/context-files.md`); a code comment or test that cites one of these CLAUDE.md section names means the section here.
+
+`rust-toolchain.toml` pins **one exact Rust version** (`channel = "1.99.0"`), and
+it is the compiler everywhere (#736). `cargo` in the repository uses it with no
+`+toolchain`; rustup downloads it (with `rustfmt`, `clippy` and the
+`wasm32-unknown-unknown` target) the first time. Every workflow installs the
+version that file names through `.github/actions/rust-toolchain`, the only place
+a workflow gets a toolchain from: it reads the file, fails on anything that is
+not `X.Y.Z`, and checks `rustc --version` afterwards. So `cargo clippy
+--workspace --all-targets -- -D warnings` run locally is the lint set CI runs.
+
+It used to say `channel = "stable"` beside `dtolnay/rust-toolchain@stable`: the
+newest stable in CI and whatever `rustup update` last fetched locally, under one
+name. A new stable brings new clippy lints, so a clean local clippy failed after
+the push (#729). Do not write `cargo +stable` or `cargo +<version>` in this
+repository to "match CI" any more; a `+toolchain` overrides the pin.
+
+- **Bumping it** is its own pull request: change the `channel` line, run the CI
+  clippy invocations (`ci.yml`'s `clippy`, `clippy-wasm`, `clippy-android` and
+  `check-android` jobs), fix what the new lints report in the same PR, and
+  update the version written in this section and in `rust-toolchain.toml`'s
+  comment. Nothing bumps it automatically, so new lints arrive only in that PR.
+- **Targets.** rustup adds the file's targets to the pinned toolchain only. The
+  Android targets are not in the file (CI's Android jobs ask the action for
+  them); add them with `rustup target add aarch64-linux-android
+  x86_64-linux-android` from inside the repository, which applies to the pinned
+  toolchain. `E0463: can't find crate for core` means a missing target, not a
+  broken build.
+- **After pulling a bump**, `cargo clean`: cargo keeps the old compiler's
+  artifacts beside the new ones, and a gated `target/` is 20 GB or more.
+- **CI caches** carry the version in their key, so a bump starts
+  each job from a cold `target/` once, not from the old compiler's.
+- **`perf.yml` compiles base and head with the head's pin** (it exports
+  `RUSTUP_TOOLCHAIN`), so a bump PR's table shows no codegen difference and the
+  job does not measure what a new compiler costs.
+
+
+## The CLAUDE.md summary of the tiers
+
+Moved from `CLAUDE.md` on 2026-12-17, when that file was cut to the 8 KB limit (`~/.claude/rules/context-files.md`); a code comment or test that cites one of these CLAUDE.md section names means the section here. The short form kept in `CLAUDE.md` is cut from this.
+
+
+Branch from `develop` and open every PR into it (`git switch -c <branch>
+origin/develop`, `gh pr create --base develop`). A PR runs the **per-PR tier**:
+`fmt`, the `clippy` jobs, `check-android`, `check-macos`, `check-freebsd`, `check-windows`, `docs (rustdoc)`
+and `test-changed (…)`, the tests of the packages its diff touches and their
+dependents, in the landing's five shards (the feature-gated ones run
+`landing.yml`'s own lines for those packages). Merged (merge commit) once
+reviewed and green, it lands on `develop`, whose push runs the **landing
+tier**: every `test (…)` shard, `test-wasm`, `docs (full)` and the lints again, in one
+`landing.yml` run, so one commit carries every check `main` requires. **Promotion** fast-forwards `main` to a `develop`
+commit whose landing run passed (`git push origin <sha>:main`, at least daily);
+`main` requires those checks, so an untested commit cannot get there. The
+**release tier** (`test-gpu (lavapipe)`, Perf) runs on each promotion and
+nightly. A red `develop` is the top priority: revert the culprit's merge
+(`git revert -m 1 <merge>`) and send the failure back to its author. An urgent
+fix to `main` is a PR into `main`, then merged back into `develop`. Details,
+required checks and the trigger traps (a retarget runs through
+`base-changed.yml`; retarget a stacked PR before deleting its base; a
+conflicting PR gets no run): the sections above. "No checks" is never a pass.
+

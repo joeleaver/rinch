@@ -15,6 +15,9 @@ pub mod desktop;
 pub mod devtools_css;
 pub mod devtools_panel;
 pub mod devtools_store;
+// The seam to the operating system's event loop (#3893). `lib.rs` declares it
+// for a build without windows, whose dialogs go through it too.
+pub(crate) mod event_host;
 // GPU presents paced by Wayland frame callbacks (#2669).
 #[cfg(feature = "gpu-renderer")]
 pub(crate) mod frame_pacing;
@@ -27,9 +30,17 @@ pub mod html_parser;
 // A window sized by its content: the shell's decisions (#2552).
 #[cfg(feature = "windowing")]
 pub(crate) mod content_sizing;
+// A window's surface and what presents to it (#3894).
+#[cfg(feature = "gpu-renderer")]
+pub(crate) mod presenter;
+// Whether the app asked for presenter threads (#3894).
+#[cfg(feature = "windowing")]
+pub(crate) mod presenter_choice;
 // Whether a mouse button is held, by the OS's account (#381).
 #[cfg(feature = "windowing")]
 pub(crate) mod held_buttons;
+#[cfg(feature = "windowing")]
+pub(crate) mod interface_thread;
 #[cfg(feature = "windowing")]
 pub(crate) mod layer_gesture;
 #[cfg(feature = "windowing")]

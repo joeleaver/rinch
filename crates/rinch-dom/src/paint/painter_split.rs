@@ -61,6 +61,15 @@ pub enum SplitVerdict {
     InScene(Refusal),
 }
 
+/// A surface a painter left in its scene.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RefusedSplit {
+    pub surface_id: usize,
+    /// [`SurfaceSplit::ink`]: damage that covers it paints the surface again.
+    pub ink: Rect,
+    pub why: Refusal,
+}
+
 /// Why a surface stays in the scene (#1865, *Fallback to in-scene*).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {

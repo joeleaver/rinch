@@ -8,6 +8,10 @@ pub fn dispatch_surface_event(id: usize, event: SurfaceEvent) {
     SURFACE_REGISTRY.with(|reg| {
         let reg = reg.borrow();
         if let Some(surface) = reg.iter().find(|s| s.id == id) {
+            // A raw input handler heard it already (#3893).
+            if surface.raw_carries(&event) {
+                return;
+            }
             if let Some(ref handler) = *surface.event_handler.borrow() {
                 handler(event);
             }
@@ -91,6 +95,9 @@ pub(crate) fn dispatch_surface_pointer(
     y: f32,
     pointer: SurfacePointer,
 ) {
+    if surface_is_raw(id) {
+        return;
+    }
     if !wants_pointer_events(id) {
         let event = match phase {
             PointerPhase::Down(button) => SurfaceEvent::MouseDown { x, y, button },
@@ -145,6 +152,9 @@ pub(crate) fn dispatch_surface_pointer(
     all(target_arch = "wasm32", target_os = "unknown")
 ))]
 pub(crate) fn dispatch_surface_pointer_cancel(id: usize, x: f32, y: f32, pointer: SurfacePointer) {
+    if surface_is_raw(id) {
+        return;
+    }
     if !wants_pointer_events(id) {
         let button = SurfaceMouseButton::Left;
         dispatch_surface_event(id, SurfaceEvent::MouseUp { x, y, button });
@@ -245,6 +255,8 @@ pub fn set_focused_surface(id: Option<usize>) {
             dispatch_surface_event(new_id, SurfaceEvent::FocusGained);
         }
     }
+    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+    crate::raw_input::web::sync();
 }
 
 /// Get the currently focused render surface ID: the one the current

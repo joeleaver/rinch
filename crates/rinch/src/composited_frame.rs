@@ -20,9 +20,23 @@
 //! made with `TEXTURE_BINDING | COPY_SRC`. A partial frame (#1718) updates
 //! the UI texture in place, so it always holds the whole frame. A window with
 //! no handler registered pays one thread-local check per frame.
+//!
+//! A window presented by a thread of its own (`App::presenter_thread`, #3894)
+//! is the exception: its frame belongs to that thread, so while a handler is
+//! registered it is copied, and the handlers run here after the present.
+//! `on_frame_composited_on_presenter` registers one that runs on that thread
+//! instead, before the present, on the frame itself.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+mod on_presenter;
+
+use on_presenter::Sent;
+pub(crate) use on_presenter::SentHandlers;
+pub use on_presenter::on_frame_composited_on_presenter;
 
 /// How a [`CompositedFrame`]'s colour values carry their alpha.
 ///
@@ -37,7 +51,8 @@ pub enum FrameAlpha {
     Premultiplied,
 }
 
-/// One presented frame of the window, from [`on_frame_composited`].
+/// One presented frame of the window, from [`on_frame_composited`] or
+/// [`on_frame_composited_on_presenter`].
 ///
 /// Everything here is valid only during the call. The texture is the
 /// window's own and is drawn into again by the next frame (and replaced at
@@ -94,10 +109,13 @@ type FrameHandler = Rc<RefCell<dyn FnMut(&mut CompositedFrame<'_>)>>;
 
 thread_local! {
     static HANDLERS: RefCell<Vec<(u64, FrameHandler)>> = const { RefCell::new(Vec::new()) };
+    /// Whether [`HANDLERS`] has any, for a presenter thread (#3894).
+    static WANTED: Arc<AtomicBool> = Arc::new(AtomicBool::new(false));
     static NEXT_HANDLER: Cell<u64> = const { Cell::new(1) };
 }
 
-/// A registration made by [`on_frame_composited`].
+/// A registration made by [`on_frame_composited`] or
+/// [`on_frame_composited_on_presenter`].
 ///
 /// Made while a component renders, the component owns the handler: it goes
 /// when the component unmounts, and dropping this does nothing. Made where
@@ -112,25 +130,42 @@ pub struct FrameSubscription {
     id: u64,
     /// A component's scope removes the handler: dropping this does not.
     owned: bool,
+    /// `None`: this thread's own, [`HANDLERS`].
+    sent: Option<Sent>,
 }
 
 impl FrameSubscription {
     /// Stop handing frames to the handler now, before its component goes.
     pub fn cancel(self) {
-        remove_handler(self.id);
+        self.remove();
+    }
+
+    fn remove(&self) {
+        match &self.sent {
+            Some(sent) => on_presenter::remove(&sent.0, self.id),
+            None => remove_handler(self.id),
+        }
     }
 }
 
 impl Drop for FrameSubscription {
     fn drop(&mut self) {
         if !self.owned {
-            remove_handler(self.id);
+            self.remove();
         }
     }
 }
 
 fn remove_handler(id: u64) {
-    let _ = HANDLERS.try_with(|h| h.borrow_mut().retain(|(i, _)| *i != id));
+    let removed = HANDLERS.try_with(|h| {
+        let mut handlers = h.borrow_mut();
+        let at = handlers.iter().position(|(i, _)| *i == id)?;
+        let removed = handlers.remove(at);
+        note_wanted(!handlers.is_empty());
+        Some(removed)
+    });
+    // Its captures are dropped with the list free.
+    drop(removed);
 }
 
 /// Hear every frame the window presents: `handler` gets the finished,
@@ -144,6 +179,12 @@ fn remove_handler(id: u64) {
 ///   so a recorder that wants a steady rate repeats its last frame across a
 ///   gap. A window that is hidden, or whose surface is not available this
 ///   frame (occluded, timed out), presents nothing and hands nothing over.
+/// - **With [`App::presenter_thread`](crate::App::presenter_thread).** The
+///   frame is composited and presented by another thread, which gives the
+///   handler a copy of it: after its present, and in order. A handler slower
+///   than the window presents misses frames (`composited_frames_dropped` in
+///   the perf counters says how many).
+///   [`on_frame_composited_on_presenter`] misses none.
 /// - **Which window.** The app's window. The DevTools window is not handed
 ///   over. A window re-created by hide and show keeps its handlers.
 /// - **Resize.** The frame's `size` follows the window, and the texture is a
@@ -153,7 +194,7 @@ fn remove_handler(id: u64) {
 ///   [`Unsupported`](crate::window::Presentation::Unsupported) there, which
 ///   an app can check. Nor on the web, Android or in a native embed (the
 ///   host owns the frame there).
-/// - **Cost.** No copy is added for it, registered or not: the texture is the
+/// - **Cost.** Without a presenter thread, no copy is added for it, registered or not: the texture is the
 ///   one the window presents from. With a handler registered, one command
 ///   encoder per frame is created and submitted for the handlers' work.
 ///
@@ -185,15 +226,46 @@ fn remove_handler(id: u64) {
 pub fn on_frame_composited(
     handler: impl FnMut(&mut CompositedFrame<'_>) + 'static,
 ) -> FrameSubscription {
-    let id = NEXT_HANDLER.with(|n| {
+    let id = next_handler_id();
+    let handler: FrameHandler = Rc::new(RefCell::new(handler));
+    HANDLERS.with(|h| h.borrow_mut().push((id, handler)));
+    note_wanted(true);
+    let owned = rinch_core::reactive::on_cleanup(move || remove_handler(id));
+    FrameSubscription {
+        id,
+        owned,
+        sent: None,
+    }
+}
+
+fn next_handler_id() -> u64 {
+    NEXT_HANDLER.with(|n| {
         let id = n.get();
         n.set(id + 1);
         id
-    });
-    let handler: FrameHandler = Rc::new(RefCell::new(handler));
-    HANDLERS.with(|h| h.borrow_mut().push((id, handler)));
-    let owned = rinch_core::reactive::on_cleanup(move || remove_handler(id));
-    FrameSubscription { id, owned }
+    })
+}
+
+fn note_wanted(wanted: bool) {
+    let _ = WANTED.try_with(|w| w.store(wanted, Ordering::Release));
+}
+
+/// What the main window's presenter thread does with each frame it has
+/// composited (#3894), as handlers come and go.
+#[derive(Clone)]
+pub(crate) struct PresenterHandlers {
+    /// Whether to copy it for this thread's [`on_frame_composited`] handlers.
+    pub(crate) wants_copies: Arc<AtomicBool>,
+    /// The handlers it calls itself.
+    pub(crate) sent: Arc<SentHandlers>,
+}
+
+/// This thread's handlers, for a presenter thread.
+pub(crate) fn presenter_handlers() -> PresenterHandlers {
+    PresenterHandlers {
+        wants_copies: WANTED.with(Arc::clone),
+        sent: on_presenter::shared(),
+    }
 }
 
 /// Whether any [`on_frame_composited`] handler is registered on this thread.
@@ -204,51 +276,111 @@ fn has_frame_handlers() -> bool {
         .unwrap_or(false)
 }
 
-/// Hand `texture`, which holds the frame about to be presented, to every
-/// handler, and submit what they recorded. Does nothing (and creates
-/// nothing) while no handler is registered. The frame's own commands must
-/// have been submitted already.
+/// Hand `texture`, a presenter thread's copy of a frame, to this thread's
+/// handlers, and submit what they recorded. Does nothing (and creates
+/// nothing) while none is registered. The frame's own commands must have been
+/// submitted already.
+pub(crate) fn hand_over_copy(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+    alpha: FrameAlpha,
+) {
+    hand_over(device, queue, texture, alpha, here());
+}
+
+/// [`hand_over_copy`] with the frame this thread is about to present, which
+/// the handlers of [`on_frame_composited_on_presenter`] get too.
 pub(crate) fn hand_over_frame(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     texture: &wgpu::Texture,
     alpha: FrameAlpha,
 ) {
-    let handlers: Vec<FrameHandler> = match HANDLERS.try_with(|h| {
-        h.borrow()
-            .iter()
-            .map(|(_, f)| f.clone())
-            .collect::<Vec<_>>()
-    }) {
-        Ok(h) if !h.is_empty() => h,
-        _ => return,
-    };
+    let mut handlers = here();
+    handlers.extend(
+        on_presenter::here()
+            .into_iter()
+            .map(|e| (e.id, AnyHandler::Sent(e))),
+    );
+    // In the order they were registered.
+    handlers.sort_by_key(|(id, _)| *id);
+    hand_over(device, queue, texture, alpha, handlers);
+}
+
+enum AnyHandler {
+    Local(FrameHandler),
+    Sent(Arc<on_presenter::Entry>),
+}
+
+/// The handlers of [`on_frame_composited`] on this thread.
+fn here() -> Vec<(u64, AnyHandler)> {
+    HANDLERS
+        .try_with(|h| {
+            let handlers = h.borrow();
+            let local = |(id, f): &(u64, FrameHandler)| (*id, AnyHandler::Local(f.clone()));
+            handlers.iter().map(local).collect()
+        })
+        .unwrap_or_default()
+}
+
+fn hand_over(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+    alpha: FrameAlpha,
+    handlers: Vec<(u64, AnyHandler)>,
+) {
+    if handlers.is_empty() {
+        return;
+    }
+    run_on_frame(device, queue, texture, alpha, |frame| {
+        rinch_core::batch(|| {
+            rinch_core::untracked_handler(|| {
+                for (_, handler) in handlers {
+                    match handler {
+                        // A handler that presents a frame from inside itself
+                        // is not run a second time.
+                        AnyHandler::Local(handler) => {
+                            if let Ok(mut handler) = handler.try_borrow_mut() {
+                                // What it submits, no surface is configured
+                                // under (#3891).
+                                let _guard = crate::gpu_submit_guard();
+                                handler(frame);
+                            }
+                        }
+                        AnyHandler::Sent(entry) => entry.run(frame),
+                    }
+                }
+            });
+        });
+    });
+}
+
+/// Have `run` give the frame in `texture` to handlers, and submit what they
+/// recorded.
+fn run_on_frame(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+    alpha: FrameAlpha,
+    run: impl FnOnce(&mut CompositedFrame<'_>),
+) {
     let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
         label: Some("rinch composited frame handlers"),
     });
-    rinch_core::batch(|| {
-        rinch_core::untracked_handler(|| {
-            for handler in handlers {
-                // A handler that presents a frame from inside itself is not
-                // run a second time.
-                if let Ok(mut handler) = handler.try_borrow_mut() {
-                    let mut frame = CompositedFrame {
-                        device,
-                        queue,
-                        encoder: &mut encoder,
-                        texture,
-                        view: &view,
-                        size: (texture.width(), texture.height()),
-                        format: texture.format(),
-                        alpha,
-                    };
-                    handler(&mut frame);
-                }
-            }
-        });
+    run(&mut CompositedFrame {
+        device,
+        queue,
+        encoder: &mut encoder,
+        texture,
+        view: &view,
+        size: (texture.width(), texture.height()),
+        format: texture.format(),
+        alpha,
     });
-    queue.submit(Some(encoder.finish()));
+    crate::gpu_submit::submit(queue, Some(encoder.finish()));
 }
 
 #[cfg(test)]

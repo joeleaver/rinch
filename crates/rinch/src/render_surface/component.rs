@@ -23,6 +23,11 @@ use super::*;
 pub struct RenderSurface {
     /// The surface handle to render.
     pub surface: Option<RenderSurfaceHandle>,
+    /// `true` has the surface set the pace of its window from the mount on:
+    /// [`RenderSurfaceHandle::set_pace`]. `false` leaves the handle's own
+    /// setting alone. A literal outside `rsx!` that does not name it ends in
+    /// `..Default::default()`.
+    pub pace: bool,
 }
 
 impl Component for RenderSurface {
@@ -31,6 +36,9 @@ impl Component for RenderSurface {
             // Mount: register the surface so the compositor, render callbacks,
             // and event dispatch can find it.
             mount_render_surface(surface);
+            if self.pace {
+                surface.set_pace(true);
+            }
 
             // Unmount: unregister when this scope is disposed (tab switch,
             // conditional hide, etc.) so stale surfaces aren't composited. On web
@@ -41,7 +49,10 @@ impl Component for RenderSurface {
                 surface.element.mounted.borrow_mut().take();
                 unregister_render_surface(surface.id);
                 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
-                teardown_web_surface(&surface);
+                {
+                    teardown_web_surface(&surface);
+                    crate::raw_input::web::sync();
+                }
             });
         }
 

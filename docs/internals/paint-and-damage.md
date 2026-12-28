@@ -113,8 +113,26 @@ adapter). On the web, `web_gpu::set_gpu_preference` maps it to WebGPU's
 `powerPreference` (`System` sends none and the browser chooses); Android, with one GPU,
 keeps `HighPerformance`.
 
-**Present mode and vsync (#2095).** `WgpuRenderer` resolves its present mode
-itself (`choose_present_mode`, `shell/desktop.rs`) rather than passing wgpu's
+**Painting and presenting are apart (#3894, stage P1 of
+`docs/design/interface-threads.md`).** `WgpuRenderer` (`shell/desktop/`) paints:
+it owns Vello, the UI texture, the partial-frame target, the split slices and
+the frames in flight. `WindowPresenter` (`shell/presenter/`) owns the window's
+`wgpu::Surface`, its configuration and present modes, the compositors, the
+composited texture and the frame pacing, and is the only desktop code that
+calls the surface (`presenter::tests` scans for that) once the event thread has
+made it (`event_host::platform::gpu_surface`). Between them goes a
+`UiFrame`: the UI texture, the base colour, the layers and a `SplitSnapshot`
+(the kept slices, shared by `Arc`, and the textures drawn between them). It is
+owned and `Send`, checked at compile time. `WgpuRenderer::present` makes it and
+calls `WindowPresenter::present` in line, on the same thread, with a
+`FrameWork`: the frame's unsubmitted encoder, which the composite shares
+(#2688). The answer (`Done`) says whether the frame was presented, held or
+skipped, and which submission ended it. In line, the frame holds the
+renderer's own UI texture, not a copy, so it must be presented before the next
+frame is painted.
+
+**Present mode and vsync (#2095).** `surface_configuration` resolves the present mode
+itself (`choose_present_mode`, `shell/desktop/present_mode.rs`) rather than passing wgpu's
 `AutoVsync`, so the shell can say what the surface does: vsync on is
 `FifoRelaxed` where offered, else `Fifo` (what `AutoVsync` picked before);
 off is `Immediate`, else `Mailbox`, else `Fifo` (`AutoNoVsync`'s order). The request lives in `rinch::window` (`VSYNC_OFF`, any thread;
@@ -124,7 +142,7 @@ the loop runs sends `RinchNativeEvent::ApplyVsync`; `RinchRuntime::apply_vsync`
 calls `WgpuRenderer::set_vsync` on the main and DevTools renderers (an
 uncapped main window beside a FIFO DevTools window that repaints with it would
 be paced by the DevTools present), publishes, and requests a redraw of both.
-`set_vsync` only sets `surface_config.present_mode` and a `reconfigure` flag
+`set_vsync` only sets the presenter's `config.present_mode` and a `reconfigure` flag
 (`retarget_present_mode`: no flag when the mode is unchanged); `present()`
 configures the surface before `get_current_texture`, so no surface texture is
 held when it changes, and `resize` (which configures anyway) clears the flag.
@@ -158,14 +176,14 @@ the previous frame's `wl_surface.frame` callback, and a compositor answers it
 only while it shows the surface. A second present to a surface it does not
 show (a layer surface under another on overlapping outputs, a toplevel on a
 workspace not shown, a minimised window on some compositors) never returned,
-and every window of the app stopped. Now `WgpuRenderer::present`, for a
+and every window of the app stopped. Now `WindowPresenter::present`, for a
 Wayland surface in `Fifo`/`FifoRelaxed`, calls `Window::pre_present_notify`
 just before `queue.present`: winit's own frame callback rides the driver's
 commit, and the compositor answers both together. winit then holds the
 window's `RedrawRequested` until it arrives (`FrameCallbackState::Requested`
 in the winit fork's event loop) and keeps a redraw requested meanwhile, so
 the next present cannot wait and no redraw is lost; a starved surface simply
-stops being presented to, and resumes when its callbacks do. The renderer's
+stops being presented to, and resumes when its callbacks do. The presenter's
 `FramePacing` (the window, from `pace_by` in `paint_gpu` and
 `paint_devtools_gpu`) keeps a `FrameGate`: `awaiting` is set by a paced
 present and cleared at the top of the `RedrawRequested` arm, and a present
@@ -634,7 +652,7 @@ remake), at 800x600 1.9 MB; RSS at 1280x800 194 MB against 230 MB. Pins:
 
 **The desktop GPU window repaints its damage too** (#1718). `RinchApp::build_gpu_frame` makes the same decision `build_pixels` does (`frame_damage`, shared) against the renderer's own state (`WgpuRenderer::ui_invalid_reason`: the UI texture has never been rendered, was resized, or was rendered over another base colour — composite layers came or went), and returns `GpuFrame::Full`, `Unchanged` (nothing rendered, the UI texture presented again) or `Partial`: a scene encoded with the damage's prune (`set_dirty_rects`, no clip) that `desktop::render_partial_into` renders **untranslated** into a target reaching from the surface origin to the damage's far corner and copies each damage rect from into the UI texture. That target grows in 128-px steps and is dropped after 120 painted frames (full or unchanged) that did not use it (`PARTIAL_TARGET_IDLE_FRAMES`, #3334); a window that stops painting keeps it until it paints that many: reaching from the origin, it is often the window's size, and the memory probe's `monitor` scene kept 4.4 MiB of VRAM for it after its first frames, the only partial ones. Untranslated because Vello's output depends on where the target puts a pixel: a scene translated by 31px drew a glyph edge 7 levels off. Vello renders before the surface is acquired, so a skipped present loses no damage. Inline `RenderSurface` frames mark their nodes paint-dirty on GPU as on software. `build_scene` (embed, Android, DevTools) still encodes everything; after a partial frame it re-encodes (`scene_is_full`). Measured (1200x800, RADV 890M, a 170-row `Tree` beside a long document, hover sweep): full encode 0.3–0.7 ms + Vello 1.2–2.3 ms per frame, partial 0.17–0.32 ms + 0.54–0.92 ms; about 0.4–1 ms of Vello's cost is fixed per render whatever the target. Pins: `app/tests/gpu_partial_frame_1718_tests.rs` (GPU-free frame decisions; `#[ignore]`d pixel identity with a full render over a hover and scroll sweep, and the probe).
 
-**The composited frame handed to the app** (#2215, `rinch::window::on_frame_composited`, `crates/rinch/src/composited_frame.rs`). `WgpuRenderer::present` has one tail for its three paths (layers, split surfaces, the plain UI texture): submit the frame's encoder, then, on the app's window only (`hands_over_frames`, set in `ShellWindow::renderer_started`; the DevTools renderer never), `hand_over_frame` with `desktop::presented_frame` — the texture the screenshot reads (`presented_texture` is its first half): the composited texture (`FrameAlpha::Premultiplied`, the surface's format) while there are layers or split surfaces, else the UI texture (`Straight`, `Rgba8Unorm`). Both are made `TEXTURE_BINDING | COPY_SRC` already, so **no intermediate texture or copy exists for the hook**: the swapchain texture (`RENDER_ATTACHMENT | COPY_DST` only, and not `TEXTURE_BINDING` on every backend) is never handed over. The UI texture holds the whole frame after a partial frame because `render_partial` copies its rects into it in place. With no handler registered `hand_over_frame` is one thread-local read; with one it creates one encoder, calls the handlers (batched, `untracked_handler`) and submits it before `queue.present`. A frame whose surface was not acquired (occluded, timeout) returns before the tail and hands nothing over. Handlers live in a thread-local list with the pointer-motion lifetime (component-owned through `on_cleanup`, else the `FrameSubscription`'s `Drop`). `present` is the surface acquire and present around `compose(target)` (composite, submit, hand over), which a test drives through `WgpuRenderer::offscreen` (cfg(test); `surface` is `None` only there) with a texture standing in for the swapchain's. The handed-over texture also carries rinch's own usages (`STORAGE_BINDING | COPY_DST`, `RENDER_ATTACHMENT`): the docs say read it only, since a write corrupts the next partial frame's base. A buffer that a copy in `frame.encoder` writes cannot be mapped inside the call (the copy is unsubmitted; `map_async` fails), so the documented readback records into the app's own encoder, submits it on `frame.queue` and maps; the callback runs at a `device.poll`, which rinch does once per presented frame. Pins: `app/tests/gpu_composited_frame_2215_tests.rs` (`#[ignore]`d: the layered path through `compose` with the documented readback, equal to the stand-in's pixels, and the trap failing; a full then a partial frame, the handed-over texture read back by the handler's own copy through `frame.encoder` — left box from the full frame, right box in its new colour — and a cancelled handler not called), `composited_frame::tests` (lifetimes), `presented_texture_tests` (which texture and alpha).
+**The composited frame handed to the app** (#2215, `rinch::window::on_frame_composited`, `crates/rinch/src/composited_frame.rs`). `WindowPresenter::present` has one tail for its three paths (layers, split surfaces, the plain UI texture): submit the frame's encoder, then, on the app's window only (`hands_over_frames`, set in `ShellWindow::renderer_started`; the DevTools renderer never), `hand_over_frame` with `desktop::presented_frame` — the texture the screenshot reads (`presented_texture` is its first half): the composited texture (`FrameAlpha::Premultiplied`, the surface's format) while there are layers or split surfaces, else the UI texture (`Straight`, `Rgba8Unorm`). Both are made `TEXTURE_BINDING | COPY_SRC` already, so **no intermediate texture or copy exists for the hook**: the swapchain texture (`RENDER_ATTACHMENT | COPY_DST` only, and not `TEXTURE_BINDING` on every backend) is never handed over. The UI texture holds the whole frame after a partial frame because `render_partial` copies its rects into it in place. With no handler registered `hand_over_frame` is one thread-local read; with one it creates one encoder, calls the handlers (batched, `untracked_handler`) and submits it before `queue.present`. A frame whose surface was not acquired (occluded, timeout) returns before the tail and hands nothing over. Handlers live in a thread-local list with the pointer-motion lifetime (component-owned through `on_cleanup`, else the `FrameSubscription`'s `Drop`). `present` is the surface acquire and present around `compose_into(target)` (composite, submit, hand over), which a test drives through `WgpuRenderer::compose` on a `WgpuRenderer::offscreen` (cfg(test)) with a texture standing in for the swapchain's. The handed-over texture also carries rinch's own usages (`STORAGE_BINDING | COPY_DST`, `RENDER_ATTACHMENT`): the docs say read it only, since a write corrupts the next partial frame's base. A buffer that a copy in `frame.encoder` writes cannot be mapped inside the call (the copy is unsubmitted; `map_async` fails), so the documented readback records into the app's own encoder, submits it on `frame.queue` and maps; the callback runs at a `device.poll`, which rinch does once per presented frame. Pins: `app/tests/gpu_composited_frame_2215_tests.rs` (`#[ignore]`d: the layered path through `compose` with the documented readback, equal to the stand-in's pixels, and the trap failing; a full then a partial frame, the handed-over texture read back by the handler's own copy through `frame.encoder` — left box from the full frame, right box in its new colour — and a cancelled handler not called), `composited_frame::tests` (lifetimes), `presented_texture_tests` (which texture and alpha).
 
 **A dirty region clears what the last paint drew, not what the tree says now.** Each node keeps what it was last *painted* with — `prev_layout` (its box) and `Node::painted` (its own `box-shadow`/`outline`/`text-shadow` reach — the last is one and a half blur radii (three standard deviations, where the blurred mask of `paint/text_shadow/masked.rs` stops) around its offset, measured from the border box, so text that overflows its box casts past it; an IFC root's reach also holds the `text-shadow` lists its inline elements declare, since it draws their text (#1048; on a line `text-overflow: ellipsis` cuts too, #1065), and what it draws past its unshifted line boxes — `vertical-align`-shifted text, its inline elements' backgrounds and borders (which reach past the line by their padding and border), wavy underlines, and glyphs where they leave the lines' room (`InlineLayout::glyph_overflow`, measured once per line build: a `nowrap` line or an unbreakable word wider than the box, #1632, and ascenders and descenders past a line box whose `line-height` is under the fonts' ascent plus descent, #1724 — by font metrics, not outlines, so a diacritic taller than the ascent is still not counted) — from `paint::text::inline_ink_past_lines`, the function the clip proof reads (#1815, #1817; a root that clips its overflow counts none of it, and shifted text casts its shadows from where it is drawn) — its own transform, and whether it clipped and how it was positioned — #909) — all **parent-relative**, and only the paint that consumes the region writes them (`NodeTree::consume_paint_dirty`, O(1) per dirty node — O(text runs) for an IFC root, and a box-less inline's consumption re-reads its root's ink — always, not only while an inline element casts its own `text-shadow`, since a transition writes an inline's padding with no re-shape and the root would keep a pill's old reach (#1815) — once per root per consume, however many of its members were dirty, and not when the root was dirty itself; each span walks only the lines its byte range is on (`inline_span_line_visits`, pinned in `perf_regression_scenarios`); the software dirty-region frame, a full software repaint and `build_scene` all call it). `paint::previous_painted_rect` sums them up the box-tree chain, so a node's old rect is exact however many resolves ran since, when an *ancestor* moved rather than the node, and when its ink or transform changed in the same frame. `compute_dirty_region` takes, per dirty node, that painted rect and its current box grown by its current own ink (a box-less inline names its IFC root's rect, grown by that root's ink, where it is and where it was painted); a box whose position changed is also grown by its subtree's reach (`opacity_layer_bounds`), which is what carries an untouched overflowing child along with a dragged panel, a reflow-shifted `relative` row or a static box moved by a margin change (a subtree that walk cannot bound repaints in full). Until #2222 only **positioned** boxes were walked (walking every row a reflow shifts was thought too dear), so a static box moved by its own or a sibling's margin left its overflowing child, a contained absolute badge, a child's shadow (#880's probe J2) and overflowing text at their old place. Since #2948's review the walk is not repeated for a box that only moved: the paint that consumes a frame records the subtree reach of each box it painted for the first time or that moved on `PaintedState::subtree_reach` (`layer_bounds::measure_subtree_reach`, in CSS px from the border box, deepest first, reading the children's recorded reaches, so linear in the tree on a first paint); a box keeps it while it only moves, and loses it when a node under it changes (every ancestor of a consumed dirty node, and a parent a subtree left), or its own size, scroll offset or clip changes, or on a whole-document restyle. A moved box with a reach and nothing paint-dirty under it is damaged from that reach where it was and where it is; otherwise it is walked (`moved_subtree_bounds`). That walk, and the recorded reach, leave a viewport-`fixed` descendant out (it does not move with the box; before, it made the walk give up and the frame repaint in full). A box changed in place is not measured until it moves (a text edit does not pay for it). And any dirty box whose rect now and as painted, each grown by its ink and reach, both lie off the surface is skipped before its clip chains are walked, which is most of what a reflow's off-window rows cost. Removing a row near the top of a 2000-row list is benchmarked as `row_shift_damage` (14.30M instructions on main, 12.08M with these). A static box that clips on both axes, now and as painted, is still not walked: its own rect holds its in-flow content, and a moved scroller of more rows than the walk's 512-node budget would otherwise repaint the window. A box whose clip axes differ from how it was painted (it started or stopped clipping, moved or not) is walked with its own clip left out (`layer_bounds::unclipped_root_bounds`), so the overflow it painted unclipped is cleared and the overflow it now draws unclipped is painted (#2222; before, starting to clip left the child's old overflow on screen). Pins: `moved_static_subtree_damage_2222_tests.rs`. **a box whose place in the paint order changed is walked whatever its `position`** (#1384): `PaintedState::order` keeps a `stacking::PaintOrderKey` — whether the box was an entry of an ancestor's sequence (`paints_at_stacking_root`), the `z-index` that entry sorted by, and whether it was a stacking context — and `paint::reorders_subtree` compares it with the node's answer now, which is how a restyle and a transition or animation tick (which writes `computed_style` with no cascade) are caught alike. **Any** difference owes the subtree's reach, now and where it was painted. There is deliberately no shortcut for a positioned `z-index: auto` box that becomes a context at `z` 0 with its own entry staying put: besides trapping descendants that sort away from 0, becoming a context starts group opacity over everything under it and puts its entry's clip chain around absolute descendants that otherwise escape it (a fixed one escapes it either way, #549) — a shortcut on "no `z-index` descendant" left all of that stale (review of #1399). The rects are clipped by the box's own clip chain, unless something under it is absolute or fixed against a box above it (`subtree_has_escaping_absolute`; skipped when the box is and was a containing block) — wherever that descendant sits, inside the box's own rect included: then they take the chain an absolute box at the node would have, so the clippers such a descendant escapes are dropped and the ones above its containing block still clip. A flip scrolled wholly out of a clipper repaints nothing unless it holds such a descendant. **Three things repaint the whole window on a flip frame.** A subtree the reach walk cannot bound: a `position: fixed` descendant, `sticky`, or **more than its 512-node budget** — so a flip (a fade crossing opacity 1, a transform starting) on a box holding more than 512 nodes repaints in full, where `main` repainted the box's rect (a 200x200 clipped list of 300 two-node rows: 240000 px against 41616; the first and last frame of a transition, not the ones between). An absolute with a clipper between it and its containing block, that clipper being under the flipping box (`subtree_has_partially_escaping_absolute`): the reach walk narrows it at that clipper (#550), so the reach does not hold it. And a flipping box that itself clips, or clipped when painted, is not a containing block both now and then, and has an absolute under it with no containing block in between (#1408: the box started or stopped clipping that descendant in). The two escape walks are linear in the subtree and **not** bounded by the 512-node budget: the reach walk answers for an `opacity: 0` or collapsed (`estimated_height`) child without entering it, and the escape walks skip only `display: none` (20000 rows under an `opacity: 0` child: 4.1 ms against 1.0 ms for a colour change, debug build). A node whose order held pays one compare and no walk. Before it, opacity crossing 1, a `z-index` or `position` change, or a transform starting left a `z-index` descendant that overflows the box in its old order over a sibling (10000 of 10000 px). A `transform` **value** change on a box that stays a stacking context (every frame of a translate transition) moves its subtree as a layout move does: the box counts as moved when its composed transform as painted differs from now, asked only of a box with a transform of its own (a sortable item's `::before` slot past the box was left at its old place while the item slid; `transformed_subtree_damage_tests.rs`). Not covered: an `opacity` or `filter` **value** change on a box that stays a stacking context still damages only the box's own rect, so in-flow content overflowing it keeps its old pixels (#1395, pre-existing); and the region stops being measured once it reaches `paint::FULL_REPAINT_FRACTION` of the surface. A removal records each removed node's painted rect, children before the parent's state is forgotten. This is what let the editor overlays (caret, selection, node outline) and the inset fast path (#280) stop forcing a full repaint per keystroke and per drag move: a second resolve used to overwrite the old rect, and the forced full repaint also hid a move and an ink change landing in one frame (#880's review). An IFC's direct write of an atomic inline's position pushes the box paint-dirty when it moves, so a chip moved by the text before it is repainted, overflowing children and all. `build_scene` also sets `has_previous_frame = false`, so a software frame after a GPU one is full. The paint prune (`paint_node`, `paints_nothing_without_visit`) tests each box grown by the same own ink, so damage over a shadow's or an outline's bleed and not its box repaints it there (#889 item 1) — except an atomic inline's (`inline-block`/`-flex`/`-grid`): it is drawn by its IFC root, which is culled by its own box, so damage over only an inline-block's shadow bleed below its line is still not repainted (pre-existing; #889). A `filter` that moves pixels is covered since #2719 (a filtered box's own ink, the subtree's extent when the box itself is damaged, and an ancestor's reach for a change inside it: *Filters that move pixels* below); a filtered **inline span** (#2869), which has no box, damages its IFC root's rect and ink grown by the span's reach now and as painted (`PaintedState::filter_reach`, `inline_filter_damage_2869_tests.rs`). Not covered: the #550 partial escape of an absolute from an `overflow` box inside a subtree that **moved** without changing its paint order (a flip repaints in full for it, above). Pins: `crates/rinch/src/app/tests/repaint_old_rect_tests.rs` (and `build_scene_consume_tests.rs`, `--features embed`), `stacking_flip_damage_1384_tests.rs`, `stacking_flip_damage_1384_review_tests.rs`, `glyph_ink_damage_tests.rs` (#1724, #1632).
 
@@ -1018,8 +1036,8 @@ through `paint::scrollbar::overflows` — the same move #400 made for
 `scrollbars`' test and deliberately **not** its `--rinch-scrollbar-width: none`
 half: that removes the bar, not the scrolling (as `scrollbar-width: none` does
 in Chrome). The body fallback now also asks `scrolls_y()`/`scrolls_x()`, so an
-`overflow: hidden` body is no fallback wheel target (CSS-correct). Still open
-beside it: `clamp_scroll_offsets` never clamps the x offset (**#1368**).
+`overflow: hidden` body is no fallback wheel target (CSS-correct). The
+clamp holds the x offset too since #3928 (#1368).
 (`apply_scroll_into_view` measured a scroller's band from its border-box top
 against its content-box height until #842 made it the padding box, #1367.)
 
@@ -1097,12 +1115,12 @@ page), `rinch/src/app/tests/rtl_scroll_2546_tests.rs` (wheel, bar, reveal,
 
 **Cost.** Only the in-flow boxes' margin boxes are read unrounded (the walk
 keeps them apart from its other contributions, `Measured::flow`), and that
-walk is memoized per container (`scrollbar::ExactFlow`) keyed on
+walk is memoized per container (`scrollbar::KeptExtents::flow`) keyed on
 `Invalidation::layout_epoch` — moved by a layout pass, a text-only IFC rebuild,
 `out_of_flow::replace_all` and a subtree's removal, and deliberately not by a
 paint-only restyle or a scroll (`HitCache::shape_generation` moves on every
 paint-dirty push, so a hover frame walked every row unrounded: +3.8% on
-`shell::hover_frame`). Every call makes the rounded walk it made before,
+`shell::hover_frame`). Every measure makes the rounded walk it made before,
 monomorphized so it has no per-box unrounded branch
 (`extend_with_children::<false>`), and then a lookup. Layout's clamp first
 asks the rounded in-flow measure (`content_extents_in_flow_rounded`) and
@@ -1110,6 +1128,45 @@ skips any offset more than `ROUNDED_RANGE_SLACK` (4px) inside it, so a
 relayout of a long list scrolled anywhere but its end measures nothing
 unrounded. Callgrind against main (`abs_badge_extents`, 500 rows): 143904 →
 142082; `abs_badge_relayout` unchanged.
+
+**A container's whole extents are kept too** (#3934,
+`scrollbar::KeptExtents::extents`), so a read of the range — a bar's paint, a
+wheel event, a drag, a write of `scrollTop` — with nothing changed since the
+last one walks nothing. Before, each made the rounded walk, and since #3928 so
+did every write (`abs_badge_scroll`, 500 rows: 73,393 → 169,152 instructions).
+Kept for a box that scrolls and for an `overflow: hidden` one; `scroll_height`
+of any other box walks each time. A `<textarea>` is measured each time too: its
+extent is its text, which a typed edit writes with no mutation that
+`shape_generation` counts, and it has no rows to walk. What drops them:
+
+| Change | What says so |
+|---|---|
+| A layout, a mutation, a restyle, a removal | `HitCache::shape_generation` (and `layout_epoch`, which clears the memo) |
+| A scroll of a box below that does not clip on both axes | `shape_generation`; a scroll of one that clips changes no extent |
+| A tick of a transform the extents read | `NodeTree::region_generation`, compared only by extents that read one, so an animation elsewhere drops nothing |
+| A tick that takes a transform to or from the identity | `KeptExtents::note_tick`, called by both ticks: a box at the identity is not noted as a transform read |
+| A push that changed the walk of what is below the children | `DeepOverflow::changes`: every read of a box that scrolls has that walk checked, as when every read measured (an `overflow: hidden` box does not use it) |
+| A box `resolve_layout` places after its clamp has measured (an aligned table cell's content, a list marker) | `resolve_layout` drops them before it settles the scroll writes, if anything in it invalidated |
+
+With a layout owed (`NodeTree::layout_is_current` is false) they are neither
+read nor stored: a tick or a restyle may have written a style whose boxes are
+not laid out yet. A paint-only restyle drops them although most cannot move a
+range; the paint it asks for measures them again for its bars, before the next
+write. A new way to move a box or change what `measure_content` reads, with
+none of these moving, must call `KeptExtents::forget_extents`. Pins:
+`tests/it/scroll_and_transforms/scroll_extents_kept_3934_tests.rs`, one test
+per kind of change, and the count of children measured
+(`testing::scroll_extent_children_measured`), 0 for a write at 50 and at 500
+rows. One read is not free: the first after a scroll of a scroller *inside* this
+one, whose push has the check go over this one's own children once, with none of
+them measured.
+
+A fault older than this, and left as it was: a table's cells are aligned after
+the layout's clamp may have walked what is below the children
+(`DeepOverflow`), and only a later push from below the cell has that measured
+again, so a scroller around or on a
+cell that is not aligned to the top can report the range it had with the
+content at the cell's top.
 
 Two limits. Only an in-flow box Taffy laid out directly in the scroller is
 read unrounded: an absolute, hoisted, `sticky` or `relative`-offset or
@@ -1337,21 +1394,33 @@ its border), one of two things happens:
   frame is uploaded only when it is new (`collect_surface_frames_shared`'s flag,
   `gpu_game_viewport_base_layer_uploads_a_cpu_frame_only_when_new`). The retry is
   on a fixed count, not on the refusal's cause: when a transient cause ends (an opacity animation
-  settles), the window stays layered, with the band below, until the count runs out, and the next
-  frame splits again (the band then goes at once). A refusal that persists (two overlapping
+  settles), the window stays layered until the count runs out, and the next frame splits again. A refusal that persists (two overlapping
   `GameViewport`s, D7a) keeps the window layered for good, video and `RenderSurface` splitting
   included. A GPU `GameViewport` punches only once its texture source exists (before, it was
-  cleared with nothing behind it). On Vello the erase is a plain `BlendMode::DestinationOut` layer, and it is
-  **approximate inside a clip**: Vello renders a clip, in every 16px tile its outline crosses, as
-  a layer (backdrop saved, content drawn from transparent, composited back, `fine.wgsl`
-  `CMD_BEGIN_CLIP`/`END_CLIP`), so the erase clears only the clip's own content there and the
-  clipping box's background stays in a band along the clip's edges near the viewport (12,960 px
-  for a flush `overflow: hidden` panel; pinned on `scene()` by
-  `gpu_game_viewport_base_layer_under_clipping_ancestors_on_the_embed_overlay`'s control).
-  Closing the clips, erasing and reopening them (461d5e9e) removed that band but composited each
-  clip's content in two halves, a halo of up to 64/255 along every closed clip's whole ring and a
-  partial frame that differed from a full one (it culls the viewport, so it closes nothing); the
-  split replaced it. Pins: `gpu_game_viewport_base_layer_{no_halo_along_closed_clip_edges,
+  cleared with nothing behind it). On Vello the erase is a `BlendMode::DestinationOut` layer, drawn
+  **once where it is and once beneath each open clip** (`vello_painter/erase.rs`, #3927). Vello
+  renders a clip, in every 16px tile its outline crosses, as a layer (backdrop saved, content
+  drawn from transparent, composited back, `fine.wgsl` `CMD_BEGIN_CLIP`/`END_CLIP`), and in a tile
+  it covers whole as nothing. An erase inside the clip alone therefore left the clipping box's own
+  background in a band along the clip's edges, over the game, in every layered frame and in
+  `scene()` (since 0b366f58). What is beneath a clip can be erased only before the clip opens, so
+  while a paint may erase (`viewport_frames::erases_expected`: the document has had a
+  `data-viewport`, and a punching viewport is not offered as a base) each clip opens in a scene of
+  its own, appended to the one beneath it when it closes; the erase is added to the end of each
+  scene beneath, cut to the clips inside it and to the tiles that clip's outline crosses, so each
+  backdrop is erased once per pixel. It stops at the innermost group layer, whose backdrop is not
+  its to clear. Cost: one scene and one `Scene::append` per clip pushed on such a paint (nested content is
+  copied once per level), and per erased viewport, beneath each open clip, a layer and that clip
+  and every one inside it again, in edge tiles. A desktop split frame, and a page that never had a
+  viewport, pays one thread-local read per clip; every embed frame of a page with one keeps the
+  scenes, as a base refused there is erased in the same paint. The tiles are those of a scene
+  rendered at its own origin: a host that appends `ctx.scene()` to its own scene moved by anything
+  but whole 16px tiles, or scaled, has part of the band again.
+  Closing the clips, erasing and reopening them (461d5e9e) also
+  removed the band, but composited each clip's content in two halves, a halo of up to 64/255 along
+  every closed clip's whole ring and a partial frame that differed from a full one. Pins:
+  `gpu_a_layered_surface_fills_its_clipping_box{,_on_a_presenter_thread}_3927` (the window's own
+  picture through a refusal and partial frames), `gpu_game_viewport_base_layer_{no_halo_along_closed_clip_edges,
   partial_frame_equals_full}` (both paths), `…_replaces_what_is_beneath`,
   `…_under_clipping_ancestors_on_the_{desktop_window,embed_overlay}`
   (square, rounded, part-scrolled scroller), and `game_viewport_base_split_1866_tests` (rinch-dom,

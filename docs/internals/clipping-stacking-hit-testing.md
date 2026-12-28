@@ -835,6 +835,59 @@ the grid is unreachable, and a display-scale change re-snaps every offset
 `rinch-dom/tests/it/scroll_and_transforms/scroll_device_snap_1543_tests.rs` (rigid shift, pixel by
 pixel, at 100/125/150%), `app/tests/scroll_device_snap_1543_tests.rs`.
 
+**A scroll offset stays inside its range** (#3928, #1368), on both axes and at
+both ends (an rtl container's x range is `-range..=0`), for every scroll
+container, `overflow: hidden` included. `rinch_dom::scroll_range` holds the
+rules; its module docs are the reference. In short:
+
+- `set_scroll_top` and its siblings write through
+  `NodeTree::write_scroll_offset`. With the layout current
+  (`NodeTree::layout_is_current`) the value is clamped there and then. With a
+  layout owed the present range is the wrong one (a batch that appends a row
+  and scrolls to it would stop at the old end), so the value is stored as
+  written, which is what `scroll_top()` reads meanwhile, and listed in
+  `ScrollState::unsettled`.
+- The range comes from the box's kept extents (#3934, `paint-and-damage.md`
+  "A container's whole extents are kept too"), so a write measures the content
+  only if it is the first to ask since something changed; with a layout owed it
+  measures nothing.
+- Every `resolve_layout` ends by settling that list, **on the paths that run no
+  Taffy compute too**. That is what #3928 was: only the compute clamped, and
+  the text cut-off (#3313) skips the compute for a text whose box measures the
+  same, so a log whose lines changed every tick never clamped a write past its
+  end, and painted empty.
+- `scroll_height()` read with a layout owed is the old height, where a browser
+  would have laid out. `ScrollState::stale_extents` remembers what was
+  answered, and a write of that value (or of it less the client size) in the
+  same batch means the end and settles at the new one. An infinite value
+  always means the end (`NodeHandle::scroll_to_bottom` writes one). The cost: in a
+  batch that has changed something, an offset the app clamped itself to
+  `scroll_height() - client_height()` is that old end too, and lands at the new
+  one, where a browser would have clamped to the new height. So is a saved
+  `scroll_top()` of a box that was at its end, written back to hold it there
+  in a batch that also reads `scroll_height()`; leaving the offset alone holds
+  it.
+- One `onscroll` per real move: a settled write compares with the offset from
+  before the batch's first write, after the re-snap, so a write that ends where
+  the box was is silent. `queue_scroll_clamp` queues nothing for a box still in
+  the list.
+- `clamp_scroll_offsets` clamps every other scrolled container after a layout,
+  a text-only pass and a cut-off text write. It leaves the listed ones to the
+  settling: one `resolve_layout` can lay out twice (list markers), and a write
+  to the end clamped by the first would have lost its aim.
+  Each clamp is marked as a scroll, after a compute too: a compute
+  damages only the boxes whose own rects changed, and the clamp moves
+  everything else in the scroller on screen.
+- A smooth write is aimed the same way, and the animator starts it after
+  the owed layout (`start_smooth_scroll_requests`, from `after_layout`), in the
+  same frame, so an animation that dirties layout every turn cannot starve it.
+- A box that is no scroll container keeps whatever offset it is given, as
+  before. A paint-only change that shrinks a range (a `transform` on a
+  descendant) clamps nothing until the next layout or write.
+
+Pins: `rinch-dom/tests/it/scroll_and_transforms/scroll_range_3928_tests.rs`,
+`app/tests/scroll_range_3928_tests.rs`.
+
 **Two behaviour changes that follow from the rules, are CSS-correct, and will
 still surprise someone.**
 

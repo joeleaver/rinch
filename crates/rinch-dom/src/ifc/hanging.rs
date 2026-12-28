@@ -18,6 +18,70 @@ pub(crate) struct AlignWidth {
     pub up_to: f32,
 }
 
+/// How far past `width`, a box's content width, a line may reach and still
+/// fit: the rounding noise in that width, and no more.
+///
+/// A box sized from its text is as wide as the text plus its padding and
+/// border, summed with its siblings, their gaps and its container's own edges,
+/// and its content width is what is left when those are taken off again. In
+/// `f32` that is not the text's width: `(w + p) - p` can come out a step
+/// below `w`, a step being that of the largest number on the way (`6.1e-5`
+/// from 512px to 1024px). So the comparison "is the line wider than its box"
+/// has to allow for a few such steps, or a label is cut with "…", or wrapped,
+/// in a box made to hold it.
+///
+/// 1/1024px is 16 steps in a row of boxes under 1024px wide and two under
+/// 8192px; past that it is two steps of `width` itself, up to 1/256px. It
+/// stays below 1/64px, the unit Chrome lays out in and so the least overflow
+/// it can cut at: a declared width that much too narrow still cuts and still
+/// wraps.
+pub(crate) fn fit_noise(width: f32) -> f32 {
+    (width.abs() * 2.0 * f32::EPSILON).clamp(1.0 / 1024.0, 1.0 / 256.0)
+}
+
+/// How far a line may pass its box, `width` wide, before `text-overflow:
+/// ellipsis` cuts it: twice [`fit_noise`]. The breaker may fill a line to
+/// `fit_noise` past the box, with spaces that hang from there, and the line's
+/// own width, summed again, can then be a step more. At most 1/128px, half
+/// Chrome's layout unit.
+pub(super) fn cut_noise(width: f32) -> f32 {
+    2.0 * fit_noise(width)
+}
+
+/// Break `layout` at `max` as `break_all_lines` does, and return the width it
+/// is broken at: `max`, unless a piece did not fit there by no more than the
+/// noise in it ([`fit_noise`]). Then it is that much more, so that a box
+/// sized from these lines holds them.
+///
+/// The breaker's own record of what it turned away says when
+/// ([`parley::Layout::break_fit_range`]), so no other paragraph is broken
+/// twice, with one exception. White space that hangs in part ends that record
+/// at `max` itself, whatever else was turned away, and so can a piece whose
+/// width with the line's `text-indent` rounds to `max`. There the wider break
+/// is tried, and undone when it moved no line's end: a line of hanging spaces
+/// is as wide as it is broken at.
+fn break_with_noise(layout: &mut parley::Layout<Brush>, max: f32) -> f32 {
+    layout.break_all_lines(Some(max));
+    let room = max + fit_noise(max);
+    let next = layout.break_fit_range().1;
+    if next > room {
+        return max;
+    }
+    let ends = |layout: &parley::Layout<Brush>| -> Vec<(usize, usize)> {
+        let lines = layout.lines();
+        lines
+            .map(|l| (l.text_range().end, l.items().count()))
+            .collect()
+    };
+    let before = (next <= max).then(|| ends(layout));
+    layout.break_all_lines(Some(room));
+    if before.is_some_and(|before| before == ends(layout)) {
+        layout.break_all_lines(Some(max));
+        return max;
+    }
+    room
+}
+
 /// What `break_lines_hanging_spaces` had to do to one layout, for the
 /// `ifc_hang_*` perf counters.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -157,11 +221,21 @@ pub(crate) fn break_lines_hanging_spaces<'p>(
     // ever), and then always again by the line-by-line pass, which places
     // them.
     let float_boxes = has_float_boxes(layout);
-    if float_boxes {
+    // Lines beside a float are each given their own room, allowance and all
+    // (`FloatBands::room_to_break`).
+    let beside_floats = floats.is_some_and(|f| !f.is_empty());
+    let max_width = if float_boxes {
         break_lines_up_to(layout, max_width, usize::MAX);
+        max_width
     } else {
-        layout.break_all_lines(max_width);
-    }
+        match max_width.filter(|max| max.is_finite() && !beside_floats) {
+            Some(max) => Some(break_with_noise(layout, max)),
+            None => {
+                layout.break_all_lines(max_width);
+                max_width
+            }
+        }
+    };
     let max = max_width.filter(|max| max.is_finite());
     // The widths parley's own break commits these lines at (#3249), while
     // nothing below breaks them otherwise.

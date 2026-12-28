@@ -11,6 +11,9 @@
 //! window first must leave it running for the others, and the last window's
 //! close must end it.
 
+#[path = "support/probe_run.rs"]
+mod probe_run;
+
 use std::cell::Cell;
 
 use rinch::prelude::*;
@@ -158,10 +161,11 @@ fn step_check(
 }
 
 fn main() {
-    App::new(app)
-        .title("windows probe")
-        .size(300, 200)
-        .exit_when(ExitWhen::LastWindowCloses)
-        .run();
+    probe_run::run(|| {
+        App::new(app)
+            .title("windows probe")
+            .size(300, 200)
+            .exit_when(ExitWhen::LastWindowCloses)
+    });
     println!("PASS the last window's close ended the app");
 }

@@ -29,12 +29,20 @@
 //! the shortcut registry. One alias, so a tray or menu cfg cannot name Linux
 //! and forget a BSD. The dependency tables in `Cargo.toml` cannot read a cfg
 //! set here, so they spell the same five out.
+//!
+//! `surface_worker` (#3894) is the feature of that name in a build with
+//! `surface_gpu`, whose frames a surface worker draws.
+//!
+//! `raw_host` (#3893) is every build with something that routes a surface's
+//! raw input: the app (`windowing`, `android`, `embed`) or the browser.
 
 fn main() {
     println!("cargo::rustc-check-cfg=cfg(software_shell)");
     println!("cargo::rustc-check-cfg=cfg(web_gpu)");
     println!("cargo::rustc-check-cfg=cfg(surface_gpu)");
     println!("cargo::rustc-check-cfg=cfg(freedesktop)");
+    println!("cargo::rustc-check-cfg=cfg(raw_host)");
+    println!("cargo::rustc-check-cfg=cfg(surface_worker)");
 
     let feature = |name: &str| std::env::var(format!("CARGO_FEATURE_{name}")).is_ok();
     let target = |key: &str| std::env::var(format!("CARGO_CFG_TARGET_{key}")).unwrap_or_default();
@@ -47,11 +55,18 @@ fn main() {
     ) {
         println!("cargo::rustc-cfg=freedesktop");
     }
-    let web_gpu = feature("WEB_GPU") && target("ARCH") == "wasm32" && target("OS") == "unknown";
+    let web = target("ARCH") == "wasm32" && target("OS") == "unknown";
+    if web || feature("WINDOWING") || feature("ANDROID") || feature("EMBED") {
+        println!("cargo::rustc-cfg=raw_host");
+    }
+    let web_gpu = feature("WEB_GPU") && web;
     if web_gpu {
         println!("cargo::rustc-cfg=web_gpu");
     }
     if web_gpu || feature("GPU_RENDERER") {
         println!("cargo::rustc-cfg=surface_gpu");
+        if feature("SURFACE_WORKER") {
+            println!("cargo::rustc-cfg=surface_worker");
+        }
     }
 }

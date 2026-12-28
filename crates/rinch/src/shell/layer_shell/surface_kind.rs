@@ -1,6 +1,7 @@
 //! Each window's published surface kind and roles, and stale output ids.
 
 use super::*;
+use crate::shell::event_host::platform;
 
 /// Each window's surface kind, published for
 /// [`current_window_surface_kind`](crate::windows::current_window_surface_kind),
@@ -71,27 +72,6 @@ pub(crate) fn stale_output_id(
 pub(crate) fn window_roles_of(
     event_loop: &dyn winit::event_loop::ActiveEventLoop,
 ) -> crate::window::WindowRoles {
-    #[cfg(freedesktop)]
-    if Backend::of(event_loop) == Backend::Wayland {
-        use winit::platform::wayland::ActiveEventLoopExtWayland;
-        let globals = event_loop.wayland_globals();
-        return crate::window::WindowRoles::of_wayland_interfaces(
-            globals.iter().map(|g| g.interface.as_str()),
-        );
-    }
-    let _ = event_loop;
-    crate::window_roles::WindowRoles::NONE
-}
-
-/// The surface kind `window` got.
-pub(crate) fn surface_kind_of(window: &dyn winit::window::Window) -> WindowSurfaceKind {
-    #[cfg(freedesktop)]
-    {
-        use winit::platform::wayland::{WaylandSurfaceRole, WindowExtWayland};
-        if window.wayland_surface_role() == Some(WaylandSurfaceRole::LayerShell) {
-            return WindowSurfaceKind::LayerShell;
-        }
-    }
-    let _ = window;
-    WindowSurfaceKind::Toplevel
+    let interfaces = platform::wayland_interfaces(event_loop);
+    crate::window_roles::WindowRoles::of_wayland_interfaces(interfaces.iter().map(String::as_str))
 }

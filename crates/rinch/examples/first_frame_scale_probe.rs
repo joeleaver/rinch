@@ -23,6 +23,9 @@
 //!
 //! The live test is `tests/it/first_frame_scale_2652.rs`.
 
+#[path = "support/probe_run.rs"]
+mod probe_run;
+
 use rinch::prelude::*;
 use rinch_core::element::WindowProps;
 
@@ -92,8 +95,8 @@ fn main() {
         anchor: LayerAnchor::TOP,
         ..Default::default()
     });
-    App::new(app)
-        .window_props(WindowProps {
+    probe_run::run(move || {
+        App::new(app).window_props(WindowProps {
             title: "rinch-first-frame-scale-probe".into(),
             width: 240,
             height: 120,
@@ -102,5 +105,5 @@ fn main() {
             output: std::env::var("PROBE_OUTPUT").ok(),
             ..Default::default()
         })
-        .run();
+    });
 }

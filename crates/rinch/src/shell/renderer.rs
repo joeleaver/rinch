@@ -66,8 +66,20 @@ pub(crate) fn set_requested(renderer: Renderer) {
 /// choice, else [`Renderer::Auto`]. An unrecognised variable is reported and
 /// ignored rather than guessed at.
 pub(crate) fn resolved() -> Renderer {
+    #[cfg(test)]
+    if let Some(chosen) = CHOSEN_BY_TEST.get() {
+        return chosen;
+    }
     let env = std::env::var("RINCH_RENDERER").ok();
     resolve(REQUESTED.get().copied(), env.as_deref())
+}
+
+#[cfg(test)]
+thread_local! {
+    /// What [`resolved`] answers on a test's thread: the app's choice is the
+    /// process's, which the tests share.
+    pub(crate) static CHOSEN_BY_TEST: std::cell::Cell<Option<Renderer>> =
+        const { std::cell::Cell::new(None) };
 }
 
 /// [`resolved`] without the globals, for tests.
@@ -162,17 +174,34 @@ pub(crate) fn on_gpu_failure(choice: Renderer, app_configured_gpu: bool) -> OnGp
 /// good). The override is reported and ignored there.
 #[cfg(feature = "gpu-renderer")]
 pub(crate) fn tries_gpu(choice: Renderer, app_configured_gpu: bool) -> bool {
-    if choice != Renderer::Software {
-        return true;
-    }
-    if app_configured_gpu {
+    let tries = wants_gpu(choice, app_configured_gpu);
+    if tries && choice == Renderer::Software {
         tracing::warn!(
             "rinch: the software renderer was requested, but this app configured the GPU \
              device itself (gpu_config / external_gpu); presenting on the GPU"
         );
-        return true;
     }
-    false
+    tries
+}
+
+/// [`tries_gpu`], without its log line.
+#[cfg(feature = "gpu-renderer")]
+fn wants_gpu(choice: Renderer, app_configured_gpu: bool) -> bool {
+    choice != Renderer::Software || app_configured_gpu
+}
+
+/// Whether a window made now would try the GPU. An `Auto` that will fall back
+/// to software counts: the answer is the same on every machine.
+#[cfg_attr(not(feature = "windowing"), allow(dead_code))]
+pub(crate) fn windows_want_gpu() -> bool {
+    #[cfg(feature = "gpu-renderer")]
+    {
+        wants_gpu(resolved(), super::desktop::gpu_init_installed())
+    }
+    #[cfg(not(feature = "gpu-renderer"))]
+    {
+        false
+    }
 }
 
 /// What rinch logs about the adapter a GPU renderer got (#2436): `info`, a
@@ -282,12 +311,19 @@ static GPU_PRESENTING: AtomicBool = AtomicBool::new(false);
 /// (video goes to the compositor on the GPU and paints inline on software).
 #[cfg(feature = "gpu-renderer")]
 pub(crate) fn gpu_presenting() -> bool {
-    GPU_PRESENTING.load(Ordering::Relaxed)
+    GPU_PRESENTING.load(Ordering::Acquire)
 }
 
 #[cfg(feature = "gpu-renderer")]
 pub(crate) fn set_gpu_presenting(on: bool) {
-    GPU_PRESENTING.store(on, Ordering::Relaxed);
+    let was = GPU_PRESENTING.swap(on, Ordering::AcqRel);
+    // Perhaps long after the device went: no announcement comes any more.
+    #[cfg(surface_worker)]
+    if was && !on {
+        crate::render_surface::device_changed();
+    }
+    #[cfg(not(surface_worker))]
+    let _ = was;
 }
 
 #[cfg(test)]

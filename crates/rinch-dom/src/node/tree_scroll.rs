@@ -11,7 +11,9 @@ pub struct SmoothScrollRequest {
     pub node: RawNodeId,
     /// The vertical offset (`scrollTop`), else the horizontal (`scrollLeft`).
     pub vertical: bool,
-    /// The offset asked for, unclamped (the animator clamps it to the range).
+    /// The offset asked for: in range if the layout was current, else as
+    /// written, an infinity for the end (`crate::scroll_range`). The animator
+    /// clamps it to the range the layout found.
     pub target: f64,
     /// When it was asked for, on the document's animation clock (ms): the
     /// animation starts there, as Chrome's starts at the write.
@@ -141,7 +143,13 @@ impl NodeTree {
     /// clamp, a caret reveal — in [`ScrollState::pending_scroll_clamps`](crate::ScrollState::pending_scroll_clamps), coalesced
     /// per node (last value wins): layout can resolve more than once per
     /// frame, and a consumer must see one event per drain (#144).
+    ///
+    /// Nothing for a box with a write still to settle: where that leaves it
+    /// says whether it moved (`NodeTree::finish_scroll_writes`).
     pub(crate) fn queue_scroll_clamp(&mut self, id: RawNodeId, offset: f64) {
+        if self.scroll_unsettled(id) {
+            return;
+        }
         if let Some(pending) = self
             .scroll
             .pending_scroll_clamps
@@ -246,27 +254,16 @@ impl NodeTree {
     }
 
     /// Land every pending smooth scroll request at once, as an instant write
-    /// would have: for a host that animates nothing. Each that moves its box
-    /// queues its `onscroll` ([`Self::queue_scroll_event`]), as that write
-    /// would have.
+    /// would have, range, `onscroll` and all: for a host that animates
+    /// nothing.
     pub fn flush_smooth_scroll_requests(&mut self) {
         for r in self.take_smooth_scroll_requests() {
-            if let Some(n) = self.nodes.get_mut(r.node) {
-                let before = n.scroll_offset;
-                if r.vertical {
-                    n.scroll_offset.1 = r.target;
-                } else {
-                    n.scroll_offset.0 = r.target;
-                }
-                self.mark_scrolled(r.node);
-                if self
-                    .nodes
-                    .get(r.node)
-                    .is_some_and(|n| n.scroll_offset != before)
-                {
-                    self.queue_scroll_event(r.node);
-                }
-            }
+            let (left, top) = if r.vertical {
+                (None, Some(r.target))
+            } else {
+                (Some(r.target), None)
+            };
+            self.write_scroll_offset(r.node, left, top);
         }
     }
 
@@ -287,6 +284,25 @@ impl NodeTree {
     /// absolute boxes placed past the scroller, `scroll_top()` — sees one
     /// snapped offset, and scrolled content moves rigidly.
     pub fn mark_scrolled(&mut self, id: RawNodeId) {
+        if !self.nodes.contains(id) {
+            return;
+        }
+        self.mark_scrolled_in_place(id);
+        // An absolute box whose containing block is above this scroller
+        // is not its content and must not ride it (#386): its `layout`
+        // is parent-relative, so it is written again against the new
+        // offset. That moves a box, which a scroll otherwise does not —
+        // and it needs no more of the hit cache than the scroll already
+        // dropped: an absolute box is positioned, so no ancestor's flow
+        // extent holds it, and the stacking sequences that hold its
+        // offset went with `invalidate_scroll` above. One flag read when
+        // this node is between no such box and its containing block.
+        crate::out_of_flow::replace_after_scroll(self, id);
+    }
+
+    /// [`Self::mark_scrolled`] for a layout pass, which places the absolute
+    /// boxes again itself when it has clamped (`out_of_flow::replace_all`).
+    pub(crate) fn mark_scrolled_in_place(&mut self, id: RawNodeId) {
         let scale = self.device_scale;
         if let Some(node) = self.nodes.get_mut(id) {
             self.scroll.scroll_epoch = self.scroll.scroll_epoch.wrapping_add(1);
@@ -309,16 +325,6 @@ impl NodeTree {
             self.hit_cache.invalidate_scroll(extent_reads_scroll);
             self.invalidation.dirty_nodes.insert(id);
             self.damage.paint_dirty_nodes.push(id);
-            // An absolute box whose containing block is above this scroller
-            // is not its content and must not ride it (#386): its `layout`
-            // is parent-relative, so it is written again against the new
-            // offset. That moves a box, which a scroll otherwise does not —
-            // and it needs no more of the hit cache than the scroll already
-            // dropped: an absolute box is positioned, so no ancestor's flow
-            // extent holds it, and the stacking sequences that hold its
-            // offset went with `invalidate_scroll` above. One flag read when
-            // this node is between no such box and its containing block.
-            crate::out_of_flow::replace_after_scroll(self, id);
         }
     }
 }

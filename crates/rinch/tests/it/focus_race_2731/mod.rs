@@ -17,6 +17,9 @@
 //!   the focus into it (`focus_into`, as `Modal` does), and `hello` follows
 //!   in the same burst. Before #2731 the keys that arrived in the turn of the
 //!   `o` were lost: the overlay's focus waited for the turn's end.
+//! - **An input method** (`input_method.rs`) composes into the field.
+//!
+//! `PROBE_INTERFACE_THREAD=1` runs the probe's interface on its own thread.
 //!
 //! Needs sway or labwc, so every test is `#[ignore]`d. Run them inside an
 //! isolated session (`scripts/isolated-session.sh`, issue #2429), never on
@@ -31,6 +34,7 @@
 //!   cargo test -p rinch --test it -- focus_race_2731:: --ignored --test-threads=1
 //! ```
 
+mod input_method;
 mod keys;
 
 use std::io::{BufRead, BufReader, Write as _};

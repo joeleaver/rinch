@@ -9,7 +9,10 @@ impl RinchRuntime {
     /// main window has is gated on [`WindowRole::Main`]: the pointer lock and
     /// raw motion (#2092), the published geometry (#1546), DevTools' inspect
     /// mode, and the native events the RedrawRequested arm drains.
-    pub(super) fn window_event_for(
+    ///
+    /// The surfaces with a raw input handler have heard it by now
+    /// ([`Self::window_event_for`], #3893).
+    pub(super) fn interface_window_event(
         &mut self,
         role: WindowRole,
         event_loop: &dyn ActiveEventLoop,
@@ -226,7 +229,7 @@ impl RinchRuntime {
                 // (#2669), so presenting to it no longer waits.
                 #[cfg(feature = "gpu-renderer")]
                 if let Some(renderer) = &mut self.w(role).renderer {
-                    renderer.pacing.gate.callback_arrived();
+                    renderer.presenter.pacing.gate.callback_arrived();
                 }
                 // Drain queued native events (debug commands, injected input)
                 // before painting so a command that arrived while the loop was
@@ -244,6 +247,12 @@ impl RinchRuntime {
                 // paints nothing until it has one (#1788).
                 #[cfg(feature = "gpu-renderer")]
                 if self.awaits_gpu(role) {
+                    return;
+                }
+                // Nor while its presenter thread has a frame to take: it is
+                // painted after that (#3894).
+                #[cfg(feature = "gpu-renderer")]
+                if self.w(role).defers_paint() {
                     return;
                 }
                 // A software present moves the window's next frame on a
@@ -568,6 +577,8 @@ impl RinchRuntime {
             // that shows it catches its animations up.
             WindowEvent::Occluded(occluded) => {
                 self.w(role).set_occluded(occluded);
+                #[cfg(feature = "gpu-renderer")]
+                self.w(role).tell_presenter_visible(!occluded);
                 self.w(role).app.set_occluded(occluded);
                 return;
             }

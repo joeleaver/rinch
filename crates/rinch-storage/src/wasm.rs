@@ -25,8 +25,22 @@
 //! (not merely when the request succeeds), which is the point at which the write
 //! is durable. `get` / `list` resolve on request success.
 //!
-//! Everything runs on the single web thread; the returned futures are `!Send`
-//! (they hold JS handles) and are driven by the consumer's `spawn_local`.
+//! A write whose future is dropped after its first poll still happens; only its
+//! outcome goes unheard. A page or worker that *ends* before the future resolves
+//! may or may not have written: the browser decides.
+//!
+//! ## In a web worker (issue #3896)
+//!
+//! The same store, opened the same way: IndexedDB is looked up on the global
+//! scope, which a worker has too, and it belongs to the origin, so a page and its
+//! workers that open the same names share the values. A transaction is atomic
+//! across them, and a `get` begun after a `put` resolved reads it, whichever
+//! thread made each. `localStorage` is not used anywhere: a worker has none, and
+//! it is synchronous, which would hold up the page.
+//!
+//! Everything stays on the thread that opened the store; the returned futures are
+//! `!Send` (they hold JS handles) and are driven by that thread's `spawn_local`.
+//! Another thread opens a store of its own.
 
 use std::cell::RefCell;
 use std::future::Future;
@@ -37,7 +51,7 @@ use std::task::{Context, Poll, Waker};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 use web_sys::{
-    Event, IdbDatabase, IdbObjectStore, IdbOpenDbRequest, IdbRequest, IdbTransaction,
+    Event, IdbDatabase, IdbFactory, IdbObjectStore, IdbOpenDbRequest, IdbRequest, IdbTransaction,
     IdbTransactionMode,
 };
 
@@ -61,11 +75,7 @@ impl IdbStore {
     /// Open (creating if needed) database `db_name` with a single object store
     /// `store_name`. Awaitable: opening IndexedDB is asynchronous.
     pub async fn open(db_name: &str, store_name: &str) -> StorageResult<Self> {
-        let factory = web_sys::window()
-            .ok_or_else(|| StorageError::Unavailable("no global `window`".to_string()))?
-            .indexed_db()
-            .map_err(|e| StorageError::Backend(js_err(&e)))?
-            .ok_or_else(|| StorageError::Unavailable("IndexedDB not available".to_string()))?;
+        let factory = indexed_db()?;
 
         let open_req: IdbOpenDbRequest = factory
             .open(db_name)
@@ -112,6 +122,37 @@ impl IdbStore {
             .map_err(|e| StorageError::Backend(js_err(&e)))?;
         Ok((tx, os))
     }
+}
+
+/// Whether this is a `rinch::worker` instance that has had no message yet, by the
+/// mark its loader leaves (`rinch/src/worker/web.rs`). It has run the app's start
+/// function, as every instance does; what that saves is the page's to save.
+fn starting_a_worker() -> bool {
+    js_sys::Reflect::get(&js_sys::global(), &"__rinchWorkerScope".into())
+        .ok()
+        .filter(JsValue::is_object)
+        .and_then(|mark| js_sys::Reflect::get(&mark, &"started".into()).ok())
+        .is_some_and(|started| started.is_falsy())
+}
+
+/// The global scope's `indexedDB`: a page's or a worker's. Reading it may throw
+/// (an opaque origin, a privacy mode).
+fn indexed_db() -> StorageResult<IdbFactory> {
+    if starting_a_worker() {
+        return Err(StorageError::Unavailable(
+            "a rinch::worker opens no store before its first message: the app's \
+             start function runs there too, and its storage is the page's"
+                .to_string(),
+        ));
+    }
+    let factory = js_sys::Reflect::get(&js_sys::global(), &"indexedDB".into())
+        .map_err(|e| StorageError::Backend(js_err(&e)))?;
+    if factory.is_undefined() || factory.is_null() {
+        return Err(StorageError::Unavailable(
+            "IndexedDB not available".to_string(),
+        ));
+    }
+    Ok(factory.unchecked_into())
 }
 
 impl Store for IdbStore {
@@ -238,7 +279,33 @@ struct SettleState {
 /// event-handler closures so they stay alive until the event lands.
 struct Settle {
     state: Rc<RefCell<SettleState>>,
+    source: Source,
     _keep: Vec<Closure<dyn FnMut(Event)>>,
+}
+
+/// What a [`Settle`] listens to.
+enum Source {
+    Request(IdbRequest),
+    Transaction(IdbTransaction),
+}
+
+/// A future dropped while it waits (a task aborted with its component) takes its
+/// closures with it, so it stops listening first: an event that reached a
+/// dropped closure would throw, and an uncaught error ends a `rinch::worker`.
+impl Drop for Settle {
+    fn drop(&mut self) {
+        match &self.source {
+            Source::Request(req) => {
+                req.set_onsuccess(None);
+                req.set_onerror(None);
+            }
+            Source::Transaction(tx) => {
+                tx.set_oncomplete(None);
+                tx.set_onerror(None);
+                tx.set_onabort(None);
+            }
+        }
+    }
 }
 
 impl Future for Settle {
@@ -291,7 +358,11 @@ fn request_result(req: IdbRequest) -> Settle {
     req.set_onerror(Some(on_error.as_ref().unchecked_ref()));
     keep.push(on_error);
 
-    Settle { state, _keep: keep }
+    Settle {
+        state,
+        source: Source::Request(req),
+        _keep: keep,
+    }
 }
 
 /// Resolve when transaction `tx` completes (durable) or errors/aborts.
@@ -323,7 +394,11 @@ fn transaction_complete(tx: IdbTransaction) -> Settle {
     tx.set_onabort(Some(on_abort.as_ref().unchecked_ref()));
     keep.push(on_abort);
 
-    Settle { state, _keep: keep }
+    Settle {
+        state,
+        source: Source::Transaction(tx),
+        _keep: keep,
+    }
 }
 
 /// Best-effort extraction of an `IdbRequest`'s error into a `JsValue`.

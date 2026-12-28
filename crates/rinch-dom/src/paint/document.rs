@@ -115,6 +115,7 @@ fn begin_frame(tree: &NodeTree, scale: f64, viewport: (f32, f32)) {
             None
         })
     });
+    viewport_frames::expect_erases(tree.paint_features.viewports);
     // One painted frame on text residency's clock, with what it repaints:
     // the roots this frame would have drawn and does not reach are the ones
     // that left the view (`crate::text_residency`).
@@ -182,5 +183,6 @@ fn end_frame(tree: &NodeTree, scale: f64, layout_cx: &mut parley::LayoutContext<
     // would have it culling against a rect that has nothing to do with what it
     // is drawing into.
     VIEWPORT.with(|v| v.set(None));
+    viewport_frames::expect_erases(false);
     fold_span_line_visits(tree);
 }

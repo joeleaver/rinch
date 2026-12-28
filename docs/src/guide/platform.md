@@ -2146,7 +2146,7 @@ The feature adds no crate to `Cargo.lock`. On Windows and macOS it builds no tok
 
 `set_timeout` runs a closure once after a delay; `set_interval` runs one every
 period until `clear_interval` stops it. Both are in the prelude and work the
-same natively and in the browser (`window.setTimeout` underneath).
+same natively and in the browser (`setTimeout` underneath).
 
 ```rust
 let seconds = Signal::new(0u32);
@@ -2216,8 +2216,57 @@ it already exists, and an `FsStore` opened on an existing directory leaves that
 directory's mode as it is. A file written before is made `0600` by its next
 `put`. On Windows the files take the permissions of the directory they are in,
 and the user's data directory is the user's own.
-The native future never waits, so
-any executor (or a one-poll `block_on`) runs it.
+
+Natively the file work of `get`, `put`, `delete` and `list`, `fsync` included, runs
+on one worker thread, so awaiting one never holds up the window, however busy the
+disk. Any executor drives the futures, on any thread, with no event loop needed
+(`pollster::block_on(store.put(..))`). A future is pending until the worker is
+done, so polling it just once is not enough.
+
+- **An operation starts when its future is first polled**, and operations take
+  effect in the order they started, across every store of the process: a `get`
+  started after a `put` sees its value. Once started, one finishes even if its
+  future is dropped (its component unmounts, say).
+- **Leaving the app.** A normal exit (`main` returning after `App::run`, and on
+  Linux and macOS `std::process::exit`) waits for the `put`s and `delete`s already
+  started, for ten seconds at most. `std::process::exit` on Windows, an abort and
+  a kill do not wait.
+- **`rinch_storage::finish_writes(limit)`** waits on demand, on any thread: it
+  blocks until every write already started has finished, or `limit` has passed, and
+  answers whether they have. Call it in a close handler, in an `on_unresponsive`
+  handler, and before `std::process::exit`: on Windows that waits for nothing by
+  itself, and elsewhere other exit handlers, a graphics driver's for one, may run
+  before the wait does:
+
+  ```rust
+  on_close_requested: Some(Arc::new(|| {
+      rinch_storage::finish_writes(Duration::from_secs(5));
+      true
+  })),
+  ```
+
+`spawn_local` first polls a task on a later turn of the event loop, so neither an
+exit nor `finish_writes` waits for a save spawned in the handler that ends the app,
+nor for the second `put` of a task still waiting for its first. When closing, block
+on the whole task instead (`pollster::block_on(save_all(..))`).
+
+`finish_writes` answering `true` means finished, not succeeded: a write's error goes
+to its own future. In the browser it answers `false` at once, since nothing can wait
+there.
+
+Opening is separate: natively `open_app_store` and `FsStore::open` still make the
+store's directory on the calling thread, and `open_app_store` is ready at its first
+poll, while in a browser it waits. Always `await` it: natively it may come to wait
+too.
+
+In a [web worker](./workers.md#on-the-web) `open_app_store` opens the same
+IndexedDB database as on the page, so the page and its workers share the values:
+a `get` begun after a `put` resolved reads it, whichever of them made each. Every
+call is asynchronous on both. **A value is saved once its `put` has resolved
+`Ok`**; a page or worker that ends before then may or may not have saved it.
+Where there is no IndexedDB, opening the store fails with
+`StorageError::Unavailable`. (`localStorage` is not used: a worker has none, and
+it would hold up the page.)
 
 ## Logging
 
