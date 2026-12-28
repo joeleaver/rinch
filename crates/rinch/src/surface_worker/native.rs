@@ -237,7 +237,7 @@ fn ground(surface: &GpuTextureRegistrar) -> Ground {
     let Some(gpu) = gpu_handle() else {
         // Not while one is being replaced: the windows are the GPU's until
         // rinch gives it up.
-        return if gpu_generation() == 0 {
+        return if gpu_generation() == 0 || !gpu_presenting() {
             Ground::NoGpu
         } else {
             Ground::Wait
