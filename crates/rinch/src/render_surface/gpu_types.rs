@@ -102,6 +102,19 @@ pub struct GpuSurfaceFrame<'a> {
     pub generation: u64,
 }
 
+#[cfg(surface_gpu)]
+impl GpuSurfaceFrame<'_> {
+    /// Submit `commands` to the frame's queue: `queue.submit` under a
+    /// [`gpu_submit_guard`](crate::gpu_submit_guard), which a thread other
+    /// than the interface's needs on the desktop.
+    pub fn submit(
+        &self,
+        commands: impl IntoIterator<Item = wgpu::CommandBuffer>,
+    ) -> wgpu::SubmissionIndex {
+        crate::gpu_submit::submit(self.queue, commands)
+    }
+}
+
 /// The format of the texture a desktop GPU render callback draws into.
 #[cfg(surface_gpu)]
 pub const DESKTOP_GPU_FRAME_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -322,7 +335,7 @@ impl GpuTextureRegistrar {
 /// `(w, h)` scaled down (aspect kept) so neither side passes `max`, warning
 /// once when it is: the size of a GPU frame's target, desktop and web.
 #[cfg(surface_gpu)]
-pub(super) fn scale_to_fit((w, h): (u32, u32), max: u32) -> (u32, u32) {
+pub(crate) fn scale_to_fit((w, h): (u32, u32), max: u32) -> (u32, u32) {
     if w <= max && h <= max {
         return (w, h);
     }

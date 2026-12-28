@@ -3,7 +3,9 @@
 Work that would freeze the UI — parsing a large file, evaluating a user's
 script, a long computation — can run in a **worker**: a handler that runs off
 the UI thread and sends its replies back to it. The same code runs on the
-desktop (a thread) and on the web (a Web Worker). Enable the `worker` feature:
+desktop (a thread) and on the web (a Web Worker). For drawing off the UI thread see
+[surface workers](game-engine.md#a-surface-on-its-own-thread-desktop-and-web-surface_worker).
+Enable the `worker` feature:
 
 ```toml
 rinch = { workspace = true, features = ["desktop", "worker"] }

@@ -318,11 +318,7 @@ pub(super) fn draw_gpu_frame(
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: DESKTOP_GPU_FRAME_FORMAT,
-            // COPY_SRC: Vello copies the frame into its image atlas.
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                | wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::COPY_SRC
-                | wgpu::TextureUsages::COPY_DST,
+            usage: GPU_FRAME_USAGES,
             view_formats: &[wgpu::TextureFormat::Rgba8UnormSrgb],
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
@@ -355,6 +351,14 @@ pub(super) fn draw_gpu_frame(
     }
     surface.gpu_frame_fresh.set(true);
 }
+
+/// What a GPU frame's texture can be used for. `COPY_SRC`: Vello copies the
+/// frame into its image atlas.
+#[cfg(feature = "gpu-renderer")]
+pub(crate) const GPU_FRAME_USAGES: wgpu::TextureUsages = wgpu::TextureUsages::RENDER_ATTACHMENT
+    .union(wgpu::TextureUsages::TEXTURE_BINDING)
+    .union(wgpu::TextureUsages::COPY_SRC)
+    .union(wgpu::TextureUsages::COPY_DST);
 
 /// A surface's GPU target: the texture its GPU render callback draws into.
 #[cfg(feature = "gpu-renderer")]

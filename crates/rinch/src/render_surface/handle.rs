@@ -110,6 +110,10 @@ pub struct RenderSurfaceHandle {
     /// [`collect_gpu_surface_frames`].
     #[cfg(feature = "gpu-renderer")]
     pub(crate) gpu_frame_fresh: std::rc::Rc<Cell<bool>>,
+    /// Who has the canvas while it is not the page's to draw into: a surface
+    /// worker (web).
+    #[cfg(all(surface_worker, web_gpu))]
+    pub(crate) canvas_taker: std::rc::Rc<RefCell<Option<std::rc::Rc<dyn CanvasTaker>>>>,
     /// Web teardown state — the `ResizeObserver` and canvas event listeners, kept
     /// alive here (not leaked) so they can be disconnected/removed on unmount.
     #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]

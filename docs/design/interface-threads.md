@@ -734,34 +734,56 @@ From the study posted on #3891 and the checks above:
 - A DOM interface stays on the page's thread, and one `GPUDevice` serves one
   thread. So there is no interface thread, no presenter and no guard on the web.
 - `presenter_thread`, `set_pace` and `publish` exist there and do the natural
-  thing: a texture published is drawn to the canvas and free at once. The registrar
-  and its calls are desktop-only until W1 brings them, as `GpuTextureRegistrar`
-  itself is today.
+  thing: a texture published is drawn to the canvas and free at once. (As built, the
+  registrar and its calls are desktop-only: see the surface worker below.)
   `run_on_interface_thread(f)` runs `f` on the page.
 - Raw handlers run on the page's thread and may not wait, which is why `RawInput`
   is plain data, the handler returns nothing, and all mailboxes the handler can
   reach are swaps.
 
-**A surface on its own thread, from one piece of code** (stage W1):
+**A surface on its own thread, from one piece of code** (stage W1, built as
+`rinch::surface_worker`, feature `surface-worker`):
 
 ```rust
-pub trait SurfaceWorker: 'static {
-    type Init: WorkerMessage; type Message: WorkerMessage;
-    fn start(init: Self::Init, gpu: &SurfaceGpu) -> Self;   // built on its own thread
-    fn input(&mut self, input: &RawInput);
-    fn message(&mut self, message: Self::Message);
+pub trait SurfaceWorker: Sized + 'static {
+    type Init: WorkerMessage; type Message: WorkerMessage; type Reply: WorkerMessage;
+    fn start(init: Self::Init, cx: &SurfaceWorkerContext<Self::Reply>) -> Self; // on its own thread
+    fn input(&mut self, input: &RawInput) {}
+    fn message(&mut self, message: Self::Message) {}
     fn frame(&mut self, frame: &GpuSurfaceFrame<'_>) -> Next; // one step, then returns
 }
-RenderSurface { worker: SurfaceWorkerHandle::<MyWorker>::new(init) }
+let worker = SurfaceWorkerHandle::<MyWorker>::new(init);
+RenderSurface { surface: worker.surface() }
 ```
 
 - **Desktop:** a thread with a pool of three textures, `publish` and `take_free`
   run by rinch.
-- **Web:** a worker made as `rinch::worker` makes one today (a second instance of
-  the module, messages as bytes), with an `OffscreenCanvas` and its own device. It
+- **Web:** a worker made as `rinch::worker` makes one (a second instance of the
+  module, messages as bytes), with an `OffscreenCanvas` and its own device. It
   needs neither shared memory nor cross-origin isolation.
 - **Where workers cannot draw:** the same steps run in turn on the interface's
-  thread.
+  thread. (In the browser; on the desktop a window without a GPU draws none, and
+  the app is told.)
+
+**What the code changed in the design:**
+
+- `start` gets no GPU. A surface can wait for a device, lose it or never have one,
+  and still has input and messages to hear; and pipelines have to be made again
+  after a loss anyway, so `frame` makes them whenever `generation` is new. That is
+  one place instead of two.
+- `start` gets a context to reply, ask for a frame and lock the pointer, and there
+  is a `Reply` type: a score or an error has to reach the interface, and an
+  associated type cannot be added later without breaking every worker.
+- The surface is `worker.surface()`, not a field of `RenderSurface`: everything
+  else a surface does (status, pace, a key handler) works as it is, and the
+  component's props stay the same.
+- A frame is drawn once the last one was **read**. With `publish` and `take_free`
+  alone a texture replaced before anything read it is free at once, so a loop over
+  them draws as fast as it can.
+- The web's worker is asked first whether it can draw, and gets the init and the
+  canvas after its answer: a canvas handed over cannot be taken back.
+- The registrar stays desktop-only: the web's canvas has no textures to publish, and
+  a surface worker is the way to a thread there.
 
 The worker is constructed on its thread because wgpu objects are not `Send` in
 wasm builds with atomics. Whether rinch compiles with `+atomics` has not been
@@ -1095,15 +1117,22 @@ guide, and leaves every perf baseline unchanged unless stated.
   **macOS has no machine to run on: it ships marked untested.**
 - **API or version change:** none.
 
-### W1. A surface worker, desktop and web
+### W1. A surface worker, desktop and web (built)
 
-- **Files:** new `surface_worker/{mod,native,web}.rs`; `render_surface/web.rs` (with
-  the registrar and P2's calls);
-  `rinch::worker` for the web side.
-- **Tests:** one worker, both targets, same input stream and messages; a browser
-  test that frames go on while the page's thread is busy.
-- **Done when:** one example runs unchanged on desktop and in Chrome.
+- **Files:** `crates/rinch/src/surface_worker/` (`native.rs` and `pool.rs` for the
+  desktop; `web.rs`, `instance.rs`, `in_turn.rs` and `wire.rs` for the web);
+  `render_surface/texture_slots.rs` (when a texture was read), `web_gpu.rs` (a frame on
+  either kind of canvas), `rinch::worker` (hands an object over).
+- **Tests:** one worker, both targets, same input stream and messages
+  (`tests/support/surface_worker_script.rs`); the desktop's rules without an adapter
+  (`surface_worker/tests.rs`) and in a window on lavapipe, also with the interface
+  stuck; in the browser that frames go on while the page's thread is busy
+  (`crates/rinch-web/tests/it/surface_worker_3894.rs`). CI's headless browsers have no
+  WebGPU, so there it is the steps in turn that run; how to see the other half is in
+  that file.
+- **Done:** `examples/surface-worker` runs unchanged on the desktop and in Chrome.
 - **API:** additions only.
+- How it works: `docs/internals/game-engine.md` "Surface workers".
 
 ## The test of the result
 

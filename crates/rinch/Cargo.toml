@@ -265,6 +265,8 @@ web-sys = { version = "0.3", features = [
     # `rinch::worker` (#1772): a Web Worker running the app's own module.
     "Worker", "WorkerOptions", "WorkerType", "MessageEvent", "ErrorEvent",
     "DedicatedWorkerGlobalScope", "BlobPropertyBag", "Url",
+    # The canvas a surface worker draws into (`rinch::surface_worker`).
+    "OffscreenCanvas",
     # `rinch::notification` in the browser (#3372): page notifications, and
     # the service worker that shows them with action buttons.
     "Notification", "NotificationOptions", "NotificationPermission",
@@ -583,6 +585,14 @@ web-gpu = ["dep:wgpu", "dep:wasm-bindgen-futures"]
 # (`--target web`, trunk's default), and the page's CSP must allow `blob:`
 # workers.
 worker = []
+
+# A surface drawn on a thread of its own, from one piece of code on the desktop
+# and the web (`rinch::surface_worker`, #3894): a thread on the desktop, which
+# needs a GPU renderer too (`gpu`), and a Web Worker with an `OffscreenCanvas`
+# and a WebGPU device of its own on the web, on `worker`'s conditions. Off by
+# default. A web build that turns it on and makes no surface worker links
+# none of it.
+surface-worker = ["worker", "web-gpu"]
 
 # Issue #2761: `try_run` with no display, or one gone before the loop runs.
 # Its own `main` (no libtest harness): each case re-runs the binary as a child

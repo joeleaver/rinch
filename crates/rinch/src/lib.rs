@@ -361,6 +361,12 @@ pub mod hotkey;
 #[cfg(feature = "worker")]
 pub mod worker;
 
+#[cfg(surface_worker)]
+pub mod surface_worker;
+// `tests/support/surface_worker_script.rs` is compiled here and in rinch-web.
+#[cfg(all(test, surface_worker))]
+extern crate self as rinch;
+
 /// Memory profiling utilities (enable with `memory-profile` feature).
 #[cfg(any(feature = "windowing", feature = "android"))]
 pub mod memory {

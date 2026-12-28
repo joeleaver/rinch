@@ -39,3 +39,5 @@ mod review2_1592;
 mod review_1449_caret_point;
 #[cfg(feature = "collaboration")]
 mod rv6_frozen_keys;
+#[cfg(feature = "surface-worker")]
+mod surface_worker_3894;

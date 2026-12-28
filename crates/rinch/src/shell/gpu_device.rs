@@ -133,6 +133,8 @@ impl GpuSlot {
         if generation > 1 {
             self.announce.store(true, Ordering::Release);
         }
+        drop(shared);
+        crate::render_surface::device_arrived();
         Some(generation)
     }
 

@@ -81,6 +81,12 @@ runs:
         cargo clippy -p rinch-web --features web-gpu --target wasm32-unknown-unknown \
           --all-targets -- -D warnings
         echo "::endgroup::"
+        # A surface worker (#3894), off by default, and its example.
+        echo "::group::clippy rinch-web surface-worker (wasm32)"
+        cargo clippy -p rinch-web --features surface-worker --target wasm32-unknown-unknown \
+          --all-targets -- -D warnings
+        cargo clippy -p surface-worker --target wasm32-unknown-unknown -- -D warnings
+        echo "::endgroup::"
         # rinch-rtc's `media` feature (#1916), off by default.
         echo "::group::clippy rinch-rtc media (wasm32)"
         cargo clippy -p rinch-rtc --features media --target wasm32-unknown-unknown \

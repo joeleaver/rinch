@@ -224,7 +224,7 @@ runs:
       shell: bash
       run: |
         cargo clippy -p rinch --all-targets --features \
-          windowing,native-menus,desktop,gpu-renderer,gpu,embed,file-dialogs,clipboard,system-tray,memory-profile,theme,components,debug,video,image-network,a11y,serde,collaboration,notifications,global-hotkeys,worker,testing \
+          windowing,native-menus,desktop,gpu-renderer,gpu,embed,file-dialogs,clipboard,system-tray,memory-profile,theme,components,debug,video,image-network,a11y,serde,collaboration,notifications,global-hotkeys,worker,surface-worker,testing \
           -- -D warnings
 
     # Every feature set the landing tier's `test (feature-gated*)` shards

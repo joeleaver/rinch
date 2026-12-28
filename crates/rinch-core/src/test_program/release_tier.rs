@@ -28,8 +28,9 @@ struct RunLine {
 /// The build each checked test program has in the job. A `run` line for any
 /// other build has no test that checks its count, so it fails every check
 /// until the program makes one and is added here.
-const BUILDS: [&str; 4] = [
+const BUILDS: [&str; 5] = [
     "-p rinch --features gpu,video --lib",
+    "-p rinch --features gpu,video,surface-worker --lib",
     "-p rinch --features gpu,video --test main_thread",
     "-p rinch --features gpu,video --test it",
     "-p rinch-dom --no-default-features --test it",
