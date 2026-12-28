@@ -9,9 +9,10 @@ use super::*;
 fn one_viewport_is_split_and_a_turned_one_is_not() {
     let mut app = RinchApp::new(|scope: &mut RenderScope| {
         let root = scope.create_element("div");
-        root.set_inner_html(include_str!(
-            "../../../tests/main_thread/embed_two_viewports_3927.html"
-        ));
+        root.set_inner_html(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/main_thread/embed_two_viewports_3927.html"
+        )));
         root
     });
     app.mount_component(400.0, 300.0);
