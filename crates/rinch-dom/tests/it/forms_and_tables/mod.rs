@@ -55,6 +55,7 @@ mod table_row_baseline_2359_tests;
 mod table_row_baseline_growth_2598_tests;
 mod table_row_height_tests;
 mod table_row_heights_2312_tests;
+mod table_stretch_captions_3857_tests;
 mod table_width_distribution_2306_tests;
 mod textarea_calc_em_715_tests;
 mod textarea_field_sizing_3203_tests;

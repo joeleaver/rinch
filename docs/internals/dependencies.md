@@ -471,12 +471,12 @@ Likewise an IFC's measure is `InlineLayout::measured_width`, not
 
 **Carried since #2080** (floats). rinch-dom depends on `taffy` from
 https://github.com/joeleaver/taffy-fork, pinned by rev
-(`f3398f7a1df16fc1a03c17a57d4effd026111cb2`, the head of fork PR joeleaver/taffy-fork#42 (item 45) on branch `rinch-patch`, with fork PRs #41 (item 44), #40 (item 43), #39 (items 41 and 42), #38 (item 41), #37 (item 40), #36 (item 40's gentest fix), #35 (item 39), #33 (item 38), #31 (item 37), #30 (item 36), #29 (item 35), #27 (item 34), joeleaver/taffy-fork#14 (#2541's two, `a319a29e` and `37899060`), #15 (`99d66827`, #2403 #2395 #2328), #16 (`f85df4be`, #2333), #17 (`4a6a6e73` and `20e46064`, #2392, item 29) and #18 (`1a9fe737`, `f1a3c1a1`, `31be5276`, `b76ecd84` and `4fe4d315`, #2596 #2598, item 30), #19 (`d93e6685`, #2377, item 31), #21 (`bab141f8`, `1553ab1c` and `6e4523b9`, #2700 #1280, item 32) and #22 (`6b6efe5d` and `c1b43f9a`, #2717, item 33) merged): eighty-seven commits on the taffy `v0.14.0` tag (two of them aspect-ratio's, `77ed3108` and `85244a41`, #1561 #1562 #1570 #1571 #2536)
+(`REV_PLACEHOLDER`, the head of fork PR joeleaver/taffy-fork#43 (item 46) on branch `rinch-patch`, with fork PRs #42 (item 45), #41 (item 44), #40 (item 43), #39 (items 41 and 42), #38 (item 41), #37 (item 40), #36 (item 40's gentest fix), #35 (item 39), #33 (item 38), #31 (item 37), #30 (item 36), #29 (item 35), #27 (item 34), joeleaver/taffy-fork#14 (#2541's two, `a319a29e` and `37899060`), #15 (`99d66827`, #2403 #2395 #2328), #16 (`f85df4be`, #2333), #17 (`4a6a6e73` and `20e46064`, #2392, item 29) and #18 (`1a9fe737`, `f1a3c1a1`, `31be5276`, `b76ecd84` and `4fe4d315`, #2596 #2598, item 30), #19 (`d93e6685`, #2377, item 31), #21 (`bab141f8`, `1553ab1c` and `6e4523b9`, #2700 #1280, item 32) and #22 (`6b6efe5d` and `c1b43f9a`, #2717, item 33) merged): eighty-nine commits on the taffy `v0.14.0` tag (two of them aspect-ratio's, `77ed3108` and `85244a41`, #1561 #1562 #1570 #1571 #2536)
 (item 10 is two of them, item 15 three, item 18 four, item 19 three: two and a comment, `5fd0f954`, #2403). It is a dependency, not a
 `[patch.crates-io]` entry, so an app on rinch gets it with nothing to copy, and
 Taffy's types never reach an app (nothing re-exports them). The rev is pinned
 so a push to the fork's branch never changes rinch; moving it is a commit here,
-and a Taffy bump rebases the eighty-seven commits onto the new tag. All are upstream
+and a Taffy bump rebases the eighty-nine commits onto the new tag. All are upstream
 candidates.
 
 Since stage 4 of `docs/design/taffy-own-storage.md`, rinch-dom builds Taffy
@@ -1260,12 +1260,41 @@ describe `TaffyTree`, which only the test oracle builds now.
    never shorter than their content and its own min height still holds its table box. Laying
    it out at a height of 1 instead changed none of 26 shapes (max and min heights, caption
    sides, percentage rows and captions, borders, wrapping cells, `min-height: stretch`), in a
-   grid as in a block. Its `stretch` heights are wrong in another way, #3857. **#3845 needed no change:** an absolute flex child's
+   grid as in a block. Its `stretch` heights were wrong in another way (#3857, item 46). **#3845 needed no change:** an absolute flex child's
    `stretch`/`fit-content` room is the bare keyword's, `safe` or not
    (`flexbox/static_edge.rs`), which is Chrome 159's: under `align-self: safe center` it sizes
    the child in the centred room and only then starts one that overflows at the start edge.
    Pinned by `tests/abspos_stretch_room.rs` (4 tests, the 3 grid ones failing without the
    change) and rinch's `abspos_stretch_room_3844_3845_tests.rs`.
+46. **A table's `stretch` height, min or max is its wrapper's** (fork PR #43, rinch #3857).
+   In Chrome 159 a table's `height`, `min-height` or `max-height: stretch` is the room it
+   fills, captions included. A length or percentage one is its table box's, and a content
+   keyword (`fit-content`, `min-content`, `max-content`) is its content's. The min wins over the
+   max. Taffy gave a stretch value to the table box, so a 300px box held a 335px table under 35px
+   of captions. A block container also ignored a table's `height: stretch`, leaving it at its
+   content's 65. The fix:
+   - `size_table_rows` takes a `TableHeight`. It holds the table box's height, its min and its
+     max, each marked with whether it holds the captions. One function clamps them:
+     `table_box_height` in `compute/grid/table_rows.rs`.
+   - Every parent hands a table a stretch height as its wrapper's (`known_height_is_outer`).
+     That covers block flow, absolute boxes in block, flex and grid, grid items, and a row flex
+     container's cross axis.
+   - A parent no longer clamps a table's own `height` by its min and max. The table clamps its
+     table box itself, and is measured at that height to get its wrapper's height.
+   - In a column flex container, a `stretch` basis or min height makes the main size the
+     wrapper's (`flex_basis_is_stretch`, `min_height_is_stretch`).
+   - An absolutely positioned table whose block insets are both `auto` is clamped by its
+     `stretch` min and max in its parent, which is where that room is found.
+   - A grid table's minimum contribution in the block axis is measured, not taken from its box's
+     `height`. So a `height: 400px; max-height: stretch` table makes its `auto` row 435, and it
+     is 435 itself, as in Chrome. Before, the row was 400 and the max cut the table to it.
+   - Pinned by `tests/table_stretch_captions.rs` (5 tests) and rinch's
+     `forms_and_tables/table_stretch_captions_3857_tests.rs`. The rinch test holds 344 Chrome
+     cases: caption sides top and bottom, one or two captions, borders and padding, and grid,
+     block, row and column flex parents in flow, absolute and at the static position. 168 of its
+     first 252 cases failed on the old rev.
+   - **Not done** (#3869): in an in-flow column, Chrome holds even a length or percentage
+     min height on the wrapper. `min-height: 100%` gives 300 there and 335 here.
 
 The fork's own tests (`tests/block_measure.rs`) cover 1–5; `tree::cache` tests cover 6; rinch's
 fixtures named in 7 and 8 cover those; Taffy's suite (6,021 generated tests) passes unchanged with 7
@@ -1275,7 +1304,7 @@ with 13 and 14, (6,021 generated, plus `tests/table_rows.rs`) with 15, (6,021 ge
 `5a8b656a`; `tree::stored_style` unit tests and `tests/style_sharing_allocations.rs` pin 35), and with 36 (6,021 generated; `tests/hand_written/rounding_on_read.rs` pins 36 against a
 frozen copy of the old rounding arithmetic), and with 37 (19,204 tests across the default,
 all-features and `taffy_tree`-only runs; `tests/float_cache.rs` pins 37), and with 38 and 39 (6,408
-passed with the defaults, 6,412 with all features, `tests/deep_nesting_stack.rs` among them), and with 40 (`cargo test --tests`: 6,403 passed with the defaults, 6,407 with all features, the same as on item 39's rev counted this way; regenerating the 6,021 generated tests in Chrome changes none), and with 41 and 42 (6,403 with the defaults, unchanged), and with 43 (`cargo test --tests`: 6,419 with the defaults, 6,423 with all features, 16 of them new), and with 44 (6,426 with the defaults, 7 of them new), and with 45 (6,430 with the defaults, 6,434 with all features, 4 of them new).
+passed with the defaults, 6,412 with all features, `tests/deep_nesting_stack.rs` among them), and with 40 (`cargo test --tests`: 6,403 passed with the defaults, 6,407 with all features, the same as on item 39's rev counted this way; regenerating the 6,021 generated tests in Chrome changes none), and with 41 and 42 (6,403 with the defaults, unchanged), and with 43 (`cargo test --tests`: 6,419 with the defaults, 6,423 with all features, 16 of them new), and with 44 (6,426 with the defaults, 7 of them new), and with 45 (6,430 with the defaults, 6,434 with all features, 4 of them new), and with 46 (6,435 with the defaults, 6,439 with all features, 5 of them new).
 
 
 ## Parley Fork
