@@ -255,7 +255,7 @@ pub(crate) fn request_rinch_device(
     };
     let features = device_features(
         required,
-        optional,
+        optional | crate::paint_gpu_time::wanted_features(),
         adapter.features(),
         format == TextureFormat::Bgra8Unorm,
     )
@@ -467,4 +467,6 @@ pub struct WgpuRenderer {
     /// The submissions that ended this renderer's recent frames, for the
     /// limit on frames in flight (#2688): see [`crate::gpu_frames_in_flight()`].
     pub(crate) in_flight: crate::gpu_frames_in_flight::FramesInFlight,
+    /// How long the GPU draws this renderer's paints (#3894).
+    pub(crate) paint_timer: crate::paint_gpu_time::PaintTimer,
 }

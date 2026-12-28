@@ -126,6 +126,7 @@ impl WgpuRenderer {
         self.presented = false;
         self.held = false;
         let Some(mut encoder) = self.begin_frame() else {
+            self.paint_timer.cancel();
             return Ok(());
         };
         let partial = matches!(frame, GpuFrame::Partial { .. });
@@ -137,22 +138,36 @@ impl WgpuRenderer {
             GpuFrame::Partial { rects, .. } => Painted::Rects(rects.to_vec()),
             GpuFrame::Unchanged => Painted::Rects(Vec::new()),
         };
-        match frame {
+        let draws = !matches!(frame, GpuFrame::Unchanged);
+        if draws {
+            self.paint_timer.open(&self.life, &self.device, &self.queue);
+        }
+        let drawn = match frame {
             GpuFrame::Full(scene) => self.render_ui(scene, w, h, base_color).map(|()| true),
             GpuFrame::Partial { scene, size, rects } => self
                 .render_ui_partial(scene, size, &rects, base_color, &mut encoder)
                 .map(|()| true),
             GpuFrame::Unchanged => Ok(false),
+        };
+        if drawn.is_err() {
+            self.paint_timer.cancel();
         }
-        .and_then(|rendered| {
-            // Lost while Vello drew.
-            if self.life.is_lost() {
-                return Ok(());
-            }
-            self.present(base_color, encoder, rendered, painted)
-        })
-        .or_else(|e| self.unless_lost(e))
-        .map_err(|e| format!("{e}"))
+        if draws {
+            self.paint_timer
+                .close(&self.life, &self.device, &self.queue);
+        }
+        self.paint_timer
+            .finish(&self.life, &self.device, &self.queue);
+        drawn
+            .and_then(|rendered| {
+                // Lost while Vello drew.
+                if self.life.is_lost() {
+                    return Ok(());
+                }
+                self.present(base_color, encoder, rendered, painted)
+            })
+            .or_else(|e| self.unless_lost(e))
+            .map_err(|e| format!("{e}"))
     }
 
     /// What compositing the UI texture as it is now reads (#3894).

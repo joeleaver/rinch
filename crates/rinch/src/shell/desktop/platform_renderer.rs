@@ -129,10 +129,20 @@ impl WgpuRenderer {
         &mut self,
         change: crate::shell::split_frame::SplitChange,
     ) -> Result<(), String> {
-        let (device, queue) = (&self.device, &self.queue);
-        self.split
-            .apply(&self.life, device, queue, &mut self.renderer, change)
-            .or_else(|e| self.unless_lost(e))
+        let (life, device, queue) = (&self.life, &self.device, &self.queue);
+        let draws = !change.add.is_empty();
+        if draws {
+            self.paint_timer.open(life, device, queue);
+        }
+        let applied = self
+            .split
+            .apply(life, device, queue, &mut self.renderer, change);
+        if applied.is_err() {
+            self.paint_timer.cancel();
+        } else if draws {
+            self.paint_timer.close(life, device, queue);
+        }
+        applied.or_else(|e| self.unless_lost(e))
     }
 
     /// The split surfaces whose texture changed size under their slice.

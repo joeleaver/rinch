@@ -115,7 +115,7 @@ impl PresenterThread {
 
     /// The picture the window shows with the newest frame, waited for at most
     /// [`PRESENTER_LIMIT`].
-    #[cfg(feature = "debug")]
+    #[cfg(any(feature = "debug", test))]
     pub(crate) fn capture(&self) -> Result<super::picture::Picture, String> {
         let (to, picture) = channel();
         self.mailbox.capture(to);

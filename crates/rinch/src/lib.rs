@@ -137,6 +137,11 @@ pub use gpu_submit::{GpuSubmitGuard, gpu_submit_guard};
 pub mod gpu_frames_in_flight;
 #[cfg(any(feature = "gpu-renderer", feature = "embed"))]
 pub use gpu_frames_in_flight::{gpu_frames_in_flight, set_gpu_frames_in_flight};
+/// How long the GPU drew the interface's paints (#3894).
+#[cfg(feature = "gpu-renderer")]
+mod paint_gpu_time;
+#[cfg(feature = "gpu-renderer")]
+pub use paint_gpu_time::{PaintGpuTime, paint_gpu_time};
 /// The threads a GPU renderer compiles its shaders on (#2468).
 #[cfg(any(feature = "gpu-renderer", feature = "embed", feature = "android-gpu"))]
 pub mod gpu_init;

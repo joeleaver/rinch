@@ -218,8 +218,8 @@ impl WgpuRenderer {
     }
 
     /// The debug screenshot of a window a presenter thread presents.
-    #[cfg(feature = "debug")]
-    pub(super) fn capture_from(
+    #[cfg(any(feature = "debug", test))]
+    pub(crate) fn capture_from(
         &self,
         thread: &PresenterThread,
     ) -> Result<(u32, u32, Vec<u8>), rinch_platform::RenderError> {

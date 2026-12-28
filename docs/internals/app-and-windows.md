@@ -2558,6 +2558,8 @@ switch at once.
     (`PopupState::closed_this_turn`) defers a new one to the next
     (`popups_end_of_turn`, at the end of `about_to_wait`, re-sends its
     `OpenWindow`): winit has no close-and-reopen in one iteration (#4834).
+    With presenter threads it waits until the closed popups' windows are gone
+    (`waits_for_old_popups`; `game-engine.md`, "The presenter thread").
   - An `OpenWindow` for a popup no longer pending (made, closed, the keyboard
     wait's late one) does nothing.
   - `max_size: None` becomes the parent output's logical size
