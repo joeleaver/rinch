@@ -2,6 +2,17 @@
 
 use super::*;
 
+/// `v` with an infinity, which means the end of the range
+/// (`DomScroll::set_scroll_top`), made a number past any end: a browser reads
+/// a non-finite offset as 0.
+pub(super) fn finite_scroll(v: f64) -> f64 {
+    if v.is_infinite() {
+        f64::from(i32::MAX).copysign(v)
+    } else {
+        v
+    }
+}
+
 /// Coerces a scroll offset to whatever `Element::set_scroll_{top,left}` expects.
 ///
 /// web-sys types these setters as `i32` on stable, but as `f64` under
@@ -10,7 +21,7 @@ use super::*;
 /// preserves sub-pixel scroll offsets on the unstable path.
 #[cfg(web_sys_unstable_apis)]
 pub(super) fn scroll_px(v: f64) -> f64 {
-    v
+    finite_scroll(v)
 }
 
 #[cfg(not(web_sys_unstable_apis))]

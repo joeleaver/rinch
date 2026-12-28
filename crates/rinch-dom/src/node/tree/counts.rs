@@ -32,7 +32,7 @@ pub struct ElementCounts {
     pub option_elements: usize,
     /// How many `<textarea>` elements this document has ever created. Never
     /// decremented, so `0` proves no node is a textarea, and the textarea
-    /// extent refresh (`clamp_scroll_offsets`' scan of every node, #827) and
+    /// extent refresh (`refresh_textarea_extents`' scan of every node, #827) and
     /// [`NodeTree::push_dirty`](crate::NodeTree::push_dirty)'s textarea check are skipped — the scan cost
     /// every layout of a document without one ~3% (`inset_move.list_500`,
     /// review of batch #2031).

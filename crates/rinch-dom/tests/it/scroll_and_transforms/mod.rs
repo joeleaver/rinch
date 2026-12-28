@@ -18,6 +18,8 @@ mod rtl_scroll_container_tests;
 mod scroll_clamp_after_layout_tests;
 #[cfg(feature = "software-renderer")]
 mod scroll_device_snap_1543_tests;
+#[cfg(feature = "software-renderer")]
+mod scroll_range_3928_tests;
 mod scroll_range_descendants_2054_tests;
 mod scroll_range_margin_transform_776_tests;
 mod scroll_snap_events_tests;

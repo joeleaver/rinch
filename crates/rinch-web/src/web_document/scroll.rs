@@ -54,10 +54,10 @@ impl DomScroll for WebDocument {
         {
             let opts = web_sys::ScrollToOptions::new();
             if let Some(left) = left {
-                opts.set_left(left);
+                opts.set_left(reflect::finite_scroll(left));
             }
             if let Some(top) = top {
-                opts.set_top(top);
+                opts.set_top(reflect::finite_scroll(top));
             }
             opts.set_behavior(match behavior {
                 ScrollBehavior::Auto => web_sys::ScrollBehavior::Auto,

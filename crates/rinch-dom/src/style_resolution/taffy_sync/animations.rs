@@ -185,7 +185,8 @@ impl RinchDocument {
         if matches!(old_display, crate::computed_style::DisplayValue::None)
             && !matches!(new_style.display, crate::computed_style::DisplayValue::None)
         {
-            self.tree.nodes[node_id].scroll_offset = (0.0, 0.0);
+            // What this batch wrote is meant for the box now shown (#3928).
+            self.tree.nodes[node_id].scroll_offset = self.tree.offset_when_shown(node_id);
             self.tree.nodes[node_id].scroll_remainder = (0.0, 0.0);
 
             // …and a subtree that starts being rendered again gets its

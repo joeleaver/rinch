@@ -5,6 +5,14 @@ use crate::dom::*;
 impl NodeHandle {
     /// Set the vertical scroll position of this element.
     /// For elements with overflow: auto/scroll, this sets the vertical scroll offset.
+    ///
+    /// The offset stays inside the scroll range, as in a browser:
+    /// `set_scroll_top(el.scroll_height())` goes to the end, and a negative
+    /// value to the start. On desktop, a write made after a change that is
+    /// not laid out yet is held to its range by the frame's layout; until
+    /// then [`Self::scroll_top`] reads the value written. A `scroll_height`
+    /// read since that change is the old one, and writing it still goes to
+    /// the new end.
     pub fn set_scroll_top(&self, scroll_top: f64) {
         if let Some(doc) = self.accessed_doc() {
             doc.borrow_mut().set_scroll_top(self.node_id, scroll_top);
@@ -28,7 +36,9 @@ impl NodeHandle {
     }
 
     /// Set the horizontal scroll position of this element.
-    /// Equivalent to `element.scrollLeft = value` in the web DOM.
+    /// Equivalent to `element.scrollLeft = value` in the web DOM, and held to
+    /// the scroll range as [`Self::set_scroll_top`] is (`0` down to a negative
+    /// end in a `direction: rtl` element).
     pub fn set_scroll_left(&self, scroll_left: f64) {
         if let Some(doc) = self.accessed_doc() {
             doc.borrow_mut().set_scroll_left(self.node_id, scroll_left);
@@ -161,14 +171,12 @@ impl NodeHandle {
     }
 
     /// Scroll this element so its bottom content is visible.
-    /// Convenience method: sets `scroll_top` to `scroll_height - client_height`.
+    /// Convenience method: `scroll_top` ends at `scroll_height -
+    /// client_height`, counting whatever this batch has changed so far.
     pub fn scroll_to_bottom(&self) {
-        if let Some(doc) = self.accessed_doc() {
-            let sh = doc.borrow().scroll_height(self.node_id);
-            let ch = doc.borrow().client_height(self.node_id);
-            let max = (sh - ch).max(0.0);
-            doc.borrow_mut().set_scroll_top(self.node_id, max);
-        }
+        // Past any end, which every backend stops at: the height read here
+        // could be from before a change this batch has made.
+        self.set_scroll_top(f64::INFINITY);
     }
 
     /// Request that this element be scrolled into view — the minimal

@@ -207,6 +207,14 @@ impl NodeTree {
             |(x, _)| gone(x),
             &mut steps,
         );
+        prune(
+            &mut self.scroll.unsettled,
+            |write| gone(&write.node),
+            &mut steps,
+        );
+        let stale_extents = self.scroll.stale_extents.get_mut();
+        steps += stale_extents.len() as u64;
+        stale_extents.retain(|(x, _), _| !gone(x));
         prune(&mut self.images.pending_img_errors, gone, &mut steps);
         prune(
             &mut self.invalidation.textarea_extent_dirty,

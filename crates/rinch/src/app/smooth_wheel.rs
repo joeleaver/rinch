@@ -80,6 +80,7 @@
 
 use super::RinchApp;
 use super::scroll_curve::{CurveKind, EPSILON, ScrollCurve};
+use rinch_core::dom::DomLayout;
 use rinch_dom::RinchDocument;
 
 /// Whether a `RinchApp` created from now on, on this thread, animates wheel
@@ -366,6 +367,12 @@ impl RinchApp {
         &mut self,
         doc: &std::rc::Rc<std::cell::RefCell<RinchDocument>>,
     ) {
+        // The range a request glides to is the one the frame's layout finds:
+        // a batch that adds a row and then scrolls to the end means the new
+        // end (#3928). The requests keep the clock turning until then.
+        if doc.borrow().layout_pending() {
+            return;
+        }
         let requests = doc.borrow_mut().tree.take_smooth_scroll_requests();
         if requests.is_empty() {
             return;

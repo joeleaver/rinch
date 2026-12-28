@@ -170,6 +170,7 @@ impl DomLayout for RinchDocument {
             || self.tree.invalidation.layout_dirty
             || self.tree.ifc.ifc_dirty
             || !self.tree.ifc.dirty_ifc_text_roots.is_empty()
+            || !self.tree.invalidation.text_checks.is_empty()
     }
 
     fn query_caret_position_with_affinity(

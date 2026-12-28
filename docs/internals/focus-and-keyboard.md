@@ -819,7 +819,8 @@ a windowed `Tree` scrolled to its cursor row by Tab focus drew a blank view
 while it did not. `set_scroll_top`/`set_scroll_left`/`scroll_to` (instant),
 a caret reveal in a text control and a smooth request landed by
 `flush_smooth_scroll_requests` queue the same way; a write that moves
-nothing (compared after the device snap) queues nothing, so a handler that
+nothing (compared after the clamp to the range and the device snap; with a
+layout owed, once that layout has settled it, #3928) queues nothing, so a handler that
 writes back the offset it was told cannot loop, and one that scrolls again
 is heard on a later drain, not re-entered. Pins:
 `app/tests/scroll_into_view_event_tests.rs`, rinch-dom's
