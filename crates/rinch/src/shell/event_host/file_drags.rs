@@ -10,20 +10,16 @@
 //!
 //! [`OsFileDrag`]: crate::shell::os_file_drag::OsFileDrag
 
-use std::collections::VecDeque;
-
 use winit::data_transfer::{DataTransferId, TypeHint};
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, AsyncRequestSerial};
+use winit::window::WindowId;
 
 use crate::shell::os_file_drag::ACCEPTED_ACTIONS;
 
-/// How many drags are kept: one the interface never asks about (it left
-/// before it had a position) goes when this many came after it.
-const KEPT: usize = 8;
-
 /// A file drag the interface has not asked the files of yet.
 struct FileDrag {
+    window: WindowId,
     id: DataTransferId,
     types: Vec<TypeHint>,
     request: Request,
@@ -40,15 +36,20 @@ enum Request {
 
 #[derive(Default)]
 pub(super) struct FileDrags {
-    drags: VecDeque<FileDrag>,
+    drags: Vec<FileDrag>,
 }
 
 impl FileDrags {
-    /// `event` came for a window: do what a file drag's source waits for.
-    pub(super) fn window_event(&mut self, event_loop: &dyn ActiveEventLoop, event: &WindowEvent) {
+    /// `event` came for `window`: do what a file drag's source waits for.
+    pub(super) fn window_event(
+        &mut self,
+        event_loop: &dyn ActiveEventLoop,
+        window: WindowId,
+        event: &WindowEvent,
+    ) {
         match event {
             WindowEvent::DragEntered { id, position } => {
-                self.entered(event_loop, *id);
+                self.entered(event_loop, window, *id);
                 if position.is_some() {
                     self.request(event_loop, *id, false);
                 }
@@ -59,7 +60,11 @@ impl FileDrags {
         }
     }
 
-    fn entered(&mut self, event_loop: &dyn ActiveEventLoop, id: DataTransferId) {
+    /// A new drag ends the one before it. That one stays while the interface
+    /// has files to take for it, which it does when it gets to its events.
+    fn entered(&mut self, event_loop: &dyn ActiveEventLoop, window: WindowId, id: DataTransferId) {
+        self.drags
+            .retain(|d| d.window != window || matches!(d.request, Request::Made(_)));
         let Ok(types) = types_of(event_loop, id) else {
             return;
         };
@@ -69,14 +74,12 @@ impl FileDrags {
         if let Err(e) = event_loop.set_valid_dnd_actions(id, &ACCEPTED_ACTIONS) {
             tracing::warn!("could not accept a file drag: {e}");
         }
-        self.drags.push_back(FileDrag {
+        self.drags.push(FileDrag {
+            window,
             id,
             types,
             request: Request::NotMade,
         });
-        if self.drags.len() > KEPT {
-            self.drags.pop_front();
-        }
     }
 
     /// Ask for the files of drag `id` unless that was done, or failed: then
@@ -91,6 +94,11 @@ impl FileDrags {
                 .fetch_data_transfer(id, &TypeHint::UriList)
                 .map_or(Request::Failed, Request::Made);
         }
+    }
+
+    /// `window` is gone, and with it whoever would ask.
+    pub(super) fn window_gone(&mut self, window: WindowId) {
+        self.drags.retain(|d| d.window != window);
     }
 
     /// The types drag `id` offers, if it is a file drag kept here. It may be

@@ -259,7 +259,7 @@ E2 found these besides, all inside the runtime:
 | Popup reposition; input region; IME requests | posted. The answer is predicted from the windowing system, whose support for each is fixed |
 | Making the GPU surface | round trip |
 | A window's frame position on X11 (rinch's own query) | cached, as part of `WindowFacts` |
-| A file drag: reading its types, `fetch_data_transfer` | round trips; the accepted actions are posted |
+| A file drag: reading its types, accepting it, `fetch_data_transfer` | done on the event thread as the drag's events come; the interface asks for what was learned |
 | Attaching the native menu by `HWND` | round trip: whether it worked decides if rinch matches the bar's chords itself. On macOS (`init_for_nsapp`, which cannot fail) and removing it: posted |
 | Windows touchpad: hooking a window, its queue of gestures | the event thread's; its relay calls `windows_touchpad::take_events` (E4) |
 
@@ -685,10 +685,9 @@ once.) How it is built: `docs/internals/game-engine.md`, "Raw input".
   Check marks, moved before E3 by an effect on the muda item, are posted
   `set_checked`s.
   The DOM menu bar is unaffected.
-- **Drag and drop.** DOM drags are the interface's own. For file drags the event
-  thread answers the OS with the interface's *last* answer and passes the event
-  on, so acceptance can lag one motion event. A drop fetches its data on the event
-  thread and sends it. A stuck interface refuses drops.
+- **Drag and drop.** DOM drags are the interface's own. The event thread accepts a
+  file drag and asks for its files as the events come, as an app with one thread does,
+  and passes the events on. A stuck interface gets the drop when it runs again.
 - **IME.** The area and purpose are posted. The OS's question "where is the caret"
   is answered from winit's stored area.
 - **Accessibility.** The adapter lives on the event thread; the interface posts
@@ -1054,8 +1053,10 @@ guide, and leaves every perf baseline unchanged unless stated.
   the interface thread on.
 - **API or version change:** none.
 - **Built** (2026-12-27):
-  - Input methods, accessibility, file drops, activation tokens, the tray and hotkeys
-    needed no change; each is now tested from outside the app.
+  - Input methods, accessibility, activation tokens, the tray and hotkeys needed no
+    change; each is now tested from outside the app.
+  - File drags are answered on the event thread. With the interface answering, a drop right
+    after the drag was accepted lost its files, and a pointer that came to rest was refused.
   - Overlays, layer windows and popups are made with the software renderer.
   - GPU popups stay refused until a popup has a presenter thread (#3894). What is left then
     is the condition in `app_handler.rs`.

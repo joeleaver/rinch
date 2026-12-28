@@ -201,13 +201,14 @@ impl EventHost {
         self.presenters.window_event(id, event);
     }
 
-    /// Answer the source of a file drag, whose `event` came for a window.
+    /// Answer the source of a file drag, whose `event` came for window `id`.
     pub(crate) fn file_drag_event(
         &mut self,
         event_loop: &dyn winit::event_loop::ActiveEventLoop,
+        id: WindowId,
         event: &winit::event::WindowEvent,
     ) {
-        self.file_drags.window_event(event_loop, event);
+        self.file_drags.window_event(event_loop, id, event);
     }
 
     fn take_popup_closed(&mut self) -> bool {
@@ -218,6 +219,7 @@ impl EventHost {
     fn remove_window(&mut self, id: WindowId) {
         self.raw.window_gone(id, &self.windows);
         self.grants.remove(&id);
+        self.file_drags.window_gone(id);
         let window = self.windows.remove(&id);
         self.popup_closed |= window
             .as_ref()
