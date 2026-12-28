@@ -52,6 +52,7 @@ fn renderer(choice: Renderer) {
 }
 
 /// A runtime whose main window, an ordinary one, was made hidden.
+#[cfg(feature = "gpu-renderer")]
 fn started(desktop: &FakeDesktop) -> RinchRuntime {
     let mut runtime = runtime(&hidden(WindowProps::default()));
     runtime.can_create_surfaces(&desktop.event_loop);
@@ -120,6 +121,7 @@ thread_local! {
     static BUILT: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
+#[cfg(feature = "gpu-renderer")]
 fn counted(scope: &mut RenderScope) -> NodeHandle {
     BUILT.with(|b| b.set(b.get() + 1));
     scope.create_element("div")
