@@ -40,7 +40,8 @@ struct Asked {
 
 impl Asked {
     fn forgotten(&self, id: DataTransferId) -> bool {
-        ![DRAG, SECOND, TEXT].contains(&id) || self.over.load(Ordering::Relaxed)
+        let known = [DRAG, SECOND, TEXT].contains(&id) || (100..150).contains(&id.into_raw());
+        !known || self.over.load(Ordering::Relaxed)
     }
 }
 
@@ -517,22 +518,17 @@ fn a_file_drag_keeps_its_own_files() {
     os_event(1, moved(TEXT));
     assert_eq!(*asked.actions.lock().unwrap(), []);
     assert_eq!(*asked.fetched.lock().unwrap(), []);
-    os_event(1, entered(DRAG, None));
-    os_event(1, dropped(DRAG));
-    os_event(1, entered(SECOND, None));
-    os_event(1, dropped(SECOND));
-    // Many that left before they had a position.
-    for _ in 0..20 {
-        os_event(1, entered(TEXT, None));
-        os_event(1, entered(DataTransferId::from_raw(7), None));
+    // The interface is stuck for all of these.
+    let drags: Vec<_> = (0..50).map(|n| DataTransferId::from_raw(100 + n)).collect();
+    for id in &drags {
+        os_event(1, entered(*id, None));
+        os_event(1, dropped(*id));
     }
     let made = asked.serials.lock().unwrap().clone();
     asked.over.store(true, Ordering::Relaxed);
-    let files = |id| event_loop.fetch_data_transfer(id, &TypeHint::UriList);
-    assert_eq!(
-        [files(SECOND).unwrap(), files(DRAG).unwrap()],
-        [made[1], made[0]]
-    );
+    let files = |id: &DataTransferId| event_loop.fetch_data_transfer(*id, &TypeHint::UriList);
+    let taken: Vec<_> = drags.iter().rev().map(|id| files(id).unwrap()).collect();
+    assert_eq!(taken, made.into_iter().rev().collect::<Vec<_>>());
 }
 
 /// A drag nobody will ask about is not kept: one that never had a position
