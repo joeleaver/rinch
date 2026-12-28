@@ -139,10 +139,6 @@ impl DomLayout for RinchDocument {
         Some((oy + top + dy, height))
     }
 
-    /// What the next `resolve_layout` would act on: a style change, a box
-    /// change, a structural change, or text whose inline layout was dropped.
-    /// A paint-only change (`mark_paint_dirty`, a scroll offset) is not
-    /// pending: it moves no line.
     /// The stamp of the text layout [`Self::query_line_box`] would read for
     /// `node_id` (its own, else a text child's), `0` with none.
     fn text_layout_generation(&self, node_id: u64) -> Option<u64> {
@@ -165,13 +161,18 @@ impl DomLayout for RinchDocument {
         )
     }
 
+    /// What the next `resolve_layout` would act on: a style change, a box
+    /// change, a structural change, text whose inline layout was dropped or
+    /// is owed a check, or a `<textarea>`'s scroll extent. A paint-only change
+    /// (`mark_paint_dirty`, a scroll offset) is not pending: it moves no line.
+    /// But for one to a `<textarea>`, which queues its extent
+    /// (`NodeTree::push_dirty`).
     fn layout_pending(&self) -> bool {
         self.tree.invalidation.styles_dirty
             || self.tree.invalidation.layout_dirty
             || self.tree.ifc.ifc_dirty
             || !self.tree.ifc.dirty_ifc_text_roots.is_empty()
             || !self.tree.invalidation.text_checks.is_empty()
-            // A `<textarea>`'s value, which moves its scroll range alone.
             || !self.tree.invalidation.textarea_extent_dirty.is_empty()
     }
 

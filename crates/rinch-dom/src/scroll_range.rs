@@ -414,8 +414,10 @@ impl RinchDocument {
                 // An absolute box placed past this scroller summed the old
                 // offset (`out_of_flow::replace_all`).
                 self.tree.out_of_flow.abs_late_moves = true;
+                self.tree.mark_scrolled_in_place(id);
+            } else {
+                self.tree.mark_scrolled(id);
             }
-            self.tree.mark_scrolled(id);
             // Queue a deferred scroll notification so the clamp isn't a silent
             // mutation (#144).
             self.tree.queue_scroll_event(id);

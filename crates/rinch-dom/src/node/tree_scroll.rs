@@ -284,6 +284,25 @@ impl NodeTree {
     /// absolute boxes placed past the scroller, `scroll_top()` — sees one
     /// snapped offset, and scrolled content moves rigidly.
     pub fn mark_scrolled(&mut self, id: RawNodeId) {
+        if !self.nodes.contains(id) {
+            return;
+        }
+        self.mark_scrolled_in_place(id);
+        // An absolute box whose containing block is above this scroller
+        // is not its content and must not ride it (#386): its `layout`
+        // is parent-relative, so it is written again against the new
+        // offset. That moves a box, which a scroll otherwise does not —
+        // and it needs no more of the hit cache than the scroll already
+        // dropped: an absolute box is positioned, so no ancestor's flow
+        // extent holds it, and the stacking sequences that hold its
+        // offset went with `invalidate_scroll` above. One flag read when
+        // this node is between no such box and its containing block.
+        crate::out_of_flow::replace_after_scroll(self, id);
+    }
+
+    /// [`Self::mark_scrolled`] for a layout pass, which places the absolute
+    /// boxes again itself when it has clamped (`out_of_flow::replace_all`).
+    pub(crate) fn mark_scrolled_in_place(&mut self, id: RawNodeId) {
         let scale = self.device_scale;
         if let Some(node) = self.nodes.get_mut(id) {
             self.scroll.scroll_epoch = self.scroll.scroll_epoch.wrapping_add(1);
@@ -306,16 +325,6 @@ impl NodeTree {
             self.hit_cache.invalidate_scroll(extent_reads_scroll);
             self.invalidation.dirty_nodes.insert(id);
             self.damage.paint_dirty_nodes.push(id);
-            // An absolute box whose containing block is above this scroller
-            // is not its content and must not ride it (#386): its `layout`
-            // is parent-relative, so it is written again against the new
-            // offset. That moves a box, which a scroll otherwise does not —
-            // and it needs no more of the hit cache than the scroll already
-            // dropped: an absolute box is positioned, so no ancestor's flow
-            // extent holds it, and the stacking sequences that hold its
-            // offset went with `invalidate_scroll` above. One flag read when
-            // this node is between no such box and its containing block.
-            crate::out_of_flow::replace_after_scroll(self, id);
         }
     }
 }

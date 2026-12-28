@@ -871,7 +871,7 @@ rules; its module docs are the reference. In short:
   a text-only pass and a cut-off text write. It leaves the listed ones to the
   settling: one `resolve_layout` can lay out twice (list markers), and a write
   to the end clamped by the first would have lost its aim.
-  Each clamp goes through `mark_scrolled`, after a compute too: a compute
+  Each clamp is marked as a scroll, after a compute too: a compute
   damages only the boxes whose own rects changed, and the clamp moves
   everything else in the scroller on screen.
 - A smooth write is aimed the same way, and the animator starts it after
