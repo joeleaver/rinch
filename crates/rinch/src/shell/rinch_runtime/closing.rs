@@ -173,13 +173,12 @@ impl<W> Closing<W> {
     }
 }
 
-/// Drop the windows that go, in their order. Answers their threads.
+/// Drop the windows that go, in their order. Answers the threads that ended.
 fn let_go<W>(due: Vec<(Closing<W>, Fate)>) -> Vec<StoppingPresenter> {
     let mut ended = Vec::new();
     for (closing, fate) in due {
         if fate == Fate::Goes {
             drop(closing.window);
-            ended.extend(closing.presenter.map(|p| (p, closing.device)));
         } else {
             tracing::error!(
                 "rinch: a window's presenter thread, or a popup's of it, did not end in \
@@ -189,6 +188,10 @@ fn let_go<W>(due: Vec<(Closing<W>, Fate)>) -> Vec<StoppingPresenter> {
             // Its surface, or a popup on it, is still in use.
             std::mem::forget(closing.window);
         }
+        // A leaked window's may have ended too, when a popup was the stuck
+        // one: with a panic, perhaps.
+        let presenter = closing.presenter.filter(StoppingPresenter::has_ended);
+        ended.extend(presenter.map(|p| (p, closing.device)));
     }
     for (presenter, device) in &ended {
         deliver_last_copies(presenter, device);

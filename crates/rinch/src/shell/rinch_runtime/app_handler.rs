@@ -202,5 +202,15 @@ impl ApplicationHandler for RinchRuntime {
         self.settle_closes(event_loop);
         // Popups that waited for the next iteration are asked for again.
         self.popups_end_of_turn(event_loop);
+        // A closed window whose presenter thread does not end is given up on
+        // in time (#3894), one closed just now too.
+        #[cfg(feature = "gpu-renderer")]
+        if let Some(at) = closing::deadline() {
+            let at = match event_loop.control_flow() {
+                ControlFlow::WaitUntil(sooner) => sooner.min(at),
+                _ => at,
+            };
+            event_loop.set_control_flow(ControlFlow::WaitUntil(at));
+        }
     }
 }

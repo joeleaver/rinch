@@ -278,3 +278,26 @@ fn a_popup_stuck_after_a_device_loss_closes() {
     drop(runtime);
     crate::popup::set_supported(false);
 }
+
+/// A window that closes at the very end of a turn has the loop wake when its
+/// presenter is to be given up on, with nothing else going on.
+#[test]
+fn a_close_at_the_end_of_a_turn_arms_its_wake() {
+    use winit::application::ApplicationHandler;
+    use winit::event_loop::ControlFlow;
+    let _p = presenting_lock();
+    let gpu = noop_gpu();
+    let (mut runtime, _bar, _menu, sub, _log) = bar_menu_sub();
+    let sub_shown = Shown::new(runtime.w(WindowRole::Other(sub)), &gpu);
+    let event_loop = RecordingLoop::default();
+    runtime.close_soon(WindowRole::Other(sub));
+    runtime.about_to_wait(&event_loop);
+    assert_eq!(closing::old_popups(), OldPopups::Going, "closed, and stuck");
+    let ControlFlow::WaitUntil(at) = event_loop.control_flow.get() else {
+        panic!("nothing wakes the loop");
+    };
+    assert!(at <= closing::deadline().unwrap());
+    drop(sub_shown.pictures);
+    drop(runtime);
+    crate::popup::set_supported(false);
+}

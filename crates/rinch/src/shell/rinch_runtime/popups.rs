@@ -136,7 +136,7 @@ impl RinchRuntime {
                 self.close_other(m);
             }
         }
-        if self.popups.closed_this_turn || self.waits_for_old_popups() {
+        if self.waits_for_old_popups() {
             self.defer_popup(id);
             return;
         }
@@ -177,9 +177,12 @@ impl RinchRuntime {
         }
     }
 
-    /// Whether the OS window of a closed popup is still to go: Wayland takes
-    /// no new popup before.
+    /// Whether the OS window of a closed popup is still to go, or went in this
+    /// loop iteration: no new popup can be made before the next.
     fn waits_for_old_popups(&self) -> bool {
+        if self.popups.closed_this_turn {
+            return true;
+        }
         #[cfg(feature = "gpu-renderer")]
         {
             super::closing::old_popups() == super::closing::OldPopups::Going

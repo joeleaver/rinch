@@ -129,3 +129,20 @@ fn a_stuck_popup_goes_when_its_thread_ends_at_last() {
         assert_eq!(gone.get(), u32::from(ends));
     }
 }
+
+/// A window leaked for its stuck popup alone: the panic its own thread ended
+/// with goes on all the same.
+#[test]
+fn the_panic_of_a_leaked_windows_thread_is_told() {
+    let now = Instant::now();
+    let ((mut popup, _end, _), (parent, end_parent, parent_gone)) = (closing(now), closing(now));
+    (popup.handle, popup.popup_of) = (8, Some(7));
+    end_parent(Some(Box::new("it broke")));
+    let mut list = vec![popup, parent];
+    let ended = let_go(take_due(&mut list, now + PRESENTER_LIMIT));
+    assert_eq!((list.len(), parent_gone.get()), (1, 0), "leaked");
+    let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        go_on_with_panics(ended);
+    }));
+    assert_eq!(*panic.unwrap_err().downcast::<&str>().unwrap(), "it broke");
+}
