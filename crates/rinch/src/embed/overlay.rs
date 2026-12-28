@@ -174,7 +174,7 @@ impl RinchOverlayRenderer {
     /// out by a compositor pass after Vello, from the frame's slices, so it is
     /// exact under every clip around the viewport. (Before #1866 this took
     /// `ctx.scene()`; a scene rendered on its own clears the viewports in the
-    /// scene, which is approximate inside clips, see [`RinchContext::scene`].)
+    /// scene instead, see [`RinchContext::scene`].)
     ///
     /// Call it once per frame, in place of `ctx.scene()`: it drives the
     /// context's `RenderSurface`s as `scene()` does.

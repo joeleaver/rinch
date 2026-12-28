@@ -1355,21 +1355,33 @@ its border), one of two things happens:
   frame is uploaded only when it is new (`collect_surface_frames_shared`'s flag,
   `gpu_game_viewport_base_layer_uploads_a_cpu_frame_only_when_new`). The retry is
   on a fixed count, not on the refusal's cause: when a transient cause ends (an opacity animation
-  settles), the window stays layered, with the band below, until the count runs out, and the next
-  frame splits again (the band then goes at once). A refusal that persists (two overlapping
+  settles), the window stays layered until the count runs out, and the next frame splits again. A refusal that persists (two overlapping
   `GameViewport`s, D7a) keeps the window layered for good, video and `RenderSurface` splitting
   included. A GPU `GameViewport` punches only once its texture source exists (before, it was
-  cleared with nothing behind it). On Vello the erase is a plain `BlendMode::DestinationOut` layer, and it is
-  **approximate inside a clip**: Vello renders a clip, in every 16px tile its outline crosses, as
-  a layer (backdrop saved, content drawn from transparent, composited back, `fine.wgsl`
-  `CMD_BEGIN_CLIP`/`END_CLIP`), so the erase clears only the clip's own content there and the
-  clipping box's background stays in a band along the clip's edges near the viewport (12,960 px
-  for a flush `overflow: hidden` panel; pinned on `scene()` by
-  `gpu_game_viewport_base_layer_under_clipping_ancestors_on_the_embed_overlay`'s control).
-  Closing the clips, erasing and reopening them (461d5e9e) removed that band but composited each
-  clip's content in two halves, a halo of up to 64/255 along every closed clip's whole ring and a
-  partial frame that differed from a full one (it culls the viewport, so it closes nothing); the
-  split replaced it. Pins: `gpu_game_viewport_base_layer_{no_halo_along_closed_clip_edges,
+  cleared with nothing behind it). On Vello the erase is a `BlendMode::DestinationOut` layer, drawn
+  **once where it is and once beneath each open clip** (`vello_painter/erase.rs`, #3927). Vello
+  renders a clip, in every 16px tile its outline crosses, as a layer (backdrop saved, content
+  drawn from transparent, composited back, `fine.wgsl` `CMD_BEGIN_CLIP`/`END_CLIP`), and in a tile
+  it covers whole as nothing. An erase inside the clip alone therefore left the clipping box's own
+  background in a band along the clip's edges, over the game, in every layered frame and in
+  `scene()` (since 0b366f58). What is beneath a clip can be erased only before the clip opens, so
+  while a paint may erase (`viewport_frames::erases_expected`: the document has had a
+  `data-viewport`, and a punching viewport is not offered as a base) each clip opens in a scene of
+  its own, appended to the one beneath it when it closes; the erase is added to the end of each
+  scene beneath, cut to the clips inside it and to the tiles that clip's outline crosses, so each
+  backdrop is erased once per pixel. It stops at the innermost group layer, whose backdrop is not
+  its to clear. Cost: one scene and one `Scene::append` per clip pushed on such a paint (nested content is
+  copied once per level), and per erased viewport, beneath each open clip, a layer and that clip
+  and every one inside it again, in edge tiles. A desktop split frame, and a page that never had a
+  viewport, pays one thread-local read per clip; every embed frame of a page with one keeps the
+  scenes, as a base refused there is erased in the same paint. The tiles are those of a scene
+  rendered at its own origin: a host that appends `ctx.scene()` to its own scene moved by anything
+  but whole 16px tiles, or scaled, has part of the band again.
+  Closing the clips, erasing and reopening them (461d5e9e) also
+  removed the band, but composited each clip's content in two halves, a halo of up to 64/255 along
+  every closed clip's whole ring and a partial frame that differed from a full one. Pins:
+  `gpu_a_layered_surface_fills_its_clipping_box{,_on_a_presenter_thread}_3927` (the window's own
+  picture through a refusal and partial frames), `gpu_game_viewport_base_layer_{no_halo_along_closed_clip_edges,
   partial_frame_equals_full}` (both paths), `…_replaces_what_is_beneath`,
   `…_under_clipping_ancestors_on_the_{desktop_window,embed_overlay}`
   (square, rounded, part-scrolled scroller), and `game_viewport_base_split_1866_tests` (rinch-dom,

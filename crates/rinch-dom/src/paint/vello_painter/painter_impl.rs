@@ -19,6 +19,7 @@ impl Painter for VelloPainter {
     fn reset(&mut self) {
         self.scene.reset();
         self.open.clear();
+        self.beneath.clear();
         self.layers_open = 0;
         self.tile_target = EVERYWHERE;
         self.clip_tiles = 0;
@@ -278,6 +279,7 @@ impl Painter for VelloPainter {
                 return;
             }
             self.opened(transform, shape, false);
+            self.keep_beneath(fill, transform, shape);
             return push_clip_into(&mut self.scene, fill, transform, shape);
         }
         if elide {
@@ -289,6 +291,7 @@ impl Painter for VelloPainter {
             });
         } else {
             self.opened(transform, shape, false);
+            self.keep_beneath(fill, transform, shape);
         }
         self.push_sliced(|| Open::Clip {
             fill,
@@ -350,9 +353,17 @@ impl Painter for VelloPainter {
             return;
         }
         if self.slicing.is_none() {
-            return self.scene.pop_layer();
+            self.scene.pop_layer();
+        } else {
+            self.pop_sliced();
         }
-        self.pop_sliced();
+        self.join_beneath();
+    }
+
+    /// Erased from what is beneath the open clips too: see [`super::erase`].
+    fn erase(&mut self, fill: Fill, transform: Affine, shape: &PaintShape) {
+        self.erase_beneath(fill, transform, shape);
+        crate::paint::painter::erase_in_layer(self, fill, transform, shape);
     }
 
     fn split_surface(

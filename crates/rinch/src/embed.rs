@@ -244,8 +244,8 @@ pub use crate::shell::screenshot::encode_png;
 /// transparent in [`RinchOverlayRenderer::render`]'s texture, so nothing
 /// painted beneath it — ancestor backgrounds, earlier siblings — covers the
 /// game, and anything painted after it — its children, later siblings,
-/// popups — draws over it. ([`RinchContext::scene`] clears it in the scene,
-/// approximate inside clips.) A debug build warns once
+/// popups — draws over it. ([`RinchContext::scene`] clears it in the
+/// scene.) A debug build warns once
 /// where that cannot hold: the viewport inside an `opacity < 1`, `mask-image`
 /// or `filter` group, or under a rotation, scale or skew.
 ///
