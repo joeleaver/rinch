@@ -292,7 +292,7 @@ wasm-bindgen-futures = "0.4"
 x11rb = { version = "0.13", features = ["xinput", "xtest"] }
 # Test-only: the colour-scheme portal reader's fake portal (#3277) is told what
 # to announce over a tokio channel. The reader runs on the BSDs too (#3723).
-tokio = { workspace = true, features = ["sync"] }
+tokio = { workspace = true, features = ["sync", "rt", "net", "time"] }
 
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
@@ -607,6 +607,14 @@ name = "interface_thread_ends_3893"
 harness = false
 required-features = ["windowing"]
 
+# An app with an interface thread on a private Xvfb and a private D-Bus: file
+# drops, global hotkeys, the tray and accessibility reach the interface, each
+# with its feature on.
+[[test]]
+name = "interface_thread_services_3893"
+harness = false
+required-features = ["windowing"]
+
 # Probe app for the ignored e2e test tests/it/debug_event_latency.rs (issue #153).
 [[example]]
 name = "debug_click_latency"
@@ -681,6 +689,7 @@ required-features = ["windowing"]
 "tests/it/activation_token_2501/mod.rs" = ["target/"]
 "tests/it/first_frame_scale_2652.rs" = ["target/"]
 "tests/it/focus_race_2731/mod.rs" = ["target/"]
+"tests/it/hide_show_geometry/driver.rs" = ["target/"]
 "tests/it/input_region_2741/mod.rs" = ["target/"]
 "tests/it/support/layer_probe.rs" = ["target/"]
 # The workspace manifest's muda requirement (#3716).

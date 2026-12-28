@@ -283,9 +283,11 @@ pub(crate) fn outer_position(window: &dyn Window) -> Option<PhysicalPosition<i32
 /// `overlay_window::set_input_region`, with the rectangles in both units
 /// already: `physical` px for X11, `logical` ones of the display for Wayland.
 ///
-/// A stand-in cannot wait for the answer, which the caller needs only to know
+/// A stand-in does not wait for the answer, which the caller needs only to know
 /// whether presses outside the region still arrive; the window's system says
-/// that.
+/// that. With `commit: false` on Wayland it does wait until the region is
+/// staged: the caller's present follows, and would otherwise go first and leave
+/// the region to a later commit (#2741).
 pub(crate) fn set_input_region(
     window: &dyn Window,
     physical: Option<Vec<PixelRect>>,
@@ -297,9 +299,16 @@ pub(crate) fn set_input_region(
             WindowSystem::X11 | WindowSystem::Wayland => true,
             _ => physical.as_ref().is_none_or(Vec::is_empty),
         };
-        stand_in.post(move |w| {
+        let staged = !commit && stand_in.system() == WindowSystem::Wayland;
+        let set = move |w: &dyn Window| {
             set_input_region_here(w, physical.as_deref(), logical.as_deref(), commit);
-        });
+        };
+        if staged {
+            // An error is a window or a loop that is gone.
+            let _ = ask_window(window, set);
+        } else {
+            stand_in.post(set);
+        }
         return taken;
     }
     set_input_region_here(window, physical.as_deref(), logical.as_deref(), commit)

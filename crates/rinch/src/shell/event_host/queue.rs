@@ -98,11 +98,16 @@ impl Queue {
     }
 
     /// Run everything queued, and what is queued meanwhile. On the event
-    /// thread, at its loop's wake.
+    /// thread, at its loop's wake. Answers whether nothing is left.
+    ///
+    /// Something is when a popup was closed: winit takes it down only at the
+    /// end of the loop's iteration, and until then another may not be made (the
+    /// compositor would end the connection). The rest runs in the next one,
+    /// which is asked for.
     ///
     /// A command that panics ends the loop with it, so the queue is closed on
     /// the way out: nothing would run what others wait for.
-    pub(crate) fn run(&self, side: &mut EventSide<'_>) {
+    pub(crate) fn run(&self, side: &mut EventSide<'_>) -> bool {
         struct CloseOnPanic<'a>(&'a Queue);
         impl Drop for CloseOnPanic<'_> {
             fn drop(&mut self) {
@@ -110,17 +115,23 @@ impl Queue {
             }
         }
         let unwinding = CloseOnPanic(self);
-        self.run_all(side);
+        let all = self.run_all(side);
         std::mem::forget(unwinding);
+        all
     }
 
-    fn run_all(&self, side: &mut EventSide<'_>) {
+    fn run_all(&self, side: &mut EventSide<'_>) -> bool {
         loop {
             // Taken in a statement of its own: the lock is not held while the
             // command runs.
             let next = self.state().commands.pop_front();
-            let Some(command) = next else { return };
+            let Some(command) = next else { return true };
             command(side);
+            #[cfg(feature = "windowing")]
+            if side.host.take_popup_closed() {
+                (self.wake)();
+                return false;
+            }
         }
     }
 

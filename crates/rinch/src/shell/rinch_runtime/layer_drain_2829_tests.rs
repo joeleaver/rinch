@@ -9,6 +9,7 @@
 //! `tests/it/layer_one_commit_2464.rs`.
 
 use super::*;
+use crate::shell::event_host::test_host::{TestHost, mail_of, os_window, over_host_window};
 use crate::shell::layer_shell::LayerTurn;
 use crate::shell::window_geometry;
 use rinch_core::element::{ContentSizing, LayerAnchor, LayerMargins, LayerSurface, WindowProps};
@@ -159,10 +160,28 @@ impl winit::window::Window for AtOnceWindow {
         None
     }
     fn rwh_06_display_handle(&self) -> &dyn winit::raw_window_handle::HasDisplayHandle {
-        unimplemented!("no display behind the stand-in window")
+        self
     }
     fn rwh_06_window_handle(&self) -> &dyn winit::raw_window_handle::HasWindowHandle {
-        unimplemented!("no window behind the stand-in window")
+        self
+    }
+}
+
+impl winit::raw_window_handle::HasDisplayHandle for AtOnceWindow {
+    fn display_handle(
+        &self,
+    ) -> Result<winit::raw_window_handle::DisplayHandle<'_>, winit::raw_window_handle::HandleError>
+    {
+        Err(winit::raw_window_handle::HandleError::Unavailable)
+    }
+}
+
+impl winit::raw_window_handle::HasWindowHandle for AtOnceWindow {
+    fn window_handle(
+        &self,
+    ) -> Result<winit::raw_window_handle::WindowHandle<'_>, winit::raw_window_handle::HandleError>
+    {
+        Err(winit::raw_window_handle::HandleError::Unavailable)
     }
 }
 
@@ -228,10 +247,11 @@ fn go_live(w: &mut ShellWindow, size: (u32, u32), scale: f64) -> Arc<Mutex<Surfa
         size: PhysicalSize::new(size.0, size.1),
         requests: Vec::new(),
     }));
-    w.window = Some(WinitWindow::new(Box::new(AtOnceWindow {
+    let window = AtOnceWindow {
         scale,
         surface: surface.clone(),
-    })));
+    };
+    w.window = Some(WinitWindow::new(os_window(Box::new(window))));
     w.layer = Some(LayerState::app_placed());
     surface
 }
@@ -450,6 +470,58 @@ fn a_turn_without_layer_changes_leaves_the_content_size_to_follow() {
     assert!(requests(&surface).is_empty(), "nothing in the drain");
     runtime.follow_content_size(WindowRole::Main, &NoOsLoop);
     assert_eq!(requests(&surface), vec![logical(600.0, 40.0)]);
+}
+
+/// #3893: over a stand-in, a size handled when it was asked for is not handled
+/// again from the mail, which could come after the next ask and be taken for
+/// the compositor's answer to that one: the content's width would be limited
+/// to it.
+#[test]
+fn a_size_from_before_the_last_ask_does_not_limit_the_content() {
+    let _host = TestHost::start();
+    let props = WindowProps {
+        size_to_content: Some(ContentSizing::new()),
+        wayland_layer: Some(top_left(0)),
+        width: 1000,
+        height: 600,
+        ..Default::default()
+    };
+    let mut runtime = super::entry::build_runtime(wrapping_boxes, &props, None, &[]);
+    runtime.main.mount_document_before_window(1.0);
+    runtime.main.start_surface_negotiation();
+    let surface = go_live(&mut runtime.main, (1000, 20), 1.0);
+    let id = runtime.main.window.as_ref().unwrap().window.id();
+    let free = runtime.main.app.content_box_limit();
+    let row = |width: u32| {
+        let style = format!("display: flex; flex-wrap: wrap; max-width: {width}px");
+        ROW.with(|r| r.borrow().as_ref().unwrap().set_attribute("style", &style));
+    };
+    row(650);
+    runtime.follow_content_size(WindowRole::Main, &NoOsLoop);
+    // What the event thread sends then, and a configure of its own.
+    let (mut sizes, facts) = mail_of(&*runtime.main.window.as_ref().unwrap().window);
+    assert_eq!(sizes, [], "nothing is owed");
+    sizes.push(PhysicalSize::new(600, 40));
+    row(1000);
+    runtime.follow_content_size(WindowRole::Main, &NoOsLoop);
+    assert_eq!(
+        requests(&surface),
+        [logical(600.0, 40.0), logical(1000.0, 20.0)]
+    );
+    for size in sizes {
+        let event = WindowEvent::SurfaceResized(size);
+        if runtime.window_news(id, Some(facts.clone()), &event) {
+            runtime.window_event_for(WindowRole::Main, &NoOsLoop, event);
+        }
+    }
+    let window = runtime.main.window.as_ref().unwrap();
+    assert_eq!(window.logical_size(), (1000, 20));
+    assert_eq!(runtime.main.app.content_box_limit(), free);
+}
+
+over_host_window! {
+    a_content_sized_surface_asks_its_new_size_with_the_layer_changes,
+    a_turn_without_layer_changes_leaves_the_content_size_to_follow,
 }
 
 /// Puts the thread's zoom back for the next test it runs.

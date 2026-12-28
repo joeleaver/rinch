@@ -269,6 +269,10 @@ jobs:
               # `shell::rinch_runtime::a11y_events_tests`). Nothing in the
               # workspace turns `a11y` on, so this line is where they run.
               cargo test -p rinch --no-default-features --features a11y,components,theme --lib a11y
+              # #3893: a real app with an interface thread, on a private Xvfb and
+              # D-Bus. Twice: accesskit_unix panics beside the tray (see the test).
+              cargo test -p rinch --no-default-features --features a11y,components,theme --test interface_thread_services_3893
+              cargo test -p rinch --no-default-features --features system-tray,global-hotkeys --test interface_thread_services_3893
           - shard: feature-gated-2
             run: |
               cargo test -p rinch-editor-core --features serde,markdown
@@ -345,7 +349,8 @@ jobs:
       #   XTEST, so the X11 query itself is tested, not only its arithmetic.
       #   The `unit` shard runs them, an integration shard runs
       #   `tests/raw_input_stuck_3893.rs`, which types into an app on one, and
-      #   `tests/interface_thread_ends_3893.rs`, which closes one, and
+      #   `tests/interface_thread_ends_3893.rs`, which closes one,
+      #   the feature-gated shard `tests/interface_thread_services_3893.rs`, and
       #   `RINCH_REQUIRE_XVFB` below makes them fail rather than skip without
       #   Xvfb. Those apps load libxkbcommon-x11 at run time.
       - name: Install system dependencies

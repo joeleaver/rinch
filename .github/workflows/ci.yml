@@ -167,7 +167,7 @@ jobs:
       # libpipewire is the run-time library rinch-screen-capture loads (#3325).
       # dbus-daemon is the D-Bus client tests' private bus (#3393).
       # xvfb is the held-buttons tests' private X server (#3661), and
-      # tests/raw_input_stuck_3893.rs's and interface_thread_ends_3893.rs's, whose apps
+      # tests/raw_input_stuck_3893.rs's and interface_thread_{ends,services}_3893.rs's, whose apps
       # load libxkbcommon-x11 at run time.
       - name: Install system dependencies
         if: steps.select.outputs.run == 'true'

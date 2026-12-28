@@ -21,6 +21,9 @@
 //!   field's own handling (an app key listener);
 //! - `PROBE value <text>` for each change of the field's value.
 
+#[path = "support/probe_run.rs"]
+mod probe_run;
+
 use std::rc::Rc;
 
 use rinch::prelude::*;
@@ -81,5 +84,5 @@ fn app() -> NodeHandle {
 }
 
 fn main() {
-    App::new(app).title("focus race probe").size(400, 200).run();
+    probe_run::run(|| App::new(app).title("focus race probe").size(400, 200));
 }

@@ -65,6 +65,10 @@ pub(crate) struct WindowFacts {
     /// The `MonitorHandle::id` of the monitor it is on; the monitor itself
     /// is in the loop's facts.
     pub(super) monitor: Option<u128>,
+    /// How many sizes the window had granted the interface at once when these
+    /// were read (`HostWindow::resize`): the interface knows of each before
+    /// the mail does, so facts with a lower count are older than its own.
+    pub(super) grants: u64,
 }
 
 impl WindowFacts {
@@ -89,6 +93,7 @@ impl WindowFacts {
             focused: window.has_focus(),
             theme: window.theme(),
             monitor: window.current_monitor().map(|m| m.id()),
+            grants: 0,
         }
     }
 }

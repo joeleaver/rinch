@@ -100,16 +100,25 @@ interface answers nothing meanwhile, though, so prefer the `_async` ones.
 ## Not supported yet
 
 - **Windows and macOS**: `RunError::Unsupported`. Use `App::run` there.
-- **Wayland layer surfaces** (`wayland_layer`, and overlay windows that would become one). A main
-  window that is one ends the run with `RunError::Unsupported`; one opened later is not made, its
-  `on_closed` runs and an error is logged; an ordinary window stays ordinary.
-  `window_roles().layer_shell` is `false`. An overlay can be an ordinary window with
-  `wayland_layer_shell: Some(false)`, or the app can use `App::prefer_x11(true)`.
-- **Popups in windows of their own**: `open_popup` answers `PopupError::Unsupported`. Menus and
-  dropdowns drawn inside the window work.
-- **Not tested there yet**: files dropped on the window, input methods, screen readers, activation
-  tokens and global hotkeys.
+- **Wayland layer surfaces on the GPU renderer** (`wayland_layer`, and overlay windows that would
+  become one). A main window that is one ends the run with `RunError::Unsupported`; one opened later
+  is not made, its `on_closed` runs and an error is logged; an ordinary window stays ordinary.
+  `window_roles().layer_shell` is `false`. The software renderer has them:
+  `App::renderer(Renderer::Software)`, in an app without `gpu_config` or `external_gpu`. Otherwise an
+  overlay can be an ordinary window with `wayland_layer_shell: Some(false)`, or the app can use
+  `App::prefer_x11(true)`.
+- **Popups in windows of their own on the GPU renderer**: `open_popup` answers
+  `PopupError::Unsupported`. Menus and dropdowns drawn inside the window work, and the software
+  renderer has popups.
 - **DevTools and the debug server** run on the interface's thread, and do not answer while it is stuck.
+
+Both limits ask which renderer the app *would* try, so `Renderer::Auto` counts as the GPU on every
+machine, also on one where it falls back to software.
+
+Everything else around a window works as with `App::run`: input methods, screen readers, dropped files,
+activation tokens, the tray and global hotkeys. (As with `App::run`,
+`a11y` does not work yet in a build that also has `system-tray` or `file-dialogs`.) Their callbacks run on the interface's thread, so they
+wait while it is stuck; a file dropped on a stuck window reaches the app when it runs again.
 
 **The software renderer** works, but has no presenter: its picture waits for the interface, and only
 the desktop's questions and raw input do not. On Wayland its frames are paced by the monitor's refresh
