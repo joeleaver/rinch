@@ -59,13 +59,14 @@ impl ShellWindow {
             return;
         }
         // Only the main window hands its frames over (#2215).
-        let copies = (!self.app.own_window_facts).then(crate::composited_frame::handlers_wanted);
+        let handlers =
+            (!self.app.own_window_facts).then(crate::composited_frame::presenter_handlers);
         let wake = Box::new(|| {
             if let Some(proxy) = GLOBAL_PROXY.get() {
                 proxy.wake_up();
             }
         });
-        renderer.start_presenter(Some(&*window.window), copies, wake);
+        renderer.start_presenter(Some(&*window.window), handlers, wake);
         let mailbox = renderer.thread.as_ref().map(|t| t.mailbox().clone());
         if let Some(mailbox) = &mailbox
             && self.app.is_hidden()
@@ -187,7 +188,7 @@ impl ShellWindow {
             let Some(copy) = reports.next_copy() else {
                 return;
             };
-            crate::composited_frame::hand_over_frame(
+            crate::composited_frame::hand_over_copy(
                 &renderer.device,
                 &renderer.queue,
                 &copy.texture,
@@ -308,7 +309,7 @@ pub(super) fn deliver_last_copies(
     while !life.is_lost()
         && let Some(copy) = presenter.reports().next_copy()
     {
-        crate::composited_frame::hand_over_frame(device, queue, &copy.texture, copy.alpha);
+        crate::composited_frame::hand_over_copy(device, queue, &copy.texture, copy.alpha);
     }
 }
 

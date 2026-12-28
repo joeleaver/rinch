@@ -337,3 +337,57 @@ fn the_frames_before_a_hide_are_handed_over_first() {
     });
     drop(handler);
 }
+
+/// A handler of the presenter's own thread gets every picture before it is
+/// shown, also while the interface does nothing, and goes on after a hide and
+/// show. Its panic ends the app on the interface thread.
+#[test]
+fn a_handler_on_the_presenter_gets_each_frame_before_it_is_shown() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    let _p = presenting_lock();
+    let gpu = noop_gpu();
+    let mut win = Win::new(&gpu);
+    let count = Arc::new(AtomicU32::new(0));
+    let interface = std::thread::current().id();
+    let handler = rinch_core::unowned(|| {
+        let count = count.clone();
+        crate::window::on_frame_composited_on_presenter(move |_| {
+            assert_ne!(std::thread::current().id(), interface);
+            if count.fetch_add(1, Ordering::Relaxed) == 3 {
+                std::panic::panic_any("the fourth");
+            }
+        })
+    });
+    for n in 1..=2 {
+        win.paint(10 + n);
+        // Nothing of the interface runs: only its picture is looked at.
+        win.look();
+        assert_eq!(count.load(Ordering::Relaxed), n);
+    }
+    win.rt.hide_window();
+    until(|| {
+        win.rt.settle_presenters();
+        !closing::has_window_of(win.rt.main.handle)
+    });
+    win.rt.main.renderer = win.rt.main.parked_renderer.take();
+    win.rt.main.window = Some(FakeOsWindow::new(1.0, SIZE).into_window());
+    win.rt.main.app.set_withdrawn(false);
+    win.present_from_a_thread();
+    win.paint(20);
+    win.look();
+    assert_eq!(count.load(Ordering::Relaxed), 3);
+    win.until_taken(1);
+    win.paint(21);
+    let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        until(|| {
+            win.rt.settle_presenters();
+            false
+        });
+    }));
+    assert_eq!(
+        *panic.unwrap_err().downcast::<&str>().expect("its payload"),
+        "the fourth"
+    );
+    drop(handler);
+}

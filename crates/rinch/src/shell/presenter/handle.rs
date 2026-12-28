@@ -1,7 +1,7 @@
 //! The interface's end of a window's presenter thread.
 
+use std::sync::Arc;
 use std::sync::mpsc::channel;
-use std::sync::{Arc, atomic::AtomicBool};
 use std::time::Duration;
 
 use super::frame_copies::FrameCopier;
@@ -9,6 +9,7 @@ use super::mailbox::{End, Mailbox, Reports, Wake};
 use super::thread::{Target, run};
 use super::window_target::WindowTarget;
 use super::{UiFrame, WindowPresenter};
+use crate::composited_frame::PresenterHandlers;
 
 /// How long the interface waits for a presenter that has to end, or that a
 /// screenshot asks: the driver may hold the thread for good. In tests it is
@@ -28,12 +29,11 @@ pub(crate) struct PresenterThread {
 impl PresenterThread {
     /// Move `presenter`, whose surface is on `window`, to a
     /// thread of its own. `wake` has the interface look at [`Self::reports`].
-    /// With `copies` the composited frames are copied for the interface while
-    /// that is set. The presenter comes back when no thread can be made.
+    /// The composited frames go to `handlers`. The presenter comes back when no thread can be made.
     pub(crate) fn start(
         mut presenter: WindowPresenter,
         window: Option<&dyn winit::window::Window>,
-        copies: Option<Arc<AtomicBool>>,
+        handlers: Option<PresenterHandlers>,
         wake: Wake,
     ) -> Result<Self, (Box<WindowPresenter>, String)> {
         let mailbox = Arc::new(Mailbox::default());
@@ -52,7 +52,8 @@ impl PresenterThread {
             }
         };
         presenter.pacing.pace_by_own_queue(window);
-        presenter.copier = copies.map(|wanted| FrameCopier::new(wanted, reports.clone()));
+        presenter.handlers = handlers.as_ref().map(|h| h.sent.clone());
+        presenter.copier = handlers.map(|h| FrameCopier::new(h.wants_copies, reports.clone()));
         let target = WindowTarget {
             presenter,
             failing: false,

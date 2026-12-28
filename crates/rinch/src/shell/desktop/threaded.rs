@@ -2,7 +2,6 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Deref;
-use std::sync::Arc;
 
 use peniko::Color;
 use rinch_dom::paint::SurfacePixelData;
@@ -53,11 +52,11 @@ impl WgpuRenderer {
     pub(crate) fn start_presenter(
         &mut self,
         window: Option<&dyn winit::window::Window>,
-        copies: Option<Arc<std::sync::atomic::AtomicBool>>,
+        handlers: Option<crate::composited_frame::PresenterHandlers>,
         wake: Box<dyn Fn() + Send + Sync>,
     ) {
         let presenter = self.presenter.take_for_thread();
-        match PresenterThread::start(presenter, window, copies, wake) {
+        match PresenterThread::start(presenter, window, handlers, wake) {
             Ok(thread) => {
                 self.thread = Some(Threaded {
                     thread,
