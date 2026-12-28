@@ -689,6 +689,7 @@ required-features = ["windowing"]
 "tests/it/activation_token_2501/mod.rs" = ["target/"]
 "tests/it/first_frame_scale_2652.rs" = ["target/"]
 "tests/it/focus_race_2731/mod.rs" = ["target/"]
+"tests/it/hide_show_geometry/driver.rs" = ["target/"]
 "tests/it/input_region_2741/mod.rs" = ["target/"]
 "tests/it/support/layer_probe.rs" = ["target/"]
 # The workspace manifest's muda requirement (#3716).
