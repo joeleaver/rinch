@@ -10,8 +10,7 @@ use super::platform::{self, WindowSystem};
 use super::test_host::{TestHost, mail_of, os_window};
 use super::test_window::{Calls, TestWindow, take};
 use super::{
-    HostWindow, WindowFacts, ask_event_thread, ask_window, on_event_thread, on_window,
-    resize_window, update_facts,
+    HostWindow, WindowFacts, ask_event_thread, ask_window, on_window, resize_window, update_facts,
 };
 
 /// How a stand-in answers.
@@ -418,8 +417,8 @@ fn a_region_for_the_next_frame_is_waited_for() {
         let (say, waited) = std::sync::mpsc::channel();
         // The event thread is held before it can come to the region, until the
         // call has returned, or for as long as says that it waits.
-        on_event_thread(move |_| {
-            let limit = std::time::Duration::from_millis(300);
+        let limit = std::time::Duration::from_millis(if commit { 30_000 } else { 300 });
+        super::on_event_thread(move |_| {
             say.send(has_returned.recv_timeout(limit).is_err()).unwrap();
         });
         platform::set_input_region(&*window, None, None, commit);

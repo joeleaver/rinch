@@ -29,6 +29,8 @@ struct Asked {
     calls: Calls,
     fetched: Arc<Mutex<Vec<TypeHint>>>,
     actions: Arc<Mutex<Vec<DndAction>>>,
+    /// The requests there had been when the drag was accepted.
+    fetched_before: Arc<Mutex<Option<usize>>>,
     devices: Arc<Mutex<Vec<DeviceEvents>>>,
 }
 
@@ -203,6 +205,8 @@ impl ActiveEventLoop for FakeLoop {
         actions: &[DndAction],
     ) -> Result<(), TransferError> {
         self.asked.actions.lock().unwrap().extend(actions);
+        let fetched = self.asked.fetched.lock().unwrap().len();
+        *self.asked.fetched_before.lock().unwrap() = Some(fetched);
         Ok(())
     }
 }
@@ -419,6 +423,8 @@ fn a_file_drag_is_accepted_when_its_files_are_asked_for() {
     let fetch = || event_loop.fetch_data_transfer(DRAG, &TypeHint::UriList);
     assert!(fetch().is_ok());
     assert_eq!(*asked.actions.lock().unwrap(), copy);
+    let before = *asked.fetched_before.lock().unwrap();
+    assert_eq!(before, Some(0), "accepted first, as an ordinary app does");
     assert!(fetch().is_ok());
     assert_eq!(*asked.actions.lock().unwrap(), copy, "accepted once");
 }

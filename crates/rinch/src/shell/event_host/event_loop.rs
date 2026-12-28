@@ -196,8 +196,9 @@ impl ActiveEventLoop for HostLoop {
     /// rinch asks for nothing else.
     ///
     /// A drag waiting to be accepted is accepted here, in the same turn of the
-    /// event thread and after the request
-    /// ([`Self::set_valid_dnd_actions`]).
+    /// event thread ([`Self::set_valid_dnd_actions`]). First, as an ordinary
+    /// app does it: on Wayland both say which type is wanted, and the last to
+    /// say so counts.
     fn fetch_data_transfer(
         &self,
         id: DataTransferId,
@@ -210,13 +211,12 @@ impl ActiveEventLoop for HostLoop {
             )))?;
         let accepting = self.accepting.take().filter(|(drag, _)| *drag == id);
         self.ask(move |l| {
-            let request = l.fetch_data_transfer(id, &hint);
             if let Some((id, actions)) = accepting
                 && let Err(e) = l.set_valid_dnd_actions(id, &actions)
             {
                 tracing::debug!("the file drag's actions were refused: {e}");
             }
-            request
+            l.fetch_data_transfer(id, &hint)
         })
         .unwrap_or(Err(TransferError::UnknownTransfer(id)))
     }
