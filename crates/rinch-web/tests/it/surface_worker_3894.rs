@@ -102,6 +102,8 @@ async fn expected() -> SurfaceWorkerStatus {
 }
 
 type Got = Rc<RefCell<Vec<WorkerEvent<String>>>>;
+/// A worker and what it told.
+type Made = (SurfaceWorkerHandle<Script>, Got);
 
 /// A worker and its surface, 200×100 at (50, 50).
 struct Page {
@@ -136,7 +138,7 @@ fn page_with(options: SurfaceWorkerOptions) -> Page {
     .unwrap();
     document().body().unwrap().append_child(&host).unwrap();
     let shown = Signal::new(true);
-    let made: Rc<RefCell<Option<(SurfaceWorkerHandle<Script>, Got)>>> = Rc::default();
+    let made: Rc<RefCell<Option<Made>>> = Rc::default();
     let m = made.clone();
     let root = rinch_web::mount_into(
         &host,
