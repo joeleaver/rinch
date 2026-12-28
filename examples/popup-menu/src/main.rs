@@ -101,7 +101,7 @@ fn moving_picture() -> NodeHandle {
         let mut at = 0;
         while hidden.recv_timeout(tick) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
             at = (at + 2) % SIZE.0;
-            for (i, pixel) in pixels.chunks_exact_mut(4).enumerate() {
+            for (i, pixel) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
                 let bar = (i as u32 % SIZE.0).abs_diff(at) < 8;
                 let color = if bar { [255, 210, 60] } else { [40, 60, 130] };
                 pixel[..3].copy_from_slice(&color);
