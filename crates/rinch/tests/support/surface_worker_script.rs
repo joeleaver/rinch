@@ -14,6 +14,8 @@ pub struct Script {
     /// Another frame after each.
     animate: bool,
     color: wgpu::Color,
+    /// The device is destroyed after the next frame.
+    destroy: bool,
     frames: u32,
     /// This one's own: a panic, an end and a start again would lose it.
     messages: u32,
@@ -37,6 +39,7 @@ impl SurfaceWorker for Script {
             cx: cx.clone(),
             animate: false,
             color: wgpu::Color::GREEN,
+            destroy: false,
             frames: 0,
             messages: 0,
         }
@@ -56,6 +59,7 @@ impl SurfaceWorker for Script {
             "animate" => self.animate = true,
             "still" => self.animate = false,
             "blue" => self.color = wgpu::Color::BLUE,
+            "destroy" => self.destroy = true,
             "panic" => panic!("as the script says"),
             _ => {}
         }
@@ -65,6 +69,9 @@ impl SurfaceWorker for Script {
         self.frames += 1;
         assert_eq!((frame.texture.width(), frame.texture.height()), frame.size);
         clear(frame, self.color);
+        if std::mem::take(&mut self.destroy) {
+            frame.device.destroy();
+        }
         let (w, h) = frame.size;
         self.cx.reply(format!(
             "frame {} {w}x{h} device {}",

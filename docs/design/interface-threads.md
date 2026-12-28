@@ -1130,7 +1130,10 @@ guide, and leaves every perf baseline unchanged unless stated.
   (`crates/rinch-web/tests/it/surface_worker_3894.rs`). CI's headless browsers have no
   WebGPU, so there it is the steps in turn that run; how to see the other half is in
   that file.
-- **Done:** `examples/surface-worker` runs unchanged on the desktop and in Chrome.
+- **Done:** `examples/surface-worker` runs unchanged on the desktop, in Chrome and in
+  Firefox (each on a software driver): 120 frames while the interface spins for 2 s.
+- **At exit** an app waits up to a second for a step that is running, so that no thread is
+  inside the GPU driver when the process ends; a step stuck for longer is left behind.
 - **API:** additions only.
 - How it works: `docs/internals/game-engine.md` "Surface workers".
 

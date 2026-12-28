@@ -685,7 +685,9 @@ desktop, the CPU callback's rAF loop unchanged (D6).
   --use-webgpu-adapter=swiftshader` gives an adapter, but SwiftShader loses every device a few
   frames after creation (plain JavaScript too), so the adapter half of
   `render_surface_gpu_1768` fails there; no CI job runs WebGPU until a reliable adapter (a
-  GPU runner) exists. The renewal's GPU-free half is covered without one (above). The
+  GPU runner) exists. (Chrome 159 over a software GL keeps its device while it is
+  drawn with: the options are in `surface_worker_3894.rs`, tried by hand only. After about a
+  second without a frame its GPU process goes, in plain JavaScript too.) The renewal's GPU-free half is covered without one (above). The
   "request a new device" loss path is untested: SwiftShader's loss and `destroy()` both
   report `Destroyed`.
 

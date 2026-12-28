@@ -478,8 +478,8 @@ fn app() -> NodeHandle {
   meanwhile, and the worker keeps its state. Made outside a component, it lives as long as the
   handle. `stop()` ends it.
 - **A panic** ends the worker, not the app: `on_event` gets an `Error`, `status()` is `Ended`, and
-  the last frame stays. (Not on the web when the steps run on the page's thread: a panic there
-  ends the page's instance, as always.)
+  the last frame stays. In a Web Worker what it said is in the browser's console. (Where the steps
+  run on the page's thread a panic ends the page's instance, as always.)
 - **Data** crosses as bytes, so statics and thread-locals are not shared on the web.
 
 | | Where it runs (`status()`) | While the interface is busy |

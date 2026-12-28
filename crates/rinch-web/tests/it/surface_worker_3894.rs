@@ -5,15 +5,24 @@
 //! Which of the two runs depends on the browser, and each test states both
 //! answers. Headless Chrome and Firefox (CI) have no WebGPU adapter: the steps
 //! run in turn, input and messages are heard, and the app is told that no
-//! frame will come. A Chrome with one gives the steps a thread of their own.
+//! frame will come. A browser with one gives the steps a thread of their own.
 //! This package's `webdriver.json` turns no software adapter on, since the
-//! other tests pin what a browser without one does. To see that half, add this
-//! to `webdriver.json` for the run:
+//! other tests pin what a browser without one does. To see that half, point
+//! `WASM_BINDGEN_TEST_WEBDRIVER_JSON` at a file with
 //!
 //! ```text
-//! "goog:chromeOptions": { "args": ["--enable-unsafe-webgpu",
-//!   "--enable-unsafe-swiftshader", "--use-webgpu-adapter=swiftshader"] }
+//! { "goog:chromeOptions": { "args": ["--enable-unsafe-webgpu",
+//!   "--ignore-gpu-blocklist", "--use-angle=gl-egl",
+//!   "--enable-features=Vulkan,VulkanFromANGLE", "--disable-vulkan-surface"] },
+//!   "moz:firefoxOptions": { "prefs": { "dom.webgpu.enabled": true,
+//!   "dom.webgpu.workers.enabled": true, "gfx.webgpu.ignore-blocklist": true } } }
 //! ```
+//!
+//! and set `LIBGL_ALWAYS_SOFTWARE=1` and `VK_DRIVER_FILES` to lavapipe's file, so
+//! that no real GPU is used. Then Chrome 159 has SwiftShader's WebGPU over a
+//! software GL, and Firefox 160 has lavapipe: every test passes in both, on a
+//! thread of its own. (With `--use-webgpu-adapter=swiftshader` alone Chrome takes
+//! the device away after one frame, from plain JavaScript too.)
 //!
 //! The desktop twin of the script is `crates/rinch/src/shell/rinch_runtime/
 //! raw_events_tests/surface_worker_3894.rs`.
@@ -115,6 +124,10 @@ fn page() -> Page {
 }
 
 fn page_with(options: SurfaceWorkerOptions) -> Page {
+    // The tests share a page, whose pointer the last one left where this
+    // surface will be: it would be entered as it mounts.
+    let away = pointer("pointermove", 500.0, 400.0, -1, 0);
+    document().body().unwrap().dispatch_event(&away).unwrap();
     let host: web_sys::HtmlElement = document().create_element("div").unwrap().unchecked_into();
     host.set_attribute(
         "style",
@@ -276,12 +289,20 @@ fn play(page: &Page) {
     let send = |event: &web_sys::Event| {
         canvas.dispatch_event(event).unwrap();
     };
+    // The buttons that are down, which a browser says with every move.
+    let mut held = 0;
     for does in SCRIPT {
         match *does {
             Does::Send(message) => page.worker.send(message.into()),
-            Does::Move(x, y) => send(&pointer("pointermove", x, y, -1, 0)),
-            Does::Press(x, y) => send(&pointer("pointerdown", x, y, 0, 1)),
-            Does::Release(x, y) => send(&pointer("pointerup", x, y, 0, 0)),
+            Does::Move(x, y) => send(&pointer("pointermove", x, y, -1, held)),
+            Does::Press(x, y) => {
+                held = 1;
+                send(&pointer("pointerdown", x, y, 0, held));
+            }
+            Does::Release(x, y) => {
+                held = 0;
+                send(&pointer("pointerup", x, y, 0, held));
+            }
             Does::Wheel(x, y) => {
                 let init = web_sys::WheelEventInit::new();
                 init.set_bubbles(true);
@@ -467,6 +488,28 @@ fn middle(canvas: &web_sys::HtmlCanvasElement) -> Vec<u8> {
     data.data().to_vec()
 }
 
+/// A worker whose device is gone for good draws no more and says so once; it
+/// goes on hearing. (One the browser takes is asked for again: `web_gpu`.)
+#[page_test]
+async fn a_worker_without_its_device_still_hears() {
+    if expected().await != SurfaceWorkerStatus::OwnThread {
+        return; // no device to lose
+    }
+    let p = page();
+    p.wait("a frame", |p| !p.frames().is_empty()).await;
+    p.worker.send("animate".into());
+    p.wait("frames", |p| p.frames().len() > 5).await;
+    p.worker.send("destroy".into());
+    p.wait("the news", |p| !p.errors().is_empty()).await;
+    assert_eq!(p.worker.status(), SurfaceWorkerStatus::NoGpu);
+    let drawn = p.frames().len();
+    p.worker.send("after".into());
+    p.until_heard("message 3 after").await;
+    pause(100).await;
+    assert_eq!(p.frames().len(), drawn);
+    assert_eq!(p.errors().len(), 1, "{:?}", p.errors());
+}
+
 /// Two at once, one of which panics. On its own thread that ends it and no
 /// other. (In turn a panic would end this page's instance, as any does.)
 #[page_test]
@@ -481,11 +524,11 @@ async fn workers_are_apart() {
         a.wait("a's frame", |p| !p.frames().is_empty()).await;
         a.worker.send("panic".into());
         a.wait("the error", |p| !p.errors().is_empty()).await;
-        assert!(
-            a.errors()[0].contains("as the script says"),
-            "{:?}",
-            a.errors()
-        );
+        // What it said is in the console: the page hears of the trap, as from
+        // a `rinch::worker` ("unreachable", in Firefox "unreachable executed").
+        let errors = a.errors();
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(errors[0].starts_with("the worker failed: "), "{errors:?}");
         assert_eq!(a.worker.status(), SurfaceWorkerStatus::Ended);
         a.worker.send("late".into());
         pause(50).await;
