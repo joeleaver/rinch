@@ -4,6 +4,11 @@
 use super::*;
 
 impl RinchRuntime {
+    /// Why the run ended before its main window was made, once.
+    pub(crate) fn take_refused(&mut self) -> Option<crate::RunError> {
+        self.refused.take()
+    }
+
     pub(super) fn new(
         title: &str,
         width: u32,
@@ -90,6 +95,7 @@ impl RinchRuntime {
             windowless_root_warned: false,
             fonts,
             popups: Default::default(),
+            refused: None,
             #[cfg(test)]
             _queue_lock,
         }

@@ -181,10 +181,17 @@ impl RinchApp {
         // key that is theirs alone.
         let raw = crate::raw_input::in_use();
         if raw && self.route_raw_platform_event(&event, window_size, scale_factor) {
+            #[cfg(feature = "windowing")]
+            self.end_injected();
             return match self.settle_raw(window_size, scale_factor) {
                 true => vec![AppAction::RequestRedraw],
                 false => Vec::new(),
             };
+        }
+        #[cfg(feature = "windowing")]
+        if raw && self.raw.routed && self.raw_press_is_elsewhere(&event, window_size, scale_factor)
+        {
+            return vec![AppAction::RequestRedraw];
         }
         let inside = match event {
             PlatformEvent::MouseMove { x, y } => {
@@ -283,6 +290,8 @@ impl RinchApp {
         if self.fire_focus_events() {
             actions.push(AppAction::RequestRedraw);
         }
+        #[cfg(feature = "windowing")]
+        self.end_injected();
         // The shell settles after all it hands on of one window event: between
         // a flushed move and the press that flushed it, the interface's focus
         // is behind the router's.

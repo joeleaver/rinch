@@ -116,6 +116,7 @@ impl PresenterThread {
     /// [`PRESENTER_LIMIT`].
     #[cfg(feature = "debug")]
     pub(crate) fn capture(&self) -> Result<super::picture::Picture, String> {
+        crate::shell::event_host::assert_may_wait();
         let (to, picture) = channel();
         self.mailbox.capture(to);
         picture

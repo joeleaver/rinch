@@ -18,6 +18,8 @@ enum Answer {
     Known,
     /// What the interface last asked for.
     LastAsked,
+    /// Kept for the interface's own loop.
+    Local,
     /// Nothing to answer, or an answer that says only that it was sent.
     Posted,
     /// The window's own answer, waited for.
@@ -49,7 +51,9 @@ window_methods! {
         available_monitors primary_monitor;
     LastAsked: positioner surface_resize_increments is_resizable enabled_buttons is_decorated
         ime_capabilities title;
-    Posted: set_positioner request_redraw pre_present_notify reset_dead_keys set_outer_position
+    // Its own loop delivers the redraw.
+    Local: request_redraw;
+    Posted: set_positioner pre_present_notify reset_dead_keys set_outer_position
         request_surface_size set_min_surface_size set_max_surface_size
         set_surface_resize_increments set_title set_transparent set_blur set_visible
         set_resizable set_enabled_buttons set_minimized set_maximized set_fullscreen
@@ -187,7 +191,7 @@ fn the_list_is_what_the_stand_in_defines() {
 fn what_the_stand_in_knows_it_does_not_ask() {
     let _host = TestHost::start();
     let (window, calls) = stand_in();
-    for answer in [Known, LastAsked, Refused] {
+    for answer in [Known, LastAsked, Local, Refused] {
         for name in methods(answer) {
             call(&*window, name);
             settle();
@@ -389,13 +393,13 @@ fn the_window_goes_with_its_stand_in_on_its_own_thread() {
     let (window, calls) = stand_in();
     let event_thread = ask_event_thread(|_| std::thread::current().id()).unwrap();
     let id = window.id();
-    window.request_redraw();
+    window.set_title("asked");
     drop(window);
     let kept = ask_event_thread(move |side| side.host.window(id).is_some()).unwrap();
     assert!(!kept);
     assert_eq!(
         *calls.lock().unwrap(),
-        [("request_redraw", event_thread), ("drop", event_thread)]
+        [("set_title", event_thread), ("drop", event_thread)]
     );
 }
 

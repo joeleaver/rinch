@@ -10,8 +10,7 @@
 //!
 //! The one exception outside is `softbuffer`, which takes the window itself
 //! as its handle (`softbuffer_renderer`): it draws only where the real window
-//! is, until its surface is made and presented on the event thread (#3893,
-//! stage E4).
+//! is, and is given raw handles taken on the event thread otherwise (#3893).
 
 use peniko::kurbo::Rect;
 use winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize};
@@ -21,7 +20,6 @@ use winit::monitor::MonitorHandle;
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::{Window, WindowAttributes, WindowPositioner};
 
-#[cfg(any(freedesktop, feature = "gpu-renderer"))]
 use super::ask_window;
 use super::facts::HostMonitor;
 #[cfg(freedesktop)]
@@ -114,6 +112,56 @@ pub(crate) fn create_child_window(
 pub(crate) fn new_x11_event_loop() -> Result<EventLoop, EventLoopError> {
     use winit::platform::x11::EventLoopBuilderExtX11;
     EventLoop::builder().with_x11().build()
+}
+
+/// `window`'s raw handles, taken on the event thread for a library that
+/// draws on it from the interface's.
+#[derive(Clone, Copy)]
+pub(crate) struct RawHandles {
+    display: winit::raw_window_handle::RawDisplayHandle,
+    window: RawWindowHandle,
+}
+
+impl RawHandles {
+    /// # Safety
+    ///
+    /// Whoever draws with them must be done before the window is dropped.
+    pub(crate) unsafe fn take(window: &dyn Window) -> Result<Self, String> {
+        struct Sent(RawHandles);
+        // SAFETY: numbers and pointers; where another thread may use them
+        // is the caller's promise. Only Linux and the BSDs have two threads,
+        // and there any may.
+        unsafe impl Send for Sent {}
+        ask_window(window, |window| {
+            use winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle};
+            Ok(Sent(Self {
+                display: window.display_handle().map_err(|e| e.to_string())?.as_raw(),
+                window: window.window_handle().map_err(|e| e.to_string())?.as_raw(),
+            }))
+        })
+        .unwrap_or_else(|gone| Err(gone.to_string()))
+        .map(|sent| sent.0)
+    }
+}
+
+impl winit::raw_window_handle::HasDisplayHandle for RawHandles {
+    fn display_handle(
+        &self,
+    ) -> Result<winit::raw_window_handle::DisplayHandle<'_>, winit::raw_window_handle::HandleError>
+    {
+        // SAFETY: `take`'s contract.
+        Ok(unsafe { winit::raw_window_handle::DisplayHandle::borrow_raw(self.display) })
+    }
+}
+
+impl winit::raw_window_handle::HasWindowHandle for RawHandles {
+    fn window_handle(
+        &self,
+    ) -> Result<winit::raw_window_handle::WindowHandle<'_>, winit::raw_window_handle::HandleError>
+    {
+        // SAFETY: `take`'s contract.
+        Ok(unsafe { winit::raw_window_handle::WindowHandle::borrow_raw(self.window) })
+    }
 }
 
 /// The platform's own event loop, with macOS's activation `policy` when the

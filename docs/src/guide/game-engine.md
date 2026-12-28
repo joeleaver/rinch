@@ -313,6 +313,7 @@ interface paints again.
   (`set_render_callback`, `set_gpu_render_callback`) waits for the interface, which runs it.
 - **Input is not included.** Events still come through the interface thread, and on most desktops a
   window whose interface is stuck is soon called unresponsive.
+  [An interface on its own thread](interface-thread.md) changes both.
 - `is_visible()` is also `false` while the window is minimised or covered, where the system says so.
 - `on_frame_composited` handlers get a copy of each frame after it is shown. They miss frames when
   they are slower than the window (`composited_frames_dropped` in the
@@ -810,9 +811,10 @@ for input in rx.try_iter() {
   onto the surface and trackpad pinches. The interface still hears everything, for
   hover, focus and shortcuts.
 - **Text from an input method** goes to the interface only.
-- **Do not block.** The handler is `Send`, and for now runs on the interface's
-  thread, so a busy interface still delays it. One that takes over 4 ms is logged,
-  once.
+- **Do not block.** The handler is `Send`, and runs on the thread that hears the desktop.
+  With `App::run` that is the interface's too, so a busy interface delays it; with
+  [an interface on its own thread](interface-thread.md) it does not. One that takes
+  over 4 ms is logged, once.
 
 The surface must be shown by a `RenderSurface` component. On Android and in an
 embedded context the stream holds what the host feeds in: one pointer, and the moves

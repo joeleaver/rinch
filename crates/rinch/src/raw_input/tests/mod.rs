@@ -9,6 +9,7 @@
 mod keyboard;
 mod pointer;
 mod slot;
+mod slot_races;
 
 use std::sync::{Arc, Mutex};
 

@@ -92,6 +92,7 @@ mod popups;
 #[cfg(feature = "gpu-renderer")]
 mod presenting;
 mod raw_events;
+pub(super) mod raw_translate;
 mod registered_fonts;
 mod release_watch;
 mod size_limits;
@@ -119,6 +120,8 @@ mod bundled_font_tests;
 mod fake_os_window;
 #[cfg(test)]
 mod layer_drain_2829_tests;
+#[cfg(test)]
+mod layer_refusal_3893_tests;
 #[cfg(test)]
 mod physical_size_tests;
 #[cfg(test)]
@@ -211,6 +214,9 @@ pub struct RinchRuntime {
     fonts: Vec<crate::font::AppFont>,
     /// The popups' state beside the windows (#2552).
     popups: popups::PopupState,
+    /// Why the main window was not made and the run ends (#3893): what the
+    /// run then answers.
+    refused: Option<crate::RunError>,
 
     /// Test builds only (#1733): the lock every test that queues or drains the
     /// process-wide main-thread and native queues holds. Dropping a runtime
@@ -235,6 +241,25 @@ enum WindowRole {
 }
 
 impl RinchRuntime {
+    /// New facts of the window `id`, from the event thread, before the event
+    /// they came with (#3893).
+    pub(crate) fn update_window_facts(
+        &self,
+        id: WindowId,
+        facts: crate::shell::event_host::WindowFacts,
+    ) {
+        let windows = [Some(&self.main), self.devtools.as_ref()];
+        let window = windows
+            .into_iter()
+            .flatten()
+            .chain(self.others.iter())
+            .filter_map(|w| w.window.as_ref())
+            .find(|w| w.window.id() == id);
+        if let Some(window) = window {
+            crate::shell::event_host::update_facts(&*window.window, facts);
+        }
+    }
+
     /// The window winit's `id` names, if it is one of the runtime's.
     fn role_of(&self, id: WindowId) -> Option<WindowRole> {
         let is = |w: &ShellWindow| w.window.as_ref().is_some_and(|w| w.window.id() == id);

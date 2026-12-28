@@ -491,7 +491,7 @@ impl RinchDocument {
                     && hint.difference(RestyleHint::RECASCADE_SELF).is_empty()
                     && !node.inline_style_unmatched.get() =>
             {
-                let rules_from = node.base_style.as_ref().unwrap_or(old);
+                let rules_from = node.base_style.as_ref().map_or(old, |b| &b.style);
                 rules_from
                     .rules
                     .clone()
