@@ -5,8 +5,9 @@ use std::collections::VecDeque;
 use std::io::Read;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::task::{Poll, Waker};
+use std::time::Instant;
 
-use crate::native::{collect_headers, start};
+use crate::native::{Interrupt, collect_headers, open as open_limited, start};
 use crate::{HttpError, Request};
 
 /// Pieces read ahead of the reader. A full queue stops the thread, which stops
@@ -34,6 +35,9 @@ struct Shared {
     state: Mutex<State>,
     /// A piece was taken, or the reader is gone.
     room: Condvar,
+    /// Ends the wait of a request with limits. (Any other ends at its next
+    /// step, within the built-in time limit.)
+    interrupt: Interrupt,
 }
 
 impl Shared {
@@ -54,19 +58,41 @@ impl Shared {
         }
     }
 
-    /// Queue `piece` once there is room. `false` when the reader is gone.
-    fn push(&self, piece: Vec<u8>) -> bool {
-        let state = self
-            .room
-            .wait_while(self.lock(), |s| !s.cancelled && s.pieces.len() >= AHEAD)
-            .unwrap_or_else(PoisonError::into_inner);
-        if state.cancelled {
-            return false;
+    /// Queue `piece` once there is room, which is waited for until `deadline`
+    /// at the latest.
+    fn push(&self, piece: Vec<u8>, deadline: Option<Instant>) -> Pushed {
+        let full = |s: &mut State| !s.cancelled && s.pieces.len() >= AHEAD;
+        let state = match deadline {
+            None => self.room.wait_while(self.lock(), full),
+            Some(deadline) => {
+                let left = deadline.saturating_duration_since(Instant::now());
+                self.room
+                    .wait_timeout_while(self.lock(), left, full)
+                    .map(|(state, _)| state)
+                    .map_err(|e| PoisonError::new(e.into_inner().0))
+            }
         }
+        .unwrap_or_else(PoisonError::into_inner);
+        if state.cancelled {
+            return Pushed::ReaderGone;
+        }
+        let late = state.pieces.len() >= AHEAD;
         drop(state);
+        // One more than there is room for, if late: it did arrive in time.
         self.tell(|s| s.pieces.push_back(piece));
-        true
+        if late {
+            Pushed::TooLate
+        } else {
+            Pushed::Queued
+        }
     }
+}
+
+enum Pushed {
+    Queued,
+    ReaderGone,
+    /// Queued, but the deadline came with the queue still full.
+    TooLate,
 }
 
 pub(super) struct Body(Arc<Shared>);
@@ -79,6 +105,7 @@ impl Drop for Body {
             (std::mem::take(&mut state.pieces), state.waker.take())
         };
         self.0.room.notify_all();
+        self.0.interrupt.give_up();
         drop(left);
     }
 }
@@ -131,7 +158,10 @@ fn run(shared: &Shared, request: Request) -> Result<(), HttpError> {
     if shared.lock().cancelled {
         return Ok(());
     }
-    let response = start(request)?;
+    if request.has_limits() {
+        return run_limited(shared, request);
+    }
+    let response = start(&request)?;
     let head = (response.status().as_u16(), collect_headers(&response));
     shared.tell(|s| s.head = Some(head));
     let mut body = response.into_body().into_reader();
@@ -143,9 +173,30 @@ fn run(shared: &Shared, request: Request) -> Result<(), HttpError> {
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(e) => return Err(HttpError::Body(e.to_string())),
         };
-        if !shared.push(buffer[..read].to_vec()) {
+        if !matches!(shared.push(buffer[..read].to_vec(), None), Pushed::Queued) {
             // Dropping the unread body closes the connection.
             return Ok(());
+        }
+    }
+}
+
+/// [`run`] for a request with limits, whose body keeps them itself. Only the
+/// wait for the reader is left to bound here.
+fn run_limited(shared: &Shared, request: Request) -> Result<(), HttpError> {
+    let mut answer = open_limited(request, shared.interrupt.clone())?;
+    let head = (answer.status, std::mem::take(&mut answer.headers));
+    shared.tell(|s| s.head = Some(head));
+    let mut body = answer.body;
+    let mut buffer = vec![0; PIECE];
+    loop {
+        let read = body.read(&mut buffer)?;
+        if read == 0 {
+            return Ok(());
+        }
+        match shared.push(buffer[..read].to_vec(), Some(body.deadline())) {
+            Pushed::Queued => {}
+            Pushed::ReaderGone => return Ok(()),
+            Pushed::TooLate => return Err(body.too_late()),
         }
     }
 }

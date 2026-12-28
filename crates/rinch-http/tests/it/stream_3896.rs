@@ -2,39 +2,15 @@
 //! coming, one that breaks off, and a request cancelled by a drop. The browser's
 //! half is `rinch-web`'s `document::worker_services_3896`.
 
-use std::future::Future;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::pin::pin;
-use std::sync::{Arc, mpsc};
-use std::task::{Context, Poll, Wake, Waker};
-use std::thread::{JoinHandle, Thread};
+use std::sync::mpsc;
+use std::thread::JoinHandle;
 use std::time::Duration;
 
 use rinch_http::{HttpError, Request, fetch_stream};
 
-struct Unpark(Thread);
-
-impl Wake for Unpark {
-    fn wake(self: Arc<Self>) {
-        self.0.unpark();
-    }
-}
-
-/// Run `future` on this thread. A wake that never comes fails the test.
-fn block_on<F: Future>(future: F) -> F::Output {
-    let mut future = pin!(future);
-    let waker = Waker::from(Arc::new(Unpark(std::thread::current())));
-    let mut cx = Context::from_waker(&waker);
-    let began = std::time::Instant::now();
-    loop {
-        if let Poll::Ready(output) = future.as_mut().poll(&mut cx) {
-            return output;
-        }
-        assert!(began.elapsed() < Duration::from_secs(20), "no wake came");
-        std::thread::park_timeout(Duration::from_secs(20));
-    }
-}
+use crate::support::block_on::block_on;
 
 /// A server for one request, whose headers have been read when `serve` starts.
 fn server<T: Send + 'static>(

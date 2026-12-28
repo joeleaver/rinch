@@ -20,6 +20,7 @@ mod for_memo_733;
 mod for_memo_733_shapes;
 mod handler_task_owner_3027;
 mod handler_task_owner_3030;
+mod http_limits_3937;
 mod image_rendering_mask_2098_2099;
 mod image_sources;
 mod img_onerror_2202;
