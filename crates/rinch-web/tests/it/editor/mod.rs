@@ -5,6 +5,7 @@
 mod editor_blur;
 mod editor_blur_inside_focus_move;
 mod editor_code_block_newline_2993;
+mod editor_finish_composition;
 mod editor_focus_and_reveal;
 mod editor_handler_press_focus;
 mod editor_history_time_940;

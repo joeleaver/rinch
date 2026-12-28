@@ -377,29 +377,3 @@ fn an_app_finishing_it_from_a_key_handler_is_not_written_twice() {
     ime(&mut p.app, ImeEvent::Commit(TEXT.into()));
     assert!(line(&p.a, 0).contains(TEXT), "only one is the late one");
 }
-
-/// An app can tell the user going on typing from the runtime writing out what they
-/// left.
-#[test]
-fn an_edit_that_ends_a_composition_says_whether_the_user_left() {
-    let left_by = |act: fn(&mut Page)| {
-        let mut p = composing();
-        let seen: Rc<RefCell<Vec<bool>>> = Rc::default();
-        let heard = seen.clone();
-        p.a.on_change(move || heard.borrow_mut().push(crate::editor::composition_left()));
-        act(&mut p);
-        idle(&mut p.app);
-        type_key(&mut p.app, "x");
-        assert!(!crate::editor::composition_left());
-        seen.take()
-    };
-    assert_eq!(left_by(|p| press(&mut p.app, 10.0, 10.0)), [true, false]);
-    assert_eq!(left_by(|p| press(&mut p.app, 0.5, 70.0)), [false, false]);
-    assert_eq!(left_by(|p| p.b.focus()), [true]);
-    assert_eq!(
-        left_by(|p| {
-            p.a.finish_composition();
-        }),
-        [false, false]
-    );
-}

@@ -1440,6 +1440,10 @@ nothing focused even when the closing overlay hands focus back to the editor. A
 composition in progress ends with the blur, is committed into the document it was
 begun in, and leaves no preedit behind.
 
+> **Changed:** leaving an editor in the middle of a composition used to drop the text on
+> the desktop. It is committed now, as browsers do, so `on_change` can run as the editor
+> loses the keyboard.
+
 **A composition in progress is in no document.** Its text is drawn over the document
 and written when the composition ends. A press anywhere, the keyboard leaving the editor
 or the window, and the window's close button all end it as a commit, before the app hears
@@ -1448,16 +1452,14 @@ timer, a message) ends it first:
 
 ```rust
 editor.finish_composition();          // the text is in the document, on_change has run
-save(editor.to_html());
+save(node_to_html(&editor.doc()));
 editor.load_html(&next_chapter);
 ```
 
-An app that reacts to typing (hides its toolbars, brings the pane forward) can ask
-`rinch::editor::composition_left()` in `on_change`: `true` when the edit is only the
-runtime writing out a composition the user left.
-
-`finish_composition` answers whether there was one, keeps the keyboard, and does nothing when nothing is
-being composed. `load_doc`/`load_html` over a composition in progress drop its text on
+`finish_composition` answers whether there was one and keeps the keyboard. When nothing
+is being composed it answers `false` and does nothing. On the desktop it inserts the text
+as it is shown and restarts the input method; on the web the browser commits the text, as
+the hidden textarea is blurred and focused again during the call. `load_doc`/`load_html` over a composition in progress drop its text on
 desktop, never carry it into the new document.
 
 All three are **no-ops before the editor is mounted**, and nothing is remembered for the

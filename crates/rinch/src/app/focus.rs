@@ -124,7 +124,7 @@ impl RinchApp {
         // First, as `compositionend` comes before `blur`.
         #[cfg(feature = "windowing")]
         if let Some(editor) = work.composition {
-            crate::editor::while_composition_left(|| editor.finish_composition());
+            editor.finish_composition();
             editor.hide_overlays();
         }
         if let Some((handler_id, value)) = work.input_commit {

@@ -43,8 +43,11 @@ impl EditorHandle {
     /// End a composition in progress as a commit: the text being composed goes into
     /// the document this editor holds **now**, as one ordinary edit
     /// ([`on_change`](Self::on_change) fires), and the platform's input method is
-    /// made to drop it, so it is not delivered a second time. Answers whether a
-    /// composition was in progress; with none, nothing happens.
+    /// made to drop it, so it is not delivered a second time.
+    ///
+    /// Answers whether a composition was in progress. When nothing is being composed,
+    /// or before the editor is mounted, it answers `false` and does nothing: no edit, no
+    /// `on_change`, no change of focus or selection, and the input method is left alone.
     ///
     /// The composing text is in no document until its composition ends, so call
     /// this before reading the document to save it, and before
@@ -54,10 +57,14 @@ impl EditorHandle {
     /// anywhere, for the keyboard leaving the editor or the window, and for the
     /// window closing.
     ///
-    /// - **Desktop** inserts the text on the spot, and restarts the input method
-    ///   at the end of the event-loop turn.
+    /// - **Desktop** (Linux, Windows, macOS) inserts the text on the spot, and
+    ///   restarts the input method at the end of the event-loop turn. The text is the
+    ///   composition as shown: a candidate not yet chosen goes in as it was typed.
+    /// - **Embedded** (`RinchContext`) inserts it the same way; the host restarts its
+    ///   input method by applying what `take_ime_change` answers.
     /// - **Web** has the browser end it (`compositionend`) by blurring and
-    ///   refocusing the editor's capture textarea; the editor keeps the keyboard.
+    ///   refocusing the editor's capture textarea, during the call; the text is what
+    ///   the browser commits, and the editor keeps the keyboard.
     ///
     /// Call it with no signal or model borrow held: it runs the app's hooks.
     pub fn finish_composition(&self) -> bool {
