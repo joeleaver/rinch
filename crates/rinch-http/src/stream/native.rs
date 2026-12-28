@@ -2,12 +2,11 @@
 //! short queue between it and the reader.
 
 use std::collections::VecDeque;
-use std::io::Read;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::task::{Poll, Waker};
 use std::time::Instant;
 
-use crate::native::{Interrupt, body_error, collect_headers, open as open_limited, start};
+use crate::native::{Interrupt, open as open_request};
 use crate::{HttpError, Request};
 
 /// Pieces read ahead of the reader. A full queue stops the thread, which stops
@@ -153,36 +152,13 @@ impl Drop for Ending {
     }
 }
 
+/// Send the request and queue its body, which keeps the limits itself. Only the
+/// wait for the reader is left to bound here.
 fn run(shared: &Shared, request: Request) -> Result<(), HttpError> {
     if shared.lock().cancelled {
         return Ok(());
     }
-    if request.has_limits() {
-        return run_limited(shared, request);
-    }
-    let response = start(&request, shared.interrupt.clone())?;
-    let head = (response.status().as_u16(), collect_headers(&response));
-    shared.tell(|s| s.head = Some(head));
-    let mut body = response.into_body().into_reader();
-    let mut buffer = vec![0; PIECE];
-    loop {
-        let read = match body.read(&mut buffer) {
-            Ok(0) => return Ok(()),
-            Ok(read) => read,
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(e) => return Err(body_error(e)),
-        };
-        if !matches!(shared.push(buffer[..read].to_vec(), None), Pushed::Queued) {
-            // Dropping the unread body closes the connection.
-            return Ok(());
-        }
-    }
-}
-
-/// [`run`] for a request with limits, whose body keeps them itself. Only the
-/// wait for the reader is left to bound here.
-fn run_limited(shared: &Shared, request: Request) -> Result<(), HttpError> {
-    let mut answer = open_limited(request, shared.interrupt.clone())?;
+    let mut answer = open_request(request, shared.interrupt.clone())?;
     let head = (answer.status, std::mem::take(&mut answer.headers));
     shared.tell(|s| s.head = Some(head));
     let mut body = answer.body;
@@ -194,6 +170,7 @@ fn run_limited(shared: &Shared, request: Request) -> Result<(), HttpError> {
         }
         match shared.push(buffer[..read].to_vec(), body.deadline()) {
             Pushed::Queued => {}
+            // Dropping the unread body closes the connection.
             Pushed::ReaderGone => return Ok(()),
             Pushed::TooLate => return Err(HttpError::TimedOut),
         }

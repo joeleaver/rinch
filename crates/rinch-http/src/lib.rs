@@ -39,11 +39,6 @@
 //! [`public_addresses_only`](Request::public_addresses_only) **is not a
 //! protection**: read there what it can and cannot do.
 //!
-//! Natively a redirect to an address that cannot be parsed, such as
-//! `http://1.2.3.256/`, is an error for a request with any limit set, but
-//! without one it still panics on the thread that sends the request, and
-//! [`fetch`] and [`fetch_async`] never answer (issue #3941).
-//!
 //! # Example
 //!
 //! ```ignore
@@ -418,8 +413,9 @@ impl Request {
         self
     }
 
-    /// Whether any of the four limits is set. Without one `ureq`, or
-    /// the browser, follows the redirects.
+    /// Whether any of the four limits is set. Without one the browser follows
+    /// the redirects.
+    #[cfg(target_arch = "wasm32")]
     fn has_limits(&self) -> bool {
         self.redirects == Redirects::Refuse
             || self.timeout.is_some()

@@ -20,7 +20,7 @@
 //!   system gives up (about two minutes on Linux).
 //! - The connection of a request with a deadline or for public addresses only is
 //!   never put in the agent's pool, and the request takes none from it
-//!   (`limited.rs` asks for that): a pooled connection was made with no check.
+//!   (`exchange.rs` asks for that): a pooled connection was made with no check.
 
 use std::cell::RefCell;
 use std::fmt;

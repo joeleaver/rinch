@@ -768,21 +768,23 @@ refused, and an app leaves it out with `is_worker()`.
   is called outside the lock. The end is told by a drop guard, so a panic there is
   an error and not a wait for ever.
 - **A request's limits** (#3937: `redirects`, `timeout`, `max_response_bytes`,
-  `public_addresses_only`). Without any, `ureq` follows the redirects itself;
-  the connections are ours either way. `public_addresses_only` is a security
+  `public_addresses_only`). Natively every request takes
+  the same path, with limits or without. `public_addresses_only` is a security
   boundary: read `rinch-http/src/address.rs` and `src/native/dial.rs` whole
   before changing either, and `ureq`'s changes before raising the end of its
   version range (both rest on `ureq::unversioned`). Run the crate's tests with
   the first and the last version of the range (`cargo update -p ureq --precise
   …`).
-  - *Native*, `src/native/limited.rs`: redirects are followed there, one `ureq`
-    request per step with `max_redirects(0)`, on the same agents, so the cookies
-    are shared (a jar cannot be copied: it does not tell a cookie's host).
-    Each address is parsed first, because `ureq`'s jar panics on one that `url`
-    refuses (`http://1.2.3.256/`). A request without limits has its own
-    address parsed too, but still panics on one in a `Location` (#3941):
-    `ureq` reads the next address's cookies before it calls our resolver or
-    connector, and its middleware runs once, not per redirect.
+  - *Native*, `src/native/exchange.rs`: redirects are followed there, one `ureq`
+    request per step (the agents have `max_redirects(0)`), on the same agents,
+    so the cookies are shared (a jar cannot be copied: it does not tell a
+    cookie's host). Each address is parsed first, because `ureq`'s jar panics on
+    one that `url` refuses (`http://1.2.3.256/`, #3941). Left to `ureq`, a
+    `Location` could not be: it reads the next address's cookies before it calls
+    our resolver or connector, and its middleware runs once, not per redirect.
+    The body of a redirect is read if it is short, so that its connection is
+    used again. A request gets settings of its own only if it needs them: one
+    that has them does not keep its TLS session for the next.
   - *What a request without `timeout` has* (#3889, `Patience` in `times.rs`): 30
     seconds to look a name up, 30 to connect, 300 for each wait after that, and
     no total; no size limit either (#3885: `Body::read_to_vec` stops at 10 MB,

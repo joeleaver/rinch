@@ -1,15 +1,11 @@
-//! A request with limits: [`Request::redirects`], [`Request::timeout`],
-//! [`Request::max_response_bytes`], [`Request::public_addresses_only`].
+//! One request with its redirects and its limits: [`Request::redirects`],
+//! [`Request::timeout`], [`Request::max_response_bytes`],
+//! [`Request::public_addresses_only`].
 //!
-//! It runs on the same agents as any other request, so it shares their cookies.
-//! What differs:
-//!
-//! - Redirects are followed here and not by `ureq`, one request per step, by the
-//!   same rules, except that a `Host` header meant for the first server is not
-//!   sent to the next. (`ureq` before 3.4.2 also takes a `Location` of
-//!   `//host/path` for a path.) Each address is thus read before it is used:
-//!   `ureq` panics on one its cookie jar cannot parse (`http://1.2.3.256/`),
-//!   which a server could send as a `Location`.
+//! - Redirects are followed here and not by `ureq`, one request per step, by its
+//!   rules, which are curl's. Each address is thus read before it is used: `ureq`
+//!   panics on one its cookie jar cannot parse (`http://1.2.3.256/`), which a
+//!   server could send as a `Location` (#3941).
 //! - With a time limit or public addresses only, each step has a connection of
 //!   its own (`dial.rs`).
 //! - The body is counted as it is handed over, after decompression.
@@ -30,8 +26,12 @@ use crate::{HttpError, Method, Redirects, Request, Response};
 /// `Duration::MAX` would pass.
 const LONGEST: Duration = Duration::from_secs(365 * 24 * 60 * 60);
 
-/// Redirects followed before giving up, as `ureq` counts them.
+/// Redirects followed before giving up, as many as `ureq` would.
 const MAX_REDIRECTS: usize = 10;
+
+/// The longest body of a redirect that is read, so that its connection can be
+/// used again. It is a sentence, if anything.
+const REDIRECT_BODY: u64 = 16 * 1024;
 
 /// One step of a request: the request itself, or a redirect followed.
 pub(super) struct Hop {
@@ -44,21 +44,21 @@ impl Hop {
         &self,
         builder: ureq::RequestBuilder<Any>,
     ) -> ureq::RequestBuilder<Any> {
+        if !self.dial.is_apart() {
+            // As the agent has it. `ureq` keeps the TLS sessions to resume only
+            // for requests with no settings of their own.
+            return builder;
+        }
         let mut config = builder
             .config()
-            // Any redirect comes back as an answer.
-            .max_redirects(0)
-            .max_redirects_will_error(false)
-            .timeout_global(self.clock.left());
+            .timeout_global(self.clock.left())
+            // No connection is young enough to be taken from the pool, where
+            // they were made with no check and no deadline.
+            .max_idle_age(Duration::ZERO);
         if self.dial.public_only {
             // Without this the environment's proxy would look the name up and
             // connect in our place.
             config = config.proxy(None);
-        }
-        if self.dial.is_apart() {
-            // No connection is young enough to be taken from the pool, where
-            // they were made with no check and no deadline.
-            config = config.max_idle_age(Duration::ZERO);
         }
         config.build()
     }
@@ -94,7 +94,7 @@ impl Clock {
 pub(crate) struct Answer {
     pub(crate) status: u16,
     pub(crate) headers: Vec<(String, String)>,
-    pub(crate) body: LimitedBody,
+    pub(crate) body: AnswerBody,
 }
 
 pub(super) fn fetch(request: Request) -> Result<Response, HttpError> {
@@ -132,14 +132,13 @@ pub(crate) fn open(mut request: Request, interrupt: Interrupt) -> Result<Answer,
     loop {
         let url = checked_url(&request.url)?;
         hop.clock.check()?;
-        let response = dialling(hop.dial.clone(), || {
-            start_with(&agent, &request, Some(&hop))
-        })
-        .map_err(|e| match e {
-            ureq::Error::Other(e) if e.is::<NotPublic>() => HttpError::AddressNotAllowed,
-            e if hop.clock.is_timeout(&e) => HttpError::TimedOut,
-            e => map_ureq_error(e),
-        })?;
+        let response = dialling(hop.dial.clone(), || start_with(&agent, &request, &hop)).map_err(
+            |e| match e {
+                ureq::Error::Other(e) if e.is::<NotPublic>() => HttpError::AddressNotAllowed,
+                e if hop.clock.is_timeout(&e) => HttpError::TimedOut,
+                e => map_ureq_error(e),
+            },
+        )?;
         // What `ureq` would follow: any 3xx but 304.
         let status = response.status();
         if status.is_redirection() && status != StatusCode::NOT_MODIFIED {
@@ -154,7 +153,10 @@ pub(crate) fn open(mut request: Request, interrupt: Interrupt) -> Result<Answer,
                     }
                     followed += 1;
                     let to = redirected_url(&url, response.headers())?;
-                    redirect(&mut request, status, to)?;
+                    redirect(&mut request, status, &url, to)?;
+                    if !hop.dial.is_apart() {
+                        finish(response);
+                    }
                     continue;
                 }
             }
@@ -162,7 +164,7 @@ pub(crate) fn open(mut request: Request, interrupt: Interrupt) -> Result<Answer,
         return Ok(Answer {
             status: status.as_u16(),
             headers: collect_headers(&response),
-            body: LimitedBody {
+            body: AnswerBody {
                 reader: response.into_body().into_reader(),
                 left: request.max_response_bytes,
                 passed: false,
@@ -179,7 +181,16 @@ pub(super) fn checked_url(url: &str) -> Result<Url, HttpError> {
     Url::parse(&uri.to_string()).map_err(|e| invalid(&e))
 }
 
-fn redirected_url(from: &Url, headers: &HeaderMap) -> Result<String, HttpError> {
+/// Read the body of a redirect if it is a short one, for its connection to go
+/// back to the pool. Whatever goes wrong, the next step has another.
+fn finish(response: ureq::http::Response<ureq::Body>) {
+    let body = response.into_body();
+    if body.content_length().is_some_and(|l| l <= REDIRECT_BODY) {
+        let _ = std::io::copy(&mut body.into_reader(), &mut std::io::sink());
+    }
+}
+
+fn redirected_url(from: &Url, headers: &HeaderMap) -> Result<Url, HttpError> {
     let location = headers
         .get_all(LOCATION)
         .iter()
@@ -189,14 +200,18 @@ fn redirected_url(from: &Url, headers: &HeaderMap) -> Result<String, HttpError> 
         .to_str()
         .ok()
         .and_then(|location| from.join(location).ok());
-    to.map(String::from)
-        .ok_or_else(|| HttpError::Network(format!("redirected to a bad address: {location:?}")))
+    to.ok_or_else(|| HttpError::Network(format!("redirected to a bad address: {location:?}")))
 }
 
 /// Turn `request` into the one a redirect asks for, by `ureq`'s rules, which
 /// are curl's: a 307 or 308 keeps the method, and is not followed with one that
 /// changes something; any other becomes a `GET` without a body.
-fn redirect(request: &mut Request, status: StatusCode, to: String) -> Result<(), HttpError> {
+fn redirect(
+    request: &mut Request,
+    status: StatusCode,
+    from: &Url,
+    to: Url,
+) -> Result<(), HttpError> {
     if matches!(
         status,
         StatusCode::TEMPORARY_REDIRECT | StatusCode::PERMANENT_REDIRECT
@@ -204,20 +219,29 @@ fn redirect(request: &mut Request, status: StatusCode, to: String) -> Result<(),
     {
         return Err(map_ureq_error(ureq::Error::RedirectFailed));
     }
+    // What was meant for the first server, or belongs to the body left behind.
+    // The cookie jar adds what is the next one's.
+    let same_server =
+        (from.host(), from.port_or_known_default()) == (to.host(), to.port_or_known_default());
+    let bodyless = request.method != Method::Get;
+    request.headers.retain(|(name, _)| {
+        let name = name.to_ascii_lowercase();
+        match name.as_str() {
+            "authorization" | "cookie" | "content-length" => false,
+            "host" => same_server,
+            "content-type" | "content-encoding" | "content-language" | "content-location"
+            | "transfer-encoding" | "expect" => !bodyless,
+            _ => true,
+        }
+    });
     request.method = Method::Get;
     request.body = None;
-    request.url = to;
-    // What was meant for the first server. The cookie jar adds what is the
-    // next one's.
-    const DROPPED: [&str; 4] = ["authorization", "cookie", "content-length", "host"];
-    request
-        .headers
-        .retain(|(name, _)| !DROPPED.iter().any(|d| name.eq_ignore_ascii_case(d)));
+    request.url = to.into();
     Ok(())
 }
 
 /// A body that ends in an error once it passes its size or its time.
-pub(crate) struct LimitedBody {
+pub(crate) struct AnswerBody {
     reader: ureq::BodyReader<'static>,
     /// Bytes that may still come. Counted here, after decompression.
     left: Option<u64>,
@@ -226,7 +250,7 @@ pub(crate) struct LimitedBody {
     clock: Clock,
 }
 
-impl LimitedBody {
+impl AnswerBody {
     /// The next bytes, or `0` at the end. All that is allowed is handed over
     /// before [`HttpError::TooLarge`] says that there was more.
     pub(crate) fn read(&mut self, buffer: &mut [u8]) -> Result<usize, HttpError> {

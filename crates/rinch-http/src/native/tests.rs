@@ -332,13 +332,7 @@ fn dropping_a_stream_ends_its_wait_for_a_name() {
         let interrupt = Interrupt::default();
         let (tx, rx) = std::sync::mpsc::channel();
         let i = interrupt.clone();
-        std::thread::spawn(move || {
-            let failed = match request.timeout {
-                Some(_) => open(request, i).is_err(),
-                None => start(&request, i).is_err(),
-            };
-            tx.send(failed)
-        });
+        std::thread::spawn(move || tx.send(open(request, i).is_err()));
         let waits = rx.recv_timeout(Duration::from_millis(300));
         assert!(waits.is_err(), "positive control: it is waiting");
         interrupt.give_up();
@@ -444,16 +438,15 @@ fn an_address_the_cookie_jar_cannot_read_is_an_error() {
         body(limited(url)),
         Err(HttpError::InvalidRequest(_))
     ));
-    // Without a limit as well, but only here and not in a `Location` (#3941).
     assert!(matches!(
         body(Request::get(url)),
         Err(HttpError::InvalidRequest(_))
     ));
+    // In a `Location` too (#3941).
     let server = Server::answering(move |_| redirect_to(url));
-    assert!(matches!(
-        body(limited(&server.url("/"))),
-        Err(HttpError::Network(_))
-    ));
+    for request in [limited(&server.url("/")), Request::get(server.url("/"))] {
+        assert!(matches!(body(request), Err(HttpError::Network(_))));
+    }
     let refused = limited(&server.url("/")).redirects(Redirects::Refuse);
     assert_eq!(body(refused), Err(HttpError::Redirected));
 }

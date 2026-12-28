@@ -15,8 +15,8 @@
 //! handle, a `Signal`).
 
 mod dial;
+mod exchange;
 mod interrupt;
-mod limited;
 #[cfg(test)]
 mod test_net;
 #[cfg(test)]
@@ -25,17 +25,14 @@ mod test_tls;
 mod tests;
 mod times;
 
-use std::io::Read;
 use std::sync::OnceLock;
 
 use rinch_core::{HostThread, park_main_callback, resume_main_callback};
 
 use crate::{Credentials, HttpCallback, HttpError, Method, Request, Response};
-use dial::{Dial, dialling};
+use exchange::Hop;
+pub(crate) use exchange::open;
 pub(crate) use interrupt::Interrupt;
-pub(crate) use limited::open;
-use limited::{Hop, checked_url};
-use times::Patience;
 
 /// Issue `request` off the calling thread and deliver the result to `on_done` on
 /// the main (UI) thread.
@@ -69,10 +66,7 @@ pub fn fetch(request: Request, on_done: impl HttpCallback) {
 /// [`Request::max_response_bytes`] limits it: set that for a server that is not
 /// trusted. [`Request::timeout`] says what time a request has.
 pub fn fetch_blocking(request: Request) -> Result<Response, HttpError> {
-    if request.has_limits() {
-        return limited::fetch(request);
-    }
-    do_request(request)
+    exchange::fetch(request)
 }
 
 /// Clear the shared agent's cookie jar — e.g. on logout / session reset.
@@ -123,79 +117,30 @@ fn agent_config() -> ureq::config::Config {
         // Do NOT treat non-2xx as an error: a 404/500 with a body round-trips into
         // `Ok(Response { .. })` so callers can read error JSON out of 4xx/5xx bodies.
         .http_status_as_error(false)
+        // A redirect comes back as an answer: `exchange.rs` follows it.
+        .max_redirects(0)
+        .max_redirects_will_error(false)
         // No time limit of `ureq`'s: `dial.rs` has those of every request.
         .build()
 }
 
-/// Issue `request`, which has no limits, and return once the status and headers
-/// are in; the body is read from the answer. `interrupt` ends it.
-///
-/// The address is parsed first: `ureq` panics on one its cookie jar cannot
-/// parse. It still does on one that a redirect leads to (#3941): it reads the
-/// cookies for that before it calls anything of ours.
-pub(crate) fn start(
-    request: &Request,
-    interrupt: Interrupt,
-) -> Result<ureq::http::Response<ureq::Body>, HttpError> {
-    checked_url(&request.url)?;
-    let dial = Dial {
-        deadline: None,
-        public_only: false,
-        patience: Patience::for_request(&request.url),
-        interrupt,
-    };
-    let agent = agent_for(request.credentials);
-    dialling(dial, || start_with(&agent, request, None)).map_err(map_ureq_error)
-}
-
-/// The error for a body that broke off.
-pub(crate) fn body_error(e: std::io::Error) -> HttpError {
-    HttpError::Body(ureq::Error::from(e).to_string())
-}
-
-fn do_request(request: Request) -> Result<Response, HttpError> {
-    let response = start(&request, Interrupt::default())?;
-
-    let status = response.status().as_u16();
-
-    let headers = collect_headers(&response);
-
-    // Not `Body::read_to_vec`, which stops at 10 MB.
-    let mut body = Vec::new();
-    response
-        .into_body()
-        .into_reader()
-        .read_to_end(&mut body)
-        .map_err(body_error)?;
-
-    Ok(Response {
-        status,
-        headers,
-        body,
-    })
-}
-
-/// Send `request` with `agent`. `hop` is given for one step of a request with
-/// limits.
+/// Send `request` with `agent`, as the step `hop`.
 fn start_with(
     agent: &ureq::Agent,
     request: &Request,
-    hop: Option<&Hop>,
+    hop: &Hop,
 ) -> Result<ureq::http::Response<ureq::Body>, ureq::Error> {
     let url = request.url.as_str();
 
     fn prepare<Any>(
         mut builder: ureq::RequestBuilder<Any>,
         headers: &[(String, String)],
-        hop: Option<&Hop>,
+        hop: &Hop,
     ) -> ureq::RequestBuilder<Any> {
         for (k, v) in headers {
             builder = builder.header(k, v);
         }
-        match hop {
-            Some(hop) => hop.configure(builder),
-            None => builder,
-        }
+        hop.configure(builder)
     }
 
     // `get`/`delete` produce a bodyless builder (`.call()`); `post`/`put`/`patch`
@@ -223,7 +168,7 @@ fn start_with(
     }
 }
 
-pub(crate) fn collect_headers<B>(response: &ureq::http::Response<B>) -> Vec<(String, String)> {
+fn collect_headers<B>(response: &ureq::http::Response<B>) -> Vec<(String, String)> {
     response
         .headers()
         .iter()

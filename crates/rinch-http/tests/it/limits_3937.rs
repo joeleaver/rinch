@@ -108,9 +108,9 @@ fn an_answer_that_leads_nowhere_is_not_a_redirect() {
     );
 }
 
-/// A request with limits follows redirects by itself: it must do as one without.
+/// By curl's rules, whatever the limits.
 #[test]
-fn redirects_are_followed_as_without_limits() {
+fn redirects_are_followed_alike_with_and_without_limits() {
     let server = Server::answering(|head| {
         let line = head.lines().next().unwrap();
         let (method, rest) = line.split_once(' ').unwrap();
@@ -156,16 +156,92 @@ fn redirects_are_followed_as_without_limits() {
                 Err(HttpError::Network(_)) => Err("network"),
                 Err(e) => panic!("{e}"),
             };
-            let case = format!("{} {path}", request.method.as_str());
-            let plain = said(request.clone());
-            for limited in [
+            let method = request.method.as_str();
+            let keeps_the_method = matches!(path, "307" | "308");
+            let follows = path.starts_with('3') && (method == "GET" || !keeps_the_method);
+            let expected = if follows {
+                {
+                    let method = method.to_ascii_lowercase();
+                    Ok((200, format!("get /end?{method} http/1.1\nx-kept: yes")))
+                }
+            } else {
+                Err("network")
+            };
+            for request in [
+                request.clone(),
                 request.clone().max_response_bytes(1000),
                 request.clone().timeout(Duration::from_secs(20)),
             ] {
-                assert_eq!(said(limited), plain, "{case}");
+                assert_eq!(said(request), expected, "{method} {path}");
             }
         }
     }
+}
+
+/// What a header says of the body goes with the body, and a `Host` for one
+/// server does not reach another.
+#[test]
+fn a_redirect_leaves_the_headers_behind_that_no_longer_hold() {
+    let answered = |head: &str| {
+        let head = head.to_ascii_lowercase();
+        let of = |name: &str| head.contains(&format!("\r\n{name}: "));
+        let host = head.contains("\r\nhost: first.example\r\n");
+        format!("{} {} {host}", of("content-type"), of("x-kept"))
+    };
+    let other = Server::answering(move |head| answer("200 OK", answered(head).as_bytes()));
+    let there = other.url("/");
+    let server = Server::answering(move |head| match head.split(' ').nth(1).unwrap() {
+        "/here" => redirect_to("/end"),
+        "/there" => redirect_to(&there),
+        _ => answer("200 OK", answered(head).as_bytes()),
+    });
+    for (path, new, expected) in [
+        (
+            "/here",
+            Request::get as fn(String) -> Request,
+            "true true true",
+        ),
+        ("/here", Request::post, "false true true"),
+        ("/there", Request::get, "true true false"),
+        ("/there", Request::post, "false true false"),
+    ] {
+        let request = new(server.url(path))
+            .header("Content-Type", "text/plain")
+            .header("X-Kept", "yes")
+            .header("Host", "first.example");
+        for request in [request.clone(), request.max_response_bytes(1000)] {
+            assert_eq!(every_way(request).unwrap().text(), expected, "{path}");
+        }
+    }
+}
+
+/// A server names an address nobody can read (#3941). `ureq` would panic on it,
+/// on the thread that sends the request, and `fetch` never answer.
+#[test]
+fn a_redirect_to_an_address_that_cannot_be_read_is_an_error() {
+    let server = Server::answering(|_| redirect_to("http://1.2.3.256/"));
+    let get = Request::get(server.url("/"));
+    for request in [get.clone(), get.max_response_bytes(1000)] {
+        let e = every_way(request).unwrap_err();
+        assert!(matches!(e, HttpError::Network(_)), "{e:?}");
+    }
+}
+
+/// The body of a redirect is read to its end, unless it is a long one.
+#[test]
+fn a_followed_redirect_keeps_its_connection() {
+    let server = Server::answering(|head| match head.split(' ').nth(1).unwrap() {
+        "/short" => answer("302 Found\r\nLocation: /end", b"moved"),
+        "/long" => answer("302 Found\r\nLocation: /end", &vec![b'x'; 1 << 20]),
+        _ => answer("200 OK", b"end"),
+    });
+    let get = |path| {
+        fetch_blocking(Request::get(server.url(path)))
+            .unwrap()
+            .text()
+    };
+    assert_eq!((get("/short").as_str(), server.connections()), ("end", 1));
+    assert_eq!((get("/long").as_str(), server.connections()), ("end", 2));
 }
 
 /// Neither the body is sent on nor its length, for which the server would wait.

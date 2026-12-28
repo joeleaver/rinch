@@ -115,6 +115,10 @@ other than `GET`:
 | 303 | `GET` without the body | the same |
 | 307, 308 | not followed: a `Network` error | the same method and body |
 
+Natively the next request leaves out an `Authorization` or `Cookie` header the
+app set (the shared cookies are the right ones for each address), the headers
+that describe a body it no longer has, and a `Host` meant for another server.
+
 ### Limits on a request
 
 An app that sends a request for content it did not write (a plug-in, a script,
@@ -167,12 +171,6 @@ every name with an address from `198.18.0.0/15`.
 The error says more than untrusted content should know: `AddressNotAllowed` for
 a name that exists on the user's network, `Network` for one that does not. Give
 such content one error for both.
-
-Natively a redirect to an address that cannot be parsed, such as
-`http://1.2.3.256/`, is an error for a request with any limit set, but without
-one it still panics on the thread that sends the request, and `fetch` and
-`fetch_async` never answer
-([#3941](https://github.com/joeleaver/rinch/issues/3941)).
 
 Cookies are not part of this: natively a request without `Credentials::Omit`
 sends and keeps the cookies all of the app's requests share.
