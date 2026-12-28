@@ -31,11 +31,12 @@ pub(crate) struct AlignWidth {
 /// in a box made to hold it.
 ///
 /// 1/1024px is 16 steps in a row of boxes under 1024px wide and two under
-/// 8192px, and past that two steps of `width` itself. It stays far below
-/// 1/64px, the unit Chrome lays out in and so the least overflow it can cut
-/// at: a declared width that much too narrow still cuts and still wraps.
-pub(super) fn fit_noise(width: f32) -> f32 {
-    (width.abs() * 2.0 * f32::EPSILON).max(1.0 / 1024.0)
+/// 8192px; past that it is two steps of `width` itself, up to 1/128px. It
+/// stays below 1/64px, the unit Chrome lays out in and so the least overflow
+/// it can cut at: a declared width that much too narrow still cuts and still
+/// wraps.
+pub(crate) fn fit_noise(width: f32) -> f32 {
+    (width.abs() * 2.0 * f32::EPSILON).clamp(1.0 / 1024.0, 1.0 / 128.0)
 }
 
 /// What `break_lines_hanging_spaces` had to do to one layout, for the
@@ -189,7 +190,10 @@ pub(crate) fn break_lines_hanging_spaces<'p>(
         // twice, and every width but this one is used as it was given.
         if let Some(max) = max_width.filter(|max| max.is_finite()) {
             let room = max + fit_noise(max);
-            if layout.break_fit_range().1 <= room {
+            // Spaces hung in part pin the range to `max` itself: nothing was
+            // turned away there.
+            let next = layout.break_fit_range().1;
+            if next > max && next <= room {
                 layout.break_all_lines(Some(room));
                 max_width = Some(room);
             }

@@ -298,6 +298,71 @@ fn a_label_of_inline_elements_and_a_clamped_one_stay_whole() {
     }
 }
 
+/// Beside a float of its own the text has the box's width less the float's:
+/// the box was sized to hold both, on one line.
+#[test]
+fn a_label_beside_its_own_float_stays_on_its_line() {
+    let mut wrong = Vec::new();
+    for side in ["left", "right"] {
+        for size in FONT_SIZES {
+            for spacing in SPACINGS {
+                let mut d = doc();
+                let body = d.body();
+                let mut texts = Vec::new();
+                for label in LABELS {
+                    let style = format!("font-size: {size}px; letter-spacing: {spacing}");
+                    let row = element(&mut d, body, "", &style);
+                    let style = "display: inline-block; padding: 0 9.6px";
+                    let holder = element(&mut d, row, "label", style);
+                    let style = format!("float: {side}; width: 15.3px; height: 10px");
+                    element(&mut d, holder, "", &style);
+                    let t = text(&mut d, holder, label);
+                    texts.push((t, format!("{side}: `{label}` {size}px, spacing {spacing}")));
+                }
+                d.resolve_layout(800.0, 600.0);
+                for (t, what) in texts {
+                    let p = painted(&d, t);
+                    if p.cut.is_some() || p.lines != 1 || p.height > 20.0 {
+                        wrong.push(format!("{what}: {p:?}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// Preserved spaces that hang past the box are no overflow: the line ends at
+/// the box's edge, to within the rounding of its sum.
+#[test]
+fn a_label_whose_preserved_spaces_hang_is_not_cut() {
+    let mut wrong = Vec::new();
+    for size in FONT_SIZES {
+        for spacing in SPACINGS {
+            let mut d = doc();
+            let body = d.body();
+            let mut texts = Vec::new();
+            for label in LABELS {
+                let style = format!(
+                    "font-size: {size}px; letter-spacing: {spacing}; white-space: pre-wrap; \
+                     width: 71.95541px"
+                );
+                let holder = element(&mut d, body, "label", &style);
+                let t = text(&mut d, holder, &format!("{label}{}", " ".repeat(80)));
+                texts.push((t, format!("`{label}` {size}px, spacing {spacing}")));
+            }
+            d.resolve_layout(800.0, 600.0);
+            for (t, what) in texts {
+                let p = painted(&d, t);
+                if p.cut.is_some() {
+                    wrong.push(format!("{what}: {p:?}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// The allowance hides no real overflow: a box narrower than its text by
 /// Chrome's smallest unit, or by a quarter of it, cuts the label, and wraps
 /// one that may wrap; one as wide as the text does neither.

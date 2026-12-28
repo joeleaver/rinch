@@ -237,7 +237,7 @@ pub(super) fn hang_pass<'p>(
                                 placed_after_content |= at.advance > 0.01;
                             }
                             if let Some(bands) = &bands {
-                                let (x, room) = bands.room(top, top, full);
+                                let (x, room) = bands.room_to_break(top, top, full);
                                 max = room;
                                 for state in [breaker.state_mut(), &mut line_start] {
                                     state.set_line_x(x);
