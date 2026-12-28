@@ -180,6 +180,8 @@ impl RinchApp {
     ) {
         // Apply deferred scroll-into-view now that layout is fresh
         self.apply_scroll_into_view();
+        // …and the smooth scrolls that waited for it.
+        self.start_smooth_scroll_requests(doc);
 
         // New-editor block virtualization (design A3, phase 2): cache measured
         // heights and re-verify the materialized range with fresh positions, re

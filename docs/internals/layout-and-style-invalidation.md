@@ -321,7 +321,9 @@ figures that came out the size they were (72 clocks ticking: 3.4 ms a frame,
   through the root compute's own measure closure and compares every answer
   exactly. All equal: nothing is marked, the resolve takes the text-only path
   (`layout_engine/text_only.rs`), which rebuilds the roots' lines at the sizes
-  they have and clamps scroll offsets (`text_writes_cut_off`). Any different:
+  they have and clamps scroll offsets (`text_writes_cut_off`); a leaf that no
+  root holds (a flex item's own text) leaves the paint-only path, which clamps
+  too (#3928). Any different:
   the leaf is marked dirty, `layout_dirty` set, and the compute runs
   (`text_writes_relaid_out`). The answers the check took go into the leaf's
   cache and log (`LayoutTree::seed_measures`), and its root's sizes are kept

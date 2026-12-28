@@ -1,8 +1,7 @@
-//! Scroll fix-ups after layout: a value-changed `<textarea>`'s extent, and the
-//! clamp that holds every scroll container's offset inside its range.
+//! A `<textarea>`'s scroll extent, shaped after a layout or after its value
+//! changed. The clamp that reads it is `crate::scroll_range`'s.
 
 use crate::RinchDocument;
-use crate::node::RawNodeId;
 
 impl RinchDocument {
     /// The `<textarea>`s whose value changed since the last resolve
@@ -31,7 +30,7 @@ impl RinchDocument {
                 id,
             );
             let offset = self.tree.nodes[id].scroll_offset.1;
-            if offset == 0.0 {
+            if offset == 0.0 || self.tree.scroll_unsettled(id) {
                 continue;
             }
             // The range `clamp_scroll_offsets` holds every scroll container
@@ -49,10 +48,9 @@ impl RinchDocument {
         }
     }
 
-    /// Clamp scroll offsets for all scroll containers to their valid range.
-    /// After layout changes (e.g., viewport resize), a container's content or
-    /// visible area may have changed, making the old scroll offset too large.
-    pub(super) fn clamp_scroll_offsets(&mut self) {
+    /// Bring every `<textarea>`'s scroll extent up to date with the layout
+    /// just run, before `clamp_scroll_offsets` reads it.
+    pub(super) fn refresh_textarea_extents(&mut self) {
         // A `<textarea>`'s extent is its text (#827), shaped at its new width
         // before it is read — below, and by the wheel, the bars and
         // `scroll_height` until the next layout. Shaped only when its text,
@@ -83,64 +81,6 @@ impl RinchDocument {
                     );
                 }
             }
-        }
-        // Collect (node_id, max_scroll) for nodes that need clamping
-        let mut clamps: Vec<(RawNodeId, f64)> = Vec::new();
-        for (node_id, _) in self.tree.nodes.iter() {
-            let node = &self.tree.nodes[node_id];
-            if !node.scrolls_y() {
-                continue;
-            }
-            if node.scroll_offset == (0.0, 0.0) {
-                continue;
-            }
-            // The one extent walk (#995): the range the wheel, the bars and
-            // `scroll_height - client_height` answer. A walk of its own here — it was the
-            // direct `children` only — took back on every layout pass the
-            // range that one grants: an anonymous box's lines, a `display:
-            // contents` wrapper's children, an IFC root's inline content.
-            //
-            // The content box `scrollbars` and the wheel's finders measure
-            // against (`client_height` is it plus the padding, #3212) (#769) — one computation, not a copy.
-            let visible_h = crate::paint::scrollbar::visible_extents(&self.tree, node_id).1;
-            // First without the absolute boxes listed for this container
-            // from below its children (#770): they only add to the range, so
-            // an offset inside the rest needs no clamp and the walk measures
-            // none of them — the common case, a long list scrolled anywhere
-            // but its end, whose layout would otherwise measure every row's
-            // badge.
-            //
-            // And first from the rounded rects alone (#2116): an offset more
-            // than their slack inside that range is inside the whole-pixel
-            // one, so a layout measures no container unrounded for this.
-            let rounded_flow =
-                crate::paint::scrollbar::content_extents_in_flow_rounded(&self.tree, node_id).1;
-            let slack = crate::paint::scrollbar::ROUNDED_RANGE_SLACK;
-            if node.scroll_offset.1 <= (rounded_flow - visible_h - slack).max(0.0) {
-                continue;
-            }
-            let flow_height =
-                crate::paint::scrollbar::content_extents_in_flow(&self.tree, node_id).1;
-            if node.scroll_offset.1 <= (flow_height - visible_h).max(0.0) {
-                continue;
-            }
-            let content_height = crate::paint::scrollbar::content_extents(&self.tree, node_id).1;
-            let max_scroll = (content_height - visible_h).max(0.0);
-            if node.scroll_offset.1 > max_scroll {
-                // On the device pixel grid, at or below the range (#1543),
-                // so the clamped offset is not clamped again next pass.
-                clamps.push((node_id, self.tree.snap_scroll_offset(max_scroll)));
-            }
-        }
-        for (node_id, max_scroll) in clamps {
-            self.tree.nodes[node_id].scroll_offset.1 = max_scroll;
-            self.tree.nodes[node_id].scroll_remainder = (0.0, 0.0);
-            // An absolute box placed past this scroller summed the old
-            // offset (`out_of_flow::replace_all`).
-            self.tree.out_of_flow.abs_late_moves = true;
-            // Queue a deferred scroll notification so the clamp isn't a silent
-            // mutation (#144).
-            self.tree.queue_scroll_clamp(node_id, max_scroll);
         }
     }
 }

@@ -49,6 +49,7 @@ mod review_1435_reentry;
 mod review_1486_no_move_before;
 mod review_1486_polyfill;
 mod review_quoted_attrs_1653;
+mod scroll_range_3928;
 mod scroll_snap_events_3694;
 mod set_style_shorthand_overlap;
 mod spawn_local_1767;

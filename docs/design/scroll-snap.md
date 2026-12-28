@@ -288,7 +288,7 @@ After every layout (`clamp_scroll_offsets`, the full and the text-only path),
 each snap container that is not busy is re-snapped:
 
 - **At its recorded offset** (or at it clamped into a range that shrank: the
-  re-snap clamps both axes itself, as `clamp_scroll_offsets` clamps only `y`),
+  re-snap clamps both axes itself),
   it follows its areas: an area that is still a valid snap area keeps it (a
   covering area keeps the offset while it still covers the snapport), and one
   that is gone, or no longer aligned, is replaced by an **End** choice from the
