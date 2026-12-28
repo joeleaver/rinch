@@ -94,7 +94,10 @@ Pins: `render_surface/free_answers_3894_tests.rs` (wgpu's no-op backend) and
   texture per surface (`shell/presenter/uploads.rs`). The interface uploads none of them. A
   `RenderSurface`'s CPU frame is offered to `split_surface` in such a window only
   (`rinch_dom::paint::set_surface_split_ids`), and then a new one of the same size is no damage. In the
-  layered fallback the frame's `CompositeLayer` has no pixels (`PlacedAt::PixelLayer`). While a
+  layered fallback the frame's `CompositeLayer` has no pixels (`PlacedAt::PixelLayer`). The buffer to
+  read is settled where the paint collects the frame (`WgpuRenderer::place_pixels`), so a surface that
+  gets a texture during the paint goes on with its CPU frames until the next one. A frame larger than
+  the device's largest texture is not placed: its layer has nothing, and the presenter skips it. While a
   surface is placed by its pixels, `submit_frame` copies outside the lock into a spare buffer; the
   last `PlacedPixels` drops the spare. A surface drawn in the scene (refused) still takes a paint
   for each frame, as does a texture that is read back.
@@ -103,8 +106,9 @@ Pins: `render_surface/free_answers_3894_tests.rs` (wgpu's no-op backend) and
   `Mailbox::put_frame` answers the surfaces whose news the new places do not suit (another size or
   kind, or no longer placed). `hand_to_thread` asks for a paint for those, so a producer that
   submits once and stops ends with the exact picture.
-- **A surface with a GPU render callback** is never placed by its pixels, though its buffer keeps the
-  last CPU frame. That frame marks the surface as damage at each paint, which is also what splits it
+- **A `RenderSurface` with a GPU render callback** is never placed by its pixels, though its buffer
+  keeps the last CPU frame (nor is a viewport that has one, but as a layer, which shows the buffer in
+  line too). That frame marks the surface as damage at each paint, which is also what splits it
   again: a slice made for CPU frames (straight alpha) does not suit the callback's premultiplied image.
 - **Pace** (`RenderSurfaceHandle::set_pace`; `shell/presenter/pacing.rs`). The setting is a number in
   `SurfaceShared` (`render_surface/shared.rs`), 0 for off, which each `SurfacePlace` carries: the
@@ -123,7 +127,11 @@ Pins: `render_surface/free_answers_3894_tests.rs` (wgpu's no-op backend) and
   `paint_gpu_at` (`needs_paint`, then `RinchApp::split_refusal`), and `place_surfaces` drops those of
   the surfaces it places, but not a render callback's. The painter records what it leaves in the
   scene (`VelloPainter::refused_splits`); `RefusedSurfaces` (`app/split_seen.rs`) keeps that over
-  partial frames, until damage covers the surface's ink. `Presented` is only said of a placed one.
+  partial frames, until damage covers the surface's ink. A window whose paints split nothing (the
+  layered fallback) still offers its surfaces to the painter, for the refusal: that is how one in view
+  is told from one that is not. `Presented` is only said of a placed one with `SurfacePlace::seen`: a
+  `GameViewport` out of view keeps its place, so that its frames ask for no paint, but is `Hidden` and
+  sets no pace.
 - **Not seen** (`WindowEvent::Occluded`, minimised): nothing is presented or taken, `is_visible()` is
   false, and the thread itself frees one waiting texture of each surface a second.
 - **Closing** (`rinch_runtime/closing.rs`): hide and close send `Stop` and keep the OS window in a list

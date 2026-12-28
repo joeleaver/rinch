@@ -5,19 +5,29 @@ use std::ops::Deref;
 use std::sync::Arc;
 
 use peniko::Color;
+use peniko::kurbo::Rect;
 use rinch_dom::paint::SurfacePixelData;
 
 use super::WgpuRenderer;
 #[cfg(test)]
 use crate::render_surface::read_probe;
-use crate::render_surface::{InSceneReason, PlaceSource, PlacedPixels, Placement};
+use crate::render_surface::{
+    InSceneReason, PlaceSource, PlacedPixels, Placement, SurfaceShared, drawn_by_callback,
+    pixel_buffer_of, shared_of,
+};
 use crate::shell::presenter::{
     Painted, PlacedAt, PresenterThread, StoppingPresenter, SurfacePlace, UiFrame, UiRing,
 };
 
-/// A surface whose CPU frames the presenter thread may show.
+/// A surface whose CPU frames the presenter thread may show. It is shown so
+/// though it has a texture by the end of the paint, which drew a place for
+/// pixels; the mailbox then asks for another ([`put_frame`]).
+///
+/// [`put_frame`]: crate::shell::presenter::Mailbox::put_frame
 pub(crate) struct PixelPlace {
     pub(crate) id: usize,
+    source: PlacedPixels,
+    shared: Arc<SurfaceShared>,
     /// The frame's size this paint is made for.
     pub(crate) size: (u32, u32),
     /// Its place in `composite_layers`, when the paint has layers: a
@@ -45,6 +55,22 @@ impl Threaded {
     pub(crate) fn take_copied(&mut self) -> u64 {
         std::mem::take(&mut self.copied)
     }
+}
+
+/// Whether a layer at `viewport`, cut to `clip`, is anywhere in the window.
+/// Rects are `(x, y, w, h)` in physical pixels.
+fn in_view(
+    viewport: (f32, f32, f32, f32),
+    clip: Option<(f32, f32, f32, f32)>,
+    window: (u32, u32),
+) -> bool {
+    let mut seen = Rect::new(0.0, 0.0, window.0 as f64, window.1 as f64);
+    for (x, y, w, h) in std::iter::once(viewport).chain(clip) {
+        let rect = Rect::from_origin_size((x as f64, y as f64), (w as f64, h as f64));
+        // Disjoint ones meet in an empty rect.
+        seen = seen.intersect(rect);
+    }
+    seen.area() > 0.0
 }
 
 impl WgpuRenderer {
@@ -88,21 +114,33 @@ impl WgpuRenderer {
         if self.thread.is_none() {
             return HashSet::new();
         }
-        let side = 1..=self.device.limits().max_texture_dimension_2d;
-        let places = frames
-            .iter()
-            .filter(|(id, px)| {
-                side.contains(&px.width)
-                    && side.contains(&px.height)
-                    && crate::render_surface::pixel_buffer_of(**id).is_some()
-            })
-            .map(|(id, px)| PixelPlace {
-                id: *id,
-                size: (px.width, px.height),
-                layer: None,
-            });
-        self.pixel_places.extend(places);
+        for (id, px) in frames {
+            // Not a texture's pixels, read back.
+            if pixel_buffer_of(*id).is_some() {
+                self.place_pixels(*id, (px.width, px.height), None);
+            }
+        }
         self.pixel_places.iter().map(|place| place.id).collect()
+    }
+
+    /// Have the presenter thread, if there is one, show surface `id`, whose
+    /// CPU frame of this `size` the paint collected. Not one no texture can
+    /// hold.
+    pub(crate) fn place_pixels(&mut self, id: usize, size: (u32, u32), layer: Option<usize>) {
+        let side = 1..=self.device.limits().max_texture_dimension_2d;
+        if self.thread.is_none() || !side.contains(&size.0) || !side.contains(&size.1) {
+            return;
+        }
+        let buffer = crate::render_surface::buffer_of(id);
+        if let Some((buffer, shared)) = buffer.zip(shared_of(id)) {
+            self.pixel_places.push(PixelPlace {
+                id,
+                source: PlacedPixels::new(buffer),
+                shared,
+                size,
+                layer,
+            });
+        }
     }
 
     /// Whether surface `id` is split already, for CPU frames of this `size`: a
@@ -120,6 +158,8 @@ impl WgpuRenderer {
         painted: &Painted,
     ) {
         let mut frame = self.ui_frame(base_color);
+        #[cfg(test)]
+        read_probe::at(read_probe::Point::Placing);
         self.place_surfaces(&mut frame);
         let Some(threaded) = &mut self.thread else {
             return;
@@ -146,7 +186,6 @@ impl WgpuRenderer {
         // The frame reads the textures from their slots.
         self.texture_holds.clear();
         self.image_holds.clear();
-        self.pixel_places.clear();
     }
 
     /// Have `frame` show the app's textures from their slots, the newest at
@@ -160,25 +199,29 @@ impl WgpuRenderer {
             .find(|g| *g != 0)
             .unwrap_or_else(crate::shell::desktop::gpu_generation);
         let layered = !self.gpu_layers.is_empty();
+        let split = self.split_surface_ids();
+        let window = (self.render_texture.width(), self.render_texture.height());
+        // A viewport out of view is placed too: its next texture is no reason
+        // to paint.
         let viewports = self.texture_holds.iter().enumerate().map(|(index, held)| {
-            let at = if layered {
-                PlacedAt::Layer(index)
+            if layered {
+                let layer = &self.gpu_layers[index];
+                let seen = in_view(layer.viewport, layer.clip_rect, window);
+                (held, PlacedAt::Layer(index), seen)
             } else {
-                PlacedAt::Split
-            };
-            (held, at)
+                (held, PlacedAt::Split, split.contains(&held.0))
+            }
         });
         // One drawn in the scene is in the UI texture: its next texture takes
         // a paint.
-        let split = self.split_surface_ids();
         let images = self
             .image_holds
             .iter()
             .filter(|(id, _)| split.contains(id))
-            .map(|held| (held, PlacedAt::Split));
+            .map(|held| (held, PlacedAt::Split, true));
         frame.surfaces = viewports
             .chain(images)
-            .filter_map(|((id, texture), at)| {
+            .filter_map(|((id, texture), at, seen)| {
                 Some(SurfacePlace {
                     id: *id,
                     source: PlaceSource::Texture(Placement::new(
@@ -186,25 +229,33 @@ impl WgpuRenderer {
                     )),
                     painted_for: (texture.width, texture.height),
                     at,
-                    shared: crate::render_surface::shared_of(*id)?,
+                    seen,
+                    shared: shared_of(*id)?,
                 })
             })
             .collect();
         let cpu_layered = !self.composite_layers.is_empty();
-        let pixels = self.pixel_places.iter().filter_map(|place| {
-            let at = match place.layer.filter(|_| cpu_layered) {
-                Some(layer) => PlacedAt::PixelLayer(layer),
-                None if split.contains(&place.id) => PlacedAt::Split,
+        let layers = &self.composite_layers;
+        let pixels = self.pixel_places.drain(..).filter_map(|place| {
+            let (at, seen) = match place.layer.filter(|_| cpu_layered) {
+                Some(index) => {
+                    let layer = &layers[index];
+                    let seen = in_view(layer.viewport, layer.clip_rect, window);
+                    (PlacedAt::PixelLayer(index), seen)
+                }
+                // A slice of one with a GPU render callback shows that.
+                None if split.contains(&place.id) && !drawn_by_callback(place.id) => {
+                    (PlacedAt::Split, true)
+                }
                 None => return None,
             };
             Some(SurfacePlace {
                 id: place.id,
-                source: PlaceSource::Pixels(PlacedPixels::new(
-                    crate::render_surface::pixel_buffer_of(place.id)?,
-                )),
+                source: PlaceSource::Pixels(place.source),
                 painted_for: place.size,
                 at,
-                shared: crate::render_surface::shared_of(place.id)?,
+                seen,
+                shared: place.shared,
             })
         });
         frame.surfaces.extend(pixels);

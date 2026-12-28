@@ -67,6 +67,8 @@ pub(crate) struct SurfacePlace {
     /// stretched to the same place.
     pub(crate) painted_for: (u32, u32),
     pub(crate) at: PlacedAt,
+    /// Whether any of its place is in the window.
+    pub(crate) seen: bool,
     pub(crate) shared: Arc<SurfaceShared>,
 }
 

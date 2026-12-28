@@ -113,7 +113,25 @@ impl Drop for PlacedPixels {
     }
 }
 
-/// The CPU buffer of surface `id`, for the frames that place it. `None` for a
+/// The CPU buffer of surface `id`, whatever it is shown by.
+pub(crate) fn buffer_of(id: usize) -> Option<Arc<Mutex<SurfaceBuffer>>> {
+    SURFACE_REGISTRY.with(|reg| {
+        let reg = reg.borrow();
+        Some(reg.iter().find(|s| s.id == id)?.buffer.clone())
+    })
+}
+
+/// Whether surface `id` shows its GPU render callback's frames, whatever its
+/// buffer has.
+pub(crate) fn drawn_by_callback(id: usize) -> bool {
+    SURFACE_REGISTRY.with(|reg| {
+        let reg = reg.borrow();
+        let surface = reg.iter().find(|s| s.id == id);
+        surface.is_some_and(|s| !matches!(surface_route(s, true), SurfaceRoute::Pixels))
+    })
+}
+
+/// The CPU buffer of surface `id`, when its frames are what shows it. `None` for a
 /// surface shown by its texture, or its GPU render callback's, whatever its
 /// buffer has.
 pub(crate) fn pixel_buffer_of(id: usize) -> Option<Arc<Mutex<SurfaceBuffer>>> {

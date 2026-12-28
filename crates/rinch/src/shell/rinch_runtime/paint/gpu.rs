@@ -3,7 +3,7 @@
 
 use super::*;
 #[cfg(feature = "gpu-renderer")]
-use crate::{render_surface::InSceneReason, shell::desktop::PixelPlace};
+use crate::render_surface::InSceneReason;
 
 impl ShellWindow {
     #[cfg(feature = "gpu-renderer")]
@@ -265,14 +265,10 @@ impl ShellWindow {
                     //
                     // Built only for the layered path: the split path reads the
                     // shared frame, and a copy per frame is not free.
-                    if renderer.thread.is_some() {
-                        renderer.pixel_places.push(PixelPlace {
-                            id,
-                            size: (surf_w, surf_h),
-                            // After its backdrop.
-                            layer: Some(cpu_layers.len() * 2 + 1),
-                        });
-                    }
+                    //
+                    // For a presenter thread: after its backdrop.
+                    let layer = Some(cpu_layers.len() * 2 + 1);
+                    renderer.place_pixels(id, (surf_w, surf_h), layer);
                     cpu_layers.push((
                         pixels,
                         surf_w,
@@ -443,20 +439,16 @@ impl ShellWindow {
             !has_layers,
         );
         if threaded {
-            renderer
-                .pixel_places
-                .extend(viewport_frames.ids.iter().filter_map(|(name, id)| {
-                    let px = viewport_frames.frames.get(name)?;
-                    Some(PixelPlace {
-                        id: *id,
-                        size: (px.width, px.height),
-                        layer: None,
-                    })
-                }));
+            for (name, id) in &viewport_frames.ids {
+                if let Some(px) = viewport_frames.frames.get(name) {
+                    renderer.place_pixels(*id, (px.width, px.height), None);
+                }
+            }
+            // Offered under layers too: the paint then splits none, and says
+            // which are in view (`RinchApp::split_refusal`).
+            rinch_dom::paint::set_viewport_split_ids(Some(viewport_frames.ids.clone()));
+            rinch_dom::paint::set_surface_split_ids(Some(splits_pixels));
         }
-        rinch_dom::paint::set_surface_split_ids(
-            (threaded && !has_layers && !splits_pixels.is_empty()).then_some(splits_pixels),
-        );
         self.app
             .install_gpu_viewport_frames(viewport_frames, Some(compositor_viewport_names));
         if use_base {

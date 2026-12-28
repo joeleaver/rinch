@@ -495,6 +495,127 @@ fn gpu_a_layered_viewports_cpu_frames_need_no_paint_3894() {
     }
 }
 
+/// A `GameViewport` that gives CPU frames, and whose first texture
+/// comes while the interface paints: after its paint looked, before what it
+/// places is looked up. Until the paint asked for, which shows the texture, the
+/// layer goes on with the CPU frames: another one is shown. Split, the same.
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn gpu_a_viewport_that_changes_to_a_texture_during_a_paint_3894() {
+    let _p = presenting_lock();
+    for grouped in [true, false] {
+        let last = {
+            let mut window = Window::new(grouped);
+            window.submit_all((80, 80), 60);
+            window.in_line();
+            window.in_line();
+            publish(&window.surfaces[0], (80, 80), 90);
+            window.in_line()
+        };
+        let mut window = Window::new(grouped);
+        let game = window.surfaces[0].clone();
+        let writer = game.writer();
+        window.submit_all((80, 80), 60);
+        submit(&writer, (80, 80), 150);
+        window.in_line();
+        let still = window.in_line();
+        window.submit_all((80, 80), 60);
+        submit(&writer, (80, 80), 30);
+        window.in_line();
+        let before = window.in_line();
+        for (a, b) in [(&before, &last), (&before, &still), (&still, &last)] {
+            assert!(furthest(a, b).0 > 20, "three pictures");
+        }
+
+        let shown = window.start_thread();
+        for _ in 0..2 {
+            window.paint();
+        }
+        until(&shown, &before, "CPU frames");
+        assert_eq!(window.renderer().has_composite_layers(), grouped);
+        let given = Arc::new(AtomicBool::new(false));
+        read_probe::set(Some(Box::new({
+            let given = given.clone();
+            move |point| {
+                if point == Point::Placing && !given.swap(true, Ordering::SeqCst) {
+                    publish(&game, (80, 80), 90);
+                }
+            }
+        })));
+        window.rt.main.app.request_repaint();
+        window.paint();
+        assert!(given.load(Ordering::SeqCst));
+        assert!(
+            window.asked() > 0,
+            "grouped {grouped}: a texture takes a paint"
+        );
+        submit(&writer, (80, 80), 150);
+        until(
+            &shown,
+            &still,
+            &format!("grouped {grouped}: the CPU frame until then"),
+        );
+        window.paint();
+        until(&shown, &last, &format!("grouped {grouped}: the texture"));
+        window.stop_thread(shown);
+    }
+}
+
+/// A `GameViewport` with a GPU render callback and a writer shows what it does
+/// in line: the callback's frame when it is split, the writer's in a layer.
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn gpu_a_viewport_with_a_callback_and_a_writer_is_as_in_line_3894() {
+    let _p = presenting_lock();
+    for grouped in [true, false] {
+        let mut window = Window::new(grouped);
+        window.surfaces[0].set_gpu_render_callback(|f| clear_to(f, [0, 64, 0, 128]));
+        window.submit_all((80, 80), 30);
+        window.in_line();
+        let want = window.in_line();
+        let shown = window.start_thread();
+        for _ in 0..2 {
+            window.paint();
+        }
+        until(&shown, &want, &format!("grouped {grouped}"));
+        window.stop_thread(shown);
+    }
+}
+
+/// No texture can hold a `GameViewport`'s frame: the viewport is black, split
+/// or a layer, until its next frame, and the presenter goes on.
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn gpu_a_viewports_frame_that_is_too_large_leaves_it_black_3894() {
+    let _p = presenting_lock();
+    for grouped in [true, false] {
+        let mut window = Window::new(grouped);
+        window.submit_all((80, 80), 30);
+        window.in_line();
+        let want = window.in_line();
+        window.new_renderer();
+        let writer = window.surfaces[0].writer();
+        let side = test_gpu().device.limits().max_texture_dimension_2d + 1;
+        writer.submit_frame(&vec![200; side as usize * 4], side, 1);
+        let shown = window.start_thread();
+        for _ in 0..2 {
+            window.paint();
+        }
+        let mut got = [1; 4];
+        while got != [0, 0, 0, 255] {
+            let Ok(texture) = shown.recv_timeout(LONG) else {
+                panic!("grouped {grouped}: {got:?}, not black");
+            };
+            got = read(&texture)[(20 * SIZE.0 + BOXES[0] + 40) as usize];
+        }
+        submit(&writer, (80, 80), 30);
+        assert!(window.asked() > 0, "grouped {grouped}");
+        window.paint();
+        until(&shown, &want, &format!("grouped {grouped}"));
+        window.stop_thread(shown);
+    }
+}
+
 /// One `RenderSurface` alone changes size, with nothing else to repaint.
 #[test]
 #[ignore = "needs a GPU adapter"]

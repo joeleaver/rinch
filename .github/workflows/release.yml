@@ -223,9 +223,10 @@ jobs:
           # the one in line (3, #3894), and CPU frames there: the pictures in
           # line, split and layered, writers
           # going on while the interface is stuck, a frame that comes during a
-          # paint, a frame of another size, and a surface given a render
-          # callback (6, #3894).
-          run 165 -p rinch --features gpu,video --lib -- \
+          # paint, a frame of another size, a surface given a render callback,
+          # a viewport that has one, one that changes to a texture during a
+          # paint, and one whose frame is too large (9, #3894).
+          run 168 -p rinch --features gpu,video --lib -- \
             --ignored gpu_ --skip gpu_hover_probe --skip text_aa_cost_probe_2286 --skip lcd_cost_probe_2286 \
             --skip probe_2688 --test-threads=1
           # #2688's limit on the embed overlay's frames in flight (1; the

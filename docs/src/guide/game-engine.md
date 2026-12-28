@@ -359,7 +359,7 @@ Android or on the web.
 | `NoPresenterThread` | Ask for one. Always the answer for a `RenderSurface` in an embedded context, on Android and on the web |
 | `RenderCallback` | Draw on a thread of your own, with a `SurfaceWriter` or `publish` |
 | `NoFrame` | Nothing: the first frame takes a paint |
-| `UnsuitableFrame` | See the texture's requirements above |
+| `UnsuitableFrame` | See the texture's requirements above. A `SurfaceWriter`'s frame is larger than the device's largest texture |
 | `GroupEffect`, `Transform` | Take the surface out of the element with the `opacity`, or that is rotated or skewed |
 | `Overlap` | Move it off the other surface |
 | `MemoryCap` | Show fewer or smaller surfaces |

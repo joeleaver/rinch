@@ -948,7 +948,7 @@ guide, and leaves every perf baseline unchanged unless stated.
   - `SurfaceWriter` keeps a spare buffer only while a presenter thread places its
     surface. Elsewhere it copies under the lock, as before.
   - A frame larger than the device's largest texture is not placed, nor is the CPU frame
-    of a surface with a render callback, nor a texture that has to be read back.
+    of a surface with a GPU render callback (but for a `GameViewport` that is a layer), nor a texture that has to be read back.
   - A frame that comes while the interface paints is checked against what that paint
     placed, and asks for another paint if it does not suit it. P3 did not look, for
     textures: one of the size before, published during the paint for a new size, stayed

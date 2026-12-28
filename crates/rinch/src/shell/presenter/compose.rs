@@ -168,6 +168,10 @@ impl WindowPresenter {
                     }
                     continue;
                 }
+                if layer.pixels.is_empty() {
+                    // A surface's frame that is not placed: no texture holds it.
+                    continue;
+                }
                 let layer_texture = uploader.upload(
                     index,
                     &self.device,
