@@ -47,14 +47,26 @@ fn probe_binary() -> PathBuf {
         .parent()
         .and_then(|deps| deps.parent())
         .expect("a test binary lives in <target>/<profile>/deps/");
-    let probe = profile_dir.join("examples").join("hide_show_geometry");
-    assert!(
-        probe.is_file(),
-        "probe not found at {} — build it first:\n  \
-         cargo build -p rinch --example hide_show_geometry",
-        probe.display()
+    // A `build.build-dir` of its own holds the test binary but not the probe.
+    let target = std::env::var_os("CARGO_TARGET_DIR").map_or_else(
+        || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target"),
+        PathBuf::from,
     );
-    probe
+    let profile = profile_dir
+        .file_name()
+        .expect("the profile directory has a name");
+    let candidates = [profile_dir.to_path_buf(), target.join(profile)]
+        .map(|dir| dir.join("examples").join("hide_show_geometry"));
+    candidates
+        .iter()
+        .find(|probe| probe.is_file())
+        .cloned()
+        .unwrap_or_else(|| {
+            panic!(
+                "probe not found at {candidates:?} — build it first:\n  \
+                 cargo build -p rinch --example hide_show_geometry"
+            )
+        })
 }
 
 struct Probe {

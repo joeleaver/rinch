@@ -280,32 +280,39 @@ fn main() {
     } else {
         LayerAnchor::BOTTOM
     };
-    App::new(bar)
-        .window_props(WindowProps {
-            title: "Popup menu".into(),
-            width: 800,
-            height: BAR,
-            borderless: true,
-            app_id: Some("rinch-popup-menu".into()),
-            wayland_layer: Some(LayerSurface {
-                anchor: edge | LayerAnchor::LEFT | LayerAnchor::RIGHT,
-                exclusive_zone: LayerExclusiveZone::Reserve(BAR),
-                compositor_size: LayerAxes::WIDTH,
-                keyboard: LayerKeyboard::None,
+    let build = move || {
+        App::new(bar)
+            .window_props(WindowProps {
+                title: "Popup menu".into(),
+                width: 800,
+                height: BAR,
+                borderless: true,
+                app_id: Some("rinch-popup-menu".into()),
+                wayland_layer: Some(LayerSurface {
+                    anchor: edge | LayerAnchor::LEFT | LayerAnchor::RIGHT,
+                    exclusive_zone: LayerExclusiveZone::Reserve(BAR),
+                    compositor_size: LayerAxes::WIDTH,
+                    keyboard: LayerKeyboard::None,
+                    ..Default::default()
+                }),
                 ..Default::default()
-            }),
-            ..Default::default()
-        })
-        .font_warmup(match std::env::var("POPUP_FONT_WARMUP").as_deref() {
-            Ok("0") => rinch::font::FontWarmup::Off,
-            Ok("start") => rinch::font::FontWarmup::AtStart,
-            _ => rinch::font::FontWarmup::AfterFirstFrame,
-        })
-        .popup_renderers_kept(
-            std::env::var("POPUP_RENDERERS_KEPT")
-                .ok()
-                .and_then(|v| v.parse().ok())
-                .unwrap_or(rinch::popup::DEFAULT_RENDERERS_KEPT),
-        )
-        .run();
+            })
+            .font_warmup(match std::env::var("POPUP_FONT_WARMUP").as_deref() {
+                Ok("0") => rinch::font::FontWarmup::Off,
+                Ok("start") => rinch::font::FontWarmup::AtStart,
+                _ => rinch::font::FontWarmup::AfterFirstFrame,
+            })
+            .popup_renderers_kept(
+                std::env::var("POPUP_RENDERERS_KEPT")
+                    .ok()
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(rinch::popup::DEFAULT_RENDERERS_KEPT),
+            )
+    };
+    // `POPUP_INTERFACE_THREAD=1`: the interface on a thread of its own (#3893).
+    if std::env::var("POPUP_INTERFACE_THREAD").as_deref() == Ok("1") {
+        rinch::run_on_interface_thread(build);
+    } else {
+        build().run();
+    }
 }

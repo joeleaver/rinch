@@ -292,7 +292,7 @@ wasm-bindgen-futures = "0.4"
 x11rb = { version = "0.13", features = ["xinput", "xtest"] }
 # Test-only: the colour-scheme portal reader's fake portal (#3277) is told what
 # to announce over a tokio channel. The reader runs on the BSDs too (#3723).
-tokio = { workspace = true, features = ["sync"] }
+tokio = { workspace = true, features = ["sync", "rt", "net", "time"] }
 
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
@@ -604,6 +604,14 @@ required-features = ["windowing"]
 # process of its own, which this program starts again as the app.
 [[test]]
 name = "interface_thread_ends_3893"
+harness = false
+required-features = ["windowing"]
+
+# An app with an interface thread on a private Xvfb and a private D-Bus: file
+# drops, global hotkeys, the tray and accessibility reach the interface, each
+# with its feature on.
+[[test]]
+name = "interface_thread_services_3893"
 harness = false
 required-features = ["windowing"]
 
