@@ -90,6 +90,9 @@ pub(super) struct DeepOverflowState {
     pub(super) epoch: u64,
     /// Whether this paint's whole-document restyle has dropped the entries.
     whole_dropped: bool,
+    /// How many times a check has changed what an entry answers
+    /// ([`DeepOverflow::changes`]).
+    changes: u64,
     /// Walks of a container's whole subtree, for the tests that pin the memo.
     walks: u64,
     /// Boxes measured, walked or brought up to date.
@@ -251,6 +254,15 @@ impl DeepOverflow {
         }
     }
 
+    /// Check what was pushed since the last check, and count the times a check
+    /// has changed a container's reach or dropped its walk: what
+    /// [`KeptExtents`](super::KeptExtents) keeps holds while it stands still.
+    pub(super) fn changes(&self, tree: &NodeTree) -> u64 {
+        let mut state = self.state.borrow_mut();
+        Self::check(tree, &mut state);
+        state.changes
+    }
+
     /// Check what was pushed since the last check, and bring each entry it
     /// reached up to date (see [`DeepOverflow`]).
     fn check(tree: &NodeTree, state: &mut DeepOverflowState) {
@@ -278,6 +290,7 @@ impl DeepOverflow {
                 state.entries.clear();
                 state.recs = Records::default();
                 state.lost.clear();
+                state.changes += 1;
                 state.whole_dropped = true;
             }
             return;
@@ -331,6 +344,7 @@ impl DeepOverflow {
                 entries,
                 recs,
                 measured,
+                changes,
                 epoch,
                 ..
             } = &mut *state;
@@ -357,10 +371,15 @@ impl DeepOverflow {
                 if walker.again {
                     again = true;
                 } else {
-                    entry.reach = walker.top_reach(container);
+                    let reach = walker.top_reach(container);
+                    if entry.reach != reach {
+                        entry.reach = reach;
+                        *changes += 1;
+                    }
                 }
             }
             if again {
+                state.changes += 1;
                 state.drop_entry(tree, container);
             } else {
                 entry.own = own;

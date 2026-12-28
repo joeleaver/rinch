@@ -481,9 +481,6 @@ impl RinchDocument {
                 continue;
             }
             child.layout.y += delta;
-            // The layout's clamp may have measured it where the read put it
-            // (`DeepOverflow` reads this list, #3934).
-            self.tree.damage.paint_dirty_nodes.push(c);
         }
     }
 }

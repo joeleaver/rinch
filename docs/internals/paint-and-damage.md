@@ -1135,7 +1135,9 @@ wheel event, a drag, a write of `scrollTop` — with nothing changed since the
 last one walks nothing. Before, each made the rounded walk, and since #3928 so
 did every write (`abs_badge_scroll`, 500 rows: 73,393 → 169,152 instructions).
 Kept for a box that scrolls and for an `overflow: hidden` one; `scroll_height`
-of any other box walks each time. What drops them:
+of any other box walks each time. A `<textarea>` is measured each time too: its
+extent is its text, which a typed edit writes with no mutation that
+`shape_generation` counts, and it has no rows to walk. What drops them:
 
 | Change | What says so |
 |---|---|
@@ -1143,6 +1145,7 @@ of any other box walks each time. What drops them:
 | A scroll of a box below that does not clip on both axes | `shape_generation`; a scroll of one that clips changes no extent |
 | A tick of a transform the extents read | `NodeTree::region_generation`, compared only by extents that read one, so an animation elsewhere drops nothing |
 | A tick that takes a transform to or from the identity | `KeptExtents::note_tick`, called by both ticks: a box at the identity is not noted as a transform read |
+| A push that changed the walk of what is below the children | `DeepOverflow::changes`: every read of a box that scrolls has that walk checked, as when every read measured (an `overflow: hidden` box does not use it) |
 | A box `resolve_layout` places after its clamp has measured (an aligned table cell's content, a list marker) | `resolve_layout` drops them before it settles the scroll writes, if anything in it invalidated |
 
 With a layout owed (`NodeTree::layout_is_current` is false) they are neither
@@ -1154,7 +1157,16 @@ none of these moving, must call `KeptExtents::forget_extents`. Pins:
 `tests/it/scroll_and_transforms/scroll_extents_kept_3934_tests.rs`, one test
 per kind of change, and the count of children measured
 (`testing::scroll_extent_children_measured`), 0 for a write at 50 and at 500
-rows.
+rows. One read is not free: the first after a scroll of a scroller *inside* this
+one, whose push has the check go over this one's own children once, with none of
+them measured.
+
+A fault older than this, and left as it was: a table's cells are aligned after
+the layout's clamp may have walked what is below the children
+(`DeepOverflow`), and only a later push from below the cell has that measured
+again, so a scroller around or on a
+cell that is not aligned to the top can report the range it had with the
+content at the cell's top.
 
 Two limits. Only an in-flow box Taffy laid out directly in the scroller is
 read unrounded: an absolute, hoisted, `sticky` or `relative`-offset or

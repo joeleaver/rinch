@@ -396,17 +396,48 @@ fn a_transform_in_transition_elsewhere_keeps_the_extents() {
     }
 }
 
-/// The layout's clamp measures the range before a table's cells are aligned:
-/// what it measured is not the range the pass leaves.
+/// The layout's clamp measures before a table's cells are aligned: what an
+/// `overflow: hidden` scroller's range was then is not kept.
 #[test]
-fn a_cell_aligned_after_the_clamp() {
-    let html = r#"<table style="border-spacing: 0"><tr><td id="v" style="padding: 0; vertical-align: top; height: 80px"><div id="i" style="height: 10px"><div style="height: 300px; width: 5px"></div></div></td></tr></table>"#;
-    let mut doc = Doc::primed("", "", html);
+fn a_cell_aligned_in_a_scroller_without_bars() {
+    let html = r#"<table style="border-spacing: 0"><tr><td id="v" style="padding: 0; height: 80px"><div style="height: 10px"><div style="height: 300px; width: 5px"></div></div></td></tr></table>"#;
+    let mut doc = Doc::primed("#v { vertical-align: top }", "overflow: hidden", html);
     assert_eq!(doc.end(), 200.0);
     doc.style("v", "vertical-align", "bottom");
     doc.style("v", "height", "81px");
     doc.layout();
     assert_eq!(doc.end(), 271.0);
+}
+
+/// The walk below the children, made by the clamp before a cell was aligned,
+/// is measured again at the next push from below it, one that moves no
+/// other key too: the scroll of a box that clips.
+#[test]
+fn a_scroll_below_an_aligned_cell() {
+    let html = r#"<table style="border-spacing: 0"><tr><td style="padding: 0; height: 200px; vertical-align: bottom"><div style="height: 10px"><div style="height: 400px; width: 5px"></div><div id="n" style="height: 10px; width: 20px; overflow: auto"><div style="height: 50px"></div></div></div></td></tr></table>"#;
+    let mut doc = Doc::primed("", "", html);
+    let body = doc.d.body();
+    let other = doc.d.create_element("div");
+    doc.d.append_child(body, other);
+    doc.layout();
+    doc.d.set_scroll_top(doc.s, 150.0);
+    doc.d.tree.consume_paint_dirty();
+    doc.d.set_style(other, "height", "5px");
+    doc.layout();
+    doc.end();
+    let n = doc.id("n");
+    doc.d.set_scroll_top(n, 20.0);
+    assert_eq!(doc.end(), 500.0);
+}
+
+/// A box sized by the viewport.
+#[test]
+fn a_viewport_resized() {
+    let tall = r#"<div style="height: 50vh"></div>"#;
+    let mut doc = Doc::primed("", "", tall);
+    assert_eq!(doc.end(), 200.0);
+    doc.d.resolve_layout(VP.0, 800.0);
+    assert_eq!(doc.end(), 300.0);
 }
 
 /// A box that does not clip its content holds whatever offset it is given,

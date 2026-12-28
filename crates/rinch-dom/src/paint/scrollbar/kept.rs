@@ -20,7 +20,16 @@ use crate::node::RawNodeId;
 ///   a box's own offset (`OverflowAbsolutes` has the reason);
 /// - `Invalidation::layout_epoch`, which clears the whole memo;
 /// - `NodeTree::region_generation`, for extents that read a transform: a
-///   tick writes a transform's value and moves nothing else.
+///   tick writes a transform's value and moves nothing else;
+/// - `DeepOverflow::changes`, for a box that scrolls: the walk of what is
+///   below the children, which every read has checked, so that it is brought
+///   up to date by the same pushes as when every read measured. An
+///   `overflow: hidden` box's extents use no such walk, so its reads check
+///   nothing.
+///
+/// Not kept for a `<textarea>`, whose extent is its text: a typed edit
+/// writes that with no mutation the first key counts. It has no rows to
+/// measure, and its shaped text is kept already (`form_control`).
 ///
 /// Two callers drop them by hand ([`Self::forget_extents`]):
 ///
@@ -66,6 +75,9 @@ struct Kept {
     shape: u64,
     /// The `region_generation`, where a transform may be part of them.
     transforms: Option<u64>,
+    /// The `DeepOverflow::changes` they were measured at, for a box that
+    /// scrolls.
+    deep: Option<u64>,
     extents: (f64, f64),
 }
 
@@ -112,14 +124,19 @@ impl KeptExtents {
     ) -> (f64, f64) {
         // With a layout owed, a style may already be the next layout's while
         // the boxes are the last one's: measured as it stands, each time.
-        if !tree.layout_is_current() {
+        if !tree.layout_is_current() || tree.get(id).is_some_and(|n| n.tag() == Some("textarea")) {
             return measure().size;
         }
         let shape = tree.hit_cache.shape_generation();
         let transforms = tree.region_generation;
+        let changes = tree
+            .get(id)
+            .is_some_and(|n| n.scrolls_x() || n.scrolls_y())
+            .then(|| tree.out_of_flow.deep_overflow.changes(tree));
         if let Some(entry) = self.state.borrow_mut().entry(tree, id)
             && let Some(kept) = entry.extents
             && kept.shape == shape
+            && kept.deep == changes
             && kept.transforms.is_none_or(|at| at == transforms)
         {
             return kept.extents;
@@ -128,6 +145,7 @@ impl KeptExtents {
         self.state.borrow_mut().entry_or_new(tree, id).extents = Some(Kept {
             shape,
             transforms: measured.transforms.then_some(transforms),
+            deep: changes,
             extents: measured.size,
         });
         measured.size
