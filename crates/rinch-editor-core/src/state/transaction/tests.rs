@@ -53,6 +53,11 @@ fn insert_text_consumes_stored_marks() {
 /// `"see "` + `mark("here")` + `" now"`, typed into at `pos`: the runs of the
 /// result as `(text, mark names)`.
 fn type_into_marked(mark: &str, pos: usize) -> Vec<(String, Vec<String>)> {
+    type_over_marked(mark, pos, pos)
+}
+
+/// [`type_into_marked`], over the selection `from..to`.
+fn type_over_marked(mark: &str, from: usize, to: usize) -> Vec<(String, Vec<String>)> {
     let s = sk();
     let mt = s.mark_type(mark).unwrap().clone();
     let m = if mark == "link" {
@@ -74,7 +79,7 @@ fn type_into_marked(mark: &str, pos: usize) -> Vec<(String, Vec<String>)> {
         )
         .unwrap();
     let d = doc(&s, vec![p]);
-    let mut tr = Transaction::new(s.clone(), d, Selection::cursor(Pos(pos)), None);
+    let mut tr = Transaction::new(s.clone(), d, Selection::text(Pos(from), Pos(to)), None);
     tr.insert_text("X").unwrap();
     tr.doc()
         .child(0)
@@ -124,6 +129,24 @@ fn typing_right_after_bold_is_bold() {
         type_into_marked("bold", 9),
         runs(&[("see ", &[]), ("hereX", &["bold"]), (" now", &[])])
     );
+}
+
+#[test]
+fn typing_over_a_bold_word_is_bold() {
+    assert_eq!(
+        type_over_marked("bold", 5, 9),
+        runs(&[("see ", &[]), ("X", &["bold"]), (" now", &[])])
+    );
+    // From plain text into it: the text replaced begins plain.
+    assert_eq!(
+        type_over_marked("bold", 3, 7),
+        runs(&[("seX", &[]), ("re", &["bold"]), (" now", &[])])
+    );
+}
+
+#[test]
+fn typing_over_a_whole_link_is_not_linked() {
+    assert_eq!(type_over_marked("link", 5, 9), runs(&[("see X now", &[])]));
 }
 
 #[test]

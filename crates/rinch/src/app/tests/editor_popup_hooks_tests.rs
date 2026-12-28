@@ -430,3 +430,32 @@ fn an_escape_on_key_leaves_still_closes_the_modal() {
         "offered once, then the modal closes"
     );
 }
+
+/// Ctrl+B at a caret changes no text and moves no selection, only what a Bold
+/// button should show: `on_stored_marks_change` is what tells a toolbar.
+#[test]
+fn a_toolbar_hears_the_bold_shortcut_at_a_caret() {
+    let mut p = page();
+    let lit = Rc::new(std::cell::Cell::new(false));
+    let refresh = {
+        let (lit, h) = (lit.clone(), p.handle.clone());
+        move || lit.set(h.is_mark_active("bold"))
+    };
+    p.handle.on_change(refresh.clone());
+    p.handle.on_selection_change({
+        let refresh = refresh.clone();
+        move |_| refresh()
+    });
+    p.handle.on_stored_marks_change(move |_| refresh());
+
+    key_with(&mut p.app, KeyCode::KeyB, Some("b"), primary());
+    assert!(p.handle.is_mark_active("bold"), "control: Bold is on");
+    assert!(lit.get(), "and its button lit");
+
+    key_with(&mut p.app, KeyCode::KeyX, Some("x"), Modifiers::default());
+    assert!(lit.get(), "still, after the character it was pressed for");
+    key(&mut p.app, KeyCode::ArrowLeft);
+    key_with(&mut p.app, KeyCode::KeyB, Some("b"), primary());
+    key(&mut p.app, KeyCode::ArrowLeft);
+    assert!(!lit.get(), "a caret move drops it");
+}
