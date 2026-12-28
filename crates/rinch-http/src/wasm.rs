@@ -6,14 +6,17 @@
 //! so `on_done` is invoked directly (NOT via `rinch_core::run_on_main_thread`,
 //! whose `Send` bound a JS-capturing callback cannot satisfy).
 
+pub(crate) mod limits;
+
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 use web_sys::{
-    AbortSignal, Request as WebRequest, RequestCredentials, RequestInit, Response as WebResponse,
+    AbortSignal, Request as WebRequest, RequestCredentials, RequestInit, RequestRedirect,
+    Response as WebResponse, ResponseType,
 };
 
-use crate::{Credentials, HttpCallback, HttpError, Request, Response};
+use crate::{Credentials, HttpCallback, HttpError, Redirects, Request, Response};
 
 /// Issue `request` via `web_sys::fetch` and deliver the result to `on_done`.
 ///
@@ -29,7 +32,11 @@ pub fn fetch(request: Request, on_done: impl HttpCallback) {
 }
 
 async fn do_fetch(request: Request) -> Result<Response, HttpError> {
-    let resp = send(request, None).await?;
+    if request.has_limits() {
+        // Read piece by piece, which is what the limits are kept on.
+        return crate::fetch_stream(request).await?.into_response().await;
+    }
+    let resp = send(&request, None).await?;
     let status = resp.status();
     let headers = collect_headers(&resp.headers());
 
@@ -54,7 +61,7 @@ async fn do_fetch(request: Request) -> Result<Response, HttpError> {
 /// Issue `request` and resolve once its status and headers are in. Aborting
 /// `signal` cancels it, its body included.
 pub(crate) async fn send(
-    request: Request,
+    request: &Request,
     signal: Option<&AbortSignal>,
 ) -> Result<WebResponse, HttpError> {
     if starting_a_worker() {
@@ -73,6 +80,11 @@ pub(crate) async fn send(
     });
 
     init.set_signal(signal);
+    if request.redirects == Redirects::Refuse {
+        // Not "error", whose failure reads like any network error. Either way
+        // the browser does not go on to the second address.
+        init.set_redirect(RequestRedirect::Manual);
+    }
 
     if let Some(body) = &request.body {
         // Copy the bytes into a JS Uint8Array (a valid fetch BufferSource body).
@@ -82,6 +94,10 @@ pub(crate) async fn send(
 
     let web_request = WebRequest::new_with_str_and_init(&absolute_url(&request.url), &init)
         .map_err(|e| HttpError::InvalidRequest(js_err(&e)))?;
+    if request.public_addresses_only {
+        // The address as the browser has read it, whatever its spelling.
+        limits::check_address(&web_request.url())?;
+    }
 
     let headers = web_request.headers();
     for (k, v) in &request.headers {
@@ -94,9 +110,18 @@ pub(crate) async fn send(
         .await
         .map_err(|e| HttpError::Network(js_err(&e)))?;
 
-    resp_value
+    let response: WebResponse = resp_value
         .dyn_into()
-        .map_err(|_| HttpError::Network("fetch result is not a Response".to_string()))
+        .map_err(|_| HttpError::Network("fetch result is not a Response".to_string()))?;
+    if request.redirects == Redirects::Refuse && response.type_() == ResponseType::Opaqueredirect {
+        return Err(HttpError::Redirected);
+    }
+    // Where redirects ended. Empty for an answer a service worker made up.
+    let from = response.url();
+    if request.public_addresses_only && !from.is_empty() {
+        limits::check_address(&from)?;
+    }
+    Ok(response)
 }
 
 /// `fetch(request)` of the global scope this runs in: a page's `window`, or a

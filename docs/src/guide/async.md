@@ -72,8 +72,60 @@ that can still be cancelled, `answer.into_response().await` collects the rest.
 Dropping the future or the `StreamingResponse` cancels the request, so aborting
 the task that holds it, or unmounting its component, does too. In the browser the
 request is aborted at once. Natively a thread reads the body a few pieces ahead,
-and closes the connection as soon as the read it is waiting in returns. The time
+and closes the connection as soon as the read it is waiting in returns; one with
+a `timeout` or for public addresses only (below) closes it at once. The time
 limits are `fetch`'s: natively 60 seconds for the whole request.
+
+### Limits on a request
+
+An app that sends a request for content it did not write (a plug-in, a script,
+an address someone typed) can say what it may do. All four are off by default
+and hold for `fetch`, `fetch_async`, `fetch_blocking` and `fetch_stream`:
+
+```rust
+use rinch_http::{Credentials, HttpError, Redirects, Request, fetch_async};
+
+let request = Request::get(url)
+    .credentials(Credentials::Omit)
+    .redirects(Redirects::Refuse)
+    .timeout(Duration::from_secs(10))
+    .max_response_bytes(64 * 1024)
+    .public_addresses_only();
+match fetch_async(request).await {
+    Err(HttpError::Redirected) => { /* nothing was sent to the second address */ }
+    Err(HttpError::TimedOut) => {}
+    Err(HttpError::TooLarge) => {}
+    Err(HttpError::AddressNotAllowed) => {}
+    // `Ok`, and the errors any request can have.
+    other => {}
+}
+```
+
+| Limit | What it covers | Good to know |
+|---|---|---|
+| `redirects(Redirects::Refuse)` | The first redirect is the error `Redirected`. | In a browser, a redirect from another origin that CORS does not let the page read is a `Network` error. It is not followed either. |
+| `timeout(limit)` | Everything from the name lookup to the last byte of the body, redirects included. For a stream also the time between two `chunk()`s. | Replaces the native 60 seconds, also with a longer time. Natively the request does not reuse a connection, and fails if the environment names a SOCKS proxy. |
+| `max_response_bytes(limit)` | The body as the app gets it, after decompression; exactly `limit` bytes pass. A stream hands over the first `limit` bytes, then the error. | Replaces the 10 MB `fetch` reads natively, also with more. |
+| `public_addresses_only()` | Natively: every address connected to, checked right before connecting, for each redirect too. Nothing is sent to loopback, private, link-local (the clouds' metadata service), shared, multicast or reserved addresses. | Natively the request goes through no proxy. See below. |
+
+**`public_addresses_only` is not a protection in a browser.** A page is not told
+which address a name leads to, so only an address written out in the URL and
+`localhost` names are refused there. A name for a machine on the user's network
+is requested like any other.
+
+Natively it also refuses this machine's own public address, and public IPv6
+addresses in the network the machine is in (the same first 64 bits). It reduces
+what a request can reach and **is not a firewall**: it does not recognize the
+router's public address, devices in another IPv6 network of the home, IPv4
+neighbours on a network that hands out public addresses, or what a VPN or
+another interface leads to.
+
+The error says more than untrusted content should know: `AddressNotAllowed` for
+a name that exists on the user's network, `Network` for one that does not. Give
+such content one error for both.
+
+Cookies are not part of this: natively a request without `Credentials::Omit`
+sends and keeps the cookies all of the app's requests share.
 
 ### WebSocket subprotocols and headers
 

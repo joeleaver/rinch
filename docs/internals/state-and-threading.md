@@ -767,6 +767,45 @@ refused, and an app leaves it out with `is_worker()`.
   of 64 KiB; the thread waits for room, never the reader's thread, and the waker
   is called outside the lock. The end is told by a drop guard, so a panic there is
   an error and not a wait for ever.
+- **A request's limits** (#3937: `redirects`, `timeout`, `max_response_bytes`,
+  `public_addresses_only`). A request with none takes the code path it always
+  took. `public_addresses_only` is a security boundary: read
+  `rinch-http/src/address.rs` and `src/native/dial.rs` whole before changing
+  either, and `ureq`'s changes before moving its version (both rest on
+  `ureq::unversioned`).
+  - *Native*, `src/native/limited.rs`: redirects are followed there, one `ureq`
+    request per step with `max_redirects(0)`, on the same agents, so the cookies
+    are shared (a jar cannot be copied: it does not tell a cookie's host).
+    Each address is parsed first, because `ureq`'s jar panics on one that `url`
+    refuses (`http://1.2.3.256/`); a request without limits still does.
+  - `dial.rs` is the agent's resolver and connector. A thread-local says how the
+    request running on this thread connects (`Agent::run` resolves and connects
+    on its caller's thread). With a time limit or public addresses only it is a
+    TCP connection of our own: the check stands right before the connect, on
+    the address connected to; each read and write waits until an absolute
+    deadline, where `ureq` passes a span that TLS starts anew for every read;
+    and it never enters the pool, nor is one taken from it (`max_idle_age(0)`,
+    `is_open() == false`; `ureq` drops the idle connections to that host it
+    passes over, so the next ordinary request makes a new one). A request with its own configuration but no
+    thread-local fails: its limits were lost.
+  - A public address of this machine, or in its own IPv6 /64, is refused as
+    well (`is_nearby`): connecting a UDP socket, which sends nothing, tells the
+    source address the system would use. No answer means no connection.
+  - The name lookup runs on a helper thread, left behind at the deadline.
+  - Dropping a stream ends such a request's wait at once (`interrupt.rs`): the
+    lookup's by a message, and on the connection, TLS included, by
+    `shutdown`. A connect in progress cannot be ended: it stops at the
+    deadline or when the system gives up (about two minutes on Linux), and
+    the thread with it. A request with only the other two limits has the
+    built-in 60 seconds, as one without.
+  - `test_net.rs` gives the unit tests names and public addresses. It is
+    `cfg(test)` of this crate, so no app's build can have it.
+  - *Web*, `src/wasm/limits.rs`: any limit takes the streaming path. Redirects
+    use `redirect: "manual"`, whose answer has the type `opaqueredirect`;
+    `"error"` fails like any network error. The time limit is a `setTimeout`
+    that aborts and leaves a flag, so its `AbortError` is not taken for another; the
+    clock is asked too whenever a piece arrives, since a page in the background
+    has its timers held back.
 - **Storage** stays IndexedDB. It is the only storage a worker has that the page
   shares, a transaction is atomic across both, and a failed write is an error;
   `localStorage` is missing in workers and blocks the page. The `Settle` future
@@ -782,7 +821,9 @@ refused, and an app leaves it out with `is_worker()`.
 Pins: `rinch-web/tests/it/document/worker_services_3896.rs` and
 `worker_start_tasks_3896.rs` (the real loader, on glue given an `async` start
 function), `rinch-storage/tests/idb_worker.rs`,
-`rinch-http/tests/it/stream_3896.rs`.
+`rinch-http/tests/it/stream_3896.rs`; the limits in
+`rinch-http/tests/it/limits_3937.rs`, `src/native/tests.rs`,
+`src/address/tests.rs` and `rinch-web/tests/it/document/http_limits_3937.rs`.
 
 ## App callbacks run untracked (#285, #931, #943)
 

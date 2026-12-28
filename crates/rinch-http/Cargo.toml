@@ -9,16 +9,25 @@ description = "Cross-platform callback-based HTTP client for rinch (web fetch / 
 rinch-core = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-ureq = { version = "3", features = ["cookies"] }
+# One minor version: `src/native/dial.rs` builds on `ureq::unversioned`, which
+# may change in any other, and `public_addresses_only` rests on how `ureq`
+# connects and pools. Read what changed there before moving this.
+ureq = { version = "~3.1", features = ["cookies"] }
+# The parser `ureq`'s cookie jar puts every address through (its own dependency).
+url = "2"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
+# The clock of a time limit (`rinch-core`'s own dependency).
+web-time = "1"
 web-sys = { version = "0.3", features = [
     "Request", "RequestInit", "RequestCredentials", "Response", "Headers",
     # `fetch_stream`: a body read as it arrives, and a request cancelled by a drop.
     "AbortController", "AbortSignal", "ReadableStream", "ReadableStreamDefaultReader",
+    # `Redirects::Refuse`.
+    "RequestRedirect", "ResponseType",
     # A `rinch::worker`'s relative URLs, resolved against the page's (#3896).
     "Url",
 ] }
@@ -27,3 +36,7 @@ web-sys = { version = "0.3", features = [
 # `rinch_core::test_program`: the `every_file_is_a_module` guard of the test
 # program (`tests/it/main.rs`), shared by every crate (#3196).
 rinch-core = { workspace = true, features = ["test-util"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+# Compressed answers for the size limit (`ureq`'s own dependency).
+flate2 = "1"
