@@ -920,7 +920,7 @@ owner, dropping the last handle ends it.
 - **Desktop** (`native.rs`): the thread waits on one condvar for steps, a request, or a
   **watcher** call from the surface's `TextureSlot`: a texture came free, the newest was read
   for the first time (`unread`, set by `publish`, cleared by `hold`), a mount, a size, a device
-  that came or was given up (`GpuSlot` calls `device_changed`). Without a device it reports
+  that came or was given up (`GpuSlot` and `set_gpu_presenting(false)` call `device_changed`). Without a device it reports
   `NoGpu` only if there never was one or `gpu_presenting()` is false: after a loss the windows
   wait for another first. It draws when a frame is due, or the size or
   device is not the last frame's, and only if the newest texture has been read. Without that

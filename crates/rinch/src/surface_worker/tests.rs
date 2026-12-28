@@ -183,6 +183,7 @@ impl Drop for Desk {
         clear_redraw_callback(WINDOW);
         forget_window_surfaces(WINDOW);
         assert!(native::finish(LONG), "its thread ends");
+        set_gpu_presenting(false);
     }
 }
 
@@ -391,8 +392,8 @@ fn a_gpu_given_up_is_told_once() {
     crate::render_surface::device_changed();
     desk.settle();
     assert_eq!(desk.errors(), [""; 0], "it is being replaced");
+    // Long after the loss was announced: this alone tells it.
     set_gpu_presenting(false);
-    assert!(matches!(GPU.take_announcement(), Some(None)));
     desk.wait("the news", |d| !d.errors().is_empty());
     desk.settle();
     assert_eq!(desk.errors().len(), 1, "{:?}", desk.errors());
