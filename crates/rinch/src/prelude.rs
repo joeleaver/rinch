@@ -175,8 +175,9 @@ pub use crate::raw_input::{
 
 // Render surface API for embedding external renderers
 pub use crate::render_surface::{
-    RenderSurface, RenderSurfaceHandle, SurfaceEvent, SurfaceKeyData, SurfaceMouseButton,
-    SurfaceWriter, create_render_surface, invoke_render_callbacks,
+    InSceneReason, RenderSurface, RenderSurfaceHandle, SurfaceEvent, SurfaceKeyData,
+    SurfaceMouseButton, SurfaceStatus, SurfaceWriter, create_render_surface,
+    invoke_render_callbacks,
 };
 
 // New ProseMirror-style rich-text editor (M5+)

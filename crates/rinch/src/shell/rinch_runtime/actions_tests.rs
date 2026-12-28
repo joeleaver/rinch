@@ -24,6 +24,7 @@ mod pointer_lock_2092_tests {
         let surface = SURFACE.with(|s| s.borrow().clone()).unwrap();
         let canvas = crate::render_surface::RenderSurface {
             surface: Some(surface),
+            ..Default::default()
         }
         .render(scope, &[]);
         root.append_child(&canvas);

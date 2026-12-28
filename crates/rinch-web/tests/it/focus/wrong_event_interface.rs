@@ -564,6 +564,7 @@ async fn a_non_pointer_event_at_a_render_surface_reaches_no_surface_handler() {
     let root = rinch_web::mount_into(&host, ThemeProviderProps::default(), move |scope| {
         RenderSurface {
             surface: Some(surface.clone()),
+            ..Default::default()
         }
         .render(scope, &[])
     });

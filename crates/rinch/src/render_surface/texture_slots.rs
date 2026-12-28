@@ -209,6 +209,11 @@ impl TextureSlot {
         self.with_live(|source| source.is_some())
     }
 
+    /// Whether the newest texture, if there is one, meets `f`.
+    pub(super) fn newest_is(&self, f: impl FnOnce(&wgpu::Texture) -> bool) -> Option<bool> {
+        self.with_live(|source| source.map(|s| f(&s.texture)))
+    }
+
     pub(super) fn take_free(&self) -> Vec<SurfaceTexture> {
         std::mem::take(&mut self.state().free)
     }
@@ -517,6 +522,12 @@ pub(crate) mod read_probe {
         Held,
         /// The read is submitted and the hold let go of, nothing waited for.
         Submitted,
+        /// A window's paint has its viewports' CPU frames, not the textures.
+        Collected,
+        /// A window's paint is done, and what its frame places not looked up.
+        Placing,
+        /// A window's paint is done, and its presenter thread not told.
+        Painted,
     }
 
     type Probe = Box<dyn FnMut(Point)>;

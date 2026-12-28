@@ -178,6 +178,7 @@ async fn a_destroyed_device_hands_the_canvas_to_the_fallback() {
         move |scope: &mut RenderScope| {
             RenderSurface {
                 surface: Some(mounted.clone()),
+                ..Default::default()
             }
             .render(scope, &[])
         },

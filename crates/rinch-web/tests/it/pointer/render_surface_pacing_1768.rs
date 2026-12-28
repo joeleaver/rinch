@@ -81,6 +81,7 @@ async fn mount(pacing: Option<bool>, ask_again: u32) -> Mounted {
         move |scope: &mut RenderScope| {
             RenderSurface {
                 surface: Some(mounted.clone()),
+                ..Default::default()
             }
             .render(scope, &[])
         },
@@ -211,6 +212,7 @@ async fn a_request_without_a_size_runs_no_loop_until_a_size_arrives() {
         move |scope: &mut RenderScope| {
             RenderSurface {
                 surface: Some(mounted.clone()),
+                ..Default::default()
             }
             .render(scope, &[])
         },

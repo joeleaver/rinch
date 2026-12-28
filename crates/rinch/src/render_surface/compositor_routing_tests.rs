@@ -93,6 +93,7 @@ pub(super) fn surface_app(
         wrap.set_attribute("style", style);
         let node = RenderSurface {
             surface: Some(mounted.clone()),
+            ..Default::default()
         }
         .render(scope, &[]);
         wrap.append_child(&node);
@@ -120,7 +121,7 @@ pub(super) fn record(surface: &RenderSurfaceHandle) -> (Sizes, Sizes) {
 
 /// Clear `f`'s target to `rgba` (0–255, premultiplied).
 #[cfg(feature = "gpu-renderer")]
-pub(super) fn clear_to(f: &GpuSurfaceFrame<'_>, [r, g, b, a]: [u8; 4]) {
+pub(crate) fn clear_to(f: &GpuSurfaceFrame<'_>, [r, g, b, a]: [u8; 4]) {
     let mut encoder = f.device.create_command_encoder(&Default::default());
     encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: None,
@@ -280,6 +281,7 @@ pub(super) fn element_page(
         w.set_attribute("style", wrap);
         let node = RenderSurface {
             surface: Some(mounted.clone()),
+            ..Default::default()
         }
         .render(scope, &[]);
         w.append_child(&node);

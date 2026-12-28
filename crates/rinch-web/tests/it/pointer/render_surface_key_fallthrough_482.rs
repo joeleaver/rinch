@@ -112,6 +112,7 @@ impl Mounted {
             move |scope: &mut RenderScope| {
                 RenderSurface {
                     surface: Some(surface.clone()),
+                    ..Default::default()
                 }
                 .render(scope, &[])
             },

@@ -137,6 +137,7 @@ pub(super) fn readback_on(gpu: &crate::shell::desktop::GpuHandle, ids: &[usize])
             buf.pixels = Arc::new(pixels);
             buf.width = width;
             buf.height = height;
+            buf.serial += 1;
             buf.opaque = false; // a texture's alpha is not inspected
             // Mark as needing redraw so collect_surface_pixels_by_id picks it up
             surface.needs_redraw.store(true, Ordering::Release);
@@ -204,6 +205,37 @@ pub(crate) fn collect_registered_images(ids: &[usize]) -> Vec<(usize, TextureSou
                 Some((s.id, draws?, fresh))
             })
             .collect()
+    })
+}
+
+/// Why surface `id` takes a paint for each frame wherever it is: what draws
+/// it, or what its newest frame is. `max_side`: the largest a texture can be.
+#[cfg(feature = "gpu-renderer")]
+pub(crate) fn needs_paint(id: usize, max_side: u32) -> Option<InSceneReason> {
+    SURFACE_REGISTRY.with(|reg| {
+        let reg = reg.borrow();
+        let surface = reg.iter().find(|s| s.id == id)?;
+        if surface.gpu_render_callback.borrow().is_some()
+            || surface.render_callback.borrow().is_some()
+        {
+            return Some(InSceneReason::RenderCallback);
+        }
+        let inline = is_inline_surface(surface);
+        let suits = match surface
+            .texture_slot
+            .newest_is(|texture| !inline || draws_as_image(texture))
+        {
+            Some(suits) => suits,
+            None => {
+                let buf = surface.buffer.lock().unwrap();
+                if buf.pixels.is_empty() {
+                    return Some(InSceneReason::NoFrame);
+                }
+                let side = 1..=max_side;
+                side.contains(&buf.width) && side.contains(&buf.height)
+            }
+        };
+        (!suits).then_some(InSceneReason::UnsuitableFrame)
     })
 }
 

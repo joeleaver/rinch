@@ -132,6 +132,7 @@ async fn a_trusted_click_locks_moves_arrive_as_motion_and_exit_and_unmount_relea
         move |scope: &mut RenderScope| {
             RenderSurface {
                 surface: Some(sf.clone()),
+                ..Default::default()
             }
             .render(scope, &[])
         },

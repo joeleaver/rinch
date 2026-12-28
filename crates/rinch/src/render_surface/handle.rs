@@ -14,6 +14,8 @@ pub struct RenderSurfaceHandle {
     pub(crate) id: usize,
     /// The interface thread it was made on, woken for a frame another submits.
     pub(crate) home: rinch_core::HostThread,
+    /// What its writers, registrars and presenter thread share with it.
+    pub(crate) shared: Arc<SurfaceShared>,
     /// Shared pixel buffer (CPU path).
     pub(crate) buffer: Arc<Mutex<SurfaceBuffer>>,
     /// The surface's GPU texture (it replaces the pixel path when set) and the
@@ -127,6 +129,7 @@ impl RenderSurfaceHandle {
             needs_redraw: self.needs_redraw.clone(),
             surface_id: self.id,
             home: self.home,
+            shared: self.shared.clone(),
         }
     }
 
@@ -411,6 +414,7 @@ impl RenderSurfaceHandle {
             layout_size: self.layout_size.clone(),
             surface_id: self.id,
             home: self.home,
+            shared: self.shared.clone(),
         }
     }
 

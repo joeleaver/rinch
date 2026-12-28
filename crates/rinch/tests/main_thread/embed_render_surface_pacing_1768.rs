@@ -64,6 +64,7 @@ fn an_embedded_surface_reports_its_position_and_is_paced() {
                 );
                 let rs = RenderSurface {
                     surface: Some(mounted),
+                    ..Default::default()
                 }
                 .render(scope, &[]);
                 wrap.append_child(&rs);
@@ -71,7 +72,11 @@ fn an_embedded_surface_reports_its_position_and_is_paced() {
                 let hide = scope.create_element("div");
                 hide.set_attribute("style", "display: none; width: 50px; height: 20px;");
                 for s in [hc.clone(), hr.clone()] {
-                    let rs = RenderSurface { surface: Some(s) }.render(scope, &[]);
+                    let rs = RenderSurface {
+                        surface: Some(s),
+                        ..Default::default()
+                    }
+                    .render(scope, &[]);
                     hide.append_child(&rs);
                 }
                 root.append_child(&hide);

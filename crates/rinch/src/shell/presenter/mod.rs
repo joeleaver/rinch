@@ -27,9 +27,14 @@ use super::split_compositor::SplitCompositor;
 use crate::device_life::DeviceLife;
 
 mod compose;
+#[cfg(test)]
+mod cpu_frame_tests;
 mod frame_copies;
 mod handle;
 mod mailbox;
+mod pacing;
+#[cfg(test)]
+mod pacing_tests;
 mod picture;
 mod present;
 #[cfg(test)]
@@ -46,6 +51,7 @@ mod thread;
 mod thread_tests;
 mod ui_frame;
 mod ui_ring;
+mod uploads;
 #[cfg(freedesktop)]
 mod wayland;
 mod window_target;
@@ -88,6 +94,8 @@ pub(crate) struct WindowPresenter {
     /// Frame uploader (reusable texture for decoded frames).
     layer_uploader: Option<FrameUploader>,
     split_compositor: Option<SplitCompositor>,
+    /// The CPU frames of the surfaces a presenter thread's frames place.
+    uploads: uploads::Uploads,
     /// Composited output texture (layers + UI), which a screenshot reads.
     /// Created lazily, invalidated on resize.
     composited_texture: Option<Texture>,
@@ -134,6 +142,7 @@ impl WindowPresenter {
             layer_compositor: None,
             layer_uploader: None,
             split_compositor: None,
+            uploads: Default::default(),
             composited_texture: None,
             hands_over_frames: false,
             copier: None,
@@ -169,6 +178,7 @@ impl WindowPresenter {
         self.pacing.detach();
         self.layer_compositor = None;
         self.split_compositor = None;
+        self.uploads = Default::default();
         self.composited_texture = None;
     }
 

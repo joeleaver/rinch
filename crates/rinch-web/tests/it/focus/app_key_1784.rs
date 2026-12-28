@@ -94,6 +94,7 @@ impl Fixture {
                 };
                 let canvas = RenderSurface {
                     surface: Some(sf.clone()),
+                    ..Default::default()
                 }
                 .render(__scope, &[]);
                 node.append_child(&canvas);

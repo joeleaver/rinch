@@ -72,6 +72,7 @@ fn mount() -> Fixture {
         *hs.borrow_mut() = Some([kids[0].clone(), kids[1].clone()]);
         let canvas = crate::render_surface::RenderSurface {
             surface: Some(sf.clone()),
+            ..Default::default()
         }
         .render(__scope, &[]);
         root.append_child(&canvas);

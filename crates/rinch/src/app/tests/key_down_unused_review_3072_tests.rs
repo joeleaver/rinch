@@ -251,6 +251,7 @@ fn a_surface_uses_a_key_only_by_claiming_it() {
         let root = scope.create_element("div");
         let child = RenderSurface {
             surface: Some(mounted.clone()),
+            ..Default::default()
         }
         .render(scope, &[]);
         root.append_child(&child);

@@ -176,33 +176,3 @@ fn gpu_a_frame_keeps_the_slices_it_was_made_with_3894() {
     let _ = r.presenter.compose_into(encoder, &target, &earlier);
     assert_eq!(pixel(&target, 4, 4), GREEN, "the slice it was made with");
 }
-
-/// A video frame's texture is written again only once no frame on its way to
-/// the screen shows it (#3894).
-#[test]
-fn a_video_texture_a_frame_shows_is_not_written() {
-    let gpu = crate::render_surface::free_answers_3894_tests::noop_gpu();
-    let format = TextureFormat::Rgba8Unorm;
-    let mut r = WgpuRenderer::offscreen(gpu.device.clone(), gpu.queue.clone(), SIZE, SIZE, format);
-    r.apply_split(split(None)).unwrap();
-    let pixels = Arc::new(vec![0; 8 * 8 * 4]);
-    let mut upload = |fresh| {
-        let frame = crate::shell::base_fallback::pending_base_frame(1, &pixels, (8, 8), fresh);
-        r.split
-            .upload_split_frames(&gpu.device, &gpu.queue, vec![frame]);
-        r.split.snapshot(Default::default())
-    };
-    let first = upload(true);
-    let same = upload(false);
-    assert!(first.pixels_of(1).is_some());
-    assert!(first.pixels_of(1) == same.pixels_of(1), "nothing new");
-    let second = upload(true);
-    assert!(second.pixels_of(1) != first.pixels_of(1), "it is shown");
-    let shown = first.pixels_of(1).cloned();
-    drop((first, same));
-    let third = upload(true);
-    assert!(third.pixels_of(1) == shown.as_ref(), "free again");
-    drop((second, third));
-    let texture = upload(true).pixels_of(1).cloned();
-    assert!(texture == upload(true).pixels_of(1).cloned(), "in place");
-}

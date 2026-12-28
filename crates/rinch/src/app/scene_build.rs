@@ -19,6 +19,8 @@ pub(super) struct SplitPaint {
     /// Where sliced paints last found each surface, split or blocked: the
     /// region a frame that may split one adds before it paints (#2511).
     pub(super) seen: split_seen::SeenSurfaces,
+    /// The surfaces the paints left in the scene, and why.
+    pub(super) refused: split_seen::RefusedSurfaces,
     /// Paint passes, for the tests (#1899 review: the fallback must stay a
     /// safety net).
     #[cfg(test)]
@@ -292,6 +294,12 @@ impl RinchApp {
         }
         Self::paint_title_tooltip(self.title_tooltip.shown.as_ref(), &mut self.painter, scale);
         let slices = self.painter.take_slices();
+        self.split.refused.note_pass(
+            rects,
+            peniko::kurbo::Rect::new(0.0, 0.0, w, h),
+            &slices,
+            self.painter.refused_splits(),
+        );
         if slicing.is_some() {
             self.split.seen.note_pass(
                 rects,
@@ -301,6 +309,13 @@ impl RinchApp {
             );
         }
         slices
+    }
+
+    /// Why the last paint that reached surface `id` left it in the scene;
+    /// `None` when it was split, or not drawn.
+    #[cfg(all(feature = "gpu-renderer", software_shell))]
+    pub(crate) fn split_refusal(&self, id: usize) -> Option<rinch_dom::paint::painter::Refusal> {
+        self.split.refused.why(id)
     }
 
     /// How many frames were painted again for the split memory cap (D6).

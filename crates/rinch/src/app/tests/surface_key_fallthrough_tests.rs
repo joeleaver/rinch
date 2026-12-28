@@ -27,6 +27,7 @@ fn app_with_focused_surface() -> (RinchApp, crate::render_surface::RenderSurface
         let root = scope.create_element("div");
         let child = crate::render_surface::RenderSurface {
             surface: Some(mounted.clone()),
+            ..Default::default()
         }
         .render(scope, &[]);
         root.append_child(&child);
@@ -157,6 +158,7 @@ fn tab_moves_focus_off_an_unclaimed_focused_surface_when_another_tab_stop_exists
         let root = scope.create_element("div");
         let child = crate::render_surface::RenderSurface {
             surface: Some(mounted.clone()),
+            ..Default::default()
         }
         .render(scope, &[]);
         root.append_child(&child);

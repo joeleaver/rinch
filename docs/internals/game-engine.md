@@ -81,12 +81,57 @@ Pins: `render_surface/free_answers_3894_tests.rs` (wgpu's no-op backend) and
   (`defers_paint`).
 - **A frame** (`UiFrame`) has the interface in a texture of the `UiRing`: three, each written only
   while no frame has it, and only where it lacks something. `Painted` must name every pixel a
-  paint wrote. Uploaded video frames rest the same way (`SplitFrame::upload_split_frames`).
+  paint wrote.
 - **Textures:** the frame carries a `Placement` per surface, not a texture. Each present takes the
   newest from the slot, holds it through its submission, and stretches one of another size
   (`split_frame/snapshot.rs::fitted`). `redraw.rs::present_texture` wakes the thread from `publish`.
   A slot that is closed keeps its newest texture while something places it. A registrar's
   `RenderSurface` texture is composited like this too when `draws_as_image` accepts it.
+- **CPU frames** (`SurfaceWriter`; video, `GameViewport`, `RenderSurface`) are placed too. A
+  `SurfacePlace` names its source, `PlaceSource::Texture` or `Pixels` (`render_surface/placed_pixels.rs`),
+  fixed at paint: a frame of the other `FrameKind`, or of another size, asks for a paint. The thread
+  clones the buffer's `Arc` under its lock and uploads outside it, only for a new `serial`, into one
+  texture per surface (`shell/presenter/uploads.rs`). The interface uploads none of them. A
+  `RenderSurface`'s CPU frame is offered to `split_surface` in such a window only
+  (`rinch_dom::paint::set_surface_split_ids`), and then a new one of the same size is no damage. In the
+  layered fallback the frame's `CompositeLayer` has no pixels (`PlacedAt::PixelLayer`). The buffer to
+  read is settled where the paint collects the frame (`WgpuRenderer::place_pixels`), so a surface that
+  gets a texture during the paint goes on with its CPU frames until the next one. A frame larger than
+  the device's largest texture is not placed: its layer has nothing, and the presenter skips it. While a
+  surface is placed by its pixels, `submit_frame` copies outside the lock into a spare buffer; the
+  last `PlacedPixels` drops the spare. A surface drawn in the scene (refused) still takes a paint
+  for each frame, as does a texture that is read back.
+- **A frame that comes during a paint** (CPU or texture), after the paint looked at its surface: the
+  mailbox still has the places of the frame before, so it notes the news (`Places::news`), and
+  `Mailbox::put_frame` answers the surfaces whose news the new places do not suit (another size or
+  kind, or no longer placed). `hand_to_thread` asks for a paint for those, so a producer that
+  submits once and stops ends with the exact picture.
+- **A `RenderSurface` with a GPU render callback** is never placed by its pixels, though its buffer
+  keeps the last CPU frame (nor is a viewport that has one, but as a layer, which shows the buffer in
+  line too). That frame marks the surface as damage at each paint, which is also what splits it
+  again: a slice made for CPU frames (straight alpha) does not suit the callback's premultiplied image.
+- **Pace** (`RenderSurfaceHandle::set_pace`; `shell/presenter/pacing.rs`). The setting is a number in
+  `SurfaceShared` (`render_surface/shared.rs`), 0 for off, which each `SurfacePlace` carries: the
+  placed surface with the highest one is `Mailbox::pacer()`, so a change needs no paint, only the wake
+  `pace_changed`. The inbox lists the ids with news. For 100 ms (`PACE_WAIT`) after the pacer's last
+  news nothing is presented and the interface's frame is not taken (`held_until`), so the interface
+  is paced too and the thread sleeps with a timer; the pacer's next news ends that and everything goes
+  out. That news is remembered until a present succeeds (`Pacing::fresh`): the compositor may have
+  asked for no frame yet. The first frame, a window that can be seen again, a lost device, a capture
+  and a stop wait for nothing. A held present holds no texture, so no producer waits longer for a
+  free one. Not the same list as `Places::news`, which only a new interface frame clears.
+- **Status** (`SurfaceStatus`, `render_surface/status.rs`). The answer is put together when asked, from
+  what the paint left and what changed since: mounted (`SurfaceShared`), the window that shows it and
+  its redraw callback (`redraw.rs`), then `Mailbox::status`: not visible, the presenter `done` (device
+  lost, ended), the newest frame's `in_scene` reasons, its places. The reasons are gathered in
+  `paint_gpu_at` (`needs_paint`, then `RinchApp::split_refusal`), and `place_surfaces` drops those of
+  the surfaces it places, but not a render callback's. The painter records what it leaves in the
+  scene (`VelloPainter::refused_splits`); `RefusedSurfaces` (`app/split_seen.rs`) keeps that over
+  partial frames, until damage covers the surface's ink. A window whose paints split nothing (the
+  layered fallback) still offers its surfaces to the painter, for the refusal: that is how one in view
+  is told from one that is not. `Presented` is only said of a placed one with `SurfacePlace::seen`: a
+  `GameViewport` out of view that gives textures, or is a layer, keeps its place, so that its frames
+  ask for no paint, but is `Hidden` and sets no pace.
 - **Not seen** (`WindowEvent::Occluded`, minimised): nothing is presented or taken, `is_visible()` is
   false, and the thread itself frees one waiting texture of each surface a second.
 - **Closing** (`rinch_runtime/closing.rs`): hide and close send `Stop` and keep the OS window in a list
@@ -100,9 +145,10 @@ Pins: `render_surface/free_answers_3894_tests.rs` (wgpu's no-op backend) and
   `commit: false` for input regions, once the region's frame is taken, and sends `Commit`.
 - **Submits and configures** go through `gpu_submit`, like everything else.
 
-Pins: `shell/presenter/{thread,ring,stuck}_tests.rs` (a target the test leads step by step),
-`shell/rinch_runtime/{presenting,closing}_tests.rs` (a fake OS window, wgpu's no-op backend), and
-`rinch_runtime/paint/{stuck,presenter_picture}_3894_tests.rs` (`gpu_`, lavapipe). By hand:
+Pins: `shell/presenter/{thread,pacing,ring,stuck,cpu_frame}_tests.rs` (a target the test leads step by step),
+`shell/rinch_runtime/{presenting,closing}_tests.rs` and
+`rinch_runtime/paint/surface_status_3894_tests.rs` (a fake OS window, wgpu's no-op backend), and
+`rinch_runtime/paint/{stuck,presenter_picture,cpu_frames}_3894_tests.rs` (`gpu_`, lavapipe). By hand:
 `examples/gpu-surface --presenter-thread` with `--stuck` or `--slow`.
 
 **A press on a surface keeps the pointer** (#1502), on desktop and the web: its moves

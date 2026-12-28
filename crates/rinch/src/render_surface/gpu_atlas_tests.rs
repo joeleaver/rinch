@@ -43,6 +43,7 @@ fn gpu_render_callback_atlas_share_holds_for_idle_surfaces() {
             w.set_attribute("style", if i < 4 { SHOWN } else { HIDDEN });
             let node = RenderSurface {
                 surface: Some(s.clone()),
+                ..Default::default()
             }
             .render(scope, &[]);
             w.append_child(&node);
@@ -178,6 +179,7 @@ fn gpu_render_callback_frames_scroll_with_their_scroller() {
         w.set_attribute("style", "width: 100px; height: 60px;");
         let node = RenderSurface {
             surface: Some(mounted.clone()),
+            ..Default::default()
         }
         .render(scope, &[]);
         w.append_child(&node);
@@ -293,6 +295,7 @@ fn gpu_render_callback_frames_share_the_atlas() {
             w.set_attribute("style", "width: 3840px; height: 2160px;");
             let node = RenderSurface {
                 surface: Some(s.clone()),
+                ..Default::default()
             }
             .render(scope, &[]);
             w.append_child(&node);

@@ -39,6 +39,7 @@ fn surface_ctx(surface: RenderSurfaceHandle, box_css: &'static str) -> RinchCont
             wrap.set_attribute("style", box_css);
             let rs = RenderSurface {
                 surface: Some(surface.clone()),
+                ..Default::default()
             }
             .render(scope, &[]);
             wrap.append_child(&rs);

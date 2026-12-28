@@ -159,11 +159,15 @@ where
     }
 
     /// Composite and present each window's picture on a thread of its own
-    /// (issue #3894). Off by default. A [`GameViewport`](crate::render_surface)
-    /// whose textures another thread publishes
-    /// ([`GpuTextureRegistrar::publish`](crate::render_surface::GpuTextureRegistrar::publish))
+    /// (issue #3894). Off by default. A `GameViewport` or a
+    /// [`RenderSurface`](crate::render_surface::RenderSurface) whose frames
+    /// another thread gives
+    /// ([`GpuTextureRegistrar::publish`](crate::render_surface::GpuTextureRegistrar::publish),
+    /// [`SurfaceWriter::submit_frame`](crate::render_surface::SurfaceWriter::submit_frame))
     /// then keeps showing new ones while the interface thread is busy, or
     /// stuck; the interface over it stays as it was last painted.
+    /// [`RenderSurfaceHandle::status`](crate::render_surface::RenderSurfaceHandle::status)
+    /// says whether a surface is shown this way.
     ///
     /// It costs a copy of what each interface paint changed, three textures
     /// of the window's size, and up to a frame of latency for the interface.

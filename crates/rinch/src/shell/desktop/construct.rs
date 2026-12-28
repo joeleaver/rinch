@@ -234,6 +234,8 @@ impl WgpuRenderer {
             gpu_layers: Default::default(),
             texture_holds: Vec::new(),
             image_holds: Vec::new(),
+            pixel_places: Vec::new(),
+            in_scene: Vec::new(),
             ui_state: UiTextureState::default(),
             partial_target: None,
             partial_target_idle: PartialTargetIdle::default(),
@@ -269,6 +271,8 @@ impl WgpuRenderer {
         // A present that was held will not go out.
         self.texture_holds.clear();
         self.image_holds.clear();
+        self.pixel_places.clear();
+        self.in_scene.clear();
     }
 
     /// Present to `window` with this renderer, which [`Self::detach_surface`]
@@ -443,6 +447,8 @@ impl WgpuRenderer {
             gpu_layers: Default::default(),
             texture_holds: Vec::new(),
             image_holds: Vec::new(),
+            pixel_places: Vec::new(),
+            in_scene: Vec::new(),
             ui_state: UiTextureState::default(),
             partial_target: None,
             partial_target_idle: PartialTargetIdle::default(),
@@ -510,6 +516,8 @@ impl WgpuRenderer {
             gpu_layers: Default::default(),
             texture_holds: Vec::new(),
             image_holds: Vec::new(),
+            pixel_places: Vec::new(),
+            in_scene: Vec::new(),
             ui_state: UiTextureState::default(),
             partial_target: None,
             partial_target_idle: PartialTargetIdle::default(),

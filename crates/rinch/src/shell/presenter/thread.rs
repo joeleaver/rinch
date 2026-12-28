@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use super::UiFrame;
 use super::mailbox::{End, Mailbox, Reports};
+use super::pacing::Pacing;
 use super::picture::Picture;
 use crate::render_surface::TextureSlot;
 
@@ -71,9 +72,11 @@ pub(super) fn run<T: Target>(
             due: None,
             free_at: None,
             lost: false,
+            pacing: Pacing::default(),
         }
         .run();
     }));
+    mailbox.note_done();
     // A frame that came too late holds the app's textures.
     mailbox.withdraw_frame();
     reports.note_ended(match end {
@@ -95,16 +98,14 @@ struct Presenter<T> {
     /// When the next waiting texture comes free, while not visible.
     free_at: Option<Instant>,
     lost: bool,
+    pacing: Pacing,
 }
 
 impl<T: Target> Presenter<T> {
     fn run(&mut self) {
         loop {
             let ready = self.target.ready();
-            // The newest frame is left in its place until it can be shown:
-            // the interface paints no other meanwhile.
-            let takes_frame = self.lost || (self.visible && ready);
-            let mut mail = self.mailbox.take(takes_frame);
+            let mut mail = self.mailbox.take(self.lost);
             if mail.stop {
                 return;
             }
@@ -119,16 +120,19 @@ impl<T: Target> Presenter<T> {
             }
             if let Some(visible) = mail.visible {
                 self.set_visible(visible, now);
-                if self.visible && ready && mail.frame.is_none() {
-                    // What waited while the window could not be seen.
-                    mail.frame = self.mailbox.take_frame();
-                }
+            }
+            if !mail.surfaces.is_empty() {
+                let pacer = self.mailbox.pacer();
+                self.pacing.hear(pacer, &mail.surfaces, now);
+                self.due_by(now);
+            }
+            // The newest frame is left in its place until it can be shown:
+            // the interface paints no other meanwhile.
+            if mail.frame.is_none() && self.takes_frame(ready, now) {
+                mail.frame = self.mailbox.take_frame();
             }
             if let Some(frame) = mail.frame {
                 self.take_frame(frame, now);
-            }
-            if mail.surface {
-                self.due_by(now);
             }
             self.check_lost();
             for to in mail.captures {
@@ -138,6 +142,7 @@ impl<T: Target> Presenter<T> {
                 && ready
                 && !self.lost
                 && self.frame.is_some()
+                && self.held_until(now).is_none()
                 && self.due.is_some_and(|due| due <= now);
             // A present commits what is staged too.
             let committed = presents && self.present();
@@ -147,6 +152,18 @@ impl<T: Target> Presenter<T> {
             self.free_waiting(now);
             self.wait();
         }
+    }
+
+    /// Until when anything new waits for the next frame of the surface that
+    /// sets the pace. The window's first frame waits for nothing.
+    fn held_until(&self, now: Instant) -> Option<Instant> {
+        self.frame.as_ref()?;
+        self.pacing.holds_until(self.mailbox.pacer(), now)
+    }
+
+    /// Whether the newest interface frame is taken now.
+    fn takes_frame(&self, ready: bool, now: Instant) -> bool {
+        self.lost || (self.visible && ready && self.held_until(now).is_none())
     }
 
     fn due_by(&mut self, at: Instant) {
@@ -171,6 +188,7 @@ impl<T: Target> Presenter<T> {
                 slot.free_all_waiting();
             }
             self.free_at = None;
+            self.pacing.restart();
             self.due_by(now);
         }
         self.visible = visible;
@@ -186,6 +204,9 @@ impl<T: Target> Presenter<T> {
             Presented::Yes => None,
             Presented::Later(after) => Some(self.target.now() + after),
         };
+        if presented == Presented::Yes {
+            self.pacing.note_presented();
+        }
         self.check_lost();
         presented == Presented::Yes
     }
@@ -205,6 +226,7 @@ impl<T: Target> Presenter<T> {
             self.lost = true;
             self.frame = None;
             self.due = None;
+            self.mailbox.note_done();
             self.reports.note_lost();
         }
     }
@@ -212,9 +234,10 @@ impl<T: Target> Presenter<T> {
     /// The surfaces whose waiting textures this thread frees.
     fn placed_slots(&self) -> Vec<Arc<TextureSlot>> {
         let mut slots = self.mailbox.placed_slots();
-        for place in self.frame.iter().flat_map(|f| &f.surfaces) {
-            if !slots.iter().any(|s| Arc::ptr_eq(s, place.placement.slot())) {
-                slots.push(place.placement.slot().clone());
+        let shown = self.frame.iter().flat_map(|f| &f.surfaces);
+        for slot in shown.filter_map(|place| place.source.slot()) {
+            if !slots.iter().any(|s| Arc::ptr_eq(s, slot)) {
+                slots.push(slot.clone());
             }
         }
         slots
@@ -246,14 +269,17 @@ impl<T: Target> Presenter<T> {
 
     fn wait(&mut self) {
         let ready = self.target.ready();
-        let with_frame = self.lost || (self.visible && ready);
+        let now = self.target.now();
+        let held = self.held_until(now).filter(|_| ready && !self.lost);
+        let with_frame = self.takes_frame(ready, now);
         if self.mailbox.has_mail(with_frame) {
             return;
         }
         let until = if self.visible {
             // While not ready, the wait ends when it is.
-            self.due
-                .filter(|_| ready && self.frame.is_some() && !self.lost)
+            held.or(self
+                .due
+                .filter(|_| ready && self.frame.is_some() && !self.lost))
         } else {
             self.free_at
         };

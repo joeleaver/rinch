@@ -95,6 +95,7 @@ async fn mount(pointer_events: bool) -> Mounted {
         move |scope: &mut RenderScope| {
             let n = RenderSurface {
                 surface: Some(s.clone()),
+                ..Default::default()
             }
             .render(scope, &[]);
             *node_in.borrow_mut() = Some(n.clone());
