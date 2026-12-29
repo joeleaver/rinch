@@ -5,13 +5,11 @@ use super::*;
 /// What the event handlers `handle_event_inner` routes to need besides the
 /// event itself: the logical (CSS-pixel) viewport every `resolve_and_repaint`
 /// and hit test uses, and the scale factor and physical window size it came
-/// from. Computed once per event. Only the editor's pointer handling reads the
-/// window size, so it exists only where the editor does (`windowing`).
+/// from. Computed once per event.
 #[derive(Clone, Copy)]
 pub(super) struct EventCx {
     pub(super) vp_w: f32,
     pub(super) vp_h: f32,
-    #[cfg(feature = "windowing")]
     pub(super) window_size: (u32, u32),
     pub(super) scale_factor: f64,
 }
@@ -361,7 +359,7 @@ impl RinchApp {
     }
 
     #[allow(clippy::too_many_lines)]
-    fn handle_event_inner(
+    pub(super) fn handle_event_inner(
         &mut self,
         event: PlatformEvent,
         window_size: (u32, u32),
@@ -442,16 +440,15 @@ impl RinchApp {
         {
             actions.push(AppAction::RequestRedraw);
         }
-        if self.event_preamble(&event, window_size, scale_factor, &mut actions) {
-            return actions;
-        }
         let cx = EventCx {
             vp_w,
             vp_h,
-            #[cfg(feature = "windowing")]
             window_size,
             scale_factor,
         };
+        if self.event_preamble(&event, cx, &mut actions) {
+            return actions;
+        }
 
         match event {
             PlatformEvent::Resumed => {

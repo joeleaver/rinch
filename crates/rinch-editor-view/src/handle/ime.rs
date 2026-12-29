@@ -40,6 +40,48 @@ impl EditorHandle {
         }
     }
 
+    /// End a composition in progress as a commit: the text being composed goes into
+    /// the document this editor holds **now**, as one ordinary edit
+    /// ([`on_change`](Self::on_change) fires), and the platform's input method is
+    /// made to drop it, so it is not delivered a second time. Answers whether a
+    /// composition was in progress; with none, nothing happens.
+    ///
+    /// The composing text is in no document until its composition ends, so call
+    /// this before reading the document to save it, and before
+    /// [`load_doc`](Self::load_doc) puts another in its place (a load drops a
+    /// composition still in progress: its text belongs to neither the new document
+    /// nor, by then, the old one). The platform calls it itself for a press
+    /// anywhere, for the keyboard leaving the editor or the window, and for the
+    /// window closing.
+    ///
+    /// - **Desktop** inserts the text on the spot, and restarts the input method
+    ///   at the end of the event-loop turn.
+    /// - **Web** has the browser end it (`compositionend`) by blurring and
+    ///   refocusing the editor's capture textarea; the editor keeps the keyboard.
+    ///
+    /// Call it with no signal or model borrow held: it runs the app's hooks.
+    pub fn finish_composition(&self) -> bool {
+        let ended = {
+            let core = self.core();
+            core.view.as_ref().and_then(|view| {
+                let text = view.preedit()?.to_string();
+                Some((view.container().node_id().0, view.doc_key(), text))
+            })
+        };
+        let Some((container, doc_key, text)) = ended else {
+            return false;
+        };
+        if let Some(blur) = crate::registry::blur_handler() {
+            blur(container);
+            self.focus();
+            return true;
+        }
+        // Noted before the insert: its hooks may ask about the composition.
+        crate::registry::note_composition_ended(doc_key, text.clone());
+        self.ime_commit(&text);
+        true
+    }
+
     /// Commit composed `text`: clear the preedit overlay, then insert the text at
     /// the selection as one ordinary edit (so it joins the undo history like
     /// typing). An empty commit just clears the overlay.
