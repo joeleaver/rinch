@@ -7,10 +7,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use rinch_html::{Cleaned, Policy, clean};
 
 fn fixture(name: &str) -> String {
-    std::fs::read_to_string(format!(
-        "{}/tests/fixtures/{name}",
-        env!("CARGO_MANIFEST_DIR")
-    ))
+    std::fs::read_to_string(
+        rinch_core::test_program::manifest_dir()
+            .join("tests/fixtures")
+            .join(name),
+    )
     .unwrap()
 }
 

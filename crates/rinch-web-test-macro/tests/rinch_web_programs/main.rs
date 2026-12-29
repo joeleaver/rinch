@@ -180,9 +180,5 @@ fn every_test_runs_in_ci_in_both_browsers() {
 /// would silently never run.
 #[test]
 fn every_file_is_a_module() {
-    rinch_core::test_program::assert_every_file_is_a_module_in(
-        env!("CARGO_MANIFEST_DIR"),
-        "tests/rinch_web_programs",
-        3,
-    );
+    rinch_core::test_program::assert_every_file_is_a_module_in(".", "tests/rinch_web_programs", 3);
 }

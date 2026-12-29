@@ -190,7 +190,7 @@ mod support;
 /// directory's module file, and every `mod` line names a file that exists.
 #[test]
 fn every_file_is_a_module() {
-    rinch_core::test_program::assert_every_file_is_a_module(env!("CARGO_MANIFEST_DIR"), 500);
+    rinch_core::test_program::assert_every_file_is_a_module(".", 500);
 }
 
 /// The count on each line of the release tier's GPU job that runs this
@@ -202,7 +202,7 @@ fn every_file_is_a_module() {
 #[test]
 fn the_release_tier_counts_match() {
     rinch_core::test_program::assert_release_tier_counts(
-        env!("CARGO_MANIFEST_DIR"),
+        ".",
         "../../.github/workflows/release.yml",
         "-p rinch-dom --no-default-features --test it",
     );

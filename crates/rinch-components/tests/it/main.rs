@@ -56,5 +56,5 @@ mod value_fn_echo_238;
 /// one that is not, without a word.
 #[test]
 fn every_file_is_a_module() {
-    rinch_core::test_program::assert_every_file_is_a_module(env!("CARGO_MANIFEST_DIR"), 43);
+    rinch_core::test_program::assert_every_file_is_a_module(".", 43);
 }
