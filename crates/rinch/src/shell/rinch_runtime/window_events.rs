@@ -70,14 +70,14 @@ impl RinchRuntime {
                 self.w(role).held_pointer_move = Some((lx as f32, ly as f32, pointer));
                 return;
             }
-            // A layer surface's move or resize (#1523) takes the pointer, as
-            // a compositor move does.
+            // A layer surface's move or resize (#1523) takes the pointer that
+            // started it, as a compositor move does.
             // In the display's logical pixels, as the layer's place is.
             let zoom = crate::zoom::current();
-            if self.update_layer_gesture(role, (lx * zoom, ly * zoom), event_loop) {
+            let id = pointer_id_of(source);
+            if self.update_layer_gesture(role, id, (lx * zoom, ly * zoom), event_loop) {
                 return;
             }
-            let id = pointer_id_of(source);
             let down = self.w(role).pressed_pointers.is_down(id);
             let pointer = surface_pointer_of(source, *primary, down);
             self.queue_pointer_move(role, lx as f32, ly as f32, pointer, event_loop);
@@ -130,12 +130,12 @@ impl RinchRuntime {
             // A press or release is news the OS's earlier "nothing held"
             // did not account for (#381): the watch starts over.
             self.w(role).release_watch.reset();
-            // Any press or release ends a layer move or resize (#1523); a
-            // press proves a release was missed.
-            if let Some(layer) = self.w(role).layer.as_mut() {
-                layer.gesture = None;
-            }
             let pointer = surface_pointer_of_button(button, *primary, pressed);
+            // Any press or release of its pointer ends a layer move or resize
+            // (#1523); a press proves a release was missed.
+            if let Some(layer) = self.w(role).layer.as_mut() {
+                layer.end_gesture_of(pointer.id);
+            }
             if !matches!(button, winit::event::ButtonSource::Mouse(_)) {
                 let (lx, ly) =
                     to_logical_point((position.x, position.y), self.w(role).scale_factor());
@@ -402,6 +402,9 @@ impl RinchRuntime {
                 ..
             } => {
                 let id = TOUCH_POINTER_BASE + finger_id.into_raw() as u64;
+                if let Some(layer) = self.w(role).layer.as_mut() {
+                    layer.end_gesture_of(id);
+                }
                 if !self.w(role).pressed_pointers.lift(id) {
                     return;
                 }
@@ -411,7 +414,6 @@ impl RinchRuntime {
                     pressure: 0.0,
                     primary: false,
                 };
-                self.w(role).app.cancel_surface_pointer(pointer);
                 // Named, so only this finger's surface press is ended.
                 crate::render_surface::set_current_pointer(Some(pointer));
                 PlatformEvent::PointerCancel

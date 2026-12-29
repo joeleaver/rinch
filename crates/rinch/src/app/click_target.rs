@@ -16,7 +16,7 @@
 //!   [`TOUCH_CLICK_SLOP`] away.
 //!
 //! The walk from that element to a handler is the press's own
-//! ([`click_claim`]), so a disabled control stops it wherever it starts.
+//! ([`click_claim`]), so a disabled control stops it on the way up, wherever it starts.
 //!
 //! **The press settles the focus, once; a release only clicks.** That is
 //! Chrome's order (159, measured with real input). A mouse's or a pen's press
@@ -98,12 +98,12 @@ impl ClickAt {
 /// an inline `<a>` or `onclick` span in a paragraph is on the way, as in a
 /// browser.
 ///
-/// A disabled form control swallows the click: one on it or on anything
-/// inside it reaches no handler, below or above it (#3772, Chrome 159). The
-/// rule is `rinch_dom::click_is_blocked`, which keyboard activation and the
-/// accessibility tree's `Click` ask of their start node too. A
-/// `data-drag-window` does not take such a press either: the press was on the
-/// control.
+/// A disabled form control stops the click (#3772, #3945, Chrome 159): it
+/// reaches the handlers inside the control, and neither the control's own nor
+/// one above it. The rule is `rinch_dom::click_handler_from`'s, which keyboard
+/// activation and the accessibility tree's `Click` follow too. A
+/// `data-drag-window` above the control does not take such a press either:
+/// the press was on the control.
 ///
 /// At a release a `data-drag-window` is an element like any other, as it is
 /// to a browser's `click`: no button is held to move the window with, and the
@@ -121,14 +121,14 @@ pub(super) fn click_claim(
     at: ClickAt,
 ) -> (Option<ClickClaim>, Option<String>) {
     let mut link: Option<String> = None;
-    if rinch_dom::click_is_blocked(tree, start) {
-        return (None, link);
-    }
     let mut cur = Some(start);
     while let Some(id) = cur {
         let Some(node) = tree.get(id) else {
             break;
         };
+        if rinch_dom::node_blocks_click(tree, id) {
+            break;
+        }
         if link.is_none()
             && node.tag() == Some("a")
             && let Some(href) = node.attributes().get("href")
@@ -231,7 +231,7 @@ impl RinchApp {
     /// for it ([`HeldLinkClick`]) runs now, if nothing was selected, on the
     /// element the release at `released` clicks. Asked of the document as it
     /// is now: a control disabled since the press, say by a field's commit or
-    /// a timer, clicks nothing (#3873), and neither does one that was
+    /// a timer, is not clicked, nor what is around it (#3873), and neither does one that was
     /// removed.
     pub(super) fn release_held_link_click(&mut self, released: (f32, f32)) {
         let Some(held) = self.held_link_click.take() else {

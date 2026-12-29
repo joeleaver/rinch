@@ -276,14 +276,13 @@ platform adapter (`accesskit_unix` on Linux, a no-op elsewhere, a fake under
   handler. Nor does a `data-disabled` element: the browser does not know
   the attribute, and a mouse click inside reaches the handler. A `<div
   disabled>` is not disabled at all (#3874).
-  Both tests are rinch-dom's, shared with the shell's click walks:
-  `live_click_handler` (a `data-rid` whose handler was freed is passed by,
-  as the pointer path and Enter pass it, #3770) and `click_is_blocked`
-  (the node is on or inside a disabled `<button>`, `<input>`, `<select>` or
-  `<textarea>`: then it offers no `Click` at all, whether the handler is
-  inside the control or above it, as a click there reaches neither from
-  the pointer or Enter, #3772). A freed handler changes no
-  attribute, so the tree sees it at the element's next write; the shell's
+  The walk is rinch-dom's `click_handler_from`, shared with the shell's:
+  a `data-rid` whose handler was freed is passed by, as the pointer path and
+  Enter pass it (#3770), and a disabled `<button>`, `<input>`, `<select>` or
+  `<textarea>` ends it: the control offers no `Click`, nor does what is
+  inside it for a handler of the control or above it (#3772), but an element
+  inside with a handler of its own does, as a click there runs it (#3945). A
+  freed handler changes no attribute, so the tree sees it at the element's next write; the shell's
   check at action time sees it at once. A disabled control does stop it, the one place rinch differs from
   Chrome's tree: Chrome offers click-ancestor on the text inside a disabled
   button and carries it out as a scripted `click()`, which runs the disabled

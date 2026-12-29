@@ -34,24 +34,28 @@ impl RinchApp {
             // wherever they happen (`SurfaceEvent`'s capture note).
             // A press of another button while this pointer already holds
             // a surface is a chord: the first press keeps its capture
-            // until its own button comes up (#1087).
+            // until its own button comes up (#1087), and this one waits for
+            // its release beside it. An earlier press of the same button has
+            // ended by now (`end_repeated_surface_press`, the heal).
             let pointer = crate::render_surface::current_pointer(true);
-            if delivers
-                && !self
-                    .surface_captures
-                    .iter()
-                    .any(|c| c.pointer == pointer.id && c.button != button)
-            {
-                self.surface_captures.retain(|c| c.pointer != pointer.id);
-                self.surface_captures.push(super::SurfaceCapture {
+            if delivers {
+                let press = super::SurfaceCapture {
                     pointer: pointer.id,
                     device: pointer,
                     button,
                     surface: surface_id,
                     node: surface_node,
-                });
-            }
-            if delivers {
+                    at: (x, y),
+                };
+                if self
+                    .surface_captures
+                    .iter()
+                    .any(|c| c.pointer == pointer.id)
+                {
+                    self.surface_chords.push(press);
+                } else {
+                    self.surface_captures.push(press);
+                }
                 crate::render_surface::dispatch_surface_pointer(
                     surface_id,
                     crate::render_surface::PointerPhase::Down(

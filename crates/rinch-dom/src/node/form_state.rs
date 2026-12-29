@@ -110,8 +110,8 @@ fn data_disabled_attribute_is_on(node: &Node) -> bool {
 /// checkbox there — is honoured too.
 ///
 /// Every other element is disabled only by its own marker, and disables only
-/// itself (a disabled `<button>` does not disable a `<span>` inside it; a
-/// click there is stopped by [`click_is_blocked`] instead).
+/// itself (a disabled `<button>` does not disable a `<span>` inside it, whose
+/// own handler runs; the click stops at the button, [`click_is_blocked`]).
 pub fn node_is_disabled_in_tree(tree: &NodeTree, node_id: RawNodeId) -> bool {
     let Some(node) = tree.get(node_id) else {
         return false;
@@ -143,16 +143,18 @@ fn in_disabled_fieldset(tree: &NodeTree, node: &Node) -> bool {
     false
 }
 
-/// Whether `node_id` is a **disabled form control** that swallows a click:
-/// a `<button>`, `<input>`, `<select>` or `<textarea>` disabled by
+/// Whether `node_id` is a **disabled form control** that stops a click: a
+/// `<button>`, `<input>`, `<select>` or `<textarea>` disabled by
 /// [`node_is_disabled_in_tree`].
 ///
 /// HTML: a disabled form control "must prevent any click events that are
 /// queued on the user interaction task source from being dispatched on the
-/// element". Measured in Chrome 159 with a real mouse (#3772): a click on a
-/// disabled button, or on a span inside one, reaches no `onclick` at all —
-/// its own, or one on an ancestor; so does a click on a disabled `<input>`
-/// or `<select>`. A disabled `<fieldset>` is not one: a click on its own box,
+/// element". Measured in Chrome 159 with a real mouse and touch (#3772,
+/// #3945): a click on a disabled button, or on something inside one, reaches
+/// neither the button's own `onclick` nor one on an ancestor, but does reach
+/// the ones *below* the button: a span's inside it, a link's, a nested
+/// button's. So does a click on a disabled `<input>` or `<select>`, which has
+/// nothing below. A disabled `<fieldset>` is not one: a click on its own box,
 /// its legend's text or the text in its body reaches its `onclick` and the
 /// ones above. Nor is a `data-disabled` element (it is disabled for rinch's
 /// focus machinery, and the browser does not know it: a click inside reaches
@@ -164,22 +166,48 @@ pub fn node_blocks_click(tree: &NodeTree, node_id: RawNodeId) -> bool {
         && node_is_disabled_in_tree(tree, node_id)
 }
 
-/// Whether a click on `target` dispatches nothing because it, or an element
-/// above it, is a disabled form control ([`node_blocks_click`]).
+/// Whether a click on `target` is kept from `handler`, `target` itself or an
+/// element above it: `handler` is a disabled form control
+/// ([`node_blocks_click`]), or one is between the two.
 ///
-/// The one rule every click path asks — the desktop pointer path, Enter and
-/// Space on a focused node, an assistive technology's `Click` and the
-/// accessibility tree's offer of it (`rinch-a11y`) — and that `rinch-web`
-/// spells with the browser's own `:disabled` for the same four tags.
-pub fn click_is_blocked(tree: &NodeTree, target: RawNodeId) -> bool {
+/// Where `handler` is not above `target` (it was, before the app moved one of
+/// them), every element from `target` up is asked.
+pub fn click_is_blocked(tree: &NodeTree, target: RawNodeId, handler: RawNodeId) -> bool {
     let mut cur = Some(target);
-    while let Some(nid) = cur {
+    while let Some(nid) = cur.filter(|&nid| nid != handler) {
         if node_blocks_click(tree, nid) {
             return true;
         }
         cur = tree.get(nid).and_then(|n| n.parent);
     }
-    false
+    node_blocks_click(tree, handler)
+}
+
+/// The nearest live click handler from `target` up ([`live_click_handler`]),
+/// with its node, or `None` where a disabled form control
+/// ([`node_blocks_click`]) comes first: the handler a click on `target` runs.
+///
+/// The one rule every click path follows: the desktop pointer path, Enter and
+/// Space on a focused node, a `<label>`'s click of its control, an assistive
+/// technology's `Click` and the accessibility tree's offer of it
+/// (`rinch-a11y`). `rinch-web` spells it with the browser's own `:disabled`
+/// for the same four tags.
+pub fn click_handler_from(
+    tree: &NodeTree,
+    target: RawNodeId,
+) -> Option<(RawNodeId, rinch_core::events::EventHandlerId)> {
+    let mut cur = Some(target);
+    while let Some(nid) = cur {
+        if node_blocks_click(tree, nid) {
+            return None;
+        }
+        let node = tree.get(nid)?;
+        if let Some(handler) = live_click_handler(node) {
+            return Some((nid, handler));
+        }
+        cur = node.parent;
+    }
+    None
 }
 
 /// The click handler `node`'s `data-rid` names, if it is still registered.

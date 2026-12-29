@@ -150,6 +150,7 @@ fn a_click_is_live_where_the_tree_offers_it() {
              <fieldset disabled><span id="fs">Body</span><button id="fb"><span id="fbs">x</span></button></fieldset>
              <div aria-disabled="true"><span id="as">Aria</span></div>
              <button id="b" aria-disabled="true">x</button>
+             <button disabled><a id="l" href="/x">x</a><b data-rid="7" id="h"><i id="hi">x</i></b></button>
            </div>"#,
     );
     let tree = &h.doc.tree;
@@ -159,6 +160,9 @@ fn a_click_is_live_where_the_tree_offers_it() {
         ("#fb", false),
         ("#fbs", false),
         ("#b", false),
+        ("#l", false),
+        ("#h", true),
+        ("#hi", true),
     ] {
         assert_eq!(
             rinch_a11y::click_is_live(tree, h.by_selector(sel)),

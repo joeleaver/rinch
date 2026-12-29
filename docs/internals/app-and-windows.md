@@ -1811,8 +1811,12 @@ winit cannot make at creation is created hidden, adjusted, and then shown:
   `DragResizeWindow` (`data-drag-window`, `resize_inset`,
   `start_window_drag` / `start_window_resize`) start a `layer_shell::Gesture`
   that the shell's `PointerMoved` intercept follows (consuming the moves) and
-  any press or release ends, and that starts only while the primary button is
-  held (so does a `start_window_*` call on any window); the fork commits a
+  that starts only while the primary button is held (so does a
+  `start_window_*` call on any window). It belongs to the pointer whose press
+  asked for it (`Gesture::pointer`, #3951): only that pointer's moves drive
+  it, and only its press, its release or its being taken away ends it; the
+  events of other pointers go to the page, and none of them takes the gesture
+  over while the first is down (pinned in `rinch_runtime::touch_cancel_tests`); the fork commits a
   margin change at once and sends only requests the bound layer-shell version
   has. **A move is confirmed in the event stream** (PR #1597): after a
   margin commit the fork sends a `wl_display.sync` and, when its callback is

@@ -117,24 +117,24 @@ fn a_stale_handler_is_passed_by() {
     assert!(clicks(&h, "#mid") && clicks(&h, "#m"));
 }
 
-/// Nothing on or inside a disabled form control is clicked, whether the
-/// live handler is above the control or inside it: a mouse click there
-/// dispatches no click at all (Chrome 159), and the shell's pointer path and
-/// keyboard activation ask the same of their start node
-/// (`rinch_dom::click_is_blocked`, #3772).
+/// Inside a disabled form control what has a live handler of its own, or one
+/// between it and the control, is clicked, as a mouse click there runs that
+/// handler (Chrome 159, #3945); nothing else is, since the click stops at the
+/// control (`rinch_dom::click_handler_from`, #3772).
 #[test]
-fn nothing_inside_a_disabled_control_is_clicked() {
+fn a_click_inside_a_disabled_control_stops_at_the_control() {
     let h = Harness::new(
-        r#"<div data-rid="1"><button disabled><span id="inner" data-rid="2"><span id="s" tabindex="0">In</span></span></button></div>
+        r#"<div data-rid="1"><button id="b" disabled data-rid="5"><span id="inner" data-rid="2"><span id="s" tabindex="0">In</span></span><span id="p" tabindex="0">Plain</span></button></div>
            <div data-rid="3"><button><span id="on" data-rid="4"><span id="o" tabindex="0">On</span></span></button></div>"#,
     );
     let live = |sel: &str| rinch_a11y::click_is_live(&h.doc.tree, h.by_selector(sel));
-    for sel in ["#inner", "#s"] {
-        assert!(!clicks(&h, sel), "{sel} offers no Click");
-        assert!(!live(sel), "{sel} refuses a Click at action time");
-    }
-    // Positive control: the same markup in an enabled button.
-    for sel in ["#on", "#o"] {
+    assert!(!clicks(&h, "#b") && !live("#b"), "the control itself");
+    assert!(
+        !clicks(&h, "#p") && !live("#p"),
+        "no handler below the control"
+    );
+    // The last two: the same markup in an enabled button.
+    for sel in ["#inner", "#s", "#on", "#o"] {
         assert!(clicks(&h, sel) && live(sel), "{sel}");
     }
 }

@@ -101,8 +101,10 @@ live there. No other control's `disabled` reaches its subtree — a disabled
 `<button>` does not disable a `<span>` inside it.
 
 A **click** on a disabled `<button>`, `<input>`, `<select>` or `<textarea>`, or
-on anything inside one, runs no `onclick`: not the control's own, and not one
-on an element around it, as in a browser. A click on the text in a disabled
+on anything inside one, stops at the control: its own `onclick` does not run,
+nor one on an element around it, as in a browser. An element *inside* the
+control with an `onclick` of its own still runs it, and a link there is
+followed: disable or leave out such an element along with the button. A click on the text in a disabled
 fieldset's body does reach the handlers around it.
 
 A press on a disabled control also paints no DOM `:focus`, so a focus ring

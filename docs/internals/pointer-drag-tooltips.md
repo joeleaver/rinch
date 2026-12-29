@@ -1235,8 +1235,9 @@ it, and no move has gone over it. `RinchApp::settle_hover_for_drag` hovers the
 press point after that layout, if a box moved or the hovered element left the
 document since hover last looked (`hover_is_stale`), and lays out once more if
 that restyled anything. While the button is held and the drag has not started,
-`rehover_still_pointer` does the same after each frame, at the press point, so
-the new grip shows and the cursor follows, as in Chrome. A mouse flicked out of
+`rehover_still_pointer` does the same after each frame, at the press point (not
+a finger's, which hovers nothing), so the new grip shows and the cursor
+follows, as in Chrome. A mouse flicked out of
 the row before the drag starts still drags the grip; Chrome hovers where the
 mouse went first, hides the grip and drags nothing. The click at the release
 needs none of this: it starts from the element pressed, and is no click once
@@ -1254,33 +1255,35 @@ is dragged),
 `rinch-dom/tests/it/dom_lifecycle/press_target_tests.rs`,
 `rinch-web/tests/it/pointer/draggable_child_click_2133.rs`.
 
-## A click on a disabled control (#3772)
+## A click on a disabled control (#3772, #3945)
 
 A click on a disabled `<button>`, `<input>`, `<select>` or `<textarea>`, or
-on anything inside one, runs no `data-rid`: neither the control's own nor
-one above it. Measured in Chrome 159 with a real mouse: no `click` is
-dispatched at all. A disabled `<fieldset>` is not such a control: a click
+on anything inside one, stops at the control: neither its own `data-rid` nor
+one above it runs. One *inside* it does: a span's, a link's (which is
+followed), a nested button's. Measured in Chrome 159 with a real mouse and
+touch: the elements below the control get the `click`, and the control,
+everything above it and the document do not, in either phase. A disabled `<fieldset>` is not such a control: a click
 on its box, its legend's text or the text in its body reaches its handlers
 and those above, and its first legend's controls are enabled. Neither is a
 `data-disabled` element, nor a `<div disabled>`, which is not disabled at all
 (#3874).
 
-A click held for the release asks `click_is_blocked` then, so a control
-disabled between the two follows nothing (#3873; previous section).
+A click held for the release looks for its handler then, so a control
+disabled between the two stops it (#3873; previous section).
 
-The rule is `rinch_dom::node_blocks_click` (one node) and
-`click_is_blocked` (the node and its ancestors), and every click path asks
-`click_is_blocked` of the node it starts from, before it looks for a
-handler, so a handler inside the disabled control is refused as well as
-one above it: the pointer path's claim (`click_handling.rs`, which asks
-again after a blurred field's commit, since that commit may disable the
-button), Enter and Space on a focused node (`activate_focused_node`), and
-the accessibility tree's `Click` (`rinch_a11y::click_is_live`, and the
-offer itself). The handler each walk stops at is
+The rule is `rinch_dom::node_blocks_click` (one node), asked of each node on
+the way up to a handler (`click_handler_from`), on every click path: the
+pointer path's claim (`click_target::click_claim`; `click_handling.rs` asks
+`click_is_blocked(tree, target, handler)` after a blurred field's commit,
+since that commit may disable the button), Enter and Space on a focused node
+(`activate_focused_node`), a label's click of its control, and the
+accessibility tree's `Click` (`rinch_a11y`'s offer, then the shell's walk).
+Chrome does not stop a click from the keyboard or a script at the control;
+rinch does, so that every way to click an element agrees. The handler each walk stops at is
 `rinch_dom::live_click_handler`: a `data-rid` naming a handler still
 registered (a freed one, #141, is walked past). `rinch-web` runs a
 `data-rid` on `pointerdown`, which Chrome does dispatch on a disabled
-control, so `nearest_live_rid` answers nothing inside
+control, so `nearest_live_rid` ends at
 `button:disabled, input:disabled, select:disabled, textarea:disabled`, the
 browser's own `:disabled` for the same four tags (rinch's `data-disabled`
 has no web reader). Pins: `app/tests/disabled_click_3772_tests.rs`,

@@ -160,9 +160,10 @@ fn a_drag_across_a_link_selects_it_and_follows_nothing() {
     assert!(text.contains("story") && text.contains("online"), "{text}");
 }
 
-/// A `<button>` with selectable text and a link in it, whose `onclick` counts
-/// its clicks; returns the button's handle so a test can disable it.
-fn button_with_a_link() -> (RinchApp, Rc<Cell<u32>>, NodeHandle) {
+/// A `<button>` with selectable text and a link in it, one of which (`on`, by
+/// id) has an `onclick` that counts its clicks; returns the button's handle so
+/// a test can disable it.
+fn button_with_a_link(on: &'static str) -> (RinchApp, Rc<Cell<u32>>, NodeHandle) {
     let clicks = Rc::new(Cell::new(0));
     let button: Rc<RefCell<Option<NodeHandle>>> = Rc::default();
     let (c, b) = (clicks.clone(), button.clone());
@@ -174,9 +175,10 @@ fn button_with_a_link() -> (RinchApp, Rc<Cell<u32>>, NodeHandle) {
         btn.set_attribute("style", SELECTABLE);
         let c = c.clone();
         let rid = scope.register_handler(move || c.set(c.get() + 1));
-        btn.set_attribute("data-rid", &rid.0.to_string());
         let link = scope.create_element("a");
         link.set_attribute("href", "https://shop.example/");
+        let handled = if on == "btn" { &btn } else { &link };
+        handled.set_attribute("data-rid", &rid.0.to_string());
         link.append_child(&scope.create_text("the whole story"));
         btn.append_child(&link);
         root.append_child(&btn);
@@ -189,33 +191,32 @@ fn button_with_a_link() -> (RinchApp, Rc<Cell<u32>>, NodeHandle) {
     (app, clicks, button)
 }
 
-/// #3873: a click held for its release is refused when the control it was
-/// pressed in is disabled before the release, as a press on a disabled
-/// control is. Fails without the release's `click_is_blocked`.
+/// #3873: a click held for its release does not reach the control it was
+/// pressed in if that is disabled before the release, as a press on a
+/// disabled control does not. The link's own handler, inside the control, runs
+/// (#3945, Chrome 159). Fails without the release's own walk.
 #[test]
-fn a_held_link_click_is_dropped_when_its_control_is_disabled_before_release() {
-    let (mut app, clicks, button) = button_with_a_link();
-    let (x, y) = at(&app, "btn", 0.0);
-    let on_link = (x + 40.0, y);
-    press(&mut app, on_link);
-    assert!(
-        app.held_link_click.is_some(),
-        "the press holds the link's click"
-    );
-    button.set_attribute("disabled", "");
-    release(&mut app, on_link);
-    assert_eq!(
-        clicks.get(),
-        0,
-        "a disabled button's click is not dispatched"
-    );
+fn a_held_link_click_stops_at_a_control_disabled_before_release() {
+    for (on, ran) in [("btn", 0), ("link", 1)] {
+        let (mut app, clicks, button) = button_with_a_link(on);
+        let (x, y) = at(&app, "btn", 0.0);
+        let on_link = (x + 40.0, y);
+        press(&mut app, on_link);
+        assert!(
+            app.held_link_click.is_some(),
+            "the press holds the link's click"
+        );
+        button.set_attribute("disabled", "");
+        release(&mut app, on_link);
+        assert_eq!(clicks.get(), ran, "the handler on the {on}");
+    }
 }
 
 /// The positive control for the test above: the same press and release with
 /// the button left enabled follows the link.
 #[test]
 fn a_held_link_click_in_an_enabled_control_is_followed() {
-    let (mut app, clicks, _button) = button_with_a_link();
+    let (mut app, clicks, _button) = button_with_a_link("btn");
     let (x, y) = at(&app, "btn", 0.0);
     let on_link = (x + 40.0, y);
     press(&mut app, on_link);

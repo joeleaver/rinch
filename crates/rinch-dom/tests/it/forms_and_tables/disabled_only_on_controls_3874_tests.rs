@@ -37,7 +37,7 @@ fn disabled_off_a_form_control_disables_nothing() {
             !rinch_dom::node_is_disabled_in_tree(&doc.tree, el),
             "<{tag}>"
         );
-        assert!(!rinch_dom::click_is_blocked(&doc.tree, span), "<{tag}>");
+        assert!(!rinch_dom::click_is_blocked(&doc.tree, span, el), "<{tag}>");
     }
 }
 

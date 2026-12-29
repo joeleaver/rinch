@@ -76,7 +76,13 @@ fn drag(steps: usize, step: (f64, f64), lag: usize) -> ((f64, f64), f64) {
     let start = (80.0, 60.0);
     let grab = (16.0, 22.0);
     let mut state = LayerState::new(Some(start));
-    state.gesture = Some(Gesture::start(GestureKind::Move, grab, start, (84.0, 84.0)));
+    state.gesture = Some(Gesture::start(
+        GestureKind::Move,
+        1,
+        grab,
+        start,
+        (84.0, 84.0),
+    ));
     let mut comp = Compositor {
         origin: start,
         commits: Default::default(),

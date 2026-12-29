@@ -462,6 +462,8 @@ mod surface_bind_element_2219_tests;
 mod surface_key_fallthrough_tests;
 #[cfg(feature = "windowing")]
 mod surface_pointer_tests;
+#[cfg(feature = "windowing")]
+mod surface_release_3951_tests;
 mod tab_focus_tests;
 mod tab_order_tests;
 mod text_action_word_tests;

@@ -255,3 +255,40 @@ fn a_grip_shown_on_hover_drags_after_its_row_is_rebuilt() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+/// A finger rests on a draggable and the mouse moves elsewhere: a frame that
+/// slides another row under the finger does not hover that row.
+#[test]
+fn a_frame_under_a_fingers_press_does_not_hover_the_finger() {
+    let (mut app, board, _log) = mount("div", |_| {});
+    frame(&mut app);
+    let (x, y) = {
+        let d = app.doc.as_ref().unwrap().borrow();
+        let (x, y, _, _) = painted_element_box(&d.tree, board.card.node_id().0);
+        (x + 10.0, y + 10.0)
+    };
+    let finger = crate::render_surface::SurfacePointer {
+        id: 1 << 32,
+        kind: crate::render_surface::SurfacePointerKind::Touch,
+        pressure: 0.5,
+        primary: true,
+    };
+    crate::render_surface::set_current_pointer(Some(finger));
+    send(&mut app, PlatformEvent::MouseMove { x, y });
+    let button = MouseButton::Left;
+    send(&mut app, PlatformEvent::MouseDown { x, y, button });
+    assert!(app.pending_drag.is_some(), "precondition: held");
+    let mouse = crate::render_surface::SurfacePointer::mouse(false);
+    crate::render_surface::set_current_pointer(Some(mouse));
+    send(&mut app, PlatformEvent::MouseMove { x: 790.0, y: 590.0 });
+    crate::render_surface::set_current_pointer(None);
+    let hovered = |app: &RinchApp| {
+        let d = app.doc.as_ref().unwrap().borrow();
+        d.tree.interaction.hovered_node
+    };
+    let before = hovered(&app);
+    board.spacer.set_attribute("style", "height: 40px");
+    frame(&mut app);
+    send(&mut app, PlatformEvent::AboutToWait);
+    assert_eq!(hovered(&app), before);
+}

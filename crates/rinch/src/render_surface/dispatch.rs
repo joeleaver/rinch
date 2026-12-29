@@ -150,21 +150,29 @@ pub(crate) fn dispatch_surface_pointer(
 }
 
 /// The platform took `pointer` away mid-press (a touch the system
-/// cancelled): `PointerCancel` to a surface that asked for pointer events, a
-/// `MouseUp` at `(x, y)` to any other, so it is not left mid-drag.
+/// cancelled), or its release went missing: `PointerCancel` to a surface that
+/// asked for pointer events; to any other a `MouseUp` at `(x, y)` for each of
+/// `buttons`, the ones it heard pressed, so it is not left mid-drag.
 #[cfg(any(
     feature = "windowing",
     feature = "android",
     feature = "embed",
     all(target_arch = "wasm32", target_os = "unknown")
 ))]
-pub(crate) fn dispatch_surface_pointer_cancel(id: usize, x: f32, y: f32, pointer: SurfacePointer) {
+pub(crate) fn dispatch_surface_pointer_cancel(
+    id: usize,
+    x: f32,
+    y: f32,
+    pointer: SurfacePointer,
+    buttons: &[SurfaceMouseButton],
+) {
     if surface_is_raw(id) {
         return;
     }
     if !wants_pointer_events(id) {
-        let button = SurfaceMouseButton::Left;
-        dispatch_surface_event(id, SurfaceEvent::MouseUp { x, y, button });
+        for &button in buttons {
+            dispatch_surface_event(id, SurfaceEvent::MouseUp { x, y, button });
+        }
         return;
     }
     dispatch_surface_event(id, SurfaceEvent::PointerCancel { pointer });

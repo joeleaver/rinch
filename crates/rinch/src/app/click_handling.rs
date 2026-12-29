@@ -532,9 +532,9 @@ impl RinchApp {
                     })
                     // The commit may have disabled the control the press
                     // was on (a submit button a field's `onchange`
-                    // disables), whether or not the handler is its own.
-                    && !click_start.is_some_and(|s| rinch_dom::click_is_blocked(&d.tree, s))
-                    && !rinch_dom::click_is_blocked(&d.tree, node_id);
+                    // disables), or one between it and the handler.
+                    && !click_start
+                        .is_some_and(|s| rinch_dom::click_is_blocked(&d.tree, s, node_id));
                 if !still_valid {
                     return actions;
                 }

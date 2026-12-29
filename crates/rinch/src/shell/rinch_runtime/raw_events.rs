@@ -215,8 +215,9 @@ impl RinchRuntime {
     fn raw_pointer_event(&mut self, role: WindowRole, event: &WindowEvent) -> Option<RawEvent> {
         let cursor = self.raw_cursor(role, event);
         let w = self.w(role);
-        if matches!(event, WindowEvent::PointerMoved { .. })
-            && w.layer.as_ref().is_some_and(|l| l.gesture.is_some())
+        if let WindowEvent::PointerMoved { source, .. } = event
+            && let Some(layer) = &w.layer
+            && layer.gesture_follows(pointer_id_of(source))
         {
             return None;
         }

@@ -169,8 +169,10 @@ impl ShellWindow {
         crate::shell::event_host::platform::send_layer_turn(turn, self.window.as_ref()?.raw())
     }
 
-    /// Start a move or resize of a layer surface at the pointer (#1523): the
-    /// compositor has none. `false` when the window is no layer surface.
+    /// Start a move or resize of a layer surface at the pointer whose press
+    /// asks for it (#1523): the compositor has none. While the pointer of a
+    /// running gesture is down, another's press starts none (#3951). `false`
+    /// when the window is no layer surface.
     pub(in crate::shell::rinch_runtime) fn start_layer_gesture(
         &mut self,
         kind: GestureKind,
@@ -192,8 +194,21 @@ impl ShellWindow {
         // Only while the primary button is held: nothing but its release ends
         // the gesture, so one started without it would follow the hovering
         // pointer (a compositor refuses a move with no live press, too).
-        if !self.pressed_pointers.primary_down() {
+        let pressed = &self.pressed_pointers;
+        let Some(pointer) = self
+            .app
+            .press_pointer_id()
+            .filter(|id| pressed.is_down(*id))
+            .or_else(|| pressed.primary_pointer())
+        else {
             tracing::debug!("window drag/resize refused: no button is down");
+            return true;
+        };
+        if let Some(running) = layer.gesture
+            && running.pointer != pointer
+            && pressed.is_down(running.pointer)
+        {
+            tracing::debug!("window drag/resize refused: another pointer is at it");
             return true;
         }
         // A layer surface's place and size are in the display's logical
@@ -219,26 +234,32 @@ impl ShellWindow {
             }
         };
         // The pointer is in CSS pixels; the gesture in the display's.
-        let (cx, cy) = self.app.cursor_pos.unwrap_or((0.0, 0.0));
+        let (cx, cy) = self.app.press_pointer_pos().unwrap_or((0.0, 0.0));
         let zoom = crate::zoom::current();
         let cursor = (cx as f64 * zoom, cy as f64 * zoom);
         let limits = self.size_limits();
         if let Some(layer) = self.layer.as_mut() {
-            layer.gesture = Some(Gesture::start(kind, cursor, position, size).within(limits));
+            layer.gesture =
+                Some(Gesture::start(kind, pointer, cursor, position, size).within(limits));
         }
         true
     }
 }
 
 impl RinchRuntime {
-    /// Follow the pointer, at `local` (logical, over the surface), with the
-    /// layer gesture. `false` when there is none.
+    /// Follow `pointer`, at `local` (logical, over the surface), with the
+    /// layer gesture. `false` when none follows that pointer.
     pub(in crate::shell::rinch_runtime) fn update_layer_gesture(
         &mut self,
         role: WindowRole,
+        pointer: u64,
         local: (f64, f64),
         event_loop: &dyn ActiveEventLoop,
     ) -> bool {
+        let layer = self.w(role).layer.as_ref();
+        if !layer.is_some_and(|l| l.gesture_follows(pointer)) {
+            return false;
+        }
         let Some(resize) = self.w(role).follow_layer_gesture(local) else {
             return false;
         };

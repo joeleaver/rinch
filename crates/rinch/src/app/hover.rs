@@ -132,7 +132,8 @@ impl RinchApp {
     /// that may yet drag its draggable (`PendingDrag`) captures nothing in
     /// Chrome 159, which hovers what replaced the pressed row while the button
     /// is down; hover is then asked at the press point, where the drag will
-    /// look for its draggable ([`Self::settle_hover_for_drag`]). After the
+    /// look for its draggable ([`Self::settle_hover_for_drag`]) — but not at
+    /// a finger's (`PendingDrag::focus_waits`), which hovers nothing. After the
     /// release, the next `AboutToWait` looks again only if the geometry moved
     /// meanwhile, or a gesture showed a cursor of its own (a drag's grabbing
     /// hand, the text I-beam and a resize arrow clear `hover_cursor`, so
@@ -152,6 +153,7 @@ impl RinchApp {
             return false;
         }
         let at = match &self.pending_drag {
+            Some(pending) if pending.focus_waits => return false,
             Some(pending) if pending.may_drag => Some(pending.mousedown_pos),
             _ if self.pointer_captured() => return false,
             _ => self.cursor_pos,

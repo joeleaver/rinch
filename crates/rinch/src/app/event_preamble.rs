@@ -158,6 +158,7 @@ impl RinchApp {
         if let PlatformEvent::MouseMove { x, y } = *event {
             self.cursor_pos = Some((x, y));
             self.note_press_pointer_move((x, y));
+            self.note_surface_press_move((x, y));
         }
 
         // A primary press while a pointer-capture drag, an editor
@@ -188,18 +189,20 @@ impl RinchApp {
         }
         // A surface that went away (unmounted, unregistered) holds no press.
         self.prune_surface_captures();
-        if matches!(
-            event,
+        match *event {
             PlatformEvent::MouseDown {
                 button: MouseButton::Left,
                 ..
+            } => {
+                let pressing = crate::render_surface::current_pointer(true).id;
+                if self.heal_missed_release(vp_w, vp_h, Some(pressing)) {
+                    actions.push(AppAction::RequestRedraw);
+                }
             }
-        ) && self.heal_missed_release(
-            vp_w,
-            vp_h,
-            Some(crate::render_surface::current_pointer(true).id),
-        ) {
-            actions.push(AppAction::RequestRedraw);
+            // Another button's press proves only its own release missed, and
+            // only a surface holds one.
+            PlatformEvent::MouseDown { button, .. } => self.end_repeated_surface_press(button),
+            _ => {}
         }
 
         // The `title` tooltip (#1646) goes on anything the user does: a press,
@@ -257,6 +260,12 @@ impl RinchApp {
         // While it is open the pointer belongs to the menu: an item press runs
         // it, any other press closes it unacted and is swallowed.
         if let Some(menu_actions) = self.text_menu_intercept_pointer(event, vp_w, vp_h) {
+            // But the release of a press a surface already had is still that
+            // surface's: a menu can open while it is held (a right press on a
+            // field beside it, #3951).
+            if let PlatformEvent::MouseUp { x, y, button } = *event {
+                self.release_surface_press(x, y, button);
+            }
             actions.extend(menu_actions);
             return true;
         }

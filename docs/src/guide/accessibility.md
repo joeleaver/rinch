@@ -85,7 +85,8 @@ When it leaves, the window goes back to costing nothing.
   that handler, as Chrome offers it; `aria-disabled` and a disabled fieldset
   do not stop that (a mouse click there reaches the handler too), but a
   disabled control does: a click on the text inside a disabled button does
-  nothing.
+  nothing. An element inside the button with an `onclick` of its own can
+  still be clicked.
 
 ## Announcements
 

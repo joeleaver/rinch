@@ -801,20 +801,23 @@ Events are dispatched to the handler set via `set_event_handler()`. Coordinates 
 | `PointerMotion` | `dx, dy` | Raw mouse motion while the surface holds the pointer lock (below) |
 
 **A press keeps the pointer.** From a press on the surface until the release of the button
-that started it, every move and release of that pointer go to the surface wherever it is
+that started it, every move of that pointer and that release go to the surface wherever it is
 (coordinates then fall outside the surface's size), and it hears no `MouseLeave` until
-then; a `MouseLeave` follows a release off the surface. A press or release of another button
-meanwhile is a chord: the surface hears it and keeps the pointer. The browser backend does
+then; a `MouseLeave` follows a release off the surface. A press of another button on it
+meanwhile is a chord: the surface hears it and its release, and keeps the pointer (the
+browser reports no chord). Every press ends once, and a surface hears no release of a
+press it did not hear: one that started elsewhere, or another finger's. The browser backend does
 this with `setPointerCapture`. Desktop routes the *surface's* events the same way, but
 not the document's: DOM hover (`:hover`, `onmouseenter` / `onmouseleave`) and the cursor
 still follow the element under the pointer during the press, where a browser routes them
 to the capturing canvas.
 
 A press whose release never arrives is ended without one, and the surface hears it ended —
-`PointerCancel` with pointer events, else a `MouseUp` where the cursor is: on desktop when
+one `PointerCancel` with pointer events, else a `MouseUp` for each button it held, where
+that pointer was last: on desktop when
 the window loses focus, when the same pointer presses the left button again (another
-finger's press proves nothing), on a platform `PointerCancel` (Android's touch-scroll
-takeover), and silently when the surface unmounts; in the browser on `pointercancel`.
+finger's press proves nothing) or another button it already holds, on a platform
+`PointerCancel` (Android's touch-scroll takeover), and silently when the surface unmounts; in the browser on `pointercancel`.
 
 **Pen, touch and pinch: pointer events (opt-in).** A drawing surface wants to know which
 device pressed and how hard. `surface.set_pointer_events(true)` replaces `MouseDown` /

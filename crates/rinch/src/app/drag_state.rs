@@ -3,22 +3,33 @@
 
 use super::*;
 
-/// A render surface holding a pointer's press — see
-/// [`RinchApp::surface_captures`].
+/// A press a render surface heard and is owed the end of — see
+/// [`RinchApp::surface_captures`] and [`RinchApp::surface_chords`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct SurfaceCapture {
     /// The pointer (`SurfacePointer::id`).
     pub pointer: u64,
     /// The pointer as its press reported it (device kind, primary), for the
-    /// `PointerCancel` that ends a capture without a release.
+    /// `PointerCancel` that ends it without a release.
     pub device: crate::render_surface::SurfacePointer,
-    /// The button whose press armed it: only that button's release ends it
-    /// (#1087 — a release of another button while it is held is a chord).
+    /// The button pressed: only its release ends it (#1087).
     pub button: MouseButton,
     /// The surface's id.
     pub surface: usize,
     /// The surface's DOM node, for local coordinates.
     pub node: u64,
+    /// Where the pointer was last, in the window.
+    pub at: (f32, f32),
+}
+
+impl SurfaceCapture {
+    /// The pointer as it is once the press is over.
+    pub(super) fn lifted(&self) -> crate::render_surface::SurfacePointer {
+        crate::render_surface::SurfacePointer {
+            pressure: 0.0,
+            ..self.device
+        }
+    }
 }
 
 /// Pending drag: mousedown happened on a draggable element but the movement

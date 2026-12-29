@@ -35,8 +35,8 @@ impl RinchApp {
         // end: it used to drop a live element drag wherever the pointer
         // was. `Drag` records the button that armed it and checks it
         // itself (`finish_drag_for_button`). The release still reaches
-        // `data-onmouseup` above and a focused render surface below,
-        // which are told which button it was.
+        // `data-onmouseup` above and the render surface that heard its
+        // press below, which are told which button it was.
         // Likewise another finger's lift is not the end of a gesture this
         // one's press began, nor of a `Drag` it armed (`press_pointer`).
         let primary = button == MouseButton::Left && self.event_is_the_press_pointers();
@@ -116,91 +116,9 @@ impl RinchApp {
             actions.push(AppAction::RequestRedraw);
         }
 
-        // The release of a press that started on a surface is that
-        // surface's, wherever it happens. The release of the button
-        // that started it frees the pointer, which then leaves the
-        // surface if it is no longer over it; a release of another
-        // button meanwhile is a chord (#1087): the surface hears it,
-        // and keeps the pointer.
-        let pointer = crate::render_surface::current_pointer(false);
-        let captured = self
-            .surface_captures
-            .iter()
-            .position(|c| c.pointer == pointer.id)
-            .map(|i| {
-                let capture = self.surface_captures[i];
-                if capture.button == button {
-                    self.surface_captures.remove(i);
-                }
-                capture
-            });
-        if let Some(capture) = captured {
-            let (surface_id, surface_node) = (capture.surface, capture.node);
-            let ended = capture.button == button;
-            if let Some(doc) = self.doc.clone() {
-                let (local_x, local_y, now_over) = {
-                    let d = doc.borrow();
-                    let (lx, ly) = Self::surface_local_coords(&d.tree, surface_node, x, y);
-                    let over = self
-                        .shared_hit(&d, x, y)
-                        .and_then(|hit| Self::find_render_surface_at_full(&d.tree, hit, x, y));
-                    (lx, ly, over)
-                };
-                crate::render_surface::dispatch_surface_pointer(
-                    surface_id,
-                    crate::render_surface::PointerPhase::Up(
-                        crate::render_surface::SurfaceMouseButton::from_platform(button),
-                    ),
-                    local_x,
-                    local_y,
-                    pointer,
-                );
-                let now_over = now_over.map(|(sid, nid, lx, ly)| ((sid, nid), lx, ly));
-                if ended
-                    && self.surface_captures.is_empty()
-                    && self.hovered_surface != now_over.map(|(entry, _, _)| entry)
-                {
-                    if let Some((old_id, _)) = self.hovered_surface {
-                        crate::render_surface::dispatch_surface_event(
-                            old_id,
-                            crate::render_surface::SurfaceEvent::MouseLeave,
-                        );
-                    }
-                    if let Some(((sid, _), lx, ly)) = now_over {
-                        crate::render_surface::dispatch_surface_event(
-                            sid,
-                            crate::render_surface::SurfaceEvent::MouseEnter { x: lx, y: ly },
-                        );
-                    }
-                    self.hovered_surface = now_over.map(|(entry, _, _)| entry);
-                }
-            }
-        } else if let Some(surface_id) = crate::render_surface::focused_surface_id() {
-            // A release with no press on a surface behind it goes to
-            // the focused surface, as it always has.
-            if let Some(doc) = &self.doc {
-                let surface_hit = {
-                    let d = doc.borrow();
-                    if let Some(hit_id) = self.shared_hit(&d, x, y) {
-                        Self::find_render_surface_at(&d.tree, hit_id, x, y)
-                    } else {
-                        None
-                    }
-                };
-                let (local_x, local_y) = surface_hit
-                    .filter(|(sid, _, _)| *sid == surface_id)
-                    .map(|(_, lx, ly)| (lx, ly))
-                    .unwrap_or((x, y));
-                crate::render_surface::dispatch_surface_event(
-                    surface_id,
-                    crate::render_surface::SurfaceEvent::MouseUp {
-                        x: local_x,
-                        y: local_y,
-                        button: crate::render_surface::SurfaceMouseButton::from_platform(button),
-                    },
-                );
-            }
-        }
+        // The release of a press on a surface is that surface's, wherever it
+        // happens; any other release is no surface's (#3951).
+        self.release_surface_press(x, y, button);
 
         if ends_drag {
             rinch_core::finish_drag_for_button(x, y, Self::core_button(button));
