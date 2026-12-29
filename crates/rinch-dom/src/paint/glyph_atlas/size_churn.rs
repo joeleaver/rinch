@@ -10,7 +10,7 @@ use super::RunSpec;
 /// when the painter has not drawn it in its family in the last
 /// [`SIZE_MEMORY_FRAMES`] frames. A new size in a family that also drew new
 /// sizes in the two frames before is animating, and is drawn as outlines. When
-/// the size has not changed for [`ANIMATION_GAP_FRAMES`] frames it goes back to
+/// the size has not changed for `ANIMATION_GAP_FRAMES` frames it goes back to
 /// the atlas.
 ///
 /// A slow animation repeats a size for a frame or two: text is drawn in whole
@@ -52,7 +52,7 @@ pub const SIZE_MEMORY_FRAMES: u64 = 8;
 /// The most frames from one size of an animation to its next: one held for as
 /// long has settled. An animation is found by new sizes in three frames
 /// running, which one so slow never has.
-pub const ANIMATION_GAP_FRAMES: u64 = 3;
+const ANIMATION_GAP_FRAMES: u64 = 3;
 
 impl SizeChurn {
     /// Start a frame.

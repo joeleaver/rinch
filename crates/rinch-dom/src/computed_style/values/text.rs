@@ -82,7 +82,7 @@ impl LineHeightValue {
 
 /// The primary font's vertical metrics that `line-height: normal` is made
 /// of (#3731): its ascent, descent and line gap, **per em of the computed
-/// `font-size`'s effective size** ([`EffectiveFontSize`], where Chrome
+/// `font-size`'s effective size** (`EffectiveFontSize`, where Chrome
 /// reads them, #3860). Under a `font-size-adjust` they are the font's at the
 /// size the adjustment gives, still per em of that size, not of the size the
 /// font is used at; for a variable face, at the optical size and variations
@@ -101,7 +101,7 @@ pub struct NormalLine {
 impl NormalLine {
     /// The used `line-height: normal` at a computed `font_size` px: the
     /// ascent, descent and line gap at its effective size
-    /// ([`EffectiveFontSize`]), each rounded to whole pixels, then summed.
+    /// (`EffectiveFontSize`), each rounded to whole pixels, then summed.
     /// Chrome 159's `SimpleFontData::LineSpacing`, and the line parley gives
     /// a line of the font in rinch's quantized layout (`LineHeight::
     /// MetricsRelative`): Inter's 1984 and 494 units of 2048 are 24px at
