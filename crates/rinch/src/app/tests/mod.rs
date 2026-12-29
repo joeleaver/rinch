@@ -106,6 +106,8 @@ mod editor_caret_content_area_tests;
 #[cfg(feature = "windowing")]
 mod editor_code_newline_2993_tests;
 #[cfg(feature = "windowing")]
+mod editor_composition_end_tests;
+#[cfg(feature = "windowing")]
 mod editor_decoration_tests;
 mod editor_enter_scroll_tests;
 #[cfg(feature = "windowing")]
@@ -420,6 +422,8 @@ mod scrollbar_over_stacking_child_tests;
 #[cfg(software_shell)]
 mod scrollbar_range_damage_tests;
 mod scrollbar_thumb_press_443_tests;
+#[cfg(feature = "windowing")]
+mod second_finger_tests;
 mod select_dismiss_press_3457_tests;
 mod select_keyboard_434_tests;
 mod select_popup_empty_option_1155_tests;

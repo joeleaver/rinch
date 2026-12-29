@@ -14,23 +14,15 @@ tracing = { workspace = true }
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # Synchronous WebSocket client. examples/rtc-room-relay's server uses the same
 # tungstenite version (rinch-signaling, which used to share it, is gone, #1916).
-# `rustls-tls-webpki-roots` adds `wss://` support reusing the rustls stack that
-# `rinch-http`'s `ureq` already pulls in.
+# `rustls-tls-webpki-roots` adds `wss://` support.
 tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }
-# rustls is not used directly — this dependency exists to enable the `ring` crypto
-# provider feature. tungstenite's `rustls-tls-webpki-roots` turns on the `rustls`
-# dependency but NO provider feature, so rustls has no compiled-in default and
-# `CryptoProvider` resolution panics on the first `wss://` handshake:
-#
-#   Could not automatically determine the process-level CryptoProvider
-#   from Rustls crate features.
-#
-# The panic happens on the connection's worker thread, so it surfaces as a silent
-# hang — no `on_error`, no `on_open`. It was previously masked whenever an app also
-# pulled `rinch-http` (ureq enables `rustls/ring`, and cargo unifies features), which
-# made `wss://` work only by accident of what else was in the graph. Enabling the
-# provider here makes it a property of this crate instead.
-rustls = { version = "0.23", default-features = false, features = ["ring"] }
+# `src/native/net.rs` sets TLS up itself, to name the crypto provider: tungstenite
+# leaves it to rustls, which panics in an app with none or two in its build, on
+# the connection's own thread, so that neither `on_open` nor `on_error` comes.
+# `ring` is the provider of every rinch crate (docs/internals/dependencies.md,
+# "TLS and its crypto provider").
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "1"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"
@@ -48,6 +40,13 @@ rinch-core = { workspace = true, features = ["test-util"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }
+# `custom-provider`: rustls chooses no provider by itself, as in an app with two
+# of them in its build. Whatever relies on its choice panics in these tests.
+rustls = { version = "0.23", default-features = false, features = ["custom-provider"] }
+# A server with TLS (`src/native/tests.rs`).
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring"] }
+# `https://` beside `wss://` in one program (`tests/it/tls.rs`).
+rinch-http = { path = "../rinch-http" }
 
 # Browser-driven tests (issue #1773). Run with a matching chromedriver:
 #     CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner \

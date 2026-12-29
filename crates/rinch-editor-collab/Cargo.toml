@@ -25,6 +25,9 @@ rinch-editor-core = { workspace = true }
 # From the workspace: the yrs fork, pinned by rev (root `Cargo.toml`, and
 # docs/internals/dependencies.md "yrs Fork").
 yrs = { workspace = true, features = ["sync"] }
+# The key of a mark that may be on a text several times holds a hash of its attributes
+# (`mark_key.rs`): it is stored, so it needs a fixed algorithm. Pure Rust, wasm-clean.
+sha2 = "0.10"
 thiserror.workspace = true
 
 [features]

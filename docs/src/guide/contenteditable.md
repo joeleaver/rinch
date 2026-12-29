@@ -893,6 +893,124 @@ Now Enter at the end of a note starts a plain paragraph. What every choice does,
 what joining, a change of block type, paste, Markdown and collaboration do with the
 attributes, is in [the editor guide](editor.md#a-paragraphs-and-a-headings-attributes).
 
+### Marks of your own: inline formatting the editor does not have
+
+An app can add its own mark types beside bold, links and the rest: declare the mark,
+build a schema with it, and make the editor over that schema. The mark is shown as a
+`<span>` whose attributes your app chooses. Everything the example names comes from
+`rinch` (on the web, `rinch_web` exports the same names):
+
+```rust
+use rinch::editor::{AttrSpec, AttrValue, Attrs, Mark, MarkSpan, MarkSpec, Schema};
+use rinch::prelude::*;
+use std::rc::Rc;
+
+const SIZES: [(&str, &str); 2] = [("small", "0.8em"), ("large", "1.5em")];
+
+/// The editor's own schema with a text size added.
+fn schema_with_size() -> Schema {
+    let size = MarkSpec::builder("size")
+        .attr("step", AttrSpec::required())
+        .excludes("size") // one size on a text: a new one replaces it
+        .span(MarkSpan {
+            // The mark's attributes to the span's.
+            write: |attrs| {
+                let step = attrs.get_str("step")?;
+                let (_, css) = SIZES.iter().find(|(name, _)| *name == step)?;
+                Some(vec![
+                    ("data-size", step.to_string()),
+                    ("style", format!("font-size: {css}")),
+                ])
+            },
+            // A loaded or pasted span's attributes to the mark's.
+            read: |attributes| {
+                let (_, step) = attributes.iter().find(|(name, _)| name == "data-size")?;
+                SIZES.iter().find(|(name, _)| name == step)?;
+                Some(Attrs::from_iter([("step", AttrValue::from(step.as_str()))]))
+            },
+        })
+        .build();
+    Schema::starter_kit_builder().mark("size", size).build()
+}
+
+/// Set the size of the selected text.
+fn set_size(editor: &EditorHandle, step: &str) -> bool {
+    editor.update(|state| {
+        let (from, to) = (state.selection.from().0, state.selection.to().0);
+        if from == to {
+            return None;
+        }
+        let size = state.schema().mark_type("size")?.clone();
+        let attrs = Attrs::from_iter([("step", AttrValue::from(step))]);
+        let mut tr = state.tr();
+        tr.add_mark(from, to, Mark::new(size, attrs)).ok()?;
+        Some(tr)
+    })
+}
+
+#[component]
+fn app() -> NodeHandle {
+    let editor = create_editor_with_schema(Rc::new(schema_with_size()));
+    let target = editor.clone();
+    rsx! {
+        div {
+            button { onclick: move || { set_size(&target, "large"); }, "Large" }
+            Editor { editor: editor, content: "<p>Select some of this.</p>" }
+        }
+    }
+}
+```
+
+- **Check the values in `write` and `read`.** Both are given values nobody checked: a
+  saved document, a collaboration peer, a web page's markup. The editor escapes what
+  `write` returns, so a value cannot leave its attribute, but only your function knows
+  which CSS a `style` may hold. Look the value up in a list, as above, or validate it.
+- **`write` returning `None`** shows the text without the mark. The document keeps the
+  mark, and the HTML and Markdown written from it do not have it.
+- **`read` returning `None`** makes no mark. So does a result without an attribute the
+  mark declares as required: that mark is left out, and the rest is read as usual.
+- **`excludes` says whether a text can have the mark twice.** `size` names itself there,
+  so a new size replaces the old one, and of two spans one inside the other the inner one
+  counts. A mark with attributes that does not name itself, such as a comment with an
+  `id`, may lie over another of its type: the overlap has both, and typing, undo, HTML
+  and collaboration keep both. `MarkSpec::may_repeat` tells which a type is.
+- **HTML** keeps the mark both ways (`load_html`, `content:`, copy and paste), for every
+  mark `write` shows and `read` knows again. What `write` puts in its own `style` is not
+  read as formatting besides: a mark shown in red does not come back as red text too. A
+  colour or bold the text really has stays, inside or outside the mark. So does what a
+  page's own `style` says and `write` would not.
+- **`tr.add_mark` does not check the attributes.** A `Mark` made without a required
+  attribute goes into the document, `write` finds nothing to show, and another editor
+  refuses the document. Give every required one, as `set_size` does, or let
+  `mark_type.compute_attrs(&attrs)?` check them and fill in the defaults.
+- **Without the `Editor` component**, mount the handle yourself:
+  `create_editor_with_schema(schema)` and then `EditorHandle::mount`.
+  `mount_editor` always has the editor's own schema.
+- **Markdown does not read the mark back.** It is written as its `<span>`, and
+  `doc_from_markdown` keeps the text and drops the mark; `doc_from_markdown_strict`
+  refuses it. (In a table that Markdown can only hold as HTML, the lenient reader does
+  read it.) Save documents as `DocNode` or HTML.
+
+**A document with a mark the app did not declare** (an older version of your app, or
+another app):
+
+| Where it arrives | What happens |
+|---|---|
+| A saved `DocNode` (`Schema::node_from_doc`) | An error naming the mark type. Nothing is loaded. |
+| `load_doc` with another editor's document | Refused. The editor keeps the document it had. |
+| HTML | The text is read without the mark, so saving it again loses the mark. |
+| Joining a collaboration | `start_collaboration_guest` returns an error. |
+| A peer's edit during a collaboration | The session is poisoned: it neither applies nor sends edits, and `collab_take_error()` says why (see [Collaboration](#collaboration-optional-collaboration-feature)). |
+
+So ship the declaration to every peer before anyone can set the mark, and keep
+declaring a mark for as long as documents may hold it. A shared document stores a mark
+that may be on a text twice in a form that versions of rinch from before it refuse in the
+same way, so update every peer first. What they stored themselves still opens.
+
+**When two peers change one mark's attributes at the same time**, a mark that is on a text
+once ends as one of the two; one that may repeat ends as both. Keep what changes (whether
+a comment is resolved, say) in your app's own data, under an `id` the mark carries.
+
 ### Node views: your component in the document
 
 A node view draws one of your components in place of an embed: a live sheet, a
@@ -1437,9 +1555,37 @@ the page body, as a browser's own `blur()` does.
 Effects queued by a signal write earlier in the same handler run before the blur, as
 they do before any `NodeHandle` call, so `open.set(false); editor.blur()` leaves
 nothing focused even when the closing overlay hands focus back to the editor. A
-composition in progress ends with the blur and leaves no preedit behind: the web
-commits it (the browser's `compositionend` reaches the editor before it lets go),
-desktop drops it.
+composition in progress ends with the blur, is committed into the document it was
+begun in, and leaves no preedit behind.
+
+> **Changed:** leaving an editor in the middle of a composition used to drop the text on
+> the desktop. It is committed now, as browsers do, so `on_change` can run as the editor
+> loses the keyboard.
+
+**A composition in progress is in no document.** Its text is drawn over the document
+and written when the composition ends. A press anywhere, the keyboard leaving the editor
+or the window, and the window's close button all end it as a commit, before the app hears
+of them. Code that reads the document or replaces it from anything else (a key handler, a
+timer, a message) ends it first:
+
+```rust
+use rinch_editor_core::serialize::node_to_html;
+
+editor.finish_composition();          // the text is in the document, on_change has run
+save(node_to_html(&editor.doc()));
+editor.load_html(&next_chapter);
+```
+
+`finish_composition` answers whether there was one and keeps the keyboard. When nothing
+is being composed it answers `false` and does nothing. On the desktop it inserts the text
+as it is shown and restarts the input method; on the web the browser commits the text, as
+the hidden textarea is blurred and focused again during the call. `load_doc`/`load_html`
+over a composition in progress drop its text on desktop, never carry it into the new
+document.
+
+**Unmounting is not leaving.** An editor that your code takes off the page in the middle of
+a composition (a tab closed by a shortcut, an `if` that turns false) loses the text not
+yet committed. Call `finish_composition` before the write that unmounts it.
 
 All three are **no-ops before the editor is mounted**, and nothing is remembered for the
 mount: call them after the `Editor {}` has rendered.
@@ -1558,7 +1704,7 @@ from the browser's own `Range` rectangles.
 
 ### Autocomplete popups: keys, selection and caret geometry
 
-Four handle methods are what an app needs to run a popup off the editor, like a
+These handle methods are what an app needs to run a popup off the editor, like a
 `[[` link picker or an `@` mention list. They are the same on desktop and on the
 web.
 
@@ -1566,6 +1712,7 @@ web.
 |--------|--------------|
 | `on_key(\|key: &EditorKey\| -> bool)` | Offered every key press **before** the editor moves the caret, runs a binding or types. `true` consumes it: the editor does nothing (on the web the `keydown` is `preventDefault`ed and stopped). `false` leaves it to the editor. |
 | `on_selection_change(\|sel: &Selection\|)` | Called after every change that leaves the selection different: typing, deleting, clicks, arrows, commands, app transactions, a load that resets it, a peer's edit that maps it. Not called when the selection is unchanged. |
+| `on_stored_marks_change(\|marks: Option<&[Mark]>\|)` | Called when the marks waiting for the next typed text change: Bold pressed with nothing selected, then the character typed. For a toolbar rather than a popup; see below. |
 | `on_caret_moved(\|\|)` | Called once the runtime has placed the focused editor's caret somewhere new, **after layout**. The moment to position the popup. |
 | `caret_rect(pos) -> Option<ElementBounds>` | Where a caret at `pos` is on screen (zero width), whether or not the caret is there: logical window pixels on desktop, client pixels on the web. The frame of a `position: fixed` popup. It is the text position, as a collapsed `Range`'s rect is in a browser: after spaces hanging past a line's end it is out past the block, where the drawn caret is kept at the block's edge (below). Beside text it is as tall as the text, as a browser's caret is (its font's ascent and descent around the baseline), so under a `line-height` taller than the font it is shorter than the line and below its top: 16px text in 48px lines gives a 20px caret 14px down. |
 
@@ -1621,6 +1768,23 @@ synchronously, and the popup's own signals a callback reads do not become that
 effect's dependencies. Each is one callback per handle (a second registration replaces the
 first), like `on_change`, and costs nothing while none is registered.
 
+**A toolbar listens to `on_selection_change` and `on_stored_marks_change`.** Bold
+pressed at a caret changes neither the document nor the selection, only what
+`is_mark_active("bold")` answers, so a button that refreshes on
+`on_selection_change` alone stays unlit until something is typed:
+
+```rust
+let refresh = {
+    let editor = editor.clone();
+    move || bold_on.set(editor.is_mark_active("bold"))
+};
+editor.on_selection_change({
+    let refresh = refresh.clone();
+    move |_| refresh()
+});
+editor.on_stored_marks_change(move |_| refresh());
+```
+
 **Why `on_caret_moved` and not `on_selection_change` for geometry.** On the web the
 browser lays out on demand, so `caret_rect` is always current. The desktop runtime
 lays out once per input event, after the editor has handled it, so from
@@ -1651,8 +1815,8 @@ or the DOM menu bar). `on_key` comes **before** the document-wide
 in the browser alike. So a popup that claims Escape closes itself and leaves a `Modal`
 around the editor open; an Escape it does not claim goes on and closes the modal.
 
-**Callbacks follow their component.** `on_key`, `on_selection_change`, `on_caret_moved`
-and `on_change` remember the component that was rendering when they were registered,
+**Callbacks follow their component.** `on_key`, `on_selection_change`,
+`on_stored_marks_change`, `on_caret_moved` and `on_change` remember the component that was rendering when they were registered,
 and stop being called once it unmounts, even if the `EditorHandle` lives on (an
 app-level handle handed to a view that comes and goes). A live callback runs inside
 that component, so a signal it creates belongs to it. A callback registered outside

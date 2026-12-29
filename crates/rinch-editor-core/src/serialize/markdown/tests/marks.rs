@@ -257,3 +257,52 @@ fn other_inline_html_is_dropped_leniently_and_refused_strictly() {
         }
     }
 }
+
+/// A mark of an app's own is written as the `<span>` it is shown as, and not at all where
+/// it is not shown. Reading makes no mark of it, nor leaves a tag in the text.
+#[test]
+fn an_apps_own_mark_is_written_as_its_span() {
+    use crate::schema::{AttrSpec, MarkSpan, MarkSpec};
+    let spec = MarkSpec::builder("voice")
+        .attr("name", AttrSpec::required())
+        .span(MarkSpan {
+            write: |attrs| {
+                let name = attrs.get_str("name").filter(|n| *n != "unknown")?;
+                Some(vec![("style", format!("voice:\"{name}\""))])
+            },
+            read: |_| None,
+        })
+        .build();
+    let schema = Schema::starter_kit_builder().mark("voice", spec).build();
+    let voice = |name: &str| {
+        Mark::new(
+            schema.mark_type("voice").unwrap().clone(),
+            Attrs::from_iter([("name", AttrValue::from(name))]),
+        )
+    };
+    let bold = Mark::new(schema.mark_type("bold").unwrap().clone(), Attrs::new());
+    let d = doc(
+        &schema,
+        vec![para(
+            &schema,
+            vec![
+                t(&schema, "a ", &[]),
+                t(&schema, "low", &[&bold, &voice("ada")]),
+                t(&schema, " b", &[&voice("unknown")]),
+            ],
+        )],
+    );
+    let md = doc_to_markdown(&d);
+    assert_eq!(
+        md,
+        "a <span style=\"voice:&quot;ada&quot;\">**low**</span> b"
+    );
+    let back = doc_from_markdown(&schema, &md).unwrap();
+    let text: String = runs(&back).into_iter().map(|(text, _)| text).collect();
+    assert_eq!(text, "a low b");
+    assert!(
+        runs(&back)
+            .iter()
+            .all(|(_, marks)| marks.iter().all(|m| m == "bold"))
+    );
+}

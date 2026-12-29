@@ -60,3 +60,26 @@ fn each_request_is_made_once_and_only_on_a_change() {
         Some(ImeChange::Enable { cursor_area: None })
     );
 }
+
+/// A composition an editor ended itself: off and on again, over two answers.
+#[test]
+fn a_restart_switches_an_input_method_that_stays_on_off_and_on() {
+    let mut applied = on(Some(A));
+    assert_eq!(applied.restart_to(on(Some(B))), Some(ImeChange::Disable));
+    assert_eq!(
+        applied.change_to(on(Some(B))),
+        Some(ImeChange::Enable {
+            cursor_area: Some(B)
+        })
+    );
+    // One going off, or that was off, is an ordinary change.
+    assert_eq!(
+        applied.restart_to(ImeState::default()),
+        Some(ImeChange::Disable)
+    );
+    assert_eq!(applied.restart_to(ImeState::default()), None);
+    assert_eq!(
+        applied.restart_to(on(None)),
+        Some(ImeChange::Enable { cursor_area: None })
+    );
+}

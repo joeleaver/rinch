@@ -24,13 +24,15 @@ impl RinchApp {
             ..
         } = cx;
         self.cursor_pos = Some((x, y));
+        // Whether the press gestures below are this pointer's to drive.
+        let own_press = self.event_is_the_press_pointers();
 
         // New editor (M5): extend an in-progress drag-select. The
         // `drag_anchor` lookup lives inside `extend_editor_drag`, which
         // answers `false` when this document has no drag-select — no
         // need to run it twice on every single pointer move.
         #[cfg(feature = "windowing")]
-        if self.extend_editor_drag(x, y, scale_factor, cx.window_size) {
+        if own_press && self.extend_editor_drag(x, y, scale_factor, cx.window_size) {
             actions.push(AppAction::RequestRedraw);
             return;
         }
@@ -61,6 +63,12 @@ impl RinchApp {
                 vp_w,
                 vp_h,
             );
+        }
+
+        // Another pointer's gesture has the document.
+        if !own_press && self.press_gesture_held() {
+            self.move_beside_a_gesture(x, y);
+            return;
         }
 
         // ── Drag-and-drop: pending → active transition ────────────
@@ -134,6 +142,12 @@ impl RinchApp {
         // are held. A missed release is healed instead by the next press, a
         // window blur, or the shell's OS query, which reaches this function
         // as `released_buttons` above (issue #381).
+        //
+        // Only the pointer that armed it drives it.
+        if !Self::event_is_the_drag_pointers() && rinch_core::Drag::is_active() {
+            self.move_beside_a_gesture(x, y);
+            return;
+        }
         let (drag_active, drag_forward_surface) =
             rinch_core::update_drag_with_button(x, y, rinch_core::PrimaryButton::Unknown);
         if drag_active && !drag_forward_surface {
@@ -334,17 +348,7 @@ impl RinchApp {
                 .find(|c| c.pointer == pointer.id)
                 .map(|c| (c.surface, c.node));
             if let Some((sid, nid)) = captured {
-                let (local_x, local_y) = {
-                    let d = doc.borrow();
-                    Self::surface_local_coords(&d.tree, nid, x, y)
-                };
-                crate::render_surface::dispatch_surface_pointer(
-                    sid,
-                    crate::render_surface::PointerPhase::Move,
-                    local_x,
-                    local_y,
-                    crate::render_surface::current_pointer(true),
-                );
+                self.move_captured_surface(doc, sid, nid, (x, y));
             } else {
                 // Dispatch MouseMove + MouseEnter/MouseLeave to render surfaces.
                 // During an active drag with forward_surface_events, dispatch MouseMove

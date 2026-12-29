@@ -1,6 +1,7 @@
 //! The Markdown reader and writer, tested through the public functions: most
 //! tests read, write and read again.
 
+mod app_marks;
 mod escaping;
 mod lists;
 mod marks;
