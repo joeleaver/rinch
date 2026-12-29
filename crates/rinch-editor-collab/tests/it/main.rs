@@ -26,6 +26,7 @@ mod embed;
 mod fuzz;
 mod image_attrs;
 mod int_attr_range_3335;
+mod marks_and_pastes_3950_3725;
 mod one_block_value_match;
 mod parked;
 mod poison;

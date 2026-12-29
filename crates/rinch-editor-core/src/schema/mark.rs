@@ -63,7 +63,8 @@ pub struct MarkSpec {
     /// A mark type with attributes that names itself here (or excludes all) can be on a
     /// text once only: adding it with other attributes replaces the one that is there. One
     /// that does not may be there several times, with other attributes each time
-    /// ([`Self::may_repeat`]).
+    /// ([`Self::may_repeat`]). The built-in `link`, `highlight` and `text_color` are on a
+    /// text once without naming themselves.
     pub excludes: Option<String>,
 
     /// HTML tags to parse as this mark (e.g., ["strong", "b"])
@@ -120,7 +121,8 @@ impl MarkSpec {
             && !matches!(self.name.as_str(), "link" | "highlight" | "text_color")
     }
 
-    /// Check if this mark excludes another mark type.
+    /// Whether [`Self::excludes`] names the mark type `other`.
+    /// [`MarkType::excludes`](crate::MarkType::excludes) also counts the type itself.
     pub fn excludes_mark(&self, other: &str) -> bool {
         match &self.excludes {
             None => false,
