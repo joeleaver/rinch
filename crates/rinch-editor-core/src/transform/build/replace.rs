@@ -98,12 +98,20 @@ impl Transform<'_> {
             return Err(StepError::new("the slice holds an invalid node"));
         }
         let prepared = fit::prepare(self.schema, &self.doc, from, to, slice.clone());
+        let first = fit::deletes_first(&self.doc, from, to, &slice);
+        if first
+            && let Some(found) = fit::fit_after_delete(self.schema, &self.doc, from, to, &slice)
+            && self.step(found.step).is_ok()
+        {
+            return Ok(found.end);
+        }
         if let Some(found) = fit::fit_far_end(self.schema, &self.doc, from, to, &prepared)
             && self.step(found.step).is_ok()
         {
             return Ok(found.end);
         }
-        if let Some(found) = fit::fit_after_delete(self.schema, &self.doc, from, to, &slice)
+        if !first
+            && let Some(found) = fit::fit_after_delete(self.schema, &self.doc, from, to, &slice)
             && self.step(found.step).is_ok()
         {
             return Ok(found.end);

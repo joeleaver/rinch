@@ -19,6 +19,7 @@
 
 mod support;
 
+mod add_mark_excludes_3950;
 mod add_row_copies_spans_1244;
 mod backspace_selects_atom;
 mod batch_step_map;
@@ -97,6 +98,7 @@ mod paste_far_start_cells_3705;
 mod paste_heading_start_3102;
 mod paste_heading_tail_3639_3100_3101;
 mod paste_hook;
+mod paste_out_of_cell_3725_3726;
 mod paste_quote_heading_3650_3651;
 mod replace_range;
 mod replace_range_fuzz;
