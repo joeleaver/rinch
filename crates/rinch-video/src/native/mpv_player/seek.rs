@@ -7,7 +7,7 @@
 use std::cell::Cell;
 use std::sync::PoisonError;
 
-use super::MpvPlayer;
+use super::{MpvPlayer, Stage};
 use crate::native::events;
 use crate::player::PlaybackState;
 
@@ -23,6 +23,9 @@ pub(super) struct Seeks {
 impl MpvPlayer {
     /// Seek to `seconds` from the start.
     pub(super) fn start_seek(&self, seconds: f64) {
+        if self.has_failed() {
+            return; // there is nothing to seek in
+        }
         let seek = self.seeks.last.get() + 1;
         self.seeks.last.set(seek);
         let asked = {
@@ -35,10 +38,10 @@ impl MpvPlayer {
         }
         self.seeks.pending.set(Some(seek));
         self.signals.seeking.set_if_changed(true);
-        if self.finished.get() {
+        if self.has_ended() {
             // mpv stays open, paused, at the end of a file, and a seek leaves
             // it paused where it lands. Polled from here as any paused player.
-            self.finished.set(false);
+            self.set_stage(Stage::Open);
             self.signals.playing.set_if_changed(false);
             self.signals.state.set(PlaybackState::Paused);
         }
@@ -64,27 +67,15 @@ impl MpvPlayer {
         self.forget_seek();
         // Where it landed, which reports dropped during the seek may have
         // said; and a seek mpv refused at the end of a file leaves it there.
-        let (position, ended) = {
+        let position = {
             let core = self.core.lock().unwrap_or_else(PoisonError::into_inner);
-            (
-                core.get_double("time-pos"),
-                core.get_str("eof-reached").as_deref() == Some("yes"),
-            )
+            core.get_double("time-pos")
         };
         if let Some(position) = position {
             self.signals.position.set(position);
         }
-        if ended {
+        if self.is_at_unread_end() {
             self.end();
         }
-    }
-
-    /// Whether mpv is paused somewhere other than at the end of the file,
-    /// where it pauses itself before it reports the end. Asked of mpv: the
-    /// events that say so are late.
-    pub(super) fn paused_before_the_end(&self) -> bool {
-        let core = self.core.lock().unwrap_or_else(PoisonError::into_inner);
-        core.get_str("pause").as_deref() == Some("yes")
-            && core.get_str("eof-reached").as_deref() != Some("yes")
     }
 }

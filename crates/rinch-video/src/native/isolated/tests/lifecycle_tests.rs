@@ -35,6 +35,10 @@ fn refusing_decoder() {
 fn lingering_decoder() {
     fake_decoder(|socket, _, _| {
         let _ = wire::send(socket.as_fd(), &Report::Ready.encode(), None, true);
+        // Shut down, not only closed: a child that another test is starting
+        // may still hold a copy of this end, which would keep it open for a
+        // moment after this process has stopped.
+        let _ = rustix::net::shutdown(&socket, rustix::net::Shutdown::Both);
         drop(socket);
         let me = rustix::process::getpid();
         let _ = rustix::process::kill_process(me, rustix::process::Signal::STOP);
@@ -156,7 +160,10 @@ fn a_refusing_decoder_is_the_error() {
     let (failed, _) = p.until(pid, |p| matches!(p.state(), PlaybackState::Error(_)));
     assert!(failed, "the refusal was not seen: {:?}", p.state());
     assert!(error_of(&p).contains(REFUSAL), "{}", error_of(&p));
-    assert!(gone(pid), "the refusing process must be reaped");
+    // It may say why before it exits: its exit's wake then reaps it, through
+    // the main-thread queue, which `until` drains.
+    let (reaped, _) = p.until(pid, |_| !exists(pid));
+    assert!(reaped, "the refusing process must be reaped");
 }
 
 /// A process that closed its socket and does not exit is given its grace

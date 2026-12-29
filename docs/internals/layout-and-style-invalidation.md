@@ -874,8 +874,11 @@ input a shaped layout is built from:
   unit): a paragraph parley turned a piece away from by no more than that is
   broken again with that room, in measure and paint alike
   (`ifc::hanging::break_with_noise`), a line beside a float is broken in that much
-  more room (`FloatBands::room_to_break`), and `text-overflow: ellipsis` cuts
-  only a line that passes the box by more than twice that (`cut_noise`). **A paint
+  more room (`FloatBands::room_to_break`; a float after text on its line is
+  judged in that same room and no more, #3925: 0.01px extra let the measure keep
+  it beside text that paint then broke), and `text-overflow: ellipsis` cuts
+  only a line that passes the box by more than twice that (`cut_noise`), its
+  `text-indent` counted either way (#3924). **A paint
   layout is kept across a width change that moves none of its lines**
   (#3243, `ifc::WidthKeep`): the unrounded width moves by a fraction of a
   pixel far more often than the box (an edit in one cell of an auto-layout

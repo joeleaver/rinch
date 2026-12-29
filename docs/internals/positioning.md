@@ -144,8 +144,10 @@ jumped back to the viewport on the next layout while the page was scrolled.
 `resolve_layout` also places every placed box a second time
 (`out_of_flow::replace_all`) when something on the way to a containing block
 was written after the read-back: an anonymous block box's own read-back, the
-line position an inline formatting context gives an `inline-block`, a scroll
-offset the clamp pulled in. Each of those three writers sets
+line position an inline formatting context gives an `inline-block`, the
+`vertical-align` of a table cell, a scroll offset the clamp pulled in. The
+cells are aligned, and the boxes placed again, before the clamp measures them;
+an offset it pulls in places them once more. Each of those four writers sets
 `OutOfFlowState::abs_late_moves` when it actually moved something, and a layout in
 which none did skips the second placement. The `!layout_dirty` text-only path
 runs the second of them with no read-back at all — a `text-align` change moves
@@ -153,6 +155,12 @@ an `inline-block` along its line there — so it calls `replace_all` too, after
 its `build_ifc_layouts`; `replace_all` consumes the flag
 (`review2_1409_tests::c1_*`, `c3_*`); **a new writer of a box's position
 or scroll offset that runs after `read_layout_results` must set it too.**
+
+**In an aligned table cell** (#3935, Chrome 159) a box with a vertical inset is
+placed from its containing block and does not move with the cell's content; one
+at its static position does (`set_cell_shift` moves it, or `replace_all` adds
+`cell_kids_shift` where the containing block is above the cell). Neither counts
+in the content height the alignment measures.
 
 **The static position** (#633, #632, #634; CSS 2.1 §10.3.7, §10.6.4). An axis
 with both insets `auto` keeps the box where it would have been in the flow —

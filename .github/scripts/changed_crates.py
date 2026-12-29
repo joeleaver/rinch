@@ -278,9 +278,12 @@ class Workspace:
         problems = []
         for name, d in sorted(self.dirs.items()):
             for path, text in sources(name, d):
-                for i, raw in enumerate(text.splitlines()):
-                    if not raw.strip().startswith("//") and BAKED_PATH.search(raw):
-                        problems.append(f"{path}:{i + 1}: {raw.strip()}")
+                lines = text.splitlines()
+                # Comment lines emptied, not dropped: a call may span lines,
+                # and the line numbers must stay.
+                code = "\n".join("" if raw.strip().startswith("//") else raw for raw in lines)
+                for at in sorted({code.count("\n", 0, m.start()) for m in BAKED_PATH.finditer(code)}):
+                    problems.append(f"{path}:{at + 1}: {lines[at].strip()}")
         return problems
 
     def _sources(self, name, d):
@@ -319,7 +322,8 @@ CLIMBING_CALL = re.compile(r"\.parent\(\)|\.ancestors\(\)")
 PACKAGE_DIR = re.compile(r"CARGO_MANIFEST_DIR|current_dir\(\)|\bmanifest_dir\(\)|\bcrate_root\(\)")
 # The checkout's path, written into the compiled output. `env!("OUT_DIR")` is
 # left out: `include!` needs it, and compiler caches know the variable.
-BAKED_PATH = re.compile(r'\b(?:option_)?env!\s*\(\s*"(?:CARGO_MANIFEST_(?:DIR|PATH)|PWD)"')
+BAKED_PATH = re.compile(
+    r'\b(?:option_)?env!\s*[(\[{]\s*(?:r#*)?"(?:CARGO_MANIFEST_(?:DIR|PATH)|PWD)"')
 # Asking for the repository's root outright.
 REPO_ROOT = re.compile(r'CARGO_WORKSPACE_DIR|"--show-toplevel"|"ls-files"')
 

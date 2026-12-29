@@ -50,7 +50,7 @@ impl PrivateX {
         })
     }
 
-    #[allow(dead_code, reason = "one of the two programs needs it")]
+    #[allow(dead_code, reason = "not every program needs it")]
     pub fn pid(&self) -> u32 {
         self.child.id()
     }
