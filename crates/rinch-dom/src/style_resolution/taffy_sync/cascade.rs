@@ -288,12 +288,11 @@ impl RinchDocument {
         }
     }
 
-    /// The style `node_id` is assigned when it was cascaded with its samples
-    /// (#777, #787): its animated `values`, converted and adjusted as
-    /// [`RinchDocument::adjust_cascaded_style`] adjusts its cascaded ones.
-    /// And the style its rules alone gave it before, which its transitions
-    /// compare against (#3919).
-    #[inline]
+    /// `values`, a Stylo style of `node_id`, converted and adjusted as
+    /// [`RinchDocument::adjust_cascaded_style`] adjusts its cascaded one. Only
+    /// a node cascaded with its samples (#777, #787) needs a second one: for
+    /// its animated values, which it is assigned, and for what the rules gave
+    /// it before, which its transitions compare against (#3919).
     pub(super) fn animated_style(
         &mut self,
         node_id: RawNodeId,
@@ -302,15 +301,44 @@ impl RinchDocument {
         let mut a = ComputedStyle::from_stylo(values);
         self.apply_own_declarations(node_id, values, &mut a);
         self.resolve_normal_line(values, &mut a);
+        self.adjust_for_its_box(node_id, values, &mut a);
+        a
+    }
+
+    /// [`Self::animated_style`] of `values` that `node_id` was cascaded to,
+    /// for a reader: its font was resolved by that cascade.
+    pub(crate) fn converted_style(
+        &self,
+        node_id: RawNodeId,
+        values: &ComputedValues,
+    ) -> ComputedStyle {
+        let mut a = ComputedStyle::from_stylo(values);
+        self.apply_own_declarations(node_id, values, &mut a);
+        a.normal_line = self.device_params.font_metrics.normal_line(
+            values.get_font(),
+            a.font_size,
+            self.device_params.device_pixel_ratio,
+        );
+        self.adjust_for_its_box(node_id, values, &mut a);
+        a
+    }
+
+    /// The adjustments of [`Self::adjust_cascaded_style`] for a `<textarea>`,
+    /// for `<body>` and for a table cell in an inline.
+    fn adjust_for_its_box(
+        &self,
+        node_id: RawNodeId,
+        values: &ComputedValues,
+        style: &mut ComputedStyle,
+    ) {
         if self.tree.nodes[node_id].tag() == Some("textarea") {
-            textarea_overflow(&mut a);
-            crate::form_control::apply_line_bounds(&self.tree.nodes[node_id], &mut a);
+            textarea_overflow(style);
+            crate::form_control::apply_line_bounds(&self.tree.nodes[node_id], style);
         }
         if node_id == self.tree.body_id {
-            self.apply_viewport_style(values, &mut a);
+            self.apply_viewport_style(values, style);
         }
-        crate::table_layout::wrap_cell_in_inline_table(&self.tree, node_id, &mut a);
-        a
+        crate::table_layout::wrap_cell_in_inline_table(&self.tree, node_id, style);
     }
 
     /// Fill `style.svg` from `values` when `node_id` is an SVG element

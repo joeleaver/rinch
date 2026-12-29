@@ -13,7 +13,7 @@
 
 use rinch_core::dom::{DomContent, DomTree, NodeId};
 use rinch_dom::RinchDocument;
-use rinch_dom::computed_style::DimensionValue;
+use rinch_dom::computed_style::{DimensionValue, LengthPercentageAutoValue};
 use rinch_dom::transition::{AnimatableValue, TransitionProperty};
 
 const T0: f64 = 1_000_000.0;
@@ -163,4 +163,43 @@ fn an_animation_that_comes_or_goes_starts_nothing() {
     b.is(180.0, None, "taken back at once");
     b.class("e all");
     b.is(96.0, None, "the animation taken away");
+}
+
+/// A `left` written by `set_style` while an animation is in the cascade is
+/// the value a `transition: left` added next starts from: it starts none.
+#[test]
+fn a_box_moved_by_set_style_stays_where_it_was_put() {
+    for animation in ["size", "tint"] {
+        let mut doc = RinchDocument::new();
+        doc.set_animation_clock_ms(Some(T0));
+        doc.load_css(CSS);
+        doc.load_css(
+            "@keyframes tint { from { color: red; } to { color: blue; } }
+             body { position: relative; }
+             .slide { transition: left 100ms linear; }",
+        );
+        let id = doc.create_element("div");
+        let child = doc.create_element("div");
+        doc.append_child(id, child);
+        let style = format!("position: absolute; left: 0px; animation: {animation} 1s linear both");
+        doc.set_attribute(id, "style", &style);
+        let body = doc.body();
+        doc.append_child(body, id);
+        let mut b = Box1 { doc, id };
+        b.doc.resolve_layout(800.0, 600.0);
+        b.frame(100.0);
+        b.doc.set_style(id, "left", "300px");
+        // No tick between: one would cascade the node with its new `left`.
+        b.doc.resolve_layout(800.0, 600.0);
+        b.class("slide");
+        for at in [100.0, 150.0, 200.0, 400.0] {
+            b.frame(at);
+            let left = b.doc.tree.get(id.0).unwrap().computed_style.left;
+            assert_eq!(
+                left,
+                LengthPercentageAutoValue::Length(300.0),
+                "{animation}"
+            );
+        }
+    }
 }

@@ -1302,7 +1302,22 @@ frame put it right, at the cost of a pass for each level.
 
 `RinchDocument::property_value` (`dom_impl/property_value.rs`, #3921) answers
 for one property what the node's own value is, what it is now, and whether a
-transition, an animation or one that is over decides it.
+transition, an animation or one that is over decides it. `current` is read from
+`computed_style`, which layout and paint read (`animation::visible::presented`),
+so it is the last frame's and never a second calculation; the table in
+`dom_impl/property_value_tests.rs` has a row for every property in
+`_ALL_ANIMATABLE`. `own` converts the rules' style (`Node::base_style`, else
+Stylo's), except for the two values that do not pass through the cascade: an
+inherited `visibility` during an ancestor's transition, and an inset the fast
+path of `set_style` wrote.
+
+That fast path (`dom_impl/inline_style.rs`) writes an inset to
+`computed_style` and Taffy alone, so Stylo's style and `base_style` keep the
+old one. It must decline whenever something reads those for an inset
+(`insets_need_the_cascade`): a `transition` of one, a node with a `base_style`,
+or `@keyframes` that move one. Without the second, a box dragged beside an
+animated `font-size` slid back from where the drag began when a class added
+`transition: left`.
 
 `tests/it/animation_and_transition/sparse_tick_twin_3917_tests.rs` guards the
 family: random scripts, on a document ticked every step, one ticked only when

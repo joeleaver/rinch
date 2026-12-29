@@ -1,14 +1,15 @@
 //! What a property's value is, and what decides it
 //! ([`RinchDocument::property_value`], #3921).
 
-use style::properties::ComputedValues;
-
 use super::RinchDocument;
 use crate::animation::AnimationResult;
-use crate::animation::keyframes::base_style_value;
-use crate::computed_style::ComputedStyle;
-use crate::node::RawNodeId;
-use crate::transition::{AnimatableValue, TransitionProperty};
+use crate::animation::visible::presented;
+use crate::computed_style::DisplayValue;
+use crate::node::{Node, RawNodeId};
+use crate::transition::{
+    AnimatableValue, TransitionProperty, animated_inherited_visibility, apply_value_to_style,
+    visibility_is_inherited,
+};
 
 /// A property's value on a node, without and with its animations
 /// ([`RinchDocument::property_value`]).
@@ -18,7 +19,11 @@ pub struct PropertyValue {
     /// inheritance give it, with none of its animations and transitions. An
     /// inherited value is the one its parent has, animations included.
     pub own: AnimatableValue,
-    /// The value it has now, its animations and transitions included.
+    /// The value the node is laid out and drawn with, its animations and
+    /// transitions included. A table adjusts its cells: this has the share of
+    /// a collapsed border the cell draws, and in `padding-top` the room
+    /// `vertical-align` puts above the content, where [`Self::own`] has what
+    /// was declared.
     pub current: AnimatableValue,
     /// What gives it [`Self::current`].
     pub source: PropertyValueSource,
@@ -44,9 +49,8 @@ pub enum PropertyValueSource {
 }
 
 impl RinchDocument {
-    /// The value of `property` on `node`: its own, the one it has at the
-    /// animation clock's time ([`Self::animation_now_ms`]), and what decides
-    /// that one.
+    /// The value of `property` on `node`: its own, the one the last frame
+    /// drew, and what decides that one.
     ///
     /// This tells an element an entrance animation has left invisible from
     /// one that is invisible by its own style, or that is only passing
@@ -70,7 +74,9 @@ impl RinchDocument {
     /// # doc.append_child(body, node);
     /// # doc.resolve_layout(800.0, 600.0);
     /// # doc.advance_animation_clock_ms(200.0);
-    /// // 200 ms after it started:
+    /// # doc.tick_animations();
+    /// # doc.resolve_layout(800.0, 600.0);
+    /// // In a frame 200 ms after it started:
     /// let opacity = doc.property_value(node.0, TransitionProperty::Opacity).unwrap();
     /// assert!(matches!(opacity.own, AnimatableValue::Float(1.0)));
     /// assert!(matches!(opacity.current, AnimatableValue::Float(0.0)));
@@ -79,62 +85,44 @@ impl RinchDocument {
     ///
     /// Of several animations of the property the last in the
     /// `animation-name` list that has a value now decides, and any animation
-    /// comes before a transition. The styles are those of the last
-    /// [`Self::resolve_layout`]: a class or a `style` set since is not seen
-    /// yet. Only `node`'s own property is looked at; an ancestor's `opacity`
-    /// says nothing here.
+    /// comes before a transition.
     ///
-    /// `None` for a node without a style (a text node, one not laid out yet),
-    /// for [`TransitionProperty::All`], and where the node's own value is not
-    /// one that can be animated: a gradient `background`, an SVG property off
-    /// an SVG element.
+    /// The answer is about the last frame: the last tick
+    /// ([`Self::tick_transitions`], [`Self::tick_animations`]) and the
+    /// [`Self::resolve_layout`] after it. A class set since is not seen yet,
+    /// and an animation whose time ran out is over with the tick that ends
+    /// it. An element that is not rendered (`display: none`, or inside one)
+    /// has no animations, so its own value is its current one. Only `node`'s
+    /// own property is looked at; an ancestor's `opacity` says nothing here.
+    ///
+    /// `None` for a node that was removed, for one without a style (a text
+    /// node, one not laid out yet), for [`TransitionProperty::All`], and where
+    /// the node's value is not one that can be animated: a gradient
+    /// `background`, an SVG property off an SVG element.
     pub fn property_value(
         &self,
         node: RawNodeId,
         property: TransitionProperty,
     ) -> Option<PropertyValue> {
-        let n = self.tree.nodes.get_live(node)?;
-        let data = n.stylo_element_data.borrow();
-        let shown = data.as_ref()?.styles.get_primary()?;
-        // Beside samples in the cascade, the rules' own style is kept apart.
-        let base = n.base_style.as_ref().map(|b| &b.style);
-        let own = self.value_in(node, base.unwrap_or(shown), property)?;
-        let now = self.animation_now_ms();
-        let animations = &self.tree.animations;
-
-        let deciding = animations
-            .active_animations
-            .get(&node)
-            .into_iter()
-            .flatten()
-            .rev()
-            .filter(|a| a.animates(property))
-            .find_map(|a| {
-                let AnimationResult::Values(values) = a.values_at(now) else {
-                    return None;
-                };
-                // The last one a keyframe declares wins, as it is applied.
-                let (_, value) = values.into_iter().rfind(|(p, _)| *p == property)?;
-                let source = if a.has_ended(now) {
-                    PropertyValueSource::EndedAnimation
-                } else {
-                    PropertyValueSource::Animation
-                };
-                Some((value, source))
+        // The id is the caller's: its node may be freed, or be out of the
+        // document with the style it last had.
+        if !self.is_in_document(node) {
+            return None;
+        }
+        let n = self.tree.nodes.get(node)?;
+        let own = self.own_value(n, property)?;
+        let rendered = n.computed_style.display != DisplayValue::None
+            && Self::ancestors_are_rendered(&self.tree, node, &[]);
+        if !rendered {
+            return Some(PropertyValue {
+                current: own.clone(),
+                own,
+                source: PropertyValueSource::Own,
             });
-        let transition = || {
-            let running = animations.active_transitions.get(&node)?.get(&property)?;
-            Some((running.value_at(now)?, PropertyValueSource::Transition))
-        };
-        let (current, source) = match deciding.or_else(transition) {
-            Some(animated) => animated,
-            // An `em` length follows an animated `font-size`.
-            None if base.is_some() => (
-                self.value_in(node, shown, property)?,
-                PropertyValueSource::Own,
-            ),
-            None => (own.clone(), PropertyValueSource::Own),
-        };
+        }
+        // Read from the style paint and layout read, never worked out again.
+        let current = presented(&n.computed_style, property)?;
+        let source = self.deciding(n, property, &own, &current);
         Some(PropertyValue {
             own,
             current,
@@ -142,19 +130,82 @@ impl RinchDocument {
         })
     }
 
-    /// `property` in `values`, a Stylo style of `node`: its `computed_style`
-    /// holds the last samples.
-    fn value_in(
+    /// `property` as the rules, the `style` attribute and inheritance give it
+    /// to `n` ([`PropertyValue::own`]).
+    fn own_value(&self, n: &Node, property: TransitionProperty) -> Option<AnimatableValue> {
+        // An inherited `visibility` is handed down past the cascade (#759).
+        if property == TransitionProperty::Visibility
+            && n.stylo_element_data.borrow().is_some()
+            && visibility_is_inherited(&self.tree, n.id)
+            && let Some(held) = animated_inherited_visibility(&self.tree, n.id)
+        {
+            return Some(AnimatableValue::Visibility(held));
+        }
+        let data = n.stylo_element_data.borrow();
+        let shown = data.as_ref()?.styles.get_primary()?;
+        // So may an inset be, by the fast path of `set_style`.
+        if property.covers_inset()
+            && property != TransitionProperty::All
+            && !self.insets_need_the_cascade(n.id)
+        {
+            return presented(&n.computed_style, property);
+        }
+        // Beside samples in the cascade, the rules' own style is kept apart.
+        let rules = n.base_style.as_ref().map_or(shown, |base| &base.style);
+        presented(&self.converted_style(n.id, rules), property)
+    }
+
+    /// What gave `n` the value `current` of `property`.
+    fn deciding(
         &self,
-        node: RawNodeId,
-        values: &ComputedValues,
+        n: &Node,
         property: TransitionProperty,
-    ) -> Option<AnimatableValue> {
-        let mut style = ComputedStyle::from_stylo(values);
-        self.apply_own_declarations(node, values, &mut style);
-        match property {
-            TransitionProperty::Visibility => Some(AnimatableValue::Visibility(style.visibility)),
-            p => base_style_value(&style, p),
+        own: &AnimatableValue,
+        current: &AnimatableValue,
+    ) -> PropertyValueSource {
+        let now = self.animation_now_ms();
+        let animations = &self.tree.animations;
+        let of_node = animations.active_animations.get(&n.id);
+        for a in of_node.into_iter().flatten().rev() {
+            if !a.animates(property) {
+                continue;
+            }
+            match a.values_at(now) {
+                AnimationResult::Values(values) => {
+                    let Some((_, end)) = values.into_iter().rfind(|(p, _)| *p == property) else {
+                        continue;
+                    };
+                    // Over on the clock, but maybe not on screen yet: the tick
+                    // that draws the end settles it, and a cascade that
+                    // started it past its end drew the end at once.
+                    let is_drawn = || {
+                        let mut style = (*n.computed_style).clone();
+                        apply_value_to_style(&mut style, property, &end);
+                        presented(&style, property).is_some_and(|v| v.same_computed_value(current))
+                    };
+                    return if a.has_ended(now) && (a.settled || is_drawn()) {
+                        PropertyValueSource::EndedAnimation
+                    } else {
+                        PropertyValueSource::Animation
+                    };
+                }
+                // Over without a fill, its last sample on screen until the
+                // tick that takes it away.
+                AnimationResult::Complete if !current.same_computed_value(own) => {
+                    return PropertyValueSource::Animation;
+                }
+                AnimationResult::Complete | AnimationResult::NoValues => {}
+            }
+        }
+        let transitions = animations.active_transitions.get(&n.id);
+        if transitions.is_some_and(|t| t.contains_key(&property)) {
+            PropertyValueSource::Transition
+        } else {
+            PropertyValueSource::Own
         }
     }
 }
+
+#[cfg(test)]
+#[path = "property_value_tests.rs"]
+mod tests;

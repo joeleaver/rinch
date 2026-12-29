@@ -95,7 +95,7 @@ impl RinchDocument {
     /// *now*", which the ancestors' post-cascade `display` answers on its own —
     /// pass `&[]`, or an ancestor that has just been shown would refuse the
     /// animation it is meant to be restarting.
-    pub(super) fn ancestors_are_rendered(
+    pub(crate) fn ancestors_are_rendered(
         tree: &NodeTree,
         node_id: RawNodeId,
         was_hidden: &[RawNodeId],

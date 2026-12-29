@@ -4,7 +4,10 @@
 use rinch_core::dom::{DomContent, DomTree, NodeId};
 use rinch_dom::PropertyValueSource::{self, Animation, EndedAnimation, Own, Transition};
 use rinch_dom::RinchDocument;
-use rinch_dom::computed_style::DimensionValue;
+use rinch_dom::computed_style::{
+    DimensionValue, LengthPercentageAutoValue as Lpa,
+    VisibilityValue::{Hidden, Visible},
+};
 use rinch_dom::transition::{AnimatableValue, TransitionProperty as P};
 
 const T0: f64 = 1_000_000.0;
@@ -210,4 +213,126 @@ fn a_node_without_a_style_and_all_have_no_answer() {
     doc.append_child(id, text);
     assert!(doc.property_value(text.0, P::Opacity).is_none());
     assert!(doc.property_value(new.0, P::Opacity).is_none());
+}
+
+#[test]
+fn a_removed_node_has_no_answer_and_its_slot_is_not_the_next_node_s() {
+    let (mut doc, kept) = page("");
+    doc.remove_node(kept);
+    assert!(doc.property_value(kept.0, P::Opacity).is_none());
+    let (mut doc, id) = page("");
+    doc.discard_node(id);
+    assert!(doc.property_value(id.0, P::Opacity).is_none());
+    let body = doc.body();
+    for _ in 0..4 {
+        let next = doc.create_element("div");
+        doc.append_child(body, next);
+        doc.resolve_layout(800.0, 600.0);
+        assert!(doc.property_value(next.0, P::Opacity).is_some());
+        assert!(doc.property_value(id.0, P::Opacity).is_none());
+    }
+}
+
+/// A `left` written by `set_style`, which skips the cascade where nothing asks
+/// it again (in a positioned parent: the fast path needs one).
+#[test]
+fn an_inset_written_by_set_style_is_the_own_value() {
+    let left = |doc: &RinchDocument, id: NodeId| {
+        let v = doc.property_value(id.0, P::Left).unwrap();
+        let f = |v: &AnimatableValue| match v {
+            AnimatableValue::LengthPercentageAuto(Lpa::Length(px)) => *px,
+            _ => panic!("not a length: {v:?}"),
+        };
+        (f(&v.own), f(&v.current), v.source)
+    };
+    let css = "body { position: relative; }
+               @keyframes go { from { left: 0px } to { left: 100px } }
+               @keyframes back { from { left: 100px } }";
+    for (animation, at_once, half) in [
+        ("none", (300.0, 300.0, Own), (300.0, 300.0, Own)),
+        ("out 100ms linear", (300.0, 300.0, Own), (300.0, 300.0, Own)),
+        (
+            "size 100ms linear",
+            (300.0, 300.0, Own),
+            (300.0, 300.0, Own),
+        ),
+        (
+            "go 100ms linear",
+            (300.0, 10.0, Animation),
+            (300.0, 50.0, Animation),
+        ),
+        // To the own value, the one just written.
+        (
+            "back 100ms linear",
+            (300.0, 120.0, Animation),
+            (300.0, 200.0, Animation),
+        ),
+    ] {
+        let (mut doc, id) = page(&format!(
+            "position: absolute; left: 10px; animation: {animation}"
+        ));
+        doc.load_css(css);
+        doc.resolve_layout(800.0, 600.0);
+        frame(&mut doc, 10.0);
+        doc.set_style(id, "left", "300px");
+        doc.resolve_layout(800.0, 600.0);
+        assert_eq!(left(&doc, id), at_once, "{animation}: at once");
+        frame(&mut doc, 50.0);
+        assert_eq!(left(&doc, id), half, "{animation}");
+        doc.set_style(id, "display", "none");
+        doc.resolve_layout(800.0, 600.0);
+        assert_eq!(left(&doc, id), (300.0, 300.0, Own), "{animation}: hidden");
+        frame(&mut doc, 60.0);
+        doc.set_style(id, "display", "block");
+        doc.resolve_layout(800.0, 600.0);
+        frame(&mut doc, 500.0);
+        assert_eq!(left(&doc, id), (300.0, 300.0, Own), "{animation}: over");
+    }
+}
+
+/// A child inherits the `visibility` its parent shows, not the one its parent
+/// is on its way to.
+#[test]
+fn an_inherited_visibility_is_the_parent_s_at_this_moment() {
+    let (mut doc, parent) = page("transition: visibility 100ms linear");
+    let child = doc.create_element("div");
+    doc.append_child(parent, child);
+    doc.resolve_layout(800.0, 600.0);
+    let shown = |doc: &RinchDocument, id: NodeId| {
+        let v = doc.property_value(id.0, P::Visibility).unwrap();
+        match (v.own, v.current) {
+            (AnimatableValue::Visibility(own), AnimatableValue::Visibility(now)) => {
+                (own, now, v.source)
+            }
+            other => panic!("{other:?}"),
+        }
+    };
+    doc.set_style(parent, "visibility", "hidden");
+    doc.resolve_layout(800.0, 600.0);
+    frame(&mut doc, 50.0);
+    assert_eq!(shown(&doc, parent), (Hidden, Visible, Transition));
+    assert_eq!(shown(&doc, child), (Visible, Visible, Own));
+    frame(&mut doc, 200.0);
+    assert_eq!(shown(&doc, parent), (Hidden, Hidden, Own));
+    assert_eq!(shown(&doc, child), (Hidden, Hidden, Own));
+}
+
+/// What rinch adds to the style of a `<textarea>` (its rows) is in both.
+#[test]
+fn a_textarea_s_own_size_has_its_rows() {
+    let mut doc = RinchDocument::new();
+    let id = doc.create_element("textarea");
+    doc.set_attribute(id, "data-rinch-min-lines", "3");
+    doc.set_attribute(id, "data-rinch-max-lines", "5");
+    let body = doc.body();
+    doc.append_child(body, id);
+    doc.resolve_layout(800.0, 600.0);
+    for p in [P::MinHeight, P::MaxHeight, P::Height] {
+        let v = doc.property_value(id.0, p).unwrap();
+        assert!(v.own.same_computed_value(&v.current), "{p:?}: {v:?}");
+        if p != P::Height {
+            let bound = AnimatableValue::Dimension(DimensionValue::Auto);
+            assert!(!v.own.same_computed_value(&bound), "{p:?}: no bound");
+        }
+    }
 }

@@ -279,15 +279,7 @@ impl RinchDocument {
             let slot = INSET_SIDES.iter().position(|(name, _)| *name == property)?;
             batch[slot] = Some(plain_inset(pdb, INSET_SIDES[slot].1)?);
         }
-        let node = &self.tree.nodes[node_id];
-        // Any item naming an inset, a `0s` one included: an inset
-        // transition may still be running under it, and only the cascade
-        // cancels that one so the new value stands.
-        if node
-            .transition_specs()
-            .iter()
-            .any(|spec| spec.property.covers_inset())
-        {
+        if self.insets_need_the_cascade(node_id) {
             return None;
         }
         let sides = INSET_SIDES
@@ -301,6 +293,40 @@ impl RinchDocument {
             }
         }
         Some(batch)
+    }
+
+    /// Whether `node_id`'s last cascade is asked for its insets again, so that
+    /// a write past it (the inset fast path) would leave a stale answer:
+    ///
+    /// - its `transition` names one, a `0s` item included: the cascade starts
+    ///   the transition, or cancels a running one so the new value stands;
+    /// - it was cascaded with animation samples (`Node::base_style`): that is
+    ///   the style its transitions compare against, and a box dragged beside
+    ///   an animated `font-size` slid back from where the drag began (#3919);
+    /// - its `@keyframes` move one: the style without them is the own value of
+    ///   [`Self::property_value`] and the base of a stop left out.
+    ///
+    /// Only a cascade of the node, or a new style sheet, which cascades it,
+    /// changes the answer. So where it is `false` the insets in
+    /// `computed_style` are the node's own.
+    pub(super) fn insets_need_the_cascade(&self, node_id: RawNodeId) -> bool {
+        let node = &self.tree.nodes[node_id];
+        let moves_an_inset = |spec: &crate::animation::AnimationSpec| {
+            let element = crate::stylo_impl::RinchNode::new(node_id, &self.tree);
+            self.stylist
+                .lookup_keyframes(&style::Atom::from(spec.name.as_str()), element)
+                .is_some_and(|rule| {
+                    INSET_SIDES.iter().any(|&(_, id)| {
+                        rule.properties_changed
+                            .contains(PropertyDeclarationId::Longhand(id))
+                    })
+                })
+        };
+        node.transition_specs()
+            .iter()
+            .any(|spec| spec.property.covers_inset())
+            || node.base_style.is_some()
+            || node.animation_specs().iter().any(moves_an_inset)
     }
 
     /// Whether any rule the node matched on its last cascade declares inset

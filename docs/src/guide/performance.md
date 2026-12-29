@@ -301,8 +301,11 @@ if let Some(v) = opacity
 }
 ```
 
-It answers for every property a transition can move. The other sources are
-`Own`, `Transition` and `Animation` (running, paused or in its delay).
+It answers for every property a transition can move, about the last frame:
+`current` is the value the element was laid out and drawn with. It is `None`
+for an element that was removed or has not been laid out yet, and for a value
+that cannot be animated, such as a gradient `background`. The other sources
+are `Own`, `Transition` and `Animation` (running, paused or in its delay).
 
 ### Hidden windows
 
