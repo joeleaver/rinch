@@ -260,7 +260,7 @@ runs:
         cargo clippy -p rinch --no-default-features --features worker --all-targets -- -D warnings
         cargo clippy -p rinch --no-default-features --features embed,worker --all-targets -- -D warnings
         cargo clippy -p rinch --no-default-features --features file-dialogs,system-tray --all-targets -- -D warnings
-        cargo clippy -p rinch --no-default-features --features file-dialogs --all-targets -- -D warnings
+        cargo clippy -p rinch --no-default-features --features file-dialogs,image-network --all-targets -- -D warnings
         cargo clippy -p rinch --no-default-features --features windowing,file-dialogs,testing --all-targets -- -D warnings
         cargo clippy -p rinch --no-default-features --features a11y,components,theme --all-targets -- -D warnings
         cargo clippy -p rinch --no-default-features --features system-tray,global-hotkeys --all-targets -- -D warnings

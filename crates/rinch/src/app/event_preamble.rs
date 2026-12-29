@@ -157,6 +157,7 @@ impl RinchApp {
         // panel: an item never ran and a press elsewhere never closed it.
         if let PlatformEvent::MouseMove { x, y } = *event {
             self.cursor_pos = Some((x, y));
+            self.note_press_pointer_move((x, y));
         }
 
         // A primary press while a pointer-capture drag, an editor
@@ -180,8 +181,10 @@ impl RinchApp {
         // names the button a pointer-capture drag armed from now on belongs to
         // (issue #1087): `on_mouse_up` ends a drag only on that button's
         // release.
-        if let PlatformEvent::MouseDown { button, .. } = *event {
+        // And the pointer it, and the gestures of a left press, belong to.
+        if let PlatformEvent::MouseDown { x, y, button } = *event {
             rinch_core::note_pointer_press(Self::core_button(button));
+            self.note_press_pointer(button, (x, y));
         }
         // A surface that went away (unmounted, unregistered) holds no press.
         self.prune_surface_captures();

@@ -134,15 +134,34 @@ pub(super) fn paint_text_selection_highlight(
     };
     for (a, b) in read_only_selection(node) {
         // Where the text is drawn: moved by a relative inline element (#1425).
+        // Its `<img>`s are tinted over, after they are drawn
+        // ([`selected_image_tints`], #3853).
         paint_selection_rects(
             painter,
             transform,
-            crate::text_query::selection_rects_for_inline(layout, a, b),
+            crate::text_query::text_selection_rects_for_inline(layout, a, b),
             text_x,
             text_y,
             scale,
         );
     }
+}
+
+/// The tint over each `<img>` IFC root `node`'s read-only selection holds
+/// (#3853): `(id, rect)`, layout-local, for [`paint_selection_rects`] to draw
+/// over the image once it is drawn ([`crate::text_query::selected_image_rects`]).
+/// Empty when it holds none, or when the layout has no image to ask about.
+pub(super) fn selected_image_tints(
+    node: &Node,
+    layout: &crate::node::InlineLayout,
+) -> Vec<(u64, (f32, f32, f32, f32))> {
+    if layout.image_boxes.is_empty() {
+        return Vec::new();
+    }
+    read_only_selection(node)
+        .into_iter()
+        .flat_map(|(a, b)| crate::text_query::selected_image_rects(layout, a, b))
+        .collect()
 }
 
 /// [`paint_text_selection_highlight`] for a text leaf `node` (a flex or grid
