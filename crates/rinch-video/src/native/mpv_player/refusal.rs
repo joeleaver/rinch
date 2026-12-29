@@ -149,7 +149,7 @@ impl MpvPlayer {
 
     /// When this player is to be polled, when no seek is in progress. An
     /// untrusted one, also while it is paused and it is not known yet whether
-    /// its source is refused.
+    /// its source is refused, or its end is still to be reported.
     pub(super) fn untrusted_polling(&self) -> Polling {
         let state = self.signals.state.try_get();
         // Playing, or about to say whether it is: mpv is not asked, which
@@ -174,10 +174,19 @@ impl MpvPlayer {
         }
         if !untrusted.settled.get() {
             Polling::Needed
-        } else if underway || !self.is_paused_untrusted() {
-            Polling::WhilePlaying
-        } else {
+        } else if self.finished.get() {
             Polling::Done
+        } else if underway {
+            Polling::WhilePlaying
+        } else if self.paused_before_the_end() {
+            Polling::Done
+        } else if self.is_paused_untrusted() {
+            // Paused at the end of the file, by mpv itself as a rule, and the
+            // end, which it reports after the pause, has not been read yet:
+            // not polled again, the player would stay `Paused` (#3949).
+            Polling::Needed
+        } else {
+            Polling::WhilePlaying
         }
     }
 

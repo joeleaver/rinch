@@ -109,6 +109,13 @@ is decoded (PLAYBACK_RESTART), it ended or it was refused.
 `VideoPlayerBackend::polling` says so, and `poll_active_players` drops a player
 whose answer is `Done`.
 
+**A player paused at the end of its file is polled until the end is reported.**
+mpv pauses itself there (`keep-open`), and reports `pause` before
+`eof-reached`. A poll between the two finds the player paused; answering `Done`
+then left it `Paused` for good, in a decoder process as in the app's (#3949).
+So `untrusted_polling` asks mpv whether it is at the end, as a trusted player's
+does.
+
 Traps found while making it:
 
 - **`avformat_find_stream_info` decodes**, with decoders that get none of

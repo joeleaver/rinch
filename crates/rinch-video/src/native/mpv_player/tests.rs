@@ -7,6 +7,8 @@ use std::sync::{Arc, Barrier, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
 use super::MpvPlayer;
+use crate::native::events::MpvUpdate;
+use crate::native::tests::media;
 use crate::options::{PlayerOptions, UntrustedOptions};
 use crate::player::{PlaybackState, Polling, VideoPlayerBackend};
 
@@ -102,4 +104,42 @@ fn a_source_without_a_playlist_entry_is_an_error() {
 
 fn player_trusted() -> MpvPlayer {
     player(&PlayerOptions::new()).expect("checked by the caller")
+}
+
+/// mpv pauses itself at the end of a file, and reports the pause and the end
+/// one after the other. A poll that comes between the two must not answer
+/// that the player is done: nothing would poll it again, and it would stay
+/// `Paused` for good (#3949). Here the reports are taken one at a time, so
+/// that there is such a poll in every run.
+#[test]
+fn a_player_is_polled_until_the_end_is_reported() {
+    let Some(player) = player_untrusted() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("small.avi");
+    std::fs::write(&path, media::small_avi()).unwrap();
+    player.set_source(path.to_str().unwrap());
+
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut between = false;
+    while !player.finished.get() {
+        assert!(Instant::now() < deadline, "the end was never reported");
+        if player.render.borrow().take_update() {
+            player.render_scratch();
+        }
+        let Ok(update) = player.update_rx.recv_timeout(Duration::from_millis(4)) else {
+            continue;
+        };
+        let paused = matches!(update, MpvUpdate::Paused(true));
+        player.apply(update);
+        if paused {
+            between = true;
+            assert_eq!(player.signals.state.get(), PlaybackState::Paused);
+            assert_eq!(player.polling(), Polling::Needed);
+        }
+    }
+    assert!(between, "the control: the pause is reported before the end");
+    assert_eq!(player.signals.state.get(), PlaybackState::Ended);
+    assert_eq!(player.polling(), Polling::Done);
 }

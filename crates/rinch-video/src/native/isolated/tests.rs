@@ -152,8 +152,10 @@ impl Player {
         let (done, peak) = self.until(pid, over);
         assert!(
             done,
-            "the file neither ended nor failed: {:?}",
-            self.state()
+            "the file neither ended nor failed: {:?}, polling {:?}, decoder alive: {}",
+            self.state(),
+            self.player.inner.borrow().polling(),
+            exists(pid)
         );
         (self.state(), peak)
     }
