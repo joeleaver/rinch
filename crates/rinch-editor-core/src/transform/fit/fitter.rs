@@ -330,8 +330,10 @@ impl<'a> Fitter<'a> {
                 break;
             }
             taken += 1;
-            // An open node with nothing in it is dropped.
-            last_added = taken > 1 || open_start == 0 || next.content().size() > 0;
+            // An open node with nothing in it is dropped: the wrappers of
+            // content that has been placed (a table whose one cell's text
+            // continued the text before the range).
+            last_added = taken > 1 || open_start == 0 || !holds_nothing(next, open_start);
             if last_added {
                 // Placed whole, a node that was open at its start is closed
                 // there.
@@ -354,13 +356,15 @@ impl<'a> Fitter<'a> {
         self.placed = add_to_fragment(&self.placed, frontier_depth, &Fragment::from_children(add));
 
         // The whole of a closed node of the frontier's own type went in:
-        // that frontier node is done.
+        // that frontier node is done. Not the cell the range starts in: past
+        // it nothing can be placed, and the rest of the slice was dropped
+        // (#3966). What follows a pasted cell goes on in that cell.
         if to_end
             && open_end_count < 0
             && parent
                 .as_ref()
                 .is_some_and(|p| *p.node_type() == self.frontier[self.depth()].typ)
-            && self.frontier.len() > 1
+            && self.depth() > self.floor
         {
             self.close_frontier_node()?;
         }

@@ -1,9 +1,9 @@
 //! Pastes over a range out of a table cell, after #3705: one that runs to
 //! the end of a quote or list after the table (#3725), and the smaller
-//! differences of #3726 and #3957. `paste_far_start_cells_3705.rs` has the others.
+//! differences of #3726 and #3957, and slices cut inside a table (#3966). `paste_far_start_cells_3705.rs` has the others.
 use super::paste_far_start_3705_3707_3708::{caret, check, selected};
-use crate::support::data_attr_common::{html, paste};
-use rinch_editor_core::serialize::slice_from_pasted_html;
+use crate::support::data_attr_common::{html, marked, paste};
+use rinch_editor_core::serialize::{slice_from_html, slice_from_pasted_html};
 use rinch_editor_core::{EditorState, Slice};
 
 const CELL: &str = "<table><tr><td><p>a[b</p></td><td><p>x</p></td></tr></table>";
@@ -543,4 +543,110 @@ fn the_rows_before_the_cell_keep_their_positions() {
         "<table><tr><td><p>qq</p></td><td><p>r</p></td></tr>\
          <tr><td><p>y</p><p>1</p><h2>2d</h2></td><td><p></p></td></tr></table>"
     );
+}
+
+/// `cut`, the marked part of `source`, in place of the selection marked in
+/// `doc`: `Node::slice`, which can be open inside cells, where a read paste
+/// never is. The two share a schema, as an app's own document does.
+fn paste_cut(doc: &str, source: &str) -> (EditorState, EditorState) {
+    let s = selected(doc);
+    let (html, from, to) = marked(source);
+    let content = slice_from_html(s.schema(), &html).unwrap().content;
+    let source = s.schema().branch("doc", content).unwrap();
+    let mut tr = s.tr();
+    tr.replace_selection(source.slice(from, to).unwrap())
+        .unwrap();
+    let done = s.apply(tr);
+    (s, done)
+}
+
+/// #3966: the text of a slice open inside table cells goes into the cell the
+/// range starts in, a block for each block, and the rows around the range
+/// keep their cells. The fit closed that cell after the slice's first cell,
+/// had no place for the rest, and dropped it.
+#[test]
+fn a_slice_open_in_cells_keeps_its_text_and_the_row() {
+    const OUT: &str = "<table><tr><td><p>[ab</p></td><td><p>x</p></td></tr></table><p>c]d</p>";
+    const INTO: &str = "<p>a[b</p><table><tr><td><p>x</p></td><td><p>c]d</p></td></tr></table>";
+    const CELLS: &str = "<table><tr><td><p>[4</p></td><td><p>5]</p></td></tr></table>";
+    const ROWS: &str = "<table><tr><td><p>[4</p></td><td><p>5</p></td></tr>\
+                        <tr><td><p>6</p></td><td><p>7]</p></td></tr></table>";
+    let row = |inner: &str| format!("<table><tr><td>{inner}</td><td><p></p></td></tr></table>");
+    for (doc, source, want) in [
+        (OUT.into(), CELLS, row("<p>4</p><p>5^d</p>")),
+        (OUT.into(), ROWS, row("<p>4</p><p>5</p><p>6</p><p>7^d</p>")),
+        // From a heading's start, whose type the text after the range takes.
+        (
+            OUT.replace("<p>[ab</p>", "<h2>[ab</h2>"),
+            CELLS,
+            row("<p>4</p><h2>5^d</h2>"),
+        ),
+        // After text in the cell.
+        (OUT.replace("[ab", "a[b"), CELLS, row("<p>a4</p><p>5^d</p>")),
+        // A caret in a cell, whose row keeps its other cell.
+        (
+            "<table><tr><td><p>a|b</p></td><td><p></p></td></tr></table>".into(),
+            CELLS,
+            row("<p>a4</p><p>5^b</p>"),
+        ),
+        // From text before the slice's table into a cell of it.
+        (
+            OUT.into(),
+            "<p>[3</p><table><tr><td><p>4</p></td><td><p>5]</p></td></tr></table>",
+            row("<p>3</p><table><tr><td><p>4</p></td><td><p>5^</p></td></tr></table><p>d</p>"),
+        ),
+        // Into a cell: the emptied cell before it stays.
+        (
+            INTO.into(),
+            CELLS,
+            "<p>a4</p><p>5^</p><table><tr><td><p></p></td><td><p>d</p></td></tr></table>".into(),
+        ),
+    ] {
+        let (s, done) = paste_cut(&doc, source);
+        assert_eq!(caret(&done), want, "{doc} + {source}");
+        let undone = done.run("undo").expect("one undo");
+        assert_eq!(undone.doc, s.doc, "{doc} + {source}");
+    }
+}
+
+/// #3966: a table pasted over a range into a cell leaves that cell's row its
+/// cells, as a pasted paragraph does. The first cell went.
+#[test]
+fn a_table_pasted_over_a_range_into_a_cell_keeps_the_row() {
+    let s = selected("<p>a[b</p><table><tr><td><p>x</p></td><td><p>c]d</p></td></tr></table>");
+    assert_eq!(
+        html(&paste(&s, "<table><tr><td>1</td></tr></table>")),
+        "<p>a</p><table><tr><td><p>1</p></td></tr></table>\
+         <table><tr><td><p></p></td><td><p>d</p></td></tr></table>"
+    );
+}
+
+/// #3966: a slice cut right inside a cell or row ends in one that holds
+/// nothing. It is not pasted, and the paste is not refused for it.
+#[test]
+fn an_empty_cell_or_row_at_a_slices_edge_is_not_pasted() {
+    let s = selected("<table><tr><td><p>a[b</p></td><td><p>x</p></td></tr></table><p>c]d</p>");
+    let source = "<table><tr><td><p>4</p></td><td><p>5</p></td></tr>\
+                  <tr><td><p>6</p></td><td><p>7</p></td></tr></table>";
+    let content = slice_from_html(s.schema(), source).unwrap().content;
+    let source = s.schema().branch("doc", content).unwrap();
+    // From the `4` to right inside the second cell, and the second row. One
+    // paragraph is left of the first cut, which the far end's fit takes, so
+    // the text after the range keeps its place; the second is still two cells.
+    for (to, want) in [
+        (
+            8,
+            "<table><tr><td><p>a4</p></td><td><p></p></td></tr></table><p>d</p>",
+        ),
+        (
+            14,
+            "<table><tr><td><p>a4</p><p>5</p><p>d</p></td><td><p></p></td></tr></table>",
+        ),
+    ] {
+        let slice = source.slice(4, to).unwrap();
+        assert!(slice.open_end > 0);
+        let mut tr = s.tr();
+        tr.replace_selection(slice).unwrap();
+        assert_eq!(html(&s.apply(tr)), want);
+    }
 }

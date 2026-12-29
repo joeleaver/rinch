@@ -62,7 +62,17 @@
 //! ([`fit_far_end`], #3680), and one that starts in a container its end is
 //! not in keeps the paste in it, the last paragraph out of a quote joining
 //! the text after the range (#3705); a deletion into or out of a cell keeps
-//! the cell's row ([`delete_far_end`], #3707).
+//! the cell's row ([`delete_far_end`], #3707). Where no such fit takes the
+//! slice (one cut inside a table, open in its cells), a range that crosses
+//! one cell's edge is deleted first too, and the slice pasted where it was
+//! ([`fit_after_delete`], #3966).
+//!
+//! A slice cut with `Node::slice` can be open inside cells, where a read
+//! paste never is. No text of it is lost: cells and rows have no place in
+//! the cell the range starts in, which stays open, so their blocks go into
+//! it one after the other (#3966). ProseMirror puts them in the row, which
+//! then has more cells than the others. Nodes open at the slice's edges
+//! that hold nothing are dropped ([`trim_empty_edges`]).
 //!
 //! Nothing here can produce an invalid document: the result is a step, and
 //! applying it validates every node it rebuilds
@@ -216,9 +226,13 @@ pub(crate) fn prepare(
 /// is still one step: the deletion and the paste's fit are found one after
 /// the other, and the step replaces what the two changed, from before the
 /// nodes it changed to after them, with what they made of it. Out of a table
-/// cell it takes any textblock ([`deletes_first`] says when), and the
-/// deletion is the one that keeps the row's cells. `None` when
-/// either does not apply, or the deletion joins nothing to the heading.
+/// cell it takes any textblock ([`deletes_first`] says when it is tried
+/// first), and the deletion is the one that keeps the row's cells. Over a
+/// range with one end in a cell the other is not in, `from` may be anywhere
+/// in its textblock: it is what is left where [`fit_far_end`] has no place
+/// for the slice, and the fits after it take cells out of the row (#3966).
+/// `None` when either does not apply, or the deletion joins nothing to the
+/// heading.
 pub(crate) fn fit_after_delete(
     schema: &crate::schema::Schema,
     doc: &Node,
@@ -230,7 +244,6 @@ pub(crate) fn fit_after_delete(
     let (depth, block) = (r_from.depth(), r_from.parent());
     if depth == 0
         || !block.is_textblock()
-        || r_from.parent_offset() != 0
         || r_to.depth() == 0
         || !r_to.parent().is_textblock()
         || r_to.start(r_to.depth()) == r_from.start(depth)
@@ -238,22 +251,30 @@ pub(crate) fn fit_after_delete(
         return None;
     }
     let text_after = r_to.parent_offset() < r_to.parent().content_size();
-    let cell = out_of_cell(&r_from, to);
-    if !cell && !(block.node_type().spec().defining && text_after) {
+    let at_start = r_from.parent_offset() == 0;
+    let (cell, into_cell) = (out_of_cell(&r_from, to), out_of_cell(&r_to, from));
+    // Whether the range crosses one cell's edge: from one cell into another
+    // is #1847's, but for a paste at the start of a textblock.
+    let one_cell = cell != into_cell;
+    let at_block_start = at_start && (cell || (block.node_type().spec().defining && text_after));
+    if !one_cell && !at_block_start {
         return None;
     }
     let plain: Box<dyn Step> = Box::new(ReplaceStep::new(from, to, Slice::empty()));
     let delete = match plain.apply(doc) {
         Ok(_) => plain,
-        // Out of a cell, the deletion that keeps the row's cells.
-        Err(_) if cell => delete_far_end(schema, doc, from, to)?.step,
+        // Out of a cell or into one, the deletion that keeps the row's cells.
+        Err(_) if cell || into_cell => delete_far_end(schema, doc, from, to)?.step,
         Err(_) => fit_step(doc, from, to, &Slice::empty())?.step,
     };
     let deleted = applied(doc, delete.as_ref())?;
     // The heading is still there, holding what followed the range, or empty
     // before it (marked text a code block cannot take keeps its paragraph).
     let r = deleted.resolve(Pos(from)).ok()?;
-    if r.depth() != depth || r.parent_offset() != 0 || !same_markup_but_data(r.parent(), block) {
+    if r.depth() != depth
+        || r.parent_offset() != r_from.parent_offset()
+        || !same_markup_but_data(r.parent(), block)
+    {
         return None;
     }
     // Whether code is lines of text is the range's to say, not the caret's
@@ -266,7 +287,7 @@ pub(crate) fn fit_after_delete(
     if cell && !text_after && far_end_slice::end_text(&slice.content).is_none() {
         let paragraph = schema.branch("paragraph", Fragment::empty()).ok()?;
         let (content, _) = far_end_slice::after_rule(&slice.content, paragraph)?;
-        slice = Slice::new(content, slice.open_start, slice.open_end);
+        slice = Slice::new(content, slice.open_start, 0);
     }
     let found = range_candidates(&deleted, from, from, &slice)
         .into_iter()
@@ -458,12 +479,15 @@ mod far_end_slice;
 mod fitter;
 mod lift;
 mod range;
+mod trim;
 
 pub(crate) use code::{code_lines_as_blocks, textblocks_as_code_text};
 pub(crate) use far_end::{delete_far_end, fit_far_end};
 use fitter::Fitter;
 pub(crate) use lift::{lift_end_textblock, lift_start_textblock, sink_short_end};
 pub(crate) use range::range_candidates;
+use trim::holds_nothing;
+pub(crate) use trim::trim_empty_edges;
 
 #[cfg(test)]
 mod one_step_tests;
