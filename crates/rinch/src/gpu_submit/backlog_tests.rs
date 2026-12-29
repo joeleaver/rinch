@@ -27,7 +27,19 @@ struct Model {
     callbacks: RefCell<Vec<Callback>>,
     /// The device is destroyed: it calls nothing back.
     gone: bool,
+    /// How many times another thread takes the finished callbacks first,
+    /// and what becomes of them.
+    taken: Cell<usize>,
+    then: Taken,
+    held: RefCell<Vec<Callback>>,
     configures: Cell<usize>,
+}
+
+enum Taken {
+    /// By a configure that fails.
+    Dropped,
+    /// By a poll that is still busy with an earlier callback.
+    Held,
 }
 
 type Callback = (Duration, Box<dyn FnOnce() + Send>);
@@ -39,6 +51,9 @@ impl Model {
             work: work.to_vec(),
             callbacks: RefCell::default(),
             gone: false,
+            taken: Cell::new(0),
+            then: Taken::Dropped,
+            held: RefCell::default(),
             configures: Cell::new(0),
         }
     }
@@ -75,10 +90,20 @@ impl Backlog for Model {
 
     fn call_back(&self) {
         assert!(self.start.elapsed() < ms(5000), "the wait does not end");
-        if !self.gone {
-            for (_, call) in self.take_finished() {
-                call();
+        if self.gone {
+            return;
+        }
+        let finished = self.take_finished();
+        if !finished.is_empty() && self.taken.get() > 0 {
+            self.taken.set(self.taken.get() - 1);
+            match self.then {
+                Taken::Dropped => drop(finished),
+                Taken::Held => self.held.borrow_mut().extend(finished),
             }
+            return;
+        }
+        for (_, call) in finished {
+            call();
         }
     }
 
@@ -141,4 +166,21 @@ fn a_destroyed_device_ends_the_wait() {
     assert!(!called.load(Ordering::SeqCst));
     let took = gpu.start.elapsed();
     assert!(took < ms(200), "waited {took:?}");
+}
+
+/// Another thread takes the wait's own callback and never calls it: the wait
+/// asks again and ends, also when that happens every time.
+#[test]
+fn a_callback_another_thread_takes_does_not_hold_the_wait() {
+    for (then, taken, configures) in [
+        (Taken::Dropped, 1, true),
+        (Taken::Held, 1, true),
+        (Taken::Dropped, usize::MAX, false),
+    ] {
+        let mut gpu = Model::new(&[(ms(0), ms(10))]);
+        (gpu.then, gpu.taken) = (then, Cell::new(taken));
+        assert_eq!(configure_behind(&gpu), configures);
+        let took = gpu.start.elapsed();
+        assert!(took < ms(1000), "waited {took:?}");
+    }
 }
