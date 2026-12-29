@@ -221,6 +221,11 @@
 //! (`wrap_cell_in_inline_table`) is no table's cell, and is aligned the
 //! same way by its own `vertical-align` (#2514), its shift kept on
 //! [`crate::node::Node::anon_cell`].
+//!
+//! It is applied before the layout's clamp of the scroll offsets, which
+//! measures the content where it is painted (#3935). An out-of-flow box in the
+//! cell moves with the content only where it keeps its static position, and
+//! is no part of the content's height.
 
 //!
 //! [`DisplayValue::Contents`]: crate::computed_style::values::DisplayValue::Contents
@@ -284,6 +289,9 @@ pub struct TableCell {
     /// restyle replaces the computed style but not the children's boxes, so
     /// there it is kept apart from [`Self::shift`] (#2144).
     pub kids_shift: f32,
+    /// The shift the cell was last aligned with, which a read-back and a
+    /// restyle leave: what its content moved from, for damage.
+    pub(crate) settled: f32,
     /// A caption's: what its Taffy margins (top, right, bottom, left) add to
     /// its own, to take it out of the table's padding and outer spacing
     /// (#2350; see *Captions* in the module docs). Zero for a cell.
@@ -292,11 +300,13 @@ pub struct TableCell {
 
 /// What `vertical-align` moved in a cell standing in an anonymous
 /// inline-table's place, on [`crate::node::Node::anon_cell`]: the same two
-/// halves as [`TableCell::shift`] and [`TableCell::kids_shift`] (#2514).
+/// halves as [`TableCell::shift`] and [`TableCell::kids_shift`] (#2514), and
+/// `TableCell::settled`.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct CellShift {
     pub shift: f32,
     pub kids_shift: f32,
+    pub(crate) settled: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
