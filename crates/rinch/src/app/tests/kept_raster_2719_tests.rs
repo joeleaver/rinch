@@ -1,6 +1,6 @@
 //! #2719 review: the rasters paint keeps for a `filter` go stale in a real
 //! app's frame order. Every shell path drains the change lists
-//! (`consume_paint_dirty`) **before** it paints — `build_scene_with` for the
+//! (`consume_paint_dirty`) **before** it paints — `repaint_scene` for the
 //! embed overlay and the GPU window, `frame_damage` for a desktop software
 //! frame — so the kept rasters are invalidated there, and these tests go
 //! through `RinchApp` to check it.

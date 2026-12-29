@@ -22,6 +22,7 @@ use wgpu::{Device, Queue, Texture, TextureFormat, TextureUsages, TextureView};
 use {crate::split_compositor::SplitCompositor, wgpu::CommandEncoder};
 
 pub(crate) mod cost;
+mod patch;
 mod render;
 mod snapshot;
 
@@ -29,7 +30,6 @@ mod snapshot;
 pub(crate) use cost::CAP_OVERRIDE;
 pub use cost::SliceCost;
 use cost::scratch_size;
-#[cfg(any(feature = "gpu-renderer", test))]
 pub use cost::{cap_grew, over_cap, split_memory_cap};
 #[cfg(test)]
 use cost::{scratch_step, split_bytes};
@@ -47,6 +47,11 @@ pub struct SplitChange {
     pub all: bool,
     /// The slices this frame produced, in paint order.
     pub add: Vec<SurfaceSlice>,
+    /// The surfaces of `add` whose kept slice differs only inside `rects`: it
+    /// keeps its other pixels (the embed overlay, #3933).
+    pub patch: Vec<usize>,
+    /// What a partial overlay frame repainted, in device pixels.
+    pub rects: Vec<(u32, u32, u32, u32)>,
 }
 
 /// A kept slice as the runtime oracle reads it: region, then own mask,
@@ -93,7 +98,9 @@ impl Kept {
 #[derive(Default)]
 pub struct SplitFrame {
     /// Shared with the frames that show them ([`SplitSnapshot`]), so never
-    /// changed: a slice painted again is a new one, with new textures.
+    /// changed while one does: a slice painted again is a new one, with new
+    /// textures. The overlay composites as it renders, and patches its own
+    /// ([`SplitChange::patch`]).
     kept: Vec<Arc<Kept>>,
     /// Where slices are rendered before their region is kept.
     scratch: Option<Texture>,
@@ -311,6 +318,34 @@ impl SplitFrame {
         for s in change.add {
             let size = (s.region.2, s.region.3);
             if size.0 == 0 || size.1 == 0 {
+                continue;
+            }
+            if change.patch.contains(&s.surface_id) {
+                let kept = self
+                    .kept
+                    .iter_mut()
+                    .find(|k| k.surface_id == s.surface_id)
+                    .and_then(Arc::get_mut)
+                    .ok_or("a slice to patch is gone, or on its way to a presenter")?;
+                let gpu = patch::Gpu {
+                    life,
+                    device,
+                    queue,
+                };
+                for (kept, scene) in [
+                    (&mut kept.above_in, s.above_in),
+                    (&mut kept.above_out, s.above_out),
+                ] {
+                    patch::patch_above(
+                        &gpu,
+                        renderer,
+                        &mut self.scratch,
+                        kept,
+                        scene,
+                        s.region,
+                        &change.rects,
+                    )?;
+                }
                 continue;
             }
             let mut coverage = |c: SliceCoverage| -> Result<KeptCoverage, String> {

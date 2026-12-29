@@ -160,6 +160,8 @@ fn measure(
         // Twice: the second frame is the one a resolved layout draws.
         for _ in 0..2 {
             ctx.update(&[]);
+            // The rules size a whole frame's buffers.
+            overlay.repaint_all();
             let _ = overlay.render(device, queue, &mut ctx);
             settle(device, queue, overlay, &mut ctx);
         }

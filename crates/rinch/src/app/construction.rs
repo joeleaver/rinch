@@ -18,7 +18,7 @@ impl RinchApp {
             scene_is_full: false,
             #[cfg(any(feature = "gpu-renderer", feature = "android-gpu", feature = "embed"))]
             scene_sliced: false,
-            #[cfg(all(feature = "gpu-renderer", software_shell))]
+            #[cfg(gpu_frames)]
             split: SplitPaint::default(),
             #[cfg(software_shell)]
             skia_painter: None,
@@ -63,7 +63,7 @@ impl RinchApp {
             has_previous_frame: false,
             #[cfg(software_shell)]
             presents_gpu_frames: false,
-            #[cfg(software_shell)]
+            #[cfg(damage_frames)]
             full_repaint_reason: None,
             perf_reactive_seen: {
                 // An app alone on its thread starts its first frame here, as
@@ -75,9 +75,9 @@ impl RinchApp {
             },
             perf_rerender_seen: 0,
             counts_own_perf: true,
-            #[cfg(software_shell)]
+            #[cfg(damage_frames)]
             last_ghost_rect: None,
-            #[cfg(software_shell)]
+            #[cfg(damage_frames)]
             last_inspect_rect: None,
             repaint_unattributed: false,
             #[cfg(feature = "windowing")]

@@ -976,6 +976,7 @@ mod gpu {
                         drop: Vec::new(),
                         all: true,
                         add: vec![slice()],
+                        ..Default::default()
                     },
                 )
                 .expect("slices");

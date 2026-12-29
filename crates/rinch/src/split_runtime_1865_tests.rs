@@ -1972,6 +1972,7 @@ fn split_runtime_scratch_cost_probe() {
                     ),
                     base: None,
                 }],
+                ..Default::default()
             };
             let t = std::time::Instant::now();
             frame

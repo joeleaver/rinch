@@ -1,7 +1,25 @@
 //! Painting the context's scene: the Vello scene, host textures, render
 //! surfaces, the caret blink and the next wake.
 
+use rinch_dom::perf::FullRepaintReason;
+
 use super::*;
+use crate::app::GpuFrameKind;
+use crate::split_frame::SplitChange;
+
+/// An overlay frame's scale, logical size and surface size.
+pub(super) type OverlayGeometry = (f64, (u32, u32), (u32, u32));
+
+/// What [`RinchContext::install_host_textures`] did.
+#[derive(Default)]
+pub(super) struct InstalledTextures {
+    /// The images are handed to the paint, to be taken back after it.
+    pub(super) installed: bool,
+    /// The scene draws other images than the last one painted.
+    changed: bool,
+    /// The textures with new content under the same image.
+    refreshed: Vec<String>,
+}
 
 impl RinchContext {
     /// Get the current Vello scene. Rebuilds only if dirty.
@@ -57,39 +75,43 @@ impl RinchContext {
         renderer: &mut VelloRenderer,
         images: &mut HostTextureImages,
     ) -> &Scene {
-        let installed = self.install_host_textures(device, queue, renderer, images);
+        let textures = self.install_host_textures(device, queue, renderer, images);
+        if textures.changed {
+            self.app.mark_scene_dirty();
+        }
         self.paint_scene();
-        if installed {
+        if textures.installed {
             rinch_dom::paint::set_host_texture_images(None);
         }
         self.app.painter.scene()
     }
 
     /// Bring `images` up to this context's host textures for `renderer` and
-    /// hand them to the next paint; a change to what the scene draws marks
-    /// it dirty. `false` (nothing installed) while neither has a texture.
+    /// hand them to the next paint. Nothing is installed while neither has a
+    /// texture.
     pub(super) fn install_host_textures(
         &mut self,
         device: &Device,
         queue: &Queue,
         renderer: &mut VelloRenderer,
         images: &mut HostTextureImages,
-    ) -> bool {
+    ) -> InstalledTextures {
         if self.host_textures.is_empty() {
-            if images.clear(renderer, &self.host_textures) {
-                self.app.mark_scene_dirty();
-            }
-            return false;
+            return InstalledTextures {
+                changed: images.clear(renderer, &self.host_textures),
+                ..Default::default()
+            };
         }
-        let (map, changed) = images.sync(device, queue, renderer, &self.host_textures);
+        let synced = images.sync(device, queue, renderer, &self.host_textures);
         // A scene painted with another renderer's images names images this
         // renderer has not registered: paint it again for this one.
         let other = self.host_textures.paint_with(images);
-        if changed || other {
-            self.app.mark_scene_dirty();
+        rinch_dom::paint::set_host_texture_images(Some(synced.images));
+        InstalledTextures {
+            installed: true,
+            changed: synced.changed || other,
+            refreshed: synced.refreshed,
         }
-        rinch_dom::paint::set_host_texture_images(Some(map));
-        true
     }
 
     /// Show `texture` in every element with `data-host-texture="<name>"`
@@ -174,41 +196,55 @@ impl RinchContext {
         }
     }
 
-    /// [`Self::scene`] painted for [`RinchOverlayRenderer::render`] (#1866):
-    /// each `GameViewport` split out of the scene as a base layer with no
-    /// game, for the split compositor to cut exactly. The frame's slices and
-    /// its stamp when it was painted, `None` when the last one is still
-    /// current; the scene is `self.app.painter`'s.
+    /// The frame [`RinchOverlayRenderer::render`] draws (#3933): what changed
+    /// since the last one, as the desktop window's GPU frame is decided. Each
+    /// `GameViewport` is split out of the scene (#1866) as a base layer with
+    /// no game, for the split compositor to cut exactly; the second half is
+    /// what changed of those, `None` when nothing was painted. The scene is
+    /// `self.app.painter`'s.
     ///
-    /// `fed` is the stamp of the frame whose slices the calling renderer
-    /// holds (`0`: none). Unless it is this context's last sliced frame, the
-    /// frame is painted whether or not anything changed (#1976): a new
-    /// renderer (the host's step after a device loss), a renderer that
-    /// another one took a turn from, or one that last drew another context
-    /// holds no slices of the scene it is about to render, and the cached
-    /// scene alone has nothing painted after its viewports.
-    pub(super) fn sliced_frame(
+    /// `surface` is the renderer's size. `fed` is the stamp of the frame the
+    /// calling renderer holds (`0`: none), brought up to this one. Unless it
+    /// is this context's last, the frame is painted whole whether or not
+    /// anything changed (#1976): a new renderer (the host's step after a
+    /// device loss), a renderer that another one took a turn from, or one
+    /// that last drew another context. `target` is any other reason the
+    /// renderer has for a full frame.
+    pub(super) fn overlay_frame(
         &mut self,
-        fed: u64,
-    ) -> Option<(u64, Vec<rinch_dom::paint::slicing::SurfaceSlice>)> {
-        if fed == 0 || fed != self.sliced_stamp {
-            self.app.request_repaint();
-        }
+        surface: (u32, u32),
+        fed: &mut u64,
+        target: Option<FullRepaintReason>,
+        textures: &InstalledTextures,
+    ) -> (GpuFrameKind, Option<SplitChange>) {
         let (lw, lh) = self.logical_size();
+        let size = (lw as u32, lh as u32);
+        let geometry = (self.scale_factor, size, surface);
+        let target = target
+            .or((*fed == 0 || *fed != self.sliced_stamp || textures.changed)
+                .then_some(FullRepaintReason::Invalidated))
+            .or((self.overlay_geometry != Some(geometry)).then_some(FullRepaintReason::Resize));
+        self.overlay_geometry = Some(geometry);
         let surface_pixels = self.prepare_render_surfaces();
         let installed = !surface_pixels.is_empty();
         if installed {
             rinch_dom::paint::set_surface_pixels(Some(surface_pixels));
         }
-        let slices = self
-            .app
-            .build_scene_with(self.scale_factor, (lw as u32, lh as u32), true);
+        let frame = self.app.build_overlay_frame(
+            self.scale_factor,
+            size,
+            surface,
+            target,
+            &textures.refreshed,
+        );
         if installed {
             rinch_dom::paint::set_surface_pixels(None);
         }
-        let slices = slices?;
-        self.sliced_stamp = NEXT_SLICED_STAMP.fetch_add(1, Ordering::Relaxed);
-        Some((self.sliced_stamp, slices))
+        if frame.1.is_some() {
+            self.sliced_stamp = NEXT_SLICED_STAMP.fetch_add(1, Ordering::Relaxed);
+            *fed = self.sliced_stamp;
+        }
+        frame
     }
 
     /// Drive this context's mounted `RenderSurface`s for this frame and return their
@@ -249,9 +285,8 @@ impl RinchContext {
         rs::note_embedded(&self.surface_ids);
         rs::invoke_render_callbacks_for(&self.surface_ids);
         let (pixels, fresh) = rs::collect_surface_pixels_for(&self.surface_ids);
-        if !fresh.is_empty() {
-            self.app.request_repaint();
-        }
+        // Each new frame is its element's damage.
+        self.app.mark_fresh_surfaces(&fresh, &[], &[]);
         pixels
     }
 

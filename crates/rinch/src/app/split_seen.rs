@@ -11,7 +11,7 @@
 //! partial frame repaints, so the picture does not change.
 
 use peniko::kurbo::Rect;
-use rinch_dom::paint::painter::{Refusal, RefusedSplit};
+use rinch_dom::paint::painter::RefusedSplit;
 use rinch_dom::paint::slicing::{BlockedSplit, SurfaceSlice};
 
 /// A surface where a sliced paint found it.
@@ -31,7 +31,7 @@ pub(super) struct Seen {
 pub(super) struct SeenSurfaces(Vec<Seen>);
 
 /// `(x, y, width, height)` in device pixels as a rect.
-fn rect_of((x, y, w, h): (u32, u32, u32, u32)) -> Rect {
+pub(super) fn rect_of((x, y, w, h): (u32, u32, u32, u32)) -> Rect {
     Rect::new(x as f64, y as f64, (x + w) as f64, (y + h) as f64)
 }
 
@@ -139,7 +139,8 @@ impl RefusedSurfaces {
         self.0.extend_from_slice(refused);
     }
 
-    pub(super) fn why(&self, id: usize) -> Option<Refusal> {
+    #[cfg(all(feature = "gpu-renderer", software_shell))]
+    pub(super) fn why(&self, id: usize) -> Option<rinch_dom::paint::painter::Refusal> {
         self.0.iter().find(|r| r.surface_id == id).map(|r| r.why)
     }
 }
@@ -147,6 +148,7 @@ impl RefusedSurfaces {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rinch_dom::paint::painter::Refusal;
 
     #[test]
     fn a_refusal_lasts_until_its_place_is_painted_without_it() {

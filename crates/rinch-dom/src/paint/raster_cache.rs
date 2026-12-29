@@ -44,7 +44,27 @@ pub const BUDGET_BYTES: usize = 48 << 20;
 /// Keep the whole visible raster when it is at most this many times the
 /// part a partial repaint shows; past it, rasterise only that part.
 #[cfg(feature = "filter-raster")]
-pub(super) const KEEP_RATIO: f64 = 4.0;
+const KEEP_RATIO: f64 = 4.0;
+
+thread_local! {
+    static WHOLE_RASTERS: Cell<bool> = const { Cell::new(false) };
+}
+
+/// While `on`, a partial repaint rasterises all that shows of a filtered box
+/// or a backdrop, as a full one does, however little of it is repainted. A
+/// raster of a part has another origin, which can round a curve's coverage
+/// 1/255 apart from the whole's; the embed overlay's partial frames are a full
+/// frame's pixels exactly (#3933).
+pub fn set_whole_rasters(on: bool) {
+    WHOLE_RASTERS.with(|w| w.set(on));
+}
+
+/// Whether to rasterise, and keep, the `whole` visible raster, and not only
+/// the `part` a partial repaint shows. Both are areas.
+#[cfg(feature = "filter-raster")]
+pub(super) fn keeps_whole(whole: f64, part: f64) -> bool {
+    whole <= KEEP_RATIO * part || WHOLE_RASTERS.with(Cell::get)
+}
 
 /// Which raster of a box.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

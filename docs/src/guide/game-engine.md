@@ -1226,8 +1226,17 @@ the new renderer's first `render` draws the whole UI, the HUD over a
 mark dirty (#1976). The same holds for two renderers taking turns on one
 context, and for one renderer drawing several contexts in turn: a renderer
 that does not hold the context's last painted frame has that frame painted
-again for it. Steady state (one renderer, one context) paints only when the
-document changes.
+again for it.
+
+**Only what changed is drawn** (#3933). The overlay's texture is kept between
+renders. A `render` redraws the parts of the interface that changed since the
+last one, over a cleared background, and one with nothing changed draws
+nothing: a counter ticking over a full-window game costs the counter. The
+pixels are the ones a whole redraw gives. You need do nothing for it, and you
+may skip renders or not show one: what changed waits for the next `render`. A
+resize, a scale change or a new renderer redraws everything once. The one thing
+to know is that your engine must not write into the overlay's texture; if it
+does, call `overlay.repaint_all()` before the next `render`.
 
 **Frames in flight.** `render` waits for the GPU only to keep the overlay's
 frames in flight at `rinch::gpu_frames_in_flight()` (two by default, #2688): it
@@ -1252,7 +1261,8 @@ frame gets this from the next `render`. A host that renders only when
 `needs_update` says so does not: a lost frame is about the renderer's buffers,
 and the context cannot know of it. After each `render`, call
 `overlay.check_frames(&device)`, again at `check_again_at` until that is `None`,
-and `render` when `needs_render` is true. It never waits. (A lost device is
+and `render` when `needs_render` is true. It also says so when what is painted
+over a `GameViewport` could not be drawn, until a `render` succeeds (#3916). It never waits. (A lost device is
 different: wgpu's `Device::poll` panics on one rather than returning an error,
 so a call that polls cannot be your way of finding out. `set_device_lost_callback`
 is; stop calling into the renderer once it fires.)
@@ -2171,6 +2181,8 @@ PlatformEvent::Resized { width: 1920, height: 1080 }
 |--------|-------------|
 | `new(device, w, h, format)` | Create from game's wgpu device |
 | `render(device, queue, &mut ctx) -> TextureView` | Render the context's UI to a texture, transparent inside each `GameViewport` (straight alpha), with its host textures drawn. Call it in place of `ctx.scene()`. Before #1866 it took `ctx.scene()`. A new renderer on an existing context (after a device loss) draws the whole UI on its first call (#1976) |
+| `check_frames(device) -> OverlayCheck` | Whether another `render` is owed (a frame that did not fit, slices that failed), and when to ask again. Never waits |
+| `repaint_all()` | Draw the next `render` whole. Only for a host that wrote into the overlay's texture itself |
 | `resize(device, w, h)` | Resize render target |
 | `texture()` | Get the underlying wgpu Texture |
 

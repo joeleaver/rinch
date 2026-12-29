@@ -3465,8 +3465,8 @@ about it.
      to the renderer's pool once read, so later frames reuse it (#3299,
      joeleaver/vello-fork#23). One dropped unread, pushed out of the queue or
      failed to map, is freed.
-   - `RinchOverlayRenderer::check_frames` sets `fed` to 0, which repaints the
-     slices. `render` calls it, which is enough for a host rendering every
+   - `RinchOverlayRenderer::check_frames` sets `fed` to 0 and tells its
+     `UiTextureState`, so the next frame is full. `render` calls it, which is enough for a host rendering every
      frame; an event-driven host calls it itself (`game-engine.md`). Android's
      loop asks for a redraw and has a timed wake as the
      desktop does.

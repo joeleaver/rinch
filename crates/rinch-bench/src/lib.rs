@@ -1338,7 +1338,7 @@ pub fn setup_vello_hud_backdrop_paint() -> VelloPaintFixture {
 
 /// The HUD of `hud_filter_page` as the embed overlay draws it (#2719): every
 /// frame a whole-scene Vello paint (`build_scene`), the dirty lists consumed
-/// before it, as `build_scene_with` does. The speed readout's text ticks each
+/// before it, as `repaint_scene` does. The speed readout's text ticks each
 /// frame; the glow and the six slots do not.
 pub struct HudTickFixture {
     pub doc: RinchDocument,
@@ -1350,7 +1350,7 @@ pub struct HudTickFixture {
 
 impl HudTickFixture {
     /// One frame in the shell's order: the change lists drained, then a
-    /// whole-scene paint (`RinchApp::build_scene_with`).
+    /// whole-scene paint (`RinchApp::repaint_scene`).
     fn frame(&mut self) {
         use rinch_dom::paint::painter::Painter;
         self.doc.tree.consume_paint_dirty();

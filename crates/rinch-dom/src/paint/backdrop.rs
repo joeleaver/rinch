@@ -269,7 +269,7 @@ pub(super) fn draw(
     let region_of = |r: Rect| r.inflate(m, m).intersect(bbox).expand();
     let whole = region_of(shows);
     let part = region_of(shows_now);
-    let keep_it = whole.area() <= super::raster_cache::KEEP_RATIO * part.area();
+    let keep_it = super::raster_cache::keeps_whole(whole.area(), part.area());
     let (region, wanted) = if keep_it {
         (whole, shows)
     } else {

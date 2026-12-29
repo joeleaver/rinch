@@ -48,7 +48,7 @@ pub mod pixel_snap;
 mod position_cache;
 pub mod radii;
 pub(crate) mod raster_cache;
-pub use raster_cache::BUDGET_BYTES as RASTER_CACHE_BUDGET_BYTES;
+pub use raster_cache::{BUDGET_BYTES as RASTER_CACHE_BUDGET_BYTES, set_whole_rasters};
 pub mod scrollbar;
 mod select;
 mod sequence_entry;

@@ -402,7 +402,7 @@ renders into `WgpuRenderer::partial_target`, which reaches from the surface
 origin to the damage's far corner, here the whole window, and was kept for
 the renderer's lifetime though every later frame was full. It is now dropped
 after `PARTIAL_TARGET_IDLE_FRAMES` (120) painted frames that did not use it,
-full or unchanged (a window that stops painting keeps it), and made again by the next partial frame; the last two table rows
+full or unchanged (a window that stops painting keeps it; the embed overlay has such a target too, #3933), and made again by the next partial frame; the last two table rows
 are that fix against develop, interleaved. `gpu_partial_target_is_dropped_once_frames_stop_using_it_3334`
 (`test-gpu`) pins it through the same allocator report.
 

@@ -494,7 +494,7 @@ pub(super) fn paint_filtered(
     // repaint shows only a small part of it: then only that part, not kept
     // (a change inside a large blurred panel, a caret blinking in it).
     let part = canvas_of(shows_now);
-    let keep = whole.area() <= super::raster_cache::KEEP_RATIO * part.area();
+    let keep = super::raster_cache::keeps_whole(whole.area(), part.area());
     let canvas = if keep { whole } else { part };
     let (cx0, cy0) = (canvas.x0 as i32, canvas.y0 as i32);
     let (cw, ch) = (

@@ -95,6 +95,8 @@ fn peak_encoders(limit: usize, burst: usize, rounds: usize) -> isize {
     for _ in 0..rounds {
         for _ in 0..burst {
             ctx.update(&[]);
+            // A frame with nothing changed draws nothing (#3933).
+            overlay.repaint_all();
             let _view = overlay.render(&device, &queue, &mut ctx);
             peak = peak.max(device.get_internal_counters().hal.command_encoders.read());
         }
@@ -194,6 +196,7 @@ fn frame_cost_probe_2688() {
                     queue.submit(None);
                 }
                 "render" => {
+                    overlay.repaint_all();
                     let _ = overlay.render(&device, &queue, &mut ctx);
                     let _ = device.poll(wgpu::PollType::wait_indefinitely());
                 }
@@ -222,6 +225,7 @@ fn gpu_the_overlay_waits_at_its_limit_2688() {
             let mut overlay =
                 RinchOverlayRenderer::new(&device, W, H, wgpu::TextureFormat::Rgba8Unorm);
             for _ in 0..16 {
+                overlay.repaint_all();
                 let _ = overlay.render(&device, &queue, &mut ctx);
                 assert!(
                     overlay.frames_in_flight_pending() <= limit,

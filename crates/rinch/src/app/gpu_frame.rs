@@ -2,11 +2,12 @@
 //! only the damaged rects, with render surfaces split into their own layers
 //! where they can be (#1865).
 
+use super::overlay_frame::px_rect;
 use super::*;
 
 /// `r` without `k` (both `(x, y, width, height)` in device pixels): up to four
 /// rects, the bands above and below `k`, and its left and right within them.
-#[cfg(all(feature = "gpu-renderer", software_shell))]
+#[cfg(gpu_frames)]
 pub(super) fn subtract_px(
     r: (u32, u32, u32, u32),
     k: (u32, u32, u32, u32),
@@ -34,22 +35,25 @@ pub(super) fn subtract_px(
 }
 
 impl RinchApp {
-    /// The work of [`Self::build_gpu_frame`], the frame named, not borrowed.
-    #[cfg(all(feature = "gpu-renderer", software_shell))]
+    /// The work of [`Self::build_gpu_frame`], the frame named, not borrowed,
+    /// for a render target of `w` x `h` device pixels. The embed overlay's
+    /// frames are decided here too (`overlay_frame.rs`).
+    #[cfg(gpu_frames)]
     pub(super) fn gpu_frame_kind(
         &mut self,
         scale: f64,
         size: (u32, u32),
+        (w, h): (u32, u32),
         target: Option<rinch_dom::perf::FullRepaintReason>,
     ) -> GpuFrameKind {
         use rinch_dom::perf::Counter;
+        #[cfg(software_shell)]
         self.note_gpu_frame();
         if !self.scene_dirty && target.is_none() {
             self.perf_add(Counter::PaintCachedFrames, 1);
             return GpuFrameKind::Unchanged;
         }
-        let w = (size.0 as f64 * scale).round() as u32;
-        let h = (size.1 as f64 * scale).round() as u32;
+        let overlay = self.split.overlay.on;
         let paint_start = Instant::now();
         // Attributed (S4) only while something is kept split: a change
         // inside a kept region painted after its surface re-renders the
@@ -68,7 +72,17 @@ impl RinchApp {
         } = self.frame_damage(scale, w, h, target, true, attribute);
         // The lists are consumed: the software pixmap (should this window
         // present with it again) no longer has a region to catch up with.
-        self.has_previous_frame = false;
+        #[cfg(software_shell)]
+        {
+            self.has_previous_frame = false;
+        }
+        // A drag ghost reads its backdrop over every viewport a frame splits
+        // (`Slicing::taint_all`), and a partial frame may split none.
+        let taints =
+            self.split.overlay.tainted || (ghost_now.is_some() && !self.split.kept.is_empty());
+        if overlay && taints && full.is_none() && !damage.is_empty() {
+            full = Some(rinch_dom::perf::FullRepaintReason::Invalidated);
+        }
 
         // Split surfaces (#1865). A frame whose damage meets a kept surface's
         // region repaints all of the region: every node over it is painted
@@ -108,7 +122,8 @@ impl RinchApp {
              hit: &mut Vec<usize>,
              kept: &[(usize, peniko::kurbo::Rect)],
              ink: &std::collections::HashMap<usize, peniko::kurbo::Rect>| {
-                let mut changed = true;
+                // An overlay patches a kept slice instead.
+                let mut changed = !overlay;
                 while changed && full.is_none() {
                     changed = false;
                     for (id, r) in kept {
@@ -139,7 +154,7 @@ impl RinchApp {
         let rect_meets = |a: &peniko::kurbo::Rect, b: &peniko::kurbo::Rect| {
             a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1
         };
-        let by_node = by_node.filter(|_| full.is_none() && !split_hit.is_empty());
+        let by_node = by_node.filter(|_| full.is_none() && (overlay || !split_hit.is_empty()));
         let watch: Vec<u64> = by_node
             .iter()
             .flatten()
@@ -157,22 +172,28 @@ impl RinchApp {
         }
         // Opened only for a frame with a GPU frame to split: with none, the
         // painter keeps no mirror of the open clips at all.
-        let slicing = (self.split.enabled
-            && self.split.suspended == 0
-            && rinch_dom::paint::has_surface_gpu_images())
+        let slicing = (overlay
+            || (self.split.enabled
+                && self.split.suspended == 0
+                && rinch_dom::paint::has_surface_gpu_images()))
         .then_some(split_window);
         self.split.suspended = self.split.suspended.saturating_sub(1);
         // The memory cap's refusals (D6) are retried when the cap grows, or
         // after a while. A resize that does not grow it keeps them (#1911
         // review: a resize storm otherwise painted every frame twice).
         self.split.capped_frames = self.split.capped_frames.saturating_sub(1);
-        if crate::shell::split_frame::cap_grew(self.split.capped_at, (w, h))
+        if crate::split_frame::cap_grew(self.split.capped_at, (w, h))
             || self.split.capped_frames == 0
         {
             self.split.capped.clear();
         }
         self.split.capped_at = (w, h);
-        let cap = crate::shell::split_frame::split_memory_cap((w, h));
+        // The overlay has no game to draw in the scene instead: no cap.
+        let cap = if overlay {
+            u64::MAX
+        } else {
+            crate::split_frame::split_memory_cap((w, h))
+        };
         // A surface this frame may split that it does not keep (splitting
         // back on, a suspension run out, its blocker repainted, a cap retry)
         // has its region added as a kept one's is, from where a sliced paint
@@ -181,7 +202,7 @@ impl RinchApp {
         // frame was painted again with the region added: this paints that
         // once. After the kept regions' growth and the S4 watch, which are
         // what they were, so a frame paints what its second paint did.
-        if slicing.is_some() && full.is_none() && !damage.is_empty() {
+        if !overlay && slicing.is_some() && full.is_none() && !damage.is_empty() {
             loop {
                 let mut changed = false;
                 let offered =
@@ -216,6 +237,7 @@ impl RinchApp {
         // The kept regions below is not re-rendered over this frame (S4).
         let mut below_kept: Vec<(u32, u32, u32, u32)> = Vec::new();
         if full.is_some() || partial {
+            self.split.overlay.tainted = false;
             let mut slices;
             loop {
                 let rects = partial.then(|| damage.rects().to_vec());
@@ -226,6 +248,12 @@ impl RinchApp {
                         // Something over a surface reads its backdrop (D5a):
                         // this frame is painted again with every surface in
                         // the scene.
+                        if overlay {
+                            self.split.overlay.tainted = true;
+                            full.get_or_insert(rinch_dom::perf::FullRepaintReason::Invalidated);
+                            partial = false;
+                            break self.paint_frame_scene(scale, size, None, ghost_now, None);
+                        }
                         self.split.suspended = SPLIT_TAINT_FRAMES;
                         break self.paint_frame_scene(
                             scale,
@@ -241,7 +269,7 @@ impl RinchApp {
                     // the scene, and stay there until the cap is retried.
                     let new: Vec<_> = slices
                         .iter()
-                        .map(crate::shell::split_frame::SliceCost::of)
+                        .map(crate::split_frame::SliceCost::of)
                         .collect();
                     let kept: Vec<_> = if full.is_some() {
                         Vec::new()
@@ -256,7 +284,7 @@ impl RinchApp {
                             .copied()
                             .collect()
                     };
-                    let over = crate::shell::split_frame::over_cap(&kept, &new, cap);
+                    let over = crate::split_frame::over_cap(&kept, &new, cap);
                     if over.is_empty() {
                         break slices;
                     }
@@ -311,19 +339,15 @@ impl RinchApp {
                 if !partial {
                     break;
                 }
-                let short: Vec<(usize, peniko::kurbo::Rect)> = slices
-                    .iter()
-                    .filter_map(|s| {
-                        let (x, y, sw, sh) = s.region;
-                        let r = peniko::kurbo::Rect::new(
-                            x as f64,
-                            y as f64,
-                            (x + sw) as f64,
-                            (y + sh) as f64,
-                        );
-                        (sw > 0 && sh > 0 && !covers(&damage, &r)).then_some((s.surface_id, r))
-                    })
-                    .collect();
+                let short: Vec<(usize, peniko::kurbo::Rect)> = if overlay {
+                    self.overlay_short_regions(&slices, &damage)
+                } else {
+                    slices
+                        .iter()
+                        .map(|s| (s.surface_id, split_seen::rect_of(s.region)))
+                        .filter(|(_, r)| !r.is_zero_area() && !covers(&damage, r))
+                        .collect()
+                };
                 if short.is_empty() {
                     break;
                 }
@@ -358,18 +382,17 @@ impl RinchApp {
             if partial && let Some(by_node) = &by_node {
                 let starts = self.painter.node_starts();
                 for (i, sl) in slices.iter().enumerate() {
-                    let (x, y, sw, sh) = sl.region;
-                    let r = peniko::kurbo::Rect::new(
-                        x as f64,
-                        y as f64,
-                        (x + sw) as f64,
-                        (y + sh) as f64,
-                    );
+                    let r = split_seen::rect_of(sl.region);
                     // A surface whose region moved was moved by its own node
                     // or an ancestor, painted before its split: that change
                     // is not above-only, so no check of the region is
                     // needed here (#1923 review: the check was unreachable).
-                    if !split_hit.contains(&sl.surface_id) || sw == 0 || sh == 0 {
+                    let was_kept = if overlay {
+                        self.split.kept.iter().any(|(id, _)| *id == sl.surface_id)
+                    } else {
+                        split_hit.contains(&sl.surface_id)
+                    };
+                    if !was_kept || r.is_zero_area() {
                         continue;
                     }
                     let above_only = by_node.iter().all(|d| {
@@ -385,6 +408,11 @@ impl RinchApp {
             }
             if self.split.enabled || !self.split.kept.is_empty() {
                 let all = full.is_some();
+                let mut patch = Vec::new();
+                if overlay {
+                    (split_hit, patch) =
+                        self.overlay_split_change(&slices, (!all).then_some(&damage));
+                }
                 let before: Vec<usize> = self.split.kept.iter().map(|(id, _)| *id).collect();
                 if all {
                     self.split.kept.clear();
@@ -397,22 +425,13 @@ impl RinchApp {
                         .retain(|c| !split_hit.contains(&c.surface_id));
                 }
                 for s in &slices {
-                    let (x, y, sw, sh) = s.region;
                     self.split.ink.insert(s.surface_id, s.ink);
                     self.split.kept.retain(|(id, _)| *id != s.surface_id);
                     self.split.costs.retain(|c| c.surface_id != s.surface_id);
+                    self.split.costs.push(crate::split_frame::SliceCost::of(s));
                     self.split
-                        .costs
-                        .push(crate::shell::split_frame::SliceCost::of(s));
-                    self.split.kept.push((
-                        s.surface_id,
-                        peniko::kurbo::Rect::new(
-                            x as f64,
-                            y as f64,
-                            (x + sw) as f64,
-                            (y + sh) as f64,
-                        ),
-                    ));
+                        .kept
+                        .push((s.surface_id, split_seen::rect_of(s.region)));
                 }
                 // A split surface gone frees memory: the refused are tried
                 // again (D6). Not one the cap itself just sent to the scene,
@@ -422,10 +441,16 @@ impl RinchApp {
                 }) {
                     self.split.capped.clear();
                 }
-                self.split.change = Some(crate::shell::split_frame::SplitChange {
+                self.split.change = Some(crate::split_frame::SplitChange {
                     drop: split_hit,
                     all,
                     add: slices,
+                    patch,
+                    rects: if overlay && !all {
+                        damage.rects().iter().map(|r| px_rect(*r, w, h)).collect()
+                    } else {
+                        Vec::new()
+                    },
                 });
             }
         }
@@ -465,54 +490,65 @@ impl RinchApp {
         }
         self.scene_dirty = false;
         self.scene_is_full = full.is_some();
+        self.scene_sliced = overlay;
 
         if full.is_some() {
             return GpuFrameKind::Full;
         }
-        let Some(bounds) = damage.bounds().filter(|_| partial) else {
+        if !partial {
             return GpuFrameKind::Unchanged;
-        };
+        }
+        if !below_kept.is_empty() {
+            self.perf_add(Counter::SplitBelowKept, below_kept.len() as u64);
+        }
+        GpuFrameKind::partial(&damage, &below_kept, w, h)
+    }
+}
+
+impl GpuFrameKind {
+    /// The frame that renders `damage` of a `w` x `h` target, but not what
+    /// `below_kept` holds of it (S4).
+    pub(super) fn partial(
+        damage: &rinch_dom::paint::DamageRegion,
+        below_kept: &[(u32, u32, u32, u32)],
+        w: u32,
+        h: u32,
+    ) -> Self {
         // Whole device pixels: the damage is (`compute_damage` rounds out),
         // but a rect is never trusted to be.
-        let px = |r: peniko::kurbo::Rect| {
-            let x0 = (r.x0.floor().max(0.0) as u32).min(w);
-            let y0 = (r.y0.floor().max(0.0) as u32).min(h);
-            let x1 = (r.x1.ceil().max(0.0) as u32).min(w);
-            let y1 = (r.y1.ceil().max(0.0) as u32).min(h);
-            (x0, y0, x1.saturating_sub(x0), y1.saturating_sub(y0))
-        };
+        let mut rects: Vec<_> = damage
+            .rects()
+            .iter()
+            .map(|r| px_rect(*r, w, h))
+            .filter(|r| r.2 > 0 && r.3 > 0)
+            .collect();
+        for k in below_kept {
+            rects = rects.iter().flat_map(|r| subtract_px(*r, *k)).collect();
+        }
+        if rects.is_empty() {
+            return Self::Unchanged;
+        }
         // The target reaches from the surface's origin to the damage's far
         // corner, and the scene is rendered there untranslated: Vello's
         // output for a pixel depends on where the target puts it (a scene
         // translated by 31px drew a glyph edge 7 levels off), so a partial
         // frame drawn anywhere else would not be the full frame's pixels.
-        let (mut bx, mut by, mut bw, mut bh) = px(bounds);
-        let mut rects: Vec<_> = damage
-            .rects()
-            .iter()
-            .map(|r| px(*r))
-            .filter(|r| r.2 > 0 && r.3 > 0)
-            .collect();
-        if !below_kept.is_empty() {
-            // S4: what below keeps is not rendered or copied; the target
-            // shrinks to what is left.
-            for k in &below_kept {
-                rects = rects.iter().flat_map(|r| subtract_px(*r, *k)).collect();
-            }
-            self.perf_add(Counter::SplitBelowKept, below_kept.len() as u64);
-            let x1 = rects.iter().map(|r| r.0 + r.2).max().unwrap_or(0);
-            let y1 = rects.iter().map(|r| r.1 + r.3).max().unwrap_or(0);
-            bx = rects.iter().map(|r| r.0).min().unwrap_or(0);
-            by = rects.iter().map(|r| r.1).min().unwrap_or(0);
-            bw = x1.saturating_sub(bx);
-            bh = y1.saturating_sub(by);
-        }
-        if rects.is_empty() || bw == 0 || bh == 0 {
-            return GpuFrameKind::Unchanged;
-        }
-        GpuFrameKind::Partial {
-            size: (bx + bw, by + bh),
+        let far = |edge: fn(&(u32, u32, u32, u32)) -> u32| rects.iter().map(edge).max();
+        Self::Partial {
+            size: (
+                far(|r| r.0 + r.2).unwrap_or(0),
+                far(|r| r.1 + r.3).unwrap_or(0),
+            ),
             rects,
+        }
+    }
+
+    /// The frame, with the scene the painter holds.
+    pub(super) fn frame(self, scene: &Scene) -> GpuFrame<'_> {
+        match self {
+            Self::Unchanged => GpuFrame::Unchanged,
+            Self::Full => GpuFrame::Full(scene),
+            Self::Partial { size, rects } => GpuFrame::Partial { scene, size, rects },
         }
     }
 }

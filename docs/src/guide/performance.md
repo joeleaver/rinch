@@ -478,8 +478,9 @@ Some limits on what these numbers mean:
   the counters are the software path's (`repaint_partial`, `repaint_none`,
   `repaint_full_<reason>`). A first frame, a resize, and composite layers
   coming or going (Vello then renders over another base colour) repaint in
-  full. The embed and Android GPU paths, and DevTools, still encode and render
-  the whole scene each frame, counted as `repaint_full_gpu`.
+  full. The embed overlay (`RinchOverlayRenderer`) does the same (#3933).
+  `RinchContext::scene()`, the Android GPU path and DevTools still encode and
+  render the whole scene each frame, counted as `repaint_full_gpu`.
 - **The software-painter counters are the desktop and Android shells' only.**
   `TinySkiaPainter` counts into its own `SkiaPainterStats` (`stats()`,
   `take_stats()`), which the shell folds into the frame after each software

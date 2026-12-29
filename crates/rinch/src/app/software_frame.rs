@@ -271,6 +271,12 @@ impl RinchApp {
             }
 
             self.scene_dirty = false;
+            // The damage went into the pixmap: a Vello scene is out of date.
+            #[cfg(any(feature = "gpu-renderer", feature = "android-gpu", feature = "embed"))]
+            {
+                self.scene_is_full = false;
+                self.scene_sliced = false;
+            }
             self.has_previous_frame = true;
         }
 
