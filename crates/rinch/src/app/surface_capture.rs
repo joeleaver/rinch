@@ -37,6 +37,21 @@ impl RinchApp {
         rinch_core::heal_missed_release() | released
     }
 
+    /// The platform took pointer `id` away mid-press, and said which it was (a
+    /// touch the system cancelled): [`Self::cancel_pointer_interaction`] for
+    /// that pointer, leaving a surface another finger holds, and a drag in
+    /// another document, as they are. What it ends in this document is what
+    /// that finger's release would have, committing nothing. Returns whether
+    /// anything was ended.
+    pub(super) fn cancel_named_pointer(&mut self, id: u64, vp_w: f32, vp_h: f32) -> bool {
+        let ended = self.heal_missed_release(vp_w, vp_h, Some(id));
+        // As on a release, no reason to redraw: `AboutToWait` batches it.
+        if let Some(doc) = &self.doc {
+            doc.borrow_mut().update_active(None);
+        }
+        ended
+    }
+
     /// The platform took `pointer` away mid-press (a touch the system
     /// cancelled): the surface holding its press hears a `PointerCancel` (a
     /// `MouseUp` where the cursor is, without pointer events) and lets it go.

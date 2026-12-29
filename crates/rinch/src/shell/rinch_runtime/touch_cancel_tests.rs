@@ -1,0 +1,168 @@
+//! A finger the system stops tracking without a release (a rejected palm, a
+//! compositor gesture taking the touch over) ends its press in the document
+//! as `pointercancel` does on the web: `Drag::on_cancel` and `ondragend` run,
+//! and nothing is committed: no `on_end`, no click, no drop. Driven through
+//! the shell as winit reports it: `PointerButton` pressed, then `PointerLeft`
+//! with no `PointerButton` released between them.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use winit::event::{ButtonSource, ElementState, FingerId, PointerKind, PointerSource};
+
+use super::layer_drain_2829_tests::NoOsLoop;
+use super::*;
+
+/// On the box that arms a pointer-capture drag.
+const HANDLE: (f64, f64) = (50.0, 50.0);
+/// On the `draggable` row.
+const ROW: (f64, f64) = (50.0, 150.0);
+
+type Log = Rc<RefCell<Vec<&'static str>>>;
+
+/// A box that starts a `Drag` on press, above a draggable row that can be
+/// clicked. Every callback logs its name.
+fn mount() -> (RinchRuntime, Log) {
+    rinch_core::mark_host_thread();
+    let log = Log::default();
+    let told = log.clone();
+    let mut runtime = RinchRuntime::new(
+        "t",
+        400,
+        300,
+        move |scope: &mut RenderScope| {
+            let say = |scope: &mut RenderScope, what: &'static str| {
+                let log = told.clone();
+                let id = scope.register_handler(move || log.borrow_mut().push(what));
+                id.0.to_string()
+            };
+            let root = scope.create_element("div");
+            let handle = scope.create_element("div");
+            handle.set_attribute("style", "width: 400px; height: 100px");
+            let log = told.clone();
+            let press = scope.register_handler(move || {
+                let (e, c) = (log.clone(), log.clone());
+                rinch_core::Drag::absolute()
+                    .on_end(move |_, _| e.borrow_mut().push("end"))
+                    .on_cancel(move |_, _| c.borrow_mut().push("cancel"))
+                    .start();
+            });
+            handle.set_attribute("data-onmousedown", &press.0.to_string());
+            let row = scope.create_element("div");
+            row.set_attribute("style", "width: 400px; height: 100px");
+            row.set_attribute("draggable", "true");
+            row.set_attribute("data-rid", &say(scope, "click"));
+            row.set_attribute("data-ondragstart", &say(scope, "dragstart"));
+            row.set_attribute("data-ondragend", &say(scope, "dragend"));
+            root.append_child(&handle);
+            root.append_child(&row);
+            root
+        },
+        &[],
+    );
+    runtime.main.app.mount_component(400.0, 300.0);
+    runtime.main.app.resolve_and_repaint(400.0, 300.0);
+    (runtime, log)
+}
+
+fn send(runtime: &mut RinchRuntime, event: WindowEvent) {
+    runtime.window_event_for(WindowRole::Main, &NoOsLoop, event);
+}
+
+fn button(runtime: &mut RinchRuntime, raw: usize, state: ElementState, (x, y): (f64, f64)) {
+    send(
+        runtime,
+        WindowEvent::PointerButton {
+            device_id: None,
+            state,
+            position: (x, y).into(),
+            primary: raw == 0,
+            button: ButtonSource::Touch {
+                finger_id: FingerId::from_raw(raw),
+                force: None,
+            },
+            is_macos_activation_click: false,
+        },
+    );
+}
+
+fn moved(runtime: &mut RinchRuntime, raw: usize, (x, y): (f64, f64)) {
+    send(
+        runtime,
+        WindowEvent::PointerMoved {
+            device_id: None,
+            position: (x, y).into(),
+            primary: raw == 0,
+            source: PointerSource::Touch {
+                finger_id: FingerId::from_raw(raw),
+                force: None,
+            },
+        },
+    );
+    // Moves are handed on at the turn's end.
+    runtime.about_to_wait(&NoOsLoop);
+}
+
+fn left(runtime: &mut RinchRuntime, raw: usize) {
+    send(
+        runtime,
+        WindowEvent::PointerLeft {
+            device_id: None,
+            primary: raw == 0,
+            position: None,
+            kind: PointerKind::Touch(FingerId::from_raw(raw)),
+        },
+    );
+}
+
+#[test]
+fn a_cancelled_touch_cancels_the_drag_its_press_armed() {
+    let (mut runtime, log) = mount();
+    button(&mut runtime, 0, ElementState::Pressed, HANDLE);
+    assert!(log.borrow().is_empty(), "precondition: held");
+    left(&mut runtime, 0);
+    assert_eq!(*log.borrow(), ["cancel"]);
+    // The finger comes back elsewhere: nothing is left of the first press.
+    button(&mut runtime, 0, ElementState::Pressed, (50.0, 250.0));
+    button(&mut runtime, 0, ElementState::Released, (50.0, 250.0));
+    left(&mut runtime, 0);
+    assert_eq!(*log.borrow(), ["cancel"]);
+}
+
+/// winit says a finger left after its release too: that is no cancel.
+#[test]
+fn a_lifted_touch_commits_and_its_leave_adds_nothing() {
+    let (mut runtime, log) = mount();
+    button(&mut runtime, 0, ElementState::Pressed, HANDLE);
+    button(&mut runtime, 0, ElementState::Released, HANDLE);
+    left(&mut runtime, 0);
+    assert_eq!(*log.borrow(), ["end"]);
+}
+
+#[test]
+fn a_cancelled_touch_on_a_draggable_neither_clicks_nor_goes_on_dragging() {
+    let (mut runtime, log) = mount();
+    button(&mut runtime, 0, ElementState::Pressed, ROW);
+    left(&mut runtime, 0);
+    assert!(log.borrow().is_empty(), "a click waiting for its release");
+    // Dragged, then cancelled: the drag ends there, and the next press is its own.
+    button(&mut runtime, 0, ElementState::Pressed, ROW);
+    moved(&mut runtime, 0, (90.0, 160.0));
+    assert_eq!(*log.borrow(), ["dragstart"], "precondition: dragging");
+    left(&mut runtime, 0);
+    assert_eq!(*log.borrow(), ["dragstart", "dragend"]);
+    button(&mut runtime, 0, ElementState::Pressed, ROW);
+    button(&mut runtime, 0, ElementState::Released, ROW);
+    assert_eq!(*log.borrow(), ["dragstart", "dragend", "click"]);
+}
+
+/// A finger that holds nothing (never pressed here) leaving cancels nothing.
+#[test]
+fn another_fingers_leave_without_a_press_cancels_nothing() {
+    let (mut runtime, log) = mount();
+    button(&mut runtime, 0, ElementState::Pressed, HANDLE);
+    left(&mut runtime, 1);
+    assert!(log.borrow().is_empty());
+    button(&mut runtime, 0, ElementState::Released, HANDLE);
+    assert_eq!(*log.borrow(), ["end"]);
+}
