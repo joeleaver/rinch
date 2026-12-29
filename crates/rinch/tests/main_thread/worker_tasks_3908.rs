@@ -2,10 +2,13 @@
 //! Runs as `worker_1772.rs` does, on the program's one UI thread.
 
 use std::cell::{Cell, RefCell};
+use std::future::Future;
+use std::pin::pin;
 use std::rc::Rc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::task::{Context, Waker};
 use std::thread::ThreadId;
 use std::time::{Duration, Instant};
 
@@ -247,17 +250,31 @@ fn ending_a_worker_drops_its_tasks_and_timers_on_its_thread() {
     });
 }
 
-/// What only an interface thread answers says so, rather than never answer.
+/// What only an interface thread answers, or only a loop that is free to run,
+/// says so rather than never answer.
 #[test]
-fn parking_a_main_thread_callback_in_a_handler_is_an_error() {
-    fn handler(_: String, _: &Replies<String>) {
-        rinch_core::park_main_callback::<()>(|()| {});
+fn what_nothing_would_answer_in_a_handler_is_an_error() {
+    fn handler(what: String, _: &Replies<String>) {
+        if what == "sleep" {
+            // As a `block_on` does.
+            let mut cx = Context::from_waker(Waker::noop());
+            let _ = pin!(sleep(Duration::ZERO)).poll(&mut cx);
+        } else {
+            rinch_core::park_main_callback::<()>(|()| {});
+        }
     }
     on_ui_thread(|| {
-        let (_worker, got) = events_until(handler, &["go"], |e| !e.is_empty());
-        assert!(
-            matches!(&got[..], [WorkerEvent::Error(e)] if e.contains("fetch_blocking")),
-            "{got:?}"
-        );
+        let mut cases = vec![("sleep", "spawn_local")];
+        // A release build logs it: develop let such a worker run on.
+        if cfg!(debug_assertions) {
+            cases.push(("park", "never runs"));
+        }
+        for (what, says) in cases {
+            let (_worker, got) = events_until(handler, &[what], |e| !e.is_empty());
+            assert!(
+                matches!(&got[..], [WorkerEvent::Error(e)] if e.contains(says)),
+                "{got:?}"
+            );
+        }
     });
 }

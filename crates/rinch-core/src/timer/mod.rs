@@ -310,10 +310,10 @@ pub fn now() -> Instant {
     virtual_time::now().unwrap_or_else(Instant::now)
 }
 
-/// Whether this is a native worker's thread: its timers are always the built-in
+/// Whether the running code's timers are a native worker's: always the built-in
 /// scheduler's, since an installed backend fires on the main thread.
 fn is_worker_loop() -> bool {
-    crate::worker_loop::is_current()
+    crate::worker_loop::Home::current().is_worker()
 }
 
 /// Drop timer `id` unrun: [`clear_timeout`] by its raw id.

@@ -60,7 +60,8 @@ fn word_count() -> NodeHandle {
 ## After the handler returns
 
 A handler runs to completion for each message, and may leave work behind:
-`set_timeout`, `set_interval`, `spawn_local`, `sleep` and `rinch_storage` work in
+`set_timeout`, `set_interval`, `spawn_local`, `sleep`, `rinch_storage` and
+`rinch_http`'s `fetch`, `fetch_async` and `fetch_stream` work in
 a worker as they do on the UI thread, on the desktop and on the web. There is
 nothing to install (on the web only `poll_signal` needs a call to
 `rinch::install_web_runtime()` in the handler). `Replies` is `Clone`, so the work
@@ -84,16 +85,24 @@ it up. Messages and timers take turns in the order they came; a task that was
 woken is polled before the next of either. So a task that keeps waking itself
 without waiting for anything holds up both: let it `sleep`.
 
-Two things differ on the desktop:
+So do not block on a future (`block_on`) that waits for the worker itself: a
+`sleep`, which panics on the desktop when no task polls it, or a `fetch_async`,
+which would wait for good. Await them in a `spawn_local` task.
 
-- **Requests.** `rinch_http::fetch_stream` works in a worker on both. `fetch_async`
-  and `fetch` do on the web; on the desktop they panic in a worker, which ends it
-  with a `WorkerEvent::Error`. Its thread may block, so `rinch_http::fetch_blocking`
-  is the other choice there. On the desktop, open WebSockets on the UI thread.
+Three things differ on the desktop:
+
+- **WebSockets.** Open them on the UI thread there. The worker's thread may block,
+  so `rinch_http::fetch_blocking` works in it too.
 - **`run_on_main_thread`**, called in a handler or in a task or timer it started,
   runs its closure on the interface thread that made the worker, on the desktop.
   On the web a worker shares no memory with the page, so the closure runs in the
   worker. `replies.send` reaches the UI thread on both.
+- **A `RinchContext` made in a handler** makes the worker's thread an
+  [interface thread](./game-engine.md#rinchcontext), and `run_on_main_thread` there
+  then runs its closure at once, on the worker. The timers, tasks and requests of
+  the context's UI are answered in its `update()`, as anywhere. Those the handler
+  itself starts still run between messages, and in an `update()` too, so a handler
+  that keeps calling `update()` gets them.
 
 On both, send a reply for each step of progress you want the UI to see.
 

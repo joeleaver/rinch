@@ -19,6 +19,7 @@ mod limits_3937;
 mod native_roundtrip;
 mod redirect_location_3941;
 mod stream_3896;
+mod worker_3908;
 
 #[test]
 fn every_file_is_a_module() {

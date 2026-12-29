@@ -8,10 +8,10 @@
 //!   or in a web worker, whichever calls it.
 //!
 //! On **both** platforms the `on_done` callback is invoked on the main (UI)
-//! thread (in a web worker, on the worker), so consumers can update rinch [`Signal`](rinch_core::Signal)s directly
-//! with `.set()` from inside the callback. On native the result is sent back to
-//! the thread that called `fetch` with a [`rinch_core::HostThread`]; on web the
-//! callback already runs on the thread that asked.
+//! thread (in a `rinch::worker`, on the worker), so consumers can update rinch
+//! [`Signal`](rinch_core::Signal)s directly with `.set()` from inside the
+//! callback. On native the result is sent back to the thread that called
+//! `fetch`; on web the callback already runs on the thread that asked.
 //!
 //! [`fetch_stream`] hands the body over piece by piece as it arrives, and
 //! dropping what it returns cancels the request.
@@ -86,7 +86,7 @@ pub use wasm::fetch;
 ///
 /// The request starts when the future is first polled, and the future is ready
 /// on the main (UI) thread, as `fetch`'s callback runs there. Poll it on the
-/// main thread — inside [`spawn_local`](rinch_core::spawn_local), say. Dropping
+/// main thread, or in a `rinch::worker` on the worker's — inside [`spawn_local`](rinch_core::spawn_local), say. Dropping
 /// it before it completes discards the result; the request itself is not
 /// cancelled (natively it is a blocking call on a worker thread, which goes on
 /// to the end of the body). For one that can be cancelled, use [`fetch_stream`].

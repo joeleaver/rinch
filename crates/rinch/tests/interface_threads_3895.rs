@@ -13,7 +13,7 @@
 
 #![cfg(all(feature = "embed", feature = "worker", not(target_arch = "wasm32")))]
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -353,6 +353,111 @@ fn a_surfaces_frame_wakes_the_thread_the_surface_is_on() {
             .recv_timeout(HANG)
             .expect("woken for the frame");
     });
+}
+
+/// A context made in a worker's handler (#3908). What its component starts is
+/// answered in its `update()` and only there; what the handler starts, by
+/// whichever comes first, an `update()` or the worker's loop.
+#[test]
+fn a_context_on_a_workers_thread_and_the_workers_loop_keep_to_their_own_work() {
+    type Log = Rc<RefCell<Vec<&'static str>>>;
+    thread_local! {
+        static HUD: RefCell<Option<(RinchContext, Log)>> = const { RefCell::new(None) };
+    }
+    fn note(log: &Log, what: &'static str) -> impl FnOnce() + 'static {
+        let log = log.clone();
+        move || log.borrow_mut().push(what)
+    }
+    /// As the editor's paste and a third party's request do.
+    fn ask(then: impl FnOnce() + 'static) {
+        let id = rinch_core::park_main_callback::<()>(move |()| then());
+        let home = rinch_core::HostThread::current();
+        std::thread::spawn(move || home.run(move || rinch_core::resume_main_callback(id, ())));
+    }
+    fn handler(step: String, replies: &Replies<String>) {
+        if step == "make" {
+            let log = Log::default();
+            let l = log.clone();
+            let config = RinchContextConfig {
+                width: 200,
+                height: 100,
+                scale_factor: 1.0,
+                theme: None,
+                fonts: Vec::new(),
+            };
+            let mut ctx = RinchContext::new(config, move |__scope: &mut RenderScope| {
+                set_timeout(1, note(&l, "context timer"));
+                ask(note(&l, "context answer"));
+                rsx! { div {} }
+            });
+            let (wake, woken) = mpsc::channel();
+            ctx.set_waker(move || {
+                let _ = wake.send(());
+            });
+            set_timeout(1, note(&log, "handler timer"));
+            ask(note(&log, "handler answer"));
+            let l = log.clone();
+            spawn_local(async move { note(&l, "handler task")() });
+            let here = std::thread::current().id();
+            rinch_core::run_on_main_thread(move || {
+                assert_eq!(std::thread::current().id(), here);
+            });
+            ctx.update(&[]);
+            while log.borrow().len() < 5 {
+                woken.recv_timeout(HANG).expect("woken");
+                ctx.update(&[]);
+            }
+            let mut got = std::mem::take(&mut *log.borrow_mut());
+            got.sort_unstable();
+            replies.send(got.join(", "));
+            HUD.set(Some((ctx, log)));
+        } else if step == "leave" {
+            // Both due at once, with no `update()` until the next message.
+            HUD.with_borrow(|hud| {
+                let (ctx, log) = hud.as_ref().unwrap();
+                let doc = ctx.app().doc().unwrap().borrow().doc_key();
+                let _in_context = rinch_core::push_context_root(doc);
+                set_timeout(1, note(log, "context timer"));
+            });
+            let r = replies.clone();
+            set_timeout(20, move || {
+                HUD.with_borrow(|hud| r.send(hud.as_ref().unwrap().1.borrow().join(", ")));
+            });
+        } else {
+            HUD.with_borrow_mut(|hud| {
+                let (ctx, log) = hud.as_mut().unwrap();
+                ctx.update(&[]);
+                replies.send(log.borrow().join(", "));
+            });
+        }
+    }
+
+    let _turn = turn();
+    let window = Host::window("threads:beside-worker-context");
+    let got = window.run(|interface| {
+        let worker = Worker::<String, String>::spawn(handler);
+        let got = Rc::new(RefCell::new(Vec::new()));
+        let g = got.clone();
+        worker.on_event(move |event| g.borrow_mut().push(event));
+        let mut replies = Vec::new();
+        for (n, step) in ["make", "leave", "update"].into_iter().enumerate() {
+            worker.send(step.into());
+            interface.run_until(|_| got.borrow().len() > n);
+            match &got.borrow()[n] {
+                WorkerEvent::Message(m) => replies.push(m.clone()),
+                other => panic!("{step}: {other:?}"),
+            }
+        }
+        replies
+    });
+    assert_eq!(
+        got,
+        [
+            "context answer, context timer, handler answer, handler task, handler timer",
+            "",
+            "context timer",
+        ]
+    );
 }
 
 /// The app starts after the context: its thread still becomes the main one.

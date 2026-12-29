@@ -46,13 +46,15 @@
 //! the desktop they are dropped, on the worker's thread). A panic in it ends the
 //! worker, as one in the handler does.
 //!
-//! `rinch_http::fetch_stream` works in a worker on both. `fetch` and `fetch_async`
-//! do on the web; on the desktop they panic there: the thread may block, so
-//! `rinch_http::fetch_blocking` is the other choice.
+//! `rinch_http`'s `fetch`, `fetch_async` and `fetch_stream` work in a worker on
+//! both, and answer there. On the desktop open WebSockets on the UI thread. Do not
+//! block on a future that waits for the worker itself: a `sleep` no task polls
+//! panics there, and a `fetch_async` would wait for good.
 //!
 //! On the desktop [`run_on_main_thread`](rinch_core::run_on_main_thread), called in
 //! a handler or in such a task or timer, runs its closure on the interface thread
-//! that made the worker.
+//! that made the worker. A `RinchContext` made in a handler makes the worker's
+//! thread one itself: there the closure then runs at once.
 //!
 //! A worker cannot [`spawn`](Worker::spawn) workers.
 //!

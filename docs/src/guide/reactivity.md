@@ -406,8 +406,10 @@ The write is applied on the signal's own thread, at its next turn, in order.
 
 Most apps have one such thread, the UI thread. A program that also runs a
 `RinchContext` on a thread of its own has several, and `send` still finds the
-right one. A closure is different: `run_on_main_thread` from a worker goes to the
-main interface thread, whoever started the worker. To run one on the thread that
+right one. A closure is different: `run_on_main_thread` from a thread you started
+goes to the main interface thread, whoever started the thread. (In a
+[`rinch::worker`](./workers.md) handler it goes to the interface thread that made
+the worker.) To run one on the thread that
 did, take `rinch::HostThread::current()` there and call `home.run(..)` from the
 worker. See
 [Contexts on several threads](./game-engine.md#rinchcontext).

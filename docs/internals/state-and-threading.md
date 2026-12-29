@@ -494,7 +494,7 @@ when it is queued, never by who drains first:
 | `Signal::send` / `update_send`, from anywhere | the interface thread that made the signal |
 | `HostThread::run`, from anywhere | the thread the `HostThread` was taken on |
 | a closure queued on an interface thread | that thread |
-| a closure queued by a native `rinch::worker` (its handler, tasks, timers) | the interface thread that made the worker (#3908) |
+| a closure queued by a native `rinch::worker` (its handler, tasks, timers), unless its thread is an interface thread too | the interface thread that made the worker (#3908) |
 | a closure queued on any other thread | the main interface thread |
 
 The alternative was to have a worker remember the interface thread that started
@@ -733,12 +733,30 @@ taken where the task or timer starts. The rules:
   bounded number of rounds.
 - **An installed timer, yield or task backend is the main thread's**, and is passed
   over on a worker's thread.
-- **What answers through a `HostThread`** taken in the handler (`rinch_http::fetch`,
-  `rinch_ws`) does not come back to a worker: the type names interface threads only.
-  `park_main_callback` panics there (`refuse_in_worker`) rather than park what
-  nobody resumes. What answers through a task's waker alone (`fetch_stream`,
-  `rinch_storage`) works. A surface worker's thread has no such loop and still refuses tasks
-  and timers (`refuse_undriven`).
+- **Requests** (`rinch_http::fetch`, `fetch_async`) park their callback with
+  `park_answer`, which takes a `Home`: the loop resumes it as a turn
+  (`Work::Answer`). `HostThread` was not made to name a worker: it is public, and
+  one taken in a handler means "the interface thread" to those who use it so.
+- **What answers through a `HostThread`** taken in the handler (`rinch_ws`, a
+  caller's own `park_main_callback`) therefore does not come back to a worker.
+  `park_main_callback` says so (`report_unanswered_in_worker`): a panic in a debug
+  build, one logged error in a release build, which must not end a worker over a
+  lost callback. What answers through a task's waker alone (`fetch_stream`,
+  `rinch_storage`) works. A surface worker's thread has no such loop: it refuses
+  tasks and timers (`refuse_undriven`), and reports a `fetch` the same way.
+- **Blocking on a `sleep`** in a handler would wait for good, as the loop cannot
+  fire its timer. A `sleep` first polled on a worker by no task panics
+  (`refuse_blocked_sleep`). A `block_on` of one inside a task, or of a
+  `fetch_async`, is not noticed.
+- **A `RinchContext` made in a handler** makes the thread an interface thread too.
+  `Home::current` then tells the two apart by the running code's `CallbackFrame`:
+  the context's own work (a context root or a document is current) goes to the
+  thread's inbox and runs in `update()` alone; the handler's goes to the loop. As a
+  handler that loops over `update()` never returns to the loop, posting ready work
+  also queues one `run_ready` in the inbox (at most one at a time), which wakes the
+  host and runs it in the `update()` if the loop has not. `maker()` is `None` on
+  such a thread, so `run_on_main_thread` runs inline there, as on any interface
+  thread.
 
 **Web**: shared memory is not available — `+atomics` needs `-Z build-std`, i.e.
 nightly (measured on 1.99.0: `rust-lld: --shared-memory is disallowed by std …

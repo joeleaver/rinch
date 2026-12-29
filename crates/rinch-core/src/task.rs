@@ -96,14 +96,39 @@ pub(crate) fn refuse_undriven(what: &str) {
     }
 }
 
-/// Panic on any native worker's thread, for what is answered on an interface
-/// thread only.
-pub(crate) fn refuse_in_worker(what: &str) {
-    if UNDRIVEN.with(Cell::get) || crate::worker_loop::is_current() {
+/// A main-thread callback is being parked. On a native worker's thread that is no
+/// interface thread, what resumes it looks on another thread and finds nothing:
+/// a bug in a debug build, and in a release build an error in the log, once, since
+/// what it was parked for (a request nobody waits for) may still be of use.
+pub(crate) fn report_unanswered_in_worker() {
+    let undriven =
+        UNDRIVEN.with(Cell::get) && crate::HostThread::current() == crate::HostThread::default();
+    if !undriven && !crate::worker_loop::is_current() {
+        return;
+    }
+    const WHY: &str = "a main-thread callback parked on a worker's thread never runs: its \
+         answer comes to an interface thread. For a request on a surface worker's thread, use \
+         rinch_http::fetch_blocking or fetch_stream (on the web it works)";
+    if cfg!(debug_assertions) {
+        panic!("{WHY}");
+    }
+    static SAID: std::sync::Once = std::sync::Once::new();
+    SAID.call_once(|| tracing::error!("rinch: {WHY}"));
+}
+
+/// Panic when a [`sleep`] is first polled on a native worker's thread by no task:
+/// by a `block_on` in the handler, that is, which would wait for good, as the
+/// worker's timers fire only once the handler has returned.
+fn refuse_blocked_sleep() {
+    let in_task = || {
+        let running = |slot: &Slot| matches!(slot, Slot::Running { .. });
+        TASKS.with(|t| t.borrow().values().any(running))
+    };
+    if Home::current().is_worker() && !in_task() {
         panic!(
-            "{what} cannot be used in a worker on this platform: its answer comes to an \
-             interface thread. For a request, use rinch_http::fetch_blocking or \
-             fetch_stream (on the web it works)"
+            "sleep cannot be blocked on in a rinch::worker handler: its timer fires only once \
+             the handler has returned. Await it in a spawn_local task, or use \
+             std::thread::sleep"
         );
     }
 }
@@ -497,7 +522,9 @@ pub fn set_scheduler_for_new_tasks(scheduler: TaskScheduler) {
 /// of [`set_timeout`], with the same scheduling (a shared
 /// timer thread natively, `setTimeout` on the web).
 ///
-/// Poll it where [`set_timeout`] works: the main thread, or a `rinch::worker`'s. Dropping it before it completes clears its timer.
+/// Poll it where [`set_timeout`] works: the main thread, or a `rinch::worker`'s. In
+/// a native worker poll it in a task: a handler that blocks on it panics.
+/// Dropping it before it completes clears its timer.
 pub fn sleep(duration: Duration) -> Sleep {
     let ms = duration.as_nanos().div_ceil(1_000_000);
     Sleep {
@@ -530,6 +557,7 @@ impl Future for Sleep {
                 Poll::Pending
             }
             None => {
+                refuse_blocked_sleep();
                 let state = Rc::new(SleepState {
                     done: Cell::new(false),
                     waker: RefCell::new(Some(cx.waker().clone())),

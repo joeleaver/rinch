@@ -7,7 +7,7 @@
 //!   [`Signal::send`](crate::Signal::send)) is for that thread;
 //! - one an interface thread queues is for itself;
 //! - one a native `rinch::worker`'s thread queues is for the interface thread
-//!   that made the worker (#3908);
+//!   that made the worker (#3908), unless it has become one itself;
 //! - one any other thread queues is for the main interface thread.
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -383,7 +383,8 @@ pub(crate) fn dispatch_main_callback_to(owner: u32, serial: u64, f: Box<dyn FnOn
 ///
 /// A `rinch::worker` handler, and the tasks and timers it starts, need neither: on
 /// the desktop their closures run on the interface thread that made the worker,
-/// never on the worker (#3908).
+/// not on the worker (#3908), unless a `RinchContext` made in the handler has made
+/// the worker's thread an interface thread itself.
 ///
 /// This is the transport half of the main-thread callback machinery; see
 /// [`crate::main_thread`] for parking a `!Send` continuation and resuming it here.
