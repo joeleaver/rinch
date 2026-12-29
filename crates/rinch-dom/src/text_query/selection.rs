@@ -5,7 +5,7 @@ use super::caret::caret_x;
 use super::*;
 
 mod images;
-pub(crate) use images::selected_image_rects;
+pub(crate) use images::selected_image_stretch;
 
 /// Selection rectangles `(x, y, width, height)` (layout-local) covering the
 /// byte range `[a, b)` in `layout`: one rect per visual piece of the range on
@@ -91,7 +91,7 @@ pub fn selection_rects_for_inline(
 
 /// [`selection_rects_for_inline`] with its `<img>`s left out: the wash
 /// painted under the text. Each image's stretch is painted over the image,
-/// after it ([`selected_image_rects`], #3853), as Chrome 159 paints it.
+/// by the image ([`selected_image_stretch`], #3853), as Chrome 159 paints it.
 pub(crate) fn text_selection_rects_for_inline(
     inline: &crate::node::InlineLayout,
     a: usize,

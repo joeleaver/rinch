@@ -325,6 +325,20 @@ impl Walk<'_> {
             own = own.inset(reach);
         }
 
+        // A selected `<img>`'s tint, its line box tall (#3866): the opacity
+        // group round it (Vello clips a layer to these bounds) and the culls
+        // above it have to hold it.
+        if let Some((top, bottom)) =
+            crate::paint::selected_image_tint(node, |id| self.tree.get_live(id))
+        {
+            own = own.union(Rect::new(
+                rect.x0,
+                y + f64::from(top) * self.scale,
+                rect.x1,
+                y + f64::from(bottom) * self.scale,
+            ));
+        }
+
         // Inline content: the text this node lays out as an inline formatting
         // context root, drawn from its content-box origin. `InlineLayout::layout`
         // is built in CSS px and `render_text` re-applies `scale`, so its width

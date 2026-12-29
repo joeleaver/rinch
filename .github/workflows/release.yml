@@ -373,6 +373,10 @@ jobs:
           # column washed once, at 1x and 2x.
           run 1 -p rinch --features gpu,video --test it -- \
             --ignored gpu_selected_image_3853:: --test-threads=1
+          # #3866/#3867/#3868: a moved or transformed selected image's tint,
+          # none at opacity 0, and a zero-height block's wash, at 1x and 2x.
+          run 1 -p rinch --features gpu,video --test it -- \
+            --ignored gpu_selection_paint_3866:: --test-threads=1
           # #549's fixed box escaping the clips above its stacking context.
           run 3 -p rinch --features gpu,video --test it -- \
             --ignored gpu_fixed_escape_549:: --test-threads=1
