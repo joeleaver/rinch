@@ -95,14 +95,26 @@ CRDT id of the character the end keeps to (the one before a caret; the one insid
 range), and up to 16 characters on either side. Afterwards the sticky index is the answer if
 that character is still there. It often is not, since a split or a join writes the shorter
 half anew (#1850, below), and the sticky index then answers the split point; so the held
-characters are looked for in the changed blocks (`moved_to`), and a place counts only if the
-update **inserted** its text (`ID.clock` past the state vector from before) and four
-characters agree, or fewer when they are all that was inserted there. Text that was deleted and
-written nowhere leaves the caret where it was, and a deleted block leaves it at the start of the
-next. Limits: nothing is held in a table; a caret in a moved piece with fewer than four
-known characters in a row (the peer also typed right beside it) goes to the split point; and
-text a peer deleted and retyped elsewhere in the same update is followed. Pins:
-`rinch-editor-collab/tests/it/remote_caret.rs`.
+characters are looked for in the changed blocks (`remote/moved.rs`, `moved_to`).
+
+What decides is two whole runs, not a few equal characters (" the" is in most sentences): the
+text **deleted** around the end, and the text the update **inserted** around the place (`ID.clock`
+past the state vector from before). The same from end to end is a move anywhere. Less counts
+only where something moves text: into a block the update inserted, or from a block that is gone,
+the match reaches an end of both runs or most of the two is the same text (the peer typed at the
+piece or in it); within the end's own block, only most of a longer text. `was_moved` has the exact
+rules. Weaker evidence leaves the caret to the text rule, or where its text was deleted: not
+following is a smaller fault than jumping into another paragraph.
+
+An end whose block was deleted goes into the text right after its place, or else right before it;
+between two leaf blocks (a rule, an embed) it goes to the nearest text towards the selection's
+other end, so a range takes in no rule it did not hold (`text_near`). Both ends are checked to be
+in a textblock before the selection is set.
+
+Limits: nothing is held in a table; a caret in a moved piece of which little is left, or that is
+mostly new text, goes to the split point; and a text a peer deleted and retyped whole elsewhere in
+the same update is followed. Pins: `rinch-editor-collab/tests/it/remote_caret.rs` and, for where
+it must not go, `remote_caret/left_alone.rs`.
 
 This is
 what makes the asynchronous Ctrl+V (#149) land in the right place — desktop's

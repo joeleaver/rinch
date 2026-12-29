@@ -6,6 +6,8 @@
 //! sentence was typed into the peer's paragraph. Two exchanges a second apart are enough:
 //! the peer types, presses Enter, types on, and all of it arrives at once.
 
+mod left_alone;
+
 use std::rc::Rc;
 
 use rinch_editor_collab::testing::{session_from_bytes_with_client_id, session_with_client_id};

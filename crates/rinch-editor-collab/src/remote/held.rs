@@ -7,18 +7,12 @@ use yrs::{Array, ArrayRef, Assoc, ID, IndexedSequence, Out, StateVector, Text, T
 use rinch_editor_core::{EditorState, Node, Pos, Selection};
 
 use super::carry::flat_units;
+use super::moved::moved_to;
 use crate::projection::{CollabDoc, block_text, node_content, node_type};
 use crate::sticky::anchor_bytes;
 
 /// How much of the text on each side of an end is kept, to find it again by.
-const CONTEXT: usize = 16;
-
-/// How much text beside an end has to be found again for the place to count as the one it
-/// moved to. Less counts only when it is the whole of what was inserted there.
-const ENOUGH: usize = 4;
-
-/// How many places that read like an end's are looked up in the CRDT.
-const MOST_LOOKUPS: usize = 32;
+pub(super) const CONTEXT: usize = 16;
 
 /// The two ends of a text selection by the characters they are at, taken before a peer's
 /// update is applied and found again after it, if they are needed.
@@ -33,8 +27,8 @@ const MOST_LOOKUPS: usize = 32;
 /// It cannot be asked everything: the projection has no move, so the shorter half of a
 /// split, a joined line and a block that changed kind are deleted and written again as new
 /// characters (`gap_of_least_moved_text`, #1850), and an index on one of them answers the
-/// place it was moved *from*. When an end's character is gone, its text is looked for among
-/// what the update inserted ([`moved_to`]).
+/// place it was moved *from*. When an end's character is gone, the text deleted with it is
+/// looked for among what the update inserted ([`moved_to`]).
 ///
 /// Holding is paid for by every update, so it reads the caret's own block and no other. In
 /// a table, whose cells are only found by reading it, nothing is held.
@@ -64,16 +58,19 @@ pub(crate) enum Found {
     Near(usize),
 }
 
-struct HeldEnd {
+pub(super) struct HeldEnd {
     /// An anchor at the position that outlives its block ([`anchor_bytes`]).
     anchor: Vec<u8>,
     /// Whether the end keeps to the character before it (or to the one after it).
-    after_its_char: bool,
+    pub(super) after_its_char: bool,
     /// That character; `None` in an empty text.
     char: Option<ID>,
     /// The text on either side.
-    before: Vec<char>,
-    after: Vec<char>,
+    pub(super) before: Vec<char>,
+    pub(super) after: Vec<char>,
+    /// Which way the selection's other end is: `-1` before it, `1` after it (or, for a
+    /// caret, nowhere).
+    towards: i32,
 }
 
 impl HeldEnds {
@@ -86,7 +83,11 @@ impl HeldEnds {
         let (anchor, head) = (state.selection.anchor(), state.selection.head());
         // A caret stays behind the character just typed; a range keeps to the characters
         // inside it, so that what a peer types at its edges stays out.
-        let hold = |end: Pos, other: Pos| hold_at(cdoc, &state.doc, end, end >= other);
+        let hold = |end: Pos, other: Pos| {
+            let mut held = hold_at(cdoc, &state.doc, end, end >= other)?;
+            held.towards = if end > other { -1 } else { 1 };
+            Some(held)
+        };
         let is_caret = anchor == head;
         let held = HeldEnds {
             anchor: hold(anchor, head),
@@ -111,12 +112,17 @@ impl HeldEnds {
             End::Head if !self.is_caret => self.head.as_ref()?,
             _ => self.anchor.as_ref()?,
         };
-        let at = cdoc.locate_sticky(target, &held.anchor)?;
+        let (at, stood) = cdoc.locate_with_place(target, &held.anchor)?;
         let pos = at.pos.0;
+        // Where its block is gone from, the text beside that place.
+        let near = match stood {
+            Some(place) => Found::Near(text_near(target, place, held.towards)?),
+            None => Found::Near(pos),
+        };
         let Some(char) = held.char else {
-            return Some(match at.displaced {
-                true => Found::Near(after_gone_block(target, pos)),
-                false => Found::Character(pos),
+            return Some(match stood {
+                Some(_) => near,
+                None => Found::Character(pos),
             });
         };
         let beside = if held.after_its_char {
@@ -124,16 +130,12 @@ impl HeldEnds {
         } else {
             Some(pos)
         };
-        if !at.displaced && beside.and_then(|p| cdoc.char_id(target, Pos(p))) == Some(char) {
+        if stood.is_none() && beside.and_then(|p| cdoc.char_id(target, Pos(p))) == Some(char) {
             return Some(Found::Character(pos));
         }
-        if let Some(moved) = moved_to(held, &self.seen, cdoc, target, changed, pos) {
-            return Some(Found::Character(moved));
-        }
-        Some(Found::Near(match at.displaced {
-            true => after_gone_block(target, pos),
-            false => pos,
-        }))
+        let source = stood.is_none().then_some(pos);
+        let moved = moved_to(held, &self.seen, cdoc, target, changed, source, pos);
+        Some(moved.map_or(near, Found::Character))
     }
 }
 
@@ -196,110 +198,52 @@ fn hold_at(cdoc: &CollabDoc, doc: &Node, pos: Pos, after_its_char: bool) -> Opti
             char,
             before: units[offset.saturating_sub(CONTEXT)..offset].to_vec(),
             after: units[offset..units.len().min(offset + CONTEXT)].to_vec(),
+            towards: 1,
         });
     }
     None
 }
 
-/// Somewhere in the new document that reads like the place an end was at.
-struct Place {
-    pos: usize,
-    /// How much of the text before and after it is the text that was there.
-    before: usize,
-    after: usize,
-    /// The content range of its textblock.
-    block: Range<usize>,
+/// Where an end goes whose block a peer deleted: into the text right after the place
+/// that block `stood` at, as the step mapping has it, or right before it. With neither (a
+/// rule or an embed on both sides) the nearest text `towards` the selection's other end,
+/// so that a range never takes in a block it did not hold. `None` in a document without
+/// text.
+fn text_near(target: &Node, stood: usize, towards: i32) -> Option<usize> {
+    let mut blocks = Vec::new();
+    innermost_blocks(target, 0, &mut blocks);
+    let after = blocks.partition_point(|block| block.content.start < stood);
+    if let Some(block) = blocks.get(after).filter(|block| block.is_text) {
+        return Some(block.content.start);
+    }
+    if let Some(block) = blocks[..after].last().filter(|block| block.is_text) {
+        return Some(block.content.end);
+    }
+    Some(Selection::near_text(target, Pos(stood), towards)?.head().0)
 }
 
-/// Where the text around `held` was moved to, the character it was at being deleted: the
-/// place in the `changed` top-level blocks of `target` with the most of that text on both
-/// sides, the nearest to `near` among equals, whose text the update inserted. `None` when
-/// there is none: the text was deleted, not moved.
-fn moved_to(
-    held: &HeldEnd,
-    seen: &StateVector,
-    cdoc: &CollabDoc,
-    target: &Node,
-    changed: Range<usize>,
-    near: usize,
-) -> Option<usize> {
-    let mut places = Vec::new();
-    let mut start = 0;
-    for index in 0..changed.end.min(target.child_count()) {
-        let block = target.child(index);
-        if index >= changed.start {
-            places_in(held, block, start, &mut places);
-        }
-        start += block.node_size();
-    }
-    places.sort_by_key(|p| (std::cmp::Reverse(p.before + p.after), p.pos.abs_diff(near)));
-    let inserted = |pos: usize| {
-        cdoc.char_id(target, Pos(pos))
-            .is_some_and(|id| id.clock >= seen.get(&id.client))
-    };
-    places
-        .into_iter()
-        .take(MOST_LOOKUPS)
-        .find(|p| {
-            // The character it was at, if it is there.
-            let beside = match held.after_its_char {
-                true if p.before > 0 => p.pos - 1,
-                false if p.after == 0 => p.pos - 1,
-                _ => p.pos,
+/// A block with no blocks in it: a textblock, or a leaf such as a rule.
+struct Innermost {
+    content: Range<usize>,
+    is_text: bool,
+}
+
+/// The blocks of `node`, whose content begins at `start`, that have none in them.
+fn innermost_blocks(node: &Node, start: usize, out: &mut Vec<Innermost>) {
+    let mut at = start;
+    for i in 0..node.child_count() {
+        let child = node.child(i);
+        let is_text = child.is_textblock();
+        if is_text || child.child_count() == 0 {
+            // A leaf has no content: its place stands for it.
+            let content = match child.is_leaf() {
+                true => at..at,
+                false => at + 1..at + 1 + child.content_size(),
             };
-            let (from, to) = (p.pos - p.before, p.pos + p.after);
-            inserted(beside)
-                && (p.before + p.after >= ENOUGH
-                    || (from == p.block.start || !inserted(from - 1))
-                        && (to == p.block.end || !inserted(to)))
-        })
-        .map(|p| p.pos)
-}
-
-/// How many of `pairs` are equal before the first that is not.
-fn shared<'a>(pairs: impl Iterator<Item = (&'a char, &'a char)>) -> usize {
-    pairs.take_while(|(x, y)| x == y).count()
-}
-
-/// The places in `node`, which starts at `start`, worth a look by [`moved_to`]. A short
-/// match is one only at an end of its block, where a split or a join puts text.
-fn places_in(held: &HeldEnd, node: &Node, start: usize, out: &mut Vec<Place>) {
-    if !node.is_textblock() {
-        let mut at = start + 1;
-        for i in 0..node.child_count() {
-            places_in(held, node.child(i), at, out);
-            at += node.child(i).node_size();
+            out.push(Innermost { content, is_text });
+        } else {
+            innermost_blocks(child, at + 1, out);
         }
-        return;
+        at += child.node_size();
     }
-    let Some(units) = flat_units(node) else {
-        return;
-    };
-    for at in 0..=units.len() {
-        let (left, right) = units.split_at(at);
-        let before = shared(held.before.iter().rev().zip(left.iter().rev()));
-        let after = shared(held.after.iter().zip(right));
-        let at_an_edge = before == left.len() || after == right.len();
-        if before + after >= ENOUGH || (before + after > 0 && at_an_edge) {
-            out.push(Place {
-                pos: start + 1 + at,
-                before,
-                after,
-                block: start + 1..start + 1 + units.len(),
-            });
-        }
-    }
-}
-
-/// Where a caret goes whose block a peer deleted, `pos` being the end of the textblock
-/// before it (or the start of the first one there is): the start of the one after it, as
-/// the step mapping has it.
-fn after_gone_block(target: &Node, pos: usize) -> usize {
-    let at_end = target
-        .resolve(Pos(pos))
-        .is_ok_and(|at| at.parent_offset() == at.parent().content_size());
-    if !at_end {
-        return pos;
-    }
-    Selection::near(target, Pos(pos + 1), 1).head().0
 }

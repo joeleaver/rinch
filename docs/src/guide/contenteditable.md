@@ -1451,6 +1451,8 @@ of them. Code that reads the document or replaces it from anything else (a key h
 timer, a message) ends it first:
 
 ```rust
+use rinch_editor_core::serialize::node_to_html;
+
 editor.finish_composition();          // the text is in the document, on_change has run
 save(node_to_html(&editor.doc()));
 editor.load_html(&next_chapter);
@@ -1459,8 +1461,13 @@ editor.load_html(&next_chapter);
 `finish_composition` answers whether there was one and keeps the keyboard. When nothing
 is being composed it answers `false` and does nothing. On the desktop it inserts the text
 as it is shown and restarts the input method; on the web the browser commits the text, as
-the hidden textarea is blurred and focused again during the call. `load_doc`/`load_html` over a composition in progress drop its text on
-desktop, never carry it into the new document.
+the hidden textarea is blurred and focused again during the call. `load_doc`/`load_html`
+over a composition in progress drop its text on desktop, never carry it into the new
+document.
+
+**Unmounting is not leaving.** An editor that your code takes off the page in the middle of
+a composition (a tab closed by a shortcut, an `if` that turns false) loses the text not
+yet committed. Call `finish_composition` before the write that unmounts it.
 
 All three are **no-ops before the editor is mounted**, and nothing is remembered for the
 mount: call them after the `Editor {}` has rendered.

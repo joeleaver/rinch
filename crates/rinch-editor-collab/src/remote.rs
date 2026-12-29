@@ -37,6 +37,7 @@ mod block_diff;
 mod carry;
 mod held;
 mod middle;
+mod moved;
 
 pub(crate) use atoms::{
     AtomIds, InlineIds, atom_nodes, block_atoms, holds_atoms, inline_atom_nodes, inline_atoms,
@@ -166,6 +167,18 @@ pub(crate) fn build_remote_transaction_with(
             carried.1.or_else(|| mapped(head)),
         );
     }
+    // A text selection's end is always in text: commands refuse one that is not, and
+    // whatever was typed next was lost. An end that is not goes to the nearest text
+    // towards the other end, which takes nothing more in.
+    if let (Some(anchor), Some(head)) = carried
+        && anchor != head
+    {
+        let bias = if anchor < head { 1 } else { -1 };
+        carried = (
+            in_text(&new_doc, anchor, bias),
+            in_text(&new_doc, head, -bias),
+        );
+    }
     match carried {
         // Both ends are in textblocks that are still there: put them back where they
         // were in the text.
@@ -185,6 +198,18 @@ pub(crate) fn build_remote_transaction_with(
     tr.set_add_to_history(false);
     tr.set_meta(ORIGIN_REMOTE, true);
     Ok(Some(tr))
+}
+
+/// `pos` if it is in a textblock of `doc`, else the nearest place that is, looked for in
+/// the direction `bias` first. `None` in a document without text.
+fn in_text(doc: &Node, pos: usize, bias: i32) -> Option<usize> {
+    if doc
+        .resolve(Pos(pos))
+        .is_ok_and(|at| at.parent().is_textblock())
+    {
+        return Some(pos);
+    }
+    Some(Selection::near_text(doc, Pos(pos), bias)?.head().0)
 }
 
 /// One `SetNodeAttrStep` per change.

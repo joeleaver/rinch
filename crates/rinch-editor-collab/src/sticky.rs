@@ -98,9 +98,9 @@
 use crate::table::{cell_maps, is_table_map};
 
 use yrs::updates::encoder::Encode;
-use yrs::{ArrayRef, Assoc, ID, IndexedSequence, MapRef, StickyIndex, TextRef, Transact};
+use yrs::{ArrayRef, Assoc, ID, IndexedSequence, MapRef, ReadTxn, StickyIndex, TextRef, Transact};
 
-use rinch_editor_core::{Node, Pos, Schema};
+use rinch_editor_core::{Node, Pos, ResolvedPos, Schema};
 
 use crate::error::Result;
 use crate::projection::{CollabDoc, block_text, model_view, node_content, node_type, u16_offset};
@@ -264,12 +264,43 @@ impl CollabDoc {
         trailer: bool,
     ) -> Option<Vec<u8>> {
         let rp = doc.resolve(pos).ok()?;
-        let block = rp.parent();
-        if !block.is_textblock() {
+        let txn = self.doc.transact();
+        let (text, entries) = self.stored_text(&txn, &rp, trailer)?;
+        // The block as the model reads it: a converted break or a dropped atom (#1227)
+        // makes a model offset name another stored offset.
+        let (crdt_text, view) = model_view(&txn, &text, rp.parent())?;
+        let at = u16_offset(&crdt_text, view.stored_at(rp.parent_offset()));
+        let sticky = match assoc {
+            // At the end of a text (including the only offset of an empty one) there
+            // is no character to stick to. yrs then answers `After` with an index on
+            // the `Text` itself, which follows whatever is appended later (yrs 0.28, as
+            // Yjs does; 0.27 answered none). That is not this position: `Before` sticks
+            // to the last character, or names the `Text`'s start when there is none.
+            StickyAssoc::After => text
+                .sticky_index(&txn, at, Assoc::After)
+                .filter(|sticky| sticky.id().is_some())
+                .or_else(|| text.sticky_index(&txn, at, Assoc::Before))?,
+            // `Before` at offset 0 names the `Text` itself (its start).
+            StickyAssoc::Before => text.sticky_index(&txn, at, Assoc::Before)?,
+        };
+        Some(match trailer {
+            true => anchor_bytes(&sticky, &entries),
+            false => sticky.encode_v1(),
+        })
+    }
+
+    /// The CRDT text of the textblock the model position `rp` is in, and with `trailer`
+    /// the block's entries in their parent arrays, outermost first. `None` outside a
+    /// textblock, or where the CRDT does not hold what the model shows.
+    pub(crate) fn stored_text<T: ReadTxn>(
+        &self,
+        txn: &T,
+        rp: &ResolvedPos,
+        trailer: bool,
+    ) -> Option<(TextRef, Vec<StickyIndex>)> {
+        if !rp.parent().is_textblock() {
             return None;
         }
-
-        let txn = self.doc.transact();
         // Walk the child indices from the root to the textblock, which name the same
         // nodes in the projection.
         //
@@ -290,9 +321,9 @@ impl CollabDoc {
             let model_node = rp.node(depth + 1);
             let map = match level {
                 Level::List(list) => {
-                    let (map, raw) = visible_child_at(&txn, &list, index)?;
+                    let (map, raw) = visible_child_at(txn, &list, index)?;
                     if trailer {
-                        entries.push(list.sticky_index(&txn, raw, Assoc::After)?);
+                        entries.push(list.sticky_index(txn, raw, Assoc::After)?);
                     }
                     map
                 }
@@ -305,41 +336,20 @@ impl CollabDoc {
                 }
                 Level::Row(cells) => cells.into_iter().nth(index)??,
             };
-            if node_type(&txn, &map)? != model_node.type_name() {
+            if node_type(txn, &map)? != model_node.type_name() {
                 return None;
             }
             if depth + 1 == rp.depth() {
-                text = Some(block_text(&txn, &map)?);
+                text = Some(block_text(txn, &map)?);
                 break;
             }
-            level = if is_table_map(&txn, &map) {
-                Level::Table(cell_maps(&txn, &map).ok()?)
+            level = if is_table_map(txn, &map) {
+                Level::Table(cell_maps(txn, &map).ok()?)
             } else {
-                Level::List(node_content(&txn, &map)?)
+                Level::List(node_content(txn, &map)?)
             };
         }
-        let text = text?;
-        // The block as the model reads it: a converted break or a dropped atom (#1227)
-        // makes a model offset name another stored offset.
-        let (crdt_text, view) = model_view(&txn, &text, block)?;
-        let at = u16_offset(&crdt_text, view.stored_at(rp.parent_offset()));
-        let sticky = match assoc {
-            // At the end of a text (including the only offset of an empty one) there
-            // is no character to stick to. yrs then answers `After` with an index on
-            // the `Text` itself, which follows whatever is appended later (yrs 0.28, as
-            // Yjs does; 0.27 answered none). That is not this position: `Before` sticks
-            // to the last character, or names the `Text`'s start when there is none.
-            StickyAssoc::After => text
-                .sticky_index(&txn, at, Assoc::After)
-                .filter(|sticky| sticky.id().is_some())
-                .or_else(|| text.sticky_index(&txn, at, Assoc::Before))?,
-            // `Before` at offset 0 names the `Text` itself (its start).
-            StickyAssoc::Before => text.sticky_index(&txn, at, Assoc::Before)?,
-        };
-        Some(match trailer {
-            true => anchor_bytes(&sticky, &entries),
-            false => sticky.encode_v1(),
-        })
+        Some((text?, entries))
     }
 
     /// The CRDT identity of the character that starts at `pos` of `doc`, the model
@@ -401,17 +411,21 @@ impl CollabDoc {
     /// the block is gone; [`Self::locate_sticky_many`] locates any number of indexes
     /// in one read.
     pub fn locate_sticky(&self, doc: &Node, bytes: &[u8]) -> Option<StickyLocation> {
-        // The common case first, with no index of the whole CRDT: the character is in
-        // a block the model shows, found by a search that stops there.
+        self.locate_with_place(doc, bytes).map(|(at, _)| at)
+    }
+
+    /// The common case of [`Self::locate_sticky`], with no index of the whole CRDT: the
+    /// character is in a block the model shows, found by a search that stops there.
+    /// `Some(None)` when it is not; `None` when the bytes are not an index of this
+    /// document.
+    fn locate_live(&self, doc: &Node, bytes: &[u8]) -> Option<Option<StickyLocation>> {
         let (primary, entries) = parse_anchor(bytes)?;
-        {
-            let txn = self.doc.transact();
-            if let Some((pos, owner)) = resolve_text_index(&txn, &self.content, doc, &primary) {
-                let chained = entries.first().is_none_or(|e| e.id().copied() == owner);
-                return chained.then(|| location(doc, pos, false));
-            }
-        }
-        self.locate_sticky_many(doc, &[bytes]).pop().flatten()
+        let txn = self.doc.transact();
+        let Some((pos, owner)) = resolve_text_index(&txn, &self.content, doc, &primary) else {
+            return Some(None);
+        };
+        let chained = entries.first().is_none_or(|e| e.id().copied() == owner);
+        chained.then(|| Some(location(doc, pos, false)))
     }
 
     /// [`Self::locate_sticky`] for every index of `anchors`, in order, in one walk of
@@ -424,7 +438,23 @@ impl CollabDoc {
         anchors
             .iter()
             .map(|bytes| locate_one(&txn, &index, doc, &mut textblocks, bytes))
+            .map(|found| found.map(|(at, _)| at))
             .collect()
+    }
+
+    /// [`Self::locate_sticky`], and for an index whose block is gone the position between
+    /// nodes where that block stood.
+    pub(crate) fn locate_with_place(
+        &self,
+        doc: &Node,
+        bytes: &[u8],
+    ) -> Option<(StickyLocation, Option<usize>)> {
+        if let Some(found) = self.locate_live(doc, bytes)? {
+            return Some((found, None));
+        }
+        let txn = self.doc.transact();
+        let index = LiveIndex::build(&txn, &self.content);
+        locate_one(&txn, &index, doc, &mut None, bytes)
     }
 
     /// [`Self::locate_sticky`] without an editor: reads this replica's model document
