@@ -116,6 +116,7 @@ pub(super) fn compute_damage_impl(
         let moved = node.painted.as_ref().is_some_and(|p| {
             node.prev_layout.x != node.layout.x
                 || node.prev_layout.y != node.layout.y
+                || content_origin_moved(tree, node)
                 || ((p.transform.is_some() || node.has_applied_transform())
                     && position_and_transform_in(tree, node_id, scale, Frame::Painted).2
                         != transform)

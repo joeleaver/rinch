@@ -357,8 +357,9 @@ impl Walk<'_> {
         }
     }
 
-    /// A relative inline's own entry (#2819): its text, and over it its
-    /// atomic inlines.
+    /// The entry of an inline element that paints in its own (#2819): its
+    /// text, and over it its atomic inlines, or the sequence of one that is a
+    /// stacking context.
     #[inline(never)]
     fn own_entry(&mut self, entry: &PaintEntry, child: &rinch_dom::Node, at: At) {
         let tree = self.tree;
@@ -374,6 +375,18 @@ impl Walk<'_> {
                 let (x, y) = (x as f64, y as f64);
                 self.shape(Rect::new(x, y, x + w as f64, y + h as f64), surface, at);
             }
+        }
+        if child.creates_stacking_context() {
+            let at = if rinch_dom::paint::contains_fixed_descendants(child) {
+                At {
+                    clip: self.sealed(at.clip),
+                    ..at
+                }
+            } else {
+                at
+            };
+            self.sequence(child, child.id, entry.offset_x, entry.offset_y, at, at);
+            return;
         }
         for id in rinch_dom::text_query::layered_span_boxes(tree, child) {
             self.visit(id, entry.offset_x, entry.offset_y, at);

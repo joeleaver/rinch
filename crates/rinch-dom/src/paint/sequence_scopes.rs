@@ -52,7 +52,8 @@ impl Drop for SnapshotPaintScope {
 /// is the snapshot's root or inside it. A drag ghost of a plain box holding
 /// such a span has no sequence to draw it, so its IFC root draws it. An
 /// inline element that is a stacking context holds a sequence only where its
-/// own entry is painted, so the walk goes on above it.
+/// own entry is painted, so the walk goes on above it; one split around a
+/// block (#513) holds none, its boxes being its container's.
 pub(super) fn layered_entry_is_painted(tree: &NodeTree, span: &Node) -> bool {
     let Some(snapshot) = SNAPSHOT_ROOT.get() else {
         return true;
@@ -63,9 +64,13 @@ pub(super) fn layered_entry_is_painted(tree: &NodeTree, span: &Node) -> bool {
             return true;
         };
         if id == snapshot {
-            return id == tree.body_id || n.creates_stacking_context();
+            return id == tree.body_id || (n.creates_stacking_context() && !n.is_split_inline());
         }
-        if id == tree.body_id || (n.creates_stacking_context() && !n.is_flowed_inline_element()) {
+        if id == tree.body_id
+            || (n.creates_stacking_context()
+                && !n.is_flowed_inline_element()
+                && !n.is_split_inline())
+        {
             return true;
         }
         cur = n.parent;

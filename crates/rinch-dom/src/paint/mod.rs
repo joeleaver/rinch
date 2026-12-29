@@ -127,6 +127,8 @@ pub use escaping_boxes::{
     holds_escaping_absolute, holds_escaping_fixed,
 };
 use held_highlights::*;
+use ifc_placement::painted_content_box_offset;
+pub(crate) use ifc_placement::{content_origin_moved, ifc_content_box_offset_in};
 pub use ifc_placement::{
     drawn_by_its_ifc, ifc_content_box_offset, ifc_root_content_origin, is_float_box,
     run_paints_in_phases,

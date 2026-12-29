@@ -26,8 +26,8 @@ pub(super) fn paint_sequence_entry(
     if let Some(child) = child
         && drawn_by_its_ifc(tree, child)
     {
-        // A `position: relative` inline element, or a static one that is a
-        // stacking context (#2869), is drawn here, in its place
+        // An inline element that is a layer, positioned or a stacking
+        // context (#2869, #3956), is drawn here, in its place
         // among the positioned boxes, not with its IFC's lines (#2819).
         if paints_in_own_entry(child) {
             switch_clip_chain(order, entry.clips, open, painter, node_transform);
@@ -196,8 +196,8 @@ fn own_entry_origin(tree: &NodeTree, child: &Node) -> Option<(f32, f32)> {
         .then(|| ifc_root_content_origin(root))
 }
 
-/// Paint `span_id`, a `position: relative` inline element or a static one
-/// that is a stacking context ([`paints_in_own_entry`], #2869), as its entry
+/// Paint `span_id`, a positioned inline element or a static one that is a
+/// stacking context ([`paints_in_own_entry`], #2869), as its entry
 /// of a stacking sequence (#2819), through its `filter` when it has one:
 /// its IFC root's backgrounds, borders, text, decorations and atomic inlines
 /// that belong to it ([`InlineScope::Span`]), then, when it is a stacking

@@ -313,3 +313,38 @@ fn a_box_moved_by_its_own_offset_is_hit_where_it_is_painted() {
     let (x, y) = center(&doc, ib);
     assert_eq!(hit_test(&doc.tree, x, y), Some(ib.0));
 }
+
+/// A span that is a layer is hit through its whole sequence: a box on its
+/// line, one moved by its own offset, one in a layered span inside it, and an
+/// absolute box (#3956).
+#[test]
+fn every_box_in_a_layered_span_is_hit_where_it_is_painted() {
+    for span in [
+        "position: sticky; top: 0",
+        "position: relative; z-index: 1",
+        "opacity: 0.9",
+        "filter: blur(0.1px)",
+    ] {
+        for (outer, own) in [
+            ("", ""),
+            ("", "position: relative; left: 40px; top: 60px"),
+            ("position: relative", "position: relative; top: 60px"),
+            ("position: sticky", ""),
+            ("", "position: absolute; left: 40px; top: 60px"),
+        ] {
+            let mut doc = RinchDocument::new();
+            let body = doc.body();
+            doc.set_inner_html(
+                body,
+                &format!(
+                    "<p id=p style='margin: 20px; padding: 10px; position: relative; font: 16px/20px sans-serif'>t <span style='{span}'>x <i style='{outer}'><b id=ib style='display: inline-block; width: 30px; height: 20px; {own}'></b></i></span></p>"
+                ),
+            );
+            doc.resolve_layout(800.0, 600.0);
+            let id = |s: &str| NodeId(rinch_dom::testing::query_selector(&doc.tree, s)[0]);
+            let (x, y) = center(&doc, id("#ib"));
+            let hit = hit_test(&doc.tree, x, y);
+            assert_eq!(hit, Some(id("#ib").0), "{span} | {outer} | {own}");
+        }
+    }
+}

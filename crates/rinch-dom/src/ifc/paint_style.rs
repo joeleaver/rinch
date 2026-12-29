@@ -68,6 +68,17 @@ pub(crate) fn is_static_inline_layer(cs: &crate::computed_style::ComputedStyle) 
         && (cs.opacity < 1.0 || cs.has_filter() || !cs.mask_image.is_empty())
 }
 
+/// Whether an inline element is a layer of its own: positioned (`relative`
+/// or `sticky`; the other values make it a block) or a static stacking context
+/// ([`is_static_inline_layer`]). The **one** question behind both halves of
+/// painting it: the IFC walk records its byte range when it is, and its own
+/// entry of the stacking sequence paints that range while its root leaves it
+/// out (`paint::paints_in_own_entry`).
+pub(crate) fn is_inline_layer(cs: &crate::computed_style::ComputedStyle) -> bool {
+    use crate::computed_style::PositionValue::{Relative, Sticky};
+    matches!(cs.position, Relative | Sticky) || is_static_inline_layer(cs)
+}
+
 /// Whether an inline element has a background to draw: a colour that is not
 /// fully transparent, or an image layer (a gradient, a `url()`, #2884). The
 /// one test [`inline_background_span`] makes, asked on its own by the

@@ -42,8 +42,7 @@ pub(super) struct OutlineSpans {
 fn adds_own_outline_rects(node: &Node) -> bool {
     node.is_flowed_inline_element()
         && !node.is_split_inline()
-        && (super::layered::paints_in_own_entry(node)
-            || node.box_position() == crate::computed_style::PositionValue::Sticky)
+        && super::layered::paints_in_own_entry(node)
 }
 
 /// [`OutlineSpans`] of these lines. Called only once some inline element has
@@ -179,17 +178,8 @@ pub(in crate::paint) fn inline_outline_fragments<'a>(
             .iter()
             .filter(|span| shows(span.owner))
             .filter_map(|span| {
-                let layers = spans
-                    .layers
-                    .iter()
-                    .filter(|l| is_inside(get, l.owner, span.owner));
-                let rect = crate::paint::evicted_ink::outline_reach(
-                    get,
-                    inline_layout,
-                    span,
-                    layers,
-                    scale,
-                )?;
+                let rect =
+                    crate::paint::evicted_ink::outline_reach(get, inline_layout, span, scale)?;
                 Some((span.owner, vec![rect]))
             })
             .collect();

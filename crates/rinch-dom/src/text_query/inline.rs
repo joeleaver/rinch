@@ -42,7 +42,7 @@ pub fn unmoved_point(inline: &crate::node::InlineLayout, x: f32, y: f32) -> (f32
     best.map_or((x, y), |(_, (dx, dy))| (x - dx, y - dy))
 }
 
-/// What of `span` — a `position: relative` inline element that paints in its
+/// What of `span` — an inline element that paints in its
 /// own entry of a stacking sequence (#2819, `paint::paints_in_own_entry`) —
 /// point `(x, y)` may be over, in the space of that entry's
 /// `offset_x`/`offset_y` (its IFC root's scrolled border-box origin, as paint
@@ -112,11 +112,11 @@ pub fn layered_span_rects(
 }
 
 /// The atomic inlines (`inline-block`s, images) that `span`'s entry paints
-/// (#2819): those of its IFC whose innermost layered span is `span`, in
-/// line order. A relative one is tried in its own entry (#3956), unless that
-/// is in the sequence of `span`, a stacking context: hit testing enters no
-/// sequence of a span, so it is among these. Hit testing tries them over the
-/// span's text, as paint draws them over it. Empty for anything but a span that
+/// with its lines (#2819): those of its IFC whose innermost layered span is
+/// `span`, in line order, less the ones with an entry of their own (#3956).
+/// Hit testing tries them over the span's text, as paint draws them over it.
+/// Of a span that is a stacking context it asks the span's sequence instead,
+/// which holds these too. Empty for anything but a span that
 /// `paint::paints_in_own_entry`.
 pub fn layered_span_boxes(
     tree: &crate::node::NodeTree,
@@ -141,7 +141,7 @@ pub fn layered_span_boxes(
         .filter(|&id| {
             let own = |n| crate::paint::atomic_paints_in_own_entry(tree, n);
             spans.owner_of(tree, root.id, id) == Some(span.id)
-                && (span.creates_stacking_context() || !tree.get_live(id).is_some_and(own))
+                && !tree.get_live(id).is_some_and(own)
         })
         .collect()
 }

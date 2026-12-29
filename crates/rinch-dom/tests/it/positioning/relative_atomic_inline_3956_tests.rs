@@ -202,10 +202,11 @@ fn the_caret_and_the_selection_are_at_the_moved_box() {
 #[cfg(feature = "software-renderer")]
 mod pixels {
     use super::*;
-    use peniko::kurbo::Rect;
     use rinch_dom::image_cache::DecodedImage;
-    use rinch_dom::paint::painter::Painter;
     use rinch_dom::paint::skia_painter::TinySkiaPainter;
+    use rinch_dom::paint::{
+        MAX_SOFTWARE_DAMAGE_RECTS, compute_damage_with_max_rects, paint_document_damage,
+    };
 
     fn paint(d: &mut RinchDocument, p: &mut TinySkiaPainter) {
         let mut cx: parley::LayoutContext<peniko::Brush> = parley::LayoutContext::new();
@@ -232,24 +233,30 @@ mod pixels {
         r
     }
 
-    /// One frame drawn over the last through the change's damage; it is the
-    /// full frame, and the damage is not the whole window.
+    /// The first frame of `html`, painted whole.
+    fn shown(html: &str) -> (RinchDocument, TinySkiaPainter) {
+        let mut d = doc(html);
+        let mut p = TinySkiaPainter::new(VW as u32, VH as u32);
+        p.fill_white();
+        paint(&mut d, &mut p);
+        d.tree.consume_paint_dirty();
+        (d, p)
+    }
+
+    /// One frame drawn over the last as the software shell does, a pass per
+    /// damage rect; it is the full frame, and the damage is not the whole
+    /// window.
     fn step(d: &mut RinchDocument, p: &mut TinySkiaPainter, what: &str) -> Option<[usize; 4]> {
-        let damage = rinch_dom::paint::compute_damage(&d.tree, 1.0, VW as f64, VH as f64);
+        let (w, h) = (VW as f64, VH as f64);
+        let damage = compute_damage_with_max_rects(&d.tree, 1.0, w, h, MAX_SOFTWARE_DAMAGE_RECTS);
+        d.tree.consume_paint_dirty();
         assert!(!damage.is_full(), "{what}: the whole frame");
-        for r in damage.rects().to_vec() {
-            let r = r
-                .intersect(Rect::new(0.0, 0.0, VW as f64, VH as f64))
-                .expand();
+        for r in damage.rects() {
             let [x, y, w, h] = [r.x0, r.y0, r.width(), r.height()].map(|v| v as u32);
             p.clear_rect_white(x, y, w, h);
         }
-        p.push_damage_clip(&damage);
-        rinch_dom::paint::set_dirty_rects(Some(damage.rects()));
-        paint(d, p);
-        rinch_dom::paint::set_dirty_region(None);
-        Painter::pop_layer(p);
-        d.tree.consume_paint_dirty();
+        let mut cx: parley::LayoutContext<peniko::Brush> = parley::LayoutContext::new();
+        paint_document_damage(&d.tree, p, 1.0, (VW, VH), &mut d.font_cx, &mut cx, &damage);
         let px = p.pixels().to_vec();
         assert!(px == full(d), "{what}: a partial frame unlike the full one");
         red(&px)
@@ -259,13 +266,9 @@ mod pixels {
     /// place cleared.
     #[test]
     fn a_move_is_painted_and_its_damage_reaches_both_places() {
-        let mut d = doc(&format!(
+        let (mut d, mut p) = shown(&format!(
             "<p style='margin: 40px'>text <b id=b style='{B}'></b> more</p>"
         ));
-        let mut p = TinySkiaPainter::new(VW as u32, VH as u32);
-        p.fill_white();
-        paint(&mut d, &mut p);
-        d.tree.consume_paint_dirty();
         let still = red(p.pixels()).expect("painted");
         let by =
             |x: usize, y: usize| Some([still[0] + x, still[1] + y, still[2] + x, still[3] + y]);
@@ -301,13 +304,9 @@ mod pixels {
     /// outside the damage: the box is drawn again over it.
     #[test]
     fn a_partial_frame_away_from_its_paragraph_keeps_the_box() {
-        let mut d = doc(&format!(
+        let (mut d, mut p) = shown(&format!(
             "<div id=bg style='position: absolute; top: 90px; width: 300px; height: 80px'></div><p style='margin: 0'>text <b id=b style='{B}; position: relative; top: 100px'></b></p>"
         ));
-        let mut p = TinySkiaPainter::new(VW as u32, VH as u32);
-        p.fill_white();
-        paint(&mut d, &mut p);
-        d.tree.consume_paint_dirty();
         let drawn = red(p.pixels());
         assert!(drawn.is_some_and(|r| r[1] >= 100), "{drawn:?}");
         let bg = "position: absolute; top: 90px; width: 300px; height: 80px; background: silver";
@@ -337,6 +336,132 @@ mod pixels {
             let [x, y] = at(&d, "#b").map(|v| v.round() as usize);
             assert_eq!(red(&full(&mut d)), Some([x, y, x + 20, y + 20]), "{top}");
         }
+    }
+
+    /// Nor only a box on the span's own lines: one moved inside an
+    /// `inline-block` of the span, or hung from it.
+    #[test]
+    fn a_filtered_span_draws_a_box_moved_further_down_in_it() {
+        for top in [35, 100] {
+            for inner in [
+                format!(
+                    "<i style='display: inline-block'>y <b id=b style='{B}; position: relative; top: {top}px'></b></i>"
+                ),
+                format!("<b id=b style='{B}; position: absolute; top: {top}px'></b>"),
+            ] {
+                let mut d = doc(&format!(
+                    "<p style='margin: 0'><span style='filter: blur(0.1px)'>x {inner}</span></p>"
+                ));
+                let [x, y] = at(&d, "#b").map(|v| v.round() as usize);
+                let want = Some([x, y, x + 20, y + 20]);
+                assert_eq!(red(&full(&mut d)), want, "{top}: {inner}");
+            }
+        }
+    }
+
+    /// A box in a positioned or stacking-context span is painted once, where
+    /// it is, whatever the span is and wherever the box's own offset puts it.
+    #[test]
+    fn a_box_is_painted_in_any_span_that_is_a_layer() {
+        for span in [
+            "position: sticky; top: 0",
+            "position: sticky; top: 0; z-index: 2",
+            "position: relative",
+            "position: relative; z-index: 2",
+            "opacity: 0.99",
+        ] {
+            for b in [
+                "",
+                "position: relative",
+                "position: relative; left: 30px; top: 50px",
+            ] {
+                for inner in ["BOX", "<i>BOX</i>", "<i style='position: sticky'>BOX</i>"] {
+                    let inner = inner.replace("BOX", &format!("<b id=b style='{B}; {b}'></b>"));
+                    let mut d = doc(&format!(
+                        "<p style='margin: 0'>t <span style='{span}'>x {inner}</span> y</p>"
+                    ));
+                    let [x, y] = at(&d, "#b").map(|v| v.round() as usize);
+                    let want = Some([x, y, x + 20, y + 20]);
+                    assert_eq!(red(&full(&mut d)), want, "{span} | {inner}");
+                }
+            }
+        }
+    }
+
+    /// A drag snapshot of the paragraph draws the box too: with its line where
+    /// the snapshot holds no sequence, though a span split round a block, a
+    /// stacking context with no box, is between the two.
+    #[test]
+    fn a_snapshot_of_its_paragraph_draws_the_box() {
+        for span in ["", "opacity: 0.99", "position: relative; z-index: 1"] {
+            for block in ["", "<div>k</div>"] {
+                let mut d = doc(&format!(
+                    "<div id=p>t <span style='{span}'>x <b id=b style='{B}; position: relative'></b>{block}</span></div>"
+                ));
+                let p = id(&d, "#p").0;
+                let mut px = TinySkiaPainter::new(VW as u32, VH as u32);
+                px.fill_white();
+                let mut cx: parley::LayoutContext<peniko::Brush> = parley::LayoutContext::new();
+                rinch_dom::paint::paint_subtree(&d.tree, &mut px, p, 1.0, &mut d.font_cx, &mut cx);
+                let r = red(px.pixels()).map(|r| [r[2] - r[0], r[3] - r[1]]);
+                assert_eq!(r, Some([20, 20]), "{span} | {block}");
+            }
+        }
+    }
+
+    /// The box's old place is where it was painted, whatever became of its
+    /// paragraph's content origin, its line or its paragraph since.
+    #[test]
+    fn a_box_leaves_no_ghost_when_its_content_origin_changes() {
+        let p = "margin: 0; width: 200px; padding: 30px 0 0 40px; border: 5px solid blue";
+        let moved = format!("{B}; position: relative; left: 230px; top: 120px");
+        for (what, sel, style) in [
+            ("the box hidden", "#b", format!("{moved}; display: none")),
+            ("the box unmoved", "#b", B.to_string()),
+            (
+                "the box out of flow",
+                "#b",
+                format!("{moved}; position: absolute"),
+            ),
+            ("its paragraph hidden", "#p", format!("{p}; display: none")),
+            ("no padding", "#p", format!("{p}; padding: 0")),
+            (
+                "another padding",
+                "#p",
+                format!("{p}; padding: 10px 0 0 20px"),
+            ),
+            ("no border", "#p", format!("{p}; border: none")),
+            ("a flex container", "#p", format!("{p}; display: flex")),
+            ("a block beside it", "#k", "display: block".to_string()),
+        ] {
+            let (mut d, mut px) = shown(&format!(
+                "<p id=p style='{p}'>text <b id=b style='{moved}'></b><i id=k style='display: none'>k</i></p>"
+            ));
+            let first = red(px.pixels());
+            assert!(first.is_some_and(|r| r[0] > 245 && r[1] > 100), "{first:?}");
+            let old = d
+                .get_attribute(id(&d, sel), "style")
+                .expect("each is styled");
+            set(&mut d, sel, &style);
+            step(&mut d, &mut px, what);
+            set(&mut d, sel, &old);
+            assert_eq!(step(&mut d, &mut px, &format!("{what}, undone")), first);
+        }
+    }
+
+    /// The same border box, its padding and border traded: the lines are
+    /// kept and no `layout` changes.
+    #[test]
+    fn a_padding_change_that_keeps_every_layout_repaints_the_box() {
+        let p = "margin: 0; width: 200px; height: 80px; box-sizing: border-box";
+        let b = format!("{B}; position: relative; left: 230px; top: 120px");
+        let (mut d, mut px) = shown(&format!(
+            "<p id=p style='{p}; padding: 30px 20px 0 20px'>text <b id=b style='{b}'></b></p>"
+        ));
+        let r = red(px.pixels()).expect("painted");
+        set(&mut d, "#p", &format!("{p}; padding: 10px 30px 0 10px"));
+        let want = Some([r[0] - 10, r[1] - 20, r[2] - 10, r[3] - 20]);
+        assert_eq!(step(&mut d, &mut px, "traded"), want);
     }
 
     /// A read-only selection's tint over the image is painted with it.

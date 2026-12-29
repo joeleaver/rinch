@@ -21,13 +21,40 @@ use super::*;
 /// of them outside a text flow — and for a box an **anonymous** IFC root
 /// positions, whose content-box origin *is* its layout origin (#319).
 pub fn ifc_content_box_offset(tree: &NodeTree, node: &Node) -> (f32, f32) {
+    ifc_content_box_offset_in(node, |id| tree.get_live(id))
+}
+
+/// [`ifc_content_box_offset`], the IFC root looked up by `get`.
+pub(crate) fn ifc_content_box_offset_in<'a>(
+    node: &Node,
+    get: impl FnOnce(RawNodeId) -> Option<&'a Node>,
+) -> (f32, f32) {
     if !node.display_mode.is_atomic_inline() {
         return (0.0, 0.0);
     }
-    let Some(root) = node.ifc_root.and_then(|id| tree.get_live(id)) else {
-        return (0.0, 0.0);
-    };
-    ifc_root_content_origin(root)
+    node.ifc_root
+        .and_then(get)
+        .map_or((0.0, 0.0), ifc_root_content_origin)
+}
+
+/// The offset `node` was last painted with: what [`ifc_content_box_offset`]
+/// answered for that paint, which today's tree cannot say. The box may be on
+/// no line now, or its paragraph's padding another (#3956).
+/// `None` for a box not painted yet.
+pub(crate) fn painted_content_box_offset(tree: &NodeTree, node: &Node) -> Option<(f32, f32)> {
+    node.painted.as_ref()?;
+    let origins = &tree.damage.painted_content_origins;
+    if origins.is_empty() {
+        return Some((0.0, 0.0));
+    }
+    Some(origins.get(&node.id).copied().unwrap_or_default())
+}
+
+/// Whether the content origin `node` is placed from has moved since it was
+/// last painted: it is drawn elsewhere, with the same `layout`.
+pub(crate) fn content_origin_moved(tree: &NodeTree, node: &Node) -> bool {
+    painted_content_box_offset(tree, node)
+        .is_some_and(|painted| painted != ifc_content_box_offset(tree, node))
 }
 
 /// Where an IFC root starts drawing its inline content, relative to its
@@ -98,7 +125,8 @@ pub fn is_float_box(node: &Node) -> bool {
 /// positionally and only at the sites that happened to pass it.
 ///
 /// **Two kinds are drawn in their own entry instead**, their IFC root
-/// leaving them out: a relative inline element (#2819), which is no box, so
+/// leaving them out: an inline element that is a layer (#2819: positioned, or
+/// a stacking context), which is no box, so
 /// its entry is where its runs are drawn ([`paints_in_own_entry`],
 /// `paint_layered_span`), and a `position: relative` atomic inline (#3956),
 /// a box entered at its entry with the root's content origin added
