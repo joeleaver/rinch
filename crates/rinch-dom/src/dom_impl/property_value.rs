@@ -143,13 +143,6 @@ impl RinchDocument {
         }
         let data = n.stylo_element_data.borrow();
         let shown = data.as_ref()?.styles.get_primary()?;
-        // So may an inset be, by the fast path of `set_style`.
-        if property.covers_inset()
-            && property != TransitionProperty::All
-            && !self.insets_need_the_cascade(n.id)
-        {
-            return presented(&n.computed_style, property);
-        }
         // Beside samples in the cascade, the rules' own style is kept apart.
         let rules = n.base_style.as_ref().map_or(shown, |base| &base.style);
         presented(&self.converted_style(n.id, rules), property)

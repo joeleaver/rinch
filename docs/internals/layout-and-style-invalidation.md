@@ -677,6 +677,18 @@ went stale on class toggles, insertions and removals. Now:
   each cascade of their element. A 1000-child colour animation tick went from
   1001 matches to none (`perf_counter_baselines/`,
   `colour_animation_over_1000_children`).
+- **The inset fast path leaves no old value behind** (#3961). A `set_style` of
+  `left`/`top`/`right`/`bottom` alone on a `position: absolute` box runs no
+  cascade (`inset_fast_path_values` in `dom_impl/inline_style.rs` has the
+  conditions). It writes the inset to **Stylo's style** as well as to
+  `computed_style` and Taffy (`style_resolution/cascaded_insets.rs`), because
+  every re-sync without a cascade (the next item) converts Stylo's style again:
+  a box dragged to 300px jumped back when the window was resized. The first
+  write copies a shared `ComputedValues`, and the later ones of a drag write in
+  place. A length is multiplied by the effective `zoom`, as the cascade does.
+  A box with a child that may inherit the inset (`left: inherit`) takes the
+  cascade instead, which hands the value down. A write added to skip a cascade
+  must do the same for each property it writes.
 - **Non-cascade inputs of `apply_stylo_styles_to_taffy` are re-synced
   explicitly**: a node that starts or stops being a containing block re-syncs its
   absolute descendants (ICB sizing), alongside the resize/floor/select re-syncs
