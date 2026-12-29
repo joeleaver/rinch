@@ -2715,8 +2715,8 @@ This is not `SessionPoisoned` and needs no rejoin — see the next paragraph for
 **Errors: transient vs poisoned.** Most collaboration errors are *transient*: an
 undecodable blob from the transport (including an update whose values nest arrays
 or maps more than 256 deep, which yrs refuses to decode so that nothing overflows
-the stack, #3640), a local edit outside the staged scope, or a
-rebuild still waiting on an out-of-order delta's missing dependency — the session
+the stack, #3640), a local edit outside the staged scope, or an early delta that
+leaves the document unreadable until the one it builds on arrives — the session
 keeps collaborating, and `collab_take_error()` tells you what was refused. One
 class is not: inbound bytes that, once integrated, leave the shared CRDT document
 **unprojectable with nothing pending that could cure it** (e.g. bytes from a
@@ -2735,6 +2735,16 @@ semantics as stopping and rejoining.
 `is_collaboration_poisoned()` queries the state; the recovery in practice is
 `stop_collaboration()` followed by rejoining from a healthy peer's snapshot
 (`collab_snapshot()` → `start_collaboration_guest`).
+
+**A delta that arrives too early waits.** One that builds on a delta not received yet is
+kept aside: the editor stays as it is, the user goes on typing, those edits are sent as
+usual, and both deltas come in when the missing one does (#3964). Nothing has to be sent
+again. `collab_state_vector()` does not count what waits, so a reconciliation brings the
+missing delta too; do one after a reconnect, and if `collab_take_error()` keeps reporting.
+`collab_snapshot()` includes what waits, behind the document's own bytes: store the
+snapshot as it is. A server that decodes it with yrs or yjs and encodes it again keeps the
+document and drops what waited, which peers are
+then asked for again.
 
 **A read-only collaborator.** [`set_read_only(true)`](#read-only) on a collaborating
 editor makes it a live view of a document other people are writing: `collab_receive`

@@ -13,6 +13,7 @@ mod nothing_added;
 mod out_of_order;
 mod ranges;
 mod splits_and_joins;
+mod typed_meanwhile;
 
 use std::rc::Rc;
 

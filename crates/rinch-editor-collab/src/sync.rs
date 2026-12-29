@@ -33,17 +33,18 @@ use std::sync::{Arc, Mutex};
 use yrs::types::{Path, PathSegment};
 use yrs::updates::decoder::Decode;
 use yrs::{
-    ArrayRef, DeepObservable, MapRef, Observable, Origin, ReadTxn, StateVector, Transact, Update,
-    merge_updates_v1,
+    ArrayRef, DeepObservable, IdSet, MapRef, Observable, Origin, ReadTxn, StateVector, Transact,
+    Update, merge_updates_v1,
 };
 
 use crate::error::Result;
 use crate::projection::{CollabDoc, ENGINE_APPLY_ORIGIN, lock_outbox};
 
 mod edits;
-mod unread;
+pub(crate) mod held_bytes;
+mod needs;
 pub(crate) use edits::{Edited, TypeEdit, UpdateEdits};
-use unread::UnreadEdits;
+pub(crate) use needs::Contents;
 
 /// What the last update [`CollabDoc::apply_decoded`] applied changed: what an
 /// integrate needs to read back only that (#1241).
@@ -51,13 +52,6 @@ use unread::UnreadEdits;
 pub(crate) struct AppliedChanges {
     /// The document's [`CollabDoc::epoch`] before the update was applied.
     pub epoch: u64,
-    /// The epoch after it: another one now means something else wrote to the document since,
-    /// and the places noted here are not the document's any more.
-    pub written: u64,
-    /// Whether the model has been read from the document since it was applied
-    /// ([`CollabDoc::model_was_read`]). An update can leave the document unreadable until
-    /// another peer's arrives; the model then stays as it was.
-    pub model_read: bool,
     /// The path from the `content` root to every shared type the update changed
     /// (its children or its keys), as yrs reports it: `Index` segments count the
     /// array's live items, `Key` segments name a map's key. Empty for the root
@@ -71,8 +65,7 @@ pub(crate) struct AppliedChanges {
     /// [`Self::MAX_PATHS`] types: then only a whole read knows what the document is.
     pub spoiled: bool,
     /// What it did, by identity, and where: a selection it reached into is none any more
-    /// (`crate::remote`). Right in a spoiled record too, unless it says it is not. This also
-    /// has what every update before it did that the model was not read from.
+    /// (`crate::remote`). Right in a spoiled record too, unless it says it is not.
     pub edits: UpdateEdits,
 }
 
@@ -140,33 +133,7 @@ impl CollabDoc {
     /// the broadcast outbox — these bytes are already shared, and re-broadcasting them
     /// would echo. Forwarding them to *other* peers is the transport's job.
     pub fn apply_update(&mut self, bytes: &[u8]) -> Result<()> {
-        let update = Update::decode_v1(bytes)?;
-        let applied = self.apply_decoded(update);
-        // No session reads the model after this, and a replica without one never does, so
-        // what each of its updates did is not kept.
-        if let Some(changes) = self.last_apply.as_mut().filter(|c| !c.model_read) {
-            changes.edits = UpdateEdits::unknown();
-        }
-        applied
-    }
-
-    /// The model is what the document reads as now.
-    pub(crate) fn model_was_read(&mut self) {
-        if let Some(changes) = &mut self.last_apply {
-            changes.model_read = true;
-        }
-    }
-
-    /// Whether an update changed the document and the model was not read from it since.
-    pub(crate) fn has_unread_updates(&self) -> bool {
-        self.last_apply.as_ref().is_some_and(|c| !c.model_read)
-    }
-
-    /// Whether nothing but updates has changed the document since the first one the model was
-    /// not read from.
-    pub(crate) fn only_updates_unread(&self) -> bool {
-        let last = self.last_apply.as_ref();
-        last.is_some_and(|c| !c.model_read && !c.edits.unknown && c.written == self.epoch())
+        self.apply_decoded(Update::decode_v1(bytes)?)
     }
 
     /// Apply an already-decoded update. Split from [`Self::apply_update`] for the
@@ -186,22 +153,11 @@ impl CollabDoc {
     /// ([`AppliedChanges`], #1241): the path from the top level to every shared type yrs
     /// reports changed (`Event::path`), from a deep observer on the `content` root that
     /// lives for this one transaction, so a local edit pays nothing for it. So is what it
-    /// did there ([`UpdateEdits`]), added to what the updates before it did if the model was
-    /// not read from those ([`UnreadEdits`]): the next read brings it all.
+    /// did there ([`UpdateEdits`]).
     pub(crate) fn apply_decoded(&mut self, update: Update) -> Result<()> {
         let before = self.epoch.load(Ordering::Relaxed);
-        let unread = self.last_apply.take().filter(|c| !c.model_read);
-        let unread = unread.map(|last| {
-            let edits = match last.written == before {
-                true => last.edits,
-                false => UpdateEdits::unknown(),
-            };
-            UnreadEdits::hold(&self.doc.transact(), edits)
-        });
         let changes = Arc::new(Mutex::new(AppliedChanges {
             epoch: before,
-            written: before,
-            model_read: false,
             paths: Vec::new(),
             spoiled: false,
             edits: UpdateEdits::default(),
@@ -219,16 +175,8 @@ impl CollabDoc {
         // (`CollabDoc::clocks_seen`, the upper bound of every update applied) or updates
         // are parked, the record is spoiled: the whole document is read, and no table's
         // cell index is carried (a map it holds may be gone).
-        {
-            let txn = self.doc.transact();
-            let state = txn.state_vector();
-            let gap = self
-                .clocks_seen
-                .iter()
-                .any(|(client, &clock)| clock > state.get(client));
-            if gap || txn.has_missing_updates() {
-                lock_changes(&changes).spoiled = true;
-            }
+        if self.waits() {
+            lock_changes(&changes).spoiled = true;
         }
         self.clocks_seen.merge(clocks_inserted(&update));
         let applied = {
@@ -273,8 +221,6 @@ impl CollabDoc {
             &mut *lock_changes(&changes),
             AppliedChanges {
                 epoch: before,
-                written: before,
-                model_read: false,
                 paths: Vec::new(),
                 spoiled: true,
                 edits: UpdateEdits::default(),
@@ -294,28 +240,29 @@ impl CollabDoc {
                 _ => crate::projection::holds_void(&txn, &self.content),
             }
         };
-        changes.written = self.epoch.load(Ordering::Relaxed);
-        // One that only waits for another, or brought nothing new, left the model as true as
-        // it was.
-        changes.model_read = unread.is_none() && applied.is_ok() && changes.written == before;
-        if let Some(unread) = unread {
-            unread.add_to(&self.doc.transact(), &self.content, &mut changes.edits);
-            // The paths are this update's alone.
-            changes.spoiled = true;
-        }
         self.last_apply = Some(changes);
         applied?;
         Ok(())
     }
 
-    /// Whether the store holds updates parked on **missing dependencies** — applied
-    /// bytes whose causal predecessors this replica has not seen yet (an out-of-order
-    /// delivery, or a misrouted reconciliation diff computed for a peer that had seen
-    /// more). While this is true, a failing content read-back may be cured by the
-    /// missing update alone, so the session must classify it *transient* — poisoning
-    /// would turn a self-healing state into a dead one (#196 review, F1).
-    pub(crate) fn has_pending_updates(&self) -> bool {
-        self.doc.transact().has_missing_updates()
+    /// Whether something here waits for updates not seen yet: a block or a deletion yrs
+    /// parked, or blocks past a hole in their writer's clocks (which yrs takes in, and its
+    /// state vector leaves out).
+    pub(crate) fn waits(&self) -> bool {
+        let txn = self.doc.transact();
+        let state = txn.state_vector();
+        let mut seen = self.clocks_seen.iter();
+        txn.has_missing_updates() || seen.any(|(client, &clock)| clock > state.get(client))
+    }
+
+    /// The ids of what is here though the state vector does not say so: loaded bytes can
+    /// have blocks past a hole in their writer's clocks. Empty in any other document.
+    pub(crate) fn past_a_hole(&self) -> Result<IdSet> {
+        let mut ids = IdSet::new();
+        if self.waits() {
+            Contents::of(&self.diff_since(&StateVector::default()))?.add_to(&mut ids);
+        }
+        Ok(ids)
     }
 
     /// Take everything the outbox has collected since the last drain, as one update.

@@ -73,6 +73,23 @@
 //! **not** poison: local-outbound-only, the shared CRDT is healthy throughout, inbound
 //! keeps working, and it clears itself on the next projectable edit.
 //!
+//! ## Updates that wait (issue #3964)
+//!
+//! An update can arrive before another it builds on. yrs then applies its deletions at once
+//! and parks the rest, which can leave a document that does not read: a block's `type` was
+//! deleted, and the one put in its place waits for an insertion this replica has not seen.
+//! Merged into the session's CRDT, that put it ahead of the model, and the next local edit
+//! was written at the model's offsets into another text, over what a peer wrote.
+//!
+//! So **an update reaches the session's CRDT only once it lacks nothing**: every item it
+//! names, and all its writers wrote before, is in the document or comes with it. The CRDT
+//! of a session that is not poisoned therefore always reads as the document the editor was
+//! last given. Any other update is kept as it came (`waiting`), and goes in with the update
+//! that brings what it lacked. The integrate meanwhile answers that nothing changed, or
+//! fails if the document could not be read with it. What waits is not in the state vector,
+//! so a peer is asked for it again, and it is in [`CollabSession::snapshot`], beside the
+//! document. Nothing else waits for it.
+//!
 //! ## Poisoning (issue #196)
 //!
 //! yrs has no rollback: once inbound bytes are applied, they cannot be un-applied. If
@@ -84,17 +101,8 @@
 //! already runs on every integrate, and its failure *after* bytes touched the CRDT
 //! **is** the diagnosis (a partial read that fails to read a block it changed makes
 //! the whole read, whose failure is the verdict; a block no update touched reads as it
-//! did) — with one carve-out. A rebuild failure while yrs holds
-//! updates parked on **missing dependencies** (`CollabDoc::has_pending_updates`) is
-//! *transient*, not poison: a misrouted reconciliation diff can delete a map item
-//! whose replacement waits on an insertion this replica has not seen, and the missing
-//! delta alone cures the read-back — poisoning there would kill a self-healing state
-//! and refuse the very bytes that heal it.
-//!
-//! The carve-out has a window: while dependencies are pending, even an
-//! interior-damage shape classifies transient and outbound stays open — exactly the
-//! pre-#196 baseline, no worse — and the latch fires on the first integrate after the
-//! pending set drains without curing the read-back.
+//! did). An update that only lacks something it builds on is not such a case: see
+//! *Updates that wait*.
 //!
 //! A poisoned session turns **sticky-loud in both directions**
 //! ([`CollabError::SessionPoisoned`]): inbound
@@ -117,12 +125,14 @@ use rinch_editor_core::{EditorState, Node, Pos, Schema};
 use crate::atom_cache;
 use crate::error::{CollabError, Result};
 use crate::projection::CollabDoc;
-use crate::remote::{HeldEnds, block_atoms, build_remote_transaction, inline_atoms};
+use crate::remote::{block_atoms, build_remote_transaction, inline_atoms};
 use crate::sticky::{StickyAssoc, StickyLocation};
+use crate::sync::held_bytes;
 use crate::table::OversizedTable;
 
 mod integrate;
 mod record;
+mod waiting;
 
 #[cfg_attr(not(feature = "test-util"), allow(unused_imports))]
 pub(crate) use integrate::{integrate_reads, set_incremental_read, set_incremental_read_check};
@@ -144,10 +154,11 @@ pub struct CollabSession {
     /// large to read arrived) leaves the model the CRDT's read, so sticky indexes keep
     /// working through it; an edit refused during it does not.
     model_ahead: bool,
-    /// The selection's ends as they were before the first update the model was not read from
-    /// ([`CollabDoc::has_unread_updates`]). They cannot be found out later: the CRDT has moved
-    /// on, and the model's positions name nothing in it.
-    held: Option<HeldEnds>,
+    /// Updates that build on something `cdoc` lacks ([`waiting`]): none in an ordinary
+    /// session.
+    waiting: waiting::Waiting,
+    /// What a [`Self::merge`] brought that no editor has been given yet.
+    merged: Option<waiting::Merged>,
     /// This session's key in [`atom_cache`].
     uid: u64,
     /// Bumped by every call that can change the CRDT, so an [`atom_cache`] entry is
@@ -170,7 +181,8 @@ impl CollabSession {
             poisoned: None,
             stalled: None,
             model_ahead: false,
-            held: None,
+            waiting: waiting::Waiting::default(),
+            merged: None,
             uid: atom_cache::next_uid(),
             generation: 0,
         }
@@ -228,16 +240,22 @@ impl CollabSession {
     /// [`CollabSession::from_bytes`] as `client_id` when one is given (a resumed
     /// [`crate::Parked`] session, or the `testing` seam behind `test-util`), a random id otherwise.
     pub(crate) fn join(bytes: &[u8], client_id: Option<ClientID>) -> Result<CollabSession> {
-        Ok(CollabSession {
-            cdoc: CollabDoc::load_with_client_id(bytes, client_id)?,
+        let (document, waiting) = held_bytes::split(bytes);
+        let cdoc = CollabDoc::load_with_client_id(document, client_id)?;
+        let id = cdoc.doc.client_id();
+        let (cdoc, parked) = CollabSession::part_from_waiting(cdoc, id);
+        CollabSession {
+            cdoc,
             poisoned: None,
             stalled: None,
             model_ahead: false,
-            held: None,
+            waiting: waiting::Waiting::default(),
+            merged: None,
             uid: atom_cache::next_uid(),
             generation: 0,
         }
-        .with_freeze())
+        .with_freeze()
+        .with_waiting(parked.as_deref().into_iter().chain(waiting))
     }
 
     /// This replica's yrs client id, and how many clock ticks it has written: what
@@ -247,10 +265,10 @@ impl CollabSession {
         (id, self.cdoc.state_vector().get(&id))
     }
 
-    /// Whether the CRDT holds updates waiting on edits it has not seen, which its
+    /// Whether the session holds updates waiting on edits it has not seen, which its
     /// state vector leaves out (see [`Self::identity`]'s use in [`crate::Parked::resume`]).
-    pub(crate) fn has_pending_updates(&self) -> bool {
-        self.cdoc.has_pending_updates()
+    pub(crate) fn has_waiting_updates(&self) -> bool {
+        !self.waiting.is_empty() || self.cdoc.waits()
     }
 
     /// Report the freeze as the outbound stall from the start, when the joined
@@ -278,7 +296,8 @@ impl CollabSession {
             poisoned: None,
             stalled: None,
             model_ahead: false,
-            held: None,
+            waiting: waiting::Waiting::default(),
+            merged: None,
             uid: atom_cache::next_uid(),
             generation: 0,
         }
@@ -312,15 +331,10 @@ impl CollabSession {
     }
 
     /// Whether the editor's model is the CRDT's projection, which sticky indexes rely
-    /// on: not while poisoned, stalled by a refused edit, holding edits refused
-    /// during a freeze, or behind updates it could not be read from yet. A freeze on its
-    /// own keeps it.
+    /// on: not while poisoned, stalled by a refused edit or holding edits refused
+    /// during a freeze. A freeze on its own keeps it, and so does an update that waits:
+    /// the CRDT does not have it yet.
     fn model_matches_crdt(&self) -> bool {
-        self.crdt_has_every_edit() && !self.cdoc.has_unread_updates()
-    }
-
-    /// Whether every local edit of the model is in the CRDT, which may be ahead of it.
-    fn crdt_has_every_edit(&self) -> bool {
         self.poisoned.is_none()
             && !self.model_ahead
             && matches!(self.stalled, None | Some(CollabError::OversizedTable(_)))
@@ -369,9 +383,9 @@ impl CollabSession {
             Some(tr) => state.apply(tr),
             None => state.clone(),
         };
-        self.cdoc.model_was_read();
         self.stalled = self.frozen();
         self.model_ahead = false;
+        self.wrote()?;
         Ok(Some(next))
     }
 
@@ -410,10 +424,9 @@ impl CollabSession {
     /// converged rebuild, and return the error to surface.
     ///
     /// * Already poisoned → the sticky error, unchanged.
-    /// * Updates parked on missing dependencies → **transient** (`cause` as-is): the
-    ///   missing delta alone can cure the read-back, so this must neither poison nor
-    ///   be reported as poison (#196 review, F1 — a misrouted reconciliation diff is
-    ///   the reachable shape).
+    /// * Something still missing → **transient** (`cause` as-is): the missing delta
+    ///   can cure the read-back (#196 review, F1). Such an update is held back before it
+    ///   gets here ([`waiting`]); this is for one yrs failed to apply halfway.
     /// * Otherwise → poison: mark the session and return the sticky error every
     ///   affected operation will keep failing with until an inbound integration
     ///   heals it.
@@ -421,7 +434,7 @@ impl CollabSession {
         if let Some(sticky) = &self.poisoned {
             return sticky.clone();
         }
-        if self.cdoc.has_pending_updates() {
+        if self.cdoc.waits() {
             return cause;
         }
         let err = CollabError::SessionPoisoned(cause.to_string());
@@ -431,23 +444,31 @@ impl CollabSession {
 
     /// Save the whole CRDT (hand to a peer so they can `from_bytes` and join).
     ///
+    /// With updates that wait for others (see the [module docs](self)), those too: the
+    /// bytes are then the document's v1 update with a second part after it, which
+    /// [`Self::from_bytes`] and [`Self::integrate_incremental`] take and yrs and yjs leave
+    /// unread. Store them as they are: decoded and encoded again by yrs they are the
+    /// document alone, and peers are asked for the rest.
+    ///
     /// Not poison-guarded (the signature is infallible), so a poisoned session still
     /// yields its bytes. Don't hand them to a joiner: [`CollabDoc::load`]'s content
     /// gate validates *shape*, not schema, so some poisoned states (e.g. a block
     /// `type` rewritten to a name the schema lacks) load fine and only fail loud one
     /// step later, at the joiner's first [`Self::projected_doc`].
     pub fn snapshot(&self) -> Vec<u8> {
-        self.cdoc.save()
+        self.saved()
     }
 
     /// Merge another peer's CRDT wholesale into this one (test/utility convenience).
+    /// What is shared from here has it at once ([`Self::snapshot`], [`Self::sync_diff`],
+    /// [`Self::projected_doc`]). An editor does not: its edits are recorded where it made
+    /// them until it is given the merged document, by the next update or by the caller.
     /// Refused — sticky — when either side is [poisoned](Self::is_poisoned), for the
     /// same reason as [`Self::sync_diff`]: poison must not spread.
     pub fn merge(&mut self, other: &CollabSession) -> Result<()> {
         self.guard()?;
         other.guard()?;
-        self.touch();
-        self.cdoc.merge_from(&other.cdoc)
+        self.merge_from(other)
     }
 
     /// The sticky index of model position `pos` of `doc` (this session's editor
@@ -458,11 +479,10 @@ impl CollabSession {
     ///
     /// Also `None` while the session is [poisoned](Self::is_poisoned) or outbound is
     /// [stalled](Self::outbound_stall): then the editor document holds content the CRDT
-    /// does not, so its positions cannot be trusted to name the CRDT's blocks. So it is,
-    /// the other way round, from an update that could not be read yet
-    /// ([`Self::integrate_incremental`] failed: it waits for another peer's) until one can.
+    /// does not, so its positions cannot be trusted to name the CRDT's blocks. And after
+    /// a [`Self::merge`], until the editor has the merged document.
     pub fn sticky_index(&self, doc: &Node, pos: Pos) -> Option<Vec<u8>> {
-        if !self.model_matches_crdt() {
+        if !self.model_matches_crdt() || self.merged.is_some() {
             return None;
         }
         self.cdoc.sticky_index(doc, pos)
@@ -470,10 +490,9 @@ impl CollabSession {
 
     /// Where the sticky index `bytes` points now, as a position of `doc` (this
     /// session's editor document). See [`CollabDoc::resolve_sticky`] for when it is
-    /// `None`; also `None` while the session is poisoned, outbound is stalled or an
-    /// update could not be read yet, as for [`Self::sticky_index`].
+    /// `None`; also `None` in the cases of [`Self::sticky_index`].
     pub fn resolve_sticky(&self, doc: &Node, bytes: &[u8]) -> Option<Pos> {
-        if !self.model_matches_crdt() {
+        if !self.model_matches_crdt() || self.merged.is_some() {
             return None;
         }
         self.cdoc.resolve_sticky(doc, bytes)
@@ -483,7 +502,7 @@ impl CollabSession {
     /// the deletion of its block: see [`CollabDoc::sticky_index_with`]. `None` in the
     /// same cases as [`Self::sticky_index`].
     pub fn sticky_index_with(&self, doc: &Node, pos: Pos, assoc: StickyAssoc) -> Option<Vec<u8>> {
-        if !self.model_matches_crdt() {
+        if !self.model_matches_crdt() || self.merged.is_some() {
             return None;
         }
         self.cdoc.sticky_index_with(doc, pos, assoc)
@@ -491,10 +510,9 @@ impl CollabSession {
 
     /// Where the sticky index `bytes` points now in `doc` (this session's editor
     /// document), with its textblock's path and whether its block is gone: see
-    /// [`CollabDoc::locate_sticky`]. Also `None` while the session is poisoned, outbound
-    /// is stalled or an update could not be read yet, as for [`Self::sticky_index`].
+    /// [`CollabDoc::locate_sticky`]. Also `None` in the cases of [`Self::sticky_index`].
     pub fn locate_sticky(&self, doc: &Node, bytes: &[u8]) -> Option<StickyLocation> {
-        if !self.model_matches_crdt() {
+        if !self.model_matches_crdt() || self.merged.is_some() {
             return None;
         }
         self.cdoc.locate_sticky(doc, bytes)
@@ -504,7 +522,7 @@ impl CollabSession {
     /// the CRDT ([`CollabDoc::locate_sticky_many`]). Every answer is `None` in the
     /// cases of [`Self::sticky_index`].
     pub fn locate_sticky_many(&self, doc: &Node, anchors: &[&[u8]]) -> Vec<Option<StickyLocation>> {
-        if !self.model_matches_crdt() {
+        if !self.model_matches_crdt() || self.merged.is_some() {
             return vec![None; anchors.len()];
         }
         self.cdoc.locate_sticky_many(doc, anchors)
@@ -516,6 +534,9 @@ impl CollabSession {
     /// sticky error rather than re-deriving the underlying read failure.
     pub fn projected_doc(&self, schema: &Schema) -> Result<Node> {
         self.guard()?;
+        if self.merged.is_some() {
+            return self.shared().to_doc(schema);
+        }
         let (doc, ids, inline) = self.cdoc.to_doc_with_all_atom_ids(schema)?;
         // An editor built on this document (a guest joining) then knows its atoms'
         // blocks, and which char each of its inline atoms is, without another read;

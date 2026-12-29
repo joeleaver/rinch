@@ -7,6 +7,11 @@
 //! `sync::AppliedChanges` was spoiled while a gap is open — the first read back a
 //! stale paragraph, the second read a cell map yrs had collected, which Valgrind and
 //! ASan reported as a use after free). `fuzz.rs`'s out-of-order trials cover the class.
+//!
+//! Since #3964 an update with a hole waits outside the session's document, so an integrate
+//! opens no gap. **Bytes a session is started from can still hold one** (an older build
+//! saved them, or yrs merged them), so that is where these tests get it; the same updates
+//! integrated one after the other must end the same.
 
 use std::rc::Rc;
 
@@ -50,8 +55,42 @@ fn end_of_doc(st: &EditorState) -> usize {
     st.doc.content().size()
 }
 
-/// Returns (the model R holds after the second integrate, R's CRDT read, partial reads).
-fn scenario(incremental: bool) -> (Node, Node, u64) {
+/// How R comes by the update with a hole in it.
+#[derive(Clone, Copy, PartialEq)]
+enum Gap {
+    /// In the bytes it is started from: its document has the gap.
+    Loaded,
+    /// From a peer: it waits until the hole is filled.
+    Received,
+}
+
+fn merge(batch: &[&Vec<u8>]) -> Vec<u8> {
+    yrs::merge_updates_v1(batch.iter().map(|d| d.as_slice())).unwrap()
+}
+
+/// R as `gap` says, with `base` and what of `holed` it can take.
+fn r_with(s: &Rc<Schema>, base: &Vec<u8>, holed: &Vec<u8>, gap: Gap) -> Peer {
+    let bytes = match gap {
+        Gap::Loaded => merge(&[base, holed]),
+        Gap::Received => base.clone(),
+    };
+    let mut session = session_from_bytes_with_client_id(&bytes, 2).unwrap();
+    let doc = session.projected_doc(s).unwrap();
+    let state = EditorState::create(s.clone(), doc, default_plugins());
+    if gap == Gap::Received {
+        let shown = session.integrate_incremental(&state, holed).unwrap();
+        assert!(shown.is_none(), "it waits");
+        assert_eq!(session.projected_doc(s).unwrap(), state.doc);
+    }
+    Peer {
+        schema: s.clone(),
+        state,
+        session,
+    }
+}
+
+/// Returns (the model R holds after the hole is filled, R's CRDT read, partial reads).
+fn scenario(incremental: bool, gap: Gap) -> (Node, Node, u64) {
     let s = Rc::new(Schema::starter_kit());
     let doc = s
         .branch("doc", Fragment::from_children(vec![para(&s, "base")]))
@@ -63,9 +102,7 @@ fn scenario(incremental: bool) -> (Node, Node, u64) {
         state,
     };
     let _ = a.session.save_incremental().unwrap();
-    let mut r_session = session_from_bytes_with_client_id(&a.session.snapshot(), 2).unwrap();
-    let r_doc = r_session.projected_doc(&s).unwrap();
-    let mut r_state = EditorState::create(s.clone(), r_doc, default_plugins());
+    let base = a.session.snapshot();
 
     // A: a keystroke in the first paragraph (d1), another (d2), a new paragraph at
     // the end (d3), and a keystroke in it (d4).
@@ -90,37 +127,40 @@ fn scenario(incremental: bool) -> (Node, Node, u64) {
     set_incremental_read(incremental);
     // Off, so the release build shows what a release build does.
     set_incremental_read_check(false);
+    // R gets d1 and d3 merged (d2 missing: a hole in A's clocks), then d2 and d4 merged:
+    // the transaction that fills it also types in the paragraph d3 created after it.
+    let mut r = r_with(&s, &base, &merge(&[&d1, &d3]), gap);
     let reads = integrate_reads();
-    // R gets d1 and d3 merged (d2 missing: yrs stores a Skip for its clocks), then d2
-    // and d4 merged: the transaction that fills the Skip also types in the paragraph
-    // d3 created after it.
-    for batch in [vec![&d1, &d3], vec![&d2, &d4]] {
-        let bytes =
-            yrs::merge_updates_v1(batch.iter().map(|d| d.as_slice()).collect::<Vec<_>>()).unwrap();
-        if let Some(next) = r_session.integrate_incremental(&r_state, &bytes).unwrap() {
-            r_state = next;
-        }
+    if let Some(next) = (r.session)
+        .integrate_incremental(&r.state, &merge(&[&d2, &d4]))
+        .unwrap()
+    {
+        r.state = next;
     }
     let partial = integrate_reads().0 - reads.0;
-    let read = r_session.projected_doc(&s).unwrap();
+    let read = r.session.projected_doc(&s).unwrap();
     assert_eq!(read, a.state.doc, "R's CRDT converged with A's");
-    (r_state.doc, read, partial)
+    (r.state.doc, read, partial)
 }
 
 #[test]
 fn whole_read_converges() {
-    let (model, read, partial) = scenario(false);
-    assert_eq!(partial, 0);
-    assert_eq!(model, read);
+    for gap in [Gap::Loaded, Gap::Received] {
+        let (model, read, partial) = scenario(false, gap);
+        assert_eq!(partial, 0);
+        assert_eq!(model, read);
+    }
 }
 
 #[test]
 fn partial_read_after_a_skip_is_filled() {
-    let (model, read, _) = scenario(true);
-    assert_eq!(
-        model, read,
-        "the model R's editor holds is not its CRDT's read"
-    );
+    for gap in [Gap::Loaded, Gap::Received] {
+        let (model, read, _) = scenario(true, gap);
+        assert_eq!(
+            model, read,
+            "the model R's editor holds is not its CRDT's read"
+        );
+    }
 }
 
 fn branch(s: &Schema, name: &str, children: Vec<Node>) -> Node {
@@ -171,16 +211,7 @@ fn a_carried_index_after_a_skip_is_filled() {
         state,
     };
     let _ = a.session.save_incremental().unwrap();
-    let mut r = Peer {
-        schema: s.clone(),
-        session: session_from_bytes_with_client_id(&a.session.snapshot(), 2).unwrap(),
-        state: EditorState::create(s.clone(), a.state.doc.clone(), default_plugins()),
-    };
-    r.state = EditorState::create(
-        s.clone(),
-        r.session.projected_doc(&s).unwrap(),
-        default_plugins(),
-    );
+    let base = a.session.snapshot();
     let cell = |t: &str| branch(&s, "table_cell", vec![para(&s, t)]);
     let table = branch(
         &s,
@@ -213,16 +244,7 @@ fn a_carried_index_after_a_skip_is_filled() {
         st.apply(tr).run("mergeCells").expect("merge")
     });
     set_incremental_read_check(false);
-    let merge = |batch: &[&Vec<u8>]| {
-        yrs::merge_updates_v1(batch.iter().map(|d| d.as_slice()).collect::<Vec<_>>()).unwrap()
-    };
-    if let Some(next) = r
-        .session
-        .integrate_incremental(&r.state, &merge(&[&d1, &d3]))
-        .unwrap()
-    {
-        r.state = next;
-    }
+    let mut r = r_with(&s, &base, &merge(&[&d1, &d3]), Gap::Loaded);
     // R types in c01: the table's cell index is built.
     let at = pos_of(&r.state.doc, "c01") + 3;
     let _ = r.edit(|st| type_at(st, at, "r"));

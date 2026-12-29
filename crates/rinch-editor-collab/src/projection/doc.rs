@@ -111,7 +111,6 @@ impl CollabDoc {
         }
 
         let (ydoc, outbox, overlay, epoch) = CollabDoc::blank(client_id);
-        let clocks_seen = StateVector::default();
         // Both roots are resolved before the write transaction opens: resolving one takes
         // exclusive store access and panics if a transaction is already live.
         let content = ydoc.get_or_insert_array(CONTENT);
@@ -129,22 +128,44 @@ impl CollabDoc {
                 insert_node(&mut txn, &content, i as u32, node)?;
             }
         }
-        Ok(CollabDoc {
-            doc: ydoc,
+        // A projection of a model holds no void container: the model cannot. Nor a table
+        // too large to read: the model's own tables are bounded the same way on write.
+        let blank = (ydoc, outbox, overlay, epoch);
+        Ok(CollabDoc::with(blank, content, (false, Vec::new())))
+    }
+
+    /// The document of `blank`, whose root is `content`, with whether that holds a void
+    /// container and which tables too large to read.
+    fn with(
+        (doc, outbox, overlay, epoch): Blank,
+        content: ArrayRef,
+        (top_void, oversized): (bool, Vec<crate::table::OversizedTable>),
+    ) -> CollabDoc {
+        CollabDoc {
+            doc,
             content,
             outbox,
-            // A projection of a model holds no void container: the model cannot.
-            top_void: false,
-            // Nor a table too large to read: the model's own tables are bounded the
-            // same way on write.
-            oversized: Mutex::new(Vec::new()),
+            top_void,
+            oversized: Mutex::new(oversized),
             overlay,
             epoch,
             uid: crate::atom_cache::next_uid(),
             last_apply: None,
             touched_atoms: true,
-            clocks_seen,
-        })
+            clocks_seen: StateVector::default(),
+        }
+    }
+
+    /// Another document with all this one has, what [waits](Self::waits) in it included, to
+    /// try an update on. Nothing may be written to it: it has a client id of its own, which
+    /// is no peer's.
+    pub(crate) fn fork(&self) -> Result<CollabDoc> {
+        let blank = CollabDoc::blank(None);
+        let content = blank.0.get_or_insert_array(CONTENT);
+        let mut fork = CollabDoc::with(blank, content, (false, Vec::new()));
+        fork.apply_update(&self.save())?;
+        fork.clocks_seen.merge(self.clocks_seen.clone());
+        Ok(fork)
     }
 
     /// Load a projection from a peer's saved CRDT bytes (see [`CollabDoc::save`]).
@@ -214,19 +235,10 @@ impl CollabDoc {
             }
             (holds_void(&txn, &content), placeholders.finish())
         };
-        Ok(CollabDoc {
-            doc: ydoc,
-            content,
-            outbox,
-            top_void,
-            oversized: Mutex::new(oversized),
-            overlay,
-            epoch,
-            uid: crate::atom_cache::next_uid(),
-            last_apply: None,
-            touched_atoms: true,
-            clocks_seen,
-        })
+        let blank = (ydoc, outbox, overlay, epoch);
+        let mut cdoc = CollabDoc::with(blank, content, (top_void, oversized));
+        cdoc.clocks_seen = clocks_seen;
+        Ok(cdoc)
     }
 
     /// How many transactions have changed the CRDT so far ([`CollabDoc::epoch`]).
