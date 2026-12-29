@@ -52,10 +52,15 @@ struct Seen {
 /// How many frames [`SizeChurn`] remembers a size for.
 pub const SIZE_MEMORY_FRAMES: u64 = 8;
 
-/// How many frames draw a size of an animation as outlines. An animation is
-/// found by new sizes in three frames running, so it moves at least two steps
-/// of 1/64 px in three frames and draws a size in at most two frames running:
-/// two on the way out and two on the way back.
+/// How many frames draw a size of an animation as outlines. For one size
+/// animating alone: it is found by new sizes in three frames running, so it
+/// moves at least two steps of 1/64 px in three frames and draws a size in at
+/// most two frames running, two on the way out and two on the way back.
+///
+/// Known limit (#3960): new sizes are counted per font file, so other sizes of
+/// the file keep it animating while a slow one holds each step. A size that
+/// holds a step for more than 4 frames (under about 0.23 px/s at 60 Hz) then
+/// switches between outlines and masks at every step.
 const OUTLINE_DRAWS: u8 = 4;
 
 impl SizeChurn {

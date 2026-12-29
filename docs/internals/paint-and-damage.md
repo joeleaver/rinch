@@ -1928,11 +1928,16 @@ in the `embed` build without it). Stage 2 of the text-antialiasing plan in
   after 4 repaints, the animation's last frame included, however far apart they
   are (every frame, every second one, a caret blink); nothing asks for those
   repaints, so a page that goes still keeps the outlines until something
-  repaints it. Not sooner, since text is drawn in whole 1/64 px (#3860): a
-  `font-size` growing by about a pixel a second draws some sizes twice, and
+  repaints it. Not sooner, since text is drawn in whole 1/64 px (#3860): one
+  `font-size` animating alone and growing by about a pixel a second draws some sizes twice, and
   twice more if it turns round, and would go back and forth between outlines
   and masks. A frame that draws such a repeated size as outlines keeps the
-  animation going as a new size does. A still text that first appears in a font
+  animation going as a new size does. **Known limit (#3960):** 4 draws are
+  enough only for a size animating alone. New sizes are counted per font file,
+  so when several sizes of one file animate together and one holds each 1/64 px
+  step for more than 4 frames (under about 0.23 px/s at 60 Hz), the others keep
+  the file animating and the slow text switches between outlines and masks at
+  every step (edges move by about a quarter px). A still text that first appears in a font
   file while a size animates there is drawn as outlines for the same 4 frames:
   it cannot be told from an animation that holds its size. Remembering 8 frames
   matters for partial frames, which draw only their damage: a caret line and a
