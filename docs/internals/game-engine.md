@@ -603,8 +603,9 @@ says so: the desktop's quick-loss waits and limit, and its tries for one device 
 to 1 s, for 5 s). `poll_timeout` wakes the loop for each. A loss is noticed by the frame that meets
 it, as on an idle desktop window. After giving up, by either limit, there are no frames until the
 next window, which starts the count again: a GPU build of the Android shell has no software
-renderer to fall back to. If that window's own first try fails too, nothing is retried until the
-window after (#3959). While a device is being replaced the window may have no surface, and the
+renderer to fall back to. If that window's own try finds no working device, the 5 s of tries
+happen again, as long as some window once had a device (#3959; one that never started is not tried
+for). The wait after a failed try counts from its end. While a device is being replaced the window may have no surface, and the
 loop runs for it all the same (`has_window`), so its input is still read. No app has to be told: this
 shell publishes no `gpu_handle`, and `RenderSurface` has no GPU callback on Android. Pins:
 `android_gpu_recovery.rs`'s tests, on the host; the wiring is compiled only, and has not run on a
@@ -660,8 +661,8 @@ desktop, the CPU callback's rAF loop unchanged (D6).
   which surfaces see as pending; the first to ask after it starts the request, and a surface's
   asking sets the one timer (`WaitTimer`), so a page whose last GPU surface was unmounted
   (`surfaces_gone`) has no timer and requests nothing, and a later mount goes on with the rest of
-  the wait. That holds on the page; a surface worker without a canvas still asks, up to the limit
-  (#3959). A request that fails is still final, with no retries as on the desktop. An app's
+  the wait. A surface worker without a canvas is the same (#3959): it takes its timer back, asks
+  for nothing, not even the replacement made at once, and asks again when a canvas comes. A request that fails is still final, with no retries as on the desktop. An app's
   device is not watched or counted. Pin: `rinch-web/tests/it/render_surface_gpu_lost_again_3886.rs`,
   which needs no adapter.
 - **The frame** (`web_gpu::draw_frame`, from `run_web_frame`, the rAF loop's body): the

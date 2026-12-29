@@ -148,15 +148,11 @@ impl LoopState {
             }
             #[cfg(feature = "android-gpu")]
             {
-                // Whether a failure below is a device that went away: one that
-                // never started is not tried for again.
-                let had_device = self.gpu.is_some() || self.gpu_recovery.active();
                 self.gpu_recovery.reset();
                 self.surface = GpuContext::attach(&mut self.gpu, &native_window, w, h);
-                let gone = self.gpu.as_ref().is_none_or(|ctx| ctx.life.is_lost());
-                if self.surface.is_none() && had_device && gone {
-                    self.gpu_recovery.window_without_device(Instant::now());
-                }
+                let lost = self.gpu.as_ref().map(|ctx| ctx.life.is_lost());
+                self.gpu_recovery
+                    .window_attached(self.surface.is_some(), lost, Instant::now());
             }
 
             // Push the display scale into Stylo (issue #211).

@@ -113,7 +113,7 @@ impl LoopState {
         }
         // Gone between its `TerminateWindow` and here: that event's to handle.
         let Some(window) = android_app.native_window() else {
-            return self.gpu_recovery.failed(now);
+            return self.gpu_recovery.failed(Instant::now());
         };
         // Gone first: a window takes one swapchain at a time. Nothing of the
         // old device's frames is left to ask Vello for.
@@ -122,7 +122,7 @@ impl LoopState {
         let (w, h) = self.physical_size;
         self.surface = GpuContext::attach_once(&mut self.gpu, &window, w, h);
         if self.surface.is_none() {
-            return self.gpu_recovery.failed(now);
+            return self.gpu_recovery.failed(Instant::now());
         }
         // One lost again meanwhile is the next loss, seen in the next turn.
         self.gpu_recovery.replaced();
