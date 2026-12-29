@@ -82,7 +82,7 @@ const SAFE: &[(&str, &str)] = &[
 ];
 
 fn workspace_crates() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
+    rinch_core::test_program::manifest_dir()
         .parent()
         .expect("crates/")
         .to_path_buf()

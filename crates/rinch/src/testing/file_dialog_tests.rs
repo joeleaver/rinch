@@ -24,7 +24,7 @@ type Picked = Rc<RefCell<Vec<Vec<String>>>>;
 /// A file of this crate, for a dialog to answer with: a picked path must
 /// exist to be read.
 fn a_file() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml")
+    rinch_core::test_program::manifest_dir().join("Cargo.toml")
 }
 
 fn record(picked: &Picked) -> impl FnOnce(Vec<rinch_core::file::LocalFile>) + 'static {

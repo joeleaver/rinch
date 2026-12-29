@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use rinch_spell::{HunspellChecker, Script, SkipRules, SpellChecker, misspelled, system};
 
 fn fixtures() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
+    rinch_core::test_program::manifest_dir().join("tests/fixtures")
 }
 
 #[test]

@@ -8,7 +8,7 @@
 #[test]
 fn the_release_tier_counts_match() {
     rinch_core::test_program::assert_release_tier_counts(
-        env!("CARGO_MANIFEST_DIR"),
+        ".",
         "../../.github/workflows/release.yml",
         "-p rinch --features gpu,video --lib",
     );
@@ -19,7 +19,7 @@ fn the_release_tier_counts_match() {
 #[test]
 fn the_release_tier_counts_match_for_surface_workers() {
     rinch_core::test_program::assert_release_tier_counts(
-        env!("CARGO_MANIFEST_DIR"),
+        ".",
         "../../.github/workflows/release.yml",
         "-p rinch --features gpu,video,surface-worker --lib",
     );

@@ -145,11 +145,14 @@ rinch-android = { path = "crates/rinch-android" }
 # And its hard stops drawn where they are (joeleaver/vello-fork#29, #3613): the
 # ramp marks each hard stop's place within its sample, so a gradient's colour
 # changes at the hard stop, not up to half a sample (1/1022 of the line) off.
-# Pinned at #29's merge into `rinch-patch` (865e6072), over #28's merge.
+# And its naga modules named relative to `OUT_DIR` (joeleaver/vello-fork#30,
+# #3946): the generated shader source is the same in every build folder, so a
+# shared compiler cache can hit for Vello and everything above it.
+# Pinned at #30's head (8f0e6603), one commit over `rinch-patch` (865e6072).
 # A dependency, not a [patch], so an app on rinch gets it with nothing to
 # copy; apps use `rinch::vello`. Pinned by rev so a push to the fork's branch
 # never changes rinch.
-vello = { git = "https://github.com/joeleaver/vello-fork", rev = "865e6072d888b0e30deb2afc0ae550d311cf312a" }
+vello = { git = "https://github.com/joeleaver/vello-fork", rev = "8f0e660305e11cdbbaf823450b54b331a9f610a5" }
 wgpu = "30"
 
 # Windowing and input: winit 0.31.0-beta.4 from joeleaver/winit-fork, branch
