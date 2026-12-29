@@ -8,6 +8,10 @@ use std::rc::Rc;
 
 use crate::events::{ClickContext, MouseButton, get_click_context};
 
+#[path = "drag_pointer.rs"]
+mod pointer;
+pub use pointer::{drag_follows_pointer, forget_press_pointer, note_press_pointer};
+
 /// How coordinates are delivered to the `on_move` callback.
 enum DragMode {
     /// Raw viewport pixel coordinates.
@@ -60,6 +64,9 @@ struct ActiveDrag {
     /// The button of the last reported press when the drag started: the only
     /// release [`finish_drag_for_button`] ends it on.
     armed_by: MouseButton,
+    /// The pointer of that press, where the backend names one: the only one
+    /// [`drag_follows_pointer`] lets drive the drag.
+    pointer: Option<u64>,
     /// The last coordinates delivered to `on_move`, in the drag's mode-specific
     /// coordinate space. `None` until the first move; `cancel()` then falls
     /// back to the start position mapped through the same mode.
@@ -446,6 +453,7 @@ impl Drag {
                 on_cancel: self.on_cancel,
                 start_context,
                 armed_by: LAST_PRESS_BUTTON.with(|b| b.get()),
+                pointer: pointer::last_press_pointer(),
                 last_pos: None,
                 forward_surface_events: self.forward_surface_events,
                 owner,

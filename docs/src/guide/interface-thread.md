@@ -137,8 +137,7 @@ GPU on every machine, also on one where it falls back to software.
 
 Everything else around a window works as with `App::run`: popups in windows of their own (`open_popup`,
 on Wayland), input methods, screen readers (Linux and the BSDs), dropped files,
-activation tokens, the tray and global hotkeys. (As with `App::run`,
-`a11y` does not work yet in a build that also has `system-tray` or `file-dialogs`.) Their callbacks run on the interface's thread, so they
+activation tokens, the tray and global hotkeys. Their callbacks run on the interface's thread, so they
 wait while it is stuck; a file dropped on a stuck window reaches the app when it runs again.
 
 **The software renderer** works, but has no presenter: its picture waits for the interface, and only

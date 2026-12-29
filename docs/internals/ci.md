@@ -273,10 +273,12 @@ writes the build's path into its output is compiled again in every new worktree,
 every crate above it. So no source uses `env!("CARGO_MANIFEST_DIR")`: a test asks at run time
 (`rinch_core::test_program::manifest_dir()`, which reads the variable cargo sets for the
 process), and `include_str!` takes a path relative to the file. The same job refuses the macro
-(`Workspace.baked_paths`; it reads the files the audit reads, well under a second). A build
-script names a generated file by `env!("OUT_DIR")` in the code it writes, never by its absolute
-path; the `clippy` job refuses that in any crate, dependencies included
-(`.github/scripts/generated_paths.py`, which reads the `OUT_DIR`s cargo reports). To find a crate that is compiled again in a second folder, build one commit in two
+(`Workspace.baked_paths`; it reads the files the audit reads, well under a second). It reads our
+sources only, so it cannot see a dependency's macro that expands to one: gungraun's do, and
+rinch-bench's benches hold the path. A build script names a generated file by `env!("OUT_DIR")`
+in the code it writes, never by its absolute path; the `clippy` job refuses that in any crate,
+dependencies included (`.github/scripts/generated_paths.py`, which reads the `OUT_DIR`s cargo
+reports). To find a crate that is compiled again in a second folder, build one commit in two
 worktrees and run `kache explain <crate>`: it names the input that differs, and "a dependency"
 means the cause is further down.
 
@@ -1094,14 +1096,14 @@ same before and after (as `<file>::<test>`), plus one `every_file_is_a_module` p
   (`exit_before_run_3015`, `embed_timer_due_during_mount_1032`, `embed_cross_thread`), re-runs
   its own binary (`start_without_display_2761`, `init_logging_1773`), runs a real app
   (`interface_thread_ends_3893`, which does both; `raw_input_stuck_3893`;
-  `interface_thread_services_3893`), or whose failure is the
+  `interface_thread_services_3893`; `a11y_bus_3930`), or whose failure is the
   process's exit (`video_sink_thread_exit`). Being named by `--test` in CI is not a reason.
 
 Shared helpers are modules of the program: `it/support/` (declared once in `it/support/mod.rs`
 and named from a module with `use crate::support::<it> as <name>;`, as one file loaded as two
 modules is clippy's `duplicate_mod`), and `main_thread/ui_thread.rs`. `tests/support/` keeps the
 files a merged program and a program of its own both use (`font_variants.rs`,
-`parallel_send.rs`) or two programs do (`private_x.rs`), reached with `#[path = "../support/…"]`; `fixtures/` stays where it was, so
+`parallel_send.rs`) or several programs do (`private_x.rs`, `a11y_desktop.rs`), reached with `#[path = "../support/…"]`; `fixtures/` stays where it was, so
 a module's `include_bytes!("../…")` became `"../../…"`. `every_file_is_a_module` in each
 `main.rs` (`rinch_core::test_program`) fails for a file under the program's directory
 that no `mod` line reaches, which cargo would otherwise skip without a word.

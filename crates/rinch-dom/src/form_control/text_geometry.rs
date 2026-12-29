@@ -269,15 +269,38 @@ pub fn field_caret_position(
     byte: usize,
     affinity: rinch_core::dom::CaretAffinity,
 ) -> (f32, f32) {
+    let (x, top, _) = field_caret_on_line(node, layout, scale, byte, affinity);
+    (x, top)
+}
+
+/// [`field_caret_position`] and the index of the line of `layout` the
+/// caret is drawn on (`0` for an empty layout), read from its byte and
+/// affinity ([`crate::text_query::line_index_of`]), never from where it
+/// stands (#3854): at a `line-height` of a few pixels the lines' boxes
+/// overlap, so neither the caret's midpoint nor its line's top names its
+/// line. Chrome 159 at 1.25x, a textarea in 20px/3px `"Rinch Axis Test",
+/// Inter` holding `aaa\nbbb` (`bbb` in Inter, whose taller content area
+/// reaches above line 0's), the caret after `bbb` on device rows 55..79;
+/// it was drawn on line 0's (51..75), the first line whose top equalled
+/// its line's.
+pub fn field_caret_on_line(
+    node: &Node,
+    layout: &parley::layout::Layout<peniko::Brush>,
+    scale: f32,
+    byte: usize,
+    affinity: rinch_core::dom::CaretAffinity,
+) -> (f32, f32, usize) {
     let (x, line_top) =
         crate::text_query::caret_position_for_offset_layout_with_affinity(layout, byte, affinity);
+    let index =
+        crate::text_query::line_index_of(layout, crate::text_query::LineOf::Caret(byte, affinity))
+            .unwrap_or(0);
     let primary = node
         .computed_style
         .normal_ascent_px()
         .map(|ascent| ascent.round() * scale);
     let top = layout
-        .lines()
-        .find(|line| crate::ifc::line_top(line) == line_top)
+        .get(index)
         .and_then(|line| {
             let baseline = line.metrics().baseline;
             match primary {
@@ -289,7 +312,7 @@ pub fn field_caret_position(
             }
         })
         .unwrap_or(line_top);
-    (x, top)
+    (x, top, index)
 }
 
 /// Where a text control's layout starts, `(x, y)` in logical px from its

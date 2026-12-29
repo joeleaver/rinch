@@ -92,10 +92,12 @@ impl TextBlock {
     }
 }
 
-/// An open inline-HTML mark tag.
+/// An open inline-HTML mark tag. `mark` is `None` for one that is read as no
+/// mark (an app's own `<span>`): it is kept only so that its end tag closes it
+/// and not an outer tag of the same name.
 struct HtmlMark {
     tag: &'static str,
-    mark: Mark,
+    mark: Option<Mark>,
     range: Range<usize>,
 }
 

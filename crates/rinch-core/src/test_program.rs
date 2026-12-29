@@ -23,7 +23,8 @@ use std::path::{Path, PathBuf};
 /// Asked at run time, of the `CARGO_MANIFEST_DIR` that `cargo test`, `cargo
 /// nextest` and `cargo run` set for the process, else the working directory,
 /// which is the package's for a test cargo runs: a binary started by hand is
-/// to be started there.
+/// to be started there, from a shell without the variable (one that inherited
+/// another package's reads that package).
 ///
 /// Never `env!("CARGO_MANIFEST_DIR")` instead. That writes the checkout's path
 /// into the program, so a compiler cache cannot share it between worktrees,

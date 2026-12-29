@@ -3,7 +3,8 @@
 use super::escape::*;
 use super::inline::Ctx;
 use crate::model::{Mark, Node};
-use crate::serialize::html::is_safe_css_color;
+use crate::schema::SpanAttrs;
+use crate::serialize::html::{is_safe_css_color, mark_span_attrs, span_tag};
 
 /// The marks of `node` written as Markdown runs (bold, italic, strike, link)
 /// and as HTML tags, each in schema order. `code` is written as the text itself.
@@ -18,6 +19,7 @@ pub(super) fn syntax_marks(node: &Node) -> (Vec<Mark>, Vec<Mark>) {
             "underline" | "highlight" | "text_color" | "subscript" | "superscript" => {
                 html.push(m.clone())
             }
+            _ if mark_span_attrs(m).is_some() => html.push(m.clone()),
             _ => {}
         }
     }
@@ -143,8 +145,19 @@ pub(in crate::serialize::markdown) fn open_mark(mark: &Mark) -> String {
         },
         "subscript" => "<sub>".to_string(),
         "superscript" => "<sup>".to_string(),
-        _ => String::new(),
+        // An app's own mark (`MarkSpan`).
+        _ => mark_span_attrs(mark).map_or(String::new(), |attrs| markdown_span_tag(&attrs)),
     }
+}
+
+/// The opening `<span>` of an app's own mark, on one line and safe in a table
+/// cell: a `|` in a value would split the row and a blank line would end the
+/// paragraph, inside the tag, so both are written as character references.
+fn markdown_span_tag(attrs: &SpanAttrs) -> String {
+    span_tag(attrs)
+        .replace('|', "&#124;")
+        .replace('\n', "&#10;")
+        .replace('\r', "&#13;")
 }
 
 /// A colour mark's `color`, trimmed.
@@ -167,6 +180,7 @@ pub(in crate::serialize::markdown) fn close_mark(mark: &Mark, ctx: Ctx) -> Strin
         "text_color" => "</span>".to_string(),
         "subscript" => "</sub>".to_string(),
         "superscript" => "</sup>".to_string(),
+        _ if mark_span_attrs(mark).is_some() => "</span>".to_string(),
         _ => String::new(),
     }
 }

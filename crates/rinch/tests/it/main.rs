@@ -43,6 +43,8 @@ mod debug_event_latency;
 #[cfg(all(feature = "testing", feature = "windowing"))]
 mod dropdown_menu_escape_hook_3458;
 #[cfg(feature = "windowing")]
+mod editor_app_marks_3892;
+#[cfg(feature = "windowing")]
 mod editor_html_roundtrip;
 #[cfg(all(feature = "testing", feature = "windowing"))]
 mod editor_tab_focus_3455;
@@ -116,6 +118,8 @@ mod gpu_paint_decorations_2396;
 mod gpu_registered_rgba_same_frame_2857;
 #[cfg(feature = "gpu-renderer")]
 mod gpu_rounded_corners_2321;
+#[cfg(feature = "gpu-renderer")]
+mod gpu_selected_image_3853;
 #[cfg(feature = "gpu-renderer")]
 mod gpu_soft_hyphen_2614;
 #[cfg(feature = "gpu-renderer")]

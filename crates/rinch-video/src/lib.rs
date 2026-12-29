@@ -242,6 +242,11 @@ pub(crate) fn poll_as_needed(player: &VideoPlayer) {
 }
 
 fn add_active_player(player: VideoPlayer) {
+    // No loop polls in a browser, whose players report by events. What a
+    // backend shows only when polled (that there is no player) is shown now.
+    #[cfg(target_arch = "wasm32")]
+    player.poll();
+
     ACTIVE_PLAYERS.with(|list| {
         let mut list = list.borrow_mut();
         // Avoid duplicates (compare by Rc pointer identity)
@@ -287,9 +292,9 @@ pub fn poll_active_players() {
     for player in &players {
         player.poll();
     }
-    // Remove players that have ended (EOF) or have nothing to report, and any whose signals a `poll()`
-    // above tore down (a state change can flush an effect that unmounts the
-    // component showing the video).
+    // Remove players that have ended (EOF) or have nothing to report, and any
+    // whose signals a `poll()` above tore down (a state change can flush an
+    // effect that unmounts the component showing the video).
     ACTIVE_PLAYERS.with(|list| {
         let mut list = list.borrow_mut();
         list.retain(|p| {

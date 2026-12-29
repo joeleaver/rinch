@@ -132,6 +132,8 @@ wasm-bindgen-futures = "0.4"
 rinch-http = { workspace = true }
 # HTTP, storage and timers inside a worker (tests/it/document/worker_services_3896.rs).
 rinch-storage = { workspace = true }
+# The browser's video player (tests/it/document/video_after_end_3949.rs).
+rinch-video = { workspace = true }
 # The freeze fixture (rv6_frozen_keys) forges a peer's oversized-table update through
 # the collab adapter's test seam rather than linking yrs here.
 rinch-editor-collab = { workspace = true, features = ["test-util"] }
@@ -141,7 +143,7 @@ rinch-editor-collab = { workspace = true, features = ["test-util"] }
 # image loader answered with. A same-origin `<iframe>` whose permissions policy
 # refuses `clipboard-write` (tests/clipboard_copy_then.rs, #1780). A
 # `BroadcastChannel` (tests/it/document/worker_1772.rs).
-web-sys = { version = "0.3", features = ["DragEventInit", "FilePropertyBag", "HtmlImageElement", "HtmlIFrameElement", "Clipboard", "BroadcastChannel", "Worker", "MessageEvent", "console"] }
+web-sys = { version = "0.3", features = ["DragEventInit", "FilePropertyBag", "HtmlImageElement", "HtmlIFrameElement", "HtmlMediaElement", "Clipboard", "BroadcastChannel", "Worker", "MessageEvent", "console"] }
 # `rinch::worker` in a real browser (tests/it/document/worker_1772.rs). The browser's
 # message dialogs (tests/it/document/confirm_dialog_1773.rs) need no feature on wasm32
 # (#1821): `file-dialogs` stays off here so that test pins it.

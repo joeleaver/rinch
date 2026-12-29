@@ -27,6 +27,7 @@ impl RinchApp {
             #[cfg(software_shell)]
             pixels_log: Default::default(),
             cursor_pos: None,
+            press_pointer: Default::default(),
             scrollbar_drag: None,
             range_drag: None,
             pending_drag: None,
@@ -89,6 +90,10 @@ impl RinchApp {
             focused_input_node_id: None,
             pending_text_selection: std::collections::HashMap::new(),
             focused_input_preedit: None,
+            #[cfg(any(feature = "windowing", feature = "embed", test))]
+            ime_restart: false,
+            #[cfg(feature = "windowing")]
+            ime_echo: None,
             input_vertical_goal: None,
             text_keymap: TextKeymap::host(),
             input_caret_generation: std::cell::Cell::new(0),

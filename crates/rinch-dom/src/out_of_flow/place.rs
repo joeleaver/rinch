@@ -3,7 +3,7 @@
 //! ([`place_absolute`], [`place_fixed`]), and placing it again after the
 //! layout's late position writes and after a scroll.
 
-use super::static_position::{is_box_ancestor, place_fixed_static, static_location};
+use super::static_position::{is_box_ancestor, layout_parent, place_fixed_static, static_location};
 use super::{ContainingBox, OutOfFlowKind, chain_end, out_of_flow_kind};
 use crate::RinchDocument;
 use crate::computed_style::DisplayValue;
@@ -279,7 +279,12 @@ fn replace(tree: &mut NodeTree, node_id: RawNodeId, kind: OutOfFlowKind) -> bool
     else {
         return false;
     };
-    let location = (taffy.location.x, taffy.location.y);
+    // Taffy knows nothing of the `vertical-align` of a cell the box stands in,
+    // which moves its static position with the cell's other content (#3935).
+    let shift = layout_parent(tree, node_id)
+        .and_then(|p| tree.get_live(p))
+        .map_or(0.0, RinchDocument::cell_kids_shift);
+    let location = (taffy.location.x, taffy.location.y + shift);
     let (x, y) = if kind == OutOfFlowKind::Fixed {
         let (x, y) = place_fixed_static(tree, node_id, location);
         (x.unwrap_or(at.0), y.unwrap_or(at.1))
@@ -306,14 +311,16 @@ fn replace(tree: &mut NodeTree, node_id: RawNodeId, kind: OutOfFlowKind) -> bool
 /// `read_layout_results` places a box as it reads it, from its ancestors'
 /// layouts — but some things on its chain are written **later**: an
 /// anonymous block box's own read-back, the position an inline formatting
-/// context gives an atomic inline (`inline-block`), and a scroll offset the
-/// post-layout clamp pulls in. Each of those three writers says when it
+/// context gives an atomic inline (`inline-block`), where a table cell's
+/// `vertical-align` puts its content, and a scroll offset the
+/// post-layout clamp pulls in. Each of those four writers says when it
 /// actually moved something (`OutOfFlowState::abs_late_moves`); a layout in which
 /// none did — nearly every relayout — has every box where the read-back put
 /// it and looks at none here. Otherwise every placed box is compared, and one
-/// whose chain did not move is not written. Run once, after all three, in
-/// the order the boxes were read — parents first, so a box inside another
-/// placed box sees it where it ends up.
+/// whose chain did not move is not written. Run after the first three, so
+/// that the clamp measures the boxes where they are painted (#3935), and
+/// again after the clamp, in the order the boxes were read — parents first,
+/// so a box inside another placed box sees it where it ends up.
 ///
 /// `resolve_layout`'s text-only path (`!layout_dirty`) calls this as well:
 /// it rebuilds dirty inline layouts, which is the second writer, with no

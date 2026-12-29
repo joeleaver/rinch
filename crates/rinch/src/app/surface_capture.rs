@@ -32,6 +32,9 @@ impl RinchApp {
         #[cfg(feature = "windowing")]
         crate::editor::end_drag(self.input_doc());
         let released = self.release_press_gestures(vp_w, vp_h, pressing);
+        if pressing.is_none() {
+            self.forget_press_pointers();
+        }
         // Every build: `handle_event` calls this with or without `windowing`
         // (embed, Android), and the pointer-capture drag lives in rinch-core.
         rinch_core::heal_missed_release() | released

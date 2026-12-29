@@ -482,7 +482,9 @@ X11, Windows and macOS; on Wayland the drag still follows a pointer with no
 button held until one of them (a native context menu that takes a grab without
 blurring the window leaves exactly that). Because the shell folds a desktop
 touch contact into a left press, a second finger's press ends a drag the first
-finger is making, as a second finger's drag already does on rinch-web. Every
+finger is making, as a second finger's drag already does on rinch-web. Its
+moves, its lift and its cancel do not (see "A gesture follows the pointer that
+pressed" below). Every
 heal is document-scoped like the rest of the drag — another document's idle
 pointer, press or blur
 cannot tear down this one's live drag. Pins: `app/tests/missed_release_381_tests.rs`.
@@ -499,12 +501,38 @@ unrelated click's release **dropped** a stranded element drag on whatever
 target it was last over, and a stranded thumb or selection went on scrolling or
 extending until some release arrived. The press heal and a `PointerCancel` share
 `release_press_gestures`; they differ in the pointer-capture drag (the heal is
-document-scoped, `PointerCancel` calls the unscoped `Drag::cancel`) and in
-`:active` (the heal does not clear it: after a press the new press sets its
-own, but after a blur nothing does, so `:active` stays on the element the
-stranded press was on until the next left release — pre-existing, as before #1028).
+document-scoped, a `PointerCancel` that names no pointer calls the unscoped
+`Drag::cancel`) and in `:active` (the heal does not clear it: after a press the
+new press sets its own, but after a blur nothing does, so `:active` stays on the
+element the stranded press was on until the next left release — pre-existing, as
+before #1028). A `PointerCancel` that **names** its pointer (desktop: winit's
+`PointerLeft` for a touch with no release before it, a rejected palm or a
+compositor gesture; `RinchApp::cancel_named_pointer`) is between the two:
+document-scoped like the heal, clears `:active` like a cancel, and ends only
+what that pointer holds. winit sends the same `PointerLeft` after an ordinary
+lift; the shell drops that one, since the finger is up already.
 The blur trade-off above applies to
-all of them. Pins: `app/tests/missed_release_1028_tests.rs`.
+all of them. Pins: `app/tests/missed_release_1028_tests.rs`,
+`shell/rinch_runtime/touch_cancel_tests.rs`.
+
+**A gesture follows the pointer that pressed** (`app/press_pointer.rs`). There is
+one set of document gestures, not one per finger, and the desktop shell names the
+pointer of every event (`render_surface::set_current_pointer`: the mouse, a pen,
+each finger). The last left press's pointer owns the press gestures (element drag,
+scrollbar, range, the text, field and editor drag-selects, a click waiting for its
+release, `:active`), and a `Drag` belongs to the pointer whose press armed it, of
+any button (`rinch_core::note_press_pointer`, `drag_follows_pointer`). Another
+pointer's move, release or cancel leaves them alone; it reaches the render surface
+that pointer holds, and `data-onmousemove` / `data-onmouseup`, and nothing else:
+no hover while the gesture lasts. The OS's "no mouse button held" (#381) ends only
+the mouse's. Another pointer's left **press** still ends them and takes over. So
+with a finger resting on the page, a second finger's drag is its own. Before, the
+resting finger's travel drove that drag and its lift committed it there. A field
+drag-select autoscrolls to its own pointer (`press_pointer_pos`), as `cursor_pos` is
+any pointer's last. The owner is forgotten when it comes up, so a `Drag` started
+later with nothing held is anyone's. An event that names no pointer (Android, whose
+recognizer reports one touch; embed; the debug server) may be anyone's too, and so
+may a gesture whose press named none. Pins: `app/tests/second_finger_tests.rs`.
 
 **A gesture ends on the release of the button that started it** (#1087). The
 `MouseUp` arm ends the left-armed gestures — an element drag (dropped, or
@@ -1041,7 +1069,7 @@ Windows send `PointerLeft` with a button held: it is applied once nothing
 holds the pointer (the release, or the heal of a missed one), unless a move
 inside the window came first. Chrome applies it at the release too. Before, only the tooltip went, and
 `:hover` stayed set until the pointer came back. A touch's `PointerLeft` is
-still a cancelled press, not this. Web: a `pointerout` whose `relatedTarget` is
+still a cancelled press (in a surface and in the document), not this. Web: a `pointerout` whose `relatedTarget` is
 `null` with `pointerType` `mouse` (the pointer went to nothing in this
 document: out of the window, or into a frame) runs the same chain update with
 no target; the browser clears CSS `:hover` itself. A `pointerout` to another

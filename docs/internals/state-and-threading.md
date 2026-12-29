@@ -646,12 +646,24 @@ would make it refuse the server's answer). The native worker writes the chosen
 protocol into the `Backend`'s `Arc<Mutex<String>>` before it emits `Open`; the
 web backend reads `WebSocket.protocol`. Headers exist on native only (a
 `#[cfg]`'d method), appended (a repeated name is sent twice), the handshake's
-own refused; the worker connects with `connect_with_config(.., 0)` because
-tungstenite's `connect` follows up to 3 redirects and copies every header to
-the `Location` target (`wss` to `ws` included), which a browser never does. tungstenite fails a handshake whose server chose none of
+own refused; the worker follows no redirect, where tungstenite's `connect` follows up to 3
+and copies every header to the `Location` target (`wss` to `ws` included),
+which a browser never does. tungstenite fails a handshake whose server chose none of
 the offered protocols, where a browser opens; pinned in
 `rinch-ws/tests/it/subprotocols_1773.rs`. Web pins: `web_subprotocols_1773.rs`,
 whose live half runs only when built with `RINCH_WS_TEST_URL` (CI sets none).
+
+The native connection is made in `rinch-ws/src/native/net.rs`, not by
+tungstenite's `connect`: TLS names its crypto provider there (#3940,
+`dependencies.md`, "TLS and its crypto provider"), and the TCP stream is wrapped
+in `Steady`, which makes a read or write that a signal interrupted again
+(#3884). Such a read used to end the connection as a protocol error. It takes no
+signal handler: on Linux a socket read with a time limit, which the worker's
+50 ms polls are, is interrupted whenever the process is stopped and goes on
+(Ctrl+Z, a debugger, a frozen container). While it polls, a read that has lasted its 50
+ms already returns as if nothing had come, so that signals without end do not
+keep queued sends waiting. Pins: `rinch-ws/src/native/tests.rs`,
+`rinch-ws/tests/it/interrupted_3884.rs` (a child process, stopped and let go on).
 
 `WsHandle::drop` unregisters the connection's callbacks from the thread-local
 `HANDLERS` table with `try_with`, and drops them after the borrow ends (#1952).
@@ -768,42 +780,74 @@ refused, and an app leaves it out with `is_worker()`.
   is called outside the lock. The end is told by a drop guard, so a panic there is
   an error and not a wait for ever.
 - **A request's limits** (#3937: `redirects`, `timeout`, `max_response_bytes`,
-  `public_addresses_only`). A request with none takes the code path it always
-  took. `public_addresses_only` is a security boundary: read
-  `rinch-http/src/address.rs` and `src/native/dial.rs` whole before changing
-  either, and `ureq`'s changes before raising the end of its version range (both
-  rest on `ureq::unversioned`). Run the crate's tests with the first and the
-  last version of the range (`cargo update -p ureq --precise …`).
-  - *Native*, `src/native/limited.rs`: redirects are followed there, one `ureq`
-    request per step with `max_redirects(0)`, on the same agents, so the cookies
-    are shared (a jar cannot be copied: it does not tell a cookie's host).
-    Each address is parsed first, because `ureq`'s jar panics on one that `url`
-    refuses (`http://1.2.3.256/`). A request without limits has its own
-    address parsed too, but still panics on one in a `Location` (#3941):
-    `ureq` reads the next address's cookies before it calls our resolver or
-    connector, and its middleware runs once, not per redirect.
+  `public_addresses_only`). Natively every request takes
+  the same path, with limits or without. `public_addresses_only` is a security
+  boundary: read `rinch-http/src/address.rs` and `src/native/dial.rs` whole
+  before changing either, and `ureq`'s changes before raising the end of its
+  version range (both rest on `ureq::unversioned`). Run the crate's tests with
+  the first and the last version of the range (`cargo update -p ureq --precise
+  …`). TLS names its crypto provider: `dependencies.md`, "TLS and its crypto
+  provider".
+  - *Native*, `src/native/exchange.rs`: redirects are followed there, one `ureq`
+    request per step (the agents have `max_redirects(0)`), on the same agents,
+    so the cookies are shared (a jar cannot be copied: it does not tell a
+    cookie's host). Each address is parsed first, because `ureq`'s jar panics on
+    one that `url` refuses (`http://1.2.3.256/`, #3941). Left to `ureq`, a
+    `Location` could not be: it reads the next address's cookies before it calls
+    our resolver or connector, and its middleware runs once, not per redirect.
+    A `Location` may hold raw bytes: those outside ASCII are percent-encoded,
+    UTF-8 or not, as Chrome does. An empty one, or only a fragment, is the same
+    address again (the Fetch standard; Chrome takes an empty one for an answer).
+    What is wrong with it is `Network`, never `InvalidRequest`.
+    The body of a redirect is read if it is short (16 KiB and half a second at
+    most, `dial::until`), so that its connection is used again. A request gets settings of its own only if it needs them: one
+    that has them does not keep its TLS session for the next.
+  - *What a request without `timeout` has* (#3889, `Patience` in `times.rs`): 30
+    seconds to look a name up, 30 to connect, 300 for each wait after that, and
+    no total; no size limit either (#3885: `Body::read_to_vec` stops at 10 MB,
+    `into_reader` does not). `ureq` gets no time limit of its own. Its
+    `timeout_per_read` is missing in 3.2 to 3.4, and setting it per request
+    makes the request "request level", which `dial.rs` took for lost limits. TLS
+    counts as connecting: `Connected`, outside the TLS layer, ends that time
+    with the first thing sent, because `ureq` 3.2 begins the handshake only
+    then. The errors are `Network` before the head and `Body` after, never
+    `TimedOut`. "Sent" is what the system has taken: the last of an upload may
+    still be on its way when the wait for the answer begins.
+  - *An upload that stops.* A Unix `write` with `SO_SNDTIMEO` takes what there is
+    room for, waits its whole limit for the rest, and answers with the part it
+    took; the next one does the same once more, since a waiting writer is
+    woken only when a third of the buffer is free. Taking such an answer for
+    progress made 300 seconds 900. So a write waits a twentieth of the silence
+    (`LOOKS`) and the silence is counted in `OwnStream`. `poll` would not do: it
+    too reports room only from a third on, and so would end an upload that still
+    moves. On Windows a send waits for all of it and its connection is of no use
+    after a timeout, so there it has the whole silence at once. A silence is
+    remembered (`silent`): `rustls` tries a failed write again and tells
+    nobody of the first.
   - `dial.rs` is the agent's resolver and connector. A thread-local says how the
     request running on this thread connects (`Agent::run` resolves and connects
-    on its caller's thread). With a time limit or public addresses only it is a
-    TCP connection of our own: the check stands right before the connect, on
-    the address connected to; each read and write waits until an absolute
-    deadline, where `ureq` passes a span that TLS starts anew for every read;
-    and it never enters the pool, nor is one taken from it (`max_idle_age(0)`,
-    `is_open() == false`; `ureq` drops the idle connections to that host it
-    passes over, so the next ordinary request makes a new one). A request with its own configuration but no
-    thread-local fails: its limits were lost.
+    on its caller's thread); a request without it fails, since its limits were
+    lost. Every TCP connection is our own (`OwnTcp`, `OwnStream`). With a time
+    limit each read and write waits until an absolute deadline, where `ureq`
+    passes a span that TLS starts anew for every read. For public addresses
+    only, the check stands right before the connect, on the address connected
+    to. With either, the connection never enters the pool, nor is one taken from
+    it (`max_idle_age(0)`, `is_open() == false`; `ureq` drops the idle
+    connections to that host it passes over, so the next ordinary request makes
+    a new one).
   - A public address of this machine, or in its own IPv6 /64, is refused as
     well (`is_nearby`): connecting a UDP socket, which sends nothing, tells the
     source address the system would use. No answer means no connection. An IPv4
     address inside the IPv6 one (`ipv4_inside`) is asked about as well; there
     "no route" means yes, since a machine has a way to its own addresses.
   - The name lookup runs on a helper thread, left behind at the deadline.
-  - Dropping a stream ends such a request's wait (`interrupt.rs`): the
+  - Dropping a stream ends any request's wait (`interrupt.rs`): the
     lookup's by a message, and on the connection, TLS included, by
-    `shutdown`. A connect in progress cannot be ended: it stops at the
-    deadline or when the system gives up (about two minutes on Linux), and
-    the thread with it. A request with only the other two limits has the
-    built-in 60 seconds, as one without.
+    `shutdown`. A connect in progress cannot be ended: it stops after its 30
+    seconds, at the deadline, or when the system gives up (about two minutes on
+    Linux), and the thread with it. A pooled connection serves one request after
+    another, so `Socket` counts its users: a stream that is over and dropped
+    late must not shut down the request that has the connection now.
   - `test_net.rs` gives the unit tests names and public addresses. It is
     `cfg(test)` of this crate, so no app's build can have it.
   - *Web*, `src/wasm/limits.rs`: any limit takes the streaming path. Redirects
@@ -828,7 +872,9 @@ Pins: `rinch-web/tests/it/document/worker_services_3896.rs` and
 `worker_start_tasks_3896.rs` (the real loader, on glue given an `async` start
 function), `rinch-storage/tests/idb_worker.rs`,
 `rinch-http/tests/it/stream_3896.rs`; the limits in
-`rinch-http/tests/it/limits_3937.rs`, `src/native/tests.rs`,
+`rinch-http/tests/it/limits_3937.rs`, `src/native/tests.rs`, what a request
+without them has in `src/native/tests/defaults.rs` (short waits through
+`test_net::set_patience`),
 `src/address/tests.rs` and `rinch-web/tests/it/document/http_limits_3937.rs`.
 
 ## App callbacks run untracked (#285, #931, #943)

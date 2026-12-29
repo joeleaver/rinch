@@ -19,6 +19,8 @@ Load-bearing dependency facts (detail and history in `docs/internals/dependencie
 - **tiny-skia 0.12.0 from `joeleaver/tiny-skia-fork` at a pinned rev** in `rinch-dom` (#3314, masks with an origin, so clip masks are clip-sized; a dependency, not a patch). resvg and sctk-adwaita keep crates.io's copy; no type crosses between the two. See `docs/internals/dependencies.md` "tiny-skia Fork".
 - **webrtc-rs 0.21.1 (`webrtc` and `rtc`) from `joeleaver/webrtc-fork` at a pinned rev**, whose `rtc` submodule is `joeleaver/rtc-fork` (#3267, a stopped transceiver on port 0; a dependency, not a patch). Both lines name the same repository and rev, so there is one `rtc`. See `docs/internals/dependencies.md` "webrtc-rs Forks".
 
+- **`ureq` 3.2 to 3.6 and `tungstenite` 0.24 on `rustls` 0.23 with `ring` as the one crypto provider** (#3940). No crate may turn on `rustls`' `aws-lc-rs`, which `ureq`'s default features do from 3.6 on. See "TLS and its crypto provider".
+
 ## Project Overview
 
 Rinch is a lightweight cross-platform GUI library for Rust, built on rinch-dom, Taffy, Parley, and dual rendering backends (Vello for GPU, tiny-skia for software). The goal is to provide a reactive GUI framework using HTML/CSS for layout.
@@ -2320,6 +2322,38 @@ new upstream revs: rtc-fork first, then webrtc-fork with the gitlink moved. The 
 pins the port-0 behaviour end to end, offer and answer, and
 `media_loopback::native_media_end_to_end` an inactive section coming back to sendrecv.
 
+## TLS and its crypto provider
+
+`rustls` does its cryptography through a *provider*, `ring` or `aws-lc-rs`. A library that
+does not name one gets the one of the process, else the only one in the build; with none or
+two in the build `rustls` panics. `ureq` turned on `ring` up to 3.5 and turns on `aws-lc-rs`
+from 3.6, so `rinch-ws`, which had `ring`, would have panicked on every `wss://` (#3940).
+
+- **Every rinch crate uses `ring`,** and names it: `crypto_provider()` in
+  `rinch-http/src/native.rs` and in `rinch-ws/src/native/net.rs`, `agent()` in
+  `rinch-tabler-icons/build.rs`; `rinch-rtc` chooses it per connection (`crypto-ring`, `rtc.md`).
+- **The app's comes first.** One it installed for the process
+  (`CryptoProvider::install_default`) is used by `rinch-http` and `rinch-ws`; neither ever
+  installs one. `rinch-http` asks when it makes its agent, with the first request.
+- **An app may have both in its build,** through another library: since each crate names its
+  provider, nothing is left to choose.
+- `ureq` and `rustls` are taken with `default-features = false`. Check after a bump:
+  `cargo tree --workspace --target all -e all -i aws-lc-rs` must find no such package, and
+  `cargo tree --workspace --target all -i ring` shows who uses `ring`.
+- The tests turn on `rustls`' `custom-provider`, with which it chooses nothing by itself:
+  whatever forgets to name its provider panics there, as in an app with two.
+
+**Why `ring` and not `aws-lc-rs`.** `rinch-rtc` and the fork under it are on `ring` already, so
+the other one would mean two in every app with calls, or moving all of it. It is also larger: a
+release program that makes one `https://` request with `ureq` 3.6.1 is 2,933,000 bytes with
+`ring` and 5,065,448 with `aws-lc-rs` (stripped, Linux x86-64, 2026-12-28), and builds in 22 s
+instead of 29. Both compile C for each target; `aws-lc-sys` is a 69 MB source package. Both
+have licences that allow any use (`ring`: Apache-2.0 and ISC; `aws-lc-sys` adds MIT and
+BSD-3-Clause parts). **What it costs:** no
+post-quantum key exchange, for which `rustls` 0.23.48 deprecates its `ring` module (hence the
+`allow(deprecated)`); `rustls` 0.24 moves the providers into crates of their own, which is the
+time to look at this again. Until then an app that needs one installs `aws-lc-rs`.
+
 ## yrs Fork
 
 **Carried since 2026-12-15** (for #3485). `rinch-editor-collab` depends on yrs 0.28.2 (the
@@ -2400,8 +2434,9 @@ release that has made both walks iterative drops the commit. Commit 2 is a const
 
 The accessibility tree (`docs/design/accessibility-tree.md`, #2737) and the editor's tree
 use **accesskit 0.24** (`rinch-editor-core`, `rinch`, `rinch-a11y`), with **accesskit_unix
-0.22** as rinch's Linux adapter (AT-SPI over D-Bus) and **accesskit_consumer 0.37**, the
-version accesskit_unix itself builds on, in `rinch-a11y`'s tests only: they apply each
+0.22** (0.22.1 at least) as rinch's Linux adapter (AT-SPI over D-Bus), always on its `tokio`
+feature (`accessibility.md`, "zbus and tokio"), and **accesskit_consumer 0.38**, the
+version accesskit_unix itself builds on, in `rinch-a11y`'s and `rinch`'s tests only: they apply each
 update to a consumer `Tree`, as a platform adapter does, and assert on what it holds. All
 three come from crates.io and must move together: a consumer of another major reads a
 different `TreeUpdate`. `accesskit_winit` is not used, since it binds winit 0.30 and

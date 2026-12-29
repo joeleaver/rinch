@@ -707,6 +707,7 @@ padding box, and the tile repeats under the border.
 Enable with: `features = ["image-network"]`
 
 This adds HTTP(S) URL support using `ureq`. Non-URL paths fall back to local file loading.
+An image from a server may have up to 100 MB; a larger one fails to load.
 
 ```rust
 // With image-network feature enabled, URLs work in src:

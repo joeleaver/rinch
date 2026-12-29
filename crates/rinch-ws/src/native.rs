@@ -14,12 +14,13 @@
 //! timeout (`POLL_INTERVAL`) bounds how long a queued send waits before it goes
 //! out — a small latency/wakeup trade-off, not a correctness issue.
 //!
-//! `wss://` is supported via `tungstenite`'s `rustls-tls-webpki-roots` feature,
-//! reusing the `rustls` stack already present in the tree (via `rinch-http`'s
-//! `ureq`).
+//! The connection itself, with TLS for `wss://`, is made in `native/net.rs`.
+
+mod net;
+#[cfg(test)]
+mod tests;
 
 use std::io;
-use std::net::TcpStream;
 use std::sync::mpsc::{self, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -28,7 +29,7 @@ use tungstenite::client::IntoClientRequest;
 use tungstenite::handshake::client::Request;
 use tungstenite::http::{HeaderName, HeaderValue};
 use tungstenite::stream::MaybeTlsStream;
-use tungstenite::{Error as TungError, Message, WebSocket};
+use tungstenite::{Error as TungError, Message};
 
 use rinch_core::HostThread;
 
@@ -172,10 +173,7 @@ fn emit(conn: Conn, event: WsEvent) {
 fn run(request: Request, conn: Conn, cmd_rx: mpsc::Receiver<Cmd>, chosen: Arc<Mutex<String>>) {
     // tungstenite has already refused a chosen subprotocol that was not offered
     // — and, unlike a browser, offered subprotocols the server chose none of.
-    // No redirects (`max_redirects` 0): a browser never follows one for a
-    // WebSocket, and tungstenite would copy every header — an
-    // `Authorization` included — to the `Location` target, `wss` to `ws`.
-    let (mut socket, resp) = match tungstenite::client::connect_with_config(request, None, 0) {
+    let (mut socket, resp) = match net::open(request) {
         Ok(ok) => ok,
         Err(e) => {
             // Error, then an abnormal close, as a browser reports a failed
@@ -202,7 +200,7 @@ fn run(request: Request, conn: Conn, cmd_rx: mpsc::Receiver<Cmd>, chosen: Arc<Mu
     }
 
     // Bound how long `read()` blocks so the same thread can also service sends.
-    set_read_timeout(&mut socket, Some(POLL_INTERVAL));
+    set_read_wait(&mut socket, POLL_INTERVAL);
 
     emit(conn, WsEvent::Open);
 
@@ -335,15 +333,11 @@ fn is_would_block(e: &io::Error) -> bool {
     )
 }
 
-/// Set the read timeout on the underlying `TcpStream`, reaching through TLS.
-fn set_read_timeout(socket: &mut WebSocket<MaybeTlsStream<TcpStream>>, dur: Option<Duration>) {
+/// Let a read wait for `wait` at most, also under TLS.
+fn set_read_wait(socket: &mut net::Socket, wait: Duration) {
     match socket.get_mut() {
-        MaybeTlsStream::Plain(s) => {
-            let _ = s.set_read_timeout(dur);
-        }
-        MaybeTlsStream::Rustls(s) => {
-            let _ = s.sock.set_read_timeout(dur);
-        }
+        MaybeTlsStream::Plain(s) => s.set_read_wait(wait),
+        MaybeTlsStream::Rustls(s) => s.sock.set_read_wait(wait),
         // `MaybeTlsStream` is `#[non_exhaustive]`; other TLS backends are not
         // compiled in for this crate.
         _ => {}

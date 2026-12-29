@@ -451,7 +451,11 @@ another rinch document on the same thread — a DevTools window, a second
 embedded `RinchContext`), so there is no trustworthy position to commit. On a
 touch screen it can also be a second finger: rinch-web dispatches a second
 finger's press, and a drag it arms cancels the first finger's while that finger
-is still down — there is one drag at a time, not one per finger. Keep teardown
+is still down — there is one drag at a time, not one per finger. On desktop any
+press of the second finger does that, but a finger that was already resting on the
+window neither moves the drag nor ends it: a drag follows the finger that started
+it. A touch the system takes away (a rejected palm, a compositor gesture) ends its
+drag through `on_cancel`. Keep teardown
 in `on_cancel` and it runs on every ending but a commit — and an unmount of
 the component that armed the drag, which drops it without calling back.
 

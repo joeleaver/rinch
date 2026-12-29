@@ -53,6 +53,8 @@ mod dom_drag;
 mod dom_file_drop;
 mod drag_auto_scroll;
 #[cfg(feature = "windowing")]
+mod editor_composition_end;
+#[cfg(feature = "windowing")]
 mod editor_file_drop;
 #[cfg(feature = "windowing")]
 mod editor_hit;
@@ -83,6 +85,7 @@ mod outside_press;
 mod pointer_move;
 mod pointer_press;
 mod pointer_release;
+mod press_pointer;
 mod press_targets;
 pub(crate) mod released_buttons;
 mod repeat_press;

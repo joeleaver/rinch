@@ -37,7 +37,10 @@ impl RinchApp {
         // itself (`finish_drag_for_button`). The release still reaches
         // `data-onmouseup` above and a focused render surface below,
         // which are told which button it was.
-        let primary = button == MouseButton::Left;
+        // Likewise another finger's lift is not the end of a gesture this
+        // one's press began, nor of a `Drag` it armed (`press_pointer`).
+        let primary = button == MouseButton::Left && self.event_is_the_press_pointers();
+        let ends_drag = Self::event_is_the_drag_pointers();
         // A double click's second release (#3341), read before the
         // drags below end: a press that became a drag is no click.
         let dblclick_press = if primary {
@@ -54,7 +57,8 @@ impl RinchApp {
 
         // ── Drag-and-drop: complete or cancel ─────────────────────
         if !primary {
-            // A chord: the element drag, pending or active, stays live.
+            // A chord, or another pointer's release: the element drag,
+            // pending or active, stays live.
         } else if let Some(pending) = self.pending_drag.take() {
             // Threshold was never crossed: the press's own work (focus, the
             // caret) at the press point, and the click of this release.
@@ -184,7 +188,9 @@ impl RinchApp {
             }
         }
 
-        rinch_core::finish_drag_for_button(x, y, Self::core_button(button));
+        if ends_drag {
+            rinch_core::finish_drag_for_button(x, y, Self::core_button(button));
+        }
         if primary {
             self.scrollbar_drag = None;
             self.release_range_drag();

@@ -2,7 +2,12 @@
 
 use super::*;
 
-fn cell(schema: &Schema, header: bool, blocks: Vec<Node>, span: Option<(i64, i64)>) -> Node {
+pub(super) fn cell(
+    schema: &Schema,
+    header: bool,
+    blocks: Vec<Node>,
+    span: Option<(i64, i64)>,
+) -> Node {
     let mut attrs = Attrs::new();
     if let Some((c, r)) = span {
         if c != 1 {
@@ -20,7 +25,7 @@ fn cell(schema: &Schema, header: bool, blocks: Vec<Node>, span: Option<(i64, i64
     node(schema, name, attrs, blocks)
 }
 
-fn text_cell(schema: &Schema, header: bool, text: &str) -> Node {
+pub(super) fn text_cell(schema: &Schema, header: bool, text: &str) -> Node {
     let inline = if text.is_empty() {
         vec![]
     } else {
@@ -29,11 +34,11 @@ fn text_cell(schema: &Schema, header: bool, text: &str) -> Node {
     cell(schema, header, vec![para(schema, inline)], None)
 }
 
-fn row(schema: &Schema, cells: Vec<Node>) -> Node {
+pub(super) fn row(schema: &Schema, cells: Vec<Node>) -> Node {
     node(schema, "table_row", Attrs::new(), cells)
 }
 
-fn table(schema: &Schema, rows: Vec<Node>) -> Node {
+pub(super) fn table(schema: &Schema, rows: Vec<Node>) -> Node {
     node(schema, "table", Attrs::new(), rows)
 }
 

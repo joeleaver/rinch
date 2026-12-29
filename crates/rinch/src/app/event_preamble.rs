@@ -1,23 +1,28 @@
 //! The preamble of `handle_event_inner`: the work every event gets before
 //! it is routed by kind, and the interceptors that can consume it there.
 
+use super::event_dispatch::EventCx;
 use super::*;
 
 impl RinchApp {
     /// What `handle_event_inner` does with every event before routing it
     /// by kind: pointer lock, a deferred drag layout, the text menu's and
     /// an OS file drag's lifetimes, parked focus work, the missed-release
-    /// heal, the `title` tooltip, an open `<select>` popup and the runtime
+    /// heal, an editor's composition, the `title` tooltip, an open `<select>` popup and the runtime
     /// popups and text menu that intercept input. Answers whether the event
     /// was consumed here, in which case it goes no further.
     pub(super) fn event_preamble(
         &mut self,
         event: &PlatformEvent,
-        window_size: (u32, u32),
-        scale_factor: f64,
+        cx: EventCx,
         actions: &mut Vec<AppAction>,
     ) -> bool {
-        let (vp_w, vp_h) = Self::layout_viewport(window_size, scale_factor);
+        let EventCx {
+            vp_w,
+            vp_h,
+            window_size,
+            scale_factor,
+        } = cx;
         // A fresh press drops any stale record of its key among the app-wide
         // key listeners, before anything below can consume it (#3062).
         if let PlatformEvent::KeyDown {
@@ -140,6 +145,10 @@ impl RinchApp {
         if drained {
             actions.push(AppAction::RequestRedraw);
         }
+        #[cfg(feature = "windowing")]
+        if self.end_composition_for(event, cx, actions) {
+            return true;
+        }
         // Where the pointer is, before anything can take the move: the desktop
         // shell reads a press's position back out of `cursor_pos` (the move it
         // flushed just before is what set it). The text menu below takes every
@@ -148,6 +157,7 @@ impl RinchApp {
         // panel: an item never ran and a press elsewhere never closed it.
         if let PlatformEvent::MouseMove { x, y } = *event {
             self.cursor_pos = Some((x, y));
+            self.note_press_pointer_move((x, y));
         }
 
         // A primary press while a pointer-capture drag, an editor
@@ -171,8 +181,10 @@ impl RinchApp {
         // names the button a pointer-capture drag armed from now on belongs to
         // (issue #1087): `on_mouse_up` ends a drag only on that button's
         // release.
-        if let PlatformEvent::MouseDown { button, .. } = *event {
+        // And the pointer it, and the gestures of a left press, belong to.
+        if let PlatformEvent::MouseDown { x, y, button } = *event {
             rinch_core::note_pointer_press(Self::core_button(button));
+            self.note_press_pointer(button, (x, y));
         }
         // A surface that went away (unmounted, unregistered) holds no press.
         self.prune_surface_captures();

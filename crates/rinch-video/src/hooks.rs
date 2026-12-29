@@ -3,7 +3,10 @@
 //! Provides [`use_video_player`] for creating and managing a video player
 //! instance within a component.
 
-use crate::{PlaybackState, PlayerOptions, VideoError, VideoPlayer};
+use rinch_core::Signal;
+
+use crate::player::Polling;
+use crate::{PlaybackState, PlayerOptions, VideoError, VideoPlayer, VideoPlayerBackend};
 
 /// Create a video player for the given source.
 ///
@@ -80,17 +83,60 @@ pub fn use_video_player_paused(src: &str) -> VideoPlayer {
 /// Create a video player with `options`.
 ///
 /// If it cannot be created, the player returned plays nothing and is in the
-/// state [`PlaybackState::Error`]. [`try_use_video_player_with`] answers the
-/// error instead. Either loads libmpv, as [`use_video_player`] says.
+/// state [`PlaybackState::Error`], for good: another source does not help it.
+/// [`try_use_video_player_with`] answers the error instead. Either loads libmpv, as [`use_video_player`] says.
 pub fn use_video_player_with(src: &str, options: &PlayerOptions) -> VideoPlayer {
     let player = create_platform_player(src, options).unwrap_or_else(|e| {
         tracing::error!("Failed to create video player: {e}");
-        // Return a player with error state
-        let player = VideoPlayer::new(Box::new(crate::viewport::NoopBackend));
-        player.state.set(PlaybackState::Error(e.to_string()));
-        player
+        not_created(e.to_string())
     });
     clean_up_with_the_component(player)
+}
+
+/// The player shown for one that could not be created, and why it could not.
+fn not_created(reason: String) -> VideoPlayer {
+    let state = Signal::new(PlaybackState::Error(reason.clone()));
+    let playing = Signal::new(false);
+    let mut player = VideoPlayer::new(Box::new(NotCreated {
+        reason,
+        state,
+        playing,
+    }));
+    player.state = state;
+    player.playing = playing;
+    player
+}
+
+/// The backend of a player that could not be created. It plays nothing, and
+/// shows the error again when `play()`, `pause()` or a new source has written
+/// another state.
+struct NotCreated {
+    reason: String,
+    state: Signal<PlaybackState>,
+    playing: Signal<bool>,
+}
+
+impl VideoPlayerBackend for NotCreated {
+    fn play(&self) {}
+    fn pause(&self) {}
+    fn seek(&self, _seconds: f64) {}
+    fn set_volume(&self, _vol: f32) {}
+    fn set_muted(&self, _muted: bool) {}
+    fn set_source(&self, _src: &str) {}
+    fn cleanup(&self) {}
+
+    fn poll_updates(&self) {
+        self.playing.set_if_changed(false);
+        self.state
+            .set_if_changed(PlaybackState::Error(self.reason.clone()));
+    }
+
+    fn polling(&self) -> Polling {
+        match self.state.try_get() {
+            Some(PlaybackState::Error(_)) | None => Polling::Done,
+            Some(_) => Polling::Needed,
+        }
+    }
 }
 
 /// Create a video player with `options`, or answer why it cannot be created.
