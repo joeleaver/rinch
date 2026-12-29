@@ -57,6 +57,8 @@ mod selected_image_3853_tests;
 #[cfg(feature = "software-renderer")]
 mod selection_edges_3842_tests;
 mod selection_gaps_3839_tests;
+#[cfg(feature = "software-renderer")]
+mod selection_paint_3866_tests;
 mod selection_pieces_3826_tests;
 #[cfg(feature = "software-renderer")]
 mod span_primary_font_3790_tests;

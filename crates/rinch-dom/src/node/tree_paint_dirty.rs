@@ -42,6 +42,7 @@ impl NodeTree {
         let taffy = &self.taffy;
         let nodes = &mut self.nodes;
         let svg_inks = &mut self.damage.painted_svg_ink;
+        let tints = &mut self.damage.painted_image_tints;
         let effects = &mut self.damage.painted_effects;
         let mut svg_roots: Vec<RawNodeId> = Vec::new();
         // Each state is read with the slab borrowed shared (an IFC root's ink
@@ -78,6 +79,15 @@ impl NodeTree {
                 // Skip the hash where no SVG was painted (#783).
                 None if !svg_inks.is_empty() => {
                     svg_inks.remove(&id);
+                }
+                None => {}
+            }
+            match crate::paint::selected_image_tint(node, |i| nodes.get(i)) {
+                Some(tint) => {
+                    tints.insert(id, tint);
+                }
+                None if !tints.is_empty() => {
+                    tints.remove(&id);
                 }
                 None => {}
             }

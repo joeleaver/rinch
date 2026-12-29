@@ -44,6 +44,7 @@ pub(super) fn ink_rect(
                 && l.glyph_overflow.is_none()
                 && contenteditable::read_only_selection(node).is_empty()
         })
+        && contenteditable::selected_image_tint(node, |id| tree.get_live(id)).is_none()
     {
         return r;
     }
@@ -88,6 +89,8 @@ pub(crate) fn ink_outsets_in<'a>(
     get: impl Fn(RawNodeId) -> Option<&'a Node> + 'a,
 ) -> [f32; 4] {
     let mut o = own_ink_outsets(&node.computed_style);
+    // A selected `<img>`'s tint, its line box tall (#3866).
+    let tint = contenteditable::selected_image_tint(node, &get);
     // What the root's inline content draws past its border box: shifted
     // text, inline backgrounds and borders, wavy underlines (#1815, #1817).
     let past = inline_ink_outsets(node, enabled, &get);
@@ -130,6 +133,10 @@ pub(crate) fn ink_outsets_in<'a>(
         for (side, reach) in o.iter_mut().zip(m) {
             *side = side.max(reach);
         }
+    }
+    if let Some((top, bottom)) = tint {
+        o[1] = o[1].max(-top);
+        o[3] = o[3].max(bottom - node.layout.height);
     }
     o
 }

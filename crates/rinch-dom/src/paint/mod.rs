@@ -79,6 +79,7 @@ pub use clip::{
     border_radii, clip_shape, padding_box_insets, padding_box_insets_for_size, padding_box_radii,
 };
 use contenteditable::*;
+pub(crate) use contenteditable::{changed_image_tints, selected_image_tint};
 pub use damage::{DamageRegion, MAX_DAMAGE_RECTS, MAX_SOFTWARE_DAMAGE_RECTS};
 pub use document::paint_document;
 #[cfg(feature = "software-renderer")]

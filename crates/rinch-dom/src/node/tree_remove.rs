@@ -86,6 +86,9 @@ impl NodeTree {
             if !self.damage.painted_svg_ink.is_empty() {
                 self.damage.painted_svg_ink.remove(node_id);
             }
+            if !self.damage.painted_image_tints.is_empty() {
+                self.damage.painted_image_tints.remove(node_id);
+            }
             if !self.damage.painted_effects.is_empty() {
                 self.damage.painted_effects.remove(node_id);
             }
