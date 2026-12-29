@@ -5,7 +5,7 @@ use super::caret::caret_x;
 use super::*;
 
 mod images;
-pub(crate) use images::selected_image_stretch;
+pub(crate) use images::{ImageRows, selected_image_stretch};
 
 /// Selection rectangles `(x, y, width, height)` (layout-local) covering the
 /// byte range `[a, b)` in `layout`: one rect per visual piece of the range on
@@ -85,7 +85,7 @@ pub fn selection_rects_for_inline(
     a: usize,
     b: usize,
 ) -> Vec<(f32, f32, f32, f32)> {
-    let image = |id: u64| inline.image_boxes.contains(&id);
+    let image = |id: u64| images::is_image(inline, id);
     inline_rects(inline, a, b, &image)
 }
 

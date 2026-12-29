@@ -29,24 +29,65 @@ pub(crate) fn selected_image_stretch(
     y: f32,
     height: f32,
 ) -> Option<(f32, f32)> {
-    let layout: &parley::layout::Layout<Brush> = &inline.layout;
-    let index = layout.inline_boxes().find(|b| b.id == img)?.index;
-    if !selected
+    let rows = inline.image_rows.get_or_init(|| image_rows(inline));
+    let at = rows.binary_search_by_key(&img, |r| r.id).ok()?;
+    let ImageRows {
+        index, top, bottom, ..
+    } = rows[at];
+    selected
         .iter()
         .any(|&(a, b)| (a.min(b)..a.max(b)).contains(&index))
-    {
-        return None;
-    }
+        .then(|| ((top - y).min(0.0), (bottom - y).max(height)))
+}
+
+/// Whether inline box `id` of `inline`'s lines is an `<img>`.
+pub(super) fn is_image(inline: &crate::node::InlineLayout, id: u64) -> bool {
+    !inline.image_boxes.is_empty()
+        && inline
+            .image_rows
+            .get_or_init(|| image_rows(inline))
+            .binary_search_by_key(&id, |r| r.id)
+            .is_ok()
+}
+
+/// Where an `<img>` stands in an IFC root's lines.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ImageRows {
+    /// The image's node id.
+    id: u64,
+    /// Its flat byte offset in the text.
+    index: usize,
+    /// The rows of its line ([`line_rows`]), from the root's content origin.
+    top: f32,
+    bottom: f32,
+}
+
+/// Every `<img>` of `inline`'s lines, sorted by id, in one walk of them: a
+/// walk per image was quadratic in the images of a paragraph.
+fn image_rows(inline: &crate::node::InlineLayout) -> Box<[ImageRows]> {
+    let layout: &parley::layout::Layout<Brush> = &inline.layout;
+    let mut images = inline.image_boxes.clone();
+    images.sort_unstable();
+    let index: std::collections::HashMap<u64, usize> =
+        layout.inline_boxes().map(|b| (b.id, b.index)).collect();
+    let mut rows = Vec::with_capacity(images.len());
     let mut lines = layout.lines().peekable();
     while let Some(line) = lines.next() {
-        // Not `line_inline_boxes`, which looks up every box's byte: this is
-        // asked once per image.
-        if line.items().any(|item| {
-            matches!(item, parley::layout::PositionedLayoutItem::InlineBox(b) if b.id == img)
-        }) {
-            let (top, bottom) = line_rows(&line, lines.peek());
-            return Some(((top - y).min(0.0), (bottom - y).max(height)));
+        let (top, bottom) = line_rows(&line, lines.peek());
+        for item in line.items() {
+            if let parley::layout::PositionedLayoutItem::InlineBox(b) = item
+                && images.binary_search(&b.id).is_ok()
+                && let Some(&index) = index.get(&b.id)
+            {
+                rows.push(ImageRows {
+                    id: b.id,
+                    index,
+                    top,
+                    bottom,
+                });
+            }
         }
     }
-    None
+    rows.sort_unstable_by_key(|r| r.id);
+    rows.into()
 }

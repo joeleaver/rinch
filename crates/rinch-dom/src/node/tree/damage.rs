@@ -38,6 +38,14 @@ pub struct PaintDamage {
     /// when it drew nothing. Kept here rather than in `PaintedState`, which
     /// every `Node` holds inline (`node_stays_small`).
     pub(crate) painted_svg_ink: HashMap<RawNodeId, Option<peniko::kurbo::Rect>>,
+    /// The read-only selection's tint on each `<img>` the last paint drew one
+    /// on (`paint::selected_image_tint`: up and down from the image's top, CSS
+    /// px). The tint is as tall as the image's line box, so it can change with
+    /// nothing of the image's own changed: a new line height, a taller
+    /// neighbour, lines that are gone. Every layout compares it
+    /// (`RinchDocument::mark_changed_image_tints`), and one that differs
+    /// makes the image paint-dirty. Empty while no image is selected.
+    pub(crate) painted_image_tints: HashMap<RawNodeId, (f32, f32)>,
     /// Set when the whole document was restyled (a stylesheet, the theme, the
     /// viewport, the device pixel ratio or the root font-size changed —
     /// [`NodeTree::note_full_restyle`](crate::NodeTree::note_full_restyle)). Such a restyle can change the paint of
@@ -79,6 +87,7 @@ impl PaintDamage {
             bar_check_parents: Vec::new(),
             painted_bars: HashMap::new(),
             painted_svg_ink: HashMap::new(),
+            painted_image_tints: HashMap::new(),
             whole_document_damaged: false,
             backdrop_nodes: Vec::new(),
             raster_cached: std::cell::RefCell::new(Vec::new()),

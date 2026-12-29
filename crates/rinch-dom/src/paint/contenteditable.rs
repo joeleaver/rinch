@@ -173,22 +173,41 @@ pub(crate) fn selected_image_tint<'a>(
     )
 }
 
-/// The `<img>`s of IFC root `root` that carry a selection tint now.
-fn tinted_images(
+/// The `<img>`s of IFC root `root` whose selection tint is not the one the
+/// last paint drew ([`PaintDamage::painted_image_tints`](crate::PaintDamage)):
+/// gained, lost, or on a line box that changed. Each is damage of its own: it
+/// may be drawn far from its root (#3866).
+pub(crate) fn changed_image_tints(
     tree: &crate::node::NodeTree,
     root: crate::node::RawNodeId,
 ) -> Vec<crate::node::RawNodeId> {
-    let Some(layout) = tree.nodes.get(root).and_then(|n| n.text_layout.as_ref()) else {
+    let Some(node) = tree.nodes.get(root) else {
         return Vec::new();
     };
+    let Some(layout) = node.text_layout.as_ref() else {
+        return Vec::new();
+    };
+    if layout.image_boxes.is_empty() {
+        return Vec::new();
+    }
+    let selected = read_only_selection(node);
+    let painted = &tree.damage.painted_image_tints;
+    if selected.is_empty() && painted.is_empty() {
+        return Vec::new();
+    }
     layout
         .image_boxes
         .iter()
         .copied()
         .filter(|&id| {
-            tree.get_live(id)
-                .and_then(|n| selected_image_tint(n, |i| tree.get_live(i)))
-                .is_some()
+            let now = tree
+                .get_live(id)
+                .filter(|_| !selected.is_empty())
+                .and_then(|n| {
+                    let (y, h) = (n.layout.y, n.layout.height);
+                    crate::text_query::selected_image_stretch(layout, &selected, id, y, h)
+                });
+            now != painted.get(&id).copied()
         })
         .collect()
 }
@@ -274,7 +293,6 @@ impl crate::RinchDocument {
         // evicted root's are shaped again, and it is not evicted while it
         // carries a selection (`text_residency`).
         crate::text_residency::ensure_shaped(&self.tree, node);
-        let tinted = tinted_images(&self.tree, node);
         if let Some(n) = self.tree.nodes.get_mut(node) {
             match (ranges.first(), ranges.last()) {
                 (Some(&(start, _)), Some(&(_, end))) => {
@@ -298,14 +316,10 @@ impl crate::RinchDocument {
             }
         }
         // The highlight is painted from these attributes on the IFC root, so
-        // the root is the damage — and each `<img>` that gained or lost its
-        // tint, which may be drawn anywhere (#3866).
+        // the root is the damage — and each `<img>` whose tint changed.
         self.tree.mark_paint_dirty(node);
-        let now = tinted_images(&self.tree, node);
-        for &img in tinted.iter().chain(&now) {
-            if tinted.contains(&img) != now.contains(&img) {
-                self.tree.mark_paint_dirty(img);
-            }
+        for img in changed_image_tints(&self.tree, node) {
+            self.tree.mark_paint_dirty(img);
         }
         self.tree
             .perf
