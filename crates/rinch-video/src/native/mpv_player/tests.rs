@@ -145,7 +145,8 @@ fn a_player_is_polled_until_the_end_is_reported() {
 }
 
 /// The core shut down under a player that plays: nothing more will be
-/// reported, so it says so rather than `Playing`, and is not polled.
+/// reported, so it says so rather than `Playing`, and is not polled. Nor would
+/// anything be reported of a source it is given then, which fails too.
 #[test]
 fn a_player_whose_core_shut_down_has_failed() {
     for options in [
@@ -155,17 +156,23 @@ fn a_player_whose_core_shut_down_has_failed() {
         let Some(player) = player(&options) else {
             return;
         };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("small.avi");
+        std::fs::write(&path, media::small_avi()).unwrap();
         let _ = player.core.lock().unwrap().command(&["quit"]);
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while !matches!(player.signals.state.get(), PlaybackState::Error(_)) {
-            assert!(
-                Instant::now() < deadline,
-                "{:?}",
-                player.signals.state.get()
-            );
-            player.poll_updates();
-            std::thread::sleep(Duration::from_millis(4));
+        for what in ["shut down", "given a source then"] {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while !matches!(player.signals.state.get(), PlaybackState::Error(_)) {
+                let state = player.signals.state.get();
+                assert!(Instant::now() < deadline, "{what}: {state:?}");
+                player.poll_updates();
+                std::thread::sleep(Duration::from_millis(4));
+            }
+            assert_eq!(player.polling(), Polling::Done, "{what}");
+            // As `VideoPlayer` does.
+            player.set_source(path.to_str().unwrap());
+            player.play();
+            player.signals.state.set(PlaybackState::Playing);
         }
-        assert_eq!(player.polling(), Polling::Done);
     }
 }

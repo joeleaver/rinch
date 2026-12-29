@@ -103,11 +103,13 @@ impl MpvPlayer {
 
     /// The event thread is gone: the player was cleaned up, the core shut
     /// down, or its lock was poisoned. Nothing will report the end of a seek,
-    /// or the source's outcome, any more.
+    /// or the source's outcome, any more: nor that of a source set later, which
+    /// fails here too.
     pub(super) fn reports_are_over(&self) {
         self.forget_seek();
-        if !self.running.swap(false, Ordering::AcqRel) {
-            return; // cleaned up
+        self.running.store(false, Ordering::Release);
+        if self.cleaned_up.get() {
+            return;
         }
         if self.is_at_unread_end() {
             self.end();

@@ -33,10 +33,13 @@ and the last picture stays. From there, as in a browser:
 - `play()` starts it again from the beginning, and it ends again. To loop a
   video, call `play()` from an effect that reads `Ended`.
 - `pause()` changes nothing: it stays `Ended`.
-- `seek(seconds)` moves it, paused, and `play()` then plays from there.
+- `seek(seconds)` moves it: it is `Paused` there at once, and `play()` then
+  plays from there.
 
 A desktop video that failed stays in `PlaybackState::Error`, whatever `play()`
-and `pause()` are asked, until it is given another source.
+and `pause()` are asked, until it is given another source. A player that could
+not be created at all, for want of libmpv or of its file, stays there for good:
+create another.
 
 ## Seeking
 

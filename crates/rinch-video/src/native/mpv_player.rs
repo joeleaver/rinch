@@ -60,6 +60,8 @@ pub struct MpvPlayer {
     /// Whether there is an event thread: cleared to stop it, and once it is
     /// found gone.
     running: Arc<AtomicBool>,
+    /// Whether `cleanup` ended the event thread, which is no failure.
+    cleaned_up: Cell<bool>,
     /// How far the source is.
     stage: RefCell<Stage>,
     /// Optional frame sink for delivering frames to the RenderSurface pipeline.
@@ -224,6 +226,7 @@ impl VideoPlayerBackend for MpvPlayer {
     }
 
     fn cleanup(&self) {
+        self.cleaned_up.set(true);
         // Signal the event thread to stop
         self.running.store(false, Ordering::Release);
         self.forget_seek();
@@ -503,6 +506,7 @@ impl MpvPlayer {
             update_rx,
             signals: PlayerSignals::new(),
             running,
+            cleaned_up: Cell::new(false),
             stage: RefCell::default(),
             frame_sink: RefCell::new(None),
             seeks: Seeks::default(),

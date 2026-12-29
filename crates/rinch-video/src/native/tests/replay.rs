@@ -1,5 +1,6 @@
 //! What `play()` and `pause()` do once a video has ended: as in a browser, the
-//! one starts it over and the other leaves it `Ended`. Through the public API,
+//! one starts it over and the other leaves it `Ended`, and a seek back leaves it
+//! paused, to be played from there. Through the public API,
 //! as the event loop drives it, for both kinds of player in this process; an
 //! isolated one is in `isolated/tests`.
 
@@ -72,6 +73,33 @@ fn a_video_played_after_its_end_starts_over() {
     });
 }
 
+/// Sought back, it is paused where it was put, at once, and plays from there. A
+/// seek that leaves it at the end, or beyond, plays to the end again.
+#[test]
+fn a_video_sought_back_after_its_end_plays_from_there() {
+    let _ = libmpv_or_skip!();
+    let two_seconds = media::colored_avi(64, 48, &[[255, 0, 0]], 50);
+    at_the_end(&two_seconds, |player| {
+        player.seek(1.0);
+        assert_eq!(player.state.get(), PlaybackState::Paused);
+        player.play();
+        let mut first = f64::INFINITY;
+        assert!(until(|| {
+            first = first.min(player.position.get());
+            player.state.get() == PlaybackState::Ended
+        }));
+        assert!(first > 0.9, "played from {first}");
+        assert_ends(player, "sought back");
+
+        for past in [0.0, 5.0] {
+            player.seek(player.duration.get() + past);
+            assert!(unpolled(), "polled for good: {:?}", player.state.get());
+            player.play();
+            assert_ends(player, "sought to the end");
+        }
+    });
+}
+
 /// #3949's review: this left the player `Paused` at the end and polled, so
 /// the app redrew itself, for good.
 #[test]
@@ -111,6 +139,28 @@ fn an_effect_can_play_it_again_at_its_end() {
         assert_eq!(ends.get(), 3);
         drop(effect);
     });
+}
+
+/// A player that could not be created (here, for want of its file) stays in
+/// `Error` too, and is not polled.
+#[test]
+fn a_player_that_could_not_be_created_stays_failed() {
+    let player = crate::use_video_player_with("/no/such/file.avi", &untrusted());
+    let error = player.state.get();
+    assert!(matches!(error, PlaybackState::Error(_)), "{error:?}");
+    let asks: [fn(&VideoPlayer); 4] = [
+        VideoPlayer::play,
+        VideoPlayer::pause,
+        |p| p.seek(1.0),
+        |p| p.set_source("/no/such/file/either.avi"),
+    ];
+    for (i, ask) in asks.iter().enumerate() {
+        ask(&player);
+        assert!(unpolled(), "{i}: polled for good: {:?}", player.state.get());
+        assert_eq!(player.state.get(), error, "{i}");
+        assert!(!player.playing.get(), "{i}");
+    }
+    player.cleanup();
 }
 
 /// A trusted player of a file that fails says so for good too, whatever is

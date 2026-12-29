@@ -211,8 +211,18 @@ impl VideoPlayer {
 
     /// Seek to a position in seconds. Paused or not, the picture there is
     /// shown; [`seeking`](Self::seeking) is true until it is.
+    ///
+    /// A video that has ended is [`PlaybackState::Paused`] from then on, and
+    /// [`play`](Self::play) plays it from there.
     pub fn seek(&self, seconds: f64) {
         self.inner.borrow().seek(seconds);
+        // Said here, not left to the backend: one that answers later (a
+        // decoder process) or never (a browser fires no event for it) would
+        // leave it `Ended`, from which `play()` starts over. If the seek
+        // leaves it at the end, the backend says `Ended` again.
+        if self.has_ended() {
+            self.state.set(PlaybackState::Paused);
+        }
         self.position.set(seconds);
         // A paused player is polled until it has the picture.
         crate::poll_as_needed(self);

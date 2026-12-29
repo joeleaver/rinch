@@ -63,13 +63,23 @@ the stage:
 as `eof-reached` did not change, report no second end: the player said
 `Playing`, or was polled, for good. It seeks to the start, whether the end was
 read (`Ended`) or not (`is_at_unread_end`), and `VideoPlayer::pause` leaves an
-ended player alone. (A property that changed and changed back unseen is
+ended player alone. **`VideoPlayer::seek` makes an ended player `Paused` itself**,
+for every backend: an isolated one learns the decoder's state only by being
+polled, which an `Ended` player is not, and a browser fires no event for it. The
+HTML spec pauses the element at the end (`paused` true, a `pause` event, then
+`ended`), so one sought back stays paused, as mpv does. The `pause` and `ended`
+events come in one task: the web player ignores an `ended` whose element is
+seeking, since an effect on that pause sought it. (A property that changed and changed back unseen is
 reported: a replay shorter than the event thread's 8 ms look still ends.)
 
 If the event thread ends (SHUTDOWN, or a poisoned lock), the channel is
 disconnected and `reports_are_over` forgets the seek in progress and gives the
-source an outcome: `Ended` if mpv is there, else an error. (After `cleanup`,
-which ends the thread itself, neither.)
+source an outcome: `Ended` if mpv is there, else an error. A source set later
+fails the same way. (After `cleanup`, which ends the thread itself, neither.)
+
+A player that could not be created has a backend of its own (`hooks.rs`,
+`NotCreated`), which shows the error again when polled. In a browser, where
+nothing polls, `add_active_player` polls a player once, at once.
 
 An isolated player keeps its own copy of a failure (`IsolatedPlayer::failure`),
 since the decoder that reported it is gone.
@@ -252,7 +262,7 @@ file that does nothing would pass. `ao=null` is set on every core.
 `mpv_player/tests.rs` has what needs the player's private state: the event
 thread's end, the core's lock while polling, the playlist entry, an end
 reported late or unseen. `tests/replay.rs` is what `play()` and `pause()` do
-after the end.
+after the end; `rinch-web`'s `video_after_end_3949.rs` is the same in a browser.
 `decoders.rs`'s VC-1 control shows nothing on an FFmpeg with one VC-1
 decoder, so an AAC file whose setup FFmpeg's `aac` refuses is the control
 that holds everywhere: every FFmpeg has `aac_fixed` too.
@@ -260,7 +270,9 @@ that holds everywhere: every FFmpeg has `aac_fixed` too.
 `pinned.rs` writes every option and value out a second time: a test that walks
 `OPTIONS` cannot see that a row is gone. `each_alone.rs` sets one option on a
 trusted player, where an untrusted one has several that overlap. `decoders.rs`
-reads which decoders were tried from mpv's log, and refuses to run a core that
+reads which decoders were tried from mpv's log, once that says "finished
+playback" (mpv writes it from a thread of its own, and what is unwritten when
+the core goes is lost), and refuses to run a core that
 could reach a device. `paused.rs` goes through the public API.
 
 They need a libmpv, and print `SKIPPED` without one. `RINCH_REQUIRE_LIBMPV=1`

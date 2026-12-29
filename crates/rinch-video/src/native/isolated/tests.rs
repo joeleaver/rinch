@@ -424,6 +424,20 @@ fn an_ended_isolated_video_can_be_played_again() {
     p.player.play();
     assert_eq!(p.run(pid).0, PlaybackState::Ended);
 
+    // Sought back, it plays from there, and is shown there first.
+    p.player.seek(0.2);
+    assert_eq!(p.state(), PlaybackState::Paused);
+    assert!(p.until(pid, quiet).0, "polled for good: {:?}", p.state());
+    assert_eq!(p.state(), PlaybackState::Paused);
+    p.player.play();
+    let mut first = f64::INFINITY;
+    let (ended, _) = p.until(pid, |p| {
+        first = first.min(p.player.position.get());
+        p.state() == PlaybackState::Ended
+    });
+    assert!(ended, "{:?}", p.state());
+    assert!(first > 0.15, "played from {first}");
+
     let bad = write(&dir, "bad.avi", b"not a video at all");
     p.player.set_source(bad.to_str().unwrap());
     p.player.play();
