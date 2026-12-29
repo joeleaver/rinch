@@ -27,7 +27,7 @@ pub use layout::{
 pub use scroll_snap::{ScrollSnapAlignValue, ScrollSnapTypeValue, SnapAlign, SnapStrictness};
 pub use scroll_spacing::{ScrollMarginValue, ScrollPaddingValue, ScrollSidesPx};
 pub use scrollbar::{ScrollbarColorValue, ScrollbarWidthValue};
-pub(crate) use text::effective_font_size;
+pub(crate) use text::EffectiveFontSize;
 pub use text::{
     FontStyleValue, LineBreakValue, LineHeightValue, NormalLine, OverflowWrapValue, TabSizeValue,
     TextAlignValue, TextDecorationStyleValue, TextDecorationValue, TextIndentValue,

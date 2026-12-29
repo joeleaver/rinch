@@ -20,8 +20,8 @@ pub(crate) fn input_baseline(node: &Node, height: f32) -> Option<f32> {
     if m.ascent_em <= 0.0 {
         return None;
     }
-    let size = effective_font_size(node.computed_style.font_size);
-    let (ascent, descent) = (m.ascent_em * size, m.descent_em * size);
+    let size = EffectiveFontSize::of(node.computed_style.font_size);
+    let (ascent, descent) = (size.px(m.ascent_em), size.px(m.descent_em));
     Some((height - (ascent + descent)) / 2.0 + ascent)
 }
 

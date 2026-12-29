@@ -1295,7 +1295,7 @@ passed with the defaults, 6,412 with all features, `tests/deep_nesting_stack.rs`
 
 **Carried since the parley 0.12 upgrade.** The workspace depends on `parley` from
 https://github.com/joeleaver/parley-fork, pinned by rev
-(`9400fe5b285285f8670c89d21181d9da315fd822`, fork PR joeleaver/parley-fork#30, item 34, into
+(`350b78f6db6d117142b6add5abbac30805f5dc1d`, fork PR joeleaver/parley-fork#30, item 34, into
 `rinch-patch`).
 `rinch-patch` has fork PRs joeleaver/parley-fork#6 and #8 (items 7 and 8), #7 (item 9), #9 (item
 10), #10 (items 11 and 12), #12 (`BreakLines::line_indent`, #2628), #13 (items 14 and 15), #14
@@ -1967,7 +1967,7 @@ commit here; a parley bump rebases these commits onto the new tag. Nothing is fi
     shaped there since item 34. Pinned by the fork's
     `an_unadjusted_font_is_made_at_chromes_sizes` and rinch's `font_units_chrome_3847_tests.rs`.
 34. **Unadjusted text is drawn at Chrome's sizes, and lines are read at the effective size**
-    (`728f65cb` and `9400fe5b`; fork PR joeleaver/parley-fork#30, rinch #3860). Text with no `font-size-adjust` is
+    (`728f65cb`, `9400fe5b` and the docs-only `350b78f6`; fork PR joeleaver/parley-fork#30, rinch #3860). Text with no `font-size-adjust` is
     shaped at `UsedSize::made_at` of its font size: 16.8px (1679.9999 hundredths in `f32`) is
     16.79px, drawn at 16.78125. A run's metrics (its line, decorations and caret) are read at the
     **effective** size, adjusted or not: Chrome 159's Inter line agrees with that at 433 of 433

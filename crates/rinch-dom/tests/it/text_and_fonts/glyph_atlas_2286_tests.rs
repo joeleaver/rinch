@@ -132,7 +132,8 @@ const SIZE_CSS: &str = "#t { font: 13px/40px ProbeFace; color: #111; \
 const SIZE_HTML: &str = "<p id=\"t\">The quick brown fox jumps over the lazy dog</p>";
 
 /// Run `class` as a 1 s transition from the settled page: frames every 16 ms
-/// while it runs, then two frames after it has ended. Answers each frame's
+/// while it runs, then five frames after it has ended (a size
+/// held for three frames has settled, `SizeChurn`). Answers each frame's
 /// stats, the first being the settled page's.
 fn animate(class: &str) -> Vec<GlyphStats> {
     let mut d = doc_with(SIZE_CSS, SIZE_HTML);
@@ -145,9 +146,9 @@ fn animate(class: &str) -> Vec<GlyphStats> {
     for i in 1..=20 {
         out.push(frame(&mut d, &mut p, T0 + 16.0 * i as f64));
     }
-    out.push(frame(&mut d, &mut p, T0 + 2_000.0));
-    out.push(frame(&mut d, &mut p, T0 + 2_016.0));
-    out.push(frame(&mut d, &mut p, T0 + 2_032.0));
+    for i in 0..5 {
+        out.push(frame(&mut d, &mut p, T0 + 2_000.0 + 16.0 * i as f64));
+    }
     out
 }
 

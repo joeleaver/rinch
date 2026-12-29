@@ -86,7 +86,7 @@ impl ComputedStyle {
     /// on its line comes from (#3755, `form_control::field_caret_position`).
     pub fn normal_ascent_px(&self) -> Option<f32> {
         self.normal_line
-            .map(|line| line.ascent * effective_font_size(self.font_size))
+            .map(|line| EffectiveFontSize::of(self.font_size).px(line.ascent))
     }
 
     /// [`Self::normal_ascent_px`]'s counterpart below the baseline: the
@@ -95,7 +95,7 @@ impl ComputedStyle {
     /// baseline (#3780, `text_query::caret_box_for_offset_with_affinity`).
     pub fn normal_descent_px(&self) -> Option<f32> {
         self.normal_line
-            .map(|line| line.descent * effective_font_size(self.font_size))
+            .map(|line| EffectiveFontSize::of(self.font_size).px(line.descent))
     }
 
     /// The primary font's content area, `(ascent, descent)` in px, each

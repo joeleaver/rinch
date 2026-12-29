@@ -84,7 +84,7 @@ use primary_font::cached_char_metrics;
 
 pub(crate) use line::{control_line_px, field_line_height, field_line_px};
 
-use crate::computed_style::{ComputedStyle, OverflowValue, effective_font_size};
+use crate::computed_style::{ComputedStyle, EffectiveFontSize, OverflowValue};
 use crate::node::RawNodeId;
 use crate::node::{ContentSizing, FormControlMeasure, Node, NodeContext, NodeTree};
 use content_sizing::{content_sized_measure, content_sizing};

@@ -2626,7 +2626,7 @@ Inter), 12680 of Chrome's 12681 `10ch`/`10ex`/`10cap` widths, from 2101
 before. The computed size itself is the specified one, unrounded (#3861, Stylo
 Fork item 13); text is drawn at the 1/64 px size (#3860, Parley Fork item 34),
 and its line, its caret and a text control's `size`/`cols` width are read at the
-effective size (`computed_style::effective_font_size`), as Chrome 159's are
+effective size (`computed_style::EffectiveFontSize`), as Chrome 159's are
 (`font_sizes_chrome_3860_tests.rs`). All of this is in CSS px at every device
 pixel ratio, where Chrome rounds in device px. `line-height: normal`, which `lh` and `rlh` read (#3695), is
 the face's ascent, descent and line gap at the effective size, each rounded to whole

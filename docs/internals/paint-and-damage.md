@@ -1923,8 +1923,12 @@ in the `embed` build without it). Stage 2 of the text-antialiasing plan in
   (device size, emboldening, hinting, coords) new when its font file did not
   draw it in the last 8 frames (`SIZE_MEMORY_FRAMES`); a new size in a font
   file that drew new sizes in each of the two frames before is animating and is
-  drawn as outlines. When it stops changing it is no longer new and is back on
-  the atlas. Remembering 8 frames matters for partial frames, which draw only
+  drawn as outlines. Once it has held a size for 3 frames
+  (`ANIMATION_GAP_FRAMES`) it is back on the atlas; not sooner, since text is
+  drawn in whole 1/64 px (#3860) and a `font-size` growing by about a pixel a
+  second draws some sizes twice: it would go back and forth between outlines
+  and masks. A size it returns to (an animation turning round) counts as a
+  change too. Remembering 8 frames matters for partial frames, which draw only
   their damage: a caret line and a clock in one face repainted on alternate
   frames, or a size that comes back (A, B, A), are not new (round 2 of the
   review: they were, and stayed on outlines). A still page draws no new size

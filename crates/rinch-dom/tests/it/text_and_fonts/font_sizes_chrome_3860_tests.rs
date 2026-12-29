@@ -10,7 +10,7 @@
 //! - `font-size-adjust: from-font` leaves every size alone (#3864).
 
 use parley::fontique::{Blob, FontInfoOverride};
-use rinch_core::dom::{DomContent, DomTree, NodeId};
+use rinch_core::dom::{DomContent, DomLayout, DomTree, NodeId};
 use rinch_dom::RinchDocument;
 use rinch_dom::computed_style::DimensionValue;
 
@@ -205,6 +205,62 @@ fn lines_and_text_controls_are_read_at_the_effective_size() {
         }
     }
     assert_eq!(missed, Vec::<String>::new(), "{} missed", missed.len());
+}
+
+/// An inline element's box is its font's at its own size, whichever size of
+/// the font was laid out first (its metrics are kept once per font): Inter's
+/// ascent at 16px is exactly 15.5px, which a hair under would round to 15.
+#[test]
+fn an_inline_box_does_not_depend_on_the_size_laid_out_first() {
+    let heights = |first: &str| {
+        let mut d = doc();
+        let spans = [first, "16", "48"].map(|size| {
+            let div = add(&mut d, "div", "", "");
+            let span = d.create_element("span");
+            let style = format!("font-family: InterT; font-size: {size}px");
+            d.set_attribute(span, "style", &style);
+            let text = d.create_text("x");
+            d.append_child(span, text);
+            d.append_child(div, span);
+            span
+        });
+        d.resolve_layout(800.0, 600.0);
+        [spans[1], spans[2]].map(|s| d.bounding_rect(s).unwrap().height)
+    };
+    for first in ["16", "13.3333", "11.2", "16.8", "8.26", "8.39", "0.005"] {
+        assert_eq!(heights(first), [20.0, 59.0], "after {first}px");
+    }
+}
+
+/// A font size above 0 whose effective size is 0 (under 0.01px) lays out as
+/// `font-size: 0` does, as in Chrome 159, and the control and the line take
+/// their font's metrics once the size grows.
+#[test]
+fn a_size_under_a_hundredth_of_a_px_is_laid_out_as_0() {
+    let mut d = doc();
+    let at = |size: &str| {
+        format!("font-family: InterT; font-size: {size}px; padding: 0; border: 0; width: 10px")
+    };
+    let [zero, tiny, big] = ["0", "0.005", "20"].map(|size| {
+        let div = add(&mut d, "div", "font: 16px InterT", "");
+        let input = d.create_element("input");
+        d.set_attribute(input, "style", &at(size));
+        d.append_child(div, input);
+        (div, input)
+    });
+    d.resolve_layout(800.0, 600.0);
+    let place = |d: &mut RinchDocument, (div, input): (NodeId, NodeId)| {
+        let (outer, inner) = (
+            d.bounding_rect(div).unwrap(),
+            d.bounding_rect(input).unwrap(),
+        );
+        (inner.y - outer.y, inner.height, outer.height)
+    };
+    assert_eq!(place(&mut d, zero), (16.0, 0.0, 20.0));
+    assert_eq!(place(&mut d, tiny), (16.0, 0.0, 20.0));
+    d.set_attribute(tiny.1, "style", &at("20"));
+    d.resolve_layout(800.0, 600.0);
+    assert_eq!(place(&mut d, tiny), place(&mut d, big));
 }
 
 /// A 3,000-character paragraph of Inter breaks where Chrome breaks it, at 15
