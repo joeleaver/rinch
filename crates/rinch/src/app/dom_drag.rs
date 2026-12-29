@@ -442,7 +442,8 @@ impl RinchApp {
     /// whose `onchange` rebuilt the card under the pointer: the new card is
     /// dragged. A card removed for good uncovers what it was in, one no longer
     /// `draggable` passes the drag to a draggable around it, and one that
-    /// became disabled still drags.
+    /// became disabled still drags. A grip shown only while its row is hovered
+    /// is found in a rebuilt row too ([`Self::settle_hover_for_drag`]).
     pub(super) fn start_dom_drag(
         &mut self,
         cursor: (f32, f32),
@@ -459,10 +460,13 @@ impl RinchApp {
             self.resolve_and_repaint(vp_w, vp_h);
             actions.push(AppAction::RequestRedraw);
         }
+        let Some(press) = self.pending_drag.as_ref().map(|p| p.mousedown_pos) else {
+            return false;
+        };
+        self.settle_hover_for_drag(press, (vp_w, vp_h), actions);
         let Some(pending) = &mut self.pending_drag else {
             return false;
         };
-        let press = pending.mousedown_pos;
         pending.may_drag = false;
         let Some(node_id) = self.draggable_at(press.0, press.1) else {
             return false;

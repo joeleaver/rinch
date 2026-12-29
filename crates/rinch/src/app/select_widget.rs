@@ -160,10 +160,10 @@ impl RinchApp {
     /// handler — a disabled control mutating application state. Refusing only
     /// the commit would have left the popup opening.
     ///
-    /// The click is still **consumed** by Phase 0.5, deliberately: a browser
-    /// does not dispatch a click on a disabled form control at all, so an
-    /// enclosing card's `data-rid` must not run either. Same rule
-    /// `found_input_focus` follows for a disabled `<input>`.
+    /// The press goes on past Phase 0.5, to blur the field that had the
+    /// keyboard or focus what is around the control. Its click does not: a
+    /// browser dispatches none on a disabled form control, so an enclosing
+    /// card's `data-rid` does not run either (`rinch_dom::click_is_blocked`).
     pub(super) fn open_select_popup(&mut self, select_id: u64, vp_w: f32, vp_h: f32) {
         let disabled = self
             .doc

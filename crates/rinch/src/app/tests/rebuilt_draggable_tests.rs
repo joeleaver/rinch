@@ -18,6 +18,7 @@ type Log = Rc<RefCell<Vec<String>>>;
 ///   spacer (0 high)
 ///   above (draggable, clickable)
 ///   card (draggable, clickable)
+///     old grip (empty; for the pages whose CSS shows it on hover)
 /// ```
 #[derive(Clone)]
 struct Board {
@@ -60,6 +61,14 @@ fn mount(tag: &'static str, change: Change) -> (RinchApp, Board, Log) {
         let above = boxed(scope, "div", "above", 40);
         let card = boxed(scope, tag, "card", 40);
         let fresh = boxed(scope, tag, "fresh", 40);
+        for (row, name) in [(&card, "old grip"), (&fresh, "new grip")] {
+            let grip = boxed(scope, "div", name, 0);
+            grip.set_attribute("style", "");
+            grip.set_attribute("class", "grip");
+            grip.set_attribute("draggable", "true");
+            row.set_attribute("class", "row");
+            row.append_child(&grip);
+        }
         for node in [&above, &card, &fresh] {
             node.set_attribute("draggable", "true");
         }
@@ -99,7 +108,20 @@ fn frame(app: &mut RinchApp) {
 /// Edit the field, then press the card 10 px in, move 20 px and release.
 /// `frames`: a frame is drawn after the press, as it usually is.
 fn drag_card(tag: &'static str, draggable_column: bool, change: Change, frames: bool) -> String {
+    drag_card_styled(tag, draggable_column, change, frames, "")
+}
+
+/// [`drag_card`] on a page with `css`, the mouse resting on the card before
+/// the press.
+fn drag_card_styled(
+    tag: &'static str,
+    draggable_column: bool,
+    change: Change,
+    frames: bool,
+    css: &str,
+) -> String {
     let (mut app, board, log) = mount(tag, change);
+    app.doc.as_ref().unwrap().borrow_mut().load_css(css);
     if draggable_column {
         board.column.set_attribute("draggable", "true");
     }
@@ -126,9 +148,16 @@ fn drag_card(tag: &'static str, draggable_column: bool, change: Change, frames: 
     frame(&mut app);
 
     let (x, y) = corner(&app, &board.card);
+    send(&mut app, PlatformEvent::MouseMove { x, y });
+    send(&mut app, PlatformEvent::AboutToWait);
     send(&mut app, PlatformEvent::MouseDown { x, y, button });
     if frames {
         frame(&mut app);
+        send(&mut app, PlatformEvent::AboutToWait);
+        // Hover follows the page while the button is held.
+        let d = app.doc.as_ref().unwrap().borrow();
+        let hovered = d.tree.interaction.hovered_node;
+        assert!(hovered.is_some_and(|id| d.is_in_document(id)));
     }
     for dx in [2.0, 20.0] {
         send(&mut app, PlatformEvent::MouseMove { x: x + dx, y });
@@ -191,6 +220,35 @@ fn a_drag_takes_the_draggable_at_the_press_point_when_it_starts() {
                              frames {frames}: {got:?}, Chrome {want:?}"
                         ));
                     }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A grip shown only while its row is hovered, in a row the press's `onchange`
+/// rebuilt: the new row is hovered, with no move over it, and its grip drags.
+#[test]
+fn a_grip_shown_on_hover_drags_after_its_row_is_rebuilt() {
+    let changes: [(Change, &str); 2] = [
+        (|_| {}, "drag old grip"),
+        (|b| b.card.replace_with(&b.fresh), "drag new grip"),
+    ];
+    let mut wrong = Vec::new();
+    for (hide, show) in [
+        ("display: none", "display: block"),
+        ("visibility: hidden", "visibility: visible"),
+        ("pointer-events: none", "pointer-events: auto"),
+    ] {
+        let css =
+            format!(".grip {{ width: 40px; height: 40px; {hide} }} .row:hover .grip {{ {show} }}");
+        for (change, want) in changes {
+            for frames in [false, true] {
+                // The rows drag too: the grip must win over what is around it.
+                let got = drag_card_styled("div", true, change, frames, &css);
+                if got != want {
+                    wrong.push(format!("{hide}, frames {frames}: {got:?}, Chrome {want:?}"));
                 }
             }
         }

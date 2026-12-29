@@ -1110,7 +1110,8 @@ while the mouse is out of the window (`mouse_in_window`, cleared by
 the last move was a finger's or a pen's (no hover from touch; a pen leaving
 its range sends no `MouseLeft`), and while a press holds the pointer
 (`pointer_captured`, as Chrome sends no boundary events to others during a
-capture). After the release, the next `AboutToWait` looks only if the
+capture), except one that may yet drag its draggable, which captures nothing in
+Chrome (see "What to drag is looked up when the drag starts"). After the release, the next `AboutToWait` looks only if the
 geometry moved meanwhile or a gesture showed a cursor of its own: the
 grabbing hand of an element drag, the I-beam of a text-selection drag and a
 borderless window's resize arrow clear `hover_cursor`, which also asks for a
@@ -1227,9 +1228,22 @@ out and drags the draggable at the press point, as Chrome 159 does (measured):
 | removed it, or made it `draggable="false"` | the draggable around it, if any |
 | disabled it | the card: `disabled` stops no drag |
 | moved the page under the pointer | what is at the press point now |
+| rebuilt a row whose grip shows only on `.row:hover` | the new grip |
+
+For the last row the new row must be `:hover` before anything is looked up in
+it, and no move has gone over it. `RinchApp::settle_hover_for_drag` hovers the
+press point after that layout, if a box moved or the hovered element left the
+document since hover last looked (`hover_is_stale`), and lays out once more if
+that restyled anything. While the button is held and the drag has not started,
+`rehover_still_pointer` does the same after each frame, at the press point, so
+the new grip shows and the cursor follows, as in Chrome. A mouse flicked out of
+the row before the drag starts still drags the grip; Chrome hovers where the
+mouse went first, hides the grip and drags nothing. The click at the release
+needs none of this: it starts from the element pressed, and is no click once
+that was replaced.
 
 With nothing to drag, the press stays a click's alone (`PendingDrag::may_drag`):
-its release still clicks by the table above. The ghost, the anchor and
+its release still clicks by the table above, and Escape is the app's. The ghost, the anchor and
 `ondragstart`'s element box are all taken from the element found then.
 
 Pins: `rinch/src/app/tests/release_click_target_tests.rs` (the table, in
