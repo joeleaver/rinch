@@ -236,6 +236,7 @@ impl RinchDocument {
             node.painted = None;
             node.prev_layout = node.layout;
             self.tree.damage.painted_svg_ink.remove(&node_id);
+            self.tree.damage.painted_image_tints.remove(&node_id);
             // Its own bars, if it is a scroll container, are forgotten with
             // the rest of its painted state.
             if node.scrolls_x() || node.scrolls_y() {

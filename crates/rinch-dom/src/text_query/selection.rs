@@ -6,7 +6,7 @@ use super::*;
 
 mod images;
 mod inline;
-pub(crate) use images::selected_image_stretch;
+pub(crate) use images::{ImageRows, selected_image_stretch};
 pub(crate) use inline::text_selection_rects_for_inline;
 pub use inline::{selection_rects_for_inline, selection_rects_with_boxes_for_inline};
 

@@ -17,7 +17,7 @@ pub fn selection_rects_for_inline(
     a: usize,
     b: usize,
 ) -> Vec<(f32, f32, f32, f32)> {
-    let image = |id: u64| inline.image_boxes.contains(&id);
+    let image = |id: u64| super::images::is_image(inline, id);
     inline_rects(inline, a, b, &image)
 }
 

@@ -125,6 +125,11 @@ pub struct InlineLayout {
     /// 159 paints its selection over a selected image, and over no other
     /// atomic inline, `text_query::selection_rects_for_inline`).
     pub(crate) image_boxes: Vec<RawNodeId>,
+    /// Where each of [`Self::image_boxes`] stands in these lines, sorted by
+    /// id: measured in one walk when a selected image first asks
+    /// (`text_query::selected_image_stretch`), so lines with no selected
+    /// image never are.
+    pub(crate) image_rows: std::cell::OnceCell<Box<[crate::text_query::ImageRows]>>,
 }
 
 impl InlineLayout {
