@@ -13,11 +13,21 @@ Windows and macOS have no adapter yet: the feature builds there and does
 nothing. In the browser (`rinch-web`), the browser builds the tree from the
 real DOM, so the feature isn't needed.
 
-It works beside the tray, the file dialogs and D-Bus clients of your own. If
-another crate in your app uses `accesskit_unix` too (`accesskit_winit` does)
-and the build stops with *Both "async-io" (default) and "tokio" features
-cannot be enabled at the same time*, put that crate on its `tokio` feature:
-rinch uses that one.
+It works beside the tray, the file dialogs and D-Bus clients of your own.
+
+If the build stops with *Both "async-io" (default) and "tokio" features cannot
+be enabled at the same time*, another crate in your app uses the same version of
+`accesskit_unix` (0.22) with its `async-io` feature; rinch uses `tokio`. What
+helps depends on who asks for `async-io`:
+
+- **Your own `Cargo.toml`**, by a default feature: `accesskit_winit` has it among
+  its defaults. Give that dependency `default-features = false` and name the
+  features you need, with `tokio` in place of `async-io`.
+- **A library that names the feature itself.** Slint 1.17 and 1.18 do, and so
+  does Bevy 0.20 when its `accesskit_unix` feature is on. No setting of yours
+  changes that, so only one of the two can have accessibility in one build: leave
+  `accessibility` out of Slint's features (it is a default one), or
+  `accesskit_unix` out of Bevy's (it is not), or build rinch without `a11y`.
 
 If the desktop's accessibility service itself restarts while your app runs,
 turn the screen reader off and on, or restart the app, to reach its windows

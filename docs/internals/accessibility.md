@@ -323,10 +323,18 @@ does not itself turn on zbus's. On its default, `async-io`, any tokio-mode
 build panicked as the adapter's thread connected.
 
 `accesskit_unix` refuses to compile with both its features. An app with
-another crate on the same `accesskit_unix` version in its default `async-io`
-(`accesskit_winit`, say) gets that `compile_error!`, and must put the other
-crate on `tokio` too; the guide says so. No choice of ours avoids it short of
-a fork.
+another crate that turns on `async-io` of the same `accesskit_unix` version
+gets that `compile_error!`. Where the feature is only a default
+(`accesskit_winit` used directly), the app puts that crate on `tokio`. Some
+libraries name it themselves, and then the app cannot (their published
+manifests, 2026-12-29): `i-slint-backend-winit` 1.17 and 1.18, under Slint's
+default `accessibility` feature, and `bevy_winit` 0.20, under Bevy's opt-in
+`accesskit_unix` feature. Both ask for `accesskit_winit` 0.33, which is on
+`accesskit_unix` 0.22 from 0.33.1. Such an app has to turn off the library's
+accessibility or rinch's; the guide says how. Slint 1.19 (`accesskit_winit`
+0.34) and Bevy 0.19 (0.32) name the feature too, of another `accesskit_unix`
+version, so there the two do not meet; a version bump of ours can make them.
+No choice of ours avoids the clash short of a fork.
 
 **Known limits,** `accesskit_unix`'s and zbus's own, in code both modes share.
 When the accessibility bus dies and another
