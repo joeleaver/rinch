@@ -250,11 +250,21 @@ pub(super) fn device_outsets(ops: &[DeviceOp]) -> [i32; 4] {
 /// `0.0` while no element has ever had such a filter
 /// ([`PaintFeatures::raster_filters`](crate::PaintFeatures::raster_filters)), without a walk.
 pub(crate) fn ancestor_reach(tree: &NodeTree, node_id: RawNodeId, scale: f64) -> f64 {
+    chain_reach(tree, tree.get(node_id).and_then(|n| n.parent), scale)
+}
+
+/// [`ancestor_reach`] with `node_id`'s own filter counted: for a change of
+/// what the box itself draws inside it, as its backdrop is.
+pub(super) fn own_and_ancestor_reach(tree: &NodeTree, node_id: RawNodeId, scale: f64) -> f64 {
+    chain_reach(tree, Some(node_id), scale)
+}
+
+/// The summed reach of the raster filters from `cur` up to the body.
+fn chain_reach(tree: &NodeTree, mut cur: Option<RawNodeId>, scale: f64) -> f64 {
     if !tree.paint_features.raster_filters {
         return 0.0;
     }
     let mut total = 0.0;
-    let mut cur = tree.get(node_id).and_then(|n| n.parent);
     while let Some(id) = cur {
         let Some(n) = tree.get_live(id) else { break };
         if n.computed_style.has_raster_filter() {
@@ -521,6 +531,7 @@ pub(super) fn paint_filtered(
     // The text a kept raster shows, read again by each frame that reuses it.
     // Not for shadows alone: the box itself is painted again over them.
     let recording = (keep && !shadows_only).then(super::drawn_text::Recording::start);
+    let cut_short = super::backdrop::CutShort::watch();
     {
         let _cull = CullScope::enter(m, canvas, scale);
         let mut shifted = Shifted {
@@ -534,6 +545,8 @@ pub(super) fn paint_filtered(
             super::ClipTrackingPainter::new(&mut shifted, super::INK_MARGIN_CSS_PX * scale);
         paint_plain(&mut tracking, font_cx, layout_cx, true);
     }
+    // Not kept with a backdrop inside it left out (`backdrop::MAX_DEPTH`).
+    let keep = !cut_short.finish() && keep;
     let texts = recording.map(super::drawn_text::Recording::finish);
     let mut pixels = raster.take_pixels();
 

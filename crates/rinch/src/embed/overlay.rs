@@ -246,9 +246,9 @@ impl RinchOverlayRenderer {
     /// even that after [`Self::set_texture_read_only`]. The pixels are those a
     /// whole render gives. The first render, the first after it that could
     /// draw less (not after [`Self::set_texture_read_only`]), one after a
-    /// resize, a scale change, [`Self::repaint_all`] or a lost frame, and one whose
-    /// changes cover most of the texture draw everything. Frames the host
-    /// does not render, or renders and does not show, lose nothing: what
+    /// resize, a scale change, [`Self::repaint_all`] or a lost frame, and one
+    /// whose changes cover most of the texture draw everything. Frames the
+    /// host does not render, or renders and does not show, lose nothing: what
     /// changed is kept until a `render` draws it.
     ///
     /// Returns a [`TextureView`] that the game can sample/composite.
@@ -266,7 +266,7 @@ impl RinchOverlayRenderer {
     /// scene instead, see [`RinchContext::scene`].)
     ///
     /// Call it once per frame, in place of `ctx.scene()`: it drives the
-    /// context's `RenderSurface`s as `scene()` does.
+    /// context's `RenderSurface`s as `scene()` does, each render callback once.
     ///
     /// A renderer may be replaced (after a device loss: the renderer is
     /// bound to its device, the context is not), and several may take turns
@@ -287,9 +287,10 @@ impl RinchOverlayRenderer {
     /// renderer).
     ///
     /// A frame that overflowed Vello's buffers goes out undrawn and is found
-    /// out from its counters a frame or so later (#2071): the next `render` then draws it again, slices included,
-    /// so an overflow shows as a frame or two without the UI. A host that does
-    /// not render every frame asks [`Self::check_frames`] when to.
+    /// out from its counters a frame or so later (#2071): the next `render`
+    /// then draws it again, slices included, so an overflow shows as a frame
+    /// or two without the UI. A host that does not render every frame asks
+    /// [`Self::check_frames`] when to.
     pub fn render(
         &mut self,
         device: &Device,
@@ -303,6 +304,8 @@ impl RinchOverlayRenderer {
         // Host textures (#2082) first: the paint below reads the images.
         let textures =
             ctx.install_host_textures(device, queue, &mut self.renderer, &mut self.host_images);
+        // Once for this frame, which may be painted twice below.
+        let surfaces = ctx.install_render_surfaces();
         let target = self.ui_state.invalid_reason(Color::TRANSPARENT);
         let (mut kind, change) =
             ctx.overlay_frame((self.width, self.height), &mut self.fed, target, &textures);
@@ -338,6 +341,9 @@ impl RinchOverlayRenderer {
         }
         if textures.installed {
             rinch_dom::paint::set_host_texture_images(None);
+        }
+        if surfaces {
+            rinch_dom::paint::set_surface_pixels(None);
         }
         let view = self
             .render_texture

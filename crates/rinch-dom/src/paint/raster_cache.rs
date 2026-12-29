@@ -18,9 +18,9 @@
 //! second run finds the lists empty in the shell's order). A filter raster is
 //! cleared when a paint-dirty node is the box or inside it, all of them when
 //! fonts are registered or the system fonts refreshed ([`clear_all`]), a
-//! backdrop when a change behind it reaches it (`paint::backdrop::invalidate`);
-//! both are cleared on a whole-document restyle,
-//! and when the box has no box any more (`display: none`): what it is shown
+//! backdrop when a change behind it reaches it (`paint::backdrop::spread`),
+//! with the filter raster of the same box, which holds it; both are cleared
+//! on a whole-document restyle, and when the box has no box any more (`display: none`): what it is shown
 //! over again later is not known.
 //!
 //! **Bounded.** All kept images together may hold [`BUDGET_BYTES`]; past it the
@@ -55,6 +55,10 @@ thread_local! {
 /// raster of a part has another origin, which can round a curve's coverage
 /// 1/255 apart from the whole's; the embed overlay's partial frames are a full
 /// frame's pixels exactly (#3933).
+///
+/// It holds for the calling thread, until it is set again. An app's own call
+/// does not last: rinch sets it before each paint of a scene, on for the embed
+/// overlay's and off for any other.
 pub fn set_whole_rasters(on: bool) {
     WHOLE_RASTERS.with(|w| w.set(on));
 }
@@ -111,13 +115,6 @@ pub(crate) struct Kept {
 }
 
 /// One kept raster.
-#[cfg_attr(
-    not(feature = "filter-raster"),
-    expect(
-        dead_code,
-        reason = "only the offscreen raster (`filter-raster`) keeps or reads one"
-    )
-)]
 #[derive(Debug)]
 pub(crate) struct CacheEntry {
     key: CacheKey,
@@ -140,6 +137,13 @@ pub(crate) struct RasterCache {
 }
 
 impl RasterCache {
+    /// When the last drawn of the rasters was, and the scale it was drawn at.
+    pub(super) fn last_drawn(&self) -> Option<(u64, f64)> {
+        let drawn = |e: &CacheEntry| (e.used.get(), e.key.scale);
+        let kept = [&self.filter, &self.backdrop].into_iter().flatten();
+        kept.map(drawn).max_by_key(|&(used, _)| used)
+    }
+
     /// Whether a backdrop is kept.
     pub(super) fn has_backdrop(&self) -> bool {
         self.backdrop.is_some()
@@ -256,7 +260,7 @@ pub(super) fn clear(tree: &NodeTree, id: RawNodeId, kind: Kind) {
     }
 }
 
-fn clear_both(tree: &NodeTree, id: RawNodeId) {
+pub(super) fn clear_both(tree: &NodeTree, id: RawNodeId) {
     clear(tree, id, Kind::Filter);
     clear(tree, id, Kind::Backdrop);
 }

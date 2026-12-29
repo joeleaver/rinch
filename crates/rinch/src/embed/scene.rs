@@ -65,9 +65,10 @@ impl RinchContext {
     /// frame; it keeps each context's registrations apart, so one renderer
     /// may draw several contexts in turn). Two renderers taking turns on one
     /// context are drawn correctly, at the price of painting the scene again
-    /// at each change of renderer: its images are each renderer's own. The textures due a copy are converted or marked for
-    /// Vello to copy again here, so render the scene with `renderer` before
-    /// the next call. [`RinchOverlayRenderer::render`] does this itself.
+    /// at each change of renderer: its images are each renderer's own. The
+    /// textures due a copy are converted or marked for Vello to copy again
+    /// here, so render the scene with `renderer` before the next call.
+    /// [`RinchOverlayRenderer::render`] does this itself.
     pub fn scene_with_textures(
         &mut self,
         device: &Device,
@@ -184,11 +185,7 @@ impl RinchContext {
         // with two meanings. `logical_size` is the same conversion `update`
         // already uses.
         let (lw, lh) = self.logical_size();
-        let surface_pixels = self.prepare_render_surfaces();
-        let installed = !surface_pixels.is_empty();
-        if installed {
-            rinch_dom::paint::set_surface_pixels(Some(surface_pixels));
-        }
+        let installed = self.install_render_surfaces();
         self.app
             .build_scene(self.scale_factor, (lw as u32, lh as u32));
         if installed {
@@ -210,6 +207,10 @@ impl RinchContext {
     /// device loss), a renderer that another one took a turn from, or one
     /// that last drew another context. `target` is any other reason the
     /// renderer has for a full frame.
+    ///
+    /// The frame's surfaces are installed already
+    /// ([`Self::install_render_surfaces`]): one frame may be asked for twice,
+    /// and their render callbacks run once for it.
     pub(super) fn overlay_frame(
         &mut self,
         surface: (u32, u32),
@@ -225,11 +226,6 @@ impl RinchContext {
                 .then_some(FullRepaintReason::Invalidated))
             .or((self.overlay_geometry != Some(geometry)).then_some(FullRepaintReason::Resize));
         self.overlay_geometry = Some(geometry);
-        let surface_pixels = self.prepare_render_surfaces();
-        let installed = !surface_pixels.is_empty();
-        if installed {
-            rinch_dom::paint::set_surface_pixels(Some(surface_pixels));
-        }
         let frame = self.app.build_overlay_frame(
             self.scale_factor,
             size,
@@ -237,14 +233,24 @@ impl RinchContext {
             target,
             &textures.refreshed,
         );
-        if installed {
-            rinch_dom::paint::set_surface_pixels(None);
-        }
         if frame.1.is_some() {
             self.sliced_stamp = NEXT_SLICED_STAMP.fetch_add(1, Ordering::Relaxed);
             *fed = self.sliced_stamp;
         }
         frame
+    }
+
+    /// Drive this context's `RenderSurface`s for this frame
+    /// ([`Self::prepare_render_surfaces`]) and hand their pixels to the paints
+    /// that follow. Returns whether there are any, to be taken back after the
+    /// frame's last paint.
+    pub(super) fn install_render_surfaces(&mut self) -> bool {
+        let pixels = self.prepare_render_surfaces();
+        let any = !pixels.is_empty();
+        if any {
+            rinch_dom::paint::set_surface_pixels(Some(pixels));
+        }
+        any
     }
 
     /// Drive this context's mounted `RenderSurface`s for this frame and return their

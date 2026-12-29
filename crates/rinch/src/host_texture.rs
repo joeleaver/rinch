@@ -63,7 +63,10 @@ pub enum TextureRefresh {
     EveryRender,
     /// Only when the host says it changed
     /// ([`texture_changed`](crate::embed::RinchContext::texture_changed)) or
-    /// registers it again: for a picture that changes now and then.
+    /// registers it again: for a picture that changes now and then. Draw into
+    /// the texture only together with `texture_changed`: the renderer may copy
+    /// it again on its own, for a part of the element, and would then show new
+    /// content beside old.
     OnChange,
 }
 

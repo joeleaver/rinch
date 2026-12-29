@@ -169,6 +169,54 @@ fn gpu_what_the_host_drew_before_the_first_partial_frame_is_gone_3933() {
     });
 }
 
+/// A `RenderSurface`'s callback runs once for each `render`, the second one
+/// included, whose frame is painted twice.
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn gpu_a_render_callback_runs_once_a_render_3933() {
+    use rinch::prelude::*;
+    on_ui_thread(|| {
+        let (device, queue) = gpu();
+        let surface = create_render_surface();
+        let calls: std::rc::Rc<std::cell::Cell<u32>> = Default::default();
+        let count = calls.clone();
+        surface.set_render_callback(move |writer, w, h| {
+            count.set(count.get() + 1);
+            writer.submit_frame(&[255u8, 0, 0, 255].repeat((w * h) as usize), w, h);
+        });
+        let mounted = surface.clone();
+        let mut ctx = RinchContext::new(
+            rinch::embed::RinchContextConfig {
+                width: W,
+                height: H,
+                scale_factor: 1.0,
+                theme: None,
+                fonts: Vec::new(),
+            },
+            move |scope: &mut RenderScope| {
+                let wrap = scope.create_element("div");
+                wrap.set_attribute("style", "width: 40px; height: 30px");
+                let surface = RenderSurface {
+                    surface: Some(mounted),
+                    ..Default::default()
+                };
+                wrap.append_child(&surface.render(scope, &[]));
+                wrap
+            },
+        );
+        let mut overlay = RinchOverlayRenderer::new(&device, W, H, wgpu::TextureFormat::Rgba8Unorm);
+        ctx.reset_perf();
+        for want in 1..=4 {
+            ctx.update(&[]);
+            let _ = overlay.render(&device, &queue, &mut ctx);
+            assert_eq!(calls.get(), want);
+        }
+        assert_eq!(counts(&ctx).0, 2, "control: the second was drawn again");
+        let px = read_back(&device, &queue, overlay.texture());
+        assert_eq!(px[(10 * W + 10) as usize], [255, 0, 0, 255]);
+    });
+}
+
 /// Glass over one end of a viewport puts the viewport into the scene. A change
 /// at its other end, which a partial frame could paint without meeting the
 /// glass, must not split it again.

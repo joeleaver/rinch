@@ -193,6 +193,19 @@ fn a_backdrop_filter_change_repaints_the_element() {
     });
 }
 
+/// A `filter` on the backdrop element itself blurs its backdrop past its box.
+#[test]
+fn a_change_behind_glass_with_a_filter_of_its_own_repaints_past_its_box() {
+    let page = GLASS.replace(
+        "backdrop-filter: blur(6.5px) brightness(1.2);",
+        "backdrop-filter: invert(1); filter: blur(4px);",
+    );
+    partial_matches_full(&page, 1.0, |doc| {
+        let m = by_id(doc, "mover");
+        doc.set_attribute(m, "style", "left: 38px; top: 6px");
+    });
+}
+
 /// A scroller scrolling under a backdrop element inside it: what is behind
 /// the glass is the scrolled content.
 #[test]

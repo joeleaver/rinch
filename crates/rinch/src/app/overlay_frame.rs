@@ -83,8 +83,8 @@ const TILE: f64 = 16.0;
 /// `r` out to whole Vello tiles. Vello keeps what is under a clip or a layer
 /// in 16 bits a channel (`pack_backdrop`) in every tile the clip reaches, so
 /// one that comes, goes or moves can round pixels past its own edges the other
-/// way, by 1/255, up to its tiles' edges. An overlay's damage is made of tiles, so those are painted again too
-/// (#3933).
+/// way, by 1/255, up to its tiles' edges. An overlay's damage is made of
+/// tiles, so those are painted again too (#3933).
 pub(super) fn tile_rect(r: Rect) -> Rect {
     let down = |v: f64| (v / TILE).floor() * TILE;
     let up = |v: f64| (v / TILE).ceil() * TILE;
