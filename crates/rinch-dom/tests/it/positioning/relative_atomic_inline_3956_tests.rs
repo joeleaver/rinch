@@ -326,6 +326,153 @@ mod pixels {
         }
     }
 
+    /// A blue box, then `red`, taken back over it by the inline element round it.
+    fn overlapping(blue: &str, red: &str) -> String {
+        format!(
+            "<p style='margin: 20px; font-size: 0'><b id=a style='{B}; background: blue; {blue}'></b><i style='margin-left: -20px'>{red}</i></p>"
+        )
+    }
+
+    /// Whatever makes an atomic inline an entry of the sequence, it is painted
+    /// from there: the later of two is on top, and a static one that is no
+    /// stacking context is under both. An inline element is ordered as the
+    /// atomic ones are.
+    #[test]
+    fn every_layered_atomic_inline_is_painted_in_tree_order() {
+        const LAYERS: [&str; 8] = [
+            "position: relative",
+            "position: sticky; top: 0",
+            "transform: rotate(0deg)",
+            "opacity: 0.99",
+            "filter: brightness(1)",
+            "backdrop-filter: brightness(1)",
+            "mask-image: linear-gradient(red, red)",
+            // A `z-index` does nothing to a static box, in a layer or not.
+            "opacity: 0.99; z-index: -1",
+        ];
+        let all = Some([20, 20, 40, 40]);
+        for later in LAYERS {
+            for earlier in LAYERS {
+                let html = overlapping(earlier, &format!("<b style='{B}; {later}'></b>"));
+                assert_eq!(red(&full(&mut doc(&html))), all, "{later} after {earlier}");
+            }
+            let html = overlapping(later, &format!("<b style='{B}; z-index: 1'></b>"));
+            assert_eq!(red(&full(&mut doc(&html))), None, "in flow after {later}");
+            // A `transform` does not apply to an inline element, and a mask on
+            // one covers its own box, which has no height here.
+            let html = overlapping(
+                "position: relative",
+                &format!("<span style='{later}'><b style='{B}'></b></span>"),
+            );
+            let want = all.filter(|_| !later.starts_with("transform"));
+            if !later.starts_with("mask") {
+                assert_eq!(red(&full(&mut doc(&html))), want, "in a span, {later}");
+            }
+        }
+    }
+
+    /// A box in an inline element that is a layer, on a line without text:
+    /// the first one, and one after a line of text.
+    #[test]
+    fn a_box_alone_on_its_line_is_painted_in_a_span_that_is_a_layer() {
+        for layer in [
+            "position: relative",
+            "position: sticky; top: 0",
+            "opacity: 0.99",
+        ] {
+            for before in ["", "text<br>"] {
+                let mut d = doc(&format!(
+                    "<p style='margin: 0'>{before}<span style='{layer}'><b id=b style='{B}'></b></span></p>"
+                ));
+                let [x, y] = at(&d, "#b").map(|v| v.round() as usize);
+                let want = Some([x, y, x + 20, y + 20]);
+                assert_eq!(red(&full(&mut d)), want, "{layer} after {before:?}");
+            }
+        }
+    }
+
+    /// It is painted once: with its entry, not with its line too.
+    #[test]
+    fn a_translucent_atomic_inline_is_composited_once() {
+        for own in ["", "position: relative", "transform: rotate(0deg)"] {
+            let mut d = doc(&format!(
+                "<p style='margin: 0; font-size: 0'><b style='{B}; opacity: 0.5; {own}'></b></p>"
+            ));
+            let px = full(&mut d);
+            let i = (10 * VW as usize + 10) * 4;
+            assert!(
+                (126..=129).contains(&px[i + 1]),
+                "{own}: {:?}",
+                &px[i..i + 4]
+            );
+        }
+    }
+
+    /// Becoming a layer, or ceasing to be one, reorders the box in a partial
+    /// frame as in a full one; so does each frame of a transition.
+    #[test]
+    fn a_change_that_layers_a_box_is_repainted_in_order() {
+        let (mut d, mut p) = shown(&overlapping(
+            "position: relative",
+            &format!("<b id=b style='{B}'></b>"),
+        ));
+        assert_eq!(red(p.pixels()), None);
+        let all = Some([20, 20, 40, 40]);
+        for (style, want) in [
+            ("opacity: 0.99", all),
+            ("", None),
+            ("transform: translateY(30px)", Some([20, 50, 40, 70])),
+            ("transform: rotate(0deg)", all),
+            ("filter: brightness(1)", all),
+            ("position: sticky; top: 0", all),
+            ("mask-image: linear-gradient(red, red)", all),
+            ("", None),
+        ] {
+            set(&mut d, "#b", &format!("{B}; {style}"));
+            assert_eq!(step(&mut d, &mut p, style), want, "{style}");
+        }
+        d.set_animation_clock_ms(Some(1000.0));
+        for (from, to, half) in [
+            ("opacity: 1", "opacity: 0.98", all),
+            (
+                "transform: none",
+                "transform: translateY(40px)",
+                Some([20, 40, 40, 60]),
+            ),
+        ] {
+            let run = format!("{B}; transition: all 100ms linear");
+            set(&mut d, "#b", &format!("{run}; {from}"));
+            step(&mut d, &mut p, from);
+            set(&mut d, "#b", &format!("{run}; {to}"));
+            for (ms, want) in [(0.0, None), (50.0, Some(half)), (150.0, None)] {
+                d.advance_animation_clock_ms(ms);
+                d.tick_transitions();
+                d.resolve_layout(VW, VH);
+                let drawn = step(&mut d, &mut p, &format!("{to} at {ms}"));
+                assert!(want.is_none_or(|w| w == drawn), "{to} at {ms}: {drawn:?}");
+            }
+            set(&mut d, "#b", B);
+            assert_eq!(step(&mut d, &mut p, "cleared"), None);
+        }
+    }
+
+    /// Past a `text-overflow` cut its entry draws nothing, though it is moved
+    /// back into view.
+    #[test]
+    fn a_layered_box_past_an_ellipsis_cut_is_hidden() {
+        for back in [
+            "position: relative; left: -80px",
+            "transform: translateX(-80px)",
+        ] {
+            for (cut, shown) in [("ellipsis", false), ("clip", true)] {
+                let mut d = doc(&format!(
+                    "<p style='margin: 0; width: 60px; overflow: hidden; white-space: nowrap; text-overflow: {cut}'>some words <b style='{B}; {back}'></b></p>"
+                ));
+                assert_eq!(red(&full(&mut d)).is_some(), shown, "{back} | {cut}");
+            }
+        }
+    }
+
     /// The raster a filtered span is drawn through holds the moved box.
     #[test]
     fn a_filtered_span_draws_the_moved_box_whole() {
@@ -393,10 +540,18 @@ mod pixels {
     /// stacking context with no box, is between the two.
     #[test]
     fn a_snapshot_of_its_paragraph_draws_the_box() {
-        for span in ["", "opacity: 0.99", "position: relative; z-index: 1"] {
+        let spans = ["", "opacity: 0.99", "position: relative; z-index: 1"];
+        for (span, own) in spans.into_iter().flat_map(|s| {
+            [
+                "position: relative",
+                "opacity: 0.99",
+                "transform: rotate(0deg)",
+            ]
+            .map(|own| (s, own))
+        }) {
             for block in ["", "<div>k</div>"] {
                 let mut d = doc(&format!(
-                    "<div id=p>t <span style='{span}'>x <b id=b style='{B}; position: relative'></b>{block}</span></div>"
+                    "<div id=p>t <span style='{span}'>x <b id=b style='{B}; {own}'></b>{block}</span></div>"
                 ));
                 let p = id(&d, "#p").0;
                 let mut px = TinySkiaPainter::new(VW as u32, VH as u32);
@@ -404,7 +559,7 @@ mod pixels {
                 let mut cx: parley::LayoutContext<peniko::Brush> = parley::LayoutContext::new();
                 rinch_dom::paint::paint_subtree(&d.tree, &mut px, p, 1.0, &mut d.font_cx, &mut cx);
                 let r = red(px.pixels()).map(|r| [r[2] - r[0], r[3] - r[1]]);
-                assert_eq!(r, Some([20, 20]), "{span} | {block}");
+                assert_eq!(r, Some([20, 20]), "{span} | {own} | {block}");
             }
         }
     }

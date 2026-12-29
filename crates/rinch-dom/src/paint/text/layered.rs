@@ -43,18 +43,21 @@ pub fn paints_in_own_entry(node: &Node) -> bool {
 
 /// Whether `node` is an atomic inline (an `inline-block`, an image, a form
 /// control) painted in its **own** entry of a stacking sequence rather than
-/// with its line (#3956): a `position: relative` one. It is a positioned box
-/// (CSS 2.1 Appendix E step 8, or its `z-index`), and its offset can take it
-/// anywhere: over a later block's background, or out of its paragraph's ink,
-/// where the paragraph's own paint is not asked for it. `paint_sequence_entry`
-/// draws it and `paint_inline_layout` leaves it out; in a snapshot that has
-/// no sequence to draw it, its line does (`layered_entry_is_painted`).
+/// with its line (#3956): one that is an entry of a sequence at all, which
+/// [`crate::stacking::paints_at_stacking_root`] alone decides, so that a box
+/// the collector hoists is painted from there and any other by its line.
 ///
-/// Not a static one that is a stacking context (an `opacity`, a `transform`)
-/// nor a `sticky` one: their line draws them.
+/// Such a box is positioned or a stacking context (a `transform`, an
+/// `opacity`, a `filter`, a mask): CSS 2.1 Appendix E paints it at step 8, or
+/// at its `z-index`, in tree order with the others, over what is in flow. Its
+/// offset or transform can take it anywhere: over a later block's background,
+/// or out of its paragraph's ink, where the paragraph's own paint is not asked
+/// for it. `paint_sequence_entry` draws it and `paint_inline_layout` leaves it
+/// out; in a snapshot that has no sequence to draw it, its line does
+/// (`layered_entry_is_painted`).
 pub(crate) fn atomic_paints_in_own_entry(tree: &NodeTree, node: &Node) -> bool {
     node.display_mode.is_atomic_inline()
-        && node.box_position() == crate::computed_style::PositionValue::Relative
+        && crate::stacking::paints_at_stacking_root(node)
         && crate::paint::layered_entry_is_painted(tree, node)
 }
 
@@ -284,4 +287,21 @@ impl InlineScope<'_> {
 /// an empty range at a window's edge, an empty element's, counts).
 pub(super) fn touches(window: Option<(usize, usize)>, start: usize, end: usize) -> bool {
     window.is_none_or(|(s, e)| start <= e && end >= s)
+}
+
+/// The bytes `line` holds. One without text (only boxes on it) has the
+/// inverted range `usize::MAX..0` in parley, which touches nothing: it is
+/// empty where the line before ends, `text_end`, which this moves on (#3956).
+pub(super) fn line_bytes(
+    line: &parley::layout::Line<'_, peniko::Brush>,
+    text_end: &mut usize,
+) -> std::ops::Range<usize> {
+    let range = line.text_range();
+    let range = if range.start > range.end {
+        *text_end..*text_end
+    } else {
+        range
+    };
+    *text_end = range.end;
+    range
 }

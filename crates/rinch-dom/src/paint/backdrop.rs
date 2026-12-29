@@ -401,11 +401,13 @@ fn paints_after(tree: &NodeTree, d: RawNodeId, e: RawNodeId) -> bool {
     let (Some(ia), Some(is)) = (pos(a.id), pos(s.id)) else {
         return false;
     };
-    let z = |n: &Node| n.computed_style.z_index.unwrap_or(0);
     // `s` a stacking context too: a positioned box that is not one lets a
     // negatively z-indexed descendant out into the context `a` is in, painted
     // before `a` (review of #2730).
-    is > ia && a.creates_stacking_context() && s.creates_stacking_context() && z(s) >= z(a)
+    is > ia
+        && a.creates_stacking_context()
+        && s.creates_stacking_context()
+        && s.stack_level() >= a.stack_level()
 }
 
 /// Forget the kept backdrops the changes since the last drain may have made

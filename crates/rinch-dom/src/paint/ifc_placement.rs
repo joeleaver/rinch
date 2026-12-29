@@ -128,16 +128,12 @@ pub fn is_float_box(node: &Node) -> bool {
 /// leaving them out: an inline element that is a layer (#2819: positioned, or
 /// a stacking context), which is no box, so
 /// its entry is where its runs are drawn ([`paints_in_own_entry`],
-/// `paint_layered_span`), and a `position: relative` atomic inline (#3956),
-/// a box entered at its entry with the root's content origin added
+/// `paint_layered_span`), and an atomic inline that is an entry of a stacking
+/// sequence (#3956: positioned, or a stacking context), a box entered at its
+/// entry with the root's content origin added
 /// (`text::atomic_paints_in_own_entry`). `paint_sequence_entry` asks this
-/// predicate first and those inside it.
-///
-/// **Known divergence.** For any other atomic inline the IFC's draw is the
-/// survivor, so a static one that is a stacking context (an `opacity`, a
-/// `transform`) and a `sticky` one paint in *inline order*, under the
-/// positioned boxes and later blocks' backgrounds that Chrome puts under
-/// them.
+/// predicate first and those inside it. The IFC's draw is what is left: the
+/// static boxes on its lines that are no stacking context.
 ///
 /// **#513 is fixed, and this predicate is no longer asked about that shape.**
 /// It used to be the second half of the defect: an inline element holding a

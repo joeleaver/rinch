@@ -372,3 +372,50 @@ fn boxes_in_a_layered_span_are_hit_in_paint_order() {
         }
     }
 }
+
+/// Of two atomic inlines one over the other, the one painted on top is hit,
+/// whatever makes it a layer (#3956): `rinch-dom`'s
+/// `every_layered_atomic_inline_is_painted_in_tree_order` paints these.
+#[test]
+fn layered_atomic_inlines_are_hit_in_paint_order() {
+    const LAYERS: [&str; 8] = [
+        "position: relative",
+        "position: sticky; top: 0",
+        "transform: rotate(0deg)",
+        "opacity: 0.99",
+        "filter: brightness(1)",
+        "backdrop-filter: brightness(1)",
+        "mask-image: linear-gradient(red, red)",
+        "opacity: 0.99; z-index: -1",
+    ];
+    let b = "display: inline-block; width: 30px; height: 20px";
+    let hit = |one: &str, two: &str| {
+        let mut doc = RinchDocument::new();
+        let body = doc.body();
+        doc.set_inner_html(
+            body,
+            &format!(
+                "<p style='font-size: 0'><b id=one style='{b}; {one}'></b><i style='margin-left: -30px'><b id=two style='{b}; {two}'></b></i></p>"
+            ),
+        );
+        doc.resolve_layout(800.0, 600.0);
+        let id = |s: &str| NodeId(rinch_dom::testing::query_selector(&doc.tree, s)[0]);
+        let (x, y) = center(&doc, id("#one"));
+        assert_eq!(center(&doc, id("#two")), (x, y), "one over the other");
+        let at = hit_test(&doc.tree, x, y);
+        [("one", "#one"), ("two", "#two")]
+            .into_iter()
+            .find(|(_, s)| at == Some(id(s).0))
+            .map(|(name, _)| name)
+    };
+    for later in LAYERS {
+        for earlier in LAYERS {
+            assert_eq!(hit(earlier, later), Some("two"), "{later} after {earlier}");
+        }
+        assert_eq!(
+            hit(later, "z-index: 1"),
+            Some("one"),
+            "in flow after {later}"
+        );
+    }
+}

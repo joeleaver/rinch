@@ -1,6 +1,6 @@
 //! Painting one entry of a stacking-context sequence: switching to its clip
 //! chain, lifting the clips a fixed entry escapes, culling, a relative inline
-//! element's layered span, and where a relative atomic inline is placed.
+//! element's layered span, and where an atomic inline is placed.
 
 use super::*;
 
@@ -44,8 +44,8 @@ pub(super) fn paint_sequence_entry(
             );
             return;
         }
-        // So is a relative atomic inline, a box placed from its IFC root's
-        // content origin (#3956). Any other is drawn by its line.
+        // So is an atomic inline, a box placed from its IFC root's content
+        // origin (#3956).
         let Some((dx, dy)) = own_entry_origin(tree, child) else {
             return;
         };
@@ -183,8 +183,8 @@ pub(super) fn paint_sequence_entry(
 /// Where atomic inline `child`, which its IFC draws ([`drawn_by_its_ifc`]),
 /// is placed from in its entry of the sequence, past the entry's offset: its
 /// IFC root's content origin. `None` when its entry draws nothing: its line
-/// draws it ([`text::atomic_paints_in_own_entry`]), or it is past a
-/// `text-overflow` cut, which hides it whole.
+/// draws it (a snapshot, [`text::atomic_paints_in_own_entry`]), or it is past
+/// a `text-overflow` cut, which hides it whole.
 #[inline(never)]
 fn own_entry_origin(tree: &NodeTree, child: &Node) -> Option<(f32, f32)> {
     if !text::atomic_paints_in_own_entry(tree, child) {
@@ -202,7 +202,7 @@ fn own_entry_origin(tree: &NodeTree, child: &Node) -> Option<(f32, f32)> {
 /// its IFC root's backgrounds, borders, text, decorations and atomic inlines
 /// that belong to it ([`InlineScope::Span`]), then, when it is a stacking
 /// context itself (a `z-index`, an `opacity`), the entries of its own
-/// sequence — the layered spans and relative atomic inlines inside it.
+/// sequence — the layered spans and layered atomic inlines inside it.
 ///
 /// `offset_x`/`offset_y` is the entry's: the span's parent's origin, which is
 /// the IFC root's scrolled border-box origin, since a flowed inline element's

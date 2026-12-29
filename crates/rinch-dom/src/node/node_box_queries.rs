@@ -106,6 +106,21 @@ impl Node {
         false
     }
 
+    /// The level this node's entry of a stacking sequence sorts at: its
+    /// `z-index`, `auto` counting as `0`. A `z-index` applies to a positioned
+    /// box and to a flex or grid item only (CSS 2.1 §9.9.1, css-flexbox-1
+    /// §5.4), so a static box that is a stacking context for another reason
+    /// (an `opacity`, a `transform`) is at `0` whatever it declares (#3956).
+    pub fn stack_level(&self) -> i32 {
+        let applies = self.computed_style.position != crate::computed_style::PositionValue::Static
+            || self.is_flex_or_grid_item.get();
+        if applies {
+            self.computed_style.z_index.unwrap_or(0)
+        } else {
+            0
+        }
+    }
+
     /// Whether this node's `filter` is not `none` (#542, #2719): it is then a
     /// stacking context and the containing block of its absolute and fixed
     /// descendants.

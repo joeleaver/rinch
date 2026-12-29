@@ -593,9 +593,13 @@ hit testing tries the same entry: the atomic inlines it holds
 stacking context, its absolute boxes with it (#3956), then its moved text
 (`text_query::layered_span_at`), which answers the IFC root, under the
 entry's clip chain. Detail: `positioning.md`, "A relative inline element
-paints as a positioned box". A relative **atomic** inline (an image, an
-`inline-block`) is a box, painted and hit from its entry as a block-level one
-is (#3956).
+paints as a positioned box". An **atomic** inline (an image, an
+`inline-block`) that is positioned or a stacking context is a box, painted and
+hit from its entry as a block-level one is (#3956,
+`text::atomic_paints_in_own_entry`); any other is drawn by its line. An entry
+sorts at `Node::stack_level`: a `z-index` counts on a positioned box and on a
+flex or grid item, not on a box that is a stacking context for its `opacity` or
+`transform` alone.
 
 **Hit testing prunes and caches** (update-path audit F2.1). A pointer move used
 to run two full hit tests, each O(document): every stacking root rebuilt its

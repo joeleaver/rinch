@@ -66,7 +66,7 @@ pub(super) use passes::{
 use backgrounds::paint_inline_backgrounds;
 use decorations::{WavyBrush, paint_wavy_decorations};
 use fragments::{ShadowGroup, TextFragment};
-use layered::touches;
+use layered::{line_bytes, touches};
 use live_colours::LiveColours;
 use outlines::paint_inline_outlines;
 use passes::{render_text_shadows, text_passes};
@@ -347,8 +347,9 @@ pub(super) fn paint_inline_layout(
         Some(inline_layout.layout.lines())
     };
     let window = scope.window();
+    let mut text_end = 0;
     for line in lines.into_iter().flatten() {
-        let lr = line.text_range();
+        let lr = line_bytes(&line, &mut text_end);
         if !touches(window, lr.start, lr.end) {
             continue;
         }
@@ -360,7 +361,7 @@ pub(super) fn paint_inline_layout(
                 let child_id = positioned_box.id as RawNodeId;
                 // An atomic inline past an ellipsis cut is hidden whole; one
                 // in a layered span is drawn by the span's entry (#2819), and
-                // a relative one by its own (#3956).
+                // a positioned one or a stacking context by its own (#3956).
                 if hidden_boxes.contains(&child_id)
                     || !scope.shows(tree, child_id)
                     || tree
