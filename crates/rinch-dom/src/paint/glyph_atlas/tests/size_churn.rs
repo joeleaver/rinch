@@ -36,13 +36,13 @@ fn size_churn_marks_only_changing_sizes() {
         );
     }
     assert_eq!(seen, [false, false, true, true, true]);
-    // It stops at 15.5px: a slow animation holds a size for a frame or two,
-    // so it is back on the atlas once it has held for longer.
-    let held = [(); 4].map(|()| {
+    // It stops at 15.5px: a slow animation repeats sizes, so it is back on
+    // the atlas once four frames have drawn it.
+    let held = [(); 5].map(|()| {
         churn.begin_frame();
         churn.animating(&run(15.5))
     });
-    assert_eq!(held, [true, true, false, false]);
+    assert_eq!(held, [true, true, true, false, false]);
     // A size seen a few frames ago is not new: 14px -> 24px -> 14px.
     churn.begin_frame();
     assert!(!churn.animating(&run(14.0)));
@@ -89,5 +89,56 @@ fn a_slow_animation_does_not_alternate_with_the_atlas() {
             switches <= 1,
             "{px_per_second}px/s switched {switches} times"
         );
+    }
+}
+
+/// Text whose size has stopped changing is back on the atlas after four
+/// repaints and stays there, whether it is repainted every frame, on alternate
+/// frames with another line of its animation (partial frames), or seldom.
+/// (Three lines or more, each away for over eight frames and then repainted in
+/// frames running, are three new sizes running: an animation, by the rule.)
+#[test]
+fn a_finished_animation_settles_however_often_it_is_repainted() {
+    let f = font(INTER);
+    let run = |size: f32| RunSpec {
+        foreground: [0; 3],
+        font: &f,
+        size,
+        hint: true,
+        embolden: 0.0,
+        synthetic_bold: 0.0,
+        skew: 0.0,
+        coords: &[],
+        lcd: None,
+    };
+    for every in 1..=12 {
+        for lines in 1..=2_u8 {
+            let mut churn = SizeChurn::default();
+            let size = |line: u8, step: u8| 13.0 + f32::from(line) * 20.0 + f32::from(step) * 0.5;
+            for step in 0..=10 {
+                churn.begin_frame();
+                for line in 0..lines {
+                    assert_eq!(churn.animating(&run(size(line, step))), step >= 2);
+                }
+            }
+            // Each line is repainted every `every` frames, a frame after the
+            // line before it; the other frames draw no text.
+            let mut drawn = vec![Vec::new(); usize::from(lines)];
+            for frame in 0..240 {
+                churn.begin_frame();
+                for line in 0..lines {
+                    if frame % every == i32::from(line) % every {
+                        drawn[usize::from(line)].push(churn.animating(&run(size(line, 10))));
+                    }
+                }
+            }
+            for (line, drawn) in drawn.iter().enumerate() {
+                // The animation's last frame was the first of the four.
+                assert!(
+                    drawn.iter().skip(3).all(|outline| !outline),
+                    "line {line} of {lines}, every {every} frames: {drawn:?}"
+                );
+            }
+        }
     }
 }

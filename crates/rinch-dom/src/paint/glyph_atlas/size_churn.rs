@@ -8,16 +8,19 @@ use super::RunSpec;
 /// A run's **family** is its font file; its **size** is the device size, the
 /// emboldening, the hinting and the variation coordinates. A size is **new**
 /// when the painter has not drawn it in its family in the last
-/// [`SIZE_MEMORY_FRAMES`] frames. A new size in a family that also drew new
-/// sizes in the two frames before is animating, and is drawn as outlines. When
-/// the size has not changed for `ANIMATION_GAP_FRAMES` frames it goes back to
-/// the atlas.
+/// [`SIZE_MEMORY_FRAMES`] frames. A size that is new while its family is
+/// animating (each of the two frames before drew a new size there too) is drawn
+/// as outlines the first `OUTLINE_DRAWS` frames that draw it, and from the
+/// atlas after that. Only being new again gives it more, so text whose size has
+/// stopped changing is back on the atlas after that many repaints, however far
+/// apart they are and whatever else they draw.
 ///
-/// A slow animation repeats a size for a frame or two: text is drawn in whole
-/// 1/64 px (#3860), which a `font-size` growing by a pixel a second does not
-/// always reach by the next frame, and one that turns round passes the sizes it
-/// just drew. Neither ends the animation, as outlines and masks look different
-/// and going back and forth between them would flicker.
+/// It is not back at once because a slow animation repeats sizes: text is drawn
+/// in whole 1/64 px (#3860), which a `font-size` growing by a pixel a second
+/// does not always reach by the next frame, and one that turns round passes the
+/// sizes it just drew. Outlines and masks look different, so going back and
+/// forth between them would flicker. A frame that draws such a size as outlines
+/// keeps the animation going, as a new size does.
 ///
 /// Remembering sizes for several frames, not one, matters for partial frames,
 /// which draw only their damage: a caret line and a clock in one face
@@ -30,9 +33,9 @@ pub struct SizeChurn {
     frame: u64,
     /// By `(family, size)`.
     seen: rustc_hash::FxHashMap<((u64, u32), u64), Seen>,
-    /// family -> the last frame its size changed in, and how many changes ran
-    /// on from each other, ending there.
-    last_new: rustc_hash::FxHashMap<(u64, u32), (u64, u32)>,
+    /// family -> the last frame it drew a new size or an animation's outlines
+    /// in, and how many frames running (ending there) did.
+    active: rustc_hash::FxHashMap<(u64, u32), (u64, u32)>,
 }
 
 /// What [`SizeChurn`] keeps of a size.
@@ -40,19 +43,20 @@ pub struct SizeChurn {
 struct Seen {
     /// The frame it was last drawn in.
     last: u64,
-    /// The frame the text changed to it in.
-    since: u64,
     /// Whether it was drawn as outlines in `last`.
     outline: bool,
+    /// How many more frames may draw it as outlines.
+    outlines_left: u8,
 }
 
 /// How many frames [`SizeChurn`] remembers a size for.
 pub const SIZE_MEMORY_FRAMES: u64 = 8;
 
-/// The most frames from one size of an animation to its next: one held for as
-/// long has settled. An animation is found by new sizes in three frames
-/// running, which one so slow never has.
-const ANIMATION_GAP_FRAMES: u64 = 3;
+/// How many frames draw a size of an animation as outlines. An animation is
+/// found by new sizes in three frames running, so it moves at least two steps
+/// of 1/64 px in three frames and draws a size in at most two frames running:
+/// two on the way out and two on the way back.
+const OUTLINE_DRAWS: u8 = 4;
 
 impl SizeChurn {
     /// Start a frame.
@@ -61,7 +65,7 @@ impl SizeChurn {
         if self.frame.is_multiple_of(SIZE_MEMORY_FRAMES) {
             let horizon = self.frame.saturating_sub(SIZE_MEMORY_FRAMES);
             self.seen.retain(|_, s| s.last >= horizon);
-            self.last_new.retain(|_, (f, _)| *f >= horizon);
+            self.active.retain(|_, (f, _)| *f >= horizon);
         }
     }
 
@@ -85,35 +89,31 @@ impl SizeChurn {
         {
             return s.outline;
         }
-        // A size of the animation it comes back to, having drawn another in
-        // between, is a change too.
-        let changed = seen.is_none_or(|s| {
-            frame - s.last > SIZE_MEMORY_FRAMES || (s.outline && s.last + 1 < frame)
-        });
-        let (since, outline) = match seen {
-            Some(s) if !changed => (s.since, s.outline && frame - s.since < ANIMATION_GAP_FRAMES),
-            _ => {
-                // Animating: a change now, and one in each of the two frames
-                // before; from then on, one every few frames. Two first sizes
-                // in a row (a page drawn over two partial frames) are not yet
-                // an animation.
-                let run = match self.last_new.get(&family) {
-                    // Another run of the family changed in this frame.
-                    Some(&(last, run)) if last == frame => run - 1,
-                    Some(&(last, run)) if last + 1 == frame => run,
-                    Some(&(last, run)) if run >= 3 && frame - last <= ANIMATION_GAP_FRAMES => run,
-                    _ => 0,
-                };
-                self.last_new.insert(family, (frame, run + 1));
-                (frame, run >= 2)
-            }
+        // How many frames running, up to the one before this, were active.
+        let streak = match self.active.get(&family) {
+            // Another size of the family was active in this frame.
+            Some(&(last, run)) if last == frame => run - 1,
+            Some(&(last, run)) if last + 1 == frame => run,
+            _ => 0,
         };
+        let known = seen.filter(|s| frame - s.last <= SIZE_MEMORY_FRAMES);
+        let outlines_left = match known {
+            Some(s) => s.outlines_left,
+            // Two first sizes in a row (a page drawn over two partial frames)
+            // are not yet an animation.
+            None if streak >= 2 => OUTLINE_DRAWS,
+            None => 0,
+        };
+        let outline = outlines_left > 0;
+        if known.is_none() || outline {
+            self.active.insert(family, (frame, streak + 1));
+        }
         self.seen.insert(
             (family, size),
             Seen {
                 last: frame,
-                since,
                 outline,
+                outlines_left: outlines_left.saturating_sub(1),
             },
         );
         outline
