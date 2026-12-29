@@ -261,7 +261,8 @@ pub(super) fn drain_wake_queues<S>(
 /// beside the window, #3895) a worker belongs to none of them, and its closure
 /// goes to the main one: the window's. A worker that answers another takes a
 /// [`HostThread`](rinch_core::HostThread) from it first, or writes one of its
-/// signals with `Signal::send`.
+/// signals with `Signal::send`. Only a `rinch::worker`'s handler knows who made
+/// it: its closure goes to that interface thread.
 ///
 /// # Example
 ///
@@ -286,7 +287,8 @@ pub fn run_on_main_thread(f: impl FnOnce() + Send + 'static) {
     let captured = crate::testing::has_test_app();
     #[cfg(not(feature = "testing"))]
     let captured = false;
-    if captured || rinch_core::HostThread::current().is_main() {
+    let target = rinch_core::worker_loop::maker().unwrap_or_else(rinch_core::HostThread::current);
+    if captured || target.is_main() {
         send_native_event(RinchNativeEvent::ReRender);
     }
 }

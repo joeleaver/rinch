@@ -95,7 +95,8 @@ impl MainCallbackId {
 ///
 /// Must be called on the main thread: [`resume_main_callback`] looks the callback
 /// up in *its* thread's registry, so a callback parked off-main could never be
-/// resumed (debug-asserted).
+/// resumed (debug-asserted; a native `rinch::worker` handler panics here in every
+/// build, which ends its worker with an error).
 ///
 /// # Cancelled when the component that parked it unmounts
 ///
@@ -123,11 +124,19 @@ impl MainCallbackId {
 /// rinch_core::reactive::unowned(|| set_timeout(500, move || flush_to_disk()));
 /// ```
 pub fn park_main_callback<T: 'static>(cb: impl FnOnce(T) + 'static) -> MainCallbackId {
+    // What resumes it would look on the interface thread, and find nothing.
+    crate::task::refuse_in_worker("a parked main-thread callback (rinch_http::fetch, say)");
     debug_assert!(
         is_main_thread(),
         "park_main_callback must be called on the main thread; a callback parked \
          off-main can never be resumed (resume runs on the main thread)."
     );
+    park_here(cb)
+}
+
+/// [`park_main_callback`] on whatever thread this is: for a timer, which comes
+/// back to the thread that set it, a worker's included.
+pub(crate) fn park_here<T: 'static>(cb: impl FnOnce(T) + 'static) -> MainCallbackId {
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
     let boxed: Box<dyn FnOnce(T)> = Box::new(cb);
     let parked = Parked {
@@ -137,6 +146,13 @@ pub fn park_main_callback<T: 'static>(cb: impl FnOnce(T) + 'static) -> MainCallb
     };
     PARKED.with(|p| p.borrow_mut().insert(id, parked));
     MainCallbackId(id)
+}
+
+/// The ids parked on this thread, oldest first.
+pub(crate) fn parked() -> Vec<u64> {
+    let mut ids: Vec<u64> = PARKED.with(|p| p.borrow().keys().copied().collect());
+    ids.sort_unstable();
+    ids
 }
 
 /// Resume the callback parked under `id`, passing it `payload`.

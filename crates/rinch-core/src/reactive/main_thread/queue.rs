@@ -6,6 +6,8 @@
 //! - one sent to a named thread (a [`HostThread`](crate::HostThread), a
 //!   [`Signal::send`](crate::Signal::send)) is for that thread;
 //! - one an interface thread queues is for itself;
+//! - one a native `rinch::worker`'s thread queues is for the interface thread
+//!   that made the worker (#3908);
 //! - one any other thread queues is for the main interface thread.
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -16,6 +18,7 @@ use super::{
     QUEUE_THREAD, current_host_serial, current_thread_tag, host_wake, is_host_thread, is_main_host,
     is_main_thread, main_host,
 };
+use crate::HostThread;
 use crate::fn_slot::FnSlot;
 
 /// Dispatcher function for sending closures to the main interface thread.
@@ -60,7 +63,8 @@ enum Target {
 
 impl Target {
     /// `owner` names a thread, or (`0`) the closure names none: then it is for
-    /// this thread if this is an interface thread, else for the main one.
+    /// this thread if this is an interface thread, for the one that made the
+    /// worker on a `rinch::worker`'s thread, else for the main one.
     fn of(owner: u32, serial: u64) -> Self {
         if owner != 0 {
             return Self::Host { tag: owner, serial };
@@ -70,7 +74,10 @@ impl Target {
                 tag,
                 serial: current_host_serial(),
             },
-            _ => Self::Main,
+            _ => match crate::worker_loop::maker().map_or((0, 0), HostThread::route) {
+                (0, _) => Self::Main,
+                (tag, serial) => Self::Host { tag, serial },
+            },
         }
     }
 
@@ -374,10 +381,18 @@ pub(crate) fn dispatch_main_callback_to(owner: u32, serial: u64, f: Box<dyn FnOn
 /// write one of its signals with [`Signal::send`](crate::Signal::send), which
 /// goes to the thread that made the signal.
 ///
+/// A `rinch::worker` handler, and the tasks and timers it starts, need neither: on
+/// the desktop their closures run on the interface thread that made the worker,
+/// never on the worker (#3908).
+///
 /// This is the transport half of the main-thread callback machinery; see
 /// [`crate::main_thread`] for parking a `!Send` continuation and resuming it here.
 pub fn run_on_main_thread(f: impl FnOnce() + Send + 'static) {
-    if is_main_thread() {
+    if crate::worker_loop::is_current() {
+        // Asked first: with no main thread registered (a `TestApp`), every
+        // thread answers `is_main_thread`.
+        dispatch_main_callback(Box::new(f));
+    } else if is_main_thread() {
         f();
     } else {
         dispatch_to_main_thread_for(0, Box::new(f));

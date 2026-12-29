@@ -71,6 +71,8 @@ pub mod test_program;
 pub mod timer;
 pub mod video_sink;
 pub mod virtual_list;
+#[doc(hidden)]
+pub mod worker_loop;
 
 #[cfg(test)]
 mod batch_dom_order_tests;

@@ -1,4 +1,5 @@
 use super::*;
+use crate::main_thread::park_main_callback;
 use std::rc::Rc;
 
 /// Drive timers synchronously: record what was scheduled, fire it on demand.

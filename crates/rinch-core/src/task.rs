@@ -29,7 +29,8 @@
 //!   [`dispatch_main_callback`](crate::dispatch_main_callback) feeds, which every
 //!   host already drains: the desktop shell and the Android loop wake for it, an
 //!   embedded `RinchContext` drains it at the top of `update()`. No thread is
-//!   started.
+//!   started. A native `rinch::worker`'s loop polls the tasks spawned on its
+//!   thread (#3908).
 //!
 //! A task is never polled inside [`spawn_local`]: its first poll is scheduled
 //! like any other, so its code does not run inside the caller's render or
@@ -66,29 +67,43 @@ use crate::context::CallbackFrame;
 use crate::fn_slot::FnSlot;
 use crate::reactive::{Owner, current_owner, unowned};
 use crate::timer::{TimeoutHandle, clear_timeout, set_timeout};
+use crate::worker_loop::Home;
 
 thread_local! {
-    /// Set on a `rinch::worker` thread (every target but the web), where
-    /// nothing drives tasks or timers (issue #1772).
-    static IN_WORKER: Cell<bool> = const { Cell::new(false) };
+    /// Set on a native surface worker's thread, where nothing drives tasks or
+    /// timers.
+    static UNDRIVEN: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Mark this thread as running `rinch::worker` handlers: [`spawn_local`] and
-/// [`set_timeout`] / [`set_interval`](crate::timer::set_interval) panic here from now on instead of silently never running.
+/// Mark this thread as a surface worker's: [`spawn_local`] and [`set_timeout`] /
+/// [`set_interval`](crate::timer::set_interval) panic here from now on instead of
+/// silently never running. A `rinch::worker`'s thread runs them
+/// ([`crate::worker_loop`]).
 #[doc(hidden)]
 pub fn __enter_worker_context() {
-    IN_WORKER.with(|w| w.set(true));
+    UNDRIVEN.with(|w| w.set(true));
 }
 
-/// Panic when called inside a native `rinch::worker` handler: no loop polls a
-/// task or fires a timer on a worker's thread, so one armed there would never
-/// run. (On the web the browser runs them, in a worker as on the page: #3896.)
-pub(crate) fn refuse_in_worker(what: &str) {
-    if IN_WORKER.with(Cell::get) {
+/// Panic on a native surface worker's thread: no loop polls a task or fires a
+/// timer there, so one armed there would never run. (On the web the browser
+/// runs them: #3896.)
+pub(crate) fn refuse_undriven(what: &str) {
+    if UNDRIVEN.with(Cell::get) {
         panic!(
-            "{what} cannot be used inside a rinch::worker handler on this platform: \
-             nothing on a worker's thread runs tasks or timers (on the web they \
-             work)"
+            "{what} cannot be used on a surface worker's thread on this platform: \
+             nothing there runs tasks or timers (on the web they work)"
+        );
+    }
+}
+
+/// Panic on any native worker's thread, for what is answered on an interface
+/// thread only.
+pub(crate) fn refuse_in_worker(what: &str) {
+    if UNDRIVEN.with(Cell::get) || crate::worker_loop::is_current() {
+        panic!(
+            "{what} cannot be used in a worker on this platform: its answer comes to an \
+             interface thread. For a request, use rinch_http::fetch_blocking or \
+             fetch_stream (on the web it works)"
         );
     }
 }
@@ -174,7 +189,7 @@ struct TaskWaker {
     /// The thread the task lives on, where its polls are queued (#3201): its
     /// table is that thread's, and a poll another host thread ran (a test
     /// binary's other `TestApp`) would find no task there.
-    home: crate::HostThread,
+    home: Home,
     /// A poll is scheduled and has not started yet. Cleared just before each
     /// poll, so a wake during the poll schedules the next one.
     scheduled: AtomicBool,
@@ -187,16 +202,17 @@ impl Wake for TaskWaker {
 
     fn wake_by_ref(self: &Arc<Self>) {
         if !self.scheduled.swap(true, Ordering::AcqRel) {
-            schedule(self.id, self.home);
+            schedule(self.id, &self.home);
         }
     }
 }
 
-fn schedule(id: u64, home: crate::HostThread) {
-    let scheduler = SCHEDULER.get();
-    match scheduler {
-        Some(scheduler) => scheduler(id),
-        None => home.run(move || poll_task(id)),
+fn schedule(id: u64, home: &Home) {
+    // An installed scheduler is the main thread's, never a native worker's.
+    match (home, SCHEDULER.get()) {
+        (Home::Worker(worker), _) => worker.post_task(id),
+        (Home::Host(_), Some(scheduler)) => scheduler(id),
+        (Home::Host(home), None) => home.run(move || poll_task(id)),
     }
 }
 
@@ -227,7 +243,8 @@ impl TaskHandle {
     }
 }
 
-/// Run `future` on this (the main/UI) thread, to completion or cancellation.
+/// Run `future` on this thread (the main/UI one, or a `rinch::worker`'s), to
+/// completion or cancellation.
 ///
 /// The future need not be `Send`: it stays on this thread, so it may capture
 /// `Rc`s, [`Signal`](crate::Signal)s and editor handles, and set signals
@@ -236,15 +253,16 @@ impl TaskHandle {
 ///
 /// Spawned during a render, the task is dropped when that component unmounts;
 /// spawn under [`unowned`] for one that must outlive
-/// it — see the [module docs](self#lifetime).
+/// it — see the [module docs](self#lifetime). One spawned in a `rinch::worker`
+/// handler is dropped when the worker ends.
 pub fn spawn_local(future: impl Future<Output = ()> + 'static) -> TaskHandle {
-    refuse_in_worker("spawn_local");
+    refuse_undriven("spawn_local");
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
     let owner = current_owner();
-    let home = crate::HostThread::current();
+    let home = Home::current();
     let waker = Arc::new(TaskWaker {
         id,
-        home,
+        home: home.clone(),
         scheduled: AtomicBool::new(true),
     });
     let task = Task {
@@ -257,7 +275,7 @@ pub fn spawn_local(future: impl Future<Output = ()> + 'static) -> TaskHandle {
     if let Some(owner) = owner {
         adopt(owner, id);
     }
-    schedule(id, home);
+    schedule(id, &home);
     TaskHandle(id)
 }
 
@@ -297,7 +315,18 @@ fn forget_owner(id: u64, owner: Option<&Owner>) {
     }
 }
 
-fn abort_task(id: u64) {
+/// The tasks of this thread that are not being polled, oldest first.
+pub(crate) fn pending() -> Vec<u64> {
+    let mut ids: Vec<u64> = TASKS.with(|t| {
+        let t = t.borrow();
+        let idle = t.iter().filter(|(_, slot)| matches!(slot, Slot::Idle(_)));
+        idle.map(|(id, _)| *id).collect()
+    });
+    ids.sort_unstable();
+    ids
+}
+
+pub(crate) fn abort_task(id: u64) {
     let removed = TASKS.with(|t| {
         let mut t = t.borrow_mut();
         match t.get_mut(&id) {
@@ -392,7 +421,7 @@ pub fn poll_task(id: u64) {
             if woken {
                 // The poll a nested drain asked for found this one running.
                 waker.scheduled.store(true, Ordering::Release);
-                schedule(id, waker.home);
+                schedule(id, &waker.home);
             }
         }
         _ => finish(id, task),
@@ -468,7 +497,7 @@ pub fn set_scheduler_for_new_tasks(scheduler: TaskScheduler) {
 /// of [`set_timeout`], with the same scheduling (a shared
 /// timer thread natively, `setTimeout` on the web).
 ///
-/// Poll it on the main thread. Dropping it before it completes clears its timer.
+/// Poll it where [`set_timeout`] works: the main thread, or a `rinch::worker`'s. Dropping it before it completes clears its timer.
 pub fn sleep(duration: Duration) -> Sleep {
     let ms = duration.as_nanos().div_ceil(1_000_000);
     Sleep {

@@ -244,7 +244,7 @@ jobs:
               cargo test -p rinch --no-default-features --features components,theme
               # `rinch::worker` (#1772) on the desktop: off by default, and nothing
               # in the workspace turns it on for a host build.
-              cargo test -p rinch --no-default-features --features worker --test main_thread -- worker_1772::
+              cargo test -p rinch --no-default-features --features worker --test main_thread -- worker_
               # A window's thread and a `RinchContext`'s own, workers included
               # (#3895): the program needs `worker` too.
               cargo test -p rinch --no-default-features --features embed,worker --test interface_threads_3895

@@ -17,7 +17,7 @@
 //!   `rinch::install_web_runtime`, called by every `rinch_web` mount and by
 //!   `rinch::embed::RinchContext::new` on wasm32.
 //!
-//! The callback is parked via [`park_main_callback`],
+//! The callback is parked as [`park_main_callback`](crate::park_main_callback) does,
 //! so only its id crosses the thread boundary and it need not be `Send` — it can
 //! capture `Rc`-based signals / editor handles.
 //!
@@ -30,9 +30,7 @@
 //! before it fires — see [`set_timeout`].
 
 use crate::fn_slot::FnSlot;
-use crate::main_thread::{
-    MainCallbackId, cancel_main_callback, park_main_callback, resume_main_callback,
-};
+use crate::main_thread::{MainCallbackId, cancel_main_callback, park_here, resume_main_callback};
 
 /// Schedules [`fire_timeout`] for `id` to run **on the main thread** after
 /// `delay_ms`. Installed by the platform shell via [`set_timer_backend`].
@@ -80,6 +78,9 @@ pub fn set_timer_backend_with_cancel(backend: TimerBackend, cancel: TimerCancel)
 /// Each interface thread's timers are its own: another one that is busy delays
 /// none of them (#3895), and they end with their thread.
 ///
+/// In a `rinch::worker` handler the callback runs on the worker, between
+/// messages, and is dropped unrun when the worker ends (#3908).
+///
 /// # Unmounting cancels it
 ///
 /// A timeout armed **during a render** does not fire if the component that armed
@@ -95,8 +96,8 @@ pub fn set_timer_backend_with_cancel(backend: TimerBackend, cancel: TimerCancel)
 /// rinch_core::reactive::unowned(|| set_timeout(500, move || flush_to_disk()));
 /// ```
 pub fn set_timeout(delay_ms: u32, cb: impl FnOnce() + 'static) -> TimeoutHandle {
-    crate::task::refuse_in_worker("set_timeout");
-    let id = park_main_callback::<()>(move |()| cb());
+    crate::task::refuse_undriven("set_timeout");
+    let id = park_here::<()>(move |()| cb());
     schedule(id.raw(), delay_ms);
     TimeoutHandle(id)
 }
@@ -140,9 +141,10 @@ pub fn set_yield_backend(backend: YieldBackend) {
 /// which browsers clamp to 4 ms once nested; under a test's virtual clock it
 /// is a 0 ms timeout on that clock.
 pub fn yield_now(cb: impl FnOnce() + 'static) -> TimeoutHandle {
-    crate::task::refuse_in_worker("yield_now");
-    let id = park_main_callback::<()>(move |()| cb());
-    let backend = YIELD_BACKEND.get();
+    crate::task::refuse_undriven("yield_now");
+    let id = park_here::<()>(move |()| cb());
+    // An installed backend is the main thread's, never a native worker's.
+    let backend = YIELD_BACKEND.get().filter(|_| !is_worker_loop());
     match backend {
         Some(post) if !virtual_time::schedule(id.raw(), 0) => post(id.raw()),
         Some(_) => {}
@@ -206,7 +208,7 @@ static NEXT_INTERVAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU6
 /// clear_interval(tick);
 /// ```
 pub fn set_interval(period_ms: u32, cb: impl FnMut() + 'static) -> IntervalHandle {
-    crate::task::refuse_in_worker("set_interval");
+    crate::task::refuse_undriven("set_interval");
     use web_time::Duration;
 
     let period = Duration::from_millis(u64::from(period_ms.max(1)));
@@ -308,6 +310,17 @@ pub fn now() -> Instant {
     virtual_time::now().unwrap_or_else(Instant::now)
 }
 
+/// Whether this is a native worker's thread: its timers are always the built-in
+/// scheduler's, since an installed backend fires on the main thread.
+fn is_worker_loop() -> bool {
+    crate::worker_loop::is_current()
+}
+
+/// Drop timer `id` unrun: [`clear_timeout`] by its raw id.
+pub(crate) fn withdraw(id: u64) {
+    clear_timeout(TimeoutHandle(MainCallbackId::from_raw(id)));
+}
+
 fn schedule(id: u64, delay_ms: u32) {
     if virtual_time::schedule(id, delay_ms) {
         return;
@@ -317,7 +330,7 @@ fn schedule(id: u64, delay_ms: u32) {
         sched.schedule(id, delay_ms);
         return;
     }
-    if let Some(backend) = BACKEND.get() {
+    if let Some(backend) = BACKEND.get().filter(|_| !is_worker_loop()) {
         backend(id, delay_ms);
         return;
     }
@@ -348,7 +361,7 @@ fn unschedule(id: u64) {
         return;
     }
     #[cfg(not(target_arch = "wasm32"))]
-    if BACKEND.get().is_none() {
+    if BACKEND.get().is_none() || is_worker_loop() {
         native::cancel(id);
         return;
     }

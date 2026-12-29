@@ -34,8 +34,9 @@ use super::main_thread::{
 ///
 /// Taken on a thread that is no interface thread (a worker, or the main thread
 /// before the app has started), it names none: its closures go where
-/// `dispatch_main_callback`'s do: from a worker to the main interface thread,
-/// and from an interface thread to that thread itself.
+/// `dispatch_main_callback`'s do: from a worker to the main interface thread
+/// (from a `rinch::worker`'s handler to the one that made the worker), and from
+/// an interface thread to that thread itself.
 ///
 /// An interface thread that has ended is not sent to: its closures are dropped
 /// unrun, with a warning, and never reach a later thread that took its
@@ -66,6 +67,11 @@ impl HostThread {
         } else {
             Self { tag: 0, serial: 0 }
         }
+    }
+
+    /// Its tag and serial.
+    pub(super) fn route(self) -> (u32, u64) {
+        (self.tag, self.serial)
     }
 
     /// Queue `f` to run on this thread, at its next drain of the main-thread
@@ -153,7 +159,8 @@ impl HostThread {
             // One may take the role meanwhile, so a worker goes through the
             // dispatcher, which wakes its loop. On an interface thread that
             // would queue `f` for this thread again.
-            if Self::current().tag == 0 {
+            // A `rinch::worker`'s would go to the thread that made it.
+            if Self::current().tag == 0 && crate::worker_loop::maker().is_none() {
                 dispatch_main_callback(Box::new(f));
             } else {
                 queue_for_main(Box::new(f));

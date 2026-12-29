@@ -49,7 +49,7 @@ fn word_count() -> NodeHandle {
   not reach it); it yields `None` once the worker has ended. Several tasks may
   await `next()` at once: each event goes to one of them, and all see the end.
 - **`WorkerEvent::Error`** reports a message that could not be decoded (the
-  worker goes on), or a handler that panicked or a worker that could not start
+  worker goes on), or a handler (or a task or timer it started) that panicked or a worker that could not start
   (the worker has ended; nothing follows).
 - **`worker.terminate()`** stops it (below). A worker spawned while a
   component renders is terminated when the component unmounts, and dropping the
@@ -59,40 +59,49 @@ fn word_count() -> NodeHandle {
 
 ## After the handler returns
 
-A handler runs to completion for each message. What it can leave behind differs:
+A handler runs to completion for each message, and may leave work behind:
+`set_timeout`, `set_interval`, `spawn_local`, `sleep` and `rinch_storage` work in
+a worker as they do on the UI thread, on the desktop and on the web. There is
+nothing to install (on the web only `poll_signal` needs a call to
+`rinch::install_web_runtime()` in the handler). `Replies` is `Clone`, so the work
+can reply later:
 
-- **Web**: timers, tasks, requests and storage work in a worker as they do on
-  the page: `set_timeout`, `set_interval`, `spawn_local`, `sleep`,
-  `rinch_http::fetch_async` and `fetch_stream`, and `rinch_storage`. There is
-  nothing to install (only `poll_signal` needs a call to
-  `rinch::install_web_runtime()` in the handler). `Replies` is `Clone`, so the
-  work can reply later:
+```rust
+fn watch(path: String, replies: &Replies<String>) {
+    let replies = replies.clone();
+    spawn_local(async move {
+        loop {
+            replies.send(progress_of(&path));
+            sleep(Duration::from_millis(500)).await;
+        }
+    });
+}
+```
 
-  ```rust
-  fn load(url: String, replies: &Replies<String>) {
-      let replies = replies.clone();
-      spawn_local(async move {
-          match fetch_async(Request::get(url)).await {
-              Ok(answer) => replies.send(answer.text()),
-              Err(e) => replies.send(format!("failed: {e}")),
-          }
-      });
-  }
-  ```
+It runs on the worker, between messages, so a later message may be handled while
+an earlier one's task is still waiting, and a handler that does not return holds
+it up. Messages and timers take turns in the order they came; a task that was
+woken is polled before the next of either. So a task that keeps waking itself
+without waiting for anything holds up both: let it `sleep`.
 
-  It runs between messages, so a later message may be handled while an earlier
-  one's task is still waiting.
-- **Desktop**: nothing runs tasks or timers on a worker's thread, so
-  `spawn_local`, `set_timeout` and `set_interval` inside a handler **panic** (the
-  worker then ends with a `WorkerEvent::Error`) rather than silently never
-  running. The thread may block, so do the work in the handler: a request is
-  `rinch_http::fetch_blocking`.
+Two things differ on the desktop:
+
+- **Requests.** `rinch_http::fetch_stream` works in a worker on both. `fetch_async`
+  and `fetch` do on the web; on the desktop they panic in a worker, which ends it
+  with a `WorkerEvent::Error`. Its thread may block, so `rinch_http::fetch_blocking`
+  is the other choice there. On the desktop, open WebSockets on the UI thread.
+- **`run_on_main_thread`**, called in a handler or in a task or timer it started,
+  runs its closure on the interface thread that made the worker, on the desktop.
+  On the web a worker shares no memory with the page, so the closure runs in the
+  worker. `replies.send` reaches the UI thread on both.
 
 On both, send a reply for each step of progress you want the UI to see.
 
 **When a worker ends** (terminated, dropped, its component unmounted, or a
-panic), its pending work ends with it: timers do not fire, tasks are not polled
-again, and the browser cancels its requests. A storage `put` still waiting may or
+panic), its pending work ends with it: timers do not fire and tasks are not polled
+again. On the desktop they are dropped on the worker's thread, once a handler that
+is running has returned; ending a worker waits for none of it. On the web the
+browser discards them and cancels requests. A storage `put` still waiting may or
 may not have been written, so send the reply that says "saved" after the
 `.await`, not before. A panic in a timer or a task ends the worker with a
 `WorkerEvent::Error`, as one in the handler does.

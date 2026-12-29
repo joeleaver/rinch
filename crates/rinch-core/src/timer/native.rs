@@ -3,6 +3,7 @@ use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use crate::reactive::{HostThread, run_on_main_thread};
+use crate::worker_loop::Home;
 
 #[derive(Default)]
 struct Pending {
@@ -10,14 +11,15 @@ struct Pending {
     by_deadline: BTreeSet<(Instant, u64)>,
     /// Each pending id's deadline, to find it in `by_deadline` on a cancel, and
     /// the thread that set it, where its callback is parked (#3895).
-    deadlines: HashMap<u64, (Instant, HostThread)>,
+    deadlines: HashMap<u64, (Instant, Home)>,
 }
 
 pub(super) struct Scheduler {
     pending: Mutex<Pending>,
     wake: Condvar,
-    /// Hands a due id to the interface thread that set the timer.
-    post: Box<dyn Fn(u64, HostThread) + Send + Sync>,
+    /// Hands a due id to the thread that set the timer: an interface thread, or
+    /// a worker's (#3908).
+    post: Box<dyn Fn(u64, Home) + Send + Sync>,
     /// How many times the thread woke because a deadline came.
     #[cfg(test)]
     pub(super) deadline_wakes: std::sync::atomic::AtomicUsize,
@@ -28,7 +30,7 @@ pub(super) struct Scheduler {
 
 impl Scheduler {
     /// A scheduler with its own thread, living for the rest of the process.
-    fn start(post: Box<dyn Fn(u64, HostThread) + Send + Sync>) -> &'static Scheduler {
+    fn start(post: Box<dyn Fn(u64, Home) + Send + Sync>) -> &'static Scheduler {
         let sched: &'static Scheduler = Box::leak(Box::new(Scheduler {
             pending: Mutex::new(Pending::default()),
             wake: Condvar::new(),
@@ -63,7 +65,7 @@ impl Scheduler {
     fn schedule_at(&self, id: u64, deadline: Instant) {
         let mut p = self.pending.lock().unwrap();
         p.by_deadline.insert((deadline, id));
-        p.deadlines.insert(id, (deadline, HostThread::current()));
+        p.deadlines.insert(id, (deadline, Home::current()));
         // Wake the thread only if this is now the nearest deadline: it is
         // sleeping until a later one, or indefinitely.
         if p.by_deadline.first() == Some(&(deadline, id)) {
@@ -141,6 +143,10 @@ fn scheduler() -> &'static Scheduler {
     SCHEDULER.get_or_init(|| {
         // `fire_timeout` resumes the parked (cancel-aware) callback there.
         Scheduler::start(Box::new(|id, home| {
+            let home = match home {
+                Home::Worker(worker) => return worker.post_timer(id),
+                Home::Host(home) => home,
+            };
             let fire = move || super::fire_timeout(id);
             if home == HostThread::default() {
                 // Set before a host made its thread an interface thread (in
