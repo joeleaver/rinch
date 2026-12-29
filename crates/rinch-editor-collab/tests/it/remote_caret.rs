@@ -6,6 +6,7 @@
 //! sentence was typed into the peer's paragraph. Two exchanges a second apart are enough:
 //! the peer types, presses Enter, types on, and all of it arrives at once.
 
+mod added;
 mod differential;
 mod left_alone;
 mod ranges;

@@ -1,7 +1,10 @@
 //! The live selection, held to its characters while an update is applied.
 
 use yrs::branch::{Branch, BranchID};
-use yrs::{Assoc, ID, IndexedSequence, ReadTxn, StateVector, StickyIndex, Text, TextRef, Transact};
+use yrs::{
+    Assoc, ClientID, ID, IndexedSequence, ReadTxn, StateVector, StickyIndex, Text, TextRef,
+    Transact,
+};
 
 use rinch_editor_core::{EditorState, Node, Pos, Selection};
 
@@ -75,6 +78,18 @@ impl HeldEnds {
             seen: cdoc.state_vector(),
         };
         (held.anchor.is_some() || held.head.is_some()).then_some(held)
+    }
+
+    /// Whether the character `id` names (`"<client>:<clock>"`, an inline atom's identity)
+    /// was in the CRDT before the update.
+    pub(super) fn had(&self, id: &str) -> bool {
+        let Some((client, clock)) = id.split_once(':') else {
+            return false;
+        };
+        let (Ok(client), Ok(clock)) = (client.parse(), clock.parse::<u32>()) else {
+            return false;
+        };
+        clock < self.seen.get(&ClientID::new(client))
     }
 
     /// Where `end`, which was at `pos` of `old`, is in `target`, the document `cdoc` reads

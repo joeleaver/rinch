@@ -23,8 +23,6 @@
 //! session. It can be rebuilt on yrs observer deltas (`TextRef::observe` → `TextEvent`)
 //! if a future refinement wants it.
 
-use std::ops::Range;
-
 use rinch_editor_core::tables::is_cell;
 use rinch_editor_core::{
     EditorState, Fragment, Mapping, Node, Pos, Selection, SetNodeAttrStep, Slice, Transaction,
@@ -37,12 +35,14 @@ use crate::projection::CollabDoc;
 /// history plugin and any origin-sensitive logic can tell it apart from local typing.
 pub const ORIGIN_REMOTE: &str = "collabOriginRemote";
 
+mod added;
 mod atoms;
 mod block_diff;
 mod carry;
 mod held;
 mod middle;
 
+use added::Update;
 pub(crate) use atoms::{
     AtomIds, InlineIds, atom_nodes, block_atoms, holds_atoms, inline_atom_nodes, inline_atoms,
 };
@@ -100,7 +100,9 @@ pub(crate) fn build_remote_transaction_with(
     let edits = ids.and_then(|ids| changed_middle(old, target, &diff, AtomMatch::Ids(ids)));
 
     // Only atoms' attributes changed: say so, attribute by attribute, and leave
-    // the selection where it is — no position moves.
+    // the selection where it is — no position moves. But a range over such an atom is
+    // the caret at its head, as beside any other change (`added::adds`): what the peer
+    // put into the atom was not there when it was selected.
     if let Some(edits) = &edits
         && edits.iter().all(|e| matches!(e, Edit::Attrs(_)))
     {
@@ -109,6 +111,14 @@ pub(crate) fn build_remote_transaction_with(
             if let Edit::Attrs(changes) = edit {
                 set_attrs(&mut tr, changes)?;
             }
+        }
+        let (from, to) = (state.selection.from().0, state.selection.to().0);
+        let within = |edit: &Edit| match edit {
+            Edit::Attrs(changes) => changes.iter().any(|(pos, ..)| (from..to).contains(pos)),
+            Edit::Replace { .. } => false,
+        };
+        if matches!(state.selection, Selection::Text(_)) && edits.iter().any(within) {
+            tr.set_selection(Selection::cursor(state.selection.head()));
         }
         tr.set_add_to_history(false);
         tr.set_meta(ORIGIN_REMOTE, true);
@@ -125,6 +135,7 @@ pub(crate) fn build_remote_transaction_with(
         old,
         target,
         diff: &diff,
+        ids,
         held,
     };
     let selection = &state.selection;
@@ -188,6 +199,7 @@ struct Carried<'a> {
     old: &'a Node,
     target: &'a Node,
     diff: &'a block_diff::BlockDiff,
+    ids: Option<&'a AtomIds<'a>>,
     /// One top-level block changed, into one.
     one_for_one: bool,
     held: Option<(&'a HeldEnds, &'a CollabDoc)>,
@@ -237,9 +249,9 @@ impl Carried<'_> {
 
     /// Where a range goes, both ends together: each beside a character it was beside (or
     /// outside the change, where the step mapping is exact), in the same order, and in the
-    /// same table cell or both in none, with nothing added between them ([`adds`]) unless
-    /// one paragraph is all that changed. `None` otherwise: it is a caret then, for what is
-    /// typed next would delete what was never selected.
+    /// same table cell or both in none, with nothing added between them ([`added::adds`]).
+    /// `None` otherwise: it is a caret then, for what is typed next would delete what was
+    /// never selected.
     fn range(&self, anchor: usize, head: usize, mapping: &Mapping) -> Option<(usize, usize)> {
         let end = |end: End, pos: usize, other: usize| {
             if !self.is_inside(pos) {
@@ -270,35 +282,15 @@ impl Carried<'_> {
             && self.target.child(self.diff.prefix).is_textblock();
         let was = anchor.min(head)..anchor.max(head);
         let is = now.0.min(now.1)..now.0.max(now.1);
-        (one_paragraph || !adds(self.old, was, self.target, is)).then_some(now)
+        let update = Update {
+            old: self.old,
+            target: self.target,
+            diff: self.diff,
+            ids: self.ids,
+            held: self.held.map(|(held, _)| held),
+        };
+        (!added::adds(&update, was, is, one_paragraph)).then_some(now)
     }
-}
-
-/// Whether the range `is` of `target` holds more than the range `was` of `old`: a block or
-/// text a peer typed or moved there. A split and a join add nothing, nor does a delete.
-fn adds(old: &Node, was: Range<usize>, target: &Node, is: Range<usize>) -> bool {
-    // The text of a range, an atom as one placeholder, and how many blocks without text.
-    let content = |doc: &Node, range: Range<usize>| {
-        let (mut text, mut leaves) = (Vec::new(), 0);
-        doc.nodes_between(range.start, range.end, &mut |node, pos, _| {
-            match node.text() {
-                Some(held) => {
-                    let from = range.start.saturating_sub(pos);
-                    let len = range.end - pos - from;
-                    text.extend(held.chars().skip(from).take(len));
-                }
-                None if node.is_leaf() && node.is_block() => leaves += 1,
-                None if node.is_leaf() => text.push('\u{FFFC}'),
-                None => {}
-            }
-            true
-        });
-        (text, leaves)
-    };
-    let ((had, leaves_before), (has, leaves)) = (content(old, was), content(target, is));
-    // What is left of `had` is in it in the same order.
-    let mut had = had.iter();
-    leaves > leaves_before || !has.iter().all(|c| had.any(|held| held == c))
 }
 
 /// Where the innermost table cell around `pos` starts, if `pos` is in one.

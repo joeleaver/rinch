@@ -118,8 +118,18 @@ rule is no guess (`text_tells`) the CRDT is not asked.
 A **range** is decided with both ends together (`Carried::range`): each must be beside a character it
 was beside (1 to 3; the earlier end keeps to the character after it) or outside the change, in the
 same order as before, both in one table cell or in none, and with nothing between them that was not
-selected (`adds`), unless one paragraph is all that changed. Otherwise it is the caret at its head.
-It never turns round or takes in a rule, a table or text that was not selected.
+selected (`remote/added.rs`). Otherwise it is the caret at its head, and so is a range over an atom
+whose attributes a peer changed. It never turns round.
+
+"Nothing that was not selected" compares what the range holds before and after, in order: each
+character, atom and empty block, with its marks, its attributes and the types and attributes of the
+blocks around it up to the range's own container. An embed, a rule, an image or a hard break must
+also be the same one by its CRDT id, so an equal one put in its place counts as new; an image this
+editor made since the last read, whose id it does not know, must have been in the CRDT before the
+update. In doubt it is a caret: a lost selection costs less than a peer's work deleted by the next
+key. So a new empty paragraph, a bold word or a changed heading level between the ends costs the
+selection too. Two things are let through: text (and formatting) in the one paragraph that changed,
+which is part of what the ends hold, and letters equal to ones that were selected and are gone.
 
 Limits: nothing is held in a table. A caret is not followed, and stays at the split point in its own
 paragraph, when the moved half was changed in the same update too, or split again, or typed on at its
