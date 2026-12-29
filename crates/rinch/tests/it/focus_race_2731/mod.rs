@@ -233,7 +233,7 @@ fn probe_binary() -> PathBuf {
         .and_then(|deps| deps.parent())
         .expect("a test binary lives in <target>/<profile>/deps/");
     let profile = profile_dir.file_name().expect("a profile directory");
-    let workspace_target = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
+    let workspace_target = rinch_core::test_program::manifest_dir().join("../../target");
     let candidates = [profile_dir.to_path_buf(), workspace_target.join(profile)];
     let found = candidates
         .iter()

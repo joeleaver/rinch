@@ -13,8 +13,6 @@
 //! answers the same selectors the real app does, so a config that stops
 //! naming real nodes fails here before it fails on a live app.
 
-use std::path::PathBuf;
-
 use rinch_visual_test::capture::CaptureError;
 use rinch_visual_test::runner::{
     AppDriver, NodeMatch, Step, Target, TestConfig, TestDefinition, TestRunner, capture_all,
@@ -148,7 +146,7 @@ impl AppDriver for FakeZoo {
 }
 
 fn shipped_config() -> TestConfig {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/visual/tests.json");
+    let path = rinch_visual_test::crate_root().join("tests/visual/tests.json");
     TestRunner::load_config(&path).expect("the shipped tests.json loads")
 }
 

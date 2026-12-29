@@ -122,7 +122,7 @@ fn probe_binary() -> PathBuf {
         .file_name()
         .expect("the profile directory has a name");
     let target = std::env::var_os("CARGO_TARGET_DIR").map_or_else(
-        || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target"),
+        || rinch_core::test_program::manifest_dir().join("../../target"),
         PathBuf::from,
     );
     let candidates = [

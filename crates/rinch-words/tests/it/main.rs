@@ -12,5 +12,5 @@ mod review_1687;
 
 #[test]
 fn every_file_is_a_module() {
-    rinch_core::test_program::assert_every_file_is_a_module(env!("CARGO_MANIFEST_DIR"), 3);
+    rinch_core::test_program::assert_every_file_is_a_module(".", 3);
 }
