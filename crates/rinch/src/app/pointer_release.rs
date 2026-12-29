@@ -1,6 +1,7 @@
 //! A pointer release: ends what the press began. Routed here from
 //! `handle_event_inner`.
 
+use super::click_target::ClickAt;
 use super::event_dispatch::EventCx;
 use super::*;
 
@@ -15,12 +16,7 @@ impl RinchApp {
         cx: EventCx,
         actions: &mut Vec<AppAction>,
     ) {
-        let EventCx {
-            vp_w,
-            vp_h,
-            scale_factor,
-            ..
-        } = cx;
+        let EventCx { vp_w, vp_h, .. } = cx;
         self.dispatch_mouse_attr(
             "data-onmouseup",
             x,
@@ -60,9 +56,11 @@ impl RinchApp {
         if !primary {
             // A chord: the element drag, pending or active, stays live.
         } else if let Some(pending) = self.pending_drag.take() {
-            // Threshold was never crossed — fire normal click instead
-            let (px, py) = pending.mousedown_pos;
-            let click_actions = self.handle_click(px, py, scale_factor, vp_w, vp_h);
+            // Threshold was never crossed: the press's own work (focus, the
+            // caret) at the press point, and the click of this release.
+            let press = pending.mousedown_pos;
+            let at = ClickAt::Release(self.release_click_target(press, (x, y)));
+            let click_actions = self.handle_click(press, MouseButton::Left, (vp_w, vp_h), at);
             actions.extend(click_actions);
         } else if let Some(drag) = self.active_dnd.take() {
             // Check if dropping on a surface
@@ -192,7 +190,8 @@ impl RinchApp {
             self.release_range_drag();
             self.text_selecting = false;
             self.release_field_select();
-            self.release_held_link_click();
+            self.release_held_link_click((x, y));
+            self.forget_press_target();
 
             // Clear :active pseudo-class state on mouse release.
             // Don't request redraw — AboutToWait batches dirty state.

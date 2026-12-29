@@ -162,24 +162,17 @@ pub(super) fn install_pointer_tracking(browser_doc: &web_sys::Document) {
             } else {
                 // Never activated (a quick tap / sub-threshold press) — a click
                 // on what was pressed, which only the primary button makes
-                // (issue #1093), as on the pointerdown path. Desktop clicks at
-                // the press point (#2133): the pressed element, or, when a
-                // re-render took it out of the document, whatever is at that
-                // point now. Not a macOS Control-click (#3509), which
-                // clicks nothing.
-                if event.button() == 0 && !crate::editor_input::is_context_press(event) {
-                    let target = if state.pressed.is_connected() {
-                        Some(state.pressed.clone())
-                    } else {
-                        element_from_point(state.start_x, state.start_y)
-                    };
-                    if let Some(target) = target {
-                        // The click is the pressed root's code (#2811); the
-                        // rest of the release is no root's.
-                        let _root = crate::root_doc_of(Some(target.as_ref()))
-                            .map(rinch_core::push_dispatching_doc);
-                        dispatch_click_at(&target, &browser_doc_for_up, event);
-                    }
+                // (issue #1093), as on the pointerdown path. Not a macOS
+                // Control-click (#3509), which clicks nothing.
+                if event.button() == 0
+                    && !crate::editor_input::is_context_press(event)
+                    && let Some(target) = release_click_target(&state.pressed, event)
+                {
+                    // The click is the clicked root's code (#2811); the
+                    // rest of the release is no root's.
+                    let _root = crate::root_doc_of(Some(target.as_ref()))
+                        .map(rinch_core::push_dispatching_doc);
+                    dispatch_click_at(&target, &browser_doc_for_up, event);
                 }
             }
         }
@@ -199,8 +192,8 @@ pub(super) fn install_pointer_tracking(browser_doc: &web_sys::Document) {
                 _ => None,
             }
         });
-        if let Some(target) = deferred {
-            {
+        if let Some(pressed) = deferred {
+            if let Some(target) = release_click_target(&pressed, event) {
                 // The tap's click is its root's code (#2811); the drag end
                 // below is no root's, so a drag the handler armed ends.
                 let _root =

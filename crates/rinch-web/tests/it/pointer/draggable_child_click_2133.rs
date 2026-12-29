@@ -5,9 +5,9 @@
 //! from the press. When no drag starts, the release dispatches the click. It
 //! used to walk up from the *draggable*, so a `data-rid` on a descendant was
 //! never reached: a draggable `Tree` row's chevron selected the row, and a
-//! card's `onclick` inside a `SortableItem` never ran. Desktop dispatches at
-//! the press point (`PendingDrag::mousedown_pos` → `handle_click`), so the
-//! nearest live handler of the pressed element runs (only that one: rinch's
+//! card's `onclick` inside a `SortableItem` never ran. The click is for the
+//! element Chrome would click (`release_click_target`, as on desktop), and the
+//! nearest live handler from it up runs (only that one: rinch's
 //! click does not bubble to an outer `data-rid` on either backend).
 //!
 //! ```text
@@ -226,51 +226,132 @@ fn row_el() -> web_sys::Element {
     el("row").into()
 }
 
-/// Released on a different child, short of the drag threshold: the click is
-/// the pressed one's, as desktop's (it clicks at the press point).
+/// Released on a different child, short of the drag threshold. Chrome 158 with
+/// real input: a mouse and a pen click the two children's common ancestor, a
+/// finger the child it lifts from.
 #[page_test]
-fn a_press_on_one_child_and_a_release_on_another_clicks_the_pressed_one() {
-    let c = draggable_row();
-    rinch_web::__force_trusted_clicks(true);
-    let child = el("child");
-    let other = el("other");
-    let cr = child.get_bounding_client_rect();
-    let or = other.get_bounding_client_rect();
-    let y = (cr.y() + cr.height() / 2.0) as i32;
-    let down = (cr.right() as i32 - 1, y);
-    let up = (or.x() as i32 + 1, y);
-    assert!(up.0 - down.0 < 5, "the release is short of the threshold");
-    pointer(&child, "pointerdown", down, "mouse");
-    pointer(&other, "pointermove", up, "mouse");
-    pointer(&other, "pointerup", up, "mouse");
-    click(&row_el(), 1);
-    assert_eq!(c.dragstart.get(), 0, "no drag");
-    assert_eq!(c.get(), (0, 1, 0, 0), "(row, child, other, fresh)");
+fn a_release_on_another_child_clicks_what_chrome_clicks() {
+    for (kind, want) in [
+        ("mouse", (1, 0, 0, 0)),
+        ("pen", (1, 0, 0, 0)),
+        ("touch", (0, 0, 1, 0)),
+    ] {
+        let c = draggable_row();
+        rinch_web::__force_trusted_clicks(true);
+        let child = el("child");
+        let other = el("other");
+        let cr = child.get_bounding_client_rect();
+        let or = other.get_bounding_client_rect();
+        let y = (cr.y() + cr.height() / 2.0) as i32;
+        let down = (cr.right() as i32 - 1, y);
+        let up = (or.x() as i32 + 1, y);
+        assert!(up.0 - down.0 < 5, "the release is short of the threshold");
+        pointer(&child, "pointerdown", down, kind);
+        // A finger's events all go to what it landed on.
+        let to = if kind == "touch" { &child } else { &other };
+        pointer(to, "pointermove", up, kind);
+        pointer(to, "pointerup", up, kind);
+        assert_eq!(c.dragstart.get(), 0, "no drag");
+        assert_eq!(c.get(), want, "{kind}: (row, child, other, fresh)");
+    }
 }
 
-/// The pressed child is replaced before the release (a re-render): the click
-/// goes to what is now at the press point, as desktop's hit test at
-/// `mousedown_pos` does, not to the detached child.
+/// The pressed child is replaced before the release (a re-render). Chrome 158
+/// with real input: a mouse and a pen click nothing, a finger what is under it
+/// as it lifts.
 #[page_test]
-fn a_child_replaced_before_the_release_clicks_what_is_at_the_press_point() {
-    let c = draggable_row();
-    rinch_web::__force_trusted_clicks(true);
-    let child = el("child");
-    let fresh = el("fresh");
-    let p = centre(&child);
-    pointer(&child, "pointerdown", p, "mouse");
-    fresh
-        .set_attribute("style", "width: 60px; height: 30px; margin: 0; padding: 0")
+fn a_child_replaced_before_the_release_clicks_what_chrome_clicks() {
+    for (kind, want) in [
+        ("mouse", (0, 0, 0, 0)),
+        ("pen", (0, 0, 0, 0)),
+        ("touch", (0, 0, 0, 1)),
+    ] {
+        let c = draggable_row();
+        rinch_web::__force_trusted_clicks(true);
+        let child = el("child");
+        let fresh = el("fresh");
+        let p = centre(&child);
+        pointer(&child, "pointerdown", p, kind);
+        fresh
+            .set_attribute("style", "width: 60px; height: 30px; margin: 0; padding: 0")
+            .unwrap();
+        child.replace_with_with_node_1(&fresh).unwrap();
+        assert!(
+            document()
+                .element_from_point(p.0 as f32, p.1 as f32)
+                .is_some_and(|e| e.is_same_node(Some(&fresh))),
+            "control: the replacement is at the press point"
+        );
+        pointer(&fresh, "pointerup", p, kind);
+        assert_eq!(c.get(), want, "{kind}: (row, child, other, fresh)");
+    }
+}
+
+/// A new text in the pressed child is still a click on it, and a child
+/// disabled during the press clicks nothing, with every pointer.
+#[page_test]
+fn a_child_relabelled_or_disabled_before_the_release() {
+    for kind in ["mouse", "pen", "touch"] {
+        let c = draggable_row();
+        rinch_web::__force_trusted_clicks(true);
+        let child = el("child");
+        let p = centre(&child);
+        pointer(&child, "pointerdown", p, kind);
+        child.set_text_content(Some("new"));
+        pointer(&child, "pointerup", p, kind);
+        assert_eq!(c.get(), (0, 1, 0, 0), "{kind}, relabelled");
+
+        let c = draggable_row();
+        rinch_web::__force_trusted_clicks(true);
+        let child = el("child");
+        pointer(&child, "pointerdown", p, kind);
+        child.set_attribute("disabled", "").unwrap();
+        pointer(&row_el(), "pointerup", p, kind);
+        assert_eq!(c.get(), (0, 0, 0, 0), "{kind}, disabled");
+    }
+}
+
+/// A tap on a row of a scroller waits for the release too (`PendingClick`,
+/// touch and pen), and follows the same rule when the row's button is
+/// replaced or removed during it.
+#[page_test]
+fn a_deferred_tap_in_a_scroller_clicks_what_chrome_clicks() {
+    // (kind, removed rather than replaced, the click)
+    for (kind, removed, want) in [
+        ("touch", false, (0, 0, 0, 1)),
+        ("pen", false, (0, 0, 0, 0)),
+        ("touch", true, (1, 0, 0, 0)),
+        ("pen", true, (0, 0, 0, 0)),
+    ] {
+        let c = draggable_row();
+        rinch_web::__force_trusted_clicks(true);
+        let row = row_el();
+        row.remove_attribute("draggable").unwrap();
+        row.set_attribute(
+            "style",
+            "width: 360px; height: 60px; padding: 0; overflow-y: scroll",
+        )
         .unwrap();
-    child.replace_with_with_node_1(&fresh).unwrap();
-    assert!(
-        document()
-            .element_from_point(p.0 as f32, p.1 as f32)
-            .is_some_and(|e| e.is_same_node(Some(&fresh))),
-        "control: the replacement is at the press point"
-    );
-    pointer(&fresh, "pointerup", p, "mouse");
-    assert_eq!(c.get(), (0, 0, 0, 1), "(row, child, other, fresh)");
+        let tall = document().create_element("div").unwrap();
+        tall.set_attribute("style", "height: 500px").unwrap();
+        row.append_child(&tall).unwrap();
+        let (child, fresh) = (el("child"), el("fresh"));
+        let block = "display: block; width: 60px; height: 30px; margin: 0; padding: 0";
+        child.set_attribute("style", block).unwrap();
+        el("other").set_attribute("style", "display: none").unwrap();
+        el("plain").set_attribute("style", "display: none").unwrap();
+        let p = centre(&child);
+        pointer(&child, "pointerdown", p, kind);
+        assert_eq!(c.get(), (0, 0, 0, 0), "{kind}: waits for the release");
+        if removed {
+            child.remove();
+        } else {
+            fresh.set_attribute("style", block).unwrap();
+            child.replace_with_with_node_1(&fresh).unwrap();
+        }
+        pointer(&row, "pointerup", p, kind);
+        assert_eq!(c.get(), want, "{kind}, removed {removed}");
+    }
 }
 
 /// A touch tap (long-press activation) on a child clicks the child.

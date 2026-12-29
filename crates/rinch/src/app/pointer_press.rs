@@ -2,6 +2,7 @@
 //! `handle_event_inner`, after its preamble has healed a missed release and
 //! given the press to an open popup or menu.
 
+use super::click_target::ClickAt;
 use super::event_dispatch::EventCx;
 use super::*;
 
@@ -24,6 +25,10 @@ impl RinchApp {
         } = cx;
         // A missed release was already healed at the top of
         // `handle_event`, ahead of the text menu (issue #381).
+
+        // What a click held for the release is on, before any handler of
+        // this press can remove it.
+        self.arm_press_target(x, y);
 
         // Additive: fire data-onmousedown before the resize/drag/scroll/
         // click logic below (which can early-return).
@@ -264,7 +269,8 @@ impl RinchApp {
             }
             actions.push(AppAction::RequestRedraw);
         } else {
-            let drag_action = self.handle_click(x, y, scale_factor, vp_w, vp_h);
+            let drag_action =
+                self.handle_click((x, y), MouseButton::Left, (vp_w, vp_h), ClickAt::Press);
             actions.extend(drag_action);
         }
     }

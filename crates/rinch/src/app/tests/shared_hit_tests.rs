@@ -222,17 +222,20 @@ fn a_mousedown_that_scrolls_clicks_the_row_now_under_the_pointer() {
 }
 
 /// Review of #1003: one event asks about two points. A release under the drag
-/// threshold fires `data-onmouseup` at the release point, then the deferred
-/// click at the *press* point; the memo must not answer the second from the
-/// first (mutant: drop the point from the key).
+/// threshold hits the release point (`data-onmouseup`, the click's target),
+/// then the *press* point (the press's focus work); the memo must not answer
+/// the second from the first (mutant: drop the point from the key). The click
+/// is for what holds both elements, as in Chrome.
 #[test]
 fn a_release_asks_two_points_and_each_gets_its_own_answer() {
     let a = Rc::new(Cell::new(0u32));
     let b = Rc::new(Cell::new(0u32));
-    let (a2, b2) = (a.clone(), b.clone());
+    let both = Rc::new(Cell::new(0u32));
+    let (a2, b2, both2) = (a.clone(), b.clone(), both.clone());
     let mut app = RinchApp::new(move |scope: &mut RenderScope| {
         let root = scope.create_element("div");
         root.set_attribute("style", "position: relative; width: 400px; height: 200px");
+        root.set_attribute("data-rid", &counter(scope, &both2));
         let left = scope.create_element("div");
         left.set_attribute(
             "style",
@@ -272,5 +275,8 @@ fn a_release_asks_two_points_and_each_gets_its_own_answer() {
         SIZE,
         1.0,
     );
-    assert_eq!((a.get(), b.get()), (1, 0));
+    assert_eq!((a.get(), b.get(), both.get()), (0, 0, 1));
+    let released = app.move_target(101.0, 50.0);
+    let pressed = app.move_target(98.0, 50.0);
+    assert!(pressed.is_some() && pressed != released);
 }

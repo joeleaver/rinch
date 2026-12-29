@@ -7,6 +7,7 @@
 //! [`AppAction`]s.
 
 mod click_handling;
+mod click_target;
 mod dblclick;
 mod field_select;
 mod input_text_geometry;

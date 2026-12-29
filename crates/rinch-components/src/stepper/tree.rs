@@ -33,23 +33,30 @@ pub(super) const POSITION_ATTR: &str = "data-step-position";
 /// stepper can land at the position it left, under different props.
 pub(super) const SETTLED_BY_ATTR: &str = "data-stepper-settled";
 
-/// `aria-disabled="true"`, set on a [`StepperStep::disabled`] step: never
-/// clickable, never focusable, whatever else granted it the class.
+/// Set (its presence is the value) on a [`StepperStep::disabled`] step: never
+/// clickable, never focusable, whatever else granted it the class. The step
+/// gates itself, since it is a `<div>`, on which HTML `disabled` does nothing
+/// (#3874): [`settle_step_clickability`](super::derive::settle_step_clickability)
+/// never gives it a `tabindex` or a `data-rid`.
 ///
-/// A step is a `<div>`, and HTML `disabled` does nothing on a `<div>` (in
-/// Chrome, and in rinch since #3874), so the step says it is disabled to
-/// assistive technology through ARIA and gates itself:
-/// [`settle_step_clickability`](super::derive::settle_step_clickability)
-/// never gives it a `tabindex` or a `data-rid`. Read back by
-/// [`step_is_disabled`].
-pub(super) const DISABLED_ATTR: &str = "aria-disabled";
+/// A mark of the stepper's own and not `aria-disabled`, which covers a node's
+/// whole subtree: the step holds its content
+/// (`content_for_active_only: false`), and a working button there would be
+/// announced as disabled. The state is said on the step's own parts
+/// ([`say_disabled`]).
+pub(super) const DISABLED_ATTR: &str = "data-step-disabled";
 
-/// Whether a step is disabled: its [`DISABLED_ATTR`] says `true`, as
-/// assistive technology reads `aria-disabled` (white space trimmed, any
-/// case), so `aria-disabled="false"` does not disable it.
+/// Whether a step is disabled ([`DISABLED_ATTR`]).
 pub(super) fn step_is_disabled(step: &NodeHandle) -> bool {
-    step.get_attribute(DISABLED_ATTR)
-        .is_some_and(|v| v.trim().eq_ignore_ascii_case("true"))
+    step.get_attribute(DISABLED_ATTR).is_some()
+}
+
+/// Tell assistive technology that `part` of a disabled step is disabled: its
+/// icon box, or the label or description it wrote from a string. Never
+/// anything holding what the app rendered (the step, its body, its content, a
+/// label or description section): see [`DISABLED_ATTR`].
+pub(super) fn say_disabled(part: &NodeHandle) {
+    part.set_attribute("aria-disabled", "true");
 }
 
 /// Set by [`StepperStep::render`] when the step asked for its own

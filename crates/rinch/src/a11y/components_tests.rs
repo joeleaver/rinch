@@ -4,7 +4,8 @@
 use accesskit::{Action, Role, Toggled};
 use accesskit_consumer::Tree;
 use rinch_components::{
-    Button, Checkbox, Select, SelectOption, Slider, Switch, Tab, Tabs, TabsList, TextInput,
+    Button, Checkbox, Select, SelectOption, Slider, Stepper, StepperStep, Switch, Tab, Tabs,
+    TabsList, TextInput,
 };
 use rinch_core::Callback;
 use rinch_core::Component;
@@ -231,6 +232,55 @@ fn a_disabled_select_is_disabled_and_offers_nothing() {
     assert!(combo.is_disabled());
     assert!(!combo.data().supports_action(Action::Focus));
     assert_eq!(offering(&tree, Action::Click), 0);
+}
+
+/// A disabled step says so, and the content it holds does not: a button there
+/// works (`content_for_active_only: false` shows it), so a screen reader is
+/// told it does.
+#[test]
+fn a_disabled_steps_content_is_not_disabled() {
+    let app = mount(|scope| {
+        let text = scope.create_text("Upgrade");
+        let button = Button {
+            onclick: Some(Callback::new(|| {})),
+            ..Default::default()
+        }
+        .render(scope, &[text]);
+        let step = StepperStep {
+            label: "Payment".into(),
+            description: "Not in this plan".into(),
+            disabled: true,
+            ..Default::default()
+        }
+        .render(scope, &[button]);
+        Stepper {
+            content_for_active_only: false,
+            ..Default::default()
+        }
+        .render(scope, &[step])
+    });
+    let tree = tree(&app);
+    let button = one(&tree, Role::Button);
+    assert_eq!(button.label().as_deref(), Some("Upgrade"));
+    assert!(!button.is_disabled());
+    for action in [Action::Click, Action::Focus] {
+        assert!(button.data().supports_action(action), "{action:?}");
+    }
+
+    fn disabled(node: accesskit_consumer::Node<'_>, out: &mut String) {
+        if node.data().is_disabled() {
+            for child in node.children() {
+                out.push_str(&child.value().or(child.label()).unwrap_or_default());
+                out.push('|');
+            }
+        }
+        for child in node.children() {
+            disabled(child, out);
+        }
+    }
+    let mut said = String::new();
+    disabled(tree.state().root(), &mut said);
+    assert_eq!(said, "1|Payment|Not in this plan|");
 }
 
 #[test]

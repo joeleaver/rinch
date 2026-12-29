@@ -278,6 +278,9 @@ impl RinchApp {
     ) -> bool {
         // A double click armed by this press is no double click now (#3341).
         self.dblclick_press = None;
+        // Nor does a click held for its release run (#3873).
+        self.held_link_click = None;
+        self.forget_press_target();
         let mut released = self.pending_drag.take().is_some();
         released |= self.cancel_active_dnd(vp_w, vp_h);
         released |= self.scrollbar_drag.take().is_some();

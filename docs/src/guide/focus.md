@@ -87,7 +87,9 @@ already removes it for you.
 
 To disable a control you built from a `div`, do what `Select` and `StepperStep`
 do: leave off its `onclick` and `tabindex` while it is disabled, and set
-`aria-disabled="true"` for assistive technology. Or make it a `<button>`, where
+`aria-disabled="true"` for assistive technology. Set it on the control's own
+parts and not around other controls: it says everything focusable inside is
+disabled too. Or make it a `<button>`, where
 `disabled` does all of that.
 
 A **disabled `<fieldset>`** disables every form control below it (a

@@ -118,6 +118,7 @@ impl NodeTree {
                 &mut self.interaction.focused_node,
                 &mut self.interaction.keyboard_editor,
                 &mut self.interaction.active_node,
+                &mut self.interaction.press_target,
             ] {
                 if *slot == Some(*node_id) {
                     *slot = None;

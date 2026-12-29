@@ -1,28 +1,13 @@
 //! Click handling: processes mouse clicks with hit testing.
 
+use super::click_target::{ClickAt, ClickClaim, click_claim};
 use super::*;
 
 impl RinchApp {
     // ── Click handling ───────────────────────────────────────────────────
 
-    pub(super) fn handle_click(
-        &mut self,
-        x: f32,
-        y: f32,
-        scale_factor: f64,
-        viewport_width: f32,
-        viewport_height: f32,
-    ) -> Vec<AppAction> {
-        self.handle_click_with_button(
-            x,
-            y,
-            scale_factor,
-            MouseButton::Left,
-            viewport_width,
-            viewport_height,
-        )
-    }
-
+    /// A right press's click: focus and the caret; no `data-rid` but a
+    /// backdrop's.
     pub(super) fn handle_click_with_button(
         &mut self,
         x: f32,
@@ -31,6 +16,23 @@ impl RinchApp {
         button: MouseButton,
         viewport_width: f32,
         viewport_height: f32,
+    ) -> Vec<AppAction> {
+        self.handle_click(
+            (x, y),
+            button,
+            (viewport_width, viewport_height),
+            ClickAt::Press,
+        )
+    }
+
+    /// A press at `(x, y)` that nothing before it took: focus, the caret, a
+    /// text selection, then the click `at` says it makes.
+    pub(super) fn handle_click(
+        &mut self,
+        (x, y): (f32, f32),
+        button: MouseButton,
+        (viewport_width, viewport_height): (f32, f32),
+        at: ClickAt,
     ) -> Vec<AppAction> {
         let mut actions = Vec::new();
         let Some(doc) = self.doc.clone() else {
@@ -327,70 +329,25 @@ impl RinchApp {
         // #244 review's empirical probe. The claim is re-verified against the
         // post-commit tree before dispatching.
         //
-        // The liveness probe is what keeps a *stale* `data-rid` from swallowing
-        // the click. Disposing a scope frees its handlers (issue #141) but
-        // nothing strips the attribute from a node that outlives them, and this
-        // walk commits to the first node carrying one — so without the probe a
-        // dead button would consume clicks that belong to the row, backdrop or
-        // modal wrapping it, silently and permanently.
-        enum ClickClaim {
-            /// (node_id, handler_id, the node is a `BACKDROP_ATTRIBUTE` backdrop)
-            Rid(u64, usize, bool),
-            DragWindow,
-        }
-        // The link the press went through on its way to the claim
-        // (`events::click_link`): the nearest `<a href>` from the hit up.
-        // An IFC's text is hit as its root, so the walk starts at the text
-        // node under the point (`text_node_at`): an inline `<a>` or `onclick`
-        // span in a paragraph is on the way, as in a browser.
-        let mut click_link: Option<String> = None;
-        let click_start = self.shared_event_target(&d, x, y).unwrap_or(hit_id);
-        // A disabled form control swallows the click: a press on it or on
-        // anything inside it reaches no handler, below or above it (#3772,
-        // Chrome 159). The rule is `rinch_dom::click_is_blocked`, which
-        // keyboard activation and the accessibility tree's `Click` ask of
-        // their start node too. A `data-drag-window` does not take such a
-        // press either: the press was on the control.
-        let click_claim = if rinch_dom::click_is_blocked(&d.tree, click_start) {
-            None
-        } else {
-            let mut claim = None;
-            let mut cur = Some(click_start);
-            while let Some(node_id) = cur {
-                let Some(node) = d.tree.get(node_id) else {
-                    break;
-                };
-                if click_link.is_none()
-                    && node.tag() == Some("a")
-                    && let Some(href) = node.attributes().get("href")
-                {
-                    click_link = Some(href.to_string());
-                }
-                if let Some(events::EventHandlerId(handler_id)) =
-                    rinch_dom::live_click_handler(node)
-                {
-                    let backdrop = node
-                        .attributes()
-                        .get(events::BACKDROP_ATTRIBUTE)
-                        .is_some_and(rinch_core::dom::data_attr_is_on);
-                    claim = Some(ClickClaim::Rid(node_id, handler_id, backdrop));
-                    break;
-                }
-                if node.attributes().contains_key("data-drag-window") {
-                    claim = Some(ClickClaim::DragWindow);
-                    break;
-                }
-                cur = node.parent;
-            }
-            claim
+        // `click_target.rs` has the walk. A click held for the release starts
+        // from the element the release clicks, which may be none.
+        let click_start = match at {
+            ClickAt::Press => Some(self.shared_event_target(&d, x, y).unwrap_or(hit_id)),
+            ClickAt::Release(target) => target,
         };
+        let (click_claim, click_link) =
+            click_start.map_or((None, None), |start| click_claim(&d.tree, start));
 
         // A left press on a `<label>` (issue #866) activates the label's
         // control once the press's own click has run — resolved here, on the
         // tree as pressed, and re-checked after that click
         // (`activate_label_control`).
         let label_press = if button == MouseButton::Left {
-            Self::pressed_label(&d.tree, hit_id)
+            let on = match at {
+                ClickAt::Press => Some(hit_id),
+                ClickAt::Release(target) => target,
+            };
+            on.and_then(|on| Self::pressed_label(&d.tree, on))
                 .and_then(|label| Some((label, Self::labeled_control(&d.tree, label)?)))
         } else {
             None
@@ -509,7 +466,9 @@ impl RinchApp {
         // overlay on a press outside it is a `mousedown` of any button, so its
         // `data-rid` runs for every button.
         let click_claim = match click_claim {
-            Some(ClickClaim::Rid(_, _, false)) if button != MouseButton::Left => return actions,
+            Some(ClickClaim::Rid {
+                backdrop: false, ..
+            }) if button != MouseButton::Left => return actions,
             claim => claim,
         };
 
@@ -520,7 +479,11 @@ impl RinchApp {
         // like a browser click on an element that was removed under the
         // pointer.
         match click_claim {
-            Some(ClickClaim::Rid(node_id, handler_id, _)) => {
+            Some(ClickClaim::Rid {
+                node: node_id,
+                handler: handler_id,
+                ..
+            }) => {
                 let d = doc.borrow();
                 let still_valid = d
                     .tree
@@ -534,7 +497,7 @@ impl RinchApp {
                     // The commit may have disabled the control the press
                     // was on (a submit button a field's `onchange`
                     // disables), whether or not the handler is its own.
-                    && !rinch_dom::click_is_blocked(&d.tree, click_start)
+                    && !click_start.is_some_and(|s| rinch_dom::click_is_blocked(&d.tree, s))
                     && !rinch_dom::click_is_blocked(&d.tree, node_id);
                 if !still_valid {
                     return actions;
@@ -548,13 +511,9 @@ impl RinchApp {
                 if started_selection && click_link.is_some() {
                     if self.click_count == 1 {
                         self.held_link_click = Some(HeldLinkClick {
-                            start: click_start,
-                            node_id,
-                            handler_id,
                             text_hit,
                             at: (x, y),
                             viewport: (viewport_width, viewport_height),
-                            link: click_link,
                         });
                     }
                     actions.push(AppAction::RequestRedraw);

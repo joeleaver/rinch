@@ -33,7 +33,7 @@ section).
 **Input & activation — and the two backends do NOT agree.**
 - **rinch-web** drives this suite from Pointer Events and branches on the pointer kind, so activation differs by input and touch does not hijack scrolling. **Mouse:** past `WEB_DRAG_THRESHOLD`, 5 CSS px. **Touch / pen:** a short **long-press** hold, `TOUCH_LONG_PRESS_MS` = 350ms, while the contact stays within `TOUCH_MOVE_SLOP`; moving before the hold completes is a scroll/pan and the drag is abandoned. That is the standard mobile reorder gesture, and it lives in `rinch-web/src/event_delegation/drag_machine.rs` and `web_drag.rs`.
 - **Desktop has no such branch.** `app/pointer_move.rs` applies one flat `DRAG_THRESHOLD` (5px, `app/drag_state.rs`) to every pointer alike — the shell folds touch into a plain left-click and discards winit's device kind. Desktop's own touch translation is a *different* machine (`shell/touch_gesture/`, constants in `tuning.rs`): a finger that moves past `SCROLL_THRESHOLD` becomes a **scroll** and emits `PointerCancel` first, a finger that lifts while still is a **tap**, and one held past `LONG_PRESS_TIMEOUT` (**500ms**, not 350) becomes a **context menu** — a right-button press/release. So the mobile reorder gesture described above is a web behaviour; do not assume a touch drag of this suite behaves the same way on desktop, and treat its reachability there as unestablished rather than as working.
-- **A press that never becomes a drag clicks what was pressed, on release** (both backends; rinch-web since #2133). Desktop keeps `PendingDrag::mousedown_pos` and on release runs `handle_click` there, which hit-tests the press point again. rinch-web keeps the pressed element (`WebDragState::pressed`) and clicks it, so a `data-rid` on a descendant of the draggable runs (a `Tree` row's chevron, a card inside a `SortableItem`) and only that one, as on any other press. If a re-render took the pressed element out of the document before the release, rinch-web clicks `elementFromPoint` at the press point, as desktop does. Before #2133 rinch-web walked up from the draggable, so the row's handler ran instead of the child's. Pinned by `rinch-web/tests/it/pointer/draggable_child_click_2133.rs`.
+- **A press that never becomes a drag clicks on release** (both backends; rinch-web since #2133), the element of "What a click at the release clicks" below. So a `data-rid` on a descendant of the draggable runs (a `Tree` row's chevron, a card inside a `SortableItem`) and only that one, as on any other press. Desktop's `handle_click` still does the press's own work (focus, the caret) at `PendingDrag::mousedown_pos`. Before #2133 rinch-web walked up from the draggable, so the row's handler ran instead of the child's. Pinned by `rinch-web/tests/it/pointer/draggable_child_click_2133.rs`.
 - **An inline draggable in a paragraph drags** (desktop, #2233). An IFC's text is hit as its root (its text nodes stretch over the line box and are skipped), so the left `MouseDown` arm starts `find_draggable`'s walk where the click walk starts, at `hit_testing::event_target_at` (the text node under the glyphs, or the nearest element above it that takes pointer events), not at the hit. A `<span draggable>` or `<a draggable>` pressed on its text starts its drag, a `pointer-events: none` one does not, and a `draggable` link in selectable text drags rather than selecting, all as Chrome 156 does. A link without `draggable` still selects on a drag (#2229; Chrome would drag its URL). The `data-onmousedown` and `data-oncontextmenu` walks start at the inline element too (#2648, `RinchApp::shared_target`). Pins: `app/tests/inline_draggable_2233_tests.rs`.
 - **An inline drop target in a paragraph takes the drop** (desktop, #2246). `track_drag_pointer` starts `find_drop_target`'s walk at `RinchApp::shared_event_target` (the click walk's start) rather than at the hit, so `data-ondragenter`/`data-ondragover`/`data-ondrop` on an inline `<span>` hear an element dragged over its text; the OS file-drag arms (`FileHoverEnter`/`FileDragMoved` for `data-onfiledragenter`/`leave`, `FileDropped` for `data-onfiledrop`/`data-ondropfiles`) start there too. A `pointer-events: none` inline passes the drop to the block around it, as Chrome's `elementFromPoint` does. A render surface under a drag is still found from the hit (its node is never an inline's text). Pins: `app/tests/inline_drop_target_2246_tests.rs`.
 - **A `draggable="true"` element is `user-select: none`** (desktop, #2247), a UA rule `[draggable="true" i] { user-select: none }` as Chrome 158 computes it (`draggable=""`, `"false"`, `"auto"` stay selectable; an author `user-select` on the element wins). A selection across selectable text leaves a draggable inline's text out of the highlight and the copy. rinch-web gets this from the browser. Pins: `app/tests/draggable_user_select_2247_tests.rs`.
@@ -1106,6 +1106,46 @@ removed in the turn the mouse leaves, or by a touch tap). And
 until its scope is disposed, its handlers, and heard `onmouseleave`. Pins:
 `rinch/src/app/tests/rehover_2766_tests.rs`.
 
+## What a click at the release clicks (#3873)
+
+A `data-rid` runs on the press, except where the press may still become
+something else. Those clicks wait for the release: on desktop a link in
+selectable text (`HeldLinkClick`) and a press on a draggable (`PendingDrag`);
+on the web a press on a draggable (`WebDragState`) and a touch or pen tap in a
+scroller (`PendingClick`). What they click is Chrome 158's answer, measured
+with real mouse, pen and touch input:
+
+| Between press and release | Mouse, pen | Touch |
+|---|---|---|
+| nothing, or a new text in the pressed element | the pressed element | the same |
+| released on another element | the nearest common ancestor of the two | the one released on |
+| the pressed element, or one it is in, was replaced or removed | nothing | what is there now |
+| it was moved, or taken out and put back | nothing | what is there now |
+| the control was disabled | nothing | nothing |
+
+So a list row rendered again under a held mouse button is not clicked, and one
+under a finger is. An element whose text alone changed is the same element.
+A control disabled during the press stops a click whose *target* is in it: a
+press on its label released outside it still clicks the card around both.
+
+- **Desktop** (`rinch/src/app/click_target.rs`, `release_click_target`):
+  `Interaction::press_target` is the pressed element, set before the press's
+  own handlers run. rinch-dom forgets it whenever it or an ancestor leaves its
+  parent (`NodeTree::forget_press_in`: every removal, move and bulk clear), so
+  a moved or re-added element is told apart from one that stayed. The pointer's
+  kind is `render_surface::current_pointer`'s; embed hosts and Android name
+  none and get the mouse's rule. A finger that lifts more than 15 px away
+  clicks nothing, as in Chrome.
+- **Web** (`event_delegation/web_drag.rs`, `release_click_target`): the pressed
+  element is asked `is_connected()` at the release, so one that was moved, or
+  taken out and put back, **still clicks with a mouse or pen**, unlike Chrome
+  and desktop. A link in selectable text clicks on the press there.
+
+Pins: `rinch/src/app/tests/release_click_target_tests.rs` (the table, in
+selectable text and in a draggable),
+`rinch-dom/tests/it/dom_lifecycle/press_target_tests.rs`,
+`rinch-web/tests/it/pointer/draggable_child_click_2133.rs`.
+
 ## A click on a disabled control (#3772)
 
 A click on a disabled `<button>`, `<input>`, `<select>` or `<textarea>`, or
@@ -1117,9 +1157,8 @@ and those above, and its first legend's controls are enabled. Neither is a
 `data-disabled` element, nor a `<div disabled>`, which is not disabled at all
 (#3874).
 
-A click on a link in selectable text is held for the release
-(`HeldLinkClick`), and the release asks `click_is_blocked` of the press's start
-node again, so a control disabled between the two follows nothing (#3873).
+A click held for the release asks `click_is_blocked` then, so a control
+disabled between the two follows nothing (#3873; next section).
 
 The rule is `rinch_dom::node_blocks_click` (one node) and
 `click_is_blocked` (the node and its ancestors), and every click path asks

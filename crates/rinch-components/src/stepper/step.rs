@@ -54,8 +54,11 @@ pub struct StepperStep {
     /// also supply a custom loader), then oval.
     pub loader_type: String,
     /// Never clickable, never focusable, whatever else grants it (issue
-    /// #737). The step carries `aria-disabled="true"`: it is a `<div>`, on
-    /// which HTML `disabled` does nothing (#3874).
+    /// #737). Its icon, `label` and `description` say so to assistive
+    /// technology with `aria-disabled="true"`: a step is a `<div>`, on which
+    /// HTML `disabled` does nothing (#3874). Its content, and a
+    /// `label_section` or `description_section`, are the app's own: a button
+    /// there stays enabled.
     pub disabled: bool,
     /// Step state — `"completed"`, `"progress"`, or anything else for inactive.
     ///
@@ -131,16 +134,18 @@ impl Component for StepperStep {
         if own_clickable {
             step_el.set_attribute(OWN_CLICKABLE_ATTR, "");
         }
-        // `aria-disabled`, not `disabled`, which a `<div>` ignores (#3874):
         // `settle_step_clickability` reads it back and never wires the step,
         // so it is never clickable or focusable, whatever else grants it.
         if self.disabled {
-            step_el.set_attribute(DISABLED_ATTR, "true");
+            step_el.set_attribute(DISABLED_ATTR, "");
         }
 
         // Step number/icon
         let step_number = self.step.map(|n| n + 1).unwrap_or(1);
         let icon_container = rinch_macros::rsx! { div { class: "rinch-stepper__step-icon" } };
+        if self.disabled {
+            say_disabled(&icon_container);
+        }
 
         // Which content keys this step supplies a glyph of its own for. Every
         // other key the box ever shows is a built-in placeholder, which a parent
@@ -247,6 +252,9 @@ impl Component for StepperStep {
             body.append_child(&label_span);
         } else if !self.label.is_empty() {
             let label_span = rinch_macros::rsx! { span { class: "rinch-stepper__step-label", {self.label.clone()} } };
+            if self.disabled {
+                say_disabled(&label_span);
+            }
             body.append_child(&label_span);
         }
 
@@ -260,6 +268,9 @@ impl Component for StepperStep {
                 rinch_macros::rsx! { span { class: "rinch-stepper__step-description" } };
             let desc_text = rinch_core::IntoNode::into_node(self.description.clone(), __scope);
             desc_span.append_child(&desc_text);
+            if self.disabled {
+                say_disabled(&desc_span);
+            }
             body.append_child(&desc_span);
         }
 

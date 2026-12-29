@@ -384,7 +384,9 @@ disabled>` or an `<a href disabled>` keeps its clicks, its Tab stop and its
 accessibility state, measured in Chrome 159 and Firefox 162; the web's Tab trap
 (`trap_focusables`) asks the browser's `:disabled` alone. A component whose
 control is a `<div>` (`Select`'s trigger, `StepperStep`) writes `aria-disabled`
-and leaves off its own `tabindex` and `data-rid`. (rinch has no `:read-only`
+and leaves off its own `tabindex` and `data-rid`; it writes it where no app
+content is inside, since it covers every focusable element there (a step puts
+it on its icon and label, not on itself). (rinch has no `:read-only`
 pseudo-class at all.) Desktop used to honour a `"false"` escape the
 browser has no notion of, which meant one markup and opposite behaviour. To say
 *enabled*, **remove** the attribute, which is what a falsey reactive `bool` does
