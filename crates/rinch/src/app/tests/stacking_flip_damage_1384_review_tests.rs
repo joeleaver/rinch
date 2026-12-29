@@ -660,7 +660,7 @@ fn a_transform_stopping_on_a_positioned_box() {
 /// G: the flipping box is itself a clipper and starts/stops being the abs
 /// containing block (#1408, the #550/#961 composition): its absolute child is
 /// clipped in, or escapes. The subtree's reach is narrowed at the box's own
-/// clip, so the frame repaints in full.
+/// clip, so the child is named on its own, where it was and where it is.
 #[test]
 fn g_a_clipper_that_stops_being_the_containing_block() {
     for (from, to) in [("position: relative;", ""), ("", "position: relative;")] {

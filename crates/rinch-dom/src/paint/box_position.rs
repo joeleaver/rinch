@@ -57,9 +57,9 @@ pub fn compute_absolute_position(tree: &NodeTree, node_id: RawNodeId, scale: f64
 /// [`Frame::Current`] is the tree as laid out now — what the next paint draws.
 /// [`Frame::Painted`] is the tree as the **last paint drew it**: each node's
 /// `prev_layout` and [`crate::node::PaintedState`] where it has one, and its
-/// current values where it has not been painted (a node created since, or an
-/// anonymous box the last IFC pass minted, whose descendants were painted under
-/// a box that no longer exists — the current one is the best answer there).
+/// current values where it has not been painted (a node created since). An
+/// anonymous box the last IFC pass minted adds nothing: its children were
+/// painted from the box around it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Frame {
     Current,
@@ -90,6 +90,20 @@ impl Frame {
             Some(p) => p.position,
             None => node.box_position(),
         }
+    }
+
+    /// The box `id`'s offset is relative to in this frame. An out-of-flow box
+    /// in an inline element is held by the block around it, until the element
+    /// stops being an inline: painted, it is placed from the box that held it.
+    pub(super) fn box_parent(self, tree: &NodeTree, id: RawNodeId) -> Option<RawNodeId> {
+        if self == Frame::Painted
+            && !tree.damage.painted_hosts.is_empty()
+            && let Some(&host) = tree.damage.painted_hosts.get(&id)
+            && let Some(node) = tree.get_live(id).filter(|n| n.painted.is_some())
+        {
+            return host.or(node.run_box).or(node.parent);
+        }
+        crate::RinchDocument::box_tree_parent(&tree.nodes, id)
     }
 
     fn is_identity(self, node: &Node) -> bool {
@@ -149,6 +163,11 @@ pub(super) fn painted_origin_step(
     scale: f64,
     frame: Frame,
 ) -> (f64, f64) {
+    // An anonymous box minted since the last paint placed nothing in it: its
+    // children were painted from the box around it.
+    if frame == Frame::Painted && node.is_anonymous_block_box && node.painted.is_none() {
+        return (off_x, off_y);
+    }
     let (dx, dy) = ifc_content_box_offset(tree, node);
     let layout = frame.layout(node);
     (
@@ -225,7 +244,7 @@ pub(super) fn position_and_transform_in(
         if id == tree.body_id {
             break;
         }
-        current = crate::RinchDocument::box_tree_parent(&tree.nodes, id);
+        current = frame.box_parent(tree, id);
     }
     // A hoisted fixed box drops its ancestors' transforms but not the body's.
     if hoisted_fixed && let Some(body) = tree.get(tree.body_id) {
@@ -249,7 +268,7 @@ pub(super) fn position_and_transform_in(
             // anonymous box that lays it out, so the box's own offset is part
             // of this sum. Stepping to `parent` here lands every run after the
             // first at its container's origin.
-            let up = crate::RinchDocument::box_tree_parent(&tree.nodes, id);
+            let up = frame.box_parent(tree, id);
             if let Some(parent) = up.and_then(|pid| tree.get_live(pid)) {
                 x -= parent.scroll_offset.0 * scale;
                 y -= parent.scroll_offset.1 * scale;
@@ -270,7 +289,7 @@ pub(super) fn position_and_transform_in(
         if frame.position(node) == PositionValue::Fixed || id == tree.body_id {
             break;
         }
-        current = crate::RinchDocument::box_tree_parent(&tree.nodes, id);
+        current = frame.box_parent(tree, id);
     }
 
     let mut off_x = 0.0_f64;
