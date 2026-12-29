@@ -111,7 +111,7 @@ fn data_disabled_attribute_is_on(node: &Node) -> bool {
 ///
 /// Every other element is disabled only by its own marker, and disables only
 /// itself (a disabled `<button>` does not disable a `<span>` inside it, whose
-/// own handler runs; the click stops at the button, [`click_is_blocked`]).
+/// own handler runs; the click stops at the button, [`click_is_kept_from`]).
 pub fn node_is_disabled_in_tree(tree: &NodeTree, node_id: RawNodeId) -> bool {
     let Some(node) = tree.get(node_id) else {
         return false;
@@ -166,13 +166,28 @@ pub fn node_blocks_click(tree: &NodeTree, node_id: RawNodeId) -> bool {
         && node_is_disabled_in_tree(tree, node_id)
 }
 
+/// Whether `target`, or an element above it, is a disabled form control
+/// ([`node_blocks_click`]): a click on `target` does not get past it. A handler
+/// below that control still runs; [`click_is_kept_from`] asks for one handler,
+/// [`click_handler_from`] finds the one that runs.
+pub fn click_is_blocked(tree: &NodeTree, target: RawNodeId) -> bool {
+    let mut cur = Some(target);
+    while let Some(nid) = cur {
+        if node_blocks_click(tree, nid) {
+            return true;
+        }
+        cur = tree.get(nid).and_then(|n| n.parent);
+    }
+    false
+}
+
 /// Whether a click on `target` is kept from `handler`, `target` itself or an
 /// element above it: `handler` is a disabled form control
 /// ([`node_blocks_click`]), or one is between the two.
 ///
 /// Where `handler` is not above `target` (it was, before the app moved one of
 /// them), every element from `target` up is asked.
-pub fn click_is_blocked(tree: &NodeTree, target: RawNodeId, handler: RawNodeId) -> bool {
+pub fn click_is_kept_from(tree: &NodeTree, target: RawNodeId, handler: RawNodeId) -> bool {
     let mut cur = Some(target);
     while let Some(nid) = cur.filter(|&nid| nid != handler) {
         if node_blocks_click(tree, nid) {

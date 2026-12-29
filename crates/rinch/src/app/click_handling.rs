@@ -534,7 +534,7 @@ impl RinchApp {
                     // was on (a submit button a field's `onchange`
                     // disables), or one between it and the handler.
                     && !click_start
-                        .is_some_and(|s| rinch_dom::click_is_blocked(&d.tree, s, node_id));
+                        .is_some_and(|s| rinch_dom::click_is_kept_from(&d.tree, s, node_id));
                 if !still_valid {
                     return actions;
                 }

@@ -163,7 +163,7 @@ impl RinchApp {
     /// The press goes on past Phase 0.5, to blur the field that had the
     /// keyboard or focus what is around the control. Its click does not: a
     /// browser dispatches none on a disabled form control, so an enclosing
-    /// card's `data-rid` does not run either (`rinch_dom::click_is_blocked`).
+    /// card's `data-rid` does not run either (`rinch_dom::click_is_kept_from`).
     pub(super) fn open_select_popup(&mut self, select_id: u64, vp_w: f32, vp_h: f32) {
         let disabled = self
             .doc

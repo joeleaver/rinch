@@ -1274,7 +1274,7 @@ disabled between the two stops it (#3873; previous section).
 The rule is `rinch_dom::node_blocks_click` (one node), asked of each node on
 the way up to a handler (`click_handler_from`), on every click path: the
 pointer path's claim (`click_target::click_claim`; `click_handling.rs` asks
-`click_is_blocked(tree, target, handler)` after a blurred field's commit,
+`click_is_kept_from(tree, target, handler)` after a blurred field's commit,
 since that commit may disable the button), Enter and Space on a focused node
 (`activate_focused_node`), a label's click of its control, and the
 accessibility tree's `Click` (`rinch_a11y`'s offer, then the shell's walk).
