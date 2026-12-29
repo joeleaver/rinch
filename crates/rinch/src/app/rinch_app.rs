@@ -55,6 +55,8 @@ pub struct RinchApp {
     pub(crate) pixels_log: pixels_log::PixelsLog,
     /// Current cursor position.
     pub(crate) cursor_pos: Option<(f32, f32)>,
+    /// Which pointer the press gestures below belong to.
+    pub(crate) press_pointer: press_pointer::PressPointer,
     /// Active scrollbar drag state.
     pub(crate) scrollbar_drag: Option<ScrollbarDrag>,
     /// A pointer drag on a native range input (#3730, `range_drag`).

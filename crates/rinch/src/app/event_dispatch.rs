@@ -247,7 +247,18 @@ impl RinchApp {
             self.begin_pointer_press();
         }
         let wheel = matches!(event, PlatformEvent::MouseWheel { .. });
+        let released = match event {
+            PlatformEvent::MouseUp { button, .. } => Some(button),
+            _ => None,
+        };
+        if released.is_some() {
+            Self::begin_release();
+        }
         let mut actions = self.handle_event_inner(event, window_size, scale_factor);
+        // Here, not in `on_mouse_up`: an open menu may have taken it.
+        if let Some(button) = released {
+            self.forget_released_pointer(button);
+        }
         // A gesture's source belongs to the wheel after it alone, even one
         // that never reached its default scroll (a text menu took it; #3658).
         if wheel {
@@ -336,18 +347,24 @@ impl RinchApp {
     /// pointer capture: while it holds, the pointer leaving the viewport
     /// fires no `mouseleave` (Chrome and Firefox).
     pub(crate) fn pointer_captured(&self) -> bool {
+        rinch_core::Drag::is_active()
+            || !self.surface_captures.is_empty()
+            || self.press_gesture_held()
+    }
+
+    /// Whether a left press holds a gesture of the document's own: any of
+    /// [`Self::pointer_captured`]'s but the `Drag` and the surfaces.
+    pub(super) fn press_gesture_held(&self) -> bool {
         #[cfg(feature = "windowing")]
         let editor_drag = crate::editor::drag_anchor(self.input_doc()).is_some();
         #[cfg(not(feature = "windowing"))]
         let editor_drag = false;
-        rinch_core::Drag::is_active()
-            || self.pending_drag.is_some()
+        self.pending_drag.is_some()
             || self.active_dnd.is_some()
             || self.scrollbar_drag.is_some()
             || self.range_drag.is_some()
             || self.text_selecting
             || self.field_select_held()
-            || !self.surface_captures.is_empty()
             || editor_drag
     }
 
@@ -434,10 +451,10 @@ impl RinchApp {
         // hover move.
         if matches!(event, PlatformEvent::MouseMove { .. })
             && super::released_buttons::take()
-            && self.heal_missed_release(
+            && self.end_press_of_pointer(
+                crate::render_surface::current_pointer(false).id,
                 vp_w,
                 vp_h,
-                Some(crate::render_surface::current_pointer(false).id),
             )
         {
             actions.push(AppAction::RequestRedraw);

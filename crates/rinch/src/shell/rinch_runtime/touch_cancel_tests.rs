@@ -166,3 +166,41 @@ fn another_fingers_leave_without_a_press_cancels_nothing() {
     button(&mut runtime, 0, ElementState::Released, HANDLE);
     assert_eq!(*log.borrow(), ["end"]);
 }
+
+/// A second finger resting on the page while the first one drags: moved, then
+/// lifted or taken away, it neither commits nor cancels the drag.
+#[test]
+fn a_second_fingers_end_leaves_the_first_ones_drag() {
+    const BLANK: (f64, f64) = (50.0, 250.0);
+    for cancelled in [false, true] {
+        let (mut runtime, log) = mount();
+        button(&mut runtime, 1, ElementState::Pressed, BLANK);
+        button(&mut runtime, 0, ElementState::Pressed, HANDLE);
+        moved(&mut runtime, 1, (120.0, 230.0));
+        if !cancelled {
+            button(&mut runtime, 1, ElementState::Released, (120.0, 230.0));
+        }
+        left(&mut runtime, 1);
+        assert!(log.borrow().is_empty(), "cancelled {cancelled}");
+        button(&mut runtime, 0, ElementState::Released, HANDLE);
+        left(&mut runtime, 0);
+        assert_eq!(*log.borrow(), ["end"], "cancelled {cancelled}");
+    }
+}
+
+/// The same for a press on a draggable: only its own finger's lift clicks it.
+#[test]
+fn a_second_fingers_end_does_not_click_what_the_first_one_presses() {
+    for cancelled in [false, true] {
+        let (mut runtime, log) = mount();
+        button(&mut runtime, 1, ElementState::Pressed, (50.0, 250.0));
+        button(&mut runtime, 0, ElementState::Pressed, ROW);
+        if !cancelled {
+            button(&mut runtime, 1, ElementState::Released, (90.0, 230.0));
+        }
+        left(&mut runtime, 1);
+        assert!(log.borrow().is_empty(), "cancelled {cancelled}");
+        button(&mut runtime, 0, ElementState::Released, ROW);
+        assert_eq!(*log.borrow(), ["click"], "cancelled {cancelled}");
+    }
+}
