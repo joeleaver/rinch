@@ -11,7 +11,7 @@ use crate::render_surface::SurfaceStatus::{self, *};
 use crate::render_surface::compositor_routing_tests::presenting_lock;
 use crate::render_surface::free_answers_3894_tests::noop_gpu;
 use crate::render_surface::{
-    REDRAW_CALLBACK_TEST_LOCK, RenderSurface, RenderSurfaceHandle, SurfaceTexture,
+    REDRAW_CALLBACK_TEST_LOCK, RenderSurface, RenderSurfaceHandle, SurfaceTexture, TEST_WINDOW,
     clear_redraw_callback, create_render_surface, create_render_surface_with_name,
     create_video_surface, forget_window_surfaces, set_presenter, set_redraw_callback,
     unregister_render_surface,
@@ -110,11 +110,12 @@ impl Window {
             assert_eq!(surface.status(), Hidden, "not mounted");
         }
         let mut rt = RinchRuntime::new("t", SIZE.0, SIZE.1, component, &[]);
+        rt.main.facts_key = TEST_WINDOW;
         rt.main.app.mount_component(SIZE.0 as f32, SIZE.1 as f32);
         for surface in &surfaces {
             assert_eq!(surface.status(), Hidden, "not painted yet");
         }
-        set_redraw_callback(None, Arc::new(|| {}));
+        set_redraw_callback(TEST_WINDOW, Arc::new(|| {}));
         let gpu = noop_gpu();
         let mut window = Self {
             rt,
@@ -142,7 +143,7 @@ impl Window {
         let r = self.rt.main.renderer.as_mut().unwrap();
         r.start_presenter(None, None, Box::new(|| {}));
         let mailbox = r.thread.as_ref().unwrap().mailbox().clone();
-        set_presenter(None, Some(mailbox));
+        set_presenter(TEST_WINDOW, Some(mailbox));
         self.rt.main.app.request_repaint();
     }
 
@@ -174,8 +175,8 @@ impl Drop for Window {
     fn drop(&mut self) {
         CAP_OVERRIDE.with(|c| c.set(None));
         self.rt.main.stop_presenting();
-        clear_redraw_callback(None);
-        forget_window_surfaces(None);
+        clear_redraw_callback(TEST_WINDOW);
+        forget_window_surfaces(TEST_WINDOW);
         BOXES.with(|b| b.borrow_mut().clear());
         NODES.with(|n| n.borrow_mut().clear());
         for surface in &self.surfaces {
@@ -467,13 +468,13 @@ fn a_status_follows_the_window_without_a_paint() {
     assert_eq!(window.status()[0], Presented);
 
     // Hidden, and shown.
-    clear_redraw_callback(None);
+    clear_redraw_callback(TEST_WINDOW);
     assert_eq!(window.status()[0], Hidden);
-    set_redraw_callback(None, Arc::new(|| {}));
+    set_redraw_callback(TEST_WINDOW, Arc::new(|| {}));
     assert_eq!(window.status()[0], Presented);
 
     // Closed, the surface still mounted.
     window.rt.main.stop_presenting();
-    forget_window_surfaces(None);
+    forget_window_surfaces(TEST_WINDOW);
     assert_eq!(window.status()[0], Hidden);
 }
