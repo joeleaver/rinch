@@ -11,10 +11,12 @@ use crate::computed_style::values::VerticalAlignValue;
 use crate::node::RawNodeId;
 
 impl RinchDocument {
-    /// Take back a cell's `vertical-align` as its box is read back: the read
-    /// reset its children, and its height may have moved. The shift is applied
-    /// again by [`Self::align_table_cells`], once the cell's text is laid out.
-    pub(crate) fn note_table_cell_read(&mut self, id: RawNodeId) {
+    /// Take back a cell's `vertical-align` as its box is read back, before its
+    /// children are: the read resets them, one placed from the cell's lines
+    /// included (it reads the cell's padding), and the cell's height may have
+    /// moved. Whether [`Self::align_table_cells`] is to apply it again, once
+    /// the cell's text is laid out.
+    pub(crate) fn take_back_cell_shift(&mut self, id: RawNodeId) -> bool {
         let node = &mut self.tree.nodes[id];
         if node.table_cell.is_none()
             && node.anon_cell.is_none()
@@ -25,10 +27,10 @@ impl RinchDocument {
         let (shift, kids_shift) = match (node.table_cell.as_mut(), node.anon_cell.as_mut()) {
             (Some(c), _) => (&mut c.shift, &mut c.kids_shift),
             (None, Some(a)) => (&mut a.shift, &mut a.kids_shift),
-            (None, None) => return,
+            (None, None) => return false,
         };
         if node.computed_style.table_part == TablePart::Caption {
-            return;
+            return false;
         }
         *kids_shift = 0.0;
         let shift = std::mem::take(shift);
@@ -40,12 +42,25 @@ impl RinchDocument {
                 LengthPercentageValue::Length(top)
             };
         }
-        self.tree.blocks.cells_to_align.push(id);
+        true
     }
 
-    /// Apply `vertical-align` to every cell read back this layout. See the
-    /// module docs.
-    pub(crate) fn align_table_cells(&mut self) {
+    /// Apply `vertical-align` to every cell read back or restyled since the
+    /// last call. See the module docs.
+    ///
+    /// Before anything measures the boxes: the layout's clamp of the scroll
+    /// offsets asks how far a scroller's content reaches, and with a cell's
+    /// content still at its top the answer is short by the shift, and the
+    /// offset at the end was lost (#3935). Every path of a layout that clamps
+    /// calls this first, and places the out-of-flow boxes again
+    /// (`out_of_flow::replace_all`) where this moved a box.
+    ///
+    /// Returns whether it moved a box, or a cell's text.
+    pub(crate) fn align_table_cells(&mut self) -> bool {
+        if self.tree.blocks.cells_to_align.is_empty() {
+            return false;
+        }
+        let pushed = self.tree.damage.paint_dirty_nodes.len();
         let mut baseline_tables: Vec<RawNodeId> = Vec::new();
         for id in std::mem::take(&mut self.tree.blocks.cells_to_align) {
             if self.tree.contains(id)
@@ -58,6 +73,8 @@ impl RinchDocument {
         for table in baseline_tables {
             self.align_row_baselines(table);
         }
+        // What it moves it pushes.
+        self.tree.damage.paint_dirty_nodes.len() != pushed
     }
 
     /// Whether `id`, a box placed in a table, is aligned by its row's
@@ -158,6 +175,7 @@ impl RinchDocument {
                     if delta != 0.0 {
                         cell.kids_shift = shift;
                         node.layout.y += delta;
+                        self.tree.out_of_flow.abs_late_moves = true;
                         self.tree.damage.paint_dirty_nodes.push(id);
                     }
                 }
@@ -279,7 +297,8 @@ impl RinchDocument {
     }
 
     /// The height of a cell's content as it lays out, before alignment: its
-    /// lines (and the floats among them), or the boxes Taffy places in it.
+    /// lines (and the floats among them), or the in-flow boxes and floats
+    /// Taffy places in it.
     fn cell_content_height(&self, id: RawNodeId) -> f32 {
         let node = &self.tree.nodes[id];
         let (old, kids_old) = node
@@ -293,6 +312,7 @@ impl RinchDocument {
             None => {
                 Self::box_tree_children(&self.tree.nodes, id)
                     .iter()
+                    .filter(|&&c| !self.tree.nodes[c].is_out_of_flow())
                     .map(|&c| {
                         // Its margin box: a cell holds its children's
                         // margins (it is a block formatting context root).
@@ -402,7 +422,9 @@ impl RinchDocument {
             }
             None => {
                 let kids = Self::box_tree_children(&self.tree.nodes, id);
+                // An out-of-flow box is no content of the cell's (Chrome 159).
                 kids.iter()
+                    .filter(|&&c| !self.tree.nodes[c].is_out_of_flow())
                     .map(|&c| {
                         let l = &self.tree.nodes[c].layout;
                         l.y - kids_old + l.height
@@ -431,6 +453,16 @@ impl RinchDocument {
     /// inline formatting context positions, and an offset on the `y` of each
     /// child Taffy places (`TableCell::kids_shift`), each applied as the
     /// difference from what it carries. A percentage top padding takes none.
+    ///
+    /// An out-of-flow child is moved only where it keeps its static position,
+    /// as in Chrome 159: an inset is from its containing block, which does not
+    /// move (#3935).
+    ///
+    /// What moved on screen is pushed paint-dirty, which is also what tells
+    /// the kept scroll ranges: a child whenever it is moved (the read pushed
+    /// it only if it was not already where Taffy has it), the cell only when
+    /// its shift is not the one it had, so that a layout leaving a cell as it
+    /// was does not repaint it.
     fn set_cell_shift(&mut self, id: RawNodeId, shift: f32) {
         let node = &self.tree.nodes[id];
         let (old, kids_old) = match (&node.table_cell, &node.anon_cell) {
@@ -445,6 +477,16 @@ impl RinchDocument {
             LengthPercentageValue::Zero | LengthPercentageValue::Length(_)
         );
         let shift = if plain { shift } else { 0.0 };
+        let node = &mut self.tree.nodes[id];
+        let settled = match (node.table_cell.as_mut(), node.anon_cell.as_mut()) {
+            (Some(c), _) => &mut c.settled,
+            (None, Some(a)) => &mut a.settled,
+            (None, None) => unreachable!("checked above"),
+        };
+        if *settled != shift {
+            *settled = shift;
+            self.tree.damage.paint_dirty_nodes.push(id);
+        }
         if shift == old && shift == kids_old {
             return;
         }
@@ -464,10 +506,20 @@ impl RinchDocument {
             };
         }
         let delta = shift - kids_old;
-        if delta == 0.0 {
-            return;
+        // A box below the cell, placed against one above it, was placed with
+        // the cell's content where it was.
+        if delta != 0.0 {
+            self.tree.out_of_flow.abs_late_moves = true;
         }
-        for c in children {
+        // The in-flow ones first: an anonymous box's lines hold the static
+        // position of the out-of-flow ones among them.
+        let (out, flow): (Vec<_>, Vec<_>) = children
+            .into_iter()
+            .partition(|&c| self.tree.nodes[c].is_out_of_flow());
+        for c in flow {
+            if delta == 0.0 {
+                break;
+            }
             let child = &mut self.tree.nodes[c];
             // Placed by the cell's own lines, relative to its content box:
             // the padding above has moved it already. So is an inline
@@ -481,6 +533,48 @@ impl RinchDocument {
                 continue;
             }
             child.layout.y += delta;
+            self.tree.damage.paint_dirty_nodes.push(c);
+        }
+        for c in out {
+            self.shift_out_of_flow_child(c, delta);
+        }
+    }
+
+    /// Move `c`, an out-of-flow child of a cell whose content has moved by
+    /// `delta`, with it where it keeps its static position (both vertical
+    /// insets `auto`).
+    fn shift_out_of_flow_child(&mut self, c: RawNodeId, delta: f32) {
+        let node = &self.tree.nodes[c];
+        // One whose containing block is above the cell is placed again by
+        // `out_of_flow::replace_all`, which adds the cell's shift itself; an
+        // outside list marker is placed after the cells (`crate::list_marker`).
+        if node.outside_marker.is_some()
+            || !crate::out_of_flow::static_axes(&node.computed_style).1
+            || crate::out_of_flow::out_of_flow_kind(&self.tree, c).is_some()
+        {
+            return;
+        }
+        if node.rare_layout().static_ifc_root.is_some() {
+            // Its place is in lines, which the cell's padding or their
+            // anonymous box has moved.
+            crate::out_of_flow::place_static_after_lines(&mut self.tree, c);
+        } else if delta != 0.0 {
+            self.tree.nodes[c].layout.y += delta;
+            self.tree.damage.paint_dirty_nodes.push(c);
+        }
+    }
+
+    /// How far down `vertical-align` has moved the children of `id` that
+    /// Taffy places: 0 for a box that is no cell.
+    pub(crate) fn cell_kids_shift(node: &crate::node::Node) -> f32 {
+        if node.computed_style.table_part != TablePart::Cell {
+            // A block in an anonymous cell is moved itself.
+            return 0.0;
+        }
+        match (&node.table_cell, &node.anon_cell) {
+            (Some(c), _) => c.kids_shift,
+            (None, Some(a)) => a.kids_shift,
+            (None, None) => 0.0,
         }
     }
 }

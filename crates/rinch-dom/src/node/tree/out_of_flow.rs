@@ -74,8 +74,8 @@ pub struct OutOfFlowState {
     /// a scroll offset was written **after** that read-back placed the
     /// absolute boxes: an anonymous block box read back, an atomic inline
     /// moved by its inline formatting context (on the text-only path of
-    /// `resolve_layout` too, where no read-back runs), a scroll offset
-    /// clamped. `out_of_flow::replace_all` has nothing to do when none was,
+    /// `resolve_layout` too, where no read-back runs), a table cell's content
+    /// moved by its `vertical-align`, a scroll offset clamped. `out_of_flow::replace_all` has nothing to do when none was,
     /// and clears it.
     pub(crate) abs_late_moves: bool,
     /// Whether the last read-back met an absolute box whose containing block
