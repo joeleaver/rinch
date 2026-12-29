@@ -193,10 +193,14 @@ restore::restore_slot!(WritesTold: u64 = WRITES_TOLD);
 /// Whether a [`batch`] is open that wrote a signal the hosts have not been told
 /// of. For a host's "is a frame owed?" (`RinchContext::needs_update`), which
 /// outside a batch learns of a write at once from its signal-change callback.
+///
+/// False where [`outside_batch`] cannot end the batch (effect flushing barred):
+/// no `update()` there can settle the write, so a host looping until no frame
+/// is owed would never leave. The batch's end tells the hosts.
 #[doc(hidden)]
 pub fn batch_wrote() -> bool {
     let open = RUNTIME.with(|rt| rt.try_borrow().map(|rt| rt.batching).unwrap_or(false));
-    open && signal_writes() != WRITES_TOLD.with(|c| c.get())
+    open && !effect_flush_barred() && signal_writes() != WRITES_TOLD.with(|c| c.get())
 }
 
 /// Run `f` as if no [`batch`] were open: the open one ends here (its effects

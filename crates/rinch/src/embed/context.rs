@@ -186,6 +186,12 @@ impl RinchContext {
     /// writes and its effects run now, and what the batch writes afterwards is
     /// batched again. (Not in an effect's body or a memo's computation while a
     /// batch is open: effects cannot run there, and wait for the batch.)
+    ///
+    /// Those effects run inside this call. If your context is in a `RefCell`
+    /// and an effect borrows it, then in a timer or batch
+    /// `n.set(1); ctx.borrow_mut().update(&[])` panics with `BorrowMutError`.
+    /// Call [`flush_pending_effects`](rinch_core::flush_pending_effects) after
+    /// the writes and before the borrow.
     pub fn update(&mut self, events: &[PlatformEvent]) -> Vec<AppAction> {
         rinch_core::reactive::outside_batch(|| self.run_update(events))
     }

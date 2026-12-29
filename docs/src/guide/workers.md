@@ -107,6 +107,10 @@ Three things differ on the desktop:
     none of them: return, and drive the context from a `set_interval`.
     An `update()` there does what it does in a loop of your own: effects have run
     when it returns, and a `scene()` taken in the same tick shows them.
+    One difference: in a timer or a batch those effects run inside `update()`, so
+    if one of them borrows the context, `n.set(1); ctx.borrow_mut().update(&[])`
+    panics with `BorrowMutError`. Call `rinch_core::flush_pending_effects()` after
+    the writes and before the borrow.
   - `run_on_main_thread` keeps its closure on the worker: `rinch::run_on_main_thread`
     queues it for the next `update()`, `rinch_core::run_on_main_thread` runs it at
     once. What is sent to the thread by name (a `HostThread` taken there,

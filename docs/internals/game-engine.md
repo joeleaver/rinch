@@ -1050,7 +1050,12 @@ queued callbacks would still join the outer batch, and `dirty` would be set only
 exit. A host's own `batch` gets the same: it cannot hold effects back across an `update()`.
 In an effect body or memo computation of an open batch the step stays inside it, as
 `flush_pending_effects` does. `needs_update()` also asks `batch_wrote()`, for a write made
-in the still open batch. `scene()` does no reactive work of its own. Pin:
+in the still open batch (not where the flush is barred: a `while needs_update()` loop
+there would never end). The effects of the caller's earlier writes run inside the step,
+under whatever it borrowed to call it: in a timer or batch
+`n.set(1); ctx.borrow_mut().update(&[])` panics with `BorrowMutError` if an effect of `n`
+borrows `ctx`. The host calls `flush_pending_effects()` before borrowing.
+`scene()` does no reactive work of its own. Pin:
 `crates/rinch/tests/main_thread/embed_update_in_batch_3962.rs`.
 
 **`update()` runs the desktop loop's per-frame housekeeping** (#172, #141, #331):
