@@ -205,6 +205,11 @@ impl RinchApp {
         }
         let (sx, sy, sw, sh) = rect;
 
+        // The control keeps CSS `:focus` while its list is open, as in Chrome.
+        // If it had the keyboard already (a press on a draggable around it, or
+        // Tab), the move above has just cleared it.
+        doc.borrow_mut().update_focus(Some(select_id));
+
         if !self.select_css_injected {
             doc.borrow_mut().load_css(NATIVE_SELECT_CSS);
             self.select_css_injected = true;
@@ -433,12 +438,10 @@ impl RinchApp {
     /// Without this the keyboard route stranded Tab (issue #437, and a
     /// regression that route introduced). `focus_element` sets both
     /// `focus_target` and the DOM `focused_node` to the select; opening the
-    /// popup runs the `Node` teardown, which clears `focused_node`; and the
-    /// plain close leaves `FocusTarget::None` behind while the `Select`
-    /// teardown restores nothing. `handle_tab`'s fallback then found neither
-    /// anchor and restarted at the top of the document. The **mouse** route
-    /// never showed it: its mousedown claim leaves `focused_node` on the
-    /// select, so the ancestor-walk fallback still had something to find.
+    /// popup ran the `Node` teardown, which cleared `focused_node`; and the
+    /// plain close left `FocusTarget::None` behind. `handle_tab`'s fallback
+    /// then found neither anchor and restarted at the top of the document.
+    /// (Opening the list now keeps `focused_node` on the select.)
     pub(super) fn close_select_popup_returning_focus(&mut self) {
         let select_id = self.open_select.as_ref().map(|o| o.select_id);
         self.close_select_popup();

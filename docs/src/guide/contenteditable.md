@@ -1072,7 +1072,9 @@ handle.register_node_view(view).keep();
   `ctx.select()`, `ctx.return_focus()` and `ctx.editor()` act on the node. A
   read-only editor refuses `set_attrs` and `delete`.
 - **Events.** A press or a key inside the component is the component's: an `<input>`
-  in it takes the keyboard (the editor's caret goes), a button in it clicks. A press
+  in it takes the keyboard (the editor's caret goes), a button in it clicks. On
+  desktop, a press on something in it that takes no focus, such as a label or a drag
+  handle, leaves the keyboard with an editor that has it. A press
   on the host's frame — the padding the default stylesheet gives a host with a view
   — node-selects the node, as an arrow onto it does.
 - **Keys.** While the keyboard is inside the view, `.on_key(|key| bool)` sees every

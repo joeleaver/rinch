@@ -358,6 +358,8 @@ mod popover_select_2149_tests;
 mod popover_widen_3743_tests;
 mod popup_backdrop_hit_tests;
 mod range_pointer_3730_tests;
+#[cfg(feature = "windowing")]
+mod rebuilt_draggable_tests;
 #[cfg(all(software_shell, feature = "windowing"))]
 mod rehover_2766_tests;
 #[cfg(feature = "windowing")]

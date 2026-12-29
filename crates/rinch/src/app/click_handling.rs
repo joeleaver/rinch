@@ -71,7 +71,9 @@ impl RinchApp {
         // (the right one's `contextmenu` was offered before this path runs),
         // and the press that closed this control's open list (#3457) —
         // Chrome cancels a popup that its dismissing press re-opened. A
-        // disabled control takes neither (`focus_select_control`). Returning
+        // disabled control takes neither: a press on it goes on below like one
+        // on any element that takes no focus, and blurs what had it, or
+        // focuses a focusable element around it (Chrome 159). Returning
         // skips nothing these presses need: the focus move below has already
         // blurred an editor or committed a field, as phase 2 and 3 would,
         // and a right or middle press dispatches no `data-rid` (#1093).
@@ -83,6 +85,7 @@ impl RinchApp {
                 let d = doc.borrow();
                 self.shared_hit(&d, x, y)
                     .and_then(|hid| Self::select_ancestor(&d.tree, hid))
+                    .filter(|&id| !Self::node_is_disabled_in_tree(&d.tree, id))
             };
             if let Some(select_id) = select_hit {
                 let opens = press_stands
@@ -178,13 +181,15 @@ impl RinchApp {
         match click_focus {
             ClickFocus::Blur => {
                 // A click on the focused editor's OWN chrome (padding / empty
-                // area) is not a blur — only blur when the click landed outside
-                // its container. (Left clicks inside the editor never reach here:
-                // they short-circuit in `try_new_editor_click`. This covers
-                // right-click and clicks elsewhere in the window.)
+                // area) is not a blur, nor is one in a component its node views
+                // draw — only blur when the click landed outside its container.
+                // A field, button or surface in such a component has taken the
+                // keyboard by now, or takes it below. (Left clicks in the
+                // editor's own content never reach here: they short-circuit in
+                // `try_new_editor_click`.)
                 #[cfg(feature = "windowing")]
                 if let FocusTarget::Editor(focused) = self.focus_target
-                    && self.editor_container_at(x, y) != Some(focused)
+                    && !self.point_is_in_editor(x, y, focused)
                 {
                     self.set_focus_target(FocusTarget::None);
                 }

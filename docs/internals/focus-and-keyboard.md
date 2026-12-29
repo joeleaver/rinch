@@ -439,7 +439,10 @@ does, and only `:active` is left to the primary button. A press on an editor
 while a `<select>` popup is open reaches the claim only once it has closed the
 popup (below). A press on a draggable moves the focus the same way and at the
 same moment, and its release moves none; only a finger's waits for the lift
-(`docs/internals/pointer-drag-tooltips.md`, "The press settles the focus").
+(`docs/internals/pointer-drag-tooltips.md`, "The press settles the focus"; also
+a press on a disabled `<select>` and one inside an editor's node view).
+An open native `<select>` keeps CSS `:focus` while its list has the keyboard,
+however the list was opened (`open_select_popup`).
 The right/middle path
 used to run no claim, so a right press on a nested focusable released the
 outer claim and nothing took the keyboard.

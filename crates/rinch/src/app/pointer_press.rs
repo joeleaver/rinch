@@ -127,16 +127,9 @@ impl RinchApp {
         // focus is settled as it lifts (`click_target.rs`).
         let touch = crate::render_surface::current_pointer(true).kind
             == crate::render_surface::SurfacePointerKind::Touch;
-        let focus_waits =
-            touch && !on_scrollbar && !range_held && self.draggable_at(x, y).is_some();
-        if focus_waits {
-            self.press_active(x, y);
-        } else if !self.is_select_open() {
-            self.claim_press_focus(x, y, true);
-        }
-
-        // Check for draggable element — enter pending drag instead of
-        // immediate click handling.
+        // Whether the press is on a draggable, asked before the focus moves:
+        // the `onchange` of the field it blurs may rebuild what is under the
+        // pointer, and what is new has no box yet.
         //
         // Not when the press is on a scrollbar: a board of draggable
         // columns paints its bar over them, and a press on the thumb
@@ -145,27 +138,26 @@ impl RinchApp {
         // the pointer. (Chrome starts the draggable's drag as well once
         // the pointer moves, so a slider in a draggable card both slides
         // and drags; rinch gives the press to the slider alone.)
-        if !on_scrollbar
-            && !range_held
-            && let Some(mut node_id) = self.draggable_at(x, y)
-        {
+        let on_draggable = !on_scrollbar && !range_held && self.draggable_at(x, y).is_some();
+        let focus_waits = touch && on_draggable;
+        if focus_waits {
+            self.press_active(x, y);
+        } else if !self.is_select_open() {
+            self.claim_press_focus(x, y, true);
+        }
+
+        // On a draggable the click waits for the release, and what to drag is
+        // looked up once the pointer has moved far enough (`start_dom_drag`).
+        if on_draggable {
             if !focus_waits {
                 let at = ClickAt::HeldPress;
                 actions.extend(self.handle_click((x, y), MouseButton::Left, (vp_w, vp_h), at));
-                // A blurred field's `onchange` may have taken the draggable
-                // out: then nothing is left to drag or click.
-                match self.draggable_at(x, y) {
-                    Some(found) => node_id = found,
-                    None if self.press_target_is_there() => {}
-                    None => return,
-                }
             }
             self.pending_drag = Some(PendingDrag {
-                node_id,
                 mousedown_pos: (x, y),
                 focus_waits,
+                may_drag: true,
             });
-            // Don't fire click yet — wait for threshold or mouseup
             return;
         }
 

@@ -1205,9 +1205,38 @@ window.
   while the element pressed is still the one at the press point, and the list
   only while its `<select>` still has the keyboard.
 
+- **An element that takes no focus** passes the press on to the nearest one
+  around it that does. A disabled `<select>` is one, like a disabled
+  `<button>`: what had the keyboard is blurred, or a focusable box around the
+  control takes it, or `data-nofocus` keeps it. In a component a node view
+  draws, the element around it is the editor: a press there that focuses
+  nothing of the component's own leaves a focused editor the keyboard
+  (`RinchApp::point_is_in_editor`), whatever the button and whether or not it
+  drags. An editor that did not have the keyboard is not given it, unlike in
+  Chrome.
+
+**What to drag is looked up when the drag starts (desktop).** The press's
+`onchange` may rebuild the card under the pointer, and the new one has no box
+until a layout. So `PendingDrag` holds the press point and no element. Once the
+pointer has moved `DRAG_THRESHOLD`, `RinchApp::start_dom_drag` lays the page
+out and drags the draggable at the press point, as Chrome 159 does (measured):
+
+| The press's `onchange`, or anything before the drag starts | Dragged |
+|---|---|
+| rebuilt the card | the new card |
+| removed it, or made it `draggable="false"` | the draggable around it, if any |
+| disabled it | the card: `disabled` stops no drag |
+| moved the page under the pointer | what is at the press point now |
+
+With nothing to drag, the press stays a click's alone (`PendingDrag::may_drag`):
+its release still clicks by the table above. The ghost, the anchor and
+`ondragstart`'s element box are all taken from the element found then.
+
 Pins: `rinch/src/app/tests/release_click_target_tests.rs` (the table, in
 selectable text and in a draggable; the titlebar), `release_focus_tests.rs`
-beside it (who has the keyboard afterwards),
+beside it (who has the keyboard afterwards), `rebuilt_draggable_tests.rs` (what
+is dragged),
+`editor_node_view_tests::a_press_in_a_view_that_focuses_nothing_leaves_the_editor_the_keyboard`,
 `rinch-dom/tests/it/dom_lifecycle/press_target_tests.rs`,
 `rinch-web/tests/it/pointer/draggable_child_click_2133.rs`.
 

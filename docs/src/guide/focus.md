@@ -182,7 +182,9 @@ Focus arrives three ways, and all three go through the same arbiter:
   though its `onclick` waits for the release: the field the user was typing in
   is blurred, and its `onchange` runs, even if the press becomes a drag. A
   finger on one may still pan or drag, so its focus moves as it lifts, if that
-  was a tap.
+  was a tap. That `onchange` may rebuild the pressed element: on desktop the
+  drag then takes the new one, since what is dragged is the `draggable` at the
+  press point when the drag starts.
 
   This applies to `tabindex="-1"` too — it keeps an element out of the Tab
   order, but it does not keep a click from focusing it, in rinch or in a

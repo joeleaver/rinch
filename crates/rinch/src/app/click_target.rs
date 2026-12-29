@@ -220,13 +220,6 @@ impl RinchApp {
         dblclick::common_inclusive_ancestor(&d.tree, d.tree.interaction.press_target?, under)
     }
 
-    /// Whether the element pressed is still where it was in the document.
-    pub(super) fn press_target_is_there(&self) -> bool {
-        self.doc
-            .as_ref()
-            .is_some_and(|doc| doc.borrow().tree.interaction.press_target.is_some())
-    }
-
     /// The left press is over: nothing is pressed.
     pub(super) fn forget_press_target(&mut self) {
         if let Some(doc) = &self.doc {

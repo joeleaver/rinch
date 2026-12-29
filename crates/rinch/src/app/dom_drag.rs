@@ -1,6 +1,7 @@
 //! DOM drag and drop: starting a drag past the threshold, tracking the
 //! pointer, the `data-ondrag*` handlers, and ending or cancelling it.
 
+use super::event_dispatch::EventCx;
 use super::*;
 
 impl RinchApp {
@@ -429,6 +430,77 @@ impl RinchApp {
         if let Some(id) = handler_id {
             events::dispatch_event(events::EventHandlerId(id));
         }
+    }
+
+    /// The pointer, now at `cursor`, has moved far enough from a pending
+    /// drag's press: start dragging the draggable at the press point. `false`
+    /// when there is none; the press then starts no drag any more, and its
+    /// release still clicks what it clicks.
+    ///
+    /// Looked up now, on a laid-out document, as Chrome 159 does (measured),
+    /// and not remembered from the press. The press may have blurred a field
+    /// whose `onchange` rebuilt the card under the pointer: the new card is
+    /// dragged. A card removed for good uncovers what it was in, one no longer
+    /// `draggable` passes the drag to a draggable around it, and one that
+    /// became disabled still drags.
+    pub(super) fn start_dom_drag(
+        &mut self,
+        cursor: (f32, f32),
+        cx: EventCx,
+        actions: &mut Vec<AppAction>,
+    ) -> bool {
+        let EventCx {
+            vp_w,
+            vp_h,
+            scale_factor,
+            ..
+        } = cx;
+        if self.has_pending_layout() {
+            self.resolve_and_repaint(vp_w, vp_h);
+            actions.push(AppAction::RequestRedraw);
+        }
+        let Some(pending) = &mut self.pending_drag else {
+            return false;
+        };
+        let press = pending.mousedown_pos;
+        pending.may_drag = false;
+        let Some(node_id) = self.draggable_at(press.0, press.1) else {
+            return false;
+        };
+        self.pending_drag = None;
+
+        // Capture snapshot and compute anchor
+        self.activate_drag(node_id, press, cursor, scale_factor);
+
+        // Fire ondragstart handler, its click context the press point and the
+        // source's painted box (#2154): a source that draws its own ghost
+        // keeps the point it was grabbed at under the pointer.
+        if let Some(doc) = &self.doc {
+            let (ex, ey, ew, eh) = {
+                let d = doc.borrow();
+                crate::app::hit_testing::painted_element_box(&d.tree, node_id)
+            };
+            events::set_click_context(events::ClickContext {
+                mouse_x: press.0,
+                mouse_y: press.1,
+                element_x: ex,
+                element_y: ey,
+                element_width: ew,
+                element_height: eh,
+                text_hit: Default::default(),
+                viewport_width: vp_w,
+                viewport_height: vp_h,
+                button: events::MouseButton::Left,
+                modifiers: self.modifier_state(),
+            });
+            Self::dispatch_drag_attr(doc, node_id, "data-ondragstart");
+        }
+
+        actions.push(AppAction::SetCursor(rinch_platform::CursorStyle::Grabbing));
+        // Not hover's: the next re-check sends hover's again.
+        self.hover_cursor = None;
+        actions.push(AppAction::RequestRedraw);
+        true
     }
 
     /// Transition from pending drag to active drag: capture snapshot and set

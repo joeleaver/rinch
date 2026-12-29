@@ -30,6 +30,9 @@ struct View {
     grow: RefCell<Option<Signal<u32>>>,
     keys: RefCell<Vec<String>>,
     entered: RefCell<Vec<crate::editor::CaretFrom>>,
+    /// The tag of one more element to draw, and the element.
+    extra_tag: Cell<Option<&'static str>>,
+    extra: RefCell<Option<NodeHandle>>,
 }
 
 fn page(with_view: Option<Rc<View>>) -> Page {
@@ -71,6 +74,20 @@ fn page(with_view: Option<Rc<View>>) -> Page {
                             move || filler.set_style("height", &format!("{}px", grow.get()))
                         });
                         root.append_child(&filler);
+                        if let Some(tag) = v.extra_tag.get() {
+                            let extra = s.create_element(tag);
+                            extra.set_attribute(
+                                "style",
+                                "display: block; width: 200px; height: 30px",
+                            );
+                            if tag == "select" {
+                                let option = s.create_element("option");
+                                option.append_child(&s.create_text("one"));
+                                extra.append_child(&option);
+                            }
+                            root.append_child(&extra);
+                            *v.extra.borrow_mut() = Some(extra);
+                        }
                         *v.input.borrow_mut() = Some(input);
                         root
                     })
@@ -477,4 +494,100 @@ mod review_1575 {
             "the highlight moved down by the growth: {before} -> {after}"
         );
     }
+}
+
+/// Who has the keyboard after a press inside a view while the editor has it:
+/// what the press focuses, if anything, else still the editor, as in Chrome
+/// 159 (a `contenteditable="false"` island). A press that drags is the same.
+#[test]
+fn a_press_in_a_view_that_focuses_nothing_leaves_the_editor_the_keyboard() {
+    use crate::render_surface::{SurfacePointer, SurfacePointerKind, set_current_pointer};
+    struct Unnamed;
+    impl Drop for Unnamed {
+        fn drop(&mut self) {
+            set_current_pointer(None);
+        }
+    }
+    let _unnamed = Unnamed;
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Press {
+        Click,
+        Right,
+        Finger,
+        Drag,
+    }
+    // The element, its attribute, and whether it takes the keyboard.
+    let rows = [
+        ("div", "", false),
+        ("div", "draggable", false),
+        ("div", "data-nofocus", false),
+        ("button", "disabled", false),
+        ("select", "disabled", false),
+        ("div", "tabindex", true),
+        ("button", "", true),
+        ("button", "draggable", true),
+        ("input", "", true),
+        ("select", "", true),
+    ];
+    let mut wrong = Vec::new();
+    for (tag, attr, takes) in rows {
+        for how in [Press::Click, Press::Right, Press::Finger, Press::Drag] {
+            let view = Rc::new(View::default());
+            view.extra_tag.set(Some(tag));
+            let mut p = page(Some(view.clone()));
+            let extra = view.extra.borrow().clone().unwrap();
+            match attr {
+                "" => {}
+                "draggable" => extra.set_attribute(attr, "true"),
+                "tabindex" => extra.set_attribute(attr, "0"),
+                _ => extra.set_attribute(attr, ""),
+            }
+            p.app.resolve_and_repaint(800.0, 600.0);
+            let at = caret_point(&p, 2);
+            press(&mut p.app, at);
+            let FocusTarget::Editor(editor) = p.app.focus_target else {
+                panic!("precondition: {:?}", p.app.focus_target);
+            };
+
+            if how == Press::Finger {
+                set_current_pointer(Some(SurfacePointer {
+                    id: 7,
+                    kind: SurfacePointerKind::Touch,
+                    ..SurfacePointer::mouse(true)
+                }));
+            }
+            let button = match how {
+                Press::Right => MouseButton::Right,
+                _ => MouseButton::Left,
+            };
+            let id = extra.node_id().0;
+            let (x, y) = point_in(&p, id, 10.0);
+            ev(&mut p.app, PlatformEvent::MouseDown { x, y, button });
+            p.app.resolve_and_repaint(800.0, 600.0);
+            let x = if how == Press::Drag { x + 40.0 } else { x };
+            if how == Press::Drag {
+                ev(&mut p.app, PlatformEvent::MouseMove { x, y });
+                let drags = p.app.active_dnd.is_some();
+                assert_eq!(drags, attr == "draggable", "{tag} {attr}");
+            }
+            ev(&mut p.app, PlatformEvent::MouseUp { x, y, button });
+            p.app.resolve_and_repaint(800.0, 600.0);
+            set_current_pointer(None);
+
+            let owner = match p.app.focus_target {
+                FocusTarget::Editor(id)
+                | FocusTarget::Input(id)
+                | FocusTarget::Select(id)
+                | FocusTarget::Node(id) => Some(id),
+                _ => None,
+            };
+            if owner != Some(if takes { id } else { editor }) {
+                wrong.push(format!("{tag} {attr}, {how:?}: {:?}", p.app.focus_target));
+            } else if !takes {
+                key(&mut p.app, KeyCode::KeyQ, Some("q"));
+                assert_eq!(block_text(&p, 0), "aqb", "{tag} {attr}, {how:?}");
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

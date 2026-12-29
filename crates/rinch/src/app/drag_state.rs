@@ -22,15 +22,20 @@ pub(crate) struct SurfaceCapture {
 }
 
 /// Pending drag: mousedown happened on a draggable element but the movement
-/// threshold has not yet been crossed.
+/// threshold has not yet been crossed, or was with nothing left to drag.
+///
+/// It names no element: the page may be rebuilt before the drag starts, so
+/// what is dragged is what is at `mousedown_pos` then
+/// ([`RinchApp::start_dom_drag`]).
 pub(crate) struct PendingDrag {
-    /// The DOM node with `draggable="true"`.
-    pub node_id: u64,
     /// Mouse position at mousedown, in **logical** (CSS) pixels — the space
     /// every `PlatformEvent` pointer coordinate arrives in (#299).
     pub mousedown_pos: (f32, f32),
     /// A finger's press: its focus is settled as it lifts (`click_target.rs`).
     pub focus_waits: bool,
+    /// Cleared once the pointer moved far enough and nothing draggable was at
+    /// `mousedown_pos`: the press is then a click's alone, as in Chrome.
+    pub may_drag: bool,
 }
 
 /// An OS file drag over the window (#1649), from its first

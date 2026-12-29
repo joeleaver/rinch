@@ -42,6 +42,7 @@ enum Owner {
     Editor,
     /// The field, select or surface in the row.
     InRow,
+    Row,
 }
 use Owner::*;
 
@@ -160,10 +161,24 @@ fn owner(app: &RinchApp, page: &Page) -> Owner {
         (&page.editor, Editor),
         (&page.field, InRow),
         (&page.select, InRow),
+        (&page.row, Row),
     ]
     .into_iter()
     .find_map(|(n, owner)| (n.node_id().0 == node).then_some(owner))
     .unwrap_or_else(|| panic!("{:?}", app.focus_target))
+}
+
+/// Whether CSS `:focus` is on the field or element that has the keyboard, if
+/// one does. (An editor and a surface take no `:focus`.)
+fn focus_style_agrees(app: &RinchApp) -> bool {
+    let focused = app.doc.as_ref().unwrap().borrow();
+    let focused = focused.tree.interaction.focused_node;
+    match app.focus_target {
+        FocusTarget::Input(id) | FocusTarget::Select(id) | FocusTarget::Node(id) => {
+            focused == Some(id)
+        }
+        _ => true,
+    }
 }
 
 struct Case {
@@ -175,9 +190,9 @@ struct Case {
     want: (Owner, Owner),
 }
 
-/// The owner after `case` with `before` focused, and how often `search`
-/// committed the edit made in it.
-fn run(case: &Case, before: Owner, kind: SurfacePointerKind) -> (Owner, u32) {
+/// The owner after `case` with `before` focused, how often `search` committed
+/// the edit made in it, and [`focus_style_agrees`].
+fn run(case: &Case, before: Owner, kind: SurfacePointerKind) -> ((Owner, u32), bool) {
     struct Unnamed;
     impl Drop for Unnamed {
         fn drop(&mut self) {
@@ -236,7 +251,10 @@ fn run(case: &Case, before: Owner, kind: SurfacePointerKind) -> (Owner, u32) {
     frame(&mut app);
     button(&mut app, false, at);
     frame(&mut app);
-    (owner(&app, &page), changes.get())
+    (
+        (owner(&app, &page), changes.get()),
+        focus_style_agrees(&app),
+    )
 }
 
 #[test]
@@ -312,6 +330,46 @@ fn the_keyboard_after_a_press_on_a_draggable_is_where_chrome_leaves_it() {
         });
     }
 
+    // A disabled `<select>` is an element that takes no focus: in a draggable,
+    // in a plain box, in a focusable one and in a `data-nofocus` one.
+    fn disabled_select(p: &Page) {
+        p.select.set_attribute("disabled", "");
+        p.label.replace_with(&p.select);
+    }
+    let disabled: [(&str, Change, (Owner, Owner)); 4] = [
+        ("on a disabled select", disabled_select, blurred),
+        (
+            "on a disabled select, not draggable",
+            |p| {
+                disabled_select(p);
+                p.row.remove_attribute("draggable");
+            },
+            blurred,
+        ),
+        (
+            "on a disabled select, focusable row",
+            |p| {
+                disabled_select(p);
+                p.row.set_attribute("tabindex", "0");
+            },
+            (Row, Row),
+        ),
+        (
+            "on a disabled select, nofocus",
+            |p| {
+                disabled_select(p);
+                p.row.set_attribute("data-nofocus", "");
+            },
+            (Search, Search),
+        ),
+    ];
+    for (name, setup, want) in disabled {
+        cases.push(Case {
+            setup,
+            ..case(name, still, want)
+        });
+    }
+
     let mut wrong = Vec::new();
     for case in &cases {
         for before in [Search, Editor] {
@@ -323,12 +381,18 @@ fn the_keyboard_after_a_press_on_a_draggable_is_where_chrome_leaves_it() {
                 // `Search` in the table is what had the focus before.
                 let want = if want == Search { before } else { want };
                 let commits = u32::from(before == Search && want != Search);
-                let got = run(case, before, kind);
+                let (got, agrees) = run(case, before, kind);
                 if got != (want, commits) {
                     wrong.push(format!(
                         "{}, {before:?} focused, {kind:?}: {got:?}, want {:?}",
                         case.name,
                         (want, commits)
+                    ));
+                }
+                if !agrees {
+                    wrong.push(format!(
+                        "{}, {before:?} focused, {kind:?}: `:focus` is not where the keyboard is",
+                        case.name
                     ));
                 }
             }
