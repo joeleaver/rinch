@@ -13,20 +13,21 @@
 //!
 //! The session bus, the accessibility bus and the X server are private ones.
 //! Without Xvfb it says so and passes, unless `RINCH_REQUIRE_XVFB` is set and
-//! not empty.
+//! not empty. A build without `a11y` has nothing to test and passes, unless
+//! `RINCH_3930_ZBUS_MODE` is set.
 //!
 //! **A program of its own**: `harness = false`: winit wants the event loop on
 //! the process's main thread; the test sets the environment and a panic hook.
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "a11y"))]
 #[path = "support/private_x.rs"]
 mod private_x;
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "a11y"))]
 #[path = "support/a11y_desktop.rs"]
 mod a11y_desktop;
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "a11y"))]
 mod linux {
     use std::sync::Mutex;
     use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -330,8 +331,14 @@ mod linux {
 }
 
 fn main() {
+    // A line that names the mode means to test it, not to pass without `a11y`.
+    #[cfg(not(feature = "a11y"))]
+    assert!(
+        std::env::var_os("RINCH_3930_ZBUS_MODE").is_none(),
+        "RINCH_3930_ZBUS_MODE is set in a build without `a11y`"
+    );
     // `cargo test -- --list` and filters come here too, as arguments.
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", feature = "a11y"))]
     if !std::env::args().any(|a| a == "--list") {
         linux::main();
     }

@@ -636,11 +636,13 @@ harness = false
 required-features = ["windowing"]
 
 # Accessibility over a private D-Bus through its bus's whole life, in both of
-# zbus's modes (#3930): an ordinary app, so its own `main` and process.
+# zbus's modes (#3930): an ordinary app, so its own `main` and process. It does
+# nothing without `a11y`, which it cannot require here: `cargo test --test '*'`
+# (CI's integration shards) refuses a target whose features are off.
 [[test]]
 name = "a11y_bus_3930"
 harness = false
-required-features = ["a11y"]
+required-features = ["windowing"]
 
 # Probe app for the ignored e2e test tests/it/debug_event_latency.rs (issue #153).
 [[example]]
