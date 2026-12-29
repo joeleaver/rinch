@@ -893,6 +893,102 @@ Now Enter at the end of a note starts a plain paragraph. What every choice does,
 what joining, a change of block type, paste, Markdown and collaboration do with the
 attributes, is in [the editor guide](editor.md#a-paragraphs-and-a-headings-attributes).
 
+### Marks of your own: inline formatting the editor does not have
+
+An app can add its own mark types beside bold, links and the rest: declare the mark,
+build a schema with it, and make the editor over that schema. The mark is shown as a
+`<span>` whose attributes your app chooses. Everything the example names comes from
+`rinch` (on the web, `rinch_web` exports the same names):
+
+```rust
+use rinch::editor::{AttrSpec, AttrValue, Attrs, Mark, MarkSpan, MarkSpec, Schema};
+use rinch::prelude::*;
+use std::rc::Rc;
+
+const SIZES: [(&str, &str); 2] = [("small", "0.8em"), ("large", "1.5em")];
+
+/// The editor's own schema with a text size added.
+fn schema_with_size() -> Schema {
+    let size = MarkSpec::builder("size")
+        .attr("step", AttrSpec::required())
+        .excludes("size") // one size on a text: a new one replaces it
+        .span(MarkSpan {
+            // The mark's attributes to the span's.
+            write: |attrs| {
+                let step = attrs.get_str("step")?;
+                let (_, css) = SIZES.iter().find(|(name, _)| *name == step)?;
+                Some(vec![
+                    ("data-size", step.to_string()),
+                    ("style", format!("font-size: {css}")),
+                ])
+            },
+            // A loaded or pasted span's attributes to the mark's.
+            read: |attributes| {
+                let (_, step) = attributes.iter().find(|(name, _)| name == "data-size")?;
+                SIZES.iter().find(|(name, _)| name == step)?;
+                Some(Attrs::from_iter([("step", AttrValue::from(step.as_str()))]))
+            },
+        })
+        .build();
+    Schema::starter_kit_builder().mark("size", size).build()
+}
+
+/// Set the size of the selected text.
+fn set_size(editor: &EditorHandle, step: &str) -> bool {
+    editor.update(|state| {
+        let (from, to) = (state.selection.from().0, state.selection.to().0);
+        if from == to {
+            return None;
+        }
+        let size = state.schema().mark_type("size")?.clone();
+        let attrs = Attrs::from_iter([("step", AttrValue::from(step))]);
+        let mut tr = state.tr();
+        tr.add_mark(from, to, Mark::new(size, attrs)).ok()?;
+        Some(tr)
+    })
+}
+
+#[component]
+fn app() -> NodeHandle {
+    let editor = create_editor_with_schema(Rc::new(schema_with_size()));
+    let target = editor.clone();
+    rsx! {
+        div {
+            button { onclick: move || { set_size(&target, "large"); }, "Large" }
+            Editor { editor: editor, content: "<p>Select some of this.</p>" }
+        }
+    }
+}
+```
+
+- **Check the values in `write` and `read`.** Both are given values nobody checked: a
+  saved document, a collaboration peer, a web page's markup. The editor escapes what
+  `write` returns, so a value cannot leave its attribute, but only your function knows
+  which CSS a `style` may hold. Look the value up in a list, as above, or validate it.
+- **`write` returning `None`** shows the text without the mark. The document keeps the
+  mark, and the HTML and Markdown written from it do not have it.
+- **`read` returning `None`** makes no mark. So does a result without an attribute the
+  mark declares as required: that mark is left out, and the rest is read as usual.
+- **HTML** keeps the mark both ways: `load_html`, `content:`, copy and paste.
+- **Markdown does not read the mark back.** It is written as its `<span>`, and
+  `doc_from_markdown` keeps the text and drops the mark; `doc_from_markdown_strict`
+  refuses it. (In a table that Markdown can only hold as HTML, the lenient reader does
+  read it.) Save documents as `DocNode` or HTML.
+
+**A document with a mark the app did not declare** (an older version of your app, or
+another app):
+
+| Where it arrives | What happens |
+|---|---|
+| A saved `DocNode` (`Schema::node_from_doc`) | An error naming the mark type. Nothing is loaded. |
+| `load_doc` with another editor's document | Refused. The editor keeps the document it had. |
+| HTML | The text is read without the mark, so saving it again loses the mark. |
+| Joining a collaboration | `start_collaboration_guest` returns an error. |
+| A peer's edit during a collaboration | The session is poisoned: it neither applies nor sends edits, and `collab_take_error()` says why (see [Collaboration](#collaboration-optional-collaboration-feature)). |
+
+So ship the declaration to every peer before anyone can set the mark, and keep
+declaring a mark for as long as documents may hold it.
+
 ### Node views: your component in the document
 
 A node view draws one of your components in place of an embed: a live sheet, a
