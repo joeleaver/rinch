@@ -1233,12 +1233,13 @@ interface that changed since the last one: a counter ticking over a full-window
 game costs the counter, and nothing changed costs no drawing of the interface.
 The pixels are the ones a whole redraw gives. You need do nothing for it, and
 you may skip renders or not show one: what changed waits for the next `render`.
-A resize, a scale change or a new renderer redraws everything once.
+A resize, a scale change or a new renderer redraws everything, and so does the
+first `render` after that.
 
-The overlay keeps the interface in a texture of its own and copies all of it to
-`overlay.texture()` at every `render`, in one full-surface pass, so your engine
-may draw into that texture as it likes. If it only ever reads the texture, say
-so once and save that too:
+From then on the overlay keeps the interface in a texture of its own and copies
+all of it to `overlay.texture()` at every `render`, so your engine may draw into
+that texture as it likes. If it only ever reads the texture, say so once and
+save the copy and the second whole redraw too:
 
 ```rust
 let mut overlay = RinchOverlayRenderer::new(&device, width, height, format);

@@ -20,12 +20,12 @@ use rinch_dom::perf::FullRepaintReason;
 /// raw texture adds the full colour of every translucent pixel. Where a
 /// [`GameViewport`] is, the texture is transparent (#1866).
 ///
-/// **Only what changed is drawn** (#3933), as in a desktop window. The
-/// interface is kept in a texture of the renderer's own, and every `render`
-/// writes the whole of [`Self::texture`] from it, so a host may draw into that
-/// one as it likes. A host that only reads it says so with
-/// [`Self::set_texture_read_only`] and saves that pass, and the second texture
-/// where there is no [`GameViewport`].
+/// **Only what changed is drawn** (#3933), as in a desktop window. From the
+/// first frame that does not have to draw everything, the interface is kept in
+/// a texture of the renderer's own, and every `render` writes the whole of
+/// [`Self::texture`] from it, so a host may draw into that one as it likes. A
+/// host that only reads it says so with [`Self::set_texture_read_only`] and
+/// saves that copy, and the second texture where there is no [`GameViewport`].
 ///
 /// **Use `rinch::vello`.** rinch depends on Vello 0.11 from
 /// `joeleaver/vello-fork` at a pinned commit (#1955), which fixes two
@@ -62,9 +62,11 @@ pub struct RinchOverlayRenderer {
     slice_error_logged: bool,
     /// Tests only: [`Self::fail_slices`].
     fail_slices: bool,
-    /// Where Vello renders the UI: the split compositor then writes
-    /// `render_texture` from it. `None` while the UI is rendered into
-    /// `render_texture` itself ([`Self::needs_below`]).
+    /// Where Vello renders the UI, which `render_texture` is then written
+    /// from: by the split compositor, or by a copy with no viewport split.
+    /// `None` while the UI is rendered into `render_texture` itself: in one
+    /// the host only reads, and until a frame first has something to build on
+    /// ([`Self::can_build_on_last`]).
     below: Option<Texture>,
     /// [`Self::set_texture_read_only`].
     texture_read_only: bool,
@@ -204,8 +206,8 @@ impl RinchOverlayRenderer {
     /// Each [`Self::render`] then writes only the pixels that changed, and
     /// none when nothing did; without a [`GameViewport`] the interface needs
     /// no second texture of the surface's size either. Without the promise
-    /// every `render` writes the whole texture from the renderer's own copy,
-    /// one full-surface pass, so whatever the host drew into it is gone, as a
+    /// every `render` writes the whole texture, from the renderer's own copy
+    /// once there is one, so whatever the host drew into it is gone, as a
     /// host that draws its own cursor there expects.
     ///
     /// A host that made the promise and did write to the texture calls
@@ -227,10 +229,13 @@ impl RinchOverlayRenderer {
         self.ui_state.begin_render();
     }
 
-    /// Whether the UI is rendered into a texture apart from the host's: the
-    /// compositor cuts viewports out of it, and the host's may be written to.
-    fn needs_below(&self) -> bool {
-        !self.texture_read_only || !self.split.is_empty()
+    /// Whether the last frame is where a frame that draws only what changed
+    /// needs it: apart from the host's texture when the compositor cuts
+    /// viewports out of it or the host may have drawn into its own, else in
+    /// the host's.
+    fn can_build_on_last(&self) -> bool {
+        let apart = !self.texture_read_only || !self.split.is_empty();
+        apart == self.below.is_some()
     }
 
     /// Render `ctx`'s UI to a texture.
@@ -239,8 +244,9 @@ impl RinchOverlayRenderer {
     /// drawn (#3933): the renderer holds the rest already. A `render` with
     /// nothing changed only copies what it holds to the texture, and does not
     /// even that after [`Self::set_texture_read_only`]. The pixels are those a
-    /// whole render gives. The first render, one after a resize, a
-    /// scale change, [`Self::repaint_all`] or a lost frame, and one whose
+    /// whole render gives. The first render, the first after it that could
+    /// draw less (not after [`Self::set_texture_read_only`]), one after a
+    /// resize, a scale change, [`Self::repaint_all`] or a lost frame, and one whose
     /// changes cover most of the texture draw everything. Frames the host
     /// does not render, or renders and does not show, lose nothing: what
     /// changed is kept until a `render` draws it.
@@ -300,21 +306,35 @@ impl RinchOverlayRenderer {
         let target = self.ui_state.invalid_reason(Color::TRANSPARENT);
         let (mut kind, change) =
             ctx.overlay_frame((self.width, self.height), &mut self.fed, target, &textures);
+        let painted = change.is_some();
         let mut damage = change.as_ref().map(|c| c.rects.clone());
         let mut fed = self.feed_slices(device, queue, change);
-        // The first viewport split, or the last one gone, in a texture the
-        // host only reads: the UI moves to another, which holds none of it.
-        if fed && self.needs_below() != self.below.is_some() && !matches!(kind, GpuFrameKind::Full)
-        {
-            let change;
-            (kind, change) = ctx.overlay_frame(
-                (self.width, self.height),
-                &mut self.fed,
-                Some(FullRepaintReason::Invalidated),
-                &textures,
-            );
+        // Whether a whole frame is kept apart from the host's texture for the
+        // next to build on. Until one could have built on it, none is: the
+        // copy to the host's texture is one more command encoder alive for
+        // each frame in flight, which the driver keeps for good (#2688), and a
+        // host whose every frame is whole would pay it for nothing.
+        let mut keep_apart = !self.texture_read_only && self.below.is_some();
+        // The last frame is in the host's texture, which the host may have
+        // drawn into, or a texture it only reads had its first viewport split
+        // or its last one go: the UI moves, and nothing of it is there yet.
+        if fed && !matches!(kind, GpuFrameKind::Full) && !self.can_build_on_last() {
+            keep_apart = !self.texture_read_only;
+            if !painted && matches!(kind, GpuFrameKind::Partial { .. }) {
+                // Only the host's textures are new: the scene is the whole
+                // one it was (`build_overlay_frame`), and is rendered again.
+                kind = GpuFrameKind::Full;
+            } else {
+                let change;
+                (kind, change) = ctx.overlay_frame(
+                    (self.width, self.height),
+                    &mut self.fed,
+                    Some(FullRepaintReason::Invalidated),
+                    &textures,
+                );
+                fed = self.feed_slices(device, queue, change);
+            }
             damage = None;
-            fed = self.feed_slices(device, queue, change);
         }
         if textures.installed {
             rinch_dom::paint::set_host_texture_images(None);
@@ -350,7 +370,13 @@ impl RinchOverlayRenderer {
         // What the compositor redraws: `None` for everything.
         let composite = match &kind {
             GpuFrameKind::Full => {
-                self.render_whole(device, queue, ctx.app.painter.scene(), &view);
+                let apart = keep_apart || !self.split.is_empty();
+                if apart {
+                    // Before Vello takes its own, as a partial frame does:
+                    // Vello's long stream then stays in one encoder (#2688).
+                    encoder = Some(new_encoder());
+                }
+                self.render_whole(device, queue, ctx.app.painter.scene(), &view, apart);
                 None
             }
             GpuFrameKind::Partial { size, rects } => {
@@ -383,7 +409,23 @@ impl RinchOverlayRenderer {
             self.ui_state.rendered(Color::TRANSPARENT);
         }
         let composites = composite.as_ref().is_none_or(|rects| !rects.is_empty());
-        if let Some(below) = self.below.as_ref().filter(|_| composites) {
+        let below = self.below.as_ref().filter(|_| composites);
+        if let Some(below) = below
+            && self.split.is_empty()
+            && below.format() == self.format
+        {
+            // Nothing to cut out. A copy, and not the compositor's pass: its
+            // uniform buffer is written through wgpu's pending-writes
+            // encoder, which this submission would then take along, one more
+            // encoder alive (#2688).
+            encoder
+                .get_or_insert_with(new_encoder)
+                .copy_texture_to_texture(
+                    below.as_image_copy(),
+                    self.render_texture.as_image_copy(),
+                    below.size(),
+                );
+        } else if let Some(below) = below {
             let below = below.create_view(&TextureViewDescriptor::default());
             let format = self.format;
             let compositor = self.compositor.get_or_insert_with(|| {
@@ -435,11 +477,18 @@ impl RinchOverlayRenderer {
         applied.is_ok()
     }
 
-    /// Render `scene` over all of the texture the UI goes to: `below`, or
-    /// `view`, the host's, when there is none ([`Self::needs_below`]).
-    fn render_whole(&mut self, device: &Device, queue: &Queue, scene: &Scene, view: &TextureView) {
+    /// Render `scene` over all of the texture the UI goes to: `below` when it
+    /// is kept `apart` from the host's, else `view`, the host's.
+    fn render_whole(
+        &mut self,
+        device: &Device,
+        queue: &Queue,
+        scene: &Scene,
+        view: &TextureView,
+        apart: bool,
+    ) {
         let (width, height) = (self.width, self.height);
-        let below = self.needs_below().then(|| {
+        let below = apart.then(|| {
             self.below.take().unwrap_or_else(|| {
                 create_render_texture(device, TextureFormat::Rgba8Unorm, width, height)
             })

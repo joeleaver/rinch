@@ -203,6 +203,26 @@ fn a_scroller_scrolling_behind_its_glass_repaints_it() {
     });
 }
 
+/// A change under two overlapping blurs reaches the upper one through the
+/// lower one too, past its own reach. The upper box comes first in the
+/// document, so damage grown once for each box in document order misses that.
+/// The lower one makes the faint edge of its blur bright, for the upper to
+/// spread.
+#[test]
+fn a_change_behind_two_backdrops_spreads_through_both() {
+    let page = r#"<style>html, body { margin: 0; background: #fff; }
+body { width: 360px; height: 260px; position: relative; }
+#upper, #lower { position: absolute; left: 80px; top: 30px; width: 200px; height: 200px; }
+#upper { z-index: 2; backdrop-filter: blur(8px); }
+#lower { z-index: 1; backdrop-filter: blur(8px) invert(1) brightness(10); }
+#mover { position: absolute; left: 150px; top: 100px; width: 60px; height: 60px; }
+</style><body><div id="upper"></div><div id="mover"></div><div id="lower"></div></body>"#;
+    partial_matches_full(page, 1.0, |doc| {
+        let m = by_id(doc, "mover");
+        doc.set_attribute(m, "style", "background: #000");
+    });
+}
+
 // ── Stacking and containing blocks ──────────────────────────────────────────
 
 /// `backdrop-filter` is a stacking context and a containing block for an

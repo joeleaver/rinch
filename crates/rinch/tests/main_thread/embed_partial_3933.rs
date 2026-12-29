@@ -132,6 +132,43 @@ fn gpu_a_counter_over_a_full_window_viewport_repaints_the_counter_3933() {
     });
 }
 
+/// A host that may write to the texture, with no viewport: the first frame goes
+/// straight to it, and the first after that with less than everything to draw
+/// is kept apart, so what the host drew in between is in neither.
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn gpu_what_the_host_drew_before_the_first_partial_frame_is_gone_3933() {
+    on_ui_thread(|| {
+        let (device, queue) = gpu();
+        for change in [false, true] {
+            let new = || RinchOverlayRenderer::new(&device, W, H, wgpu::TextureFormat::Rgba8Unorm);
+            // Two contexts: a second renderer on one would make each frame a
+            // whole one.
+            let (mut page, mut other) = (Page::new(1.0), Page::new(1.0));
+            let mut overlay = new();
+            for n in 0..4 {
+                for page in [&mut page, &mut other] {
+                    let n = if change { n } else { 0 };
+                    let style = format!(
+                        "position: absolute; left: 10px; top: 10px; width: 30px; height: 30px; \
+                         background: rgb({}, 0, 0)",
+                        50 * (n + 1)
+                    );
+                    page.boxes[0].set_attribute("style", &style);
+                    page.ctx.update(&[]);
+                }
+                let _ = overlay.render(&device, &queue, &mut page.ctx);
+                let got = read_back(&device, &queue, overlay.texture());
+                let mut whole = new();
+                let _ = whole.render(&device, &queue, &mut other.ctx);
+                let want = read_back(&device, &queue, whole.texture());
+                assert!(got == want, "change {change}, frame {n}");
+                scribble(&queue, overlay.texture());
+            }
+        }
+    });
+}
+
 /// Glass over one end of a viewport puts the viewport into the scene. A change
 /// at its other end, which a partial frame could paint without meeting the
 /// glass, must not split it again.
@@ -214,7 +251,9 @@ fn gpu_frames_handed_to_another_thread_are_never_torn_3933() {
             send.send((device.clone(), queue.clone(), overlay.texture().clone()))
                 .unwrap();
         }
-        assert_eq!(counts(&page.ctx), (1, 59, 0));
+        // The second is drawn again whole, into a texture the host cannot
+        // have written to; the others build on that.
+        assert_eq!(counts(&page.ctx), (2, 59, 0));
     });
     let seen = host.join().expect("the host thread");
     assert!(seen.is_sorted(), "frames went back: {seen:?}");

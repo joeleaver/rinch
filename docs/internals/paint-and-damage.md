@@ -293,7 +293,15 @@ ever alive at once) x (their peak sizes). Two things rinch controls:
   of the UI texture shows them.
   An idle window's frame uses four (the frame encoder, Vello's, wgpu's
   pending-writes encoder in flight with Vello's uploads and its replacement);
-  each further frame in flight adds three (overlay: two).
+  each further frame in flight adds three. The overlay's whole frame uses
+  three (no encoder of its own, since Vello renders into the host's texture)
+  and each further one adds two; with a partial frame, or a whole one kept
+  apart (#3933), it is the window's four and three, for the encoder with the
+  copies. A viewport's composite adds one more: its uniform buffers are
+  mapped at creation, which wgpu uploads through the pending-writes encoder,
+  so a submission after Vello's takes a second one along. That is why the
+  overlay's copy with no viewport split is a texture copy and not a
+  compositor pass.
 - **Which ones hold Vello's stream.** `WgpuRenderer::begin_frame` takes the
   frame encoder *before* Vello takes its own, and a partial frame's copies go
   into it (`render_partial_into`) with the composite: one submission after
@@ -656,7 +664,7 @@ remake), at 800x600 1.9 MB; RSS at 1280x800 194 MB against 230 MB. Pins:
 - **Transparent background.** A rect is *copied* from a target cleared to transparent, never drawn over the old pixels, so nothing has to be cleared first.
 - **A viewport's slices are patched.** The desktop repaints the whole region of a split surface the damage meets; under a HUD over a full-window `GameViewport` that is everything. The overlay's slices are its renderer's alone, so a slice of the same shape (`SliceShape`: rect coverages only) is repainted inside the damage and copied into the kept textures (`split_frame/patch.rs`, `SplitChange::{patch, rects}`). One with a mask coverage, or that is new or changed shape, has its region added to the damage and is replaced whole. The compositor then redraws the damage rects only (`LoadOp::Load`, scissored).
 - **Taint is sticky.** Which viewports are split must not depend on what a partial frame reaches, so while something over a viewport reads its backdrop, and while a drag ghost is shown over one, every painted frame is full.
-- **The host's texture.** The host may draw into the texture `render` returns (it is a `RENDER_ATTACHMENT`), which nothing can detect. So the UI always goes to `below`, and the compositor writes the host's whole texture from it at every `render`, an unchanged one included. After `set_texture_read_only(true)` it writes the damage only, and `below` exists only while a viewport is split (`needs_below`).
+- **The host's texture.** The host may draw into the texture `render` returns (it is a `RENDER_ATTACHMENT`), which nothing can detect. So a frame builds on a copy of the renderer's own, `below`, and every `render` writes the host's whole texture from it, an unchanged one included: with `copy_texture_to_texture`, or with the compositor while a viewport is split. `below` is made late: whole frames go straight into the host's texture, as they did before #3933, until the first frame that could draw less (`can_build_on_last`). That one is drawn whole once more, into `below`, and from then on (until a resize) whole frames go there too. So a host whose every frame is whole pays neither the texture nor the copy's command encoder (#2688, below). After `set_texture_read_only(true)` only the damage is written, and `below` exists only while a viewport is split.
 - **Damage is whole Vello tiles** (`tile_rect`, 16 device px). `fine.wgsl` keeps what is under a clip or layer in 16 bits a channel (`pack_backdrop`) in every tile the clip reaches, so a layer that comes, goes or moves can round pixels past its own edges the other way (1/255), up to its tiles' edges. The changes attributed to nodes (S4) are widened alike, or a slice's `below` would keep such pixels. The desktop does not do this: its partial frames can be 1/255 off there.
 - **Full frames.** `UiTextureState` (first frame, resize, `repaint_all`, a lost Vello frame, failed slices), a frame stamp the renderer does not hold (#1976), another scale or size (`RinchContext::overlay_geometry`), a host texture that came, went or changed size, another paint of the document in between (`scene_sliced` false: `scene()`, `build_pixels`), and, in a read-only texture, the first viewport split or the last one gone (the UI moves between `render_texture` and `below`).
 - **Host textures.** `HostTextureImages::sync` names what it refreshed, and the elements showing it are damage. With nothing else to paint and a whole scene cached, that scene is rendered again inside the damage without being encoded; over a viewport, or after a partial frame, the elements are painted.
