@@ -10,10 +10,11 @@
 //!
 //! [`assert_release_tier_counts`] is a second check a test program makes of
 //! itself: the release tier states how many of its GPU tests each command runs.
+//! [`assert_release_tier_runs_gpu_tests`] is a third: some command runs each.
 
 mod release_tier;
 
-pub use release_tier::assert_release_tier_counts;
+pub use release_tier::{assert_release_tier_counts, assert_release_tier_runs_gpu_tests};
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
