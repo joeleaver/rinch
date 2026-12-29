@@ -4,6 +4,9 @@
 use super::caret::caret_x;
 use super::*;
 
+mod images;
+pub(crate) use images::selected_image_rects;
+
 /// Selection rectangles `(x, y, width, height)` (layout-local) covering the
 /// byte range `[a, b)` in `layout`: one rect per visual piece of the range on
 /// each line it spans — one per line for left-to-right text, and on a line
@@ -82,10 +85,32 @@ pub fn selection_rects_for_inline(
     a: usize,
     b: usize,
 ) -> Vec<(f32, f32, f32, f32)> {
+    let image = |id: u64| inline.image_boxes.contains(&id);
+    inline_rects(inline, a, b, &image)
+}
+
+/// [`selection_rects_for_inline`] with its `<img>`s left out: the wash
+/// painted under the text. Each image's stretch is painted over the image,
+/// after it ([`selected_image_rects`], #3853), as Chrome 159 paints it.
+pub(crate) fn text_selection_rects_for_inline(
+    inline: &crate::node::InlineLayout,
+    a: usize,
+    b: usize,
+) -> Vec<(f32, f32, f32, f32)> {
+    inline_rects(inline, a, b, &|_| false)
+}
+
+/// [`selection_rects_for_inline`], highlighting the atomic inlines `kept`
+/// names.
+fn inline_rects(
+    inline: &crate::node::InlineLayout,
+    a: usize,
+    b: usize,
+    kept: &dyn Fn(u64) -> bool,
+) -> Vec<(f32, f32, f32, f32)> {
     let (a, b) = (a.min(b), a.max(b));
     let primary = |byte| inline.content_area_at(byte);
-    let image = |id: u64| inline.image_boxes.contains(&id);
-    let boxes = Boxes::Text(&image);
+    let boxes = Boxes::Text(kept);
     if inline.relative_spans.is_empty() {
         return selection_rects_impl(&inline.layout, a, b, boxes, &primary);
     }
@@ -303,46 +328,7 @@ fn selection_rects_by_line(
         if start >= end && !holds_selected_box {
             continue;
         }
-        let metrics = line.metrics();
-        // The line box, `block_min_coord..block_max_coord` — the box Parley's
-        // caret (`Cursor::geometry`) stands in and a browser paints a selection
-        // over. `baseline - ascent` is the top plus the half-leading, which put
-        // the highlight half a leading below its line and into the next
-        // (#1008).
-        //
-        // Where a piece of text's content area stands out of the line box (a
-        // line-height smaller than the font: Parley clamps the leading at 0,
-        // so the rect is taller than the line box and overlaps its
-        // neighbours, and Chrome paints that too), the piece reaches it:
-        // each piece its own, so a line mixing fonts is cut where its text's
-        // content area changes (#3826; `line_pieces`). The content area is
-        // the primary font's of the element the text is in, not the run's
-        // own: Chrome 159 selects a glyph a fallback face drew over its
-        // element's font (#3790).
-        let top = metrics.block_min_coord;
-        // The bottom is where the next line's box begins (#1024). Parley
-        // quantizes each line's coords on its own — the top is the line's
-        // rounded `y`, the bottom the rounded ascent, descent and leading added
-        // to it — so at a fractional line-height two neighbours overlap by a
-        // pixel or leave one between them, and a translucent highlight drew a
-        // darker (or an empty) row there. Chrome's highlights are contiguous
-        // (16px x 1.65: `0-26, 26-53, 53-79, 79-106`, which this reproduces).
-        // Not under negative leading, where the rect is the content area and
-        // overlapping the neighbours is what Chrome paints; and the last line
-        // keeps its own bottom. The next line's *box*, not its text: where
-        // that line's text stands out above it (a 40px span in `20px/30px`),
-        // the next line's highlight reaches up over this one, and this one
-        // still ends at its own box's bottom (#3842; Chrome 159 paints both
-        // over the 10 rows they share, a text piece and an `<img>`'s alike).
-        let bottom = match lines.peek() {
-            Some((_, next))
-                if metrics.line_height
-                    >= crate::ifc::line_ascent(metrics) + crate::ifc::line_descent(metrics) =>
-            {
-                next.metrics().block_min_coord
-            }
-            _ => metrics.block_max_coord,
-        };
+        let (top, bottom) = line_rows(&line, lines.peek().map(|(_, next)| next));
         let extents = crate::ifc::line_text_extents(&line, primary);
         let mut line_rects = Vec::new();
         let mut push = |l: f32, r: f32| line_pieces(&extents, l, r, top, bottom, &mut line_rects);
@@ -404,6 +390,56 @@ fn selection_rects_by_line(
         );
     }
     rects
+}
+
+/// The rows `(top, bottom)` a selection over `line` covers, layout-local,
+/// whose next line is `next`: its line box, ending where the next line's
+/// begins.
+pub(super) fn line_rows(
+    line: &parley::layout::Line<'_, Brush>,
+    next: Option<&parley::layout::Line<'_, Brush>>,
+) -> (f32, f32) {
+    let metrics = line.metrics();
+    // The line box, `block_min_coord..block_max_coord` — the box Parley's
+    // caret (`Cursor::geometry`) stands in and a browser paints a selection
+    // over. `baseline - ascent` is the top plus the half-leading, which put
+    // the highlight half a leading below its line and into the next
+    // (#1008).
+    //
+    // Where a piece of text's content area stands out of the line box (a
+    // line-height smaller than the font: Parley clamps the leading at 0,
+    // so the rect is taller than the line box and overlaps its
+    // neighbours, and Chrome paints that too), the piece reaches it:
+    // each piece its own, so a line mixing fonts is cut where its text's
+    // content area changes (#3826; `line_pieces`). The content area is
+    // the primary font's of the element the text is in, not the run's
+    // own: Chrome 159 selects a glyph a fallback face drew over its
+    // element's font (#3790).
+    // The bottom is where the next line's box begins (#1024). Parley
+    // quantizes each line's coords on its own — the top is the line's
+    // rounded `y`, the bottom the rounded ascent, descent and leading added
+    // to it — so at a fractional line-height two neighbours overlap by a
+    // pixel or leave one between them, and a translucent highlight drew a
+    // darker (or an empty) row there. Chrome's highlights are contiguous
+    // (16px x 1.65: `0-26, 26-53, 53-79, 79-106`, which this reproduces).
+    // Not under negative leading, where the rect is the content area and
+    // overlapping the neighbours is what Chrome paints; and the last line
+    // keeps its own bottom. The next line's *box*, not its text: where
+    // that line's text stands out above it (a 40px span in `20px/30px`),
+    // the next line's highlight reaches up over this one, and this one
+    // still ends at its own box's bottom (#3842; Chrome 159 paints both
+    // over the 10 rows they share, a text piece and an `<img>`'s alike).
+    let top = metrics.block_min_coord;
+    let bottom = match next {
+        Some(next)
+            if metrics.line_height
+                >= crate::ifc::line_ascent(metrics) + crate::ifc::line_descent(metrics) =>
+        {
+            next.metrics().block_min_coord
+        }
+        _ => metrics.block_max_coord,
+    };
+    (top, bottom)
 }
 
 /// The left and right of the text of `start..end` (`start < end`) on

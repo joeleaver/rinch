@@ -72,10 +72,34 @@ that can still be cancelled, `answer.into_response().await` collects the rest.
 Dropping the future or the `StreamingResponse` cancels the request, so aborting
 the task that holds it, or unmounting its component, does too. In the browser the
 request is aborted at once. Natively a thread reads the body a few pieces ahead,
-and closes the connection as soon as the read it is waiting in returns; one with
-a `timeout` or for public addresses only (below) closes it at once, except while
-it is connecting: that goes on until the time limit, or until the system gives
-the address up (about two minutes on Linux). The time limits are `fetch`'s: natively 60 seconds for the whole request.
+and the connection is closed at once, except while it is connecting: that goes
+on for up to 30 seconds, or until the request's own `timeout` (below), or until
+the system gives the address up (about two minutes on Linux).
+
+### Time and size without limits
+
+A request that sets no limit may take any time and its body may have any size,
+in a browser and natively alike: a slow download, upload or stream goes on to its
+end as long as something moves. The time an app takes between two `chunk()`s does
+not count. Natively a request fails when nothing happens:
+
+| Natively | Time | Error |
+|---|---|---|
+| Looking a name up | 30 seconds | `Network` |
+| Connecting, TLS included | 30 seconds | `Network` |
+| Nothing arrives, and nothing can be sent | 300 seconds | `Network` before the status and headers are in, `Body` after |
+
+An upload that stops is noticed up to about a minute after its 300 seconds. What
+the system has taken to send counts as sent, up to about 4 MB on Linux: on an
+uplink slower than some 14 KB a second the end of an upload can still be on its
+way when the 300 seconds for the answer are over, and the request fails. Give
+such an upload a `timeout`, which replaces them.
+
+`fetch`, `fetch_async` and `fetch_blocking` hold the whole body in memory, and a
+request of theirs goes on when nobody waits for it any more. Read a large body
+with `fetch_stream`, and give a request to a server you do not trust a `timeout`
+and `max_response_bytes`: one that sends a byte now and then, or without end, is
+otherwise never cut off.
 
 ### Bodies and redirects
 
@@ -90,6 +114,10 @@ other than `GET`:
 | 301, 302 | `GET` without the body | `POST`: `GET` without the body. `PUT`, `PATCH`, `DELETE`: the same method and body |
 | 303 | `GET` without the body | the same |
 | 307, 308 | not followed: a `Network` error | the same method and body |
+
+Natively the next request leaves out an `Authorization` or `Cookie` header the
+app set (the shared cookies are the right ones for each address), the headers
+that describe a body it no longer has, and a `Host` meant for another server.
 
 ### Limits on a request
 
@@ -119,8 +147,8 @@ match fetch_async(request).await {
 | Limit | What it covers | Good to know |
 |---|---|---|
 | `redirects(Redirects::Refuse)` | The first redirect is the error `Redirected`. | In a browser, a redirect from another origin that CORS does not let the page read is a `Network` error. It is not followed either. |
-| `timeout(limit)` | Everything from the name lookup to the last byte of the body, redirects included. For a stream also the time between two `chunk()`s. | Replaces the native 60 seconds, also with a longer time. Natively the request does not reuse a connection, and fails if the environment names a SOCKS proxy. |
-| `max_response_bytes(limit)` | The body as the app gets it, after decompression; exactly `limit` bytes pass. A stream hands over the first `limit` bytes, then the error. | Replaces the 10 MB `fetch` reads natively, also with more. |
+| `timeout(limit)` | Everything from the name lookup to the last byte of the body, redirects included. For a stream also the time between two `chunk()`s. | Replaces the native 30 and 300 seconds above, also with a longer time. Natively the request does not reuse a connection, and fails if the environment names a SOCKS proxy. |
+| `max_response_bytes(limit)` | The body as the app gets it, after decompression; exactly `limit` bytes pass. A stream hands over the first `limit` bytes, then the error. | Without it there is no limit. |
 | `public_addresses_only()` | Natively: every address connected to, checked right before connecting, for each redirect too. Nothing is sent to loopback, private, link-local (the clouds' metadata service), shared, multicast or reserved addresses. | Natively the request goes through no proxy. See below. |
 
 **`public_addresses_only` is not a protection in a browser.** A page is not told
@@ -143,12 +171,6 @@ every name with an address from `198.18.0.0/15`.
 The error says more than untrusted content should know: `AddressNotAllowed` for
 a name that exists on the user's network, `Network` for one that does not. Give
 such content one error for both.
-
-Natively a redirect to an address that cannot be parsed, such as
-`http://1.2.3.256/`, is an error for a request with any limit set, but without
-one it still panics on the thread that sends the request, and `fetch` and
-`fetch_async` never answer
-([#3941](https://github.com/joeleaver/rinch/issues/3941)).
 
 Cookies are not part of this: natively a request without `Credentials::Omit`
 sends and keeps the cookies all of the app's requests share.
@@ -193,6 +215,20 @@ One difference remains: on native, offering subprotocols to a server that
 chooses none of them fails the connect (`on_error` with `WsError::Connect`,
 from tungstenite's handshake check), where a browser opens the connection with
 `protocol() == ""`.
+
+### TLS
+
+On native, `https://` and `wss://` use `rustls` with the `ring` crypto provider and
+the root certificates of Mozilla that are built in. An app that needs another
+provider, for post-quantum key exchange or a certified one, installs it for its
+process before the first request, and both crates use it (here with `rustls` 0.23
+and its feature `aws_lc_rs` as a dependency of the app):
+
+```rust
+rustls::crypto::aws_lc_rs::default_provider().install_default().unwrap();
+```
+
+rinch installs none itself, so it never stands in the way of a library that does.
 
 ## Lifetime
 

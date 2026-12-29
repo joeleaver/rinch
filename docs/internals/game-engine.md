@@ -189,7 +189,8 @@ started it (a chord's release ends nothing, #1087). Desktop keeps one capture pe
 surface's events: DOM hover and the cursor still follow the pointer. A capture whose
 release went missing is ended through the missed-release heal (`release_press_gestures` →
 `release_surface_captures`): a window blur and a platform `PointerCancel` end every
-capture, a left press only the pressing pointer's (another finger's press proves nothing,
+capture (a `PointerCancel` that names its finger, desktop's for a touch taken away, only
+that finger's), a left press only the pressing pointer's (another finger's press proves nothing,
 and two fingers holding a surface is a pinch), and the OS's confirmed "no mouse button
 held" (#381, see `pointer-drag-tooltips.md`) only the mouse's; the surface hears `PointerCancel` or, without
 pointer events, a `MouseUp` at the cursor. A surface that is unregistered or leaves the

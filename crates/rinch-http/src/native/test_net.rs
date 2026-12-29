@@ -13,6 +13,7 @@ use std::sync::{LazyLock, Mutex, MutexGuard};
 use std::time::Duration;
 
 use super::dial::Lookup;
+use super::times::Patience;
 
 /// The tests run at once, and a request may run on any thread: each test has
 /// names and addresses no other uses.
@@ -23,6 +24,8 @@ struct Net {
     routes: HashMap<SocketAddr, SocketAddr>,
     sources: HashMap<SocketAddr, Result<IpAddr, io::ErrorKind>>,
     dialled: Vec<SocketAddr>,
+    silent: Vec<SocketAddr>,
+    patience: HashMap<String, Patience>,
 }
 
 static NET: LazyLock<Mutex<Net>> = LazyLock::new(Mutex::default);
@@ -78,6 +81,21 @@ pub(super) fn source(target: &SocketAddr) -> Option<io::Result<IpAddr>> {
     })
 }
 
+/// Nothing answers a connection to `address`.
+pub(super) fn silent(address: SocketAddr) {
+    net().silent.push(address);
+}
+
+/// A request to `authority`, wherever a redirect takes it, has `patience`.
+pub(super) fn set_patience(authority: &str, patience: Patience) {
+    net().patience.insert(authority.into(), patience);
+}
+
+pub(super) fn patience(url: &str) -> Option<Patience> {
+    let authority = url.split('/').nth(2)?;
+    net().patience.get(authority).copied()
+}
+
 /// How often a connection to `address` was begun.
 pub(super) fn dialled(address: SocketAddr) -> usize {
     net().dialled.iter().filter(|a| **a == address).count()
@@ -97,10 +115,16 @@ pub(super) fn lookup(host_and_port: &str) -> Option<Lookup> {
 }
 
 /// Where a connection to `address` really goes. One that is neither this
-/// machine nor a test's is refused, so nothing leaves it.
-pub(super) fn route(address: SocketAddr) -> io::Result<SocketAddr> {
+/// machine nor a test's is refused, so nothing leaves it. A silent one takes
+/// `wait`.
+pub(super) fn route(address: SocketAddr, wait: Duration) -> io::Result<SocketAddr> {
     let mut net = net();
     net.dialled.push(address);
+    if net.silent.contains(&address) {
+        drop(net);
+        std::thread::sleep(wait);
+        return Err(io::ErrorKind::TimedOut.into());
+    }
     match net.routes.get(&address) {
         Some(server) => Ok(*server),
         None if address.ip().is_loopback() => Ok(address),
