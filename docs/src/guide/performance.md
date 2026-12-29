@@ -281,6 +281,29 @@ worth of frames, not one per display refresh. The internals are in
 `docs/internals/reactive-rendering.md`, "An animation draws only what
 changes" and "Transitions are paced the same way".
 
+### What an animation leaves behind
+
+An animation that fills forwards holds its last value for as long as it is
+declared, and one that ends at `opacity: 0` leaves an element that is laid out
+and drawn as nothing. `RinchDocument::property_value` tells that element from
+one that is transparent by its own style, or still on its way:
+
+```rust
+use rinch_dom::PropertyValueSource;
+use rinch_dom::transition::TransitionProperty;
+
+let opacity = doc.property_value(node, TransitionProperty::Opacity);
+if let Some(v) = opacity
+    && v.source == PropertyValueSource::EndedAnimation
+{
+    // `v.current` is what the finished animation holds,
+    // `v.own` what the element's own style gives.
+}
+```
+
+It answers for every property a transition can move. The other sources are
+`Own`, `Transition` and `Animation` (running, paused or in its delay).
+
 ### Hidden windows
 
 A window that cannot be seen draws no animation frames and does not wake the

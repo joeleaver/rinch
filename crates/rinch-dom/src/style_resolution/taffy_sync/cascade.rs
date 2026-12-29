@@ -213,7 +213,7 @@ impl RinchDocument {
     /// Both the cascaded style and the animated one (`animated_style`) take
     /// them: an animated style without them lost, say, `transform-box` for
     /// as long as a `font-size` transition ran (#3323 review).
-    pub(super) fn apply_own_declarations(
+    pub(crate) fn apply_own_declarations(
         &self,
         node_id: RawNodeId,
         computed_values: &ComputedValues,
@@ -291,7 +291,9 @@ impl RinchDocument {
     /// The style `node_id` is assigned when it was cascaded with its samples
     /// (#777, #787): its animated `values`, converted and adjusted as
     /// [`RinchDocument::adjust_cascaded_style`] adjusts its cascaded ones.
-    #[inline(always)] // One call site: see the `taffy_sync` module doc.
+    /// And the style its rules alone gave it before, which its transitions
+    /// compare against (#3919).
+    #[inline]
     pub(super) fn animated_style(
         &mut self,
         node_id: RawNodeId,

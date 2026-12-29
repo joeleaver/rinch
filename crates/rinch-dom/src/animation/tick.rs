@@ -47,7 +47,12 @@ pub fn tick_animations(tree: &mut NodeTree, current_time_ms: f64) -> bool {
     // read after it, the finishing tick is missed and what inherits keeps the
     // sample before the end (#3912).
     let cascade_candidates = tree.animation_cascade_nodes();
-    let node_ids: Vec<RawNodeId> = tree.animations.active_animations.keys().copied().collect();
+    let mut node_ids: Vec<RawNodeId> = tree.animations.active_animations.keys().copied().collect();
+    // A stop relative to the parent is resolved against the value the parent
+    // shows, so the parent's tick has to have written this frame's (#3914).
+    if node_ids.len() > 1 && any_stop_reads_the_parent(tree) {
+        node_ids.sort_by_cached_key(|&id| depth(tree, id));
+    }
     let mut any_active = false;
     tree.animations.ticked.clear();
     tree.animations.next_tick_due_ms = None;
@@ -76,6 +81,23 @@ pub fn tick_animations(tree: &mut NodeTree, current_time_ms: f64) -> bool {
     }
 
     any_active
+}
+
+/// Whether a keyframe stop of any active animation reads its element's
+/// parent: a `font-size` in `em`, a `color: currentcolor`.
+fn any_stop_reads_the_parent(tree: &NodeTree) -> bool {
+    tree.animations.active_animations.values().any(|anims| {
+        anims.iter().any(|a| {
+            let read = a.stop_inputs.basis().read();
+            read.parent_em || read.parent_color
+        })
+    })
+}
+
+/// How many ancestors `node_id` has.
+fn depth(tree: &NodeTree, node_id: RawNodeId) -> usize {
+    let parent = |id: RawNodeId| tree.nodes.get(id).and_then(|n| n.parent);
+    std::iter::successors(parent(node_id), |&id| parent(id)).count()
 }
 
 /// One node's tick: [`tick_animations`] for `node_id`. Answers whether a

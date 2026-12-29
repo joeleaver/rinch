@@ -277,7 +277,7 @@ pub(crate) fn rebase_authored_values(
 /// keyframe stop. `None` for a property the base style does not carry here
 /// (a background that is not a plain colour, an unset `color` or border
 /// colour), which the stop then leaves out.
-fn base_style_value(
+pub(crate) fn base_style_value(
     style: &ComputedStyle,
     property: TransitionProperty,
 ) -> Option<AnimatableValue> {

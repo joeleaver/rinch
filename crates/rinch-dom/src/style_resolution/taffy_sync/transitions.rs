@@ -11,6 +11,7 @@ use crate::RinchDocument;
 use crate::computed_style::ComputedStyle;
 use crate::computed_style::DisplayValue;
 use crate::node::RawNodeId;
+use crate::style_resolution::child_cascade::{ChildCascade, child_cascade};
 use crate::transition::{
     ActiveTransition, AnimatableValue, PropertyChange, TransitionProperty, TransitionSpec,
     apply_value_to_style, cancel_unmatched_transitions, diff_animatable, start_transitions,
@@ -48,6 +49,19 @@ fn add_retargeted(
     diffs.extend(moved);
 }
 
+/// Write each `running` transition's value at `now` into `style`.
+fn apply_running(
+    running: &HashMap<TransitionProperty, ActiveTransition>,
+    now: f64,
+    style: &mut ComputedStyle,
+) {
+    for (prop, transition) in running {
+        if let Some(value) = transition.value_at(now) {
+            apply_value_to_style(style, *prop, &value);
+        }
+    }
+}
+
 impl RinchDocument {
     /// Start, retarget or cancel `node_id`'s transitions against `new_style`
     /// and assign it the style that results: the cascaded one, with each
@@ -63,6 +77,20 @@ impl RinchDocument {
         pass: &mut TaffySyncPass,
     ) {
         let current_time_ms = pass.current_time_ms;
+        // What the rules gave a node cascaded with samples before this
+        // cascade: `computed_style` holds lengths at its animated `font-size`,
+        // which `new_style`, the rules' style, does not (#3919). A sync that
+        // follows no cascade finds it unchanged.
+        let before_change = if self.tree.animations.before_change.is_empty() {
+            None
+        } else {
+            self.tree.animations.before_change.remove(&node_id)
+        }
+        .unwrap_or_else(|| {
+            let base = self.tree.nodes[node_id].base_style.as_ref()?;
+            Some(base.style.clone())
+        });
+        let sampled = before_change.is_some() || animated_style.is_some();
         // The node's `transition` list. One that can start nothing is still
         // read in full while the node has a transition running: its items
         // decide which of them go on (§3 item 3 cancels only an unmatched
@@ -170,16 +198,25 @@ impl RinchDocument {
         }
 
         // --- Transition logic ---
-        let specs = self.tree.nodes[node_id].transition_specs();
         let node_has_been_styled =
             self.tree.nodes[node_id].has_been_styled && !self.tree.nodes[node_id].styled_unrendered;
+        let compares = self.tree.animations.transitions_enabled
+            && node_has_been_styled
+            && !self.tree.nodes[node_id].transition_specs().is_empty();
+        let before = match before_change {
+            Some(base) if compares => {
+                Some(self.before_change_style(node_id, &base, computed_values, new_style, pass))
+            }
+            _ => None,
+        };
+        let specs = self.tree.nodes[node_id].transition_specs();
         // The style the node is assigned, shared with any node whose style
         // is equal once it is final (`style_sharing`).
-        let assigned_style = if self.tree.animations.transitions_enabled
-            && node_has_been_styled
-            && !specs.is_empty()
-        {
-            let old_style = &self.tree.nodes[node_id].computed_style;
+        let mut assigned_style = if compares {
+            let old_style = match &before {
+                Some(before) => before,
+                None => &*self.tree.nodes[node_id].computed_style,
+            };
             let mut diffs = diff_animatable(old_style, new_style);
             if let Some(running) = self.tree.animations.active_transitions.get(&node_id) {
                 add_retargeted(running, new_style, &mut diffs);
@@ -303,6 +340,50 @@ impl RinchDocument {
             // No transitions — apply directly (current behavior)
             animated_style.take().unwrap_or_else(|| new_style.clone())
         };
+        // A transition that goes on where nothing changed is not among the
+        // `transitioning` above, and the style assigned beside samples is not
+        // the one compared: its lengths are at the animated `font-size`.
+        if sampled
+            && let Some(running) = self.tree.animations.active_transitions.get(&node_id)
+            && Self::is_rendered_for_transition(
+                &self.tree,
+                node_id,
+                old_display,
+                new_style.display,
+                &pass.was_hidden,
+            )
+        {
+            apply_running(running, current_time_ms, &mut assigned_style);
+        }
         self.assign_shared_style(node_id, assigned_style);
+    }
+
+    /// The before-change style (css-transitions-1 §3) of a node cascaded with
+    /// samples: `base`, what the rules gave it then, with its running
+    /// transitions at their current values. Its animations are in neither
+    /// this nor `new_style`: a length they move through `font-size` starts no
+    /// transition, and one that starts runs between the lengths the rules
+    /// give, as in Chrome 159 (#3919).
+    fn before_change_style(
+        &mut self,
+        node_id: RawNodeId,
+        base: &ComputedValues,
+        computed_values: &ComputedValues,
+        new_style: &ComputedStyle,
+        pass: &TaffySyncPass,
+    ) -> ComputedStyle {
+        // Most frames of an animation change no rule, and the conversion is
+        // the dear part.
+        let mut before = match child_cascade(Some(base), computed_values) {
+            ChildCascade::Skip => new_style.clone(),
+            _ => self.animated_style(node_id, base),
+        };
+        // An inheriting node shows its parent's animated one (#759), which
+        // `new_style` has been given above.
+        before.visibility = self.tree.nodes[node_id].computed_style.visibility;
+        if let Some(running) = self.tree.animations.active_transitions.get(&node_id) {
+            apply_running(running, pass.current_time_ms, &mut before);
+        }
+        before
     }
 }

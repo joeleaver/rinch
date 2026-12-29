@@ -1280,6 +1280,30 @@ node shows, so the diff that starts and cancels transitions does not see it.
 transition no longer ends at the after-change value (css-transitions-1 §3, item
 4.1); without it the transition ran to the target taken back, for good.
 
+A transition compares the lengths the **rules** give, before and after (#3919).
+`ComputedStyle` holds the lengths at the animated `font-size`, so against it
+every restyle of a `width: 6em` box with `transition: all` found a change, and
+moved the box to the length at the size without the animation. A cascade that
+replaces a `Node::base_style`, or gives a node its first, leaves the style of
+before in `Animations::before_change`; `assign_cascaded_style` converts it,
+puts the running transitions' values in it, and diffs that
+(`before_change_style`). This is Chrome 159 (the numbers are in
+`em_transition_beside_font_size_3919_tests.rs`), not the letter of
+css-transitions-1, whose before- and after-change styles have the animations
+in them: 6em → 8em beside an animated 30px runs 96px → 128px, at 16px, and the
+tick that ends it queues the node, so that the box is at the animated size
+(240px) from that frame on.
+
+A `font-size` in `em` and a `color: currentcolor` in a keyframe are the
+parent's, so `tick_animations` ticks ancestors first when any stop reads its
+parent (#3914). `active_animations` is a hash map, and a child ticked before
+its parent was written from the parent's last frame. The cascade of the same
+frame put it right, at the cost of a pass for each level.
+
+`RinchDocument::property_value` (`dom_impl/property_value.rs`, #3921) answers
+for one property what the node's own value is, what it is now, and whether a
+transition, an animation or one that is over decides it.
+
 `tests/it/animation_and_transition/sparse_tick_twin_3917_tests.rs` guards the
 family: random scripts, on a document ticked every step, one ticked only when
 due and one restyled at every step, must show the same.
