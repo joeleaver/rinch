@@ -93,7 +93,10 @@ fn start(lib: &'static Libmpv, how: How, file: &Path) -> Player {
     if how == How::OptionsOnly {
         let core = player.mpv.core.lock().unwrap();
         core.command(&["loadfile", file.to_str().unwrap()]).unwrap();
+        let entry = core.get_int("playlist/0/id");
         drop(core);
+        // As for a file the player loads itself: what mpv says is of this one.
+        player.mpv.take_entry(entry).unwrap();
     } else {
         player.play(file);
     }

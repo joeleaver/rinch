@@ -166,9 +166,10 @@ impl VideoPlayer {
 
     /// Start or resume playback.
     ///
-    /// If the video has ended, seeks to the beginning first.
+    /// A video that has ended starts again from the beginning. One moved with
+    /// [`seek`](Self::seek) after its end plays from there.
     pub fn play(&self) {
-        if self.state.get() == PlaybackState::Ended {
+        if self.has_ended() {
             self.inner.borrow().seek(0.0);
             self.position.set(0.0);
         }
@@ -179,12 +180,24 @@ impl VideoPlayer {
     }
 
     /// Pause playback.
+    ///
+    /// A video that has ended is stopped already, and stays
+    /// [`PlaybackState::Ended`].
     pub fn pause(&self) {
+        if self.has_ended() {
+            return;
+        }
         self.inner.borrow().pause();
         self.playing.set(false);
         self.state.set(PlaybackState::Paused);
         crate::unregister_active_player(self);
         crate::poll_as_needed(self);
+    }
+
+    /// Read untracked: an effect that plays or pauses a video does not depend
+    /// on its state by that.
+    fn has_ended(&self) -> bool {
+        rinch_core::untracked(|| self.state.get()) == PlaybackState::Ended
     }
 
     /// Toggle between play and pause.
@@ -198,8 +211,18 @@ impl VideoPlayer {
 
     /// Seek to a position in seconds. Paused or not, the picture there is
     /// shown; [`seeking`](Self::seeking) is true until it is.
+    ///
+    /// A video that has ended is [`PlaybackState::Paused`] from then on, and
+    /// [`play`](Self::play) plays it from there.
     pub fn seek(&self, seconds: f64) {
         self.inner.borrow().seek(seconds);
+        // Said here, not left to the backend: one that answers later (a
+        // decoder process) or never (a browser fires no event for it) would
+        // leave it `Ended`, from which `play()` starts over. If the seek
+        // leaves it at the end, the backend says `Ended` again.
+        if self.has_ended() {
+            self.state.set(PlaybackState::Paused);
+        }
         self.position.set(seconds);
         // A paused player is polled until it has the picture.
         crate::poll_as_needed(self);

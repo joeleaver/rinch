@@ -158,9 +158,14 @@ impl VideoPlayerBackend for WebVideoPlayer {
                     .ok();
                 cbs.push(cb);
             }
-            // ended
+            // ended. Fired in the same task as the `pause` before it, also
+            // when an effect on that sought back: then it is no longer true.
             {
+                let v = video.clone();
                 let cb = Closure::wrap(Box::new(move |_: web_sys::Event| {
+                    if v.seeking() {
+                        return;
+                    }
                     playing.set(false);
                     state.set(PlaybackState::Ended);
                 }) as Box<dyn FnMut(_)>);
