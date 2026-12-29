@@ -271,12 +271,13 @@ pub(crate) fn fit_after_delete(
     let found = range_candidates(&deleted, from, from, &slice)
         .into_iter()
         .find_map(|(a, b, candidate)| {
-            let found = fit_step(&deleted, a, b, &candidate)?;
-            applied(&deleted, found.step.as_ref()).map(|done| (found, done))
+            let (found, joined) = fit_and_join(&deleted, a, b, &candidate)?;
+            let done = applied(&deleted, found.step.as_ref())?;
+            Some((found, joined, done))
         })?;
-    let (found, done) = found;
+    let (found, joined, done) = found;
     let end = if cell {
-        caret_in_cell(&done, found.end, &slice, text_after)?
+        caret_in_cell(&done, found.end, &slice, text_after, joined)?
     } else {
         found.end
     };
@@ -286,16 +287,23 @@ pub(crate) fn fit_after_delete(
 
 /// Where the caret goes after `slice` pasted at the start of a textblock in a
 /// table cell, `end` being where its fit ends in `done`: the end of its last
-/// text. The fit ends after the paste's last block where nothing follows it
-/// (the next text there is another cell's), and at the start of the text
-/// after the range where that did not join the paste (`<h3>1</h3>` before
-/// `<h2>d</h2>`), so typing would go on in that text's block. After a paste
-/// that ends closed (a rule, a table) the text after it is the place.
-fn caret_in_cell(done: &Node, end: usize, slice: &Slice, text_after: bool) -> Option<usize> {
+/// textblock, an empty one included (#3957). The fit ends after the paste's
+/// last block where nothing follows it (the next text there is another
+/// cell's), and at the start of the text after the range where that did not
+/// join the paste (`joined`; `<h3>1</h3>` before `<h2>d</h2>`), so typing
+/// would go on in that text's block. After a paste that ends closed (a rule,
+/// a table) the text after it is the place.
+fn caret_in_cell(
+    done: &Node,
+    end: usize,
+    slice: &Slice,
+    text_after: bool,
+    joined: bool,
+) -> Option<usize> {
     let r = done.resolve(Pos(end)).ok()?;
     let after_last = if !r.parent().is_textblock() {
         end
-    } else if r.parent_offset() == 0 && far_end_slice::ends_in_text(slice) {
+    } else if !joined && r.parent_offset() == 0 && far_end_slice::ends_in_textblock(slice) {
         r.before(r.depth())?
     } else {
         return Some(end);
@@ -396,13 +404,21 @@ fn applied(doc: &Node, step: &dyn Step) -> Option<Node> {
 /// The step that fits `slice` into `from..to` of `doc`, when there is one.
 /// Port of ProseMirror's `replaceStep`.
 pub(crate) fn fit_step(doc: &Node, from: usize, to: usize, slice: &Slice) -> Option<Fit> {
+    fit_and_join(doc, from, to, slice).map(|(fit, _)| fit)
+}
+
+/// [`fit_step`], and whether the text after the range joined the textblock
+/// the content before it ends in. When it did not, it is in a block of its
+/// own after the content, which the fit's end is at the start of.
+fn fit_and_join(doc: &Node, from: usize, to: usize, slice: &Slice) -> Option<(Fit, bool)> {
     let r_from = doc.resolve(Pos(from)).ok()?;
     let r_to = doc.resolve(Pos(to)).ok()?;
     if fits_trivially(&r_from, &r_to, slice) {
-        return Some(Fit {
+        let fit = Fit {
             end: from + slice.size(),
             step: Box::new(ReplaceStep::new(from, to, slice.clone())),
-        });
+        };
+        return Some((fit, false));
     }
     Fitter::new(&r_from, &r_to, slice).fit()
 }

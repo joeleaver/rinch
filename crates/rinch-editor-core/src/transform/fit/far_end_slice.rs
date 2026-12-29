@@ -91,6 +91,40 @@ pub(super) fn shared_levels(slice: &Slice) -> usize {
     levels
 }
 
+/// Whether everything `slice` puts beside a table cell or a list item it
+/// lines up with is another of those. Its open nodes line up with the ones
+/// around the range's start by the content they take, so a pasted quote can
+/// stand for a cell, or for an item: it joins that cell, and a block after
+/// the quote would go into the row, where only cells go. So such a stand-in
+/// must hold the whole slice, and where the text after the range follows the
+/// paste (`text_follows`), be open at the slice's end too, to take it.
+/// `around(k)` is the node `k` levels below the slice's top level around the
+/// range's start, after its parent; `block` is a block's type.
+pub(super) fn stand_ins_hold<'a>(
+    slice: &Slice,
+    around: impl Fn(usize) -> (&'a Node, &'a Node),
+    block: &NodeType,
+    text_follows: bool,
+) -> bool {
+    let mut fragment = &slice.content;
+    let mut alone = true;
+    for k in 1..slice.open_start {
+        let Some(open) = fragment.children().first() else {
+            return false;
+        };
+        alone &= fragment.child_count() == 1;
+        let (parent, node) = around(k);
+        let stands_in = node.node_type().is_isolating()
+            || (open.node_type() != node.node_type()
+                && !parent.node_type().content_match().accepts(block.name()));
+        if stands_in && !(alone && (slice.open_end >= k || !text_follows)) {
+            return false;
+        }
+        fragment = open.content();
+    }
+    true
+}
+
 /// The position in `fragment` at the end of the text of its last textblock,
 /// down along its end: where a caret goes after it. `None` when that end is
 /// a node that holds no text (a rule, an image), or `fragment` is empty.
@@ -106,11 +140,11 @@ pub(super) fn end_text(fragment: &Fragment) -> Option<usize> {
     Some(before + 1 + end_text(last.content())?)
 }
 
-/// Whether `slice` is open at its end in a textblock that holds something.
-pub(super) fn ends_in_text(slice: &Slice) -> bool {
+/// Whether `slice` is open at its end in a textblock, an empty one included.
+pub(super) fn ends_in_textblock(slice: &Slice) -> bool {
     end_path(slice)
         .and_then(|path| path.last().copied())
-        .is_some_and(|last| last.is_textblock() && last.content_size() > 0)
+        .is_some_and(Node::is_textblock)
 }
 
 /// `fragment` with `node` appended `levels` children down along its end,

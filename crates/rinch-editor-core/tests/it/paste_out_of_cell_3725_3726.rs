@@ -1,9 +1,10 @@
 //! Pastes over a range out of a table cell, after #3705: one that runs to
 //! the end of a quote or list after the table (#3725), and the smaller
-//! differences of #3726. `paste_far_start_cells_3705.rs` has the others.
+//! differences of #3726 and #3957. `paste_far_start_cells_3705.rs` has the others.
 use super::paste_far_start_3705_3707_3708::{caret, check, selected};
 use crate::support::data_attr_common::{html, paste};
-use rinch_editor_core::EditorState;
+use rinch_editor_core::serialize::slice_from_pasted_html;
+use rinch_editor_core::{EditorState, Slice};
 
 const CELL: &str = "<table><tr><td><p>a[b</p></td><td><p>x</p></td></tr></table>";
 
@@ -258,6 +259,192 @@ fn the_carets_paragraph_follows_the_rule_where_it_is() {
                 "{doc} + {clip}"
             );
         }
+    }
+}
+
+/// `clip` pasted as a copy with a trailing newline is: closed at its end.
+fn paste_closed(s: &EditorState, clip: &str) -> EditorState {
+    let open = slice_from_pasted_html(s.schema(), clip).unwrap();
+    let mut tr = s.tr();
+    tr.replace_selection(Slice::new(open.content, open.open_start, 0))
+        .unwrap();
+    s.apply(tr)
+}
+
+/// #3957, 1: a pasted quote lines up with the cell, or the list item, the
+/// range starts in. What comes after the quote, the text after the range
+/// included, goes in the same cell and item: it got one of its own, or the
+/// row lost its later cells.
+#[test]
+fn what_follows_a_pasted_quote_stays_in_its_cell_and_item() {
+    const T: &str = "<table><tr><td><p>2</p></td></tr></table>";
+    let quote = |inner: &str| format!("<blockquote>{inner}</blockquote>");
+    let two = quote("<p>1</p><p>2</p>");
+    let nested = quote(&format!("<p>1</p>{T}"));
+    let after_quote = format!("{}<p>2</p>", quote("<h3>1</h3>"));
+    for (cell, end, clip, closed, want, left) in [
+        // Outside a table the quote goes in whole too, as in ProseMirror.
+        (
+            "<p>[ab</p>",
+            "<p>c]d</p>",
+            &nested,
+            false,
+            format!("{nested}<p>^d</p>"),
+            "",
+        ),
+        (
+            "<p>[ab</p>",
+            "<p>c]d</p>",
+            &two,
+            true,
+            format!("{two}<p>^d</p>"),
+            "",
+        ),
+        (
+            "<p>[ab</p>",
+            "<h2>c]d</h2>",
+            &two,
+            true,
+            format!("{two}<h2>^d</h2>"),
+            "",
+        ),
+        (
+            "<p>[ab</p>",
+            "<pre>c]d</pre>",
+            &two,
+            true,
+            format!("{two}<pre>^d</pre>"),
+            "",
+        ),
+        (
+            "<ul><li><p>[ab</p></li></ul>",
+            "<p>c]d</p>",
+            &two,
+            true,
+            format!("<ul><li>{two}<p>^d</p></li></ul>"),
+            "",
+        ),
+        (
+            "<table><tr><td><p>[ab</p></td><td><p></p></td></tr></table>",
+            "<p>c]d</p>",
+            &two,
+            true,
+            format!("<table><tr><td>{two}<p>^d</p></td><td><p></p></td></tr></table>"),
+            "",
+        ),
+        // Open at its end, the quote takes the text after the range.
+        (
+            "<p>[ab</p>",
+            "<p>c]d</p>",
+            &two,
+            false,
+            "<p>1</p><p>2^d</p>".into(),
+            "",
+        ),
+        // From the middle of the text, a block after the quote.
+        (
+            "<p>a[b</p>",
+            "<p>c]d</p>",
+            &after_quote,
+            false,
+            "<p>a1</p><p>2^</p>".into(),
+            "<p>d</p>",
+        ),
+        (
+            "<ul><li><p>a[b</p></li></ul>",
+            "<p>c]d</p>",
+            &after_quote,
+            true,
+            "<ul><li><p>a1</p><p>2^</p></li></ul>".into(),
+            "<p>d</p>",
+        ),
+    ] {
+        let doc = format!("<table><tr><td>{cell}</td><td><p>x</p></td></tr></table>{end}");
+        let s = selected(&doc);
+        let done = if closed {
+            paste_closed(&s, clip)
+        } else {
+            paste(&s, clip)
+        };
+        assert_eq!(
+            caret(&done),
+            format!("<table><tr><td>{want}</td><td><p></p></td></tr></table>{left}"),
+            "{doc} + {clip}, closed: {closed}"
+        );
+        assert_eq!(html(&done.run("undo").unwrap()), html(&s), "{doc} + {clip}");
+    }
+}
+
+/// #3957, 2: a paste that ends in an empty block has the caret in it, from
+/// a heading's or code block's start as from a paragraph's, unless the text
+/// after the range joined that block. Closed there, the caret is before what
+/// follows.
+#[test]
+fn the_caret_is_in_the_empty_block_a_paste_ends_in() {
+    for (block, clip, closed, want) in [
+        (
+            "<h2>[ab</h2>",
+            "<h3>1</h3><h3></h3>",
+            false,
+            "<h3>1</h3><h3>^</h3><h2>d</h2>",
+        ),
+        (
+            "<p>[ab</p>",
+            "<h3>1</h3><h3></h3>",
+            false,
+            "<p>1</p><h3>^</h3><p>d</p>",
+        ),
+        (
+            "<pre>[ab</pre>",
+            "<h3>1</h3><h3></h3>",
+            false,
+            "<h3>1</h3><h3>^</h3><pre>d</pre>",
+        ),
+        (
+            "<h2>[ab</h2>",
+            "<h3>1</h3><pre></pre>",
+            false,
+            "<h3>1</h3><pre>^</pre><h2>d</h2>",
+        ),
+        (
+            "<h2>[ab</h2>",
+            "<ul><li><p>1</p></li><li><p></p></li></ul>",
+            false,
+            "<ul><li><p>1</p></li><li><p>^</p></li></ul><h2>d</h2>",
+        ),
+        // Joined: an empty last paragraph is the start of the heading.
+        (
+            "<h2>[ab</h2>",
+            "<h3>1</h3><p></p>",
+            false,
+            "<h3>1</h3><h2>^d</h2>",
+        ),
+        // Nothing of the paste is left to hold the caret.
+        (
+            "<p>q</p><h2>[ab</h2>",
+            "<h3></h3>",
+            false,
+            "<p>q</p><h2>^d</h2>",
+        ),
+        (
+            "<h2>[ab</h2>",
+            "<h3>1</h3><h3></h3>",
+            true,
+            "<h3>1</h3><h3></h3><h2>^d</h2>",
+        ),
+    ] {
+        let doc = format!("<table><tr><td>{block}</td><td><p>x</p></td></tr></table><p>c]d</p>");
+        let s = selected(&doc);
+        let done = if closed {
+            paste_closed(&s, clip)
+        } else {
+            paste(&s, clip)
+        };
+        assert_eq!(
+            caret(&done),
+            format!("<table><tr><td>{want}</td><td><p></p></td></tr></table>"),
+            "{doc} + {clip}, closed: {closed}"
+        );
     }
 }
 

@@ -90,6 +90,9 @@ pub(super) struct Fitter<'a> {
     /// The shallowest frontier depth content may be placed at: the innermost
     /// isolating ancestor of `from`.
     floor: usize,
+    /// Whether what follows the range joined the textblock the placed content
+    /// ends in, rather than keeping a block of its own. Set by `close`.
+    joined: bool,
 }
 
 struct Fittable {
@@ -125,6 +128,7 @@ impl<'a> Fitter<'a> {
             frontier,
             placed,
             floor,
+            joined: false,
         }
     }
 
@@ -132,7 +136,9 @@ impl<'a> Fitter<'a> {
         self.frontier.len() - 1
     }
 
-    pub(super) fn fit(mut self) -> Option<Fit> {
+    /// The fit, and whether what follows the range joined the textblock the
+    /// placed content ends in.
+    pub(super) fn fit(mut self) -> Option<(Fit, bool)> {
         // Each turn places content, opens the slice one node further, or
         // drops a node: all three shrink what is left, so this ends. The
         // bound is a guard against a mistake in that argument, not a limit a
@@ -176,7 +182,7 @@ impl<'a> Fitter<'a> {
         let from = self.from.pos().0;
         if let Some(outer) = move_inline {
             let (gap_from, gap_to) = (self.to.pos().0, self.to.end(self.to.depth()));
-            return Some(Fit {
+            let fit = Fit {
                 step: Box::new(ReplaceAroundStep::new(
                     from,
                     outer,
@@ -187,15 +193,17 @@ impl<'a> Fitter<'a> {
                     false,
                 )),
                 end: from + placed_size,
-            });
+            };
+            return Some((fit, true));
         }
         if slice.size() == 0 && from == self.to.pos().0 {
             return None;
         }
-        Some(Fit {
+        let fit = Fit {
             end: from + slice.size(),
             step: Box::new(ReplaceStep::new(from, to.pos().0, slice)),
-        })
+        };
+        Some((fit, self.joined))
     }
 
     /// The deepest content of the slice's open start that some frontier node
@@ -454,6 +462,7 @@ impl<'a> Fitter<'a> {
     /// ends.
     fn close(&mut self, to: &ResolvedPos) -> Option<ResolvedPos> {
         let (depth, drop_inner) = self.find_close_level(to)?;
+        self.joined = depth == to.depth() && to.parent().is_textblock();
         while self.depth() > depth {
             self.close_frontier_node()?;
         }
