@@ -85,7 +85,8 @@ impl ComputedStyle {
     /// baseline, rounded to a whole px and scaled, whatever font a fallback glyph
     /// on its line comes from (#3755, `form_control::field_caret_position`).
     pub fn normal_ascent_px(&self) -> Option<f32> {
-        self.normal_line.map(|line| line.ascent * self.font_size)
+        self.normal_line
+            .map(|line| line.ascent * effective_font_size(self.font_size))
     }
 
     /// [`Self::normal_ascent_px`]'s counterpart below the baseline: the
@@ -93,7 +94,8 @@ impl ComputedStyle {
     /// rounded. An editor's caret reaches this far below its text's
     /// baseline (#3780, `text_query::caret_box_for_offset_with_affinity`).
     pub fn normal_descent_px(&self) -> Option<f32> {
-        self.normal_line.map(|line| line.descent * self.font_size)
+        self.normal_line
+            .map(|line| line.descent * effective_font_size(self.font_size))
     }
 
     /// The primary font's content area, `(ascent, descent)` in px, each

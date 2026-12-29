@@ -538,6 +538,12 @@ shift by up to about half a pixel and its weight by about 1%; the animation
 itself hides the first, and the second is one frame. An app can keep outlines
 for everything with `TextRasterization::default().gpu_glyph_outlines(true)`.
 
+A computed `font-size` is exactly what the style says (`0.7rem` of 16px is
+11.2px, and `20em` there 224px). The glyphs are drawn at that size in whole
+1/64 px, rounded down, as Chrome draws them on Linux, so two sizes less than
+1/64 px apart look the same. The rounding is in CSS px, so text takes the same
+space at every window scale.
+
 **Synthetic bold and italic.** A family with no bold face, set in
 `font-weight: bold` (any weight more than 200 over the face's), is drawn from
 its regular face emboldened, as Chrome draws it: each side of a glyph's outline

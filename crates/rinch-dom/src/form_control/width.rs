@@ -362,8 +362,9 @@ pub(super) fn input_width_factor(node: &Node) -> Option<u32> {
 /// to 24px:
 ///
 /// ```text
-/// avg      = avg_em × font-size;  avg' = max(avg, round(avg))
-/// input    = ceil(avg' × size + round(max_em × font-size) − avg')
+/// size     = font-size in whole hundredths, rounded down (`effective_font_size`)
+/// avg      = avg_em × size;  avg' = max(avg, round(avg))
+/// input    = ceil(avg' × (`size` attribute) + round(max_em × size) − avg')
 /// textarea = ceil(avg' × cols) + 15   (no 15 when overflow-y is hidden/clip)
 /// ```
 ///
@@ -395,7 +396,7 @@ pub(crate) fn form_control_content_width(
     metrics: CharMetrics,
     factor: u32,
 ) -> f32 {
-    let size = f64::from(style.font_size);
+    let size = f64::from(effective_font_size(style.font_size));
     let avg = f64::from(metrics.avg_em) * size;
     let avg = if metrics.from_os2 {
         avg.max(avg.round())
