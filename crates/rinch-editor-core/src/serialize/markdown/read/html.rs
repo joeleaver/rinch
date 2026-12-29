@@ -12,7 +12,9 @@ impl<'a> MdBuilder<'a> {
             return self.push_hard_break();
         }
         let Some(tag) = parse_inline_tag(html) else {
-            return self.refuse(Construct::InlineHtml);
+            self.refuse(Construct::InlineHtml)?;
+            self.open_unread_tag(html);
+            return Ok(());
         };
         if self.image.is_some() {
             // Alt text is plain: a mark tag inside it has nothing to mark.
@@ -21,7 +23,9 @@ impl<'a> MdBuilder<'a> {
         match tag {
             InlineTag::Open { tag, mark, color } => {
                 let Some(mt) = self.schema.mark_type(mark) else {
-                    return self.refuse(Construct::UnsupportedMark);
+                    self.refuse(Construct::UnsupportedMark)?;
+                    self.open_unread_tag(html);
+                    return Ok(());
                 };
                 let attrs = match color {
                     Some(c) => Attrs::from_iter([("color", AttrValue::from(c))]),
@@ -30,7 +34,7 @@ impl<'a> MdBuilder<'a> {
                 let mark = Mark::new(mt.clone(), mt.compute_attrs(&attrs)?);
                 self.html_marks.push(HtmlMark {
                     tag,
-                    mark,
+                    mark: Some(mark),
                     range: self.range.clone(),
                 });
                 self.recompute_html_marks(None);
@@ -38,12 +42,30 @@ impl<'a> MdBuilder<'a> {
             InlineTag::Close { tag } => match self.html_marks.iter().rposition(|m| m.tag == tag) {
                 Some(i) => {
                     let closed = self.html_marks.remove(i);
-                    self.recompute_html_marks(Some(closed.mark.type_name().to_string()));
+                    if let Some(mark) = closed.mark {
+                        self.recompute_html_marks(Some(mark.type_name().to_string()));
+                    }
                 }
                 None => self.refuse(Construct::UnmatchedTag)?,
             },
         }
         Ok(())
+    }
+
+    /// Note an opening mark tag that makes no mark, so that its end tag does
+    /// not close an outer tag of the same name (a `text_color`'s `<span>`
+    /// around an app's own).
+    fn open_unread_tag(&mut self, html: &str) {
+        if self.image.is_some() {
+            return;
+        }
+        if let Some(tag) = opening_mark_tag(html) {
+            self.html_marks.push(HtmlMark {
+                tag,
+                mark: None,
+                range: self.range.clone(),
+            });
+        }
     }
 
     /// Re-derive the active marks after an HTML mark tag opened or closed:
@@ -55,8 +77,8 @@ impl<'a> MdBuilder<'a> {
             // A type the closed tag excluded (`<sub>` inside `<sup>`) comes back
             // through the re-add below.
         }
-        for m in &self.html_marks {
-            self.marks = m.mark.add_to_set(&self.marks);
+        for mark in self.html_marks.iter().filter_map(|m| m.mark.as_ref()) {
+            self.marks = mark.add_to_set(&self.marks);
         }
     }
 
@@ -66,7 +88,7 @@ impl<'a> MdBuilder<'a> {
             self.refuse_at(Construct::UnmatchedTag, first.range.clone())?;
         }
         for m in std::mem::take(&mut self.html_marks) {
-            self.marks.retain(|x| x != &m.mark);
+            self.marks.retain(|x| Some(x) != m.mark.as_ref());
         }
         Ok(())
     }
@@ -412,6 +434,20 @@ pub(super) fn is_br_tag(html: &str) -> bool {
         .and_then(|h| h.strip_suffix('>'))
         .map(|h| h.trim_end().trim_end_matches('/').trim_end())
         .is_some_and(|name| name.eq_ignore_ascii_case("br"))
+}
+
+/// The name of the mark tag `html` opens, whatever attributes it has; `None`
+/// for an end tag, a self-closing one and any other element.
+fn opening_mark_tag(html: &str) -> Option<&'static str> {
+    let inner = html.strip_prefix('<')?.strip_suffix('>')?;
+    if inner.ends_with('/') {
+        return None;
+    }
+    let name = inner.split(|c: char| c.is_whitespace()).next()?;
+    MARK_TAGS
+        .iter()
+        .map(|(tag, _)| *tag)
+        .find(|tag| tag.eq_ignore_ascii_case(name))
 }
 
 /// Parse `<u>`, `</u>`, `<mark>`, `<mark style="background-color:C">`,

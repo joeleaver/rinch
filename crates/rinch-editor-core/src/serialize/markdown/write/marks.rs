@@ -3,6 +3,7 @@
 use super::escape::*;
 use super::inline::Ctx;
 use crate::model::{Mark, Node};
+use crate::schema::SpanAttrs;
 use crate::serialize::html::{is_safe_css_color, mark_span_attrs, span_tag};
 
 /// The marks of `node` written as Markdown runs (bold, italic, strike, link)
@@ -145,8 +146,18 @@ pub(in crate::serialize::markdown) fn open_mark(mark: &Mark) -> String {
         "subscript" => "<sub>".to_string(),
         "superscript" => "<sup>".to_string(),
         // An app's own mark (`MarkSpan`).
-        _ => mark_span_attrs(mark).map_or(String::new(), |attrs| span_tag(&attrs)),
+        _ => mark_span_attrs(mark).map_or(String::new(), |attrs| markdown_span_tag(&attrs)),
     }
+}
+
+/// The opening `<span>` of an app's own mark, on one line and safe in a table
+/// cell: a `|` in a value would split the row and a blank line would end the
+/// paragraph, inside the tag, so both are written as character references.
+fn markdown_span_tag(attrs: &SpanAttrs) -> String {
+    span_tag(attrs)
+        .replace('|', "&#124;")
+        .replace('\n', "&#10;")
+        .replace('\r', "&#13;")
 }
 
 /// A colour mark's `color`, trimmed.
