@@ -191,7 +191,7 @@ mod ui_clock_2842;
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 #[test]
 fn every_file_is_a_module() {
-    rinch_core::test_program::assert_every_file_is_a_module(env!("CARGO_MANIFEST_DIR"), 61);
+    rinch_core::test_program::assert_every_file_is_a_module(".", 61);
 }
 
 /// Every `gpu_*` module here is named by the release tier's `test-gpu
@@ -202,7 +202,7 @@ fn every_file_is_a_module() {
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 #[test]
 fn the_release_tier_runs_every_gpu_module() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = rinch_core::test_program::manifest_dir();
     let release = std::fs::read_to_string(root.join("../../.github/workflows/release.yml"))
         .expect("the release workflow");
     let modules: Vec<String> = std::fs::read_dir(root.join("tests/it"))
@@ -251,7 +251,7 @@ fn the_release_tier_runs_every_gpu_module() {
 #[test]
 fn the_release_tier_counts_match() {
     rinch_core::test_program::assert_release_tier_counts(
-        env!("CARGO_MANIFEST_DIR"),
+        ".",
         "../../.github/workflows/release.yml",
         "-p rinch --features gpu,video --test it",
     );

@@ -91,12 +91,12 @@ SOURCES = {
     # a test writes into `target/` (declared as build output).
     "dom": {"crates/dom/src/lib.rs": 'include_bytes!("../../tool/fixtures/data.bin")',
             "crates/dom/tests/node_tests.rs":
-            'concat!(env!("CARGO_MANIFEST_DIR"), "/../../target")'},
+            'manifest_dir().join("../../target")'},
     # `view`'s ratchet climbs from its own directory to scan a sibling crate:
     # the shape of rinch-editor-core's data_attr_ratchet.rs (which scans all
     # of `crates/`), a test the old literal search never saw.
     "view": {"crates/view/tests/ratchet.rs":
-             'Path::new(env!("CARGO_MANIFEST_DIR"))\n    .parent()\n    .unwrap()'},
+             'test_program::manifest_dir()\n    .parent()\n    .unwrap()'},
     # `ex`'s library compiles a file from its `tests/` (a `#[path]` module), and
     # that file includes `tool`'s fixture: a read by the library after all.
     "ex": {"crates/ex/src/lib.rs": '#[path = "../tests/support/shared.rs"]\nmod shared;',
@@ -242,6 +242,30 @@ class Audit(unittest.TestCase):
         problems = self.audit(src, extra=["crates/core/tests/alpha.rs"])
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("crates/core/tests/alpha.rs:2:", problems[0])
+
+    def test_the_run_time_helpers_climb_too(self):
+        for text in ("test_program::manifest_dir().parent()", "crate_root().parent()"):
+            src = self.with_source("core", "crates/core/tests/alpha.rs", text)
+            self.assertEqual(len(self.audit(src, extra=["crates/core/tests/alpha.rs"])), 1, text)
+
+    def baked(self, text):
+        src = self.with_source("core", "crates/core/tests/zeta.rs", text)
+        problems = cc.Workspace(metadata()).baked_paths(sources=sources_of(src))
+        return [p for p in problems if p.startswith("crates/core/")]
+
+    def test_a_baked_checkout_path_is_refused(self):
+        for text in ('Path::new(env!("CARGO_MANIFEST_DIR"))',
+                     'include_str!(concat!(env!( "CARGO_MANIFEST_DIR"), "/x"))',
+                     'option_env!("CARGO_MANIFEST_DIR")',
+                     'env!("CARGO_MANIFEST_PATH")'):
+            self.assertEqual(self.baked("\n" + text),
+                             [f"crates/core/tests/zeta.rs:2: {text}"])
+
+    def test_run_time_lookups_and_comments_are_not_baked(self):
+        self.assertEqual(self.baked('//! env!("CARGO_MANIFEST_DIR")\n'
+                                    'std::env::var_os("CARGO_MANIFEST_DIR");\n'
+                                    'include!(concat!(env!("OUT_DIR"), "/g.rs"));\n'
+                                    'env!("CARGO_PKG_VERSION");'), [])
 
     def test_an_undeclared_include_fails(self):
         for text in ('include_str!("../../../docs/x.md")',
@@ -602,6 +626,11 @@ class Main(Fixture):
                     contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 cc.main(["--base", "B", "--head", "H", "--shard", shard, "--landing", path])
         return out.getvalue()
+
+    def test_a_baked_checkout_path_fails_the_job(self):
+        baked = {"core": {"crates/core/src/lib.rs": 'env!("CARGO_MANIFEST_DIR")'}}
+        with unittest.mock.patch.dict(SOURCES, baked), self.assertRaises(SystemExit):
+            self.main("unit", ["docs/x.md"], landing(), landing())
 
     def test_a_selected_package_runs_its_line(self):
         out = self.main("feature-gated-2", ["crates/dom/src/x.rs"], landing(), landing())
