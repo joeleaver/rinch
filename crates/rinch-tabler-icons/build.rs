@@ -422,10 +422,24 @@ fn load(url: &str, filename: &str) -> Result<String, Box<dyn std::error::Error>>
     download(url)
 }
 
+/// `rustls` deprecates its `ring` for having no post-quantum key exchange, which
+/// public files do without (docs/internals/dependencies.md, "TLS and its crypto
+/// provider").
+#[allow(deprecated)]
+fn agent() -> ureq::Agent {
+    let provider = rustls::crypto::ring::default_provider();
+    let tls = ureq::tls::TlsConfig::builder().unversioned_rustls_crypto_provider(provider.into());
+    ureq::Agent::config_builder()
+        .tls_config(tls.build())
+        .build()
+        .into()
+}
+
 fn download(url: &str) -> Result<String, Box<dyn std::error::Error>> {
+    let agent = agent();
     let mut last_err = None;
     for attempt in 1..=3 {
-        match ureq::get(url).call() {
+        match agent.get(url).call() {
             Ok(response) => match response.into_body().read_to_string() {
                 Ok(body) => {
                     // Validate it's complete JSON before accepting

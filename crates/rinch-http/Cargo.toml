@@ -14,10 +14,15 @@ rinch-core = { workspace = true }
 # `public_addresses_only` rests on how `ureq` connects and pools. Read what
 # changed there, and run this crate's tests, before raising the end.
 #
-# 3.2.0 is the first to follow a redirected `POST` without its body. 3.6 turns on
-# rustls' `aws-lc-rs`; beside the `ring` of `rinch-ws` rustls then picks neither,
-# and every `wss://` panics: both crates have to move to one provider first.
-ureq = { version = ">=3.2.0, <3.6", features = ["cookies"] }
+# 3.2.0 is the first to follow a redirected `POST` without its body.
+#
+# Its defaults, except for the crypto provider they would choose: `ring` up to
+# 3.5, `aws-lc-rs` from 3.6. Ours is `ring` (docs/internals/dependencies.md, "TLS
+# and its crypto provider"), given to `ureq` in `src/native.rs`.
+ureq = { version = ">=3.2.0, <3.7", default-features = false, features = [
+    "cookies", "gzip", "rustls-no-provider", "rustls-webpki-roots",
+] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 # The parser `ureq`'s cookie jar puts every address through (its own dependency).
 url = "2"
 
@@ -45,3 +50,8 @@ rinch-core = { workspace = true, features = ["test-util"] }
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 # Compressed answers for the size limit (`ureq`'s own dependency).
 flate2 = "1"
+# An HTTPS server for the unit tests (`src/native/test_tls.rs`).
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring"] }
+# `custom-provider`: rustls chooses no provider by itself, as in an app with two
+# of them in its build. Whatever relies on its choice panics in these tests.
+rustls = { version = "0.23", default-features = false, features = ["custom-provider"] }

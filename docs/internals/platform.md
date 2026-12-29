@@ -946,7 +946,7 @@ app's URL. `background-image` is not resolved on the web.
 `crates/rinch-web/tests/it/document/image_sources.rs`, `review_1435.rs` and `review_1435_reentry.rs`
 (Chrome 153) are the pins.
 
-**Network loading:** Enable `features = ["image-network"]` for HTTP(S) URL support. It goes through `rinch_http::fetch_blocking`, **not** a private `ureq` call, so image loads share the app's one HTTP agent — its cookie jar, proxy and TLS config (`image-network = ["dep:rinch-http"]`).
+**Network loading:** Enable `features = ["image-network"]` for HTTP(S) URL support. It goes through `rinch_http::fetch_blocking`, **not** a private `ureq` call, so image loads share the app's one HTTP agent — its cookie jar, proxy and TLS config (`image-network = ["dep:rinch-http"]`). `rinch-http` has no size limit of its own (#3885), so the loader sets one: `MAX_IMAGE_MB`, 100 MB after HTTP decompression, past which the image fails with an error that says so.
 
 **Circular avatars:** a clipping ancestor with `border-radius` clips to a
 `RoundedRect` rather than a plain rect, which is what crops an `<img>` to a

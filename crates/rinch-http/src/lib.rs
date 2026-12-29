@@ -39,11 +39,6 @@
 //! [`public_addresses_only`](Request::public_addresses_only) **is not a
 //! protection**: read there what it can and cannot do.
 //!
-//! Natively a redirect to an address that cannot be parsed, such as
-//! `http://1.2.3.256/`, is an error for a request with any limit set, but
-//! without one it still panics on the thread that sends the request, and
-//! [`fetch`] and [`fetch_async`] never answer (issue #3941).
-//!
 //! # Example
 //!
 //! ```ignore
@@ -93,8 +88,8 @@ pub use wasm::fetch;
 /// on the main (UI) thread, as `fetch`'s callback runs there. Poll it on the
 /// main thread — inside [`spawn_local`](rinch_core::spawn_local), say. Dropping
 /// it before it completes discards the result; the request itself is not
-/// cancelled (natively it is a blocking call on a worker thread). For one that
-/// can be cancelled, use [`fetch_stream`].
+/// cancelled (natively it is a blocking call on a worker thread, which goes on
+/// to the end of the body). For one that can be cancelled, use [`fetch_stream`].
 pub fn fetch_async(
     request: Request,
 ) -> impl std::future::Future<Output = Result<Response, HttpError>> + 'static {
@@ -185,6 +180,9 @@ pub enum Redirects {
     /// 307 and 308 send the same method and body again, and so do 301 and 302
     /// for a `PUT`, `PATCH` or `DELETE`; a `POST` they turn into a `GET`, as 303
     /// does every method.
+    ///
+    /// An 11th redirect (in a browser the 21st) is an [`HttpError::Network`], and
+    /// so is one to an address that cannot be read or is not `http` or `https`.
     Follow,
     /// Fail with [`HttpError::Redirected`]. Nothing is sent to the address the
     /// redirect names. Cookies set by the redirecting answer are kept, as they
@@ -305,9 +303,25 @@ impl Request {
     /// that comes a little at a time. Past it the request fails with
     /// [`HttpError::TimedOut`], and its connection is closed.
     ///
-    /// Without one a request has 60 seconds natively, of which 30 to connect,
-    /// and as long as the browser gives it on the web. A `limit` replaces both,
-    /// also a longer one.
+    /// Without one a request may take any time, as long as something moves: a
+    /// slow download, upload or stream goes on to its end. It has what the
+    /// browser gives it on the web. Natively it fails
+    ///
+    /// - after 30 seconds of looking the name up, or 30 seconds of connecting
+    ///   (TLS included), for each redirect anew, with [`HttpError::Network`];
+    /// - after 300 seconds in which nothing arrives and nothing can be sent,
+    ///   with [`HttpError::Network`] before the status and headers are in and
+    ///   [`HttpError::Body`] after. For an upload that stops it
+    ///   can be up to a minute more.
+    ///
+    /// What the system has taken to send counts as sent, up to about 4 MB on
+    /// Linux. On an uplink slower than some 14 KB a second the end of an upload
+    /// can thus still be on its way when the 300 seconds for the answer are over,
+    /// and the request fails: give it a `limit`, which replaces them.
+    ///
+    /// So a server that sends a byte now and then holds a request for ever: set
+    /// a `limit` for one that is not trusted. It replaces all of these, also a
+    /// longer one.
     ///
     /// For [`fetch_stream`] it runs from the first poll to the end of the body,
     /// and so includes the time the app takes between two
@@ -331,9 +345,9 @@ impl Request {
     /// body is never held in memory. [`fetch_stream`] hands over the first
     /// `limit` bytes, then the error.
     ///
-    /// Without a limit, [`fetch`] and [`fetch_async`] natively fail with
-    /// [`HttpError::Body`] past 10 MB; a `limit` replaces that, also a larger
-    /// one.
+    /// Without a limit a body may have any size, natively and in a browser, and
+    /// all but [`fetch_stream`] hold it whole in memory. Natively a body that
+    /// does not fit ends the app: set a limit for a server that is not trusted.
     pub fn max_response_bytes(mut self, limit: u64) -> Self {
         self.max_response_bytes = Some(limit);
         self
@@ -402,8 +416,9 @@ impl Request {
         self
     }
 
-    /// Whether any of the four limits is set. Without one a request is sent as
-    /// it was before there were any.
+    /// Whether any of the four limits is set. Without one the browser follows
+    /// the redirects.
+    #[cfg(target_arch = "wasm32")]
     fn has_limits(&self) -> bool {
         self.redirects == Redirects::Refuse
             || self.timeout.is_some()

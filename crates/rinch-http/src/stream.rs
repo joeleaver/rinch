@@ -19,19 +19,18 @@ use crate::{HttpError, Request, Response};
 ///
 /// **Dropping cancels.** Drop the future before it resolves, or the
 /// [`StreamingResponse`] before its body has ended, and the request is over: in
-/// the browser it is aborted at once; natively nothing more is read and the
-/// connection is closed as soon as the wait in progress (for the server's
-/// answer, or for more of the body) returns. A request with a
-/// [`timeout`](Request::timeout()) or for public addresses only does not wait
-/// for that and is closed at once, except while it is connecting: that goes on
-/// until the time limit, or until the system gives the address up (about two
-/// minutes on Linux). A server that has received the request may still act on it.
+/// the browser it is aborted at once; natively its connection is closed at once,
+/// except while it is connecting: that goes on for up to 30 seconds, or with a
+/// [`timeout`](Request::timeout()) until that, or until the system gives the
+/// address up (about two minutes on Linux). A server that has received the
+/// request may still act on it.
 ///
 /// The request starts when the future is first polled, on the page, in a web
 /// worker and natively alike; natively a thread of its own reads the body, a few
-/// pieces ahead of [`chunk`](StreamingResponse::chunk) and no further. The time
-/// limits are those of [`fetch`](crate::fetch), and a [`Request`]'s own limits
-/// hold for the body as well: its [`timeout`](Request::timeout()) until the last
+/// pieces ahead of [`chunk`](StreamingResponse::chunk) and no further. A stream
+/// may take any time, and so may the app between two chunks; what ends it when
+/// nothing arrives is described at [`timeout`](Request::timeout()). A
+/// [`Request`]'s own limits hold for the body as well: its [`timeout`](Request::timeout()) until the last
 /// byte, and [`max_response_bytes`](Request::max_response_bytes()) with an error
 /// after the last byte allowed.
 pub async fn fetch_stream(request: Request) -> Result<StreamingResponse, HttpError> {

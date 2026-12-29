@@ -108,9 +108,9 @@ fn an_answer_that_leads_nowhere_is_not_a_redirect() {
     );
 }
 
-/// A request with limits follows redirects by itself: it must do as one without.
+/// By curl's rules, whatever the limits.
 #[test]
-fn redirects_are_followed_as_without_limits() {
+fn redirects_are_followed_alike_with_and_without_limits() {
     let server = Server::answering(|head| {
         let line = head.lines().next().unwrap();
         let (method, rest) = line.split_once(' ').unwrap();
@@ -156,14 +156,59 @@ fn redirects_are_followed_as_without_limits() {
                 Err(HttpError::Network(_)) => Err("network"),
                 Err(e) => panic!("{e}"),
             };
-            let case = format!("{} {path}", request.method.as_str());
-            let plain = said(request.clone());
-            for limited in [
+            let method = request.method.as_str();
+            let keeps_the_method = matches!(path, "307" | "308");
+            let follows = path.starts_with('3') && (method == "GET" || !keeps_the_method);
+            let expected = if follows {
+                let method = method.to_ascii_lowercase();
+                Ok((200, format!("get /end?{method} http/1.1\nx-kept: yes")))
+            } else {
+                Err("network")
+            };
+            for request in [
+                request.clone(),
                 request.clone().max_response_bytes(1000),
                 request.clone().timeout(Duration::from_secs(20)),
             ] {
-                assert_eq!(said(limited), plain, "{case}");
+                assert_eq!(said(request), expected, "{method} {path}");
             }
+        }
+    }
+}
+
+/// What a header says of the body goes with the body, and a `Host` for one
+/// server does not reach another.
+#[test]
+fn a_redirect_leaves_the_headers_behind_that_no_longer_hold() {
+    let answered = |head: &str| {
+        let head = head.to_ascii_lowercase();
+        let of = |name: &str| head.contains(&format!("\r\n{name}: "));
+        let host = head.contains("\r\nhost: first.example\r\n");
+        format!("{} {} {host}", of("content-type"), of("x-kept"))
+    };
+    let other = Server::answering(move |head| answer("200 OK", answered(head).as_bytes()));
+    let there = other.url("/");
+    let server = Server::answering(move |head| match head.split(' ').nth(1).unwrap() {
+        "/here" => redirect_to("/end"),
+        "/there" => redirect_to(&there),
+        _ => answer("200 OK", answered(head).as_bytes()),
+    });
+    for (path, new, expected) in [
+        (
+            "/here",
+            Request::get as fn(String) -> Request,
+            "true true true",
+        ),
+        ("/here", Request::post, "false true true"),
+        ("/there", Request::get, "true true false"),
+        ("/there", Request::post, "false true false"),
+    ] {
+        let request = new(server.url(path))
+            .header("Content-Type", "text/plain")
+            .header("X-Kept", "yes")
+            .header("Host", "first.example");
+        for request in [request.clone(), request.max_response_bytes(1000)] {
+            assert_eq!(every_way(request).unwrap().text(), expected, "{path}");
         }
     }
 }
@@ -297,18 +342,29 @@ fn an_endless_body_is_cut_off() {
         .expect("the connection is closed");
 }
 
-/// The size limit takes the place of the 10 MB a request has without one, which
-/// another limit alone leaves as it is.
+/// None of the other limits brings one on the size (#3885).
 #[test]
-fn a_size_limit_replaces_the_one_there_is_without() {
-    let server = sized(11_000_000);
-    let get = || Request::get(server.url("/length"));
-    let plain = fetch_blocking(get()).unwrap_err();
-    assert!(matches!(plain, HttpError::Body(_)), "{plain}");
-    let timed = get().timeout(Duration::from_secs(20));
-    assert_eq!(name(fetch_blocking(timed).unwrap_err()), name(plain));
-    let larger = fetch_blocking(get().max_response_bytes(11_000_000));
-    assert_eq!(larger.unwrap().body.len(), 11_000_000);
+fn a_body_of_any_size_arrives_whole() {
+    const SIZE: usize = 11 << 20;
+    let server = sized(SIZE);
+    let get = Request::get(server.url("/length"));
+    for request in [
+        get.clone(),
+        get.clone().redirects(Redirects::Refuse),
+        get.clone().timeout(Duration::from_secs(60)),
+        get.max_response_bytes(SIZE as u64),
+    ] {
+        init();
+        let (tx, rx) = mpsc::channel();
+        fetch(request.clone(), move |r| tx.send(r).unwrap());
+        let called_back = pumped(&rx).unwrap().body;
+        let blocking = fetch_blocking(request.clone()).unwrap().body;
+        let streamed = stream(request);
+        for body in [called_back, blocking, streamed.0] {
+            assert!(body.len() == SIZE && body.iter().all(|b| *b == b'x'));
+        }
+        assert_eq!(streamed.1, None);
+    }
 }
 
 // --- time -------------------------------------------------------------------
@@ -443,11 +499,15 @@ fn a_stream_nobody_reads_runs_out_of_time() {
     });
 }
 
-/// A long limit does not keep the thread and the connection of a request that
-/// nobody waits for any more, whatever the request is waiting for.
+/// Neither a long limit nor none keeps the thread and the connection of a
+/// request that nobody waits for any more, whatever the request is waiting for.
 #[test]
 fn dropping_a_stream_closes_a_silent_connection() {
-    let long = |url: String| Request::get(url).timeout(Duration::MAX);
+    closes_a_silent_connection(Request::get);
+    closes_a_silent_connection(|url| Request::get(url).timeout(Duration::MAX));
+}
+
+fn closes_a_silent_connection(long: fn(String) -> Request) {
     let (tx, closed) = mpsc::channel();
     let server = Server::serving(move |head, s| {
         if head.starts_with("GET /body ") {
@@ -481,12 +541,15 @@ fn dropping_a_stream_closes_a_silent_connection() {
 /// request is held up sending, with more to send than any buffer on the way.
 #[test]
 fn dropping_a_stream_ends_its_sending() {
+    ends_its_sending(|request| request);
+    ends_its_sending(|request| request.timeout(Duration::MAX));
+}
+
+fn ends_its_sending(long: fn(Request) -> Request) {
     const SIZE: usize = 64 << 20;
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/", listener.local_addr().unwrap());
-    let request = Request::post(url)
-        .body(vec![0; SIZE])
-        .timeout(Duration::MAX);
+    let request = long(Request::post(url).body(vec![0; SIZE]));
     let mut accepted = None;
     drop_after(fetch_stream(request), || {
         let mut s = listener.accept().unwrap().0;

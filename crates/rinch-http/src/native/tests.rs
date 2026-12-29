@@ -15,6 +15,13 @@ use block_on::block_on;
 use main_thread::{init, pumped};
 use server::{Server, answer, redirect_to};
 
+/// Which connection a request goes out on.
+mod connections;
+/// Requests that set no limits (#3885, #3889).
+mod defaults;
+/// What does the cryptography.
+mod provider;
+
 #[path = "../../tests/it/support/block_on.rs"]
 mod block_on;
 #[path = "../../tests/it/support/main_thread.rs"]
@@ -322,15 +329,17 @@ fn a_lookup_that_hangs_does_not_outlast_the_time_limit() {
 #[test]
 fn dropping_a_stream_ends_its_wait_for_a_name() {
     stuck_name("g.test:80");
-    let interrupt = Interrupt::default();
-    let request = Request::get("http://g.test/").timeout(Duration::MAX);
-    let (tx, rx) = std::sync::mpsc::channel();
-    let i = interrupt.clone();
-    std::thread::spawn(move || tx.send(open(request, i).is_err()));
-    let waits = rx.recv_timeout(Duration::from_millis(300));
-    assert!(waits.is_err(), "positive control: it is waiting");
-    interrupt.give_up();
-    assert_eq!(rx.recv_timeout(Duration::from_secs(10)), Ok(true));
+    let get = Request::get("http://g.test/");
+    for request in [get.clone(), get.timeout(Duration::MAX)] {
+        let interrupt = Interrupt::default();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let i = interrupt.clone();
+        std::thread::spawn(move || tx.send(open(request, i).is_err()));
+        let waits = rx.recv_timeout(Duration::from_millis(300));
+        assert!(waits.is_err(), "positive control: it is waiting");
+        interrupt.give_up();
+        assert_eq!(rx.recv_timeout(Duration::from_secs(10)), Ok(true));
+    }
 }
 
 /// Limits that were lost on the way are an error, not a request without them.
@@ -351,18 +360,26 @@ fn a_request_with_its_own_configuration_and_no_limits_does_not_connect() {
 
 const CHILD: &str = "RINCH_HTTP_TEST_PROXY_CHILD";
 
-/// Run [`in_the_child`] in a process with `proxy` in its environment: the agent
-/// reads it once, and a variable set here would be every test's.
+/// Run [`in_the_child`] with `proxy`.
 fn child(target: &str, proxy: &str) {
+    child_running("native::tests::in_the_child", target, proxy);
+}
+
+/// Run `test` in a process with `proxy` in its environment: the agent reads it
+/// once, and a variable set here would be every test's.
+fn child_running(test: &str, target: &str, proxy: &str) {
     let mut child = Command::new(std::env::current_exe().unwrap());
     child
-        .args(["native::tests::in_the_child", "--exact", "--nocapture"])
+        .args([test, "--exact", "--nocapture"])
         .env(CHILD, target);
     for variable in ["ALL_PROXY", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY"] {
         child.env_remove(variable);
         child.env_remove(variable.to_lowercase());
     }
-    let output = child.env("ALL_PROXY", proxy).output().unwrap();
+    if !proxy.is_empty() {
+        child.env("ALL_PROXY", proxy);
+    }
+    let output = child.output().unwrap();
     let said = String::from_utf8_lossy(&output.stdout);
     assert!(output.status.success(), "{said}");
     assert!(said.contains("the child is done"), "it did not run: {said}");
@@ -426,16 +443,15 @@ fn an_address_the_cookie_jar_cannot_read_is_an_error() {
         body(limited(url)),
         Err(HttpError::InvalidRequest(_))
     ));
-    // Without a limit as well, but only here and not in a `Location` (#3941).
     assert!(matches!(
         body(Request::get(url)),
         Err(HttpError::InvalidRequest(_))
     ));
+    // In a `Location` too (#3941).
     let server = Server::answering(move |_| redirect_to(url));
-    assert!(matches!(
-        body(limited(&server.url("/"))),
-        Err(HttpError::Network(_))
-    ));
+    for request in [limited(&server.url("/")), Request::get(server.url("/"))] {
+        assert!(matches!(body(request), Err(HttpError::Network(_))));
+    }
     let refused = limited(&server.url("/")).redirects(Redirects::Refuse);
     assert_eq!(body(refused), Err(HttpError::Redirected));
 }

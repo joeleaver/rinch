@@ -257,7 +257,11 @@ jobs:
               # `file-dialogs` on, so this line is where the test runs. The
               # variable makes the test assert the mode it found, so rfd back
               # on async-std (and zbus in async-io mode) fails here too.
-              RINCH_1526_ZBUS_MODE=tokio cargo test -p rinch --no-default-features --features file-dialogs --lib dialogs::
+              #
+              # Beside it, to save a build of its own: the size limit of the
+              # network image loader (#3885). Nothing in the workspace turns
+              # `image-network` on either.
+              RINCH_1526_ZBUS_MODE=tokio cargo test -p rinch --no-default-features --features file-dialogs,image-network --lib -- dialogs:: image_loader::
               # #3146: the dialogs that leave the event loop running, through
               # the desktop runtime and TestApp, which need `windowing` beside
               # `file-dialogs` (the lines above have no shell), and `testing`

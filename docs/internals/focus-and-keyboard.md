@@ -245,7 +245,8 @@ a posted request is cancelled by such a value write; `None` for a non-text contr
 `form_control::field_text_origin`, through the field's scroll, #827; caret
 height the primary font's content area, its ascent and descent rounded,
 `form_control::field_caret_height`, #3731, its top that font's ascent above the
-baseline, `form_control::field_caret_position`, #3755; paint draws that 1x rect
+baseline, `form_control::field_caret_position`, #3755, on the line its byte and
+affinity name, `form_control::field_caret_on_line`, #3854; paint draws that 1x rect
 scaled, #3784) and client px on the web (a hidden mirror
 `<div>` with the control's computed text styles at `clientWidth` less padding,
 its in-box offset scaled by painted/layout size for a transform; pinned
