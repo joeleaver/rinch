@@ -9,6 +9,12 @@ impl Schema {
     /// inline nodes (text, image, hard_break), and common marks
     /// (bold, italic, underline, strike, code, link, highlight, etc.).
     pub fn starter_kit() -> Self {
+        Self::starter_kit_builder().build()
+    }
+
+    /// [`Self::starter_kit`] before it is built, for an app that adds node or mark types
+    /// of its own to it.
+    pub fn starter_kit_builder() -> SchemaBuilder {
         let mut builder = SchemaBuilder::new();
 
         // === Nodes ===
@@ -319,6 +325,6 @@ impl Schema {
         superscript.parse_html_tags = vec!["sup".into()];
         builder = builder.mark("superscript", superscript);
 
-        builder.build()
+        builder
     }
 }

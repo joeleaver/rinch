@@ -362,7 +362,9 @@ impl EditorHandle {
     /// ([`collab_receive`](Self::collab_receive)). It is **not** called when a
     /// change leaves the selection as it was: a formatting command over a
     /// range, a click where the caret already is, a remote edit after the
-    /// caret. One change, one call, whichever path made it; an operation that
+    /// caret. (A mark command at a caret changes no selection either:
+    /// [`on_stored_marks_change`](Self::on_stored_marks_change) hears of that.)
+    /// One change, one call, whichever path made it; an operation that
     /// is several changes in a row (typing over a table-cell selection first
     /// clears the cells) may make one call per change. For an edit that also
     /// changes the document it comes **before** [`on_change`](Self::on_change).
@@ -381,6 +383,36 @@ impl EditorHandle {
     /// render it keeps app lifetime.
     pub fn on_selection_change(&self, cb: impl Fn(&Selection) + 'static) {
         self.core_mut().on_selection_change = Some(Hook::new(Rc::new(cb)));
+    }
+
+    /// Register a callback told **whenever the marks waiting for the next typed
+    /// text change**: Bold pressed with nothing selected, then the character it
+    /// was pressed for. Replaces any previously registered callback.
+    ///
+    /// A mark command at a caret changes neither the document nor the selection,
+    /// so [`on_change`](Self::on_change) and
+    /// [`on_selection_change`](Self::on_selection_change) do not hear of it,
+    /// though [`is_mark_active`](Self::is_mark_active) answers differently from
+    /// then on. A toolbar that lights its buttons from `is_mark_active` refreshes
+    /// on this callback and on `on_selection_change`: between them they cover the
+    /// keyboard and an app's own `command` calls, on every platform.
+    ///
+    /// It is called with the waiting marks: `Some`, the whole set the next typed
+    /// text takes (empty for none, as after Bold is pressed at the end of bold
+    /// text), or `None`, when nothing waits and typed text takes the marks around
+    /// it. They stop waiting when text is typed, when the caret moves, and when the
+    /// editor turns [read-only](Self::set_read_only). A change that moves the selection
+    /// too calls `on_selection_change` first.
+    ///
+    /// The callback runs with no internal borrow held, so it may re-enter the
+    /// handle. Free when no callback is registered.
+    ///
+    /// Registered while a component renders, the callback belongs to that
+    /// component: it runs inside it, and is not called any more once it
+    /// unmounts, though the handle lives on (#147/#183). Registered outside any
+    /// render it keeps app lifetime.
+    pub fn on_stored_marks_change(&self, cb: impl Fn(Option<&[Mark]>) + 'static) {
+        self.core_mut().on_stored_marks_change = Some(Hook::new(Rc::new(cb)));
     }
 
     /// Register a callback told **when the runtime has placed this editor's

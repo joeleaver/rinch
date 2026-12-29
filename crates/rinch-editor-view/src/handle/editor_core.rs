@@ -121,7 +121,7 @@ impl EditorCore {
         {
             self.caret_hint = None;
         }
-        self.note_selection(&prev.selection, &next.selection);
+        self.note_change(&prev, &next);
         self.state = next.clone();
         // The atoms it only set attributes of, each with its node before and after
         // and where it stood: a proof for the collaboration projection. One whose old
@@ -223,8 +223,9 @@ impl EditorCore {
         }
     }
 
-    /// Owe [`EditorHandle::on_selection_change`] a call if the stored selection
-    /// goes from `prev` to a different `next`. Every place that replaces
+    /// Owe [`EditorHandle::on_selection_change`] a call if the selection of `next`
+    /// differs from `prev`'s, and [`EditorHandle::on_stored_marks_change`] one if
+    /// the marks waiting for the next typed text do. Every place that replaces
     /// `state` calls this: [`Self::commit`] (every local change) and the remote
     /// integration. The call itself is made by [`CoreMutGuard`]'s drop, after
     /// the borrow is released, so a mutation path added later needs nothing
@@ -233,14 +234,18 @@ impl EditorCore {
     /// Free when no callback is registered: the comparison is skipped.
     ///
     /// [`CoreMutGuard`]: super::guards::CoreMutGuard
-    pub(super) fn note_selection(&mut self, prev: &Selection, next: &Selection) {
-        if self.on_selection_change.is_some() && prev != next {
+    pub(super) fn note_change(&mut self, prev: &EditorState, next: &EditorState) {
+        if self.on_selection_change.is_some() && prev.selection != next.selection {
             self.selection_owed = true;
+        }
+        if self.on_stored_marks_change.is_some() && prev.stored_marks != next.stored_marks {
+            self.stored_marks_owed = true;
         }
     }
 
     /// Take the callbacks owed, if any: the selection callback with the
-    /// selection to report, and the caret-moved callback. See [`CoreMutGuard`].
+    /// selection to report, the stored-marks callback with the marks, and the
+    /// caret-moved callback. See [`CoreMutGuard`].
     ///
     /// [`CoreMutGuard`]: super::guards::CoreMutGuard
     pub(super) fn take_owed(&mut self) -> Owed {
@@ -248,6 +253,10 @@ impl EditorCore {
             .then(|| self.on_selection_change.clone())
             .flatten()
             .map(|cb| (cb, self.state.selection.clone()));
+        let stored_marks = std::mem::take(&mut self.stored_marks_owed)
+            .then(|| self.on_stored_marks_change.clone())
+            .flatten()
+            .map(|cb| (cb, self.state.stored_marks.clone()));
         let caret_moved = std::mem::take(&mut self.caret_moved_owed)
             .then(|| self.on_caret_moved.clone())
             .flatten();
@@ -271,6 +280,7 @@ impl EditorCore {
         };
         Owed {
             selection,
+            stored_marks,
             caret_moved,
             node_views,
             spell,

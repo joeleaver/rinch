@@ -19,7 +19,9 @@
 //! `C` is a colour the HTML paste path accepts (`#rgb`, `#rrggbb`, `rgb()`, a
 //! named colour, …); a mark whose colour is not one is written without it
 //! (`highlight`) or not at all (`text_color`), so no attribute value reaches the
-//! output unchecked.
+//! output unchecked. A mark of an app's own that is shown as a `<span>`
+//! ([`MarkSpan`](crate::schema::MarkSpan)) is written as that `<span>`; reading does
+//! not make it again.
 //!
 //! Bold, italic and strike are `**`, `*` and `~~`, except where CommonMark would
 //! not read the delimiter as one (it does not flank: `x**[a](u)**s`,

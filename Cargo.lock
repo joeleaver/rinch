@@ -5534,6 +5534,7 @@ dependencies = [
  "rinch-core",
  "rinch-editor-collab",
  "rinch-editor-core",
+ "sha2",
  "thiserror 1.0.69",
  "yrs",
 ]
