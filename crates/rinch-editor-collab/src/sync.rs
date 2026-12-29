@@ -40,6 +40,9 @@ use yrs::{
 use crate::error::Result;
 use crate::projection::{CollabDoc, ENGINE_APPLY_ORIGIN, lock_outbox};
 
+mod edits;
+pub(crate) use edits::{Edited, TypeEdit, UpdateEdits};
+
 /// What the last update [`CollabDoc::apply_decoded`] applied changed: what an
 /// integrate needs to read back only that (#1241).
 #[derive(Debug, Clone)]
@@ -58,6 +61,9 @@ pub(crate) struct AppliedChanges {
     /// after the gap: see [`CollabDoc::apply_decoded`]), or changed more than
     /// [`Self::MAX_PATHS`] types: then only a whole read knows what the document is.
     pub spoiled: bool,
+    /// What it did, by identity, and where: a selection it reached into is none any more
+    /// (`crate::remote`). Right in a spoiled record too, unless it says it is not.
+    pub edits: UpdateEdits,
 }
 
 impl AppliedChanges {
@@ -144,13 +150,15 @@ impl CollabDoc {
     /// What the update changed is noted for the integrate that follows
     /// ([`AppliedChanges`], #1241): the path from the top level to every shared type yrs
     /// reports changed (`Event::path`), from a deep observer on the `content` root that
-    /// lives for this one transaction, so a local edit pays nothing for it.
+    /// lives for this one transaction, so a local edit pays nothing for it. So is what it
+    /// did there ([`UpdateEdits`]).
     pub(crate) fn apply_decoded(&mut self, update: Update) -> Result<()> {
         let before = self.epoch.load(Ordering::Relaxed);
         let changes = Arc::new(Mutex::new(AppliedChanges {
             epoch: before,
             paths: Vec::new(),
             spoiled: false,
+            edits: UpdateEdits::default(),
         }));
         // Review of #1926. yrs reports a change only inside a type that existed before
         // the transaction. yrs 0.27 judged that by the creator's clock against the
@@ -187,21 +195,28 @@ impl CollabDoc {
             };
             let sink = changes.clone();
             self.content
-                .observe_deep(APPLY_OBSERVER_KEY, move |_, events| {
+                .observe_deep(APPLY_OBSERVER_KEY, move |txn, events| {
                     let mut c = lock_changes(&sink);
                     for e in events.iter() {
                         if c.paths.len() >= AppliedChanges::MAX_PATHS {
                             c.spoiled = true;
+                            c.edits.unknown = true;
                             break;
                         }
-                        c.paths.push(e.path());
+                        let path = e.path();
+                        c.edits.note(txn, e, &path);
+                        c.paths.push(path);
                     }
                 });
             // A changed `atoms` entry changes the read of whichever block holds the
             // atom it is for, which no path names.
             let sink = changes.clone();
-            atoms.observe(APPLY_OBSERVER_KEY, move |_, _| {
-                lock_changes(&sink).spoiled = true
+            atoms.observe(APPLY_OBSERVER_KEY, move |txn, event| {
+                let mut c = lock_changes(&sink);
+                c.spoiled = true;
+                for key in event.keys(txn).keys() {
+                    c.edits.note_atom(key);
+                }
             });
             let mut txn = self
                 .doc
@@ -214,11 +229,13 @@ impl CollabDoc {
                 epoch: before,
                 paths: Vec::new(),
                 spoiled: true,
+                edits: UpdateEdits::default(),
             },
         );
         // An apply that failed may have integrated part of the update: nothing it
         // noted is trusted.
         changes.spoiled |= applied.is_err();
+        changes.edits.unknown |= applied.is_err();
         self.top_void = {
             let txn = self.doc.transact();
             match changes.top_level_blocks() {

@@ -11,7 +11,9 @@ use rinch_editor_core::{EditorState, Schema};
 use crate::atom_cache;
 use crate::error::{CollabError, Result};
 use crate::projection::CollabDoc;
-use crate::remote::{AtomIds, HeldEnds, InlineIds, block_atoms, build_remote_transaction_with};
+use crate::remote::{
+    Applied, AtomIds, HeldEnds, InlineIds, block_atoms, build_remote_transaction_with,
+};
 
 use super::CollabSession;
 
@@ -312,7 +314,10 @@ impl CollabSession {
             state,
             &target,
             ids.as_ref(),
-            held.as_ref().map(|held| (held, &self.cdoc)),
+            Some(Applied {
+                cdoc: &self.cdoc,
+                held: held.as_ref(),
+            }),
         )?;
         let next = tr
             .as_ref()

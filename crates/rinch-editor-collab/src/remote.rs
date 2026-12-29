@@ -11,10 +11,10 @@
 //! is what makes a block changing *kind* — a paragraph becoming a `horizontal_rule`, or
 //! back — nothing special here; only the caret carry below has to notice.
 //!
-//! There is deliberately no engine type in this module but in `held`, which looks the live
-//! selection's characters up. The convergence-critical path only
-//! ever needs "give me the converged document as a `Node`", which is why swapping the
-//! CRDT engine (#190) left it untouched.
+//! There is deliberately no engine type in this module but in `held` and `touches`, which
+//! ask where the live selection's characters are and where the update did anything. The
+//! convergence-critical path only ever needs "give me the converged document as a `Node`",
+//! which is why swapping the CRDT engine (#190) left it untouched.
 //!
 //! A surgical, cursor-preserving translation (a remote change described as
 //! insert/delete/mark ops, so a caret could be re-anchored instead of re-derived) used
@@ -25,24 +25,23 @@
 
 use rinch_editor_core::tables::is_cell;
 use rinch_editor_core::{
-    EditorState, Fragment, Mapping, Node, Pos, Selection, SetNodeAttrStep, Slice, Transaction,
+    EditorState, Fragment, Node, Pos, Selection, SetNodeAttrStep, Slice, Transaction,
 };
 
 use crate::error::Result;
-use crate::projection::CollabDoc;
 
 /// Transaction meta key marking a transaction as a remote (collab) application, so the
 /// history plugin and any origin-sensitive logic can tell it apart from local typing.
 pub const ORIGIN_REMOTE: &str = "collabOriginRemote";
 
-mod added;
 mod atoms;
 mod block_diff;
 mod carry;
 mod held;
 mod middle;
+mod range;
+mod touches;
 
-use added::Update;
 pub(crate) use atoms::{
     AtomIds, InlineIds, atom_nodes, block_atoms, holds_atoms, inline_atom_nodes, inline_atoms,
 };
@@ -50,8 +49,9 @@ use block_diff::{block_diff_with, replace_changed_blocks};
 pub use carry::RemoteCarry;
 use carry::{carried_position, text_tells};
 pub(crate) use held::HeldEnds;
-use held::{End, Found, Side};
 use middle::{AtomMatch, AttrChange, Edit, changed_middle};
+pub(crate) use range::Applied;
+use range::Change;
 
 #[cfg(test)]
 mod tests;
@@ -77,32 +77,42 @@ pub fn build_remote_transaction(state: &EditorState, target: &Node) -> Result<Op
 ///
 /// Without `ids` it is the one block-level replace of the changed middle.
 ///
-/// `held` is the selection held in the CRDT before the update, for a caller that has one,
-/// and the CRDT to ask. Asking costs a search of the document, so a caret asks only where
-/// the text alone cannot tell ([`text_tells`]).
+/// `applied` is the CRDT the update was applied to and the selection held in it before, for
+/// a caller that has one. Asking where a held caret is costs a search of the document, so
+/// that is done only where the text alone cannot tell ([`text_tells`]).
 ///
-/// Where the selection goes: a **caret** where `held` says, else where the text rule does
-/// ([`carried_position`]), else to the text nearest to where the step mapping leaves it. A
-/// **range** stays one only while both its ends are known ([`Carried::range`]); otherwise
-/// it becomes the caret at its head.
+/// Where the selection goes: a **caret** where the held one is now ([`HeldEnds::caret`]),
+/// else where the text rule puts it ([`carried_position`]), else to the text nearest to
+/// where the step mapping leaves it. A **range** stays one only while the CRDT proves that
+/// the update did nothing in it ([`Change::range`]); otherwise it becomes the caret at
+/// its head. That can be all there is to the transaction: a peer that deleted a word and
+/// wrote it again changed nothing by value.
 pub(crate) fn build_remote_transaction_with(
     state: &EditorState,
     target: &Node,
     ids: Option<&AtomIds>,
-    held: Option<(&HeldEnds, &CollabDoc)>,
+    applied: Option<Applied>,
 ) -> Result<Option<Transaction>> {
     let old = &state.doc;
     let ids = ids.filter(|ids| ids.fits(old, target));
+    let change = Change {
+        old,
+        target,
+        ids,
+        applied,
+    };
     let Some(diff) = block_diff_with(old, target, ids) else {
-        return Ok(None);
+        return Ok(change.where_nothing_moves(&state.selection).map(|now| {
+            let mut tr = state.tr();
+            tr.set_selection(now);
+            remote(tr)
+        }));
     };
     let (prefix, suffix) = (diff.prefix, diff.suffix);
     let edits = ids.and_then(|ids| changed_middle(old, target, &diff, AtomMatch::Ids(ids)));
 
     // Only atoms' attributes changed: say so, attribute by attribute, and leave
-    // the selection where it is — no position moves. But a range over such an atom is
-    // the caret at its head, as beside any other change (`added::adds`): what the peer
-    // put into the atom was not there when it was selected.
+    // the selection where it is (no position moves) unless it holds one.
     if let Some(edits) = &edits
         && edits.iter().all(|e| matches!(e, Edit::Attrs(_)))
     {
@@ -112,17 +122,10 @@ pub(crate) fn build_remote_transaction_with(
                 set_attrs(&mut tr, changes)?;
             }
         }
-        let (from, to) = (state.selection.from().0, state.selection.to().0);
-        let within = |edit: &Edit| match edit {
-            Edit::Attrs(changes) => changes.iter().any(|(pos, ..)| (from..to).contains(pos)),
-            Edit::Replace { .. } => false,
-        };
-        if matches!(state.selection, Selection::Text(_)) && edits.iter().any(within) {
-            tr.set_selection(Selection::cursor(state.selection.head()));
+        if let Some(now) = change.where_nothing_moves(&state.selection) {
+            tr.set_selection(now);
         }
-        tr.set_add_to_history(false);
-        tr.set_meta(ORIGIN_REMOTE, true);
-        return Ok(Some(tr));
+        return Ok(Some(remote(tr)));
     }
 
     // Where the selection's ends belong afterwards, worked out against the old
@@ -135,8 +138,7 @@ pub(crate) fn build_remote_transaction_with(
         old,
         target,
         diff: &diff,
-        ids,
-        held,
+        applied,
     };
     let selection = &state.selection;
     let (anchor, head) = (selection.anchor().0, selection.head().0);
@@ -161,57 +163,48 @@ pub(crate) fn build_remote_transaction_with(
         }
         None => replace_changed_blocks(state, target, &diff)?,
     };
-    let new_doc = tr.doc().clone();
-    // Worked out for a caret at the head when a range is not one afterwards.
     let is_text = matches!(selection, Selection::Text(_));
-    let range = match is_text {
-        true if anchor != head => carried.range(anchor, head, tr.mapping()),
-        // A node or a cell selection has no characters to be held by.
-        false => carried.by_text(anchor).zip(carried.by_text(head)),
-        true => None,
+    let range = (is_text && anchor != head)
+        .then(|| {
+            let mapping = tr.mapping();
+            change.range(anchor, head, |pos| match carried.is_inside(pos) {
+                true => carried.by_text(pos).filter(|_| carried.text_tells(pos)),
+                false => Some(mapping.map(pos, 1)),
+            })
+        })
+        .flatten();
+    // A node or a cell selection has no characters to be found by.
+    let caret = is_text.then(|| carried.caret(head)).flatten();
+    let now = match (range, caret) {
+        (Some((anchor, head)), _) => Selection::text(Pos(anchor), Pos(head)),
+        (None, Some(at)) => change.near(Pos(at)),
+        // Otherwise a safe spot from where the mapping left the head. A caret stays one
+        // while there is text: a rule selected in its stead would be replaced by what is
+        // typed next.
+        (None, None) => change.near(tr.selection().head()),
     };
-    let caret = match is_text {
-        true => carried.caret(head),
-        false => None,
-    };
-    tr.set_selection(match (range, caret) {
-        (Some((anchor, head)), _) if anchor != head => Selection::text(Pos(anchor), Pos(head)),
-        (Some((_, at)), _) | (None, Some(at)) => Selection::near(&new_doc, Pos(at), 1),
-        // Otherwise re-anchor to a safe spot from where the mapping left the head
-        // (`near` guarantees a valid position even if the old block is gone). A caret
-        // stays one while there is text: a rule selected in its stead would be replaced by
-        // what is typed next.
-        (None, None) => {
-            let head = tr.selection().head();
-            is_text
-                .then(|| Selection::near_text(&new_doc, head, 1))
-                .flatten()
-                .unwrap_or_else(|| Selection::near(&new_doc, head, 1))
-        }
-    });
-    tr.set_add_to_history(false);
-    tr.set_meta(ORIGIN_REMOTE, true);
-    Ok(Some(tr))
+    tr.set_selection(now);
+    Ok(Some(remote(tr)))
 }
 
-/// Carries the ends of a selection of `old` over to `target`.
+/// Mark `tr` as a remote change, which no undo takes back.
+fn remote(mut tr: Transaction) -> Transaction {
+    tr.set_add_to_history(false);
+    tr.set_meta(ORIGIN_REMOTE, true);
+    tr
+}
+
+/// Carries a position of `old` over to `target`.
 struct Carried<'a> {
     old: &'a Node,
     target: &'a Node,
     diff: &'a block_diff::BlockDiff,
-    ids: Option<&'a AtomIds<'a>>,
     /// One top-level block changed, into one.
     one_for_one: bool,
-    held: Option<(&'a HeldEnds, &'a CollabDoc)>,
+    applied: Option<Applied<'a>>,
 }
 
 impl Carried<'_> {
-    /// Where the CRDT has an end that was at `pos` ([`HeldEnds::now`]).
-    fn held(&self, end: End, side: Side, pos: usize) -> Option<Found> {
-        let (held, cdoc) = self.held?;
-        held.now(end, side, pos, cdoc, (self.old, self.target))
-    }
-
     fn is_inside(&self, pos: usize) -> bool {
         pos > self.diff.start && pos < self.diff.end
     }
@@ -238,58 +231,15 @@ impl Carried<'_> {
         if !self.is_inside(head) {
             return None;
         }
-        if !self.text_tells(head)
-            && let Some(Found::Beside(at) | Found::InBlock(at)) =
-                self.held(End::Head, Side::Before, head)
-        {
-            return Some(at);
-        }
-        self.by_text(head)
-    }
-
-    /// Where a range goes, both ends together: each beside a character it was beside (or
-    /// outside the change, where the step mapping is exact), in the same order, and in the
-    /// same table cell or both in none, with nothing added between them ([`added::adds`]).
-    /// `None` otherwise: it is a caret then, for what is typed next would delete what was
-    /// never selected.
-    fn range(&self, anchor: usize, head: usize, mapping: &Mapping) -> Option<(usize, usize)> {
-        let end = |end: End, pos: usize, other: usize| {
-            if !self.is_inside(pos) {
-                return Some(mapping.map(pos, 1));
-            }
-            let side = if pos > other {
-                Side::Before
-            } else {
-                Side::After
-            };
-            match self.held(end, side, pos) {
-                Some(Found::Beside(at)) => Some(at),
-                Some(Found::InBlock(_)) => None,
-                None => self.by_text(pos).filter(|_| self.text_tells(pos)),
-            }
+        let held = || {
+            let applied = self.applied?;
+            let docs = (self.old, self.target);
+            applied.held?.caret(head, applied.cdoc, docs)
         };
-        let now = (
-            end(End::Anchor, anchor, head)?,
-            end(End::Head, head, anchor)?,
-        );
-        let in_order = (now.0 < now.1) == (anchor < head) && now.0 != now.1;
-        if !in_order || cell_of(self.target, now.0) != cell_of(self.target, now.1) {
-            return None;
-        }
-        // In one paragraph, what a peer types between the ends is part of what they hold.
-        let one_paragraph = self.one_for_one
-            && self.old.child(self.diff.prefix).is_textblock()
-            && self.target.child(self.diff.prefix).is_textblock();
-        let was = anchor.min(head)..anchor.max(head);
-        let is = now.0.min(now.1)..now.0.max(now.1);
-        let update = Update {
-            old: self.old,
-            target: self.target,
-            diff: self.diff,
-            ids: self.ids,
-            held: self.held.map(|(held, _)| held),
-        };
-        (!added::adds(&update, was, is, one_paragraph)).then_some(now)
+        (!self.text_tells(head))
+            .then(held)
+            .flatten()
+            .or_else(|| self.by_text(head))
     }
 }
 

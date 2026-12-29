@@ -100,9 +100,9 @@ fn a_caret_in_a_line_joined_to_the_one_above_goes_with_its_text() {
     }
 }
 
-/// The two ends of a selection land in the two halves.
+/// One half is written anew, and nothing shows that it is my text: a caret at the head.
 #[test]
-fn a_selection_split_by_a_peer_keeps_both_its_ends() {
+fn a_selection_split_by_a_peer_is_a_caret_where_its_head_was() {
     for backwards in [false, true] {
         for text in ["one two three four", "one two three four five six seven"] {
             let (mut me, mut them) = paragraphs(&[text]);
@@ -116,7 +116,8 @@ fn a_selection_split_by_a_peer_keeps_both_its_ends() {
             them.enter();
             me.takes_all_of(&mut them);
             let now = &me.state.selection;
-            assert_eq!((now.anchor().0, now.head().0), ends(&me), "{text}");
+            let head = ends(&me).1;
+            assert_eq!((now.anchor().0, now.head().0), (head, head), "{text}");
         }
     }
 }

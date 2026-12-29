@@ -10,7 +10,7 @@ use rinch_editor_core::Slice;
 const SEEDS: u64 = 60;
 
 /// A xorshift: the run is the seed's alone.
-fn roller(seed: u64) -> impl FnMut(usize) -> usize {
+pub(super) fn roller(seed: u64) -> impl FnMut(usize) -> usize {
     let mut x = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
     move |n: usize| {
         x ^= x << 13;
@@ -21,7 +21,7 @@ fn roller(seed: u64) -> impl FnMut(usize) -> usize {
 }
 
 /// `n` editors of the document `html` reads as.
-fn peers(html: &str, n: u64) -> Vec<Peer> {
+pub(super) fn peers(html: &str, n: u64) -> Vec<Peer> {
     let (host, second) = from_html(html);
     let snapshot = host.session.snapshot();
     let mut peers = vec![host, second];
@@ -40,7 +40,7 @@ fn peers(html: &str, n: u64) -> Vec<Peer> {
 }
 
 /// Bring `to` what `from` has and it has not: its state from before, if that changed it.
-fn take(peers: &mut [Peer], to: usize, from: usize) -> Option<EditorState> {
+pub(super) fn take(peers: &mut [Peer], to: usize, from: usize) -> Option<EditorState> {
     let delta = peers[from]
         .session
         .sync_diff(&peers[to].session.state_vector())
@@ -118,7 +118,7 @@ fn run(peer: &mut Peer, command: &str) {
 }
 
 /// One edit at a random place, `fresh` making characters no other place has.
-fn edit(
+pub(super) fn edit(
     peer: &mut Peer,
     roll: &mut dyn FnMut(usize) -> usize,
     fresh: &mut dyn FnMut(usize) -> String,

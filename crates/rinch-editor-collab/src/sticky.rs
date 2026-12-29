@@ -113,7 +113,7 @@ mod locate;
 mod tests;
 mod walk;
 
-pub(crate) use walk::textblock_ranges;
+pub(crate) use walk::{char_offset, textblock_ranges};
 
 use format::{
     TRAILER_MAGIC, TRAILER_VERSION, decode_yrs_index, fnv1a, parse_anchor, write_uvarint,

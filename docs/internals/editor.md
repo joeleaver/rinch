@@ -115,30 +115,45 @@ CRDT ids before the update is applied (`remote/held.rs`, `HeldEnds`), and a care
 Equal letters are never looked for: they only confirm shape 2. Where one block changed and the text
 rule is no guess (`text_tells`) the CRDT is not asked.
 
-A **range** is decided with both ends together (`Carried::range`): each must be beside a character it
-was beside (1 to 3; the earlier end keeps to the character after it) or outside the change, in the
-same order as before, both in one table cell or in none, and with nothing between them that was not
-selected (`remote/added.rs`). Otherwise it is the caret at its head, and so is a range over an atom
-whose attributes a peer changed. It never turns round.
+**A selection stays one only if the update did nothing inside it** (`remote/range.rs`,
+`remote/touches.rs`), or the next key would delete a peer's work. Never compare contents to decide
+that: equal letters do not tell who wrote them. `CollabDoc::apply_decoded` notes where the update did
+anything from yrs's own events, which go by item ids (`sync/edits.rs`, `UpdateEdits`): the stretches
+of each text that were inserted **or formatted**, the items put into each array, the places where
+either lost something, the changed keys of each map, the inline atoms with a changed `atoms` entry.
+A range stays when each end is known by id (in a top-level block the update left alone, or beside
+the character it has in the range; never by shape 2), in the same order, both in one table cell or
+in none, and none of that lies between them. A type or an attribute lies at the start of its block,
+so it counts only where the range covers that start. In doubt (too many changes to note, a failed
+apply, a model that is not the CRDT's read) it is the caret at its head. So:
 
-"Nothing that was not selected" compares what the range holds before and after, in order: each
-character, atom and empty block, with its marks, its attributes and the types and attributes of the
-blocks around it up to the range's own container. An embed, a rule, an image or a hard break must
-also be the same one by its CRDT id, so an equal one put in its place counts as new; an image this
-editor made since the last read, whose id it does not know, must have been in the CRDT before the
-update. In doubt it is a caret: a lost selection costs less than a peer's work deleted by the next
-key. So a new empty paragraph, a bold word or a changed heading level between the ends costs the
-selection too. Two things are let through: text (and formatting) in the one paragraph that changed,
-which is part of what the ends hold, and letters equal to ones that were selected and are gone.
+- typing, bolding, deleting, splitting or adding a block **outside** the selection keeps it, also
+  right at its edges;
+- anything done **inside** it makes it a caret: a word (in one paragraph too), a format, a heading
+  level, an embed's attribute, a block, and whatever the projection writes anew, by whoever it was
+  first typed: one half of a split, a joined line, a list toggle, an undone deletion, a word deleted
+  and typed again (even when the document reads the same afterwards);
+- **a deletion inside it too**: the editor writes the least that gives the new text, so the `T` a
+  peer typed over "The plan" is the old `T` with the rest deleted, and no id tells that from a
+  deletion;
+- selected cells are kept only while nothing but atoms' attributes changed, none in their table;
+- a selected **node** stays when a peer changes its own attributes. This is the one exception: the
+  object was chosen, and its node view stays in use.
 
-Limits: nothing is held in a table. A caret is not followed, and stays at the split point in its own
+The check costs what the update changed, not the length of the selection. Without a CRDT
+(`build_remote_transaction`) nothing tells who wrote what, and a range is kept only if it holds
+exactly what it held.
+
+Limits: a caret in a table is not held (finding a cell reads the table), the ends of a selection
+there are. A caret is not followed, and stays at the split point in its own
 paragraph, when the moved half was changed in the same update too, or split again, or typed on at its
 end, or something stands between the halves: the ids cannot tell those from a new paragraph that has
 the same letters. There the text rule, pairing by index, is sometimes luckier (3 of 48,010 random
 carets, against 7,273 the other way). A caret whose
 paragraph was deleted goes to the end of what changed, as without a session. Text cut and pasted
 elsewhere is not followed. Pins: `rinch-editor-collab/tests/it/remote_caret.rs` and the files in
-`remote_caret/`; `differential.rs` there compares with the text rule through random edits.
+`remote_caret/`; `differential.rs` there compares carets with the text rule through random edits, and
+`nothing_added.rs` checks selections against the ids read from the shared document's bytes.
 
 **Seeing and rewriting a paste: `Plugin::handle_paste(&self, &EditorState, &PasteContent) -> Option<Transaction>`.** Every paste the platform reports as a paste event goes through `EditorHandle::paste(&PasteContent { text, html })`: desktop's Ctrl+V, Ctrl+Shift+V and context-menu Paste (`apply_paste_at_anchor`, at the anchor, in `app/editor_paste.rs`) and the web's `paste` event (`on_paste`, `editor_input/clipboard.rs`). A mobile keyboard's clipboard chip inserts text directly (`insert_text` / `beforeinput insertText`) and does **not** reach the hook. It asks `EditorState::handle_paste`, which offers the paste to each plugin in order; the first `Some` is dispatched as the paste (one transaction, so one undo step; `input: true`, so it scrolls; `commit`, so read-only refuses it and collaboration records it), and a claim that is refused does **not** fall through. No claim: html (`replace_selection_with_html`), else text; in a `NodeSpec::code` textblock the text flavour whenever there is one, verbatim. An empty paste asks no one; an image-only paste never reaches the hook (desktop's `RichPaste::Image`, the web's image-file branch). Desktop reads the text beside an html answer in the **same** clipboard job (`rinch_clipboard::paste_rich_with_text_async`), so a plugin sees both flavours on both platforms: a copied link's html is an `<a>` whose text may be a title, and the text is how a plugin tells a pasted URL. The web keeps its order html → image file → text: a bitmap with no html goes in as an image, as desktop's probe orders it. `set_paste_interceptor` still skips editor pastes; this is the editor's hook. Pins: `rinch-editor-core/tests/it/paste_hook.rs`, `rinch-editor-view/tests/it/paste_hook.rs`, `rinch/tests/main_thread/editor_paste_hook.rs` (a real Ctrl+V through the clipboard worker; its own process because the completion needs a registered main thread), `rinch-web/tests/it/editor/editor_paste_hook.rs`.
 

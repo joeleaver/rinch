@@ -88,17 +88,18 @@ fn text_typed_at_the_edges_of_a_selection_stays_out() {
 }
 
 /// A block a peer moves, or a paragraph it adds, between the ends was not selected, and
-/// typing over the selection would delete it: a caret. A split in there adds nothing.
+/// typing over the selection would delete it: a caret. So it is with a split in there, which
+/// writes one of the halves anew.
 #[test]
 fn a_block_put_between_the_ends_of_a_selection_makes_it_a_caret() {
-    for (added, kept) in [("moved", false), ("new", false), ("split", true)] {
+    for (what, added) in [("move", "moved"), ("new", "new"), ("split", "two")] {
         let (mut me, mut them) = paragraphs(&["one", "two three", "four", "moved", "last"]);
         me.select(me.after("on"), me.after("fo"));
-        if added == "split" {
+        if what == "split" {
             them.put_caret_after("two");
             them.enter();
         } else {
-            if added == "moved" {
+            if what == "move" {
                 let end = them.after("moved");
                 them.cut(end - 6, end + 1);
             }
@@ -107,15 +108,10 @@ fn a_block_put_between_the_ends_of_a_selection_makes_it_a_caret() {
             them.type_text(added);
         }
         me.takes_all_of(&mut them);
-        assert_eq!(
-            !me.state.selection.is_empty(),
-            kept,
-            "{added}: {:?}",
-            me.texts()
-        );
+        assert!(me.state.selection.is_empty(), "{what}: {:?}", me.texts());
         me.type_text("X");
         let texts = me.texts();
-        assert_eq!(texts.iter().any(|t| t == added), !kept, "{texts:?}");
+        assert!(texts.iter().any(|t| t == added), "{what}: {texts:?}");
     }
 }
 

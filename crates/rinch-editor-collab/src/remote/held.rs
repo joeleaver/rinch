@@ -1,10 +1,7 @@
 //! The live selection, held to its characters while an update is applied.
 
 use yrs::branch::{Branch, BranchID};
-use yrs::{
-    Assoc, ClientID, ID, IndexedSequence, ReadTxn, StateVector, StickyIndex, Text, TextRef,
-    Transact,
-};
+use yrs::{Assoc, ID, IndexedSequence, ReadTxn, StateVector, StickyIndex, Text, TextRef, Transact};
 
 use rinch_editor_core::{EditorState, Node, Pos, Selection};
 
@@ -14,14 +11,16 @@ use crate::projection::CollabDoc;
 use crate::sticky::{anchor_bytes, textblock_ranges};
 
 /// The two ends of a text selection by the block and the characters they are at, taken
-/// before a peer's update is applied and asked for after it ([`HeldEnds::now`]).
+/// before a peer's update is applied and asked for after it ([`HeldEnds::caret`],
+/// [`HeldEnds::range`]).
 ///
 /// The text rule (`carry::carried_position`) pairs the changed blocks by index, which an
 /// update that adds, removes, splits or joins a block breaks. The CRDT knows which block and
 /// which character is which, so it is asked for those, and for nothing it cannot show.
 ///
-/// Holding is paid for by every update, so it reads the caret's own block and no other. In
-/// a table, whose cells are only found by reading it, nothing is held.
+/// Holding is paid for by every update, so it reads the block of each end and no other. A
+/// table's cells are only found by reading it, so in one the ends of a range are held and a
+/// caret is not.
 pub(crate) struct HeldEnds {
     anchor: Option<HeldEnd>,
     head: Option<HeldEnd>,
@@ -29,30 +28,14 @@ pub(crate) struct HeldEnds {
     seen: StateVector,
 }
 
-/// Which end of the selection is asked about.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum End {
-    Anchor,
-    Head,
-}
-
 /// Which character an end keeps to, while it has the choice.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Side {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Side {
     /// The one before it: a caret, and the later end of a range.
     Before,
     /// The one after it: the earlier end of a range, so that text a peer types there
     /// stays out.
     After,
-}
-
-/// Where [`HeldEnds::now`] finds an end.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Found {
-    /// Beside a character that was beside it.
-    Beside(usize),
-    /// In its own block, where the text rule puts it: both characters are gone.
-    InBlock(usize),
 }
 
 struct HeldEnd {
@@ -66,56 +49,44 @@ struct HeldEnd {
 }
 
 impl HeldEnds {
-    /// Hold `state`'s selection. `None` unless it is a text selection with an end in
-    /// text the CRDT holds. The caller answers for `state`'s document being the CRDT's read.
+    /// Hold `state`'s selection. `None` unless it is a text selection. The caller answers
+    /// for `state`'s document being the CRDT's read.
     pub(crate) fn hold(cdoc: &CollabDoc, state: &EditorState) -> Option<HeldEnds> {
         let Selection::Text(_) = &state.selection else {
             return None;
         };
-        let held = HeldEnds {
-            anchor: hold_at(cdoc, &state.doc, state.selection.anchor()),
-            head: hold_at(cdoc, &state.doc, state.selection.head()),
+        let (anchor, head) = (state.selection.anchor(), state.selection.head());
+        let is_caret = anchor == head;
+        Some(HeldEnds {
+            anchor: (!is_caret)
+                .then(|| hold_at(cdoc, &state.doc, anchor))
+                .flatten(),
+            head: (!is_caret || cell_of(&state.doc, head.0).is_none())
+                .then(|| hold_at(cdoc, &state.doc, head))
+                .flatten(),
             seen: cdoc.state_vector(),
-        };
-        (held.anchor.is_some() || held.head.is_some()).then_some(held)
+        })
     }
 
-    /// Whether the character `id` names (`"<client>:<clock>"`, an inline atom's identity)
-    /// was in the CRDT before the update.
-    pub(super) fn had(&self, id: &str) -> bool {
-        let Some((client, clock)) = id.split_once(':') else {
-            return false;
-        };
-        let (Ok(client), Ok(clock)) = (client.parse(), clock.parse::<u32>()) else {
-            return false;
-        };
-        clock < self.seen.get(&ClientID::new(client))
-    }
-
-    /// Where `end`, which was at `pos` of `old`, is in `target`, the document `cdoc` reads
-    /// as now:
+    /// Where a caret at the head, which was at `pos` of `old`, is in `target`, the document
+    /// `cdoc` reads as now:
     ///
-    /// 1. Beside the character it keeps to (`side`), if that is still there.
+    /// 1. Beside the character before it, if that is still there.
     /// 2. Where a split or a join, as this editor writes them, put that character
     ///    ([`Self::split_off`], [`Self::written_whole`]).
-    /// 3. Beside the character on its other side.
+    /// 3. Beside the character after it.
     /// 4. In its own block, by the text rule, while the first or the last character of the
     ///    block is still there.
     ///
     /// `None` when it was not held, or its block is gone, or holds another text, and was not
     /// written again next to where it stood.
-    pub(crate) fn now(
+    pub(crate) fn caret(
         &self,
-        end: End,
-        side: Side,
         pos: usize,
         cdoc: &CollabDoc,
         (old, target): (&Node, &Node),
-    ) -> Option<Found> {
-        let held = match end {
-            End::Anchor => self.anchor.as_ref()?,
-            End::Head => self.head.as_ref()?,
-        };
+    ) -> Option<usize> {
+        let held = self.head.as_ref()?;
         let was = old.resolve(Pos(pos)).ok()?;
         let units = flat_units(was.parent())?;
         let (at, stood) = cdoc.locate_with_place(target, &held.block)?;
@@ -126,44 +97,22 @@ impl HeldEnds {
         };
         if let Some(place) = stood {
             let start = self.written_whole(&end, was.start(was.depth()), place, cdoc, old, target);
-            return Some(Found::Beside(start? + end.offset));
+            return Some(start? + end.offset);
         }
         let start = at.pos.0;
         let txn = cdoc.doc.transact();
         let block = Stored::at(&txn, cdoc, target, start)?;
-        // The earlier end of a range at the end of a text is held as such, so that what a
-        // peer types on there stays out.
-        let last = end.offset == units.len();
-        let stop = start + block.units.len();
         if units.is_empty() {
-            return Some(Found::Beside(match side {
-                Side::Before => start,
-                Side::After => stop,
-            }));
+            return Some(start);
         }
-        // The start of a text is held as such by a caret, not by its first character: what
-        // a peer types there goes after the caret, as the text rule has it.
-        let beside = |after: bool| -> Option<usize> {
-            let at = block.place_of(&txn, held.beside[usize::from(after)]?)?;
-            Some(match after {
-                true if end.offset == 0 && side == Side::Before => start,
-                true => start + at,
-                false if last && side == Side::After => stop,
-                false => start + at + 1,
-            })
-        };
-        // The side it keeps to, or the other one at an end of the text.
-        let after = match side {
-            Side::Before => end.offset == 0,
-            Side::After => !last,
-        };
-        beside(after)
+        // The side it keeps to, or the other one at the start of the text.
+        let after = end.offset == 0;
+        end.beside(&txn, &block, Side::Before, after)
             .or_else(|| {
                 let own = end.offset - usize::from(!after);
                 self.split_off(&end, own, &txn, &block, cdoc, target)
             })
-            .or_else(|| beside(!after))
-            .map(Found::Beside)
+            .or_else(|| end.beside(&txn, &block, Side::Before, !after))
             .or_else(|| {
                 // A text can be given another paragraph's content whole: with neither edge
                 // left it is no longer this one.
@@ -171,8 +120,31 @@ impl HeldEnds {
                 edges.find(|id| block.place_of(&txn, **id).is_some())?;
                 let (old_at, new_at) = (was.start(was.depth()) - 1, start - 1);
                 let new = target.resolve(Pos(start)).ok()?;
-                carried_into(was.parent(), new.parent(), old_at, new_at, pos).map(Found::InBlock)
+                carried_into(was.parent(), new.parent(), old_at, new_at, pos)
             })
+    }
+
+    /// Where the ends of a range, which were at `anchor` and `head` of `old`, are in
+    /// `target`: each beside the character it has in the range (beside the other one at an end
+    /// of a text, where the range has none), in its own block. `None` when that is gone:
+    /// unlike a caret, a range in the wrong place deletes.
+    pub(super) fn range(
+        &self,
+        (anchor, head): (usize, usize),
+        cdoc: &CollabDoc,
+        (old, target): (&Node, &Node),
+    ) -> (Option<usize>, Option<usize>) {
+        let side = |pos, other| match pos > other {
+            true => Side::Before,
+            false => Side::After,
+        };
+        let end = |held: &Option<HeldEnd>, pos, other| {
+            end_of_range(held.as_ref()?, side(pos, other), pos, cdoc, (old, target))
+        };
+        (
+            end(&self.anchor, anchor, head),
+            end(&self.head, head, anchor),
+        )
     }
 
     /// Where a split put an end whose character `own` (its index in the old text) is gone
@@ -353,18 +325,73 @@ impl Stored {
     }
 }
 
+impl HeldAt<'_> {
+    /// Beside the character after it (`after`) or before it, if `block`, where it is, still
+    /// has that one.
+    fn beside<T: ReadTxn>(
+        &self,
+        txn: &T,
+        block: &Stored,
+        side: Side,
+        after: bool,
+    ) -> Option<usize> {
+        let at = block.place_of(txn, self.held.beside[usize::from(after)]?)?;
+        Some(match after {
+            // The start of a text is held as such, not by its first character: what a peer
+            // types there goes after a caret, and stays out of a range that ends there.
+            true if self.offset == 0 && side == Side::Before => block.start,
+            true => block.start + at,
+            // The earlier end of a range at the end of a text is held as such too, so that
+            // what a peer types on there stays out.
+            false if self.offset == self.units.len() && side == Side::After => {
+                block.start + block.units.len()
+            }
+            false => block.start + at + 1,
+        })
+    }
+}
+
+/// See [`HeldEnds::range`].
+fn end_of_range(
+    held: &HeldEnd,
+    side: Side,
+    pos: usize,
+    cdoc: &CollabDoc,
+    (old, target): (&Node, &Node),
+) -> Option<usize> {
+    let was = old.resolve(Pos(pos)).ok()?;
+    let units = flat_units(was.parent())?;
+    let (at, None) = cdoc.locate_with_place(target, &held.block)? else {
+        return None;
+    };
+    let txn = cdoc.doc.transact();
+    let block = Stored::at(&txn, cdoc, target, at.pos.0)?;
+    if units.is_empty() {
+        return Some(match side {
+            Side::Before => block.start,
+            Side::After => block.start + block.units.len(),
+        });
+    }
+    let end = HeldAt {
+        held,
+        units: &units,
+        offset: was.parent_offset(),
+    };
+    let after = match side {
+        Side::Before => end.offset == 0,
+        Side::After => end.offset < units.len(),
+    };
+    end.beside(&txn, &block, side, after)
+}
+
 /// How long `units` are in the CRDT.
 fn utf16(units: &[char]) -> u32 {
     units.iter().map(|c| c.len_utf16() as u32).sum()
 }
 
-/// Hold `pos`, without reading what is not on the way to it: `None` in a table, and in a
-/// text the model reads as something else.
+/// Hold `pos`. `None` in a text the model reads as something else.
 fn hold_at(cdoc: &CollabDoc, doc: &Node, pos: Pos) -> Option<HeldEnd> {
     let at = doc.resolve(pos).ok()?;
-    if cell_of(doc, pos.0).is_some() {
-        return None;
-    }
     let units = flat_units(at.parent())?;
     let txn = cdoc.doc.transact();
     let (text, entries) = cdoc.stored_text(&txn, &at, true)?;

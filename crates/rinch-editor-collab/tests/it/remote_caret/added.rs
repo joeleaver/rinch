@@ -87,17 +87,30 @@ use Edit::{Do, Put};
 /// How the selection is to come out.
 #[derive(Clone, Copy, PartialEq)]
 enum Is {
-    /// A caret, also when this is all the peer did.
     Caret,
-    /// A caret beside another change. Alone it is a change of one paragraph's text, which
-    /// a selection over that paragraph keeps.
-    CaretBeside,
     Kept,
 }
-use Is::{Caret, CaretBeside, Kept};
+use Is::{Caret, Kept};
+
+const LONG: &str = "The committee met on Tuesday to discuss the plans for the new harbour wall, and \
+    agreed that the work should begin in the spring, once the storms are over and the money \
+    has been raised by the town.";
+
+/// Type `text` over everything between "one" and "two".
+fn type_over(them: &mut Peer, text: &str) {
+    let (from, to) = (them.after("one") + 2, them.after("two") - 5);
+    them.select(from, to);
+    them.type_text(text);
+}
+
+fn run(them: &mut Peer, command: &str) {
+    let next = them.state.run(command).unwrap();
+    them.commit(next);
+}
 
 #[test]
 fn nothing_a_peer_puts_into_a_selection_is_typed_over() {
+    let two_long = format!("<p>{LONG}</p><p>{LONG}</p>");
     let cases: &[(&str, &str, Edit, Is)] = &[
         // Something where nothing was.
         ("empty paragraph", "", Put("<p></p>"), Caret),
@@ -179,31 +192,16 @@ fn nothing_a_peer_puts_into_a_selection_is_typed_over() {
             Put("<blockquote><p>a</p></blockquote>"),
             Caret,
         ),
-        ("heading", "<p>a</p>", Put("<h2>a</h2>"), CaretBeside),
-        (
-            "heading level",
-            "<h2>a</h2>",
-            Put("<h3>a</h3>"),
-            CaretBeside,
-        ),
-        (
-            "empty heading level",
-            "<h2></h2>",
-            Put("<h3></h3>"),
-            CaretBeside,
-        ),
-        (
-            "code",
-            "<p>a</p>",
-            Put("<pre><code>a</code></pre>"),
-            CaretBeside,
-        ),
-        ("bold", "<p>a</p>", Put("<p><b>a</b></p>"), CaretBeside),
+        ("heading", "<p>a</p>", Put("<h2>a</h2>"), Caret),
+        ("heading level", "<h2>a</h2>", Put("<h3>a</h3>"), Caret),
+        ("empty heading level", "<h2></h2>", Put("<h3></h3>"), Caret),
+        ("code", "<p>a</p>", Put("<pre><code>a</code></pre>"), Caret),
+        ("bold", "<p>a</p>", Put("<p><b>a</b></p>"), Caret),
         (
             "link target",
             r#"<p><a href="https://a.example">a</a></p>"#,
             Put(r#"<p><a href="https://b.example">a</a></p>"#),
-            CaretBeside,
+            Caret,
         ),
         (
             "attribute of the same embed",
@@ -281,7 +279,7 @@ fn nothing_a_peer_puts_into_a_selection_is_typed_over() {
                     tr.replace(at, at + 1, Slice::empty()).unwrap();
                 });
             }),
-            Kept,
+            Caret,
         ),
         (
             "split before a picture",
@@ -290,15 +288,106 @@ fn nothing_a_peer_puts_into_a_selection_is_typed_over() {
                 them.put_caret_after("a ");
                 them.enter();
             }),
+            Caret,
+        ),
+        // Words, also ones made of letters that were there.
+        (
+            "a word",
+            "<p>a</p>",
+            Do(|them| them.type_after("a", "b")),
+            Caret,
+        ),
+        ("in an empty line", "<p></p>", Put("<p>a</p>"), Caret),
+        (
+            "a few letters over a paragraph",
+            &two_long[..two_long.len() / 2],
+            Do(|them| type_over(them, "The wall is done.")),
+            Caret,
+        ),
+        (
+            "one letter over two paragraphs",
+            &two_long,
+            Do(|them| type_over(them, "T")),
+            Caret,
+        ),
+        (
+            "a sentence over two paragraphs",
+            &two_long,
+            Do(|them| type_over(them, "The work begins in spring.")),
+            Caret,
+        ),
+        (
+            "the same word again",
+            "<p>a b</p>",
+            Do(|them| {
+                let at = them.after("a b");
+                them.cut(at - 1, at);
+                them.type_text("b");
+            }),
+            Caret,
+        ),
+        (
+            "a deletion undone",
+            "<p>a b</p>",
+            Do(|them| {
+                let at = them.after("a b");
+                them.cut(at - 1, at);
+                run(them, "undo");
+            }),
+            Caret,
+        ),
+        (
+            "heading that the selection ends in",
+            "",
+            Do(|them| {
+                them.put_caret_after("two");
+                run(them, "setHeading1");
+            }),
+            Caret,
+        ),
+        (
+            "heading that the selection starts in",
+            "",
+            Do(|them| {
+                them.put_caret_after("one");
+                run(them, "setHeading1");
+            }),
+            Kept,
+        ),
+        (
+            "letters deleted",
+            "<p>a b c</p>",
+            Do(|them| {
+                let at = them.after("a b");
+                them.cut(at - 1, at);
+            }),
+            Caret,
+        ),
+        (
+            "list deleted",
+            "<ul><li><p>a</p></li></ul>",
+            Do(|them| {
+                let (from, to) = (them.after("one") + 1, them.after("two") - 4);
+                them.cut(from, to);
+            }),
+            Caret,
+        ),
+        (
+            "bold up to both ends",
+            "<p>a</p>",
+            Do(|them| {
+                for (from, to) in [("", "on"), ("tw", "two")] {
+                    let (from, to) = (them.after(from).max(1), them.after(to));
+                    them.select(from, to);
+                    run(them, "toggleBold");
+                }
+            }),
             Kept,
         ),
     ];
     let mut bad = Vec::new();
     for (what, between, edit, is) in cases {
         for (beside, backwards) in [(true, false), (true, true), (false, false)] {
-            if !beside && *is == CaretBeside {
-                continue;
-            }
             let (mut me, mut them) = from_html(&around(between));
             let (from, to) = (me.after("on"), me.after("tw"));
             let ends = if backwards { (to, from) } else { (from, to) };
@@ -317,7 +406,7 @@ fn nothing_a_peer_puts_into_a_selection_is_typed_over() {
             let after = html(&me.state.doc);
             let right = match is {
                 Kept => kept && me.texts().iter().any(|text| text == "onXo"),
-                _ => !kept && after.replacen('X', "", 1) == before,
+                Caret => !kept && after.replacen('X', "", 1) == before,
             };
             if !right {
                 bad.push(format!(
@@ -358,4 +447,137 @@ fn a_selection_over_a_picture_just_put_in_is_kept() {
             "swapped {swapped}"
         );
     }
+}
+
+/// A selection inside a paragraph, a list, a quote or a table cell, alone or with the block
+/// below: what a peer does beside it leaves it, what it does in it makes it a caret.
+#[test]
+fn only_what_a_peer_does_inside_a_selection_ends_it() {
+    let bold = |them: &mut Peer, from: &str, to: &str| {
+        them.select(them.after(from), them.after(to));
+        run(them, "toggleBold");
+    };
+    type Edit<'a> = (&'a str, &'a dyn Fn(&mut Peer), Is);
+    let edits: [Edit; 10] = [
+        ("typed before", &|p| p.type_after("sa", "ZZ"), Kept),
+        ("typed right before", &|p| p.type_after("salt ", "ZZ"), Kept),
+        ("typed after", &|p| p.type_after("rope", "ZZ"), Kept),
+        (
+            "typed in another block",
+            &|p| p.type_after("last", "Z"),
+            Kept,
+        ),
+        ("bold before", &|p| bold(p, "s", "sal"), Kept),
+        ("bold after", &|p| bold(p, "ro", "rope"), Kept),
+        (
+            "deleted inside",
+            &|p| p.cut(p.after("salt a"), p.after("salt an")),
+            Caret,
+        ),
+        ("typed inside", &|p| p.type_after("salt a", "ZZ"), Caret),
+        ("bold inside", &|p| bold(p, "salt a", "salt an"), Caret),
+        (
+            "split inside",
+            &|p| {
+                p.put_caret_after("salt a");
+                p.enter();
+            },
+            Caret,
+        ),
+    ];
+    let lines = "<p>salt and tar</p><p>rope</p>";
+    for around in [
+        "L",
+        "<ul><li>L</li><li><p>wax</p></li></ul>",
+        "<blockquote>L</blockquote>",
+        "<table><tbody><tr><td><p>nail</p></td><td>L</td></tr></tbody></table>",
+    ] {
+        let html = format!("<p>top</p>{}<p>last</p>", around.replace('L', lines));
+        for (from, to) in [("salt ", "salt and"), ("salt ", "ro")] {
+            for (what, edit, is) in &edits {
+                let (mut me, mut them) = from_html(&html);
+                me.select(me.after(from), me.after(to));
+                edit(&mut them);
+                me.takes_all_of(&mut them);
+                let selection = &me.state.selection;
+                let what = format!("{what}, {from:?} to {to:?} in {around}: {selection:?}");
+                assert_eq!(!selection.is_empty(), *is == Kept, "{what}");
+                if *is == Kept {
+                    // Text a peer put at an edge stays out.
+                    let from = me.after("lt ") + if what.contains("right") { 2 } else { 0 };
+                    let from = if what.contains("typed before") {
+                        me.after("ZZlt ")
+                    } else {
+                        from
+                    };
+                    let to = me.after(to.trim_start_matches("salt "));
+                    assert_eq!((selection.from().0, selection.to().0), (from, to), "{what}");
+                }
+            }
+        }
+    }
+}
+
+/// A peer deletes a paragraph and puts an equal one after another equal one: mine is gone,
+/// and the selection does not go on to one it was not in.
+#[test]
+fn a_selection_never_goes_to_an_equal_paragraph() {
+    for deleted in 0..3 {
+        let (mut me, mut them) = paragraphs(&["same", "same", "same", "last"]);
+        let mine = |at: usize| (6 * at + 2, 6 * at + 4);
+        me.select(mine(1).0, mine(1).1);
+        them.cut(6 * deleted, 6 * deleted + 6);
+        them.edit(|tr| {
+            let same = tr.doc().child(0).clone();
+            let same = Slice::new(Fragment::from_node(same), 0, 0);
+            tr.replace(12, 12, same).unwrap();
+        });
+        me.takes_all_of(&mut them);
+        assert_eq!(me.texts(), ["same", "same", "same", "last"]);
+        let now = (me.state.selection.from().0, me.state.selection.to().0);
+        match deleted {
+            0 => assert_eq!(now, mine(0)),
+            1 => assert_eq!(now.0, now.1),
+            _ => assert_eq!(now, mine(1)),
+        }
+    }
+}
+
+/// Cells selected as cells are deleted with what is in them.
+#[test]
+fn selected_cells_are_not_kept_over_an_embed_a_peer_changed() {
+    let html = format!("<p>one</p><table><tbody><tr><td>{EMBED}<p>a</p></td></tr></tbody></table>");
+    let (mut me, mut them) = from_html(&html);
+    let cell = place_of(&me.state.doc, "table_cell");
+    me.edit(|tr| {
+        tr.set_selection(Selection::cell(Pos(cell), Pos(cell)));
+    });
+    let pos = place_of(&them.state.doc, "embed");
+    them.edit(|tr| {
+        let step = SetNodeAttrStep::new(pos, "data-id", AttrValue::from("9"));
+        tr.step(Box::new(step)).unwrap();
+    });
+    me.takes_all_of(&mut them);
+    assert_eq!(
+        me.state.selection,
+        Selection::cursor(Pos(me.after("a") - 1))
+    );
+}
+
+/// What is left of a node selection next to a new embed is a caret, not that embed.
+#[test]
+fn a_selected_embed_that_is_deleted_does_not_select_a_new_one() {
+    use rinch_editor_core::NodeSelection;
+    let (mut me, mut them) = from_html(&around(EMBED));
+    let at = place_of(&me.state.doc, "embed");
+    me.edit(|tr| {
+        tr.set_selection(Selection::Node(NodeSelection {
+            anchor: Pos(at),
+            head: Pos(at + 1),
+        }));
+    });
+    them.put_between(OTHER_EMBED);
+    me.takes_all_of(&mut them);
+    assert!(matches!(me.state.selection, Selection::Text(_)));
+    assert!(me.state.selection.is_empty());
 }

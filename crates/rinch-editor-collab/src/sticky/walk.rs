@@ -186,7 +186,7 @@ fn find_text<T: ReadTxn>(
 /// The char offset of UTF-16 offset `u16` inside `s`: the inverse of `u16_offset`.
 /// An offset inside a surrogate pair (which yrs does not produce for an item boundary)
 /// rounds up to the next char; one past the end clamps to the end.
-pub(super) fn char_offset(s: &str, u16: u32) -> usize {
+pub(crate) fn char_offset(s: &str, u16: u32) -> usize {
     let mut units = 0u32;
     for (i, c) in s.chars().enumerate() {
         if units >= u16 {
