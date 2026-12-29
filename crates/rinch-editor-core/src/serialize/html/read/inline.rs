@@ -384,8 +384,13 @@ impl<'a> HtmlParser<'a> {
         // The app's own marks (`MarkSpan`), in name order: a mark set is a list.
         for mt in &self.span_marks {
             let read = mt.spec().span.map(|span| span.read);
-            if let Some(attrs) = read.and_then(|read| read(attributes)) {
-                next = with_mark(&next, Mark::new((*mt).clone(), mt.compute_attrs(&attrs)?));
+            // Without an attribute the type requires it is no mark: an app's `read`
+            // must not fail the whole paste.
+            if let Some(attrs) = read
+                .and_then(|read| read(attributes))
+                .and_then(|attrs| mt.compute_attrs(&attrs).ok())
+            {
+                next = with_mark(&next, Mark::new((*mt).clone(), attrs));
             }
         }
         let Some(style) = attr(attributes, "style") else {

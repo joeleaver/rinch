@@ -85,3 +85,44 @@ fn a_value_the_app_does_not_show_leaves_the_text_plain_and_the_mark_in_the_docum
     assert_eq!(mark_dom_tag(&doc.child(0).child(0).marks()[0]), None);
     assert_eq!(doc.child(0).child(0).marks().len(), 1);
 }
+
+/// A `read` that leaves out an attribute the type requires makes no mark; everything else
+/// the span and the page say is read, around text and around blocks.
+#[test]
+fn a_read_without_a_required_attribute_drops_that_mark_only() {
+    let span = MarkSpan {
+        write: |_| None,
+        read: |attributes| {
+            attributes
+                .iter()
+                .any(|(n, _)| n == "data-voice")
+                .then(Attrs::new)
+        },
+    };
+    let spec = MarkSpec::builder("voice")
+        .attr("name", AttrSpec::required())
+        .span(span)
+        .build();
+    let s = Schema::starter_kit_builder().mark("voice", spec).build();
+    for html in [
+        r#"<p><b>x</b></p><p><span data-voice="a" style="color:red">y</span></p>"#,
+        r#"<p><b>x</b></p><span data-voice="a" style="color:red"><p>y</p></span>"#,
+    ] {
+        let blocks = slice_from_html(&s, html).unwrap().content;
+        let run = |i: usize| {
+            let run = blocks.child(i).content().child(0).clone();
+            let names: Vec<String> = run
+                .marks()
+                .iter()
+                .map(|m| m.type_name().to_string())
+                .collect();
+            (run.text().unwrap().to_string(), names)
+        };
+        assert_eq!(run(0), ("x".into(), vec!["bold".to_string()]), "{html}");
+        assert_eq!(
+            run(1),
+            ("y".into(), vec!["text_color".to_string()]),
+            "{html}"
+        );
+    }
+}

@@ -26,7 +26,8 @@ pub struct MarkSpan {
     /// writer; that a `style` holds only the CSS meant is up to this function.
     pub write: fn(&Attrs) -> Option<SpanAttrs>,
     /// The mark a pasted or loaded `<span>` with these attributes (names lower-case)
-    /// makes, or `None`. One `<span>` may make several marks.
+    /// makes, or `None`. One without an attribute the type requires is no mark either.
+    /// One `<span>` may make several marks.
     pub read: fn(&[(String, String)]) -> Option<Attrs>,
 }
 
