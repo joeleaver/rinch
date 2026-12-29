@@ -12,6 +12,7 @@
 mod support;
 
 mod any_depth_3640;
+mod app_marks_3892;
 mod atom_attr_merge;
 mod atom_identity_differential;
 mod atom_identity_identical_pictures;
@@ -47,5 +48,5 @@ mod undo_among_peers_1249;
 
 #[test]
 fn every_file_is_a_module() {
-    rinch_core::test_program::assert_every_file_is_a_module(".", 34);
+    rinch_core::test_program::assert_every_file_is_a_module(".", 36);
 }

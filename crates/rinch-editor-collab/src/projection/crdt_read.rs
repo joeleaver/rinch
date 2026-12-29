@@ -9,6 +9,7 @@ use crate::atoms::{merged_atoms, scan_text};
 use crate::attr_value::read_attrs;
 use crate::depth::Level;
 use crate::error::{CollabError, Result};
+use crate::mark_key::parse_key;
 use crate::table::{TABLE, is_table_map, read_table_data, table_map_is_void};
 
 use super::*;
@@ -361,14 +362,15 @@ fn read_text_data_with_idents<T: ReadTxn>(
     }
     let mut marks: Vec<SpanMark> = Vec::new();
     for (name, attrs, start, end) in &scanned.spans {
-        push_mark_span(&mut marks, name, attrs.clone(), *start, *end);
+        let (name, keyed) = parse_key(name);
+        push_mark_span(&mut marks, name, attrs.clone(), *start..*end, keyed);
     }
     // An atom's value is what its char was written with, laid over by the per-attribute
     // writes made since (`crate::atoms`). Pushed per char and coalesced as any span is.
     for (i, value) in merged_atoms(txn, text, &scanned)? {
-        push_mark_span(&mut marks, ATOM_MARK, value, i, i + 1);
+        push_mark_span(&mut marks, ATOM_MARK, value, i..i + 1, false);
     }
-    marks.sort_by(|a, b| (a.start, a.end, &a.name).cmp(&(b.start, b.end, &b.name)));
+    marks.sort_by(SpanMark::order);
     Ok((scanned.text, marks))
 }
 

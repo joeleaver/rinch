@@ -75,6 +75,7 @@ pub(crate) fn create(
         paused: Cell::new(options.paused),
         volume: Cell::new(1.0),
         muted: Cell::new(false),
+        failure: RefCell::default(),
         frame_sink: RefCell::default(),
         pixels: RefCell::default(),
         buffer: RefCell::default(),
@@ -112,6 +113,8 @@ pub(super) struct IsolatedPlayer {
     paused: Cell<bool>,
     volume: Cell<f32>,
     muted: Cell<bool>,
+    /// Why the current source failed, if it did: shown until another is set.
+    failure: RefCell<Option<String>>,
     frame_sink: RefCell<Option<FrameSink>>,
     /// The app's copy of the newest picture.
     pixels: RefCell<Vec<u8>>,
@@ -219,6 +222,9 @@ impl IsolatedPlayer {
         if s.state == PlaybackState::Ended {
             self.paused.set(true);
         }
+        if let PlaybackState::Error(reason) = &s.state {
+            self.failure.replace(Some(reason.clone()));
+        }
         let signals = &self.signals;
         signals.playing.set_if_changed(s.playing);
         signals.position.set_if_changed(s.position);
@@ -233,14 +239,28 @@ impl IsolatedPlayer {
     fn fail(&self, error: VideoError) {
         let reason = error.to_string();
         tracing::error!("rinch-video: {reason}");
+        self.failure.replace(Some(reason.clone()));
         self.signals.seeking.set_if_changed(false);
         self.signals.playing.set_if_changed(false);
         self.signals.state.set(PlaybackState::Error(reason));
     }
 
+    /// Show again that the source failed, if it did: `play()` and `pause()`
+    /// overwrite the state, and there is no decoder left to say it.
+    fn show_failure(&self) {
+        let Some(reason) = self.failure.borrow().clone() else {
+            return;
+        };
+        self.signals.playing.set_if_changed(false);
+        self.signals
+            .state
+            .set_if_changed(PlaybackState::Error(reason));
+    }
+
     /// End the current decoder process, if there is one.
     fn stop(&self) {
         self.source.set(self.source.get() + 1);
+        self.failure.take();
         let decoder = self.decoder.borrow_mut().take();
         if let Some(decoder) = decoder {
             decoder.process.kill();
@@ -311,6 +331,7 @@ impl VideoPlayerBackend for IsolatedPlayer {
 
     fn poll_updates(&self) {
         self.reap();
+        self.show_failure();
         let Some(mut decoder) = self.decoder.borrow_mut().take() else {
             return;
         };
@@ -346,6 +367,15 @@ impl VideoPlayerBackend for IsolatedPlayer {
     fn polling(&self) -> Polling {
         if self.exiting.borrow().is_some() {
             // Until it is reaped, and how it ended is said.
+            return Polling::Needed;
+        }
+        if self.failure.borrow().is_some()
+            && !matches!(
+                self.signals.state.try_get(),
+                Some(PlaybackState::Error(_)) | None
+            )
+        {
+            // `play()` says it plays: the next poll shows the failure again.
             return Polling::Needed;
         }
         match self.decoder.borrow().as_ref() {

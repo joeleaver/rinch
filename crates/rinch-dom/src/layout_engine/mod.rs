@@ -78,7 +78,6 @@ impl RinchDocument {
         let epoch = self.tree.invalidation.layout_epoch;
         let shape = self.tree.hit_cache.shape_generation();
         self.resolve_layout_inner(width, height);
-        self.align_table_cells();
         // Outside list markers are placed from the finished lines (#1356). An
         // item that gained or lost the marker's minimum line is laid out
         // again, once: the second pass cannot change what the first found
@@ -86,11 +85,10 @@ impl RinchDocument {
         if self.tree.invalidation.layout_epoch != epoch && self.place_list_markers() {
             self.tree.invalidation.layout_dirty = true;
             self.resolve_layout_inner(width, height);
-            self.align_table_cells();
             self.place_list_markers();
         }
-        // What the clamp measured, it measured before the cells and the
-        // markers were placed (#3934).
+        // What the clamp measured, it measured before the markers were placed,
+        // and the boxes that do not ride a scroller it moved (#3934).
         if self.tree.hit_cache.shape_generation() != shape {
             self.tree.out_of_flow.kept_extents.forget_extents();
         }
@@ -230,6 +228,14 @@ impl RinchDocument {
                     self.tree.hit_cache.invalidate();
                     self.tree.invalidation.layout_epoch =
                         self.tree.invalidation.layout_epoch.wrapping_add(1);
+                }
+                // A restyle of a table cell took its `vertical-align` padding,
+                // and may have given it another.
+                if self.align_table_cells() {
+                    self.tree.hit_cache.invalidate();
+                    self.tree.invalidation.layout_epoch =
+                        self.tree.invalidation.layout_epoch.wrapping_add(1);
+                    crate::out_of_flow::replace_all(&mut self.tree);
                 }
                 // As in `resolve_text_only`: text no formatting context owns
                 // (a flex item's own) is cut off without reaching it (#3928).
@@ -550,6 +556,21 @@ impl RinchDocument {
         text_layout_cache.extend(std::mem::take(&mut self.tree.atomic.atomic_leaf_layouts));
         self.copy_cached_text_layouts(text_layout_cache);
 
+        // The boxes go where they are painted before the clamp below measures
+        // them (#3935): the content of a table cell by its `vertical-align`,
+        // and then the absolute boxes. One of those was placed from its
+        // ancestors' layouts as it was read back (#386), and some things on
+        // the way to its containing block are written later: where
+        // `build_ifc_layouts` put an atomic inline on its line, a cell's
+        // content just now, and the lines themselves, which are what an inline
+        // span's fragments (a containing block with no box of its own, #631)
+        // are measured in.
+        self.align_table_cells();
+        if self.tree.out_of_flow.abs_inline_cb_seen {
+            self.tree.out_of_flow.abs_late_moves = true;
+        }
+        crate::out_of_flow::replace_all(&mut self.tree);
+
         // Clamp scroll offsets to the valid range after layout. When a scroll
         // container shrinks (e.g., window resize makes max-height smaller) or
         // grows (content now fits), the old scroll offset may exceed the new
@@ -560,19 +581,9 @@ impl RinchDocument {
         // bottom-pinned text scroller snapped to 0 when text was appended).
         self.refresh_textarea_extents();
         self.clamp_scroll_offsets(true);
-        // An absolute box was placed from its ancestors' layouts as it was
-        // read back (#386), and two things on the way to its containing block
-        // have only now been written: where `build_ifc_layouts` put an atomic
-        // inline on its line, and the scroll offsets as clamped. Place again
-        // the ones that moves. (No box placed here is in any scroll range —
-        // `contributes_to_scrollable_overflow` — so the clamp above did not
-        // need this first.) A third: the lines themselves, which are what an
-        // inline span's fragments — a containing block with no box of its
-        // own, #631 — are measured in; a box resolved against one was read
-        // back before this layout's lines existed.
-        if self.tree.out_of_flow.abs_inline_cb_seen {
-            self.tree.out_of_flow.abs_late_moves = true;
-        }
+        // Again for a scroll offset the clamp moved, which an absolute box
+        // placed past that scroller has in its sum (`abs_late_moves`; nothing
+        // to do when none moved).
         crate::out_of_flow::replace_all(&mut self.tree);
 
         // Arm transitions now that the first layout has completed, so nothing

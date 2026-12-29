@@ -27,6 +27,7 @@ impl RinchApp {
             #[cfg(software_shell)]
             pixels_log: Default::default(),
             cursor_pos: None,
+            press_pointer: Default::default(),
             scrollbar_drag: None,
             range_drag: None,
             pending_drag: None,

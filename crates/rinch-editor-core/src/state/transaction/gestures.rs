@@ -30,9 +30,14 @@ impl Transaction {
             Some(stored) => stored.clone(),
             None if from == to => r.marks(),
             None => {
-                let end = self.doc.resolve(Pos(to));
-                let end = end.map_err(|e| StepError::new(e.to_string()))?;
-                let across = r.marks_across(&end).filter(|m| {
+                // `to` is resolved only if the marks depend on it. One past the
+                // document's end is otherwise refused by the replace, with the
+                // same error.
+                let across = r.marks_across_with(|| {
+                    let end = self.doc.resolve(Pos(to));
+                    end.map_err(|e| StepError::new(e.to_string()))
+                })?;
+                let across = across.filter(|m| {
                     // A break the command inserted carries no marks of its own, so
                     // it says nothing about the text it stands in.
                     let first = r.parent().content().maybe_child(r.index(r.depth()));

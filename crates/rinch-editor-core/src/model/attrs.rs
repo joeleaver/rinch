@@ -41,7 +41,10 @@ fn note_copied(_n: usize) {
 
 /// A single attribute value. Deliberately small and `Hash`/`Eq` so that [`Attrs`]
 /// — and therefore `Node`/`Mark` — can derive structural equality and hashing.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+///
+/// The order (by kind, then value) means nothing; it is there to list several marks of
+/// one type the same way everywhere.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum AttrValue {
     /// Explicit absence (distinct from "attribute not present").
     Null,
@@ -111,7 +114,7 @@ impl From<i64> for AttrValue {
 /// common case (most text nodes and many block nodes have no attrs). When
 /// non-empty, the inner `BTreeMap` is shared via `Rc`, so cloning an `Attrs`
 /// (and therefore a `Node`) is a refcount bump.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Attrs(Option<Rc<BTreeMap<Box<str>, AttrValue>>>);
 
 impl Attrs {

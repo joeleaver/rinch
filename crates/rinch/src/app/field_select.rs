@@ -268,7 +268,7 @@ impl RinchApp {
         let Some(g) = self.held_field_select() else {
             return false;
         };
-        let Some((x, y)) = self.cursor_pos else {
+        let Some((x, y)) = self.press_pointer_pos() else {
             return false;
         };
         let outside = self.doc.as_ref().is_some_and(|doc| {

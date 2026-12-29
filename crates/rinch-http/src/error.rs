@@ -25,13 +25,14 @@ use std::fmt;
 #[non_exhaustive]
 pub enum HttpError {
     /// A transport-level failure: DNS resolution, connection refused, TLS,
-    /// the built-in time limit of a request without a
-    /// [`timeout`](crate::Request::timeout), or (on web) a rejected fetch
-    /// promise.
+    /// a server that was not connected to or did not answer in the time a
+    /// request without a [`timeout`](crate::Request::timeout()) has, or (on
+    /// web) a rejected fetch promise.
     Network(String),
     /// The request could not be constructed (e.g. an invalid URL or header).
     InvalidRequest(String),
-    /// The response was received but its body could not be read/decoded.
+    /// The response was received but its body could not be read/decoded, or
+    /// stopped arriving.
     Body(String),
     /// The exchange was not over within [`Request::timeout`](crate::Request::timeout).
     TimedOut,

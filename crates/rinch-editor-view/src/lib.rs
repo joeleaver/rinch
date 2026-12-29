@@ -64,6 +64,12 @@ pub use rinch_core::dom::CaretAffinity;
 /// the [`EditorHandle`] collaboration methods.
 #[cfg(feature = "collaboration")]
 pub use rinch_editor_collab::{CollabError, OversizedTable, StickyAssoc, StickyLocation};
+/// What an app declares and sets a mark type of its own with
+/// ([`create_editor_with_schema`]), so it needs no dependency on `rinch-editor-core`.
+pub use rinch_editor_core::{
+    AttrValue, Attrs, Mark,
+    schema::{AttrSpec, MarkSpan, MarkSpec, MarkSpecBuilder, Schema, SchemaBuilder, SpanAttrs},
+};
 /// A parsed key chord ([`EditorHandle::bind_key`]'s syntax) and whether keys
 /// arrive under macOS's conventions — together, a toolbar tooltip's chord
 /// (`KeyBinding::parse("Mod-b")?.label(host_is_macos())`: `⌘B` or `Ctrl+B`).
@@ -80,7 +86,7 @@ use std::time::Duration;
 
 use rinch_core::dom::{NodeHandle, RenderScope};
 use rinch_editor_core::model::Fragment;
-use rinch_editor_core::{Node, Plugin, Schema, default_plugins};
+use rinch_editor_core::{Node, Plugin, default_plugins};
 
 /// Create an unmounted [`EditorHandle`] over a fresh (single empty paragraph)
 /// document — the factory for the declarative API (mirrors `create_render_surface`).
@@ -95,7 +101,16 @@ use rinch_editor_core::{Node, Plugin, Schema, default_plugins};
 /// (#2210), as in a Chrome `contenteditable`:
 /// [`EditorHandle::set_markdown_shortcuts`] turns them on.
 pub fn create_editor() -> EditorHandle {
-    let schema = Rc::new(Schema::starter_kit());
+    create_editor_with_schema(Rc::new(Schema::starter_kit()))
+}
+
+/// [`create_editor`] over an app's own schema: [`Schema::starter_kit_builder`] with node
+/// or mark types added to it. A schema that lacks what the editor starts with (`doc`
+/// holding a `paragraph`) panics here.
+///
+/// Every peer of a shared document must know the types the others write: a session that
+/// receives a mark type its schema lacks is refused loudly, as any unknown type is.
+pub fn create_editor_with_schema(schema: Rc<Schema>) -> EditorHandle {
     let empty = empty_doc(&schema);
     let handle = EditorHandle::unmounted(schema, empty, editor_plugins());
     spellcheck::watch_for_dictionaries(&handle);

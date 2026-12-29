@@ -257,9 +257,15 @@ class Audit(unittest.TestCase):
         for text in ('Path::new(env!("CARGO_MANIFEST_DIR"))',
                      'include_str!(concat!(env!( "CARGO_MANIFEST_DIR"), "/x"))',
                      'option_env!("CARGO_MANIFEST_DIR")',
-                     'env!("CARGO_MANIFEST_PATH")'):
+                     'env!("CARGO_MANIFEST_PATH")',
+                     'env!["CARGO_MANIFEST_DIR"]',
+                     'env! { r#"CARGO_MANIFEST_DIR"# }'):
             self.assertEqual(self.baked("\n" + text),
                              [f"crates/core/tests/zeta.rs:2: {text}"])
+
+    def test_a_baked_path_split_over_lines_is_refused(self):
+        self.assertEqual(self.baked('\n  env!(\n    // why\n    "CARGO_MANIFEST_DIR"\n  )'),
+                         ["crates/core/tests/zeta.rs:2: env!("])
 
     def test_run_time_lookups_and_comments_are_not_baked(self):
         self.assertEqual(self.baked('//! env!("CARGO_MANIFEST_DIR")\n'

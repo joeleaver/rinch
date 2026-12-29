@@ -332,6 +332,7 @@ impl RinchDocument {
             slot.base = slot.base.or(old.base);
             slot.shift = old.shift;
             slot.kids_shift = old.kids_shift;
+            slot.settled = old.settled;
             if old.under != slot.under {
                 self.tree.damage.paint_dirty_nodes.push(id);
             }

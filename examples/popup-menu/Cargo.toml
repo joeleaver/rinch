@@ -12,3 +12,7 @@ gpu = ["rinch/gpu"]
 
 [dependencies]
 rinch = { workspace = true, features = ["desktop"] }
+
+[dev-dependencies]
+# The popups' pixels, through `rinch::testing`.
+rinch = { workspace = true, features = ["desktop", "testing"] }
