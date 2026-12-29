@@ -207,3 +207,15 @@ fn the_release_tier_counts_match() {
         "-p rinch-dom --no-default-features --test it",
     );
 }
+
+/// Every GPU test of this program is run by one of the job's lines (#3899).
+#[cfg(target_os = "linux")]
+#[test]
+fn the_release_tier_runs_every_gpu_test() {
+    rinch_core::test_program::assert_release_tier_runs_gpu_tests(
+        ".",
+        "../../.github/workflows/release.yml",
+        &["-p rinch-dom --no-default-features --test it"],
+        &[],
+    );
+}

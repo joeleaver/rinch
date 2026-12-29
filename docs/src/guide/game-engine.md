@@ -525,6 +525,8 @@ guard rinch does not configure, and while rinch configures `gpu_submit_guard()` 
   it while you wait for the interface thread or for another thread that submits: rinch waits a
   quarter of a second for a guard, then configures anyway. Do not take it while you hold a mutex
   that one of your wgpu callbacks locks: rinch may be running that callback.
+- A wgpu callback must not wait for the interface thread, for the same reason: rinch may be
+  running it there.
 - You need none inside rinch's callbacks (`set_gpu_render_callback`, `on_frame_composited`).
 - **Without the guard** the app keeps running (before #3891 it panicked), but a window can keep
   showing its last frame for as long as other threads keep the queue busy, and wgpu can lose the
@@ -536,7 +538,9 @@ guard rinch does not configure, and while rinch configures `gpu_submit_guard()` 
 
 The guard is process-wide: it needs no window or device, and holds across a device's replacement.
 An app that configures surfaces of its own, or hosts rinch through the embed API, must keep its
-own submissions and configures apart.
+own submissions and configures apart. If it configures a surface on the shared device, it holds the
+guard meanwhile, which keeps rinch from configuring but not from submitting: that configure can
+still fail, and wgpu then loses callbacks of finished work, rinch's included.
 
 ### Sharing a High-Capability GPU Device
 

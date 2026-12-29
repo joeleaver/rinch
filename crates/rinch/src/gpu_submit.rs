@@ -20,7 +20,7 @@
 //! A failed configure also drops, uncalled, the callbacks (`map_async`,
 //! `on_submitted_work_done`) of the work that finished during its wait. Vello
 //! would wait for its own for good, so `call_finished` has them called
-//! before each try.
+//! before each try, however far behind the GPU is (#3901).
 //!
 //! In the browser wgpu's configure waits for nothing and cannot fail this
 //! way, and the page's main thread may not block: there is no gate there, and
@@ -31,6 +31,12 @@
 
 use std::marker::PhantomData;
 
+#[cfg(all(
+    test,
+    not(target_arch = "wasm32"),
+    any(feature = "gpu-renderer", feature = "android-gpu")
+))]
+mod backlog_tests;
 #[cfg(not(target_arch = "wasm32"))]
 mod gate;
 #[cfg(all(test, feature = "gpu-renderer", target_os = "linux"))]
@@ -170,21 +176,32 @@ mod configuring {
     /// without a guard. The window's thread waits meanwhile.
     const RETRY_FOR: Duration = Duration::from_millis(20);
 
-    /// How long [`call_finished`] waits for the work given to the GPU so far.
-    /// Configuring waits for that work anyway, without a limit: this one is
-    /// for an app's device that was destroyed before its life heard of it,
-    /// which calls nothing back; the next frame's poll reports the loss
-    /// (#3901).
-    const FINISH_LIMIT: Duration = Duration::from_millis(250);
+    /// Past this, [`configure`] has waited for the GPU long enough: it does
+    /// not begin another wait for what unguarded threads gave it meanwhile.
+    const WAITED_LONG: Duration = Duration::from_millis(250);
+
+    /// How often a wait for the GPU asks anew: see [`call_finished`].
+    const ASK_AGAIN_EVERY: Duration = Duration::from_millis(5);
+
+    /// The last resort against a wait without an end: a GPU that hangs and a
+    /// driver that does not say so, or a wgpu that keeps a callback. Longer
+    /// than drivers take to reset a hung GPU (Windows 2 s, Linux about 10).
+    const GIVE_UP: Duration = Duration::from_secs(30);
 
     /// Configure `surface` for `config` on `device`, whose life and queue
     /// these are, while no guarded thread submits. Any error but the one
     /// below is reported as `Surface::configure` reports it (an error scope
     /// of the caller's, or the device's error handler).
     ///
-    /// `false`: threads that submit without a guard kept the queue busy. The
-    /// surface is as it was, not at `config`, so no frame may be acquired
-    /// from it until a later call answers `true`.
+    /// It waits for the GPU to finish what it was given, as wgpu's own
+    /// configure does. It looks every 2 ms or more often, so it can end that
+    /// much later, and can miss a shorter gap between two unguarded submissions.
+    ///
+    /// `false`: other threads kept the queue busy without a guard, or kept
+    /// losing this one's callbacks with failing configures of their own, or
+    /// the GPU did not finish in [`GIVE_UP`]. The surface is as it was, not at
+    /// `config`, so no frame may be acquired from it until a later call
+    /// answers `true`.
     #[must_use = "an unconfigured surface must not be asked for a frame"]
     pub(crate) fn configure(
         life: &DeviceLife,
@@ -194,21 +211,95 @@ mod configuring {
         config: &SurfaceConfiguration,
     ) -> bool {
         let _alone = GATE.configure();
-        let give_up = Instant::now() + RETRY_FOR;
-        loop {
-            call_finished(life, queue);
-            if configured(surface, device, config) {
-                return true;
+        let configured = configure_behind(&WgpuQueue {
+            life,
+            surface,
+            device,
+            queue,
+            config,
+        });
+        if !configured {
+            static WARNED: AtomicBool = AtomicBool::new(false);
+            if !WARNED.swap(true, Ordering::Relaxed) {
+                tracing::warn!(
+                    "a window's surface cannot be configured while another thread keeps \
+                     submitting to the shared GPU queue, or configuring a surface on it; \
+                     its frames wait. Hold rinch::gpu_submit_guard() around those calls"
+                );
             }
-            if Instant::now() >= give_up {
-                static WARNED: AtomicBool = AtomicBool::new(false);
-                if !WARNED.swap(true, Ordering::Relaxed) {
-                    tracing::warn!(
-                        "a window's surface cannot be configured while another thread keeps \
-                         submitting to the shared GPU queue; its frames wait. Hold \
-                         rinch::gpu_submit_guard() around those submits"
+        }
+        configured
+    }
+
+    /// What [`configure_behind`] asks of wgpu, so that a test can stand in
+    /// for a GPU that is far behind (`backlog_tests.rs`).
+    pub(super) trait Backlog {
+        /// Have `call` called once the work given to the GPU so far is done.
+        /// Another thread's failing configure may drop it uncalled instead.
+        fn when_done(&self, call: Box<dyn FnOnce() + Send>);
+        /// Have the callbacks of finished work called.
+        fn call_back(&self);
+        /// Whether the device is known to be lost.
+        fn is_lost(&self) -> bool;
+        /// [`device_is_gone`].
+        fn is_gone(&self) -> bool;
+        /// [`configured`].
+        fn configured(&self) -> bool;
+    }
+
+    struct WgpuQueue<'a> {
+        life: &'a DeviceLife,
+        surface: &'a Surface<'a>,
+        device: &'a Device,
+        queue: &'a Queue,
+        config: &'a SurfaceConfiguration,
+    }
+
+    impl Backlog for WgpuQueue<'_> {
+        fn when_done(&self, call: Box<dyn FnOnce() + Send>) {
+            self.queue.on_submitted_work_done(call);
+        }
+
+        /// Not with `Device::poll`, which panics when it is the first to
+        /// learn that the device is lost: a submission also calls them, and
+        /// tells the device-lost callback instead.
+        fn call_back(&self) {
+            self.queue.submit([]);
+        }
+
+        fn is_lost(&self) -> bool {
+            self.life.is_lost()
+        }
+
+        fn is_gone(&self) -> bool {
+            device_is_gone(self.device)
+        }
+
+        fn configured(&self) -> bool {
+            configured(self.surface, self.device, self.config)
+        }
+    }
+
+    /// [`configure`], once no guarded thread submits.
+    pub(super) fn configure_behind(gpu: &impl Backlog) -> bool {
+        let start = Instant::now();
+        loop {
+            if !call_finished(gpu, GIVE_UP) {
+                if start.elapsed() >= GIVE_UP {
+                    tracing::error!(
+                        "the GPU has not finished its work in {GIVE_UP:?}; a window's \
+                         surface is not configured, and its frames wait"
                     );
                 }
+                return false;
+            }
+            // After a long wait, only if that emptied the queue: wgpu would
+            // wait as long again for work given meanwhile, and then fail.
+            let idle = start.elapsed() < WAITED_LONG || call_finished(gpu, RETRY_FOR);
+            if idle && gpu.configured() {
+                return true;
+            }
+            if start.elapsed() >= RETRY_FOR {
                 return false;
             }
         }
@@ -250,24 +341,114 @@ mod configuring {
         false
     }
 
+    /// What became of the callbacks one [`call_finished`] gave to wgpu.
+    #[derive(Default)]
+    struct Answers {
+        called: AtomicBool,
+        dropped: AtomicBool,
+    }
+
+    /// Such a callback: it also tells when it is dropped uncalled.
+    struct Ask(Arc<Answers>);
+
+    impl Ask {
+        fn answer(self) {
+            self.0.called.store(true, Ordering::Release);
+        }
+    }
+
+    impl Drop for Ask {
+        fn drop(&mut self) {
+            self.0.dropped.store(true, Ordering::Release);
+        }
+    }
+
     /// Wait for the work given to the GPU so far and have wgpu call its
-    /// callbacks. Not with `Device::poll`, which panics when it is the first
-    /// to learn that the device is lost: a submission also calls them, and
-    /// tells the device-lost callback instead.
-    fn call_finished(life: &DeviceLife, queue: &Queue) {
-        if life.is_lost() {
-            return;
+    /// callbacks. `false`: that was not seen within `limit`. On a lost
+    /// device there is nothing to wait for (`true`).
+    ///
+    /// It gives wgpu a callback of its own, but another thread that polls,
+    /// submits or configures may take that one, with all others that are due:
+    ///
+    /// - A configure that then fails drops them. That is no promise that the
+    ///   work was finished, so this asks again. A thread that does it time
+    ///   after time is given up on after [`WAITED_LONG`].
+    /// - A poll calls them in turn, and one before ours may take its time, or
+    ///   wait for this very thread. So this also asks anew every
+    ///   [`ASK_AGAIN_EVERY`]. wgpu hands out callbacks in the order of their
+    ///   work: any answer says that the earlier ones are out of its hands,
+    ///   where a failing configure can no longer lose them.
+    fn call_finished(gpu: &impl Backlog, limit: Duration) -> bool {
+        if gpu.is_lost() {
+            return true;
         }
-        let finished = Arc::new(AtomicBool::new(false));
-        let seen = finished.clone();
-        queue.on_submitted_work_done(move || seen.store(true, Ordering::Release));
-        let give_up = Instant::now() + FINISH_LIMIT;
+        let answers = Arc::new(Answers::default());
+        let ask = || {
+            let ask = Ask(answers.clone());
+            gpu.when_done(Box::new(move || ask.answer()));
+        };
+        ask();
+        let start = Instant::now();
+        let mut ask_again = ASK_AGAIN_EVERY;
+        let mut first_dropped = None;
         loop {
-            queue.submit([]);
-            if finished.load(Ordering::Acquire) || life.is_lost() || Instant::now() >= give_up {
-                return;
+            gpu.call_back();
+            // `dropped` first: an answered one is dropped too, after that.
+            let dropped = answers.dropped.swap(false, Ordering::AcqRel);
+            if answers.called.load(Ordering::Acquire) || gpu.is_lost() {
+                return true;
             }
-            std::thread::sleep(Duration::from_micros(100));
+            let waited = start.elapsed();
+            if waited >= limit {
+                return false;
+            }
+            if dropped {
+                first_dropped.get_or_insert(waited);
+            }
+            if first_dropped.is_some_and(|at| waited - at >= WAITED_LONG) {
+                return false;
+            }
+            if waited >= ask_again {
+                if gpu.is_gone() {
+                    return true;
+                }
+                ask_again = waited + ASK_AGAIN_EVERY;
+                ask();
+            } else if dropped {
+                ask();
+            }
+            // Each turn is a submission too: fewer of them in a long wait.
+            std::thread::sleep(
+                (waited / 20).clamp(Duration::from_micros(100), Duration::from_millis(2)),
+            );
         }
+    }
+
+    /// Whether `device` was lost or destroyed, also when nobody told its life
+    /// (an app's own device): it then calls nothing back any more.
+    ///
+    /// wgpu has no call that asks. But it refuses to map a buffer of such a
+    /// device at once, inside `map_async`, and otherwise answers no earlier
+    /// than the next submission or poll. The buffer is a new one each time:
+    /// unmapping one to use it again would race with another thread's poll.
+    pub(super) fn device_is_gone(device: &Device) -> bool {
+        // A buffer made on a lost device is an invalid one, and using that is
+        // a validation error; having no memory for it says nothing.
+        let no_memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+        let invalid = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("rinch: is the device there"),
+            size: 4,
+            usage: wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let refused = Arc::new(AtomicBool::new(false));
+        let seen = refused.clone();
+        buffer.map_async(wgpu::MapMode::Read, .., move |mapped| {
+            seen.store(mapped.is_err(), Ordering::Release);
+        });
+        let refused = refused.load(Ordering::Acquire);
+        drop(pollster::block_on(invalid.pop()));
+        pollster::block_on(no_memory.pop()).is_none() && refused
     }
 }

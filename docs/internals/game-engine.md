@@ -392,12 +392,28 @@ the new size, so no frame may be acquired until a configure succeeds. Everything
   its loop retries anyway. Opening a window does not fail for it either.
 - A failed configure drops, uncalled, the callbacks of work that finished in its wait, Vello's
   counter readbacks among them. `call_finished` has them called first, by submitting nothing until
-  the queue's earlier work is done (`Device::poll` would panic on a loss). It waits
-  250 ms at most: a destroyed device whose loss rinch has not heard of yet calls nothing back.
+  the queue's earlier work is done (`Device::poll` would panic on a loss), however long that takes:
+  wgpu's configure waits for the same work, so the thread is held for about as long (it looks every
+  2 ms or more often, and can miss a shorter gap between unguarded submissions). (Until #3901 it gave up
+  after 250 ms, and a GPU further behind than that lost the callbacks.) A destroyed device whose loss
+  rinch has not heard of calls nothing back: every 5 ms `device_is_gone` asks, by mapping a buffer,
+  which wgpu refuses at once on such a device. When the wait took over 250 ms and unguarded threads
+  submitted meanwhile, `configure` answers `false` instead of waiting for their work too.
+  The wait's own callback can be taken by another thread. A failing configure there drops it: the
+  wait notices (`Ask`'s `Drop`) and asks again, and answers `false` when that goes on for 250 ms. A
+  poll there may be stuck in an earlier callback, so the wait asks anew every 5 ms: any later answer
+  shows that wgpu has handed out the earlier callbacks. As a last resort it logs an error and
+  answers `false` after 30 s (`GIVE_UP`): nothing is lost by that, but the window's thread was held
+  so long and its next frame tries again.
+  What can still be lost is the callbacks of unguarded work submitted during wgpu's own wait.
+  Tested against a model of the queue (`gpu_submit/backlog_tests.rs`): lavapipe blocks a submitter
+  while an earlier submission is pending, so it is never behind.
 - *No deadlock:* a thread's own holds never keep it waiting (a guard in a guard, a configure under
   a guard, a guard in a callback wgpu runs while configuring); a thread waiting to configure does
   not hold up another configure with its guards; a waiting configure goes before new guards; and
-  each wait is bounded (250 ms for a configure, 1 s for a guard).
+  each wait at the gate is bounded (250 ms for a configure, 1 s for a guard). The wait for the GPU
+  that follows lasts as long as its work does: up to 30 s in `call_finished`, and without a limit
+  inside wgpu's own configure.
 - *rinch's own submits* use `gpu_submit::submit`, and Vello's (`DeviceLife::render`), the app's GPU
   render callback and `on_frame_composited` handlers run under a guard, so nothing assumes that
   configuring and submitting share a thread. `queue.present` is not under it. A test

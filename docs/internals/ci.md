@@ -791,12 +791,21 @@ cannot parse and on a line for a build no program checks (a new one calls it and
 and rinch-dom's under the `--no-default-features` build its fixtures need, so it runs in the
 `feature-gated-2` shard. **A GPU fixture gated on any further feature** would make the listing
 differ between the job's build (`gpu,video`) and the PR's: gate it on `gpu-renderer` alone.
-A GPU test that **no** line selects changes no count, so nothing reports it: put it where a
-line's filter reaches it, or give it a line. Only the `gpu_*` modules of `tests/it/` are
-checked for that (below).
+A GPU test that **no** line selects changes no count, so `the_release_tier_runs_every_gpu_test`,
+beside each of those, looks for one (#3899): every `#[ignore]`d test with `gpu` in its path or `GPU`
+in its reason (write `#[ignore = "needs a GPU adapter"]`) is run by a line or named in that call's
+`left_out` list, for the probes that only print and the tests that need more than an adapter. When
+it came, six of rinch-dom's SVG tests ran nowhere. It takes the reasons from a run of the program
+that asks for its ignored tests by name without `--ignored`, which runs none of them. An
+`#[ignore]`d GPU test with neither mark is not seen.
 What a PR cannot see is another PR: two that each add a test and write the same new count
 merge cleanly and are one short together. The landing run on `develop` fails on that, before
 a promotion.
+
+**`vp8-bindings` has a `run <count>` line too**, checked by the same test in rinch-rtc's library
+(`src/release_tier_tests.rs`, in the `feature-gated-2` shard's rinch-rtc line, the one that builds
+VP8 per PR). That line builds with `media`, the job with `media-cisco-openh264`: a VP8 test gated on
+either would make the listings differ, so gate it on `media-vp8` alone.
 
 **A new `gpu_*` module of `crates/rinch/tests/it/` needs its
 own `run` line there**: the job names each module, and nothing else runs an

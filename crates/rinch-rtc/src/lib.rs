@@ -206,5 +206,7 @@ pub struct ChannelSettings {
     pub negotiated: bool,
 }
 
+#[cfg(all(test, feature = "media-vp8", target_os = "linux"))]
+mod release_tier_tests;
 #[cfg(test)]
 mod tests;
