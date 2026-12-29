@@ -8,6 +8,7 @@
 
 use std::sync::PoisonError;
 use std::sync::atomic::Ordering;
+use std::sync::mpsc::TryRecvError;
 
 use super::MpvPlayer;
 use crate::native::events::MpvUpdate;
@@ -84,13 +85,20 @@ impl MpvPlayer {
     /// Discard what is still reported of a source that failed. False once mpv
     /// opens another by itself: the next of a trusted player's playlist.
     pub(super) fn discard_reports(&self) -> bool {
-        while let Ok(update) = self.update_rx.try_recv() {
-            if self.untrusted.is_none() && matches!(update, MpvUpdate::FileLoaded { .. }) {
-                self.apply(update);
-                return false;
+        loop {
+            match self.update_rx.try_recv() {
+                Ok(update @ MpvUpdate::FileLoaded { .. }) if self.untrusted.is_none() => {
+                    self.apply(update);
+                    return false;
+                }
+                Ok(_) => {}
+                Err(TryRecvError::Empty) => return true,
+                Err(TryRecvError::Disconnected) => {
+                    self.running.store(false, Ordering::Release);
+                    return true;
+                }
             }
         }
-        true
     }
 
     /// The event thread is gone: the player was cleaned up, the core shut
@@ -98,7 +106,7 @@ impl MpvPlayer {
     /// or the source's outcome, any more.
     pub(super) fn reports_are_over(&self) {
         self.forget_seek();
-        if !self.running.load(Ordering::Acquire) {
+        if !self.running.swap(false, Ordering::AcqRel) {
             return; // cleaned up
         }
         if self.is_at_unread_end() {
@@ -136,8 +144,11 @@ impl MpvPlayer {
             Stage::Ended if state == Some(PlaybackState::Ended) => return Polling::Done,
             Stage::Failed(_) if matches!(state, Some(PlaybackState::Error(_))) => {
                 // A trusted player's playlist may have more in it, unless mpv is
-                // idle, or has shut down and says nothing.
-                return match self.untrusted.is_none() && self.says("idle-active", "no") {
+                // idle. (One that has shut down still says it is not.)
+                let goes_on = self.untrusted.is_none()
+                    && self.running.load(Ordering::Acquire)
+                    && self.says("idle-active", "no");
+                return match goes_on {
                     true => Polling::WhilePlaying,
                     false => Polling::Done,
                 };

@@ -57,7 +57,8 @@ pub struct MpvPlayer {
     update_rx: mpsc::Receiver<MpvUpdate>,
     /// Signal references for applying updates on the main thread.
     pub(super) signals: PlayerSignals,
-    /// Cleared to stop the event thread.
+    /// Whether there is an event thread: cleared to stop it, and once it is
+    /// found gone.
     running: Arc<AtomicBool>,
     /// How far the source is.
     stage: RefCell<Stage>,

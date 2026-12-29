@@ -49,7 +49,7 @@ impl MpvPlayer {
     /// file. Without it, no event could be told to be about this file rather
     /// than the last: none would be taken, and it would neither play nor be
     /// refused. So it is an error (#3123).
-    pub(super) fn take_entry(&self, entry: Option<i64>) -> Result<(), VideoError> {
+    pub(in crate::native) fn take_entry(&self, entry: Option<i64>) -> Result<(), VideoError> {
         let Some(untrusted) = &self.untrusted else {
             return Err(VideoError::Source("not an untrusted player".into()));
         };

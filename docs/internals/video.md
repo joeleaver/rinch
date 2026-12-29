@@ -56,7 +56,8 @@ the stage:
   `eof-reached`. A poll between the two that answered `Done` left the player
   `Paused` for good, in a decoder process as in the app's.
 - A trusted player that failed is `Done` once mpv is idle: until then its
-  playlist may go on.
+  playlist may go on. An mpv that has shut down still says it is not idle, so
+  one without an event thread is `Done` too.
 
 **`play()` never only unpauses at the end.** mpv would pause itself again, and
 as `eof-reached` did not change, report no second end: the player said
