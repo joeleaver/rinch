@@ -179,7 +179,19 @@ impl RinchContext {
     /// including the focused editor's caret blink: an event-driven host should
     /// call `update` again at [`next_wake`](RinchContext::next_wake) even with
     /// no input.
+    ///
+    /// It may be called from a timer, a task, an event handler or inside a
+    /// [`batch`](rinch_core::batch) of your own, and does there what it does in
+    /// your main loop (#3962): the batch so far ends, so the frame shows its
+    /// writes and its effects run now, and what the batch writes afterwards is
+    /// batched again. (Not in an effect's body or a memo's computation while a
+    /// batch is open: effects cannot run there, and wait for the batch.)
     pub fn update(&mut self, events: &[PlatformEvent]) -> Vec<AppAction> {
+        rinch_core::reactive::outside_batch(|| self.run_update(events))
+    }
+
+    /// [`Self::update`], with no batch open.
+    fn run_update(&mut self, events: &[PlatformEvent]) -> Vec<AppAction> {
         let _in_context = rinch_core::worker_loop::InContext::new();
         let mut all_actions = Vec::new();
 

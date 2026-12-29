@@ -2153,7 +2153,7 @@ PlatformEvent::Resized { width: 1920, height: 1080 }
 | Method | Description |
 |--------|-------------|
 | `new(config, component)` | Create and mount a rinch UI |
-| `update(&events) -> Vec<AppAction>` | Process events, update layout, return actions |
+| `update(&events) -> Vec<AppAction>` | Process events, update layout, return actions. The same from a loop, a timer, a task or a handler: see [Event handlers run as batches](./reactivity.md#event-handlers-run-as-batches) |
 | `scene() -> &Scene` | Get the Vello scene (lazy rebuild). Draws no host texture |
 | `scene_with_textures(device, queue, &mut vello, &mut images) -> &Scene` | `scene()` with the host textures drawn, for a host rendering with its own Vello (one `HostTextureImages` per Vello renderer) — see [Showing the host's own GPU textures](#showing-the-hosts-own-gpu-textures) |
 | `register_texture(name, &texture)` / `register_texture_with(name, &texture, options)` | Show a host-owned texture in every `data-host-texture="<name>"` element (`HostTexture` component); again under the name replaces it. `Err(HostTextureError)` for an unsupported format or usage |

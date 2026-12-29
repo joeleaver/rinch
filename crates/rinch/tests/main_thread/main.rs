@@ -83,6 +83,8 @@ mod embed_tab_regression_548_review;
 ))]
 mod embed_title_tooltip_review_1652;
 #[cfg(any(feature = "gpu-renderer", feature = "embed"))]
+mod embed_update_in_batch_3962;
+#[cfg(any(feature = "gpu-renderer", feature = "embed"))]
 mod embed_wants_keyboard_node_focus;
 #[cfg(any(feature = "gpu-renderer", feature = "embed"))]
 mod embed_wheel_glide_2287;
