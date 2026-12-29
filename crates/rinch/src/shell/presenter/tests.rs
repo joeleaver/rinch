@@ -1,6 +1,5 @@
 //! #3894, stage P1: what is painted and what is presented are apart.
 
-use std::path::Path;
 use std::sync::Arc;
 
 use peniko::kurbo::{Affine, Rect};
@@ -26,7 +25,7 @@ fn only_the_presenter_touches_a_windows_surface() {
         "queue.present(",
         "queue().present(",
     ];
-    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let src = rinch_core::test_program::manifest_dir().join("src");
     let mut files = Vec::new();
     crate::device_life::sources(&src, &mut files);
     let (mut strays, mut here) = (Vec::new(), [0; CALLS.len()]);

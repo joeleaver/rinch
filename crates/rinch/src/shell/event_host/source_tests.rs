@@ -75,7 +75,7 @@ fn sources(dir: &Path, into: &mut Vec<PathBuf>) {
 
 /// The text of every file the rule is for.
 pub(super) fn covered_sources() -> Vec<String> {
-    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let src = rinch_core::test_program::manifest_dir().join("src");
     let mut files = Vec::new();
     sources(&src, &mut files);
     files.retain(|file| is_covered(file.strip_prefix(&src).unwrap()));
@@ -86,7 +86,7 @@ pub(super) fn covered_sources() -> Vec<String> {
 
 #[test]
 fn no_platform_cast_is_left_outside_the_seam() {
-    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let src = rinch_core::test_program::manifest_dir().join("src");
     let mut files = Vec::new();
     sources(&src, &mut files);
     let mut found = Vec::new();

@@ -44,8 +44,8 @@ const BUILDS: [&str; 5] = [
 /// as that build: put it under the `cfg` the tests themselves have.
 ///
 /// `workflow` is the workflow file, relative to the package's directory. Pass
-/// `env!("CARGO_MANIFEST_DIR")` for `manifest_dir`; the variable `cargo test`
-/// sets is preferred to it, as in
+/// `"."` for `manifest_dir`; the variable `cargo test` sets is preferred to
+/// it, as in
 /// [`assert_every_file_is_a_module`](super::assert_every_file_is_a_module).
 ///
 /// # Panics

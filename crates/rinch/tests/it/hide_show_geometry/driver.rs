@@ -15,7 +15,7 @@ pub(super) fn probe_binary() -> PathBuf {
         .expect("a test binary lives in <target>/<profile>/deps/");
     // A `build.build-dir` of its own holds the test binary but not the probe.
     let target = std::env::var_os("CARGO_TARGET_DIR").map_or_else(
-        || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target"),
+        || rinch_core::test_program::manifest_dir().join("../../target"),
         PathBuf::from,
     );
     let profile = profile_dir

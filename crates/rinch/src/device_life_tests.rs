@@ -1,15 +1,13 @@
 //! [`super::DeviceLife`]: every poll goes through it, and none reaches a lost
 //! device.
 
-use std::path::Path;
-
 use super::sources;
 
 /// A poll, or a Vello call that polls, outside this file would not ask
 /// whether the device is lost.
 #[test]
 fn every_poll_goes_through_the_device_life() {
-    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let src = rinch_core::test_program::manifest_dir().join("src");
     let mut files = Vec::new();
     sources(&src, &mut files);
     assert!(

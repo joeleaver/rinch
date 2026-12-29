@@ -53,9 +53,9 @@ pub fn compile_with(dir: &Path, name: &str, source: &str, args: &[&str]) -> Path
         std::env::consts::DLL_PREFIX,
         std::env::consts::DLL_SUFFIX
     ));
-    // In the crate's folder, where the pinned toolchain is the one used.
+    // Run where cargo runs a test, in the crate's folder: the pinned toolchain
+    // is the one used there.
     let output = Command::new(std::env::var_os("RUSTC").unwrap_or("rustc".into()))
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
         .args(["--edition=2021", "--crate-type=cdylib", "-o"])
         .arg(&library)
         .arg(&file)

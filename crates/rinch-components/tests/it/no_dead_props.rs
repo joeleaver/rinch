@@ -253,15 +253,7 @@ fn module_sources(src_dir: &Path) -> Vec<Vec<PathBuf>> {
 
 /// Every `<Struct>::<field>` in this crate that no impl of `<Struct>` reads.
 fn unread_props() -> BTreeSet<String> {
-    // The run-time `CARGO_MANIFEST_DIR`, which `cargo test` sets for the test
-    // process, before the one baked in at compile time: a shared target dir can
-    // hand this test the binary a since-deleted git worktree built, and the
-    // baked path would still point into that worktree (#275). The baked one is
-    // only the fallback for running this binary by hand.
-    let manifest_dir = std::env::var_os("CARGO_MANIFEST_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")));
-    let src_dir = manifest_dir.join("src");
+    let src_dir = rinch_core::test_program::manifest_dir().join("src");
     let mut unread = BTreeSet::new();
     let mut components_seen = 0usize;
 
