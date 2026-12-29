@@ -95,6 +95,10 @@ pub(crate) fn read_only_selection_outsets(node: &Node) -> [f32; 4] {
     let Some(layout) = node.text_layout.as_ref() else {
         return o;
     };
+    let selected = read_only_selection(node);
+    if selected.is_empty() {
+        return o;
+    }
     // Where the highlight is painted: moved by the box's scroll (#1707).
     let (ox, oy) = super::ifc_root_content_origin(node);
     let (ox, oy) = (
@@ -102,7 +106,7 @@ pub(crate) fn read_only_selection_outsets(node: &Node) -> [f32; 4] {
         oy - node.scroll_offset.1 as f32,
     );
     let (w, h) = (node.layout.width, node.layout.height);
-    for (left, top, width, height) in read_only_selection(node)
+    for (left, top, width, height) in selected
         .into_iter()
         .flat_map(|(a, b)| crate::text_query::selection_rects_for_inline(layout, a, b))
     {
@@ -134,8 +138,8 @@ pub(super) fn paint_text_selection_highlight(
     };
     for (a, b) in read_only_selection(node) {
         // Where the text is drawn: moved by a relative inline element (#1425).
-        // Its `<img>`s are tinted over, after they are drawn
-        // ([`selected_image_tints`], #3853).
+        // Its `<img>`s tint themselves as they are drawn
+        // ([`selected_image_tint`], #3853).
         paint_selection_rects(
             painter,
             transform,
@@ -147,20 +151,75 @@ pub(super) fn paint_text_selection_highlight(
     }
 }
 
-/// The tint over each `<img>` IFC root `node`'s read-only selection holds
-/// (#3853): `(id, rect)`, layout-local, for [`paint_selection_rects`] to draw
-/// over the image once it is drawn ([`crate::text_query::selected_image_rects`]).
-/// Empty when it holds none, or when the layout has no image to ask about.
-pub(super) fn selected_image_tints(
+/// How far up and down `node`'s selection tint reaches when it is an `<img>`
+/// its IFC root's read-only selection holds (#3853), in CSS px from the top of
+/// its border box ([`crate::text_query::selected_image_stretch`]); `None` for
+/// any other node. `get` looks a node up. The image paints the tint and counts
+/// it as its own ink.
+#[inline]
+pub(crate) fn selected_image_tint<'a>(
     node: &Node,
-    layout: &crate::node::InlineLayout,
-) -> Vec<(u64, (f32, f32, f32, f32))> {
+    get: impl Fn(crate::node::RawNodeId) -> Option<&'a Node>,
+) -> Option<(f32, f32)> {
+    // Nearly every box is on no line: asked before its tag is compared.
+    let root = node.ifc_root?;
+    if node.tag() != Some("img") {
+        return None;
+    }
+    image_tint_in(node, get(root)?)
+}
+
+/// [`selected_image_tint`] of the `<img>` `node`, on a line of `root`.
+fn image_tint_in(node: &Node, root: &Node) -> Option<(f32, f32)> {
+    let selected = read_only_selection(root);
+    if selected.is_empty() {
+        return None;
+    }
+    crate::text_query::selected_image_stretch(
+        root.text_layout.as_ref()?,
+        &selected,
+        node.id,
+        node.layout.y,
+        node.layout.height,
+    )
+}
+
+/// The `<img>`s of IFC root `root` whose selection tint is not the one the
+/// last paint drew ([`PaintDamage::painted_image_tints`](crate::PaintDamage)):
+/// gained, lost, or on a line box that changed. Each is damage of its own: it
+/// may be drawn far from its root (#3866).
+pub(crate) fn changed_image_tints(
+    tree: &crate::node::NodeTree,
+    root: crate::node::RawNodeId,
+) -> Vec<crate::node::RawNodeId> {
+    let Some(node) = tree.nodes.get(root) else {
+        return Vec::new();
+    };
+    let Some(layout) = node.text_layout.as_ref() else {
+        return Vec::new();
+    };
     if layout.image_boxes.is_empty() {
         return Vec::new();
     }
-    read_only_selection(node)
-        .into_iter()
-        .flat_map(|(a, b)| crate::text_query::selected_image_rects(layout, a, b))
+    let selected = read_only_selection(node);
+    let painted = &tree.damage.painted_image_tints;
+    if selected.is_empty() && painted.is_empty() {
+        return Vec::new();
+    }
+    layout
+        .image_boxes
+        .iter()
+        .copied()
+        .filter(|&id| {
+            let now = tree
+                .get_live(id)
+                .filter(|_| !selected.is_empty())
+                .and_then(|n| {
+                    let (y, h) = (n.layout.y, n.layout.height);
+                    crate::text_query::selected_image_stretch(layout, &selected, id, y, h)
+                });
+            now != painted.get(&id).copied()
+        })
         .collect()
 }
 
@@ -268,8 +327,11 @@ impl crate::RinchDocument {
             }
         }
         // The highlight is painted from these attributes on the IFC root, so
-        // the root is the damage.
+        // the root is the damage — and each `<img>` whose tint changed.
         self.tree.mark_paint_dirty(node);
+        for img in changed_image_tints(&self.tree, node) {
+            self.tree.mark_paint_dirty(img);
+        }
         self.tree
             .perf
             .bump(crate::perf::Counter::ReadOnlySelectionWrites);

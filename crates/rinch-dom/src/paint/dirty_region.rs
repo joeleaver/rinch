@@ -45,11 +45,10 @@ pub const FULL_REPAINT_FRACTION: f64 = 0.5;
 /// walked the same way, whatever its `position` (`reorders_subtree`, #1384):
 /// starting or ending a stacking context, becoming a positioned layer, or a
 /// new `z-index` reorders what its subtree paints against the boxes around
-/// it, wherever the subtree reaches. Those rects are clipped as an absolute
-/// box at the node would be when something under it is absolute against a
-/// box above it (`subtree_has_escaping_absolute`), and the frame repaints in
-/// full when an absolute under it escapes a clipper at or below the node
-/// (`subtree_has_partially_escaping_absolute`), which the reach cannot hold.
+/// it, wherever the subtree reaches. So does a new `opacity`, `filter` or mask,
+/// which composites the subtree anew. A `fixed` box in it, and an absolute one
+/// that the clips in or around it may not cut, is named at its own place under
+/// its own clips instead (`recomposited::add_groups`).
 ///
 /// Once the region reaches [`FULL_REPAINT_FRACTION`] of the surface the answer
 /// is the whole surface, and nothing further is measured.
@@ -143,6 +142,7 @@ pub fn compute_damage_attributed(
 
 /// The rects the node just measured named, with the node that paints them,
 /// into `by_node` when [`compute_damage_attributed`] asks.
+#[inline]
 pub(super) fn record_named(
     by_node: Option<&mut Vec<NodeDamage>>,
     tree: &NodeTree,
@@ -250,7 +250,8 @@ pub(super) fn painted_rect_with(
     let painted = node.painted.as_ref()?;
     let pw = node.prev_layout.width as f64 * scale;
     let ph = node.prev_layout.height as f64 * scale;
-    if pw <= 0.0 || ph <= 0.0 {
+    // A box of no area draws nothing of its own but its text, past it.
+    if (pw <= 0.0 || ph <= 0.0) && !(painted.lines_past_box && painted.ink != [0.0; 4]) {
         return None;
     }
     let (px, py, pt) = position_and_transform_in(tree, node_id, scale, Frame::Painted);
@@ -275,6 +276,10 @@ impl Outsets {
         right: 0.0,
         bottom: 0.0,
     };
+
+    pub(super) fn is_zero(&self) -> bool {
+        [self.left, self.top, self.right, self.bottom] == [0.0; 4]
+    }
 
     pub(super) fn from_css(o: [f32; 4], scale: f64) -> Self {
         Self {

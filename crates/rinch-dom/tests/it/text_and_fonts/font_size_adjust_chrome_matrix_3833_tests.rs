@@ -17,7 +17,8 @@
 //! moves one says which way. Before #3833 and #3834 the drawn sizes matched
 //! in 423, 441, 266 and 440 cases (`ch-width` and `ex-height` under `auto`,
 //! then under `none`), and the units were read at the drawn size: 1960 of
-//! the 5292 `10ch`, `10ex` and `10cap` widths were Chrome's, 5289 since.
+//! the 5292 `10ch`, `10ex` and `10cap` widths were Chrome's, 5289 since
+//! and 5286 since #3864.
 
 use parley::fontique::{Blob, FontInfoOverride, FontStyle, FontWeight, FontWidth};
 use parley::style::FontSizeAdjust;
@@ -81,8 +82,11 @@ fn drawn_sizes_are_chromes() {
         let used = adjust.used_size(&data, synthesis, &[], c.size, 1.0, c.optical == "auto");
         exact[group(&c)] += usize::from((used.size * 64.0) as i64 == c.chrome[0]);
     }
-    // The one left is 16px `ex-height 0.49375` under `none`, 1/64 px over.
-    assert_eq!(exact, [441, 441, 441, 440]);
+    // The two left are 12px `0.7` and 16px `0.525`, 1/64 px under. Before
+    // #3864 the one left was 16px `0.49375` under `none`, 1/64 px over, but
+    // `from-font` changed about 1 size in 170: an aspect is now read as the
+    // unit is (`units * (size / upem)`), which no size moves under.
+    assert_eq!(exact, [441, 439, 441, 441]);
 }
 
 /// `10ch`, `10ex` and `10cap` in rinch, by [`group`], that are exactly
@@ -144,17 +148,20 @@ fn units_are_chromes() {
     }
     assert_eq!(
         exact,
-        [[441; 3], [441; 3], [441; 3], [440; 3]],
+        [[441; 3], [439; 3], [441; 3], [441; 3]],
         "missed: {missed:#?}"
     );
-    // Only the case whose drawn size is 1/64 px over Chrome's
+    // Only the cases whose drawn size is 1/64 px under Chrome's
     // (`drawn_sizes_are_chromes`), each unit with it.
     assert_eq!(
         missed,
         [
-            "16px ex-height 0.49375 none: 10ch 4044/64, Chrome 4039/64",
-            "16px ex-height 0.49375 none: 10ex 5056/64, Chrome 5052/64",
-            "16px ex-height 0.49375 none: 10cap 8089/64, Chrome 8084/64",
+            "12px ex-height 0.70000 auto: 10ch 4603/64, Chrome 4608/64",
+            "12px ex-height 0.70000 auto: 10ex 5372/64, Chrome 5376/64",
+            "12px ex-height 0.70000 auto: 10cap 8319/64, Chrome 8325/64",
+            "16px ex-height 0.52500 auto: 10ch 4603/64, Chrome 4608/64",
+            "16px ex-height 0.52500 auto: 10ex 5372/64, Chrome 5376/64",
+            "16px ex-height 0.52500 auto: 10cap 8319/64, Chrome 8325/64",
         ]
     );
 }

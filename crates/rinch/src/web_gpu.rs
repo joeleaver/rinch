@@ -33,8 +33,11 @@
 //!   and draw with the new device, whose frames carry a new
 //!   [`generation`](crate::render_surface::GpuSurfaceFrame::generation) —
 //!   rebuild every pipeline, buffer and texture made on the old one when it
-//!   changes. If no new device can be had (the browser blocks WebGPU after
-//!   repeated GPU-process crashes), or the device was destroyed, the surfaces
+//!   changes. One that keeps getting lost within 10 s of its first use is
+//!   requested again after growing waits, and no more at the fifth such loss
+//!   in a row, as on the desktop. Then, or if no new device can be had (the
+//!   browser blocks WebGPU after repeated GPU-process crashes), or the device
+//!   was destroyed, the surfaces
 //!   report no GPU frames from then on and the render callback runs. rinch
 //!   does not watch an app-supplied device: an app that loses its own hands
 //!   rinch the new one with [`set_external_gpu`] again.
@@ -42,12 +45,18 @@
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 
-use wgpu::{Backend, Backends, DeviceLostReason, Features, Limits};
+use web_time::Instant;
+use wgpu::{Backend, Backends, Features, Limits};
 
+use crate::device_recovery::QuickLosses;
 pub use crate::gpu_device::{ExternalGpu, RinchGpuConfig};
 use crate::gpu_device::{device_features, device_limits};
 pub use crate::gpu_preference::GpuPreference;
 use crate::render_surface::{GpuSurfaceFrame, RenderSurfaceHandle};
+
+mod device_loss;
+pub(crate) use device_loss::surfaces_gone;
+use device_loss::{WaitTimer, watch_for_loss};
 
 /// [`set_gpu_config`] or [`set_gpu_preference`] was called after rinch had
 /// begun requesting its device, so it would not apply to it.
@@ -146,7 +155,7 @@ pub(crate) fn device_ready() -> bool {
 pub(crate) enum DeviceFor {
     /// Ready: the stack and its generation.
     Ready(Box<ExternalGpu>, u64),
-    /// Being requested; the surfaces are woken when it settles.
+    /// Being requested, or about to be; the surfaces are woken when it settles.
     Pending,
     /// None to be had: the surface draws with its CPU render callback.
     Unavailable,
@@ -161,14 +170,26 @@ pub(crate) fn device_for_frame() -> DeviceFor {
             Phase::Ready(gpu) => return Err(DeviceFor::Ready(gpu.clone(), s.generation)),
             Phase::Pending => return Err(DeviceFor::Pending),
             Phase::Unavailable => return Err(DeviceFor::Unavailable),
+            Phase::Waiting(until) => {
+                let left = until.saturating_duration_since(Instant::now());
+                if !left.is_zero() {
+                    if s.timer.is_none() {
+                        s.timer = WaitTimer::set(left);
+                    }
+                    if s.timer.is_some() {
+                        return Err(DeviceFor::Pending);
+                    }
+                }
+            }
             Phase::Idle => {}
         }
+        s.timer = None;
         s.phase = Phase::Pending;
-        Ok(s.config.clone())
+        Ok(())
     });
     match start {
-        Ok(config) => {
-            request_device(config);
+        Ok(()) => {
+            request_device();
             DeviceFor::Pending
         }
         Err(now) => now,
@@ -182,6 +203,9 @@ enum Phase {
     Idle,
     /// rinch is requesting its device.
     Pending,
+    /// The device was lost again soon after it was made: the next one is
+    /// requested then, if a surface still asks for it.
+    Waiting(Instant),
     /// The device every GPU frame is drawn with.
     Ready(Box<ExternalGpu>),
     /// No device: GPU frames are not available.
@@ -199,6 +223,10 @@ struct State {
     /// The current device's generation: 1 for the first, one more for each
     /// device after it. Frames carry it.
     generation: u64,
+    /// The losses in a row of the devices rinch made.
+    losses: QuickLosses,
+    /// Set while a surface waits in [`Phase::Waiting`].
+    timer: Option<WaitTimer>,
 }
 
 impl State {
@@ -208,6 +236,7 @@ impl State {
         if matches!(phase, Phase::Ready(_)) {
             self.generation += 1;
         }
+        self.timer = None;
         self.phase = phase;
     }
 }
@@ -220,12 +249,16 @@ thread_local! {
             preference: GpuPreference::System,
             external: false,
             generation: 0,
+            losses: QuickLosses::new(),
+            timer: None,
         })
     };
 }
 
-/// Request rinch's own device in a task, then settle and wake the surfaces.
-fn request_device(config: Option<Box<RinchGpuConfig>>) {
+/// Request rinch's own device, with what [`set_gpu_config`] asked for, in a
+/// task, then settle and wake the surfaces.
+fn request_device() {
+    let config = STATE.with(|s| s.borrow().config.clone());
     wasm_bindgen_futures::spawn_local(async move {
         let acquired = acquire(config.as_deref()).await;
         let device = acquired.as_ref().ok().map(|gpu| gpu.device.clone());
@@ -330,37 +363,6 @@ async fn acquire(config: Option<&RinchGpuConfig>) -> Result<ExternalGpu, String>
         device: Arc::new(device),
         queue: Arc::new(queue),
     })
-}
-
-/// On the loss of the device rinch made as `generation`, request a new one
-/// (or report none, when it was destroyed on purpose). A loss reported for a
-/// device that is no longer the current one changes nothing.
-fn watch_for_loss(device: &wgpu::Device, generation: u64) {
-    device.set_device_lost_callback(move |reason, message| {
-        let config = STATE.with(|s| {
-            let mut s = s.borrow_mut();
-            let current = matches!(s.phase, Phase::Ready(_)) && s.generation == generation;
-            if !current || s.external {
-                return None;
-            }
-            if reason == DeviceLostReason::Destroyed {
-                tracing::warn!(
-                    "the WebGPU device of RenderSurface GPU frames was destroyed; surfaces draw \
-                     with their render callback from now on"
-                );
-                s.phase = Phase::Unavailable;
-                return Some(None);
-            }
-            tracing::warn!("the WebGPU device was lost ({message}); requesting a new one");
-            s.phase = Phase::Pending;
-            Some(Some(s.config.clone()))
-        });
-        match config {
-            Some(Some(config)) => request_device(config),
-            Some(None) => wake_gpu_surfaces(),
-            None => {}
-        }
-    });
 }
 
 /// Every surface with a GPU render callback draws a frame: the device

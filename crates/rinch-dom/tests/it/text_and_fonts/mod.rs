@@ -30,6 +30,7 @@ mod font_size_adjust_chrome_matrix_3833_tests;
 mod font_size_adjust_fallbacks_3717_tests;
 mod font_size_adjust_searches_3781_tests;
 mod font_size_adjust_text_3700_tests;
+mod font_sizes_chrome_3860_tests;
 mod font_units_chrome_3847_tests;
 mod font_weight_normal_tests;
 mod font_width_size_adjust_3687_tests;
@@ -57,6 +58,8 @@ mod selected_image_3853_tests;
 #[cfg(feature = "software-renderer")]
 mod selection_edges_3842_tests;
 mod selection_gaps_3839_tests;
+#[cfg(feature = "software-renderer")]
+mod selection_paint_3866_tests;
 mod selection_pieces_3826_tests;
 #[cfg(feature = "software-renderer")]
 mod span_primary_font_3790_tests;

@@ -71,7 +71,7 @@ pub mod visibility;
 mod webkit_box;
 
 pub use computed_style::{ComputedStyle, SharedComputedStyle};
-pub use dom_impl::RinchDocument;
+pub use dom_impl::{PropertyValue, PropertyValueSource, RinchDocument};
 pub use ifc::{HangStats, TreeCheckVerdict};
 pub use node::{
     A11yChanges, Animations, AtomicInlineCaches, Attributes, BlockStructure, ContentSizing,

@@ -166,6 +166,23 @@ pub(super) fn paint_img(
         }
 
         paint_borders(painter, node, scale, x, y, w, h, radii, node_transform);
+        // The read-only selection's tint, over the picture and the border and
+        // under the outline, inside the image's transform and `opacity`
+        // (#3853, #3866, #3868).
+        if let Some((top, bottom)) =
+            contenteditable::selected_image_tint(node, |id| tree.get_live(id))
+        {
+            let top = f64::from(top) * scale;
+            let bottom = f64::from(bottom - node.layout.height) * scale;
+            contenteditable::paint_selection_rects(
+                painter,
+                node_transform,
+                vec![(0.0, top as f32, w as f32, (h - top + bottom) as f32)],
+                x,
+                y,
+                1.0,
+            );
+        }
         paint_outline(painter, node, scale, x, y, w, h, radii, node_transform);
     }
 

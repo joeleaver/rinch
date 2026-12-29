@@ -532,11 +532,18 @@ synthetic italics (below) are drawn from outlines on the GPU instead; a uniform 
 (a HiDPI display, CSS `scale()`) is rasterised at the scaled size. Text whose
 size is animating (a `font-size` or `scale()` transition or animation) is
 drawn from outlines while it changes, since each size would be a new set of
-masks, and goes back to the atlas once it settles. The two rasterisers differ
-slightly, so on the frame the text starts or stops animating its glyph edges
+masks, and goes back to the atlas once the final size has been drawn four
+times (no repaint is made just for that). The two rasterisers differ
+slightly, so on the frames where the text changes over its glyph edges
 shift by up to about half a pixel and its weight by about 1%; the animation
-itself hides the first, and the second is one frame. An app can keep outlines
+itself hides the first, and the second is a single step. An app can keep outlines
 for everything with `TextRasterization::default().gpu_glyph_outlines(true)`.
+
+A computed `font-size` is exactly what the style says (`0.7rem` of 16px is
+11.2px, and `20em` there 224px). The glyphs are drawn at that size in whole
+1/64 px, rounded down, as Chrome draws them on Linux, so two sizes less than
+1/64 px apart look the same. The rounding is in CSS px, so text takes the same
+space at every window scale.
 
 **Synthetic bold and italic.** A family with no bold face, set in
 `font-weight: bold` (any weight more than 200 over the face's), is drawn from

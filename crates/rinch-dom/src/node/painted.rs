@@ -59,6 +59,68 @@ pub struct PaintedState {
     /// only moved keeps it, which is what lets a reflow that shifts a long
     /// list damage each moved row without walking its subtree.
     pub subtree_reach: Option<SubtreeReach>,
+    /// What [`Self::subtree_reach`] does not say of the subtree, which a
+    /// change that composites all of it has to know (#1395).
+    pub reach_apart: ReachApart,
+    /// Whether its lines reached past it: a box of no area still drew them,
+    /// and they counted in its scroll container's range.
+    pub lines_past_box: bool,
+    /// Whether it had no area because it was `display: none`, or under a box
+    /// that was: neither it nor anything under it was drawn. A displayed box
+    /// of no area may still have had content past it.
+    pub hidden: bool,
+}
+
+/// What a box did to its whole subtree when it was last painted, content past
+/// the box included, that no box in it says of itself: a change of one
+/// repaints the subtree (#1395). Kept for the boxes that have one, beside the tree
+/// (`PaintDamage::painted_effects`), as every `Node` holds a [`PaintedState`].
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct PaintedEffects {
+    pub opacity: f32,
+    pub filter: Vec<crate::computed_style::FilterOp>,
+    /// Whether it had a `mask-image`, which cuts the subtree to the box.
+    pub masked: bool,
+    /// The scroll offset it moved its content by past itself: on an axis it
+    /// does not clip, where such an offset stands as it was written.
+    pub shift: (f64, f64),
+}
+
+impl PaintedEffects {
+    /// `node`'s, or `None` when it does nothing to its subtree.
+    #[inline]
+    pub fn of(node: &Node) -> Option<Self> {
+        let cs = &node.computed_style;
+        // Nearly every box.
+        if cs.opacity >= 1.0
+            && cs.filter.is_empty()
+            && cs.mask_image.is_empty()
+            && node.scroll_offset == (0.0, 0.0)
+        {
+            return None;
+        }
+        Self::of_composited(node)
+    }
+
+    /// [`Self::of`] a box that has an effect or a scroll offset.
+    fn of_composited(node: &Node) -> Option<Self> {
+        let cs = &node.computed_style;
+        let masked = !cs.mask_image.is_empty();
+        let (clips_x, clips_y) = node.clip_axes();
+        let (x, y) = node.scroll_offset;
+        let shift = (if clips_x { 0.0 } else { x }, if clips_y { 0.0 } else { y });
+        if (cs.opacity >= 1.0 && cs.filter.is_empty() && !masked && shift == (0.0, 0.0))
+            || cs.display == crate::computed_style::DisplayValue::Contents
+        {
+            return None;
+        }
+        Some(Self {
+            opacity: cs.opacity,
+            filter: cs.filter.clone(),
+            masked,
+            shift,
+        })
+    }
 }
 
 /// A subtree's painted reach ([`PaintedState::subtree_reach`]).
@@ -84,6 +146,23 @@ pub enum SubtreeReach {
     Unknown,
     /// The walk could not bound it at all.
     Escapes,
+}
+
+/// Whether a subtree holds a box that is drawn apart from it: at a place, or
+/// under clips, that are not the subtree's.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ReachApart {
+    /// None: the recorded reach is everything the subtree draws.
+    #[default]
+    Nothing,
+    /// An absolute box whose containing block is above the subtree, with no
+    /// clip of the subtree between: the reach holds it, but the clips around
+    /// the subtree may not cut it.
+    Uncontained,
+    /// A viewport-`fixed` box, which the reach leaves out as it does not move
+    /// with the subtree, or an absolute one that escapes a clip in it, which
+    /// the reach has cut there.
+    Omitted,
 }
 
 /// `node`'s unrounded Taffy rect `[x, y, width, height]`, in its Taffy
@@ -128,8 +207,9 @@ impl PaintedState {
             })
         });
         let (clips_x, clips_y) = node.clip_axes();
+        let lines = crate::paint::lines_past_box(node);
         Self {
-            ink: crate::paint::ink_outsets_in(node, members, get),
+            ink: crate::paint::ink_outsets_with_lines(node, lines, members, get),
             transform,
             clips_x,
             clips_y,
@@ -141,6 +221,9 @@ impl PaintedState {
             unrounded: None,
             scroll: node.scroll_offset,
             subtree_reach: None,
+            reach_apart: ReachApart::Nothing,
+            lines_past_box: lines.is_some(),
+            hidden: false,
             filter_reach: if cs.filter.is_empty() {
                 0.0
             } else {

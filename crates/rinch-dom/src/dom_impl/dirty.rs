@@ -162,7 +162,7 @@ impl RinchDocument {
     }
 
     /// [`Self::mark_subtree_paint_dirty`]'s walk.
-    fn mark_subtree_paint_dirty_below(&mut self, node_id: RawNodeId) {
+    pub(crate) fn mark_subtree_paint_dirty_below(&mut self, node_id: RawNodeId) {
         if self.tree.contains(node_id) {
             // Save the rect the node's pixels are in before it leaves the
             // tree: compute_dirty_region won't be able to reach it after.
@@ -225,9 +225,13 @@ impl RinchDocument {
             }
             // Children first: their painted rects are summed through this
             // node's painted state, which is forgotten below.
-            let children = self.tree.nodes[node_id].children.clone();
-            for child_id in children {
-                self.mark_subtree_paint_dirty_below(child_id);
+            let node = &self.tree.nodes[node_id];
+            // Its anonymous boxes after what stands on their lines: a box is
+            // no child, and its lines may reach past this node.
+            let mut below = node.children.clone();
+            below.extend(node.run_boxes.iter().copied());
+            for id in below {
+                self.mark_subtree_paint_dirty_below(id);
             }
             // Its old pixels are accounted for, and after the next paint it
             // has none: a detached node re-inserted later must not carry a
@@ -235,11 +239,23 @@ impl RinchDocument {
             let node = &mut self.tree.nodes[node_id];
             node.painted = None;
             node.prev_layout = node.layout;
-            self.tree.damage.painted_svg_ink.remove(&node_id);
+            let scrolls = node.scrolls_x() || node.scrolls_y();
+            // No hash in a document with no such box: a removal from an empty
+            // map hashes its key too.
+            let damage = &mut self.tree.damage;
+            if !damage.painted_svg_ink.is_empty() {
+                damage.painted_svg_ink.remove(&node_id);
+            }
+            if !damage.painted_image_tints.is_empty() {
+                damage.painted_image_tints.remove(&node_id);
+            }
+            if !damage.painted_effects.is_empty() {
+                damage.painted_effects.remove(&node_id);
+            }
             // Its own bars, if it is a scroll container, are forgotten with
             // the rest of its painted state.
-            if node.scrolls_x() || node.scrolls_y() {
-                self.tree.damage.painted_bars.remove(&node_id);
+            if scrolls {
+                damage.painted_bars.remove(&node_id);
             }
         }
     }

@@ -8,7 +8,7 @@
 
 // Gated by `cfg` on its `mod` line in `main.rs`: without `worker` the module is
 // left out. CI's landing tier runs it with the feature on
-// (`--features worker --test main_thread -- worker_1772::`).
+// (`--features worker --test main_thread -- worker_`).
 
 use crate::ui_thread::on_ui_thread;
 use std::cell::{Cell, RefCell};
@@ -341,48 +341,9 @@ fn two_waiters_are_both_served() {
     assert_eq!(*results.borrow(), vec![None, None]);
 }
 
-fn uses_spawn_local(_: String, _: &Replies<String>) {
-    rinch_core::spawn_local(async {});
-}
-
-fn uses_set_timeout(_: String, _: &Replies<String>) {
-    rinch_core::set_timeout(1, || {});
-}
-
-fn uses_set_interval(_: String, _: &Replies<String>) {
-    rinch_core::set_interval(1, || {});
-}
-
 fn spawns_a_worker(_: String, replies: &Replies<String>) {
     let inner = Worker::<String, String>::spawn(echo);
     replies.send(format!("ended:{}", inner.is_ended()));
-}
-
-fn tasks_and_timers_refuse_inside_a_handler() {
-    for handler in [uses_spawn_local, uses_set_timeout, uses_set_interval] {
-        let worker = Rc::new(Worker::<String, String>::spawn(handler));
-        worker.send("go".into());
-        let events = Rc::new(RefCell::new(None));
-        let (e, w) = (events.clone(), worker.clone());
-        rinch_core::spawn_local(async move {
-            let mut all = Vec::new();
-            while let Some(event) = w.next().await {
-                all.push(event);
-            }
-            *e.borrow_mut() = Some(all);
-        });
-        drain_until("the worker ended", || events.borrow().is_some());
-        let all = events.borrow_mut().take().unwrap();
-        assert!(
-            matches!(&all[..], [WorkerEvent::Error(e)] if e.contains("inside a rinch::worker handler")),
-            "{all:?}"
-        );
-    }
-    // The UI thread is unaffected.
-    let ran = Rc::new(Cell::new(false));
-    let r = ran.clone();
-    rinch_core::spawn_local(async move { r.set(true) });
-    drain_until("a UI task still runs", || ran.get());
 }
 
 fn a_worker_spawns_no_worker() {
@@ -424,7 +385,6 @@ fn workers_on_the_desktop() {
         unmount_terminates();
         a_callback_stops_with_its_component();
         two_waiters_are_both_served();
-        tasks_and_timers_refuse_inside_a_handler();
         a_worker_spawns_no_worker();
         dropping_terminates();
     });

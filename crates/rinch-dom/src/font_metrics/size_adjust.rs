@@ -35,7 +35,7 @@
 //!   does, so `10ex` is 80.84 (112.47 without the setting); with `"opsz"
 //!   72`, `font-size-adjust: 0.6` reads the x-height at `opsz` 72 (#3719;
 //!   #3687's table had these rows as if the setting were not there).
-//! - The used size is **two sizes** ([`Used`], #3833): the **effective**
+//! - The used size is **two sizes** ([`UsedSize`], #3833): the **effective**
 //!   size, whole hundredths of a px rounded down, and the **drawn** size,
 //!   that in whole 1/64 px, rounded down. Inter's x-height is 0.545898 em,
 //!   so `0.6` at 20px is 21.98 effective and 21.96875 drawn (a run of a
@@ -66,6 +66,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use parley::setting::{FontVariation, Tag};
+use parley::style::UsedSize;
 use style::properties::style_structs::Font as StyloFont;
 
 use super::{EmMetrics, ResolvedFace};
@@ -114,39 +115,6 @@ impl UsedKey {
     }
 }
 
-/// The size a face's metrics apply at: the computed size, or under a
-/// `font-size-adjust` the used size it gives, whose effective size Chrome
-/// reads heights at and whose drawn size it reads advances at (#3833).
-#[derive(Clone, Copy, Debug)]
-pub(super) enum Used {
-    Computed(f32),
-    Adjusted(parley::style::UsedSize),
-}
-
-impl Used {
-    /// The size the face's text is drawn at, and its line read at. With no
-    /// adjustment that is the computed size: rinch shapes unadjusted text
-    /// there, not at Chrome's 1/64 px size (#3860), and its `normal` line
-    /// must stay the line that text is laid out in.
-    pub(super) fn drawn(self) -> f32 {
-        match self {
-            Self::Computed(size) => size,
-            Self::Adjusted(used) => used.size,
-        }
-    }
-
-    /// The sizes Chrome 159 reads the font-relative units at (#3847): with
-    /// no adjustment too, its font is made at the effective size (the
-    /// computed size in whole hundredths) and set at that in whole 1/64 px
-    /// (`UsedSize::made_at`, Parley Fork item 33).
-    pub(super) fn units(self) -> parley::style::UsedSize {
-        match self {
-            Self::Computed(size) => parley::style::UsedSize::made_at(size),
-            Self::Adjusted(used) => used,
-        }
-    }
-}
-
 /// The face's metrics under `adjust`, and the used size they apply at, for
 /// `font` at `size` CSS px (module docs). A used size the face's memo does
 /// not hold is searched for, and adds one to `searches`.
@@ -157,7 +125,7 @@ pub(super) fn used_metrics(
     dpr: f32,
     adjust: parley::style::FontSizeAdjust,
     searches: &AtomicU64,
-) -> (EmMetrics, Used) {
+) -> (EmMetrics, UsedSize) {
     use style::properties::longhands::font_optical_sizing::computed_value::T;
     let optical = matches!(font.font_optical_sizing, T::Auto);
     // The author's variations, which parley applies after the synthesis and
@@ -186,8 +154,5 @@ pub(super) fn used_metrics(
     });
     // At the optical size of the size the font was made for, which is not
     // always the drawn size (Parley Fork item 32).
-    (
-        face.metrics_located(font, used.optical_size),
-        Used::Adjusted(used),
-    )
+    (face.metrics_located(font, used.optical_size), used)
 }

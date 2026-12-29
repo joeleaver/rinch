@@ -340,7 +340,8 @@ context finds that context's stores.
 
 For work that would block the UI thread, on the web as well as the desktop,
 see [Background Workers](./workers.md): a worker's replies can be awaited in a
-task with `worker.next().await`.
+task with `worker.next().await`. A worker's handler can spawn tasks and set
+timers of its own, which run on the worker.
 
 Not provided: tasks with a return value (send the result through a `Signal`),
 a `Stream` trait, and `Send` futures on a thread pool — run a tokio runtime on

@@ -1,5 +1,7 @@
 //! The GPU device, and what outlives any one window (`android-gpu`).
 
+use std::time::{Duration, Instant};
+
 use super::gpu_surface::{AndroidWindow, GpuSurface};
 use crate::device_life::DeviceLife;
 
@@ -53,6 +55,9 @@ pub(super) struct GpuContext {
     /// Whether `device` is lost, marked by its device-lost callback. Every
     /// poll of the device goes through it: polling a lost one panics.
     pub(super) life: DeviceLife,
+    /// When the device was ready to draw: one lost soon after counts as the
+    /// last one's recovery failing (`crate::device_recovery`).
+    made_at: Instant,
     pub(super) renderer: vello::Renderer,
 }
 
@@ -61,7 +66,7 @@ impl GpuContext {
     /// Give the window a swapchain, bringing the device up if this is the
     /// first window the process has seen.
     ///
-    /// Called from `InitWindow` and nowhere else. The `slot` argument is the
+    /// Called from `InitWindow`. The `slot` argument is the
     /// loop's `gpu` binding: on the first call it is filled in and on every
     /// later one it is reused, so a resume costs a swapchain and not a device.
     ///
@@ -71,8 +76,9 @@ impl GpuContext {
     /// built a device per window recovered from a device loss on the next
     /// `InitWindow` without anyone noticing it was a recovery. The device's
     /// `life` keeps that property: the callback below marks it, and the next
-    /// window throws the context away and builds a fresh one. Until that window
-    /// comes nothing is drawn; a loss does not replace the device by itself.
+    /// window throws the context away and builds a fresh one. A device lost
+    /// under a window on screen does not wait for the next one:
+    /// `LoopState::replace_lost_gpu_device`.
     pub(super) fn attach(
         slot: &mut Option<GpuContext>,
         window: &ndk::native_window::NativeWindow,
@@ -91,8 +97,13 @@ impl GpuContext {
         Self::attach_once(slot, window, width, height)
     }
 
+    /// How long the device had run, if it is lost.
+    pub(super) fn lost_after(&self) -> Option<Duration> {
+        self.life.is_lost().then(|| self.made_at.elapsed())
+    }
+
     /// [`attach`](Self::attach), without looking whether the device survived it.
-    fn attach_once(
+    pub(super) fn attach_once(
         slot: &mut Option<GpuContext>,
         window: &ndk::native_window::NativeWindow,
         width: u32,
@@ -240,6 +251,7 @@ impl GpuContext {
             device,
             queue,
             life,
+            made_at: Instant::now(),
             renderer,
         })
     }

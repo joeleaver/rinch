@@ -108,6 +108,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use parley::style::UsedSize;
 use style::font_metrics::FontMetrics;
 use style::properties::style_structs::Font as StyloFont;
 use style::values::computed::font::{FontFamily, FontStyle, GenericFontFamily};
@@ -228,22 +229,20 @@ impl ResolvedFace {
     }
 
     /// The face's metrics for `font` at `size` CSS px, and the size they
-    /// apply at: `size`, or under a `font-size-adjust` the used size it
-    /// gives ([`size_adjust::used_metrics`], #3687); a search for that size
-    /// adds one to `searches`.
+    /// apply at: Chrome's sizes for `size` (`UsedSize::made_at`, #3847), or
+    /// under a `font-size-adjust` those it gives
+    /// ([`size_adjust::used_metrics`], #3687); a search for them adds one to
+    /// `searches`.
     fn metrics(
         &self,
         font: &StyloFont,
         size: f32,
         dpr: f32,
         searches: &AtomicU64,
-    ) -> (EmMetrics, size_adjust::Used) {
+    ) -> (EmMetrics, UsedSize) {
         match crate::computed_style::font_size_adjust(font) {
             Some(adjust) => size_adjust::used_metrics(self, font, size, dpr, adjust, searches),
-            None => (
-                self.metrics_located(font, size),
-                size_adjust::Used::Computed(size),
-            ),
+            None => (self.metrics_located(font, size), UsedSize::made_at(size)),
         }
     }
 
@@ -334,12 +333,7 @@ impl FontMetricsCache {
     /// `font`'s metrics at `size` CSS px, and the size they apply at
     /// ([`ResolvedFace::metrics`]); `None` when its key is not resolved yet
     /// (it is recorded) or found no face.
-    fn lookup(
-        &self,
-        font: &StyloFont,
-        size: f32,
-        dpr: f32,
-    ) -> Option<(EmMetrics, size_adjust::Used)> {
+    fn lookup(&self, font: &StyloFont, size: f32, dpr: f32) -> Option<(EmMetrics, UsedSize)> {
         let key = MetricsKey::of(font);
         let face = {
             let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -477,7 +471,7 @@ impl style::device::servo::FontMetricsProvider for RinchFontMetricsProvider {
 
 /// `m` at the size it is used at, as Chrome 159 reads its font there
 /// (#3833, #3847, Parley Fork items 32 and 33), with or without a
-/// `font-size-adjust` ([`size_adjust::Used::units`]): the heights (and the
+/// `font-size-adjust`: the heights (and the
 /// ascent `cap` falls back to) at the effective size, whole hundredths of a
 /// CSS px, each its font units times Skia's scale (the size over the units
 /// per em, in `f32`: the axis face's `10cap` under an adjustment is
@@ -488,14 +482,13 @@ impl style::device::servo::FontMetricsProvider for RinchFontMetricsProvider {
 /// Unadjusted, Chrome's `10ch` of Inter at 10.11px is 63.671875 (the
 /// effective 10.10px, set at 10.09375px), where the hmtx fraction of
 /// 10.11px gives 63.78.
-fn scale(m: &EmMetrics, used: size_adjust::Used, dpr: f32, vertical: bool) -> FontMetrics {
+fn scale(m: &EmMetrics, used: UsedSize, dpr: f32, vertical: bool) -> FontMetrics {
     let dpr = if dpr.is_finite() && dpr > 0.0 {
         dpr
     } else {
         1.0
     };
     let upem = f32::from(m.units_per_em);
-    let used = used.units();
     // A height in ems at the effective size, in whole font units: an OS/2
     // height and an ascent are (`MVAR`'s deltas are rounded, module docs).
     let at = |em: f32| (em * upem).round() * (used.effective / upem);

@@ -26,6 +26,7 @@ mod author_sheets;
 mod being_rendered;
 mod cascade_element;
 mod cascade_sharing;
+mod cascaded_insets;
 mod child_cascade;
 mod child_list_invalidation;
 mod component_sheets;

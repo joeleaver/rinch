@@ -1,12 +1,11 @@
-//! The desktop worker: a thread per worker, a channel in, the main-thread
-//! callback queue out.
+//! The desktop worker: a thread per worker, which runs a
+//! [`WorkerLoop`] (messages in, and the tasks and timers the handler starts),
+//! and the callback queue of the thread that made it out.
 
 use std::cell::Cell;
 use std::marker::PhantomData;
-use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc;
+
+use rinch_core::worker_loop::WorkerLoop;
 
 use super::{Raw, Replies, WorkerMessage, deliver};
 
@@ -18,39 +17,38 @@ pub(super) fn is_worker() -> bool {
     IN_WORKER.with(Cell::get)
 }
 
-/// This thread is a worker's from here on.
+/// This thread is a surface worker's from here on.
+#[cfg(all(surface_worker, feature = "gpu-renderer"))]
 pub(crate) fn enter_worker_thread() {
     IN_WORKER.with(|w| w.set(true));
     // No loop runs rinch tasks or timers on this thread.
     rinch_core::task::__enter_worker_context();
 }
 
-/// The UI side of a running worker thread.
-pub(super) struct Handle {
-    tx: mpsc::Sender<Vec<u8>>,
-    stop: Arc<AtomicBool>,
-}
+/// The UI side of a running worker thread. Dropping it ends the worker.
+pub(super) struct Handle(WorkerLoop);
 
 impl Handle {
     pub(super) fn send(&self, bytes: Vec<u8>) {
-        // The thread has ended (a panic): the message has nowhere to go.
-        let _ = self.tx.send(bytes);
+        self.0.send(bytes);
     }
 
-    /// Cooperative: the flag silences replies and stops the loop, and
-    /// dropping the sender (with `self`) ends a thread waiting for a message.
-    pub(super) fn terminate(self) {
-        self.stop.store(true, Ordering::Release);
+    /// Cooperative: replies are silenced and nothing more runs, but a handler
+    /// that is running goes on until it returns. Not waited for.
+    pub(super) fn terminate(self) {}
+}
+
+impl Drop for Handle {
+    fn drop(&mut self) {
+        self.0.close();
     }
 }
 
-/// The worker side of the channel back to the UI thread.
+/// The worker side of the way back to the UI thread.
 #[derive(Clone)]
 pub(super) struct Sink {
     id: u64,
-    /// The interface thread that made the worker, where its messages arrive.
-    home: rinch_core::HostThread,
-    stop: Arc<AtomicBool>,
+    work: WorkerLoop,
 }
 
 impl Sink {
@@ -59,7 +57,7 @@ impl Sink {
     }
 
     pub(super) fn is_terminated(&self) -> bool {
-        self.stop.load(Ordering::Acquire)
+        self.work.is_closed()
     }
 
     fn post(&self, raw: Raw) {
@@ -67,7 +65,7 @@ impl Sink {
             return;
         }
         let id = self.id;
-        self.home.run(move || deliver(id, raw));
+        self.work.maker().run(move || deliver(id, raw));
     }
 }
 
@@ -75,46 +73,41 @@ pub(super) fn spawn<In: WorkerMessage, Out: WorkerMessage>(
     id: u64,
     handler: fn(In, &Replies<Out>),
 ) -> Option<Handle> {
-    let (tx, rx) = mpsc::channel::<Vec<u8>>();
-    let stop = Arc::new(AtomicBool::new(false));
-    let sink_stop = stop.clone();
-    let home = rinch_core::HostThread::current();
+    let work = WorkerLoop::new();
+    let sink = Sink {
+        id,
+        work: work.clone(),
+    };
     let started = std::thread::Builder::new()
         .name(format!("rinch-worker-{id}"))
         .spawn(move || {
-            enter_worker_thread();
+            IN_WORKER.with(|w| w.set(true));
+            let work = sink.work.clone();
             let replies = Replies::<Out> {
-                sink: Sink {
-                    id,
-                    home,
-                    stop: sink_stop,
-                },
+                sink,
                 _out: PhantomData,
             };
-            while let Ok(bytes) = rx.recv() {
-                if replies.sink.is_terminated() {
-                    break;
-                }
-                let Some(msg) = In::from_bytes(bytes) else {
-                    replies
+            work.run(
+                |bytes| match In::from_bytes(bytes) {
+                    Some(msg) => handler(msg, &replies),
+                    None => replies
                         .sink
-                        .post(Raw::Error("a message could not be decoded".into()));
-                    continue;
-                };
-                if let Err(panic) = catch_unwind(AssertUnwindSafe(|| handler(msg, &replies))) {
+                        .post(Raw::Error("a message could not be decoded".into())),
+                },
+                |what, panic| {
                     replies.sink.post(Raw::Failed(format!(
-                        "the worker's handler panicked: {}",
+                        "the worker's {what} panicked: {}",
                         panic_message(&*panic)
                     )));
-                    break;
-                }
-            }
+                },
+            );
         });
     if let Err(e) = started {
+        work.close();
         let message = format!("the worker thread could not start: {e}");
-        home.run(move || deliver(id, Raw::Failed(message)));
+        work.maker().run(move || deliver(id, Raw::Failed(message)));
     }
-    Some(Handle { tx, stop })
+    Some(Handle(work))
 }
 
 pub(crate) fn panic_message(panic: &(dyn std::any::Any + Send)) -> String {

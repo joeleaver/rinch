@@ -383,7 +383,7 @@ fn clip_shape_with(
 /// `size` long, inset by `near` and `far` (all physical px), each edge on the
 /// device grid (#2368) as Chrome snaps an overflow clip rect, and never
 /// inverted. The one rule [`clip_shape`] and the damage walk's clip chain
-/// (`clip_chain_walk`) both cut with, so the clip paint pushes and the clip
+/// (`clip_chain_bounds`) both cut with, so the clip paint pushes and the clip
 /// damage is bounded by are the same pixels.
 pub(crate) fn padding_edges(start: f64, size: f64, near: f64, far: f64) -> (f64, f64) {
     let inner = (size - near - far).max(0.0);

@@ -14,6 +14,8 @@ mod value;
 
 pub use apply::apply_value_to_style;
 pub use diff::diff_animatable;
+#[cfg(test)]
+pub(crate) use property::_ALL_ANIMATABLE;
 pub use tick::tick_transitions;
 pub use transform::{
     Affine, TransformOp, compose, compose_about_origin_z, compose_matrices, interpolate_lists,

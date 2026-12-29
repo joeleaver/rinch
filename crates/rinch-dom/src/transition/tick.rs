@@ -43,21 +43,36 @@ pub fn tick_transitions(tree: &mut NodeTree, current_time_ms: f64) -> bool {
     tree.animations.transitions_due_ms = None;
     let node_ids: Vec<RawNodeId> = tree.animations.active_transitions.keys().copied().collect();
     let mut any_active = false;
+    let mut ended_beside_samples = Vec::new();
 
     for node_id in node_ids {
         if !tree.nodes.contains(node_id) {
             tree.animations.active_transitions.remove(&node_id);
             continue;
         }
+        // How many it runs; none if an ancestor ticked before it took its
+        // `visibility` one away.
+        let running = |tree: &NodeTree| {
+            let of_node = tree.animations.active_transitions.get(&node_id);
+            of_node.map_or(0, |m| m.len())
+        };
+        let before = running(tree);
         if tick_node(tree, node_id, current_time_ms) {
             any_active = true;
         }
+        // A transition ends at the value the rules give, and an `em` length
+        // beside an animated `font-size` is another one: only the cascade
+        // knows it (#3919).
+        if running(tree) < before && tree.nodes[node_id].base_style.is_some() {
+            ended_beside_samples.push(node_id);
+        }
     }
 
-    let cascade_nodes: Vec<RawNodeId> = cascade_candidates
+    let mut cascade_nodes: Vec<RawNodeId> = cascade_candidates
         .into_iter()
         .filter(|id| tree.animations.transitions_ticked.contains(id))
         .collect();
+    cascade_nodes.extend(ended_beside_samples);
     if !cascade_nodes.is_empty() {
         // A style change is owed: a host that skips a clean frame
         // (`RinchApp::resolve_and_repaint`) must still run the cascade.

@@ -185,6 +185,11 @@ web-sys = { version = "0.3", features = [
     "RtcSessionDescriptionInit",
 ] }
 
+# Files that read a path outside this package, and what they read (docs/internals/ci.md, "Reads
+# outside a package are declared").
+[package.metadata.ci.reads]
+"src/release_tier_tests.rs" = [".github/workflows/release.yml"]
+
 [dev-dependencies]
 # `test-util`: the mock document `MediaView`'s tests mount views in.
 rinch-core = { workspace = true, features = ["test-util"] }

@@ -19,14 +19,9 @@
 //! seeds: `SPARSE_TICK_SEEDS=<first>:<end>`.
 //!
 //! **Left out**, being known and separate:
-//! - #3914, keyframe stops relative to the parent under an animated parent:
-//!   every stop here is in `px` or `rgb()`;
 //! - the "Known gap" in `taffy_sync/transitions.rs`, a change of a property in
 //!   the very frame an animation of it ends without a fill: each step lays out
 //!   what its tick ended before it changes a style;
-//! - a transition of an `em` length beside an animated `font-size`: it is
-//!   diffed against the length at the size without the animation, so a
-//!   restyle starts one towards that. The two are never on one element here;
 //! - an inheriting child with a transition of its own restarts it whenever the
 //!   inherited value moves, as in Chrome, so what it shows does depend on the
 //!   frames there were: only a document ticked when due has one here.
@@ -48,6 +43,8 @@ const CSS: &str = "
         to { color: rgb(0, 200, 200); font-size: 36px; }
     }
     @keyframes back { 50% { font-size: 50px; color: rgb(5, 250, 5); } }
+    @keyframes twice { from { font-size: 2em; color: currentcolor; } to { font-size: 1.5em; } }
+    @keyframes ems { from { width: 2em; } to { width: 8em; } }
     @keyframes wide { from { width: 100px; } to { width: 300px; } }
     .p { color: rgb(1, 2, 3); font-size: 16px; }
     .alt { color: rgb(120, 130, 140); font-size: 26px; }
@@ -78,7 +75,7 @@ const TRANSITIONS: [&str; 9] = [
 ];
 /// The jump of a `steps()` is due within one look-ahead step of its time
 /// (`animation::schedule::SCAN_STEP_MS`), so it falls between two steps here.
-const ANIMATIONS: [&str; 16] = [
+const ANIMATIONS: [&str; 20] = [
     "",
     "animation: none;",
     "animation: hue 80ms linear both;",
@@ -95,6 +92,10 @@ const ANIMATIONS: [&str; 16] = [
     "animation: size 100ms linear -50ms paused, dim 80ms linear both;",
     "animation: back 120ms ease both;",
     "animation: both 100ms linear reverse both, back 90ms linear 60ms;",
+    "animation: twice 100ms linear both;",
+    "animation: twice 100ms linear -40ms paused;",
+    "animation: twice 90ms linear infinite alternate, dim 60ms linear;",
+    "animation: ems 120ms linear forwards, size 80ms linear;",
 ];
 
 /// The slots of one element's style, each an index into its table.
@@ -268,12 +269,7 @@ impl Twin {
             }
             let slots = self.slots[i];
             let class = format!("{base} {}", CLASSES[slots[CLASS]]);
-            let transition = TRANSITIONS[slots[TRANSITION]];
-            let moves_width = transition.contains("all") || transition.contains("width");
-            let style: String = (1..7)
-                .map(|s| TABLES[s][slots[s]])
-                .filter(|v| !(moves_width && v.ends_with("em;") && v.starts_with("width")))
-                .collect();
+            let style: String = (1..7).map(|s| TABLES[s][slots[s]]).collect();
             self.doc.set_attribute(self.nodes[i], "class", class.trim());
             self.doc.set_attribute(self.nodes[i], "style", &style);
         }

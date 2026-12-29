@@ -15,7 +15,7 @@ use super::*;
 use crate::embed::GameViewport;
 use crate::render_surface::compositor_routing_tests::{presenting_lock, test_gpu};
 use crate::render_surface::{
-    GpuTextureRegistrar, REDRAW_CALLBACK_TEST_LOCK, SurfaceStatus, SurfaceTexture,
+    GpuTextureRegistrar, REDRAW_CALLBACK_TEST_LOCK, SurfaceStatus, SurfaceTexture, TEST_WINDOW,
     clear_redraw_callback, create_render_surface_with_name, forget_window_surfaces, set_presenter,
     set_redraw_callback, unregister_render_surface,
 };
@@ -126,6 +126,7 @@ fn interface(
     };
     crate::shell::renderer::set_gpu_presenting(true);
     let mut rt = RinchRuntime::new("t", SIZE.0, SIZE.1, component, &[]);
+    rt.main.facts_key = TEST_WINDOW;
     let (w, h) = (SIZE.0 as f32, SIZE.1 as f32);
     rt.main.app.mount_component(w, h);
     rt.main.app.resolve_and_repaint(w, h);
@@ -143,8 +144,8 @@ fn interface(
     let mailbox = thread.mailbox().clone();
     presenter_started(&*window.window, thread);
     rt.main.renderer = Some(r);
-    set_redraw_callback(None, Arc::new(|| {}));
-    set_presenter(None, Some(mailbox.clone()));
+    set_redraw_callback(TEST_WINDOW, Arc::new(|| {}));
+    set_presenter(TEST_WINDOW, Some(mailbox.clone()));
     rt.main.paint_gpu_at(1.0, SIZE).unwrap();
     assert_eq!(mailbox.pacer(), paced.then(|| surfaces[0].id()));
     while let Ok(Do::Update(green, busy)) = told.recv() {
@@ -158,9 +159,9 @@ fn interface(
         rt.main.app.resolve_and_repaint(w, h);
         rt.main.paint_gpu_at(1.0, SIZE).unwrap();
     }
-    set_presenter(None, None);
-    clear_redraw_callback(None);
-    forget_window_surfaces(None);
+    set_presenter(TEST_WINDOW, None);
+    clear_redraw_callback(TEST_WINDOW);
+    forget_window_surfaces(TEST_WINDOW);
     BOX.with(|b| b.borrow_mut().take());
     for surface in &surfaces {
         unregister_render_surface(surface.id());

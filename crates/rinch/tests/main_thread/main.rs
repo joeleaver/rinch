@@ -113,6 +113,8 @@ mod video_sink_offthread_drop;
 mod window_component_2416;
 #[cfg(feature = "worker")]
 mod worker_1772;
+#[cfg(feature = "worker")]
+mod worker_tasks_3908;
 
 /// Every file under `tests/main_thread/` is reached by a `mod` line: cargo builds
 /// only those, so a file without one would silently never run.
@@ -131,5 +133,17 @@ fn the_release_tier_counts_match() {
         ".",
         "../../.github/workflows/release.yml",
         "-p rinch --features gpu,video --test main_thread",
+    );
+}
+
+/// Every GPU test of this program is run by one of the job's lines (#3899).
+#[cfg(all(feature = "gpu-renderer", target_os = "linux"))]
+#[test]
+fn the_release_tier_runs_every_gpu_test() {
+    rinch_core::test_program::assert_release_tier_runs_gpu_tests(
+        ".",
+        "../../.github/workflows/release.yml",
+        &["-p rinch --features gpu,video --test main_thread"],
+        &[],
     );
 }

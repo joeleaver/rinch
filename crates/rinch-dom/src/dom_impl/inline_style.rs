@@ -6,6 +6,7 @@ use rinch_core::dom::{serialize_declarations, split_declarations_keeping_duplica
 use style::properties::{
     LonghandId, PropertyDeclaration, PropertyDeclarationBlock, PropertyDeclarationId, PropertyId,
 };
+use style::values::computed::{self, Zoom};
 use style::values::generics::position::GenericInset;
 use style::values::specified::LengthPercentage;
 
@@ -26,19 +27,53 @@ const INSET_SIDES: [(&str, LonghandId); 4] = [
 
 /// The insets one `set_styles` batch asks the fast path to write, indexed like
 /// [`INSET_SIDES`]; `None` is a side the batch does not touch.
-type InsetBatch = [Option<LengthPercentageAutoValue>; 4];
+type InsetBatch = [Option<PlainInset>; 4];
+
+/// An inset that needs no cascade to compute ([`plain_inset`]).
+#[derive(Clone, Copy)]
+pub(super) enum PlainInset {
+    Auto,
+    Px(f32),
+    /// A fraction: `0.5` is 50%.
+    Percent(f32),
+}
+
+impl PlainInset {
+    /// As layout and paint read it.
+    fn value(self) -> LengthPercentageAutoValue {
+        match self {
+            Self::Auto => LengthPercentageAutoValue::Auto,
+            Self::Px(px) => LengthPercentageAutoValue::Length(px),
+            Self::Percent(p) => LengthPercentageAutoValue::Percent(p),
+        }
+    }
+
+    /// As Stylo's cascade computes it.
+    fn cascaded(self) -> computed::position::Inset {
+        let length = match self {
+            Self::Auto => return GenericInset::Auto,
+            Self::Px(px) => computed::LengthPercentage::new_length(computed::Length::new(px)),
+            Self::Percent(p) => computed::LengthPercentage::new_percent(computed::Percentage(p)),
+        };
+        GenericInset::LengthPercentage(length)
+    }
+}
 
 /// The value of inset longhand `id` in `pdb`, if the fast path can hand it to
 /// Taffy without a cascade: `auto`, an absolute length (`px`, `pt`, `in`, …)
 /// or a percentage — what `inset_from_stylo_generic` would make of the
-/// computed value. `None` for anything that needs the cascade — `em`/`rem`
-/// (font size), `vh`/`vw` (Stylo's device), `calc()`, `var()`, a CSS-wide
-/// keyword, an anchor function — or a declaration Stylo rejected (a unitless
-/// `10`, `10 px`, `NaNpx`), so the block holds no value for it at all.
+/// computed value, a length multiplied by the element's effective `zoom`
+/// (`None`: it has no style yet).
+///
+/// `None` for anything that needs the cascade — `em`/`rem` (font size),
+/// `vh`/`vw` (Stylo's device), `calc()`, `var()`, a CSS-wide keyword, an
+/// anchor function — or a declaration Stylo rejected (a unitless `10`,
+/// `10 px`, `NaNpx`), so the block holds no value for it at all.
 fn plain_inset(
     pdb: &PropertyDeclarationBlock,
     id: LonghandId,
-) -> Option<LengthPercentageAutoValue> {
+    zoom: Option<Zoom>,
+) -> Option<PlainInset> {
     let (declaration, _importance) = pdb.get(PropertyDeclarationId::Longhand(id))?;
     let inset = match declaration {
         PropertyDeclaration::Left(v)
@@ -48,14 +83,14 @@ fn plain_inset(
         _ => return None,
     };
     match inset {
-        GenericInset::Auto => Some(LengthPercentageAutoValue::Auto),
+        GenericInset::Auto => Some(PlainInset::Auto),
         GenericInset::LengthPercentage(LengthPercentage::Length(len)) => {
             let px = len.to_px_if_absolute()?;
-            px.is_finite()
-                .then_some(LengthPercentageAutoValue::Length(px))
+            let px = zoom.map_or(px, |zoom| zoom.zoom(px));
+            px.is_finite().then_some(PlainInset::Px(px))
         }
         GenericInset::LengthPercentage(LengthPercentage::Percentage(pct)) => {
-            Some(LengthPercentageAutoValue::Percent(pct.get()))
+            Some(PlainInset::Percent(pct.get()))
         }
         _ => None,
     }
@@ -227,13 +262,13 @@ impl RinchDocument {
     /// Changing only `left`/`top`/`right`/`bottom` on a `position: absolute`
     /// element moves it within its containing block — siblings and children
     /// are unaffected — so the cascade and IFC invalidation the normal path
-    /// pays are skipped and `ComputedStyle` and the Taffy inset are written
-    /// directly. The values come out of `pdb`, the declaration block Stylo
-    /// just parsed from the merged style attribute, never from a parser of our
-    /// own: what the fast path applies is by construction what the next full
-    /// cascade of that same block applies, so the two cannot disagree (#236)
-    /// — not on a unitless number Stylo drops, not on `inset:` versus `left:`
-    /// precedence, not on rounding.
+    /// pays are skipped and Stylo's style, `ComputedStyle` and the Taffy inset
+    /// are written directly. The values come out of `pdb`, the declaration
+    /// block Stylo just parsed from the merged style attribute, never from a
+    /// parser of our own: what the fast path applies is by construction what
+    /// the next full cascade of that same block applies, so the two cannot
+    /// disagree (#236) — not on a unitless number Stylo drops, not on `inset:`
+    /// versus `left:` precedence, not on rounding.
     ///
     /// Declined — `None`, nothing touched — for:
     /// - a batch that is empty or not inset-only;
@@ -252,7 +287,9 @@ impl RinchDocument {
     /// - a node whose `transition` covers an inset
     ///   ([`crate::transition::TransitionProperty::covers_inset`], #280): the
     ///   insets transition (#3399), and the move has to reach the cascade's
-    ///   transition hooks to start one rather than jump.
+    ///   transition hooks to start one rather than jump;
+    /// - a node with a child that may inherit one of the insets (`left:
+    ///   inherit`), which only the cascade moves with it (#3961).
     pub(super) fn inset_fast_path_values(
         &self,
         node_id: RawNodeId,
@@ -274,20 +311,13 @@ impl RinchDocument {
         {
             return None;
         }
+        let zoom = self.cascaded_zoom(node_id);
         let mut batch: InsetBatch = [None; 4];
         for &(property, _) in properties {
             let slot = INSET_SIDES.iter().position(|(name, _)| *name == property)?;
-            batch[slot] = Some(plain_inset(pdb, INSET_SIDES[slot].1)?);
+            batch[slot] = Some(plain_inset(pdb, INSET_SIDES[slot].1, zoom)?);
         }
-        let node = &self.tree.nodes[node_id];
-        // Any item naming an inset, a `0s` one included: an inset
-        // transition may still be running under it, and only the cascade
-        // cancels that one so the new value stands.
-        if node
-            .transition_specs()
-            .iter()
-            .any(|spec| spec.property.covers_inset())
-        {
+        if self.insets_need_the_cascade(node_id) {
             return None;
         }
         let sides = INSET_SIDES
@@ -295,12 +325,49 @@ impl RinchDocument {
             .zip(batch.iter())
             .filter(|(_, v)| v.is_some())
             .map(|((_, id), _)| *id);
+        if self.a_child_may_inherit_an_inset(node_id, sides.clone()) {
+            return None;
+        }
         for id in sides {
             if self.important_rule_declares_inset(node_id, id) {
                 return None;
             }
         }
         Some(batch)
+    }
+
+    /// Whether `node_id`'s last cascade is asked for its insets again, so that
+    /// a write past it (the inset fast path) would leave a stale answer:
+    ///
+    /// - its `transition` names one, a `0s` item included: the cascade starts
+    ///   the transition, or cancels a running one so the new value stands;
+    /// - it was cascaded with animation samples (`Node::base_style`): that is
+    ///   the style its transitions compare against, which the write leaves
+    ///   alone, and a box dragged beside an animated `font-size` slid back
+    ///   from where the drag began (#3919);
+    /// - its `@keyframes` move one: the style without them is the own value of
+    ///   [`Self::property_value`] and the base of a stop left out.
+    ///
+    /// Only a cascade of the node, or a new style sheet, which cascades it,
+    /// changes the answer.
+    fn insets_need_the_cascade(&self, node_id: RawNodeId) -> bool {
+        let node = &self.tree.nodes[node_id];
+        let moves_an_inset = |spec: &crate::animation::AnimationSpec| {
+            let element = crate::stylo_impl::RinchNode::new(node_id, &self.tree);
+            self.stylist
+                .lookup_keyframes(&style::Atom::from(spec.name.as_str()), element)
+                .is_some_and(|rule| {
+                    INSET_SIDES.iter().any(|&(_, id)| {
+                        rule.properties_changed
+                            .contains(PropertyDeclarationId::Longhand(id))
+                    })
+                })
+        };
+        node.transition_specs()
+            .iter()
+            .any(|spec| spec.property.covers_inset())
+            || node.base_style.is_some()
+            || node.animation_specs().iter().any(moves_an_inset)
     }
 
     /// Whether any rule the node matched on its last cascade declares inset
@@ -359,8 +426,14 @@ impl RinchDocument {
         })
     }
 
-    /// Write `insets` to `ComputedStyle` and the Taffy inset, and let Taffy
-    /// place the node on the next `resolve_layout`.
+    /// Write `insets` to Stylo's style, `ComputedStyle` and the Taffy inset,
+    /// and let Taffy place the node on the next `resolve_layout`.
+    ///
+    /// All three, so that nothing reads an old value later: a resize, or a
+    /// containing block that starts or stops being one, converts Stylo's style
+    /// again without a cascade, and brought the box back to where its last
+    /// cascade had it (#3961). The one thing left behind is the rule node,
+    /// which `Node::inline_style_unmatched` keeps the next cascade from using.
     ///
     /// The node's *position* is never computed here. `LayoutResult` is
     /// parent-border-box-relative, an inset is padding-box-relative with the
@@ -369,8 +442,13 @@ impl RinchDocument {
     /// its children's, so the recompute repositions the node and reuses
     /// everything below it. Writing the position by hand is how #236 happened.
     pub(super) fn apply_inset_fast_path(&mut self, node_id: RawNodeId, insets: &InsetBatch) {
+        let cascaded = INSET_SIDES
+            .iter()
+            .zip(insets)
+            .filter_map(|(&(_, id), inset)| Some((id, (*inset)?.cascaded())));
+        self.write_cascaded_insets(node_id, cascaded);
         let computed = self.tree.nodes[node_id].computed_style.make_mut();
-        let [left, top, right, bottom] = *insets;
+        let [left, top, right, bottom] = insets.map(|v| v.map(PlainInset::value));
         if let Some(v) = left {
             computed.left = v;
         }

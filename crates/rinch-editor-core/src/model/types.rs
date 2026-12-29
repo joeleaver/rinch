@@ -235,9 +235,12 @@ impl MarkType {
         &self.0.spec
     }
 
-    /// Whether this mark excludes another mark type (cannot coexist with it).
+    /// Whether this mark takes the place of marks of type `other`: those its spec
+    /// [excludes](MarkSpec::excludes_mark), and those of its own type unless a text can
+    /// have several of them ([`MarkSpec::may_repeat`]). So a link replaces a link though
+    /// `link` does not name itself.
     pub fn excludes(&self, other: &str) -> bool {
-        self.0.spec.excludes_mark(other)
+        self.0.spec.excludes_mark(other) || (other == self.name() && !self.0.spec.may_repeat())
     }
 
     /// Fill defaults and validate required attributes for this mark type, given a

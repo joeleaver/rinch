@@ -323,6 +323,7 @@ fn a_tick_more_than_a_period_late_skips_the_missed_ticks() {
 mod cleared_timers_2832 {
     use super::super::native::{Scheduler, install_test_scheduler};
     use super::*;
+    use crate::main_thread::park_main_callback;
     use std::cell::Cell;
     use std::sync::atomic::Ordering::SeqCst;
     use std::sync::mpsc::Receiver;

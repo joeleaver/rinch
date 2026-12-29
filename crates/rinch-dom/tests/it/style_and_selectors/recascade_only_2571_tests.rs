@@ -103,6 +103,48 @@ fn an_inherited_change_after_the_inset_fast_path_keeps_the_new_inset() {
     assert_eq!(doc.tree.get(p.0).unwrap().layout.x, 40.0);
     let f = doc.tree.perf.frame();
     assert_eq!((f.get(ElementsCascaded), f.get(ElementsRecascaded)), (1, 1));
+
+    // Restyles that sync the box again without cascading it (#3961): a
+    // resize, and a parent that stops being its containing block, then starts
+    // again. Each brought back the inset of the box's last cascade.
+    doc.set_style(p, "left", "300px");
+    settle(&mut doc);
+    doc.resolve_layout(900.0, 600.0);
+    assert_eq!(doc.tree.get(p.0).unwrap().layout.x, 300.0, "resized");
+    doc.set_style(p, "left", "310px");
+    for position in ["static", "relative"] {
+        doc.set_style(rel, "position", position);
+        doc.resolve_layout(900.0, 600.0);
+        let x = doc.tree.get(p.0).unwrap().layout.x;
+        assert_eq!(x, 310.0, "`rel` is {position}");
+    }
+}
+
+/// The inset fast path gives what a cascade of the same declaration gives
+/// (#3961): a length under `zoom` is multiplied by it, and a child that
+/// inherits the inset moves with the box.
+#[test]
+fn the_inset_fast_path_zooms_and_reaches_a_child_that_inherits_it() {
+    let mut doc = new_doc(
+        ".rel { position: relative; width: 300px; height: 100px; zoom: 2; }
+         .p { position: absolute; left: 0; top: 0; width: 10px; height: 10px; }
+         .c { position: absolute; left: inherit; width: 5px; height: 5px; }",
+    );
+    let body = doc.body();
+    let rel = el(&mut doc, body, "div", "rel");
+    let p = el(&mut doc, rel, "div", "p");
+    settle(&mut doc);
+    let x = |doc: &RinchDocument, id: NodeId| doc.tree.get(id.0).unwrap().layout.x;
+    doc.set_style(p, "left", "40px");
+    settle(&mut doc);
+    assert_eq!(x(&doc, p), 80.0);
+
+    let c = el(&mut doc, p, "div", "c");
+    settle(&mut doc);
+    assert_eq!(x(&doc, c), 80.0, "inherited from what the fast path wrote");
+    doc.set_style(p, "left", "50px");
+    settle(&mut doc);
+    assert_eq!((x(&doc, p), x(&doc, c)), (100.0, 100.0));
 }
 
 /// A class change on the parent that moves an inherited value **and** the

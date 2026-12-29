@@ -358,7 +358,11 @@ impl LayoutTree {
             return;
         };
         for &(input, output) in measures {
-            self.boxes.state_mut(id).cache.store(&input, output);
+            let reads_parent_height = taffy::reads_parent_height(self.boxes.style(id), &input);
+            self.boxes
+                .state_mut(id)
+                .cache
+                .store(&input, output, reads_parent_height);
             if let Some(log) = self.boxes.logs.get_mut(&id) {
                 log.record(input, output);
             }

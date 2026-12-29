@@ -82,12 +82,17 @@ pub(crate) fn bar_watch_scrollers(tree: &NodeTree) -> Vec<RawNodeId> {
 /// compared) — or its **unrounded** rect changed while the rounded one held:
 /// a scroller's range is measured unrounded (#2116), so 100.4px of content
 /// growing to 100.55px gives it a pixel's range with no rounded rect moving.
-/// The unrounded rect is read only when everything else held.
+/// The unrounded rect is read only when everything else held. What overflows
+/// the box counts in that range too, so a box that started or stopped
+/// clipping, or whose lines reach past it, may have changed it in place.
 pub(super) fn geometry_may_have_moved(tree: &NodeTree, node: &Node) -> bool {
     let Some(painted) = node.painted.as_ref() else {
         return true;
     };
     node.prev_layout != node.layout
+        || (painted.clips_x, painted.clips_y) != node.clip_axes()
+        || painted.lines_past_box
+        || lines_past_box(node).is_some()
         || painted.position != node.box_position()
         || painted.transform.is_some()
         || node.has_applied_transform()
@@ -205,47 +210,6 @@ pub(super) fn hoists_negative_z(tree: &NodeTree, node_id: RawNodeId) -> bool {
     false
 }
 
-/// Whether something under `node_id` is an absolute box with a clipper
-/// between it and its containing block, that clipper being under `node_id`
-/// (or `node_id` itself, when `crossed`).
-///
-/// [`opacity_layer_bounds`] narrows such a box at that clipper although paint
-/// does not clip it there (#550), so the reach of a reordered `node_id` does
-/// not hold it; the caller repaints in full. With `crossed` set for a node
-/// that clips (now or as painted) and is not a containing block in both
-/// frames, this is also the box that starts or stops clipping its absolute
-/// descendants in (#1408). Linear in the subtree and unbudgeted, like
-/// [`subtree_has_escaping_absolute`].
-pub(super) fn subtree_has_partially_escaping_absolute(
-    tree: &NodeTree,
-    node_id: RawNodeId,
-    crossed: bool,
-) -> bool {
-    let Some(node) = tree.get(node_id) else {
-        return false;
-    };
-    for &child_id in &node.children {
-        let Some(child) = tree.get_live(child_id) else {
-            continue;
-        };
-        if matches!(child.computed_style.display, DisplayValue::None) {
-            continue;
-        }
-        if crossed && matches!(child.box_position(), PositionValue::Absolute) {
-            return true;
-        }
-        let below = if child.establishes_abs_containing_block() {
-            false
-        } else {
-            crossed || child.clips_overflow()
-        };
-        if subtree_has_partially_escaping_absolute(tree, child_id, below) {
-            return true;
-        }
-    }
-    false
-}
-
 /// The screen rect every clipping ancestor of `node_id` confines its paint to
 /// — in the current frame, or as it was last painted — or `None` when nothing
 /// is known to clip it (#909).
@@ -299,20 +263,6 @@ pub(crate) fn clip_chain_bounds_counted(
     painted: bool,
     steps: &mut u64,
 ) -> Option<Rect> {
-    clip_chain_walk(tree, node_id, scale, painted, false, steps)
-}
-
-/// [`clip_chain_bounds`]; with `as_absolute`, the chain an absolute box at
-/// `node_id` would have: every clipper below the nearest containing block
-/// above `node_id` is skipped.
-pub(super) fn clip_chain_walk(
-    tree: &NodeTree,
-    node_id: RawNodeId,
-    scale: f64,
-    painted: bool,
-    as_absolute: bool,
-    steps: &mut u64,
-) -> Option<Rect> {
     let frame = if painted {
         Frame::Painted
     } else {
@@ -332,9 +282,9 @@ pub(super) fn clip_chain_walk(
     // Skipping clippers until the containing block of an absolute box:
     // `Some(true)` for a fixed box whose containing block is a transformed
     // ancestor (#1372), which only such an ancestor ends.
-    let mut escaping: Option<bool> = as_absolute.then_some(false);
+    let mut escaping: Option<bool> = None;
     let mut clip: Option<Rect> = None;
-    let mut current = crate::RinchDocument::box_tree_parent(&tree.nodes, node_id);
+    let mut current = frame.box_parent(tree, node);
     loop {
         match position {
             PositionValue::Fixed => break,
@@ -408,7 +358,7 @@ pub(super) fn clip_chain_walk(
         }
         position = a.position;
         contained_fixed = a.contained_fixed;
-        current = crate::RinchDocument::box_tree_parent(&tree.nodes, id);
+        current = frame.box_parent(tree, ancestor);
     }
     clip
 }

@@ -183,7 +183,9 @@ rinch = { version = "…", default-features = false, features = ["components", "
   canvas that falls back is still free for the 2D context. There is no WebGL path.
 - **Device loss.** A device rinch made that is lost is requested again: the surface waits,
   then draws on the new device with a new `f.generation` — rebuild what you made on the old
-  one. Where none can be had (the browser blocks WebGPU after repeated GPU crashes), or the
+  one. A device that keeps getting lost within 10 seconds of its first use is requested again after
+  500 ms, 1 s and 2 s, and given up on at the fifth such loss in a row, as on the desktop. Then, or
+  where none can be had (the browser blocks WebGPU after repeated GPU crashes), or the
   device was `destroy()`ed, GPU frames stop being available and the render callback runs. A
   surface that drew GPU frames then gets a new `<canvas>` in the old one's place (a canvas
   keeps its first kind of context): the surface's node handle and a `bounds_signal()` on it
@@ -523,6 +525,8 @@ guard rinch does not configure, and while rinch configures `gpu_submit_guard()` 
   it while you wait for the interface thread or for another thread that submits: rinch waits a
   quarter of a second for a guard, then configures anyway. Do not take it while you hold a mutex
   that one of your wgpu callbacks locks: rinch may be running that callback.
+- A wgpu callback must not wait for the interface thread, for the same reason: rinch may be
+  running it there.
 - You need none inside rinch's callbacks (`set_gpu_render_callback`, `on_frame_composited`).
 - **Without the guard** the app keeps running (before #3891 it panicked), but a window can keep
   showing its last frame for as long as other threads keep the queue busy, and wgpu can lose the
@@ -534,7 +538,9 @@ guard rinch does not configure, and while rinch configures `gpu_submit_guard()` 
 
 The guard is process-wide: it needs no window or device, and holds across a device's replacement.
 An app that configures surfaces of its own, or hosts rinch through the embed API, must keep its
-own submissions and configures apart.
+own submissions and configures apart. If it configures a surface on the shared device, it holds the
+guard meanwhile, which keeps rinch from configuring but not from submitting: that configure can
+still fail, and wgpu then loses callbacks of finished work, rinch's included.
 
 ### Sharing a High-Capability GPU Device
 
@@ -1341,8 +1347,10 @@ What crosses threads:
 - `signal.send(..)` and `signal.update_send(..)` go to the thread that made the
   signal. Writing or reading another interface thread's signal directly panics,
   with a message that says so.
-- A worker's `run_on_main_thread(..)` goes to the **main** interface thread: the
-  window's, or the first context's where there is no window. To answer another
+- `run_on_main_thread(..)` from a thread you started goes to the **main** interface
+  thread: the window's, or the first context's where there is no window. (In a
+  [`rinch::worker`](./workers.md) handler it goes to the interface thread that made
+  the worker.) To answer another
   one, take a `HostThread` on it before the work starts:
 
 ```rust

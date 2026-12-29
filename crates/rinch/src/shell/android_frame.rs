@@ -483,8 +483,8 @@ pub(crate) fn poll_timeout(
 /// card K37, and a worse bug than the one this fixes.
 ///
 /// `can_present` is false when no retry can succeed: the surface's GPU device
-/// is lost, and only a new window brings another. Retrying then would rebuild
-/// and fail a frame at the panel's rate for as long as the app is on screen.
+/// is lost, and what replaces it asks for a frame itself. Retrying then would
+/// rebuild and fail a frame at the panel's rate until it comes.
 pub(crate) fn retry_owed_frame(attempted: bool, presented: bool, can_present: bool) -> bool {
     attempted && !presented && can_present
 }

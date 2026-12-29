@@ -2620,13 +2620,16 @@ effective size (the computed size in whole hundredths, truncated in `f32`),
 the advances as FreeType's linear advances with the face set at that in whole
 1/64 px (`parley::style::freetype_advance`), a missing `0` half an em of the
 effective size. Unadjusted, Inter's `10ch` at 10.11px is 63.671875 in Chrome
-159, where the hmtx fraction of 10.11px gave 63.78; over every size from 10
-to 64px that Stylo keeps (`font_units_chrome_3847_tests.rs`, axis face and
+159, where the hmtx fraction of 10.11px gave 63.78; over 1409 sizes from 10
+to 64px (`font_units_chrome_3847_tests.rs`, axis face and
 Inter), 12680 of Chrome's 12681 `10ch`/`10ex`/`10cap` widths, from 2101
-before. Stylo quantizes a computed font size to 10 bits, which Chrome does not
-(`10.051px` computes to 10.046875 here, #3861), and unadjusted text is still
-shaped at the computed size rather than at Chrome's 1/64 px size (#3860). `line-height: normal`, which `lh` and `rlh` read (#3695), is
-the face's ascent, descent and line gap at the used size, each rounded to whole
+before. The computed size itself is the specified one, unrounded (#3861, Stylo
+Fork item 13); text is drawn at the 1/64 px size (#3860, Parley Fork item 34),
+and its line, its caret and a text control's `size`/`cols` width are read at the
+effective size (`computed_style::EffectiveFontSize`), as Chrome 159's are
+(`font_sizes_chrome_3860_tests.rs`). All of this is in CSS px at every device
+pixel ratio, where Chrome rounds in device px. `line-height: normal`, which `lh` and `rlh` read (#3695), is
+the face's ascent, descent and line gap at the effective size, each rounded to whole
 pixels (Chrome's line, and parley's), `1.2em` before the face is resolved; every other `normal` in rinch reads the same line (`FontMetricsCache::normal_line`, `ComputedStyle::normal_line`, #3731). The provider is `Sync` and cannot borrow the document's
 `font_cx`, so it answers from a per-document cache (`DeviceParams::font_metrics`)
 of faces (`ResolvedFace`) keyed by family list, weight, width and style.
@@ -2641,7 +2644,7 @@ finds that size (`parley::style::FontSizeAdjust::used_size`, Parley Fork items
 28, 30 and 32), finding again a font an earlier step made as Chrome's caches
 do (#3834). Under the adjustment `ex` and `cap` read the face at the
 effective size (whole hundredths), `ch` and `ic` are `FreeType`'s linear
-advances at the drawn size (#3833, `font_metrics::scale`): 5289 of 5292 of
+advances at the drawn size (#3833, `font_metrics::scale`): 5286 of 5292 of
 Chrome's widths over #3832's matrix. Each face keeps the used sizes it gave (`ResolvedFace::used`, up to
 64, the least recently used dropped first, #3781), and so does the document's
 layout context for its layouts, since a search reads the face three times;
@@ -2667,7 +2670,8 @@ computed size rather than at 16px and scaled). A text control's height at
 with no adjustment, its own aspect, under an adjusted ancestor too: the Stylo fork queries the
 provider with `font-size-adjust: none` for it (#3701, `dependencies.md` "Stylo Fork" item 9),
 at the element's own weight, width, style, optical sizing and variations, which the fork
-cascades before `font-size-adjust` (#3719, item 10). A face that lacks the metric is
+cascades before `font-size-adjust` (#3719, item 10), and divides by the effective size the metric was
+read at, so `from-font` changes no size (#3864, item 13). A face that lacks the metric is
 sized and measured as Chrome 159 does (#3717, `font_metrics/size_adjust.rs`): no `x`
 glyph reads the ascent as the x-height, an `x` with no ink sizes at an aspect of `1`
 (its `ex` is half a computed em), `ch` with no `0` is half an em of the effective size (#3847).
