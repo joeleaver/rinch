@@ -3,10 +3,10 @@
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::io::{self, Read, Write};
-use std::net::TcpListener;
+use std::net::{TcpListener, TcpStream};
 use std::process::Command;
 use std::sync::{Arc, LazyLock, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rustls::crypto::CryptoProvider;
 use rustls::pki_types::{CertificateDer, PrivatePkcs8KeyDer};
@@ -174,4 +174,43 @@ fn an_interrupted_read_write_or_flush_is_made_again() {
     let mut s = steps();
     s.flush().unwrap();
     assert_eq!(s.flush().unwrap_err().kind(), blocked);
+}
+
+/// Interrupted so many times, a millisecond apart, before a byte arrives.
+struct Signals(u32);
+
+impl Read for Signals {
+    fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+        std::thread::sleep(Duration::from_millis(1));
+        match self.0.checked_sub(1) {
+            Some(left) => {
+                self.0 = left;
+                Err(io::ErrorKind::Interrupted.into())
+            }
+            None => Ok(1),
+        }
+    }
+}
+
+/// What is to be sent goes out between two reads, so signals must not make one
+/// last for ever.
+#[test]
+fn a_read_that_is_always_interrupted_ends_when_its_wait_does() {
+    let wait = Duration::from_millis(50);
+    let mut s = Steady::new(Signals(2000));
+    s.read_wait = Some(wait);
+    let began = Instant::now();
+    let e = s.read(&mut [0; 8]).expect_err("it waited for all of them");
+    assert_eq!(e.kind(), io::ErrorKind::WouldBlock);
+    assert!(began.elapsed() >= wait, "{:?}", began.elapsed());
+
+    let mut s = Steady::new(Signals(3));
+    s.read_wait = Some(Duration::from_secs(60));
+    assert_eq!(s.read(&mut [0; 8]).unwrap(), 1, "there was time left");
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let tcp = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let mut s = Steady::new(tcp);
+    s.set_read_wait(wait);
+    assert_eq!(s.read_wait, Some(wait), "a connection has the bound");
 }

@@ -87,7 +87,7 @@ pub(super) fn crypto_provider() -> Arc<CryptoProvider> {
 pub(super) struct Steady<S = TcpStream> {
     stream: S,
     /// The longest a read waits, once there is a limit.
-    read_wait: Option<Duration>,
+    pub(super) read_wait: Option<Duration>,
 }
 
 impl<S> Steady<S> {

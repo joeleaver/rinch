@@ -180,6 +180,9 @@ pub enum Redirects {
     /// 307 and 308 send the same method and body again, and so do 301 and 302
     /// for a `PUT`, `PATCH` or `DELETE`; a `POST` they turn into a `GET`, as 303
     /// does every method.
+    ///
+    /// An 11th redirect (in a browser the 21st) is an [`HttpError::Network`], and
+    /// so is one to an address that cannot be read or is not `http` or `https`.
     Follow,
     /// Fail with [`HttpError::Redirected`]. Nothing is sent to the address the
     /// redirect names. Cookies set by the redirecting answer are kept, as they

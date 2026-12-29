@@ -79,6 +79,8 @@ thread_local! {
     static DIAL: RefCell<Option<Dial>> = const { RefCell::new(None) };
     /// The connection being made on this thread.
     static CONNECTING: RefCell<Option<Connecting>> = const { RefCell::new(None) };
+    /// See [`until`].
+    static UNTIL: RefCell<Option<Instant>> = const { RefCell::new(None) };
 }
 
 /// Run `f` with `value` in `key`.
@@ -100,6 +102,12 @@ fn with_set<V: 'static, T>(
 /// Run `f`, whose requests connect as `dial` says.
 pub(super) fn dialling<T>(dial: Dial, f: impl FnOnce() -> T) -> T {
     with_set(&DIAL, dial, f)
+}
+
+/// Run `f`, whose waits on a connection without a deadline end at `at`: for what
+/// a request can do without. The connection may go to the pool as ever.
+pub(super) fn until<T>(at: Instant, f: impl FnOnce() -> T) -> T {
+    with_set(&UNTIL, at, f)
 }
 
 /// The dial of the request on this thread. Without one its limits were lost:
@@ -526,7 +534,7 @@ impl OwnStream {
     /// How long the next step may wait, and what it is called if that passes.
     /// `quiet` is how long nothing has moved already.
     fn wait(&mut self, asked: NextTimeout, quiet: Duration) -> Result<(Duration, Missed), Error> {
-        let until = match self.deadline {
+        let until = match self.deadline.or(UNTIL.with_borrow(|at| *at)) {
             Some(at) => Some(Until {
                 at,
                 missed: Missed::Deadline,

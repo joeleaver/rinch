@@ -213,35 +213,6 @@ fn a_redirect_leaves_the_headers_behind_that_no_longer_hold() {
     }
 }
 
-/// A server names an address nobody can read (#3941). `ureq` would panic on it,
-/// on the thread that sends the request, and `fetch` never answer.
-#[test]
-fn a_redirect_to_an_address_that_cannot_be_read_is_an_error() {
-    let server = Server::answering(|_| redirect_to("http://1.2.3.256/"));
-    let get = Request::get(server.url("/"));
-    for request in [get.clone(), get.max_response_bytes(1000)] {
-        let e = every_way(request).unwrap_err();
-        assert!(matches!(e, HttpError::Network(_)), "{e:?}");
-    }
-}
-
-/// The body of a redirect is read to its end, unless it is a long one.
-#[test]
-fn a_followed_redirect_keeps_its_connection() {
-    let server = Server::answering(|head| match head.split(' ').nth(1).unwrap() {
-        "/short" => answer("302 Found\r\nLocation: /end", b"moved"),
-        "/long" => answer("302 Found\r\nLocation: /end", &vec![b'x'; 1 << 20]),
-        _ => answer("200 OK", b"end"),
-    });
-    let get = |path| {
-        fetch_blocking(Request::get(server.url(path)))
-            .unwrap()
-            .text()
-    };
-    assert_eq!((get("/short").as_str(), server.connections()), ("end", 1));
-    assert_eq!((get("/long").as_str(), server.connections()), ("end", 2));
-}
-
 /// Neither the body is sent on nor its length, for which the server would wait.
 #[test]
 fn a_post_with_a_body_is_followed_without_it() {

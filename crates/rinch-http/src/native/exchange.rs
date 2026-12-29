@@ -10,13 +10,15 @@
 //!   its own (`dial.rs`).
 //! - The body is counted as it is handed over, after decompression.
 
+use std::fmt::Write as _;
 use std::io::Read;
 use std::time::{Duration, Instant};
 
-use ureq::http::{HeaderMap, StatusCode, Uri, header::LOCATION};
+use ureq::http::header::{CONTENT_LENGTH, LOCATION, TRANSFER_ENCODING};
+use ureq::http::{HeaderMap, StatusCode, Uri};
 use url::Url;
 
-use super::dial::{Dial, NotPublic, dialling};
+use super::dial::{Dial, NotPublic, dialling, until};
 use super::interrupt::Interrupt;
 use super::times::Patience;
 use super::{agent_for, collect_headers, map_ureq_error, start_with};
@@ -32,6 +34,10 @@ const MAX_REDIRECTS: usize = 10;
 /// The longest body of a redirect that is read, so that its connection can be
 /// used again. It is a sentence, if anything.
 const REDIRECT_BODY: u64 = 16 * 1024;
+
+/// How long that may take in all. Most often the body came with the head; past
+/// this a new connection is sooner made.
+const REDIRECT_BODY_TIME: Duration = Duration::from_millis(500);
 
 /// One step of a request: the request itself, or a redirect followed.
 pub(super) struct Hop {
@@ -129,8 +135,8 @@ pub(crate) fn open(mut request: Request, interrupt: Interrupt) -> Result<Answer,
     };
     let agent = agent_for(request.credentials);
     let mut followed = 0;
+    let mut url = checked_url(&request.url)?;
     loop {
-        let url = checked_url(&request.url)?;
         hop.clock.check()?;
         let response = dialling(hop.dial.clone(), || start_with(&agent, &request, &hop)).map_err(
             |e| match e {
@@ -148,12 +154,15 @@ pub(crate) fn open(mut request: Request, interrupt: Interrupt) -> Result<Answer,
                 // It leads nowhere, so it is an answer like any other.
                 (Redirects::Refuse, None) => {}
                 (Redirects::Follow, _) => {
+                    let to = redirected_url(&url, response.headers())?;
                     if followed == MAX_REDIRECTS {
-                        return Err(map_ureq_error(ureq::Error::TooManyRedirects));
+                        return Err(HttpError::Network(format!(
+                            "too many redirects: {MAX_REDIRECTS} were followed, and the next leads to {to}"
+                        )));
                     }
                     followed += 1;
-                    let to = redirected_url(&url, response.headers())?;
-                    redirect(&mut request, status, &url, to)?;
+                    redirect(&mut request, status, &url, &to)?;
+                    url = to;
                     if !hop.dial.is_apart() {
                         finish(response);
                     }
@@ -184,23 +193,55 @@ pub(super) fn checked_url(url: &str) -> Result<Url, HttpError> {
 /// Read the body of a redirect if it is a short one, for its connection to go
 /// back to the pool. Whatever goes wrong, the next step has another.
 fn finish(response: ureq::http::Response<ureq::Body>) {
-    let body = response.into_body();
-    if body.content_length().is_some_and(|l| l <= REDIRECT_BODY) {
-        let _ = std::io::copy(&mut body.into_reader(), &mut std::io::sink());
+    let headers = response.headers();
+    let is_short = match headers.get(CONTENT_LENGTH) {
+        Some(length) => length
+            .to_str()
+            .is_ok_and(|l| l.parse().is_ok_and(|l: u64| l <= REDIRECT_BODY)),
+        // Chunked: it ends before the connection does, but does not say where.
+        None => headers.contains_key(TRANSFER_ENCODING),
+    };
+    if !is_short {
+        return;
     }
+    // One byte more than allowed, to meet the end of a body of just that size.
+    let mut body = response.into_body().into_reader().take(REDIRECT_BODY + 1);
+    let _ = until(Instant::now() + REDIRECT_BODY_TIME, || {
+        std::io::copy(&mut body, &mut std::io::sink())
+    });
 }
 
+/// Where a redirect leads. Whatever is wrong with that is the server's fault,
+/// so never an [`HttpError::InvalidRequest`].
+///
+/// An empty `Location`, or only a fragment, is the same address again, as in the
+/// URL standard: the server may have set a cookie and answer differently now.
 fn redirected_url(from: &Url, headers: &HeaderMap) -> Result<Url, HttpError> {
     let location = headers
         .get_all(LOCATION)
         .iter()
         .next_back()
         .ok_or_else(|| HttpError::Network("redirected without a location header".into()))?;
-    let to = location
-        .to_str()
-        .ok()
-        .and_then(|location| from.join(location).ok());
-    to.ok_or_else(|| HttpError::Network(format!("redirected to a bad address: {location:?}")))
+    let to = from.join(&ascii(location.as_bytes())).ok();
+    to.filter(|to| matches!(to.scheme(), "http" | "https"))
+        .and_then(|to| checked_url(to.as_str()).ok())
+        .ok_or_else(|| HttpError::Network(format!("redirected to a bad address: {location:?}")))
+}
+
+/// `location` with every byte outside ASCII percent-encoded. For UTF-8, which
+/// some servers send as it is, the URL standard comes to the same, in a host
+/// too, which it decodes again. Other bytes reach the server as it wrote them:
+/// so do browsers, where `ureq` has an error.
+fn ascii(location: &[u8]) -> String {
+    let mut text = String::with_capacity(location.len());
+    for &byte in location {
+        if byte.is_ascii() {
+            text.push(byte.into());
+        } else {
+            let _ = write!(text, "%{byte:02X}");
+        }
+    }
+    text
 }
 
 /// Turn `request` into the one a redirect asks for, by `ureq`'s rules, which
@@ -210,7 +251,7 @@ fn redirect(
     request: &mut Request,
     status: StatusCode,
     from: &Url,
-    to: Url,
+    to: &Url,
 ) -> Result<(), HttpError> {
     if matches!(
         status,
@@ -236,7 +277,7 @@ fn redirect(
     });
     request.method = Method::Get;
     request.body = None;
-    request.url = to.into();
+    request.url = to.to_string();
     Ok(())
 }
 

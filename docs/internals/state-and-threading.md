@@ -795,8 +795,12 @@ refused, and an app leaves it out with `is_worker()`.
     one that `url` refuses (`http://1.2.3.256/`, #3941). Left to `ureq`, a
     `Location` could not be: it reads the next address's cookies before it calls
     our resolver or connector, and its middleware runs once, not per redirect.
-    The body of a redirect is read if it is short, so that its connection is
-    used again. A request gets settings of its own only if it needs them: one
+    A `Location` may hold raw bytes: those outside ASCII are percent-encoded,
+    UTF-8 or not, as Chrome does. An empty one, or only a fragment, is the same
+    address again (the Fetch standard; Chrome takes an empty one for an answer).
+    What is wrong with it is `Network`, never `InvalidRequest`.
+    The body of a redirect is read if it is short (16 KiB and half a second at
+    most, `dial::until`), so that its connection is used again. A request gets settings of its own only if it needs them: one
     that has them does not keep its TLS session for the next.
   - *What a request without `timeout` has* (#3889, `Patience` in `times.rs`): 30
     seconds to look a name up, 30 to connect, 300 for each wait after that, and
