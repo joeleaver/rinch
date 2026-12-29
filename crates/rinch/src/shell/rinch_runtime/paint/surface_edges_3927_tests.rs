@@ -16,9 +16,9 @@ use std::time::Duration;
 use super::*;
 use crate::render_surface::compositor_routing_tests::{presenting_lock, test_gpu};
 use crate::render_surface::{
-    GpuTextureRegistrar, REDRAW_CALLBACK_TEST_LOCK, SurfaceTexture, clear_redraw_callback,
-    create_render_surface_with_name, forget_window_surfaces, set_presenter, set_redraw_callback,
-    unregister_render_surface,
+    GpuTextureRegistrar, REDRAW_CALLBACK_TEST_LOCK, SurfaceTexture, TEST_WINDOW,
+    clear_redraw_callback, create_render_surface_with_name, forget_window_surfaces, set_presenter,
+    set_redraw_callback, unregister_render_surface,
 };
 use crate::shell::desktop::gpu_generation;
 use rinch_dom::perf::Counter;
@@ -262,10 +262,11 @@ fn drive(case: &Case, threaded: bool) -> Vec<String> {
     HTML.with(|h| *h.borrow_mut() = case.html());
     let surface = create_render_surface_with_name(NAME);
     let mut rt = RinchRuntime::new("t", case.window.0, case.window.1, component, &[]);
+    rt.main.facts_key = TEST_WINDOW;
     let (w, h) = (case.window.0 as f32, case.window.1 as f32);
     rt.main.app.mount_component(w, h);
     rt.main.app.resolve_and_repaint(w, h);
-    set_redraw_callback(None, Arc::new(|| {}));
+    set_redraw_callback(TEST_WINDOW, Arc::new(|| {}));
     let registrar = surface.gpu_registrar();
     let device_size = case.size();
     let mut r = WgpuRenderer::offscreen(
@@ -281,7 +282,7 @@ fn drive(case: &Case, threaded: bool) -> Vec<String> {
         r.presenter.shown_to = Some(to);
         r.start_presenter(None, None, Box::new(|| {}));
         let mailbox = r.thread.as_ref().unwrap().mailbox().clone();
-        set_presenter(None, Some(mailbox));
+        set_presenter(TEST_WINDOW, Some(mailbox));
         shown
     });
     rt.main.renderer = Some(r);
@@ -367,8 +368,8 @@ fn drive(case: &Case, threaded: bool) -> Vec<String> {
     if threaded {
         rt.main.stop_presenting();
     }
-    clear_redraw_callback(None);
-    forget_window_surfaces(None);
+    clear_redraw_callback(TEST_WINDOW);
+    forget_window_surfaces(TEST_WINDOW);
     ROOT.with(|r| r.borrow_mut().take());
     unregister_render_surface(surface.id());
     crate::shell::renderer::set_gpu_presenting(false);

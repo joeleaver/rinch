@@ -14,7 +14,7 @@ use crate::render_surface::compositor_routing_tests::{clear_to, presenting_lock,
 use crate::render_surface::read_probe::{self, Point};
 use crate::render_surface::{
     REDRAW_CALLBACK_TEST_LOCK, RenderSurface, RenderSurfaceHandle, SurfaceTexture, SurfaceWriter,
-    clear_redraw_callback, create_render_surface, create_render_surface_with_name,
+    TEST_WINDOW, clear_redraw_callback, create_render_surface, create_render_surface_with_name,
     create_video_surface, forget_gpu_device, forget_window_surfaces, set_presenter,
     set_redraw_callback, unregister_render_surface,
 };
@@ -165,13 +165,14 @@ impl Window {
         ];
         INLINE.with(|s| *s.borrow_mut() = Some(surfaces[2].clone()));
         let mut rt = RinchRuntime::new("t", SIZE.0, SIZE.1, component, &[]);
+        rt.main.facts_key = TEST_WINDOW;
         let (w, h) = (SIZE.0 as f32, SIZE.1 as f32);
         rt.main.app.mount_component(w, h);
         rt.main.app.resolve_and_repaint(w, h);
         let asked = Arc::new(AtomicUsize::new(0));
         let count = asked.clone();
         set_redraw_callback(
-            None,
+            TEST_WINDOW,
             Arc::new(move || {
                 count.fetch_add(1, Ordering::SeqCst);
             }),
@@ -243,7 +244,7 @@ impl Window {
         r.presenter.shown_to = Some(to);
         r.start_presenter(None, None, Box::new(|| {}));
         let mailbox = r.thread.as_ref().unwrap().mailbox().clone();
-        set_presenter(None, Some(mailbox));
+        set_presenter(TEST_WINDOW, Some(mailbox));
         self.rt.main.app.request_repaint();
         shown
     }
@@ -260,8 +261,8 @@ impl Drop for Window {
     fn drop(&mut self) {
         read_probe::set(None);
         self.rt.main.stop_presenting();
-        clear_redraw_callback(None);
-        forget_window_surfaces(None);
+        clear_redraw_callback(TEST_WINDOW);
+        forget_window_surfaces(TEST_WINDOW);
         INLINE.with(|s| s.borrow_mut().take());
         for surface in &self.surfaces {
             unregister_render_surface(surface.id());

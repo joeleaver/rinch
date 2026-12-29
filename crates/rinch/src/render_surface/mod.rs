@@ -202,6 +202,14 @@ fn frame_ready(surface: usize, home: rinch_core::HostThread, kind: FrameKind) {
 #[cfg(all(test, feature = "windowing"))]
 pub(crate) static REDRAW_CALLBACK_TEST_LOCK: Mutex<()> = Mutex::new(());
 
+/// The window of a test that holds [`REDRAW_CALLBACK_TEST_LOCK`] and a
+/// presenter thread. Not the main window (`None`): that one is every other
+/// test's too, on its own thread and with no lock. A surface no window shows
+/// wakes it, each paint of a `RinchRuntime` says which surfaces it shows, and
+/// hiding one takes its presenter thread and its callback away.
+#[cfg(all(test, feature = "windowing", feature = "gpu-renderer"))]
+pub(crate) const TEST_WINDOW: Option<u64> = Some(38_940);
+
 // ── #1768: how often the render callback runs ───────────────────────────────
 
 #[cfg(all(test, feature = "windowing"))]

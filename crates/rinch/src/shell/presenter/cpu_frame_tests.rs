@@ -12,7 +12,7 @@ use crate::render_surface::compositor_routing_tests::presenting_lock;
 use crate::render_surface::copy_probe::COPIES;
 use crate::render_surface::free_answers_3894_tests::{noop_gpu, texture};
 use crate::render_surface::{
-    PlacedPixels, REDRAW_CALLBACK_TEST_LOCK, RenderSurfaceHandle, SurfaceWriter,
+    PlacedPixels, REDRAW_CALLBACK_TEST_LOCK, RenderSurfaceHandle, SurfaceWriter, TEST_WINDOW,
     clear_redraw_callback, create_render_surface, create_render_surface_with_name,
     create_video_surface, forget_window_surfaces, mount_render_surface, note_window_surfaces,
     pixel_buffer_of, set_presenter, set_redraw_callback, texture_slot_of,
@@ -68,7 +68,7 @@ fn placing(gpu: &GpuHandle, surfaces: &[&Shown]) -> UiFrame {
     frame
 }
 
-/// The main window, presented by `led`'s thread; how often it was asked to
+/// A window, presented by `led`'s thread; how often it was asked to
 /// paint.
 struct Window(Arc<AtomicUsize>);
 
@@ -77,14 +77,14 @@ impl Window {
         let paints = Arc::new(AtomicUsize::new(0));
         let asked = paints.clone();
         set_redraw_callback(
-            None,
+            TEST_WINDOW,
             Arc::new(move || {
                 asked.fetch_add(1, Ordering::SeqCst);
             }),
         );
         let ids: Vec<usize> = surfaces.iter().map(|s| s.id()).collect();
-        note_window_surfaces(None, &ids);
-        set_presenter(None, Some(led.thread.mailbox().clone()));
+        note_window_surfaces(TEST_WINDOW, &ids);
+        set_presenter(TEST_WINDOW, Some(led.thread.mailbox().clone()));
         Self(paints)
     }
     fn paints(&self) -> usize {
@@ -94,9 +94,9 @@ impl Window {
 
 impl Drop for Window {
     fn drop(&mut self) {
-        set_presenter(None, None);
-        forget_window_surfaces(None);
-        clear_redraw_callback(None);
+        set_presenter(TEST_WINDOW, None);
+        forget_window_surfaces(TEST_WINDOW);
+        clear_redraw_callback(TEST_WINDOW);
     }
 }
 
@@ -144,7 +144,7 @@ fn a_writers_frame_is_presented_with_no_paint() {
         drop(window);
         // In line every frame takes a paint.
         let asked = Window::new(&led, &[&surface]);
-        set_presenter(None, None);
+        set_presenter(TEST_WINDOW, None);
         surface.submit((4, 4), 6);
         assert_eq!(asked.paints(), 1);
         assert_eq!(led.step(), [IDLE]);

@@ -9,7 +9,7 @@ use super::*;
 use crate::render_surface::compositor_routing_tests::{presenting_lock, test_gpu};
 use crate::render_surface::{
     GpuSurfaceFrame, REDRAW_CALLBACK_TEST_LOCK, RenderSurface, RenderSurfaceHandle, SurfaceStatus,
-    clear_redraw_callback, forget_gpu_device, forget_window_surfaces, set_presenter,
+    TEST_WINDOW, clear_redraw_callback, forget_gpu_device, forget_window_surfaces, set_presenter,
     set_redraw_callback, unregister_render_surface,
 };
 use crate::shell::desktop::gpu_generation;
@@ -36,6 +36,7 @@ fn window(surface: RenderSurfaceHandle) -> RinchRuntime {
         root
     };
     let mut rt = RinchRuntime::new("t", SIZE.0, SIZE.1, component, &[]);
+    rt.main.facts_key = TEST_WINDOW;
     let (w, h) = (SIZE.0 as f32, SIZE.1 as f32);
     rt.main.app.mount_component(w, h);
     rt.main.app.resolve_and_repaint(w, h);
@@ -49,14 +50,14 @@ fn window(surface: RenderSurfaceHandle) -> RinchRuntime {
     );
     r.presenter.stand_in = Some(Vec::new());
     rt.main.renderer = Some(r);
-    set_redraw_callback(None, Arc::new(|| {}));
+    set_redraw_callback(TEST_WINDOW, Arc::new(|| {}));
     rt
 }
 
 fn close(surface: &RenderSurfaceHandle) {
-    set_presenter(None, None);
-    clear_redraw_callback(None);
-    forget_window_surfaces(None);
+    set_presenter(TEST_WINDOW, None);
+    clear_redraw_callback(TEST_WINDOW);
+    forget_window_surfaces(TEST_WINDOW);
     unregister_render_surface(surface.id());
 }
 
@@ -180,7 +181,7 @@ fn interface(shown_to: SyncSender<wgpu::Texture>, stuck: SyncSender<()>, go: Rec
     r.presenter.shown_to = Some(shown_to);
     r.start_presenter(None, None, Box::new(|| {}));
     let mailbox = r.thread.as_ref().expect("a thread").mailbox().clone();
-    set_presenter(None, Some(mailbox));
+    set_presenter(TEST_WINDOW, Some(mailbox));
     let until = Instant::now() + LONG;
     while surface.status() != SurfaceStatus::Presented {
         assert!(Instant::now() < until, "{:?}", surface.status());
