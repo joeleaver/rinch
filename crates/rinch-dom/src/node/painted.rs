@@ -59,11 +59,9 @@ pub struct PaintedState {
     /// only moved keeps it, which is what lets a reflow that shifts a long
     /// list damage each moved row without walking its subtree.
     pub subtree_reach: Option<SubtreeReach>,
-    /// Whether [`Self::subtree_reach`] leaves out a viewport-`fixed`
-    /// descendant, which does not move with the box and so is no part of
-    /// what a move repaints, but is composited with the box's `opacity` and
-    /// colour filters (#1395).
-    pub reach_omits_fixed: bool,
+    /// What [`Self::subtree_reach`] does not say of the subtree, which a
+    /// change that composites all of it has to know (#1395).
+    pub reach_apart: ReachApart,
     /// Whether its lines reached past it: a box of no area still drew them,
     /// and they counted in its scroll container's range.
     pub lines_past_box: bool,
@@ -135,6 +133,23 @@ pub enum SubtreeReach {
     Escapes,
 }
 
+/// Whether a subtree holds a box that is drawn apart from it: at a place, or
+/// under clips, that are not the subtree's.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ReachApart {
+    /// None: the recorded reach is everything the subtree draws.
+    #[default]
+    Nothing,
+    /// An absolute box whose containing block is above the subtree, with no
+    /// clip of the subtree between: the reach holds it, but the clips around
+    /// the subtree may not cut it.
+    Uncontained,
+    /// A viewport-`fixed` box, which the reach leaves out as it does not move
+    /// with the subtree, or an absolute one that escapes a clip in it, which
+    /// the reach has cut there.
+    Omitted,
+}
+
 /// `node`'s unrounded Taffy rect `[x, y, width, height]`, in its Taffy
 /// parent's frame — what a scroller's range is measured from (#2116).
 pub(crate) fn unrounded_rect(taffy: &crate::node::LayoutTree, node: &Node) -> Option<[f32; 4]> {
@@ -190,7 +205,7 @@ impl PaintedState {
             unrounded: None,
             scroll: node.scroll_offset,
             subtree_reach: None,
-            reach_omits_fixed: false,
+            reach_apart: ReachApart::Nothing,
             lines_past_box: crate::paint::lines_past_box(node).is_some(),
             hidden: false,
             filter_reach: if cs.filter.is_empty() {

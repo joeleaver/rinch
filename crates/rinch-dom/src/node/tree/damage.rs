@@ -41,6 +41,11 @@ pub struct PaintDamage {
     /// What composited the subtree of each painted box that has an
     /// `opacity`, a `filter` or a mask, as last painted (#1395).
     pub(crate) painted_effects: HashMap<RawNodeId, crate::node::PaintedEffects>,
+    /// The painted out-of-flow boxes whose host (`Node::hoisted_out_of_flow_to`)
+    /// has changed since the last paint, with the host they were painted
+    /// under: their painted offset is relative to that box
+    /// (`paint::Frame::box_parent`).
+    pub(crate) painted_hosts: HashMap<RawNodeId, Option<RawNodeId>>,
     /// Set when the whole document was restyled (a stylesheet, the theme, the
     /// viewport, the device pixel ratio or the root font-size changed —
     /// [`NodeTree::note_full_restyle`](crate::NodeTree::note_full_restyle)). Such a restyle can change the paint of
@@ -83,6 +88,7 @@ impl PaintDamage {
             painted_bars: HashMap::new(),
             painted_svg_ink: HashMap::new(),
             painted_effects: HashMap::new(),
+            painted_hosts: HashMap::new(),
             whole_document_damaged: false,
             backdrop_nodes: Vec::new(),
             raster_cached: std::cell::RefCell::new(Vec::new()),

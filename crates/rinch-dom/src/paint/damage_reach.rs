@@ -210,47 +210,6 @@ pub(super) fn hoists_negative_z(tree: &NodeTree, node_id: RawNodeId) -> bool {
     false
 }
 
-/// Whether something under `node_id` is an absolute box with a clipper
-/// between it and its containing block, that clipper being under `node_id`
-/// (or `node_id` itself, when `crossed`).
-///
-/// [`opacity_layer_bounds`] narrows such a box at that clipper although paint
-/// does not clip it there (#550), so the reach of a reordered `node_id` does
-/// not hold it; the caller repaints in full. With `crossed` set for a node
-/// that clips (now or as painted) and is not a containing block in both
-/// frames, this is also the box that starts or stops clipping its absolute
-/// descendants in (#1408). Linear in the subtree and unbudgeted, like
-/// [`subtree_has_escaping_absolute`].
-pub(super) fn subtree_has_partially_escaping_absolute(
-    tree: &NodeTree,
-    node_id: RawNodeId,
-    crossed: bool,
-) -> bool {
-    let Some(node) = tree.get(node_id) else {
-        return false;
-    };
-    for &child_id in &node.children {
-        let Some(child) = tree.get_live(child_id) else {
-            continue;
-        };
-        if matches!(child.computed_style.display, DisplayValue::None) {
-            continue;
-        }
-        if crossed && matches!(child.box_position(), PositionValue::Absolute) {
-            return true;
-        }
-        let below = if child.establishes_abs_containing_block() {
-            false
-        } else {
-            crossed || child.clips_overflow()
-        };
-        if subtree_has_partially_escaping_absolute(tree, child_id, below) {
-            return true;
-        }
-    }
-    false
-}
-
 /// The screen rect every clipping ancestor of `node_id` confines its paint to
 /// — in the current frame, or as it was last painted — or `None` when nothing
 /// is known to clip it (#909).
@@ -304,20 +263,6 @@ pub(crate) fn clip_chain_bounds_counted(
     painted: bool,
     steps: &mut u64,
 ) -> Option<Rect> {
-    clip_chain_walk(tree, node_id, scale, painted, false, steps)
-}
-
-/// [`clip_chain_bounds`]; with `as_absolute`, the chain an absolute box at
-/// `node_id` would have: every clipper below the nearest containing block
-/// above `node_id` is skipped.
-pub(super) fn clip_chain_walk(
-    tree: &NodeTree,
-    node_id: RawNodeId,
-    scale: f64,
-    painted: bool,
-    as_absolute: bool,
-    steps: &mut u64,
-) -> Option<Rect> {
     let frame = if painted {
         Frame::Painted
     } else {
@@ -337,9 +282,9 @@ pub(super) fn clip_chain_walk(
     // Skipping clippers until the containing block of an absolute box:
     // `Some(true)` for a fixed box whose containing block is a transformed
     // ancestor (#1372), which only such an ancestor ends.
-    let mut escaping: Option<bool> = as_absolute.then_some(false);
+    let mut escaping: Option<bool> = None;
     let mut clip: Option<Rect> = None;
-    let mut current = crate::RinchDocument::box_tree_parent(&tree.nodes, node_id);
+    let mut current = frame.box_parent(tree, node_id);
     loop {
         match position {
             PositionValue::Fixed => break,
@@ -413,7 +358,7 @@ pub(super) fn clip_chain_walk(
         }
         position = a.position;
         contained_fixed = a.contained_fixed;
-        current = crate::RinchDocument::box_tree_parent(&tree.nodes, id);
+        current = frame.box_parent(tree, id);
     }
     clip
 }

@@ -152,7 +152,7 @@ fn each_step_of_a_fade_is_repainted() {
     let p = screen.doc.query_selector("#p").expect("the box");
     for opacity in ["0.7", "0.5", "0.2"] {
         screen.doc.set_style(p, "opacity", opacity);
-        screen.frame(false);
+        assert_eq!(screen.frame(false), Painted::Part, "opacity {opacity}");
         assert_eq!(screen.stale(), [], "opacity {opacity}, a fixed box inside");
     }
 }
@@ -238,4 +238,50 @@ fn what_an_anonymous_box_drew_is_cleared_when_it_goes() {
          <div id='p' style='width: 30px; height: 30px; background: teal'></div>two three</div>",
         |doc, p| doc.set_style(p, "display", "inline-block"),
     );
+}
+
+/// An absolute box in a span on a later line is painted from the container.
+/// When the span is no longer an inline, and its line's anonymous box goes
+/// with it, the box is cleared where it was painted.
+#[test]
+fn an_absolute_box_in_a_span_that_leaves_its_line_is_cleared() {
+    for position in ["fixed", "absolute"] {
+        repaints(
+            &format!("a span with an absolute box made {position}"),
+            "<div style='position: relative'><div style='height: 90px'></div>one \
+             <span id='p'>two <div style='position: absolute; left: 30px; top: 10px; \
+             width: 60px; height: 50px; background: teal'></div></span></div>",
+            |doc, p| {
+                doc.set_style(p, "position", position);
+                doc.set_style(p, "left", "200px");
+                doc.set_style(p, "top", "150px");
+            },
+        );
+    }
+}
+
+/// A box that gains a shadow in place reaches further: a fade of the box that
+/// holds it, frames later, repaints the shadow too.
+#[test]
+fn a_shadow_gained_in_place_fades_with_the_box_around_it() {
+    let mut screen = Screen::new(1.25);
+    let page = screen.doc.query_selector("#page").expect("the page");
+    screen.doc.set_inner_html(
+        page,
+        "<div id='p' style='margin: 40px; width: 60px; height: 50px'>\
+         <div id='c' style='width: 60px; height: 50px; background: teal'></div></div>",
+    );
+    screen.frame(true);
+    let p = screen.doc.query_selector("#p").expect("the box");
+    let c = screen.doc.query_selector("#c").expect("its child");
+    screen
+        .doc
+        .set_style(c, "box-shadow", "0 0 0 14px rgb(200, 40, 40)");
+    screen.frame(false);
+    assert_eq!(screen.stale(), [], "the shadow");
+    for opacity in ["0.7", "0.4"] {
+        screen.doc.set_style(p, "opacity", opacity);
+        assert_eq!(screen.frame(false), Painted::Part, "opacity {opacity}");
+        assert_eq!(screen.stale(), [], "opacity {opacity}");
+    }
 }

@@ -5,8 +5,8 @@ use peniko::kurbo::{Affine, Rect, Vec2};
 
 use super::{Walk, text_shadow_reach};
 use crate::computed_style::{DisplayValue, PositionValue};
-use crate::node::{Node, NodeKind, RawNodeId};
-use crate::paint::layer_bounds::{Extent, MAX_DEPTH, placed_subtree_reach};
+use crate::node::{Node, NodeKind, RawNodeId, ReachApart};
+use crate::paint::layer_bounds::{Extent, placed_subtree_reach};
 
 impl Walk<'_> {
     /// The extent of everything `paint_node` would draw for this node and its
@@ -51,7 +51,7 @@ impl Walk<'_> {
         // is: this guard runs *before* every other arm, so once the budget is
         // gone every remaining sibling answers `Escapes` and the loop stops on
         // the next one.
-        if self.budget == 0 || depth > MAX_DEPTH {
+        if self.budget == 0 || depth > self.max_depth {
             return Extent::Escapes;
         }
         self.budget -= 1;
@@ -118,6 +118,17 @@ impl Walk<'_> {
             return Extent::Nothing;
         }
 
+        // What a change to the group repaints: a hidden subtree is no part of
+        // it (one hidden just now names its old pixels itself).
+        if !is_root
+            && self.collected.is_some()
+            && crate::visibility::subtree_shows_nothing(self.tree, node)
+        {
+            return Extent::Nothing;
+        }
+
+        // How far a `sticky` box is drawn below its place, where asked.
+        let mut stuck = 0.0;
         if !is_root {
             // A `position: fixed` box is painted *inside* this layer, so it does
             // widen it — but at coordinates this walk cannot produce. Since #545
@@ -148,8 +159,11 @@ impl Walk<'_> {
             // `a_fixed_descendant_is_not_narrowed_by_a_clipper_it_escapes`
             // asserts on the bounds themselves.
             if node.box_position() == PositionValue::Fixed {
-                return if self.skip_fixed {
-                    self.omitted_fixed = true;
+                return if let Some(collected) = &mut self.collected {
+                    collected.push(node_id);
+                    Extent::Nothing
+                } else if self.skip_fixed {
+                    self.apart = ReachApart::Omitted;
                     Extent::Nothing
                 } else {
                     Extent::Escapes
@@ -183,18 +197,36 @@ impl Walk<'_> {
             {
                 return Extent::Escapes;
             }
+            if node.box_position() == PositionValue::Absolute {
+                let apart = self.absolute_apart(node.is_contained_fixed());
+                if let Some(collected) = &mut self.collected {
+                    if apart != ReachApart::Nothing {
+                        collected.push(node_id);
+                        return Extent::Nothing;
+                    }
+                } else if self.measuring {
+                    self.apart = self.apart.max(apart);
+                }
+            }
             // `position: sticky` is painted at a position `paint_node` derives
             // by walking *up* to the nearest scroll ancestor — which may well be
             // above the element this layer belongs to. The subtree alone does not
             // contain the answer, and duplicating that ancestor walk here would
             // create a second implementation of it to drift out of step with the
             // first. That drift is precisely the class of bug this module exists
-            // to close, so a sticky descendant answers `Unknown`.
+            // to close, so a sticky descendant answers `Unknown` — but for a
+            // damage that would repaint the window for it, which asks paint's
+            // own function where the box is now.
             if node.box_position() == PositionValue::Sticky {
-                return Extent::Unknown;
+                if self.collected.is_none() {
+                    return Extent::Unknown;
+                }
+                let y = offset_y + node.layout.y as f64 * self.scale;
+                stuck = crate::paint::sticky_y(self.tree, node, y, offset_y, self.scale) - y;
             }
         }
 
+        let offset_y = offset_y + stuck;
         let layout = &node.layout;
         let scroll = Vec2::new(
             node.scroll_offset.0 * self.scale,
@@ -266,7 +298,7 @@ impl Walk<'_> {
             && let Some(painted) = node.painted.as_ref()
             && let Some(reach) = painted.subtree_reach
         {
-            self.omitted_fixed |= painted.reach_omits_fixed;
+            self.note_apart_below(painted.reach_apart);
             return match reach {
                 crate::node::SubtreeReach::Within { rect, snap_gain } => {
                     // Unsnapped, as this walk measures (#2368), its own
@@ -346,7 +378,13 @@ impl Walk<'_> {
         // the enclosing element boxes are in the union, so it is a pre-existing
         // approximation left where it was rather than a new one introduced here.
         let mut extent = Extent::Within(transform.transform_rect_bbox(own));
-        extent = extent.union(self.inline_extent(node, x, y, scroll, transform));
+        let confined =
+            !(is_root && (self.skip_root_clip || self.newly_contains(node))) && self.confines(node);
+        let mut lines = if confined {
+            Extent::Nothing
+        } else {
+            self.inline_extent(node, x, y, scroll, transform)
+        };
 
         // A text node paints its cached Parley layout at its own origin. The
         // layout can be a little wider than the box Taffy sized for it (see the
@@ -375,8 +413,11 @@ impl Walk<'_> {
             ));
         }
 
-        let mut children =
-            self.scoped_children(node, x - scroll.x, y - scroll.y, transform, depth, is_root);
+        let mut children = if confined {
+            Extent::Nothing
+        } else {
+            self.scoped_children(node, x - scroll.x, y - scroll.y, transform, depth, is_root)
+        };
 
         // Where the subtree is genuinely clipped, the bounds shrink. The
         // predicate has to be the one `paint_node` opens its clip bracket with
@@ -416,14 +457,22 @@ impl Walk<'_> {
             crate::paint::clip_shape(node, self.scale, x, y)
         };
         if let Some((clip_rect, _)) = clip
-            && !(is_root
-                && (self.skip_root_clip
-                    || crate::paint::holds_escaping_absolute(self.tree, node_id)))
+            && !(is_root && self.skip_root_clip)
         {
-            children = children.clipped_to(transform.transform_rect_bbox(clip_rect));
+            let clip_rect = transform.transform_rect_bbox(clip_rect);
+            if self.for_damage {
+                lines = lines.clipped_to(clip_rect);
+            }
+            // An absolute box that is collected is in no extent here.
+            if !is_root
+                || self.collected.is_some()
+                || !crate::paint::holds_escaping_absolute(self.tree, node_id)
+            {
+                children = children.clipped_to(clip_rect);
+            }
         }
 
-        let extent = extent.union(children);
+        let extent = extent.union(lines).union(children);
         // A `filter` that moves pixels spreads everything the box and its
         // stacking context draw by its reach (#2719), through the transform.
         if !cs.filter.is_empty()
@@ -496,9 +545,25 @@ impl Walk<'_> {
         } else {
             outer_fixed || node.clips_overflow()
         };
+        let uncontained = (self.uncontained, self.uncontained_fixed);
+        let contains = (
+            node.establishes_abs_containing_block(),
+            node.establishes_fixed_containing_block(),
+        );
+        if !is_root {
+            self.uncontained &= !contains.0;
+            self.uncontained_fixed &= !contains.1;
+        } else if self.for_damage {
+            let clips = node.clips_overflow();
+            self.uncontained = !(contains.0 && self.root_contained.0);
+            self.uncontained_fixed = !(contains.1 && self.root_contained.1);
+            self.clipper_below_cb = clips && self.uncontained;
+            self.clipper_below_fixed_cb = clips && self.uncontained_fixed;
+        }
         let extent = self.children(node, offset_x, offset_y, transform, depth);
         self.clipper_below_cb = outer;
         self.clipper_below_fixed_cb = outer_fixed;
+        (self.uncontained, self.uncontained_fixed) = uncontained;
         extent
     }
 

@@ -49,6 +49,7 @@ mod position_cache;
 pub mod radii;
 pub(crate) mod raster_cache;
 pub use raster_cache::BUDGET_BYTES as RASTER_CACHE_BUDGET_BYTES;
+mod recomposited;
 pub mod scrollbar;
 mod select;
 mod sequence_entry;
@@ -84,9 +85,7 @@ pub use document::paint_document;
 pub use document::paint_document_damage;
 pub(crate) use layer_bounds::measure_subtree_reach;
 pub use layer_bounds::{UNBOUNDED, opacity_layer_bounds};
-use layer_bounds::{
-    clip_cuts_nothing, opacity_layer_shape, subtree_is_entirely_outside, subtree_paint_extent,
-};
+use layer_bounds::{clip_cuts_nothing, opacity_layer_shape, subtree_is_entirely_outside};
 pub use subtree::{paint_subtree, paint_subtree_at, paint_subtree_bounds};
 pub(crate) use svg::parse_paint_order;
 use svg::*;
@@ -139,6 +138,7 @@ pub(crate) use ink_outsets::{
 use paint_cull::*;
 pub use paint_cull::{set_dirty_rects, set_dirty_region};
 pub use position_cache::PositionCache;
+use recomposited::*;
 use sequence_entry::*;
 use sequence_scopes::*;
 use surface_frames::*;

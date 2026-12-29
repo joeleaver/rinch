@@ -89,18 +89,23 @@ impl NodeTree {
                 state.lines_past_box = false;
             }
             // A box that only moved keeps its subtree's reach (#2222): its
-            // size, scroll offset and clip are what of its own the reach
-            // reads beyond its subtree. A change under it drops the reach
+            // size, ink, filter, scroll offset, clip and which boxes it
+            // contains are what of its own the reach reads beyond its
+            // subtree. A change under it drops the reach
             // below. A whole-document restyle (`layout` false) drops it.
             let kept = node.painted.as_ref().filter(|old| {
                 layout
                     && old.scroll == state.scroll
+                    && old.ink == state.ink
+                    && old.filter_reach == state.filter_reach
                     && (old.clips_x, old.clips_y) == (state.clips_x, state.clips_y)
+                    && (old.contains_abs, old.contains_fixed)
+                        == (state.contains_abs, state.contains_fixed)
                     && node.prev_layout.width == node.layout.width
                     && node.prev_layout.height == node.layout.height
             });
             state.subtree_reach = kept.and_then(|old| old.subtree_reach);
-            state.reach_omits_fixed = kept.is_some_and(|old| old.reach_omits_fixed);
+            state.reach_apart = kept.map(|old| old.reach_apart).unwrap_or_default();
             let node = &mut nodes[id];
             if layout {
                 node.prev_layout = node.layout;
@@ -210,6 +215,7 @@ impl NodeTree {
             }
         }
         self.damage.bar_check_parents.clear();
+        self.damage.painted_hosts.clear();
         self.damage.whole_document_damaged = false;
         self.out_of_flow.deep_overflow.after_paint_consumed();
     }
@@ -275,10 +281,10 @@ impl NodeTree {
             .collect();
         todo.sort_unstable_by_key(|&(depth, _)| std::cmp::Reverse(depth));
         for (_, id) in todo {
-            let (reach, omits_fixed) = crate::paint::measure_subtree_reach(self, id);
+            let (reach, apart) = crate::paint::measure_subtree_reach(self, id);
             if let Some(p) = self.nodes.get_mut(id).and_then(|n| n.painted.as_mut()) {
                 p.subtree_reach = reach;
-                p.reach_omits_fixed = omits_fixed;
+                p.reach_apart = apart;
             }
         }
     }
