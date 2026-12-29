@@ -108,8 +108,9 @@ impl RinchRuntime {
         }
         // A press or release is judged where *its* pointer is: a finger or a
         // pen reports no move before it touches down, so the position the
-        // press carries is queued as that pointer's move first (a mouse's
-        // press is where its last move already put it).
+        // press carries is queued as that pointer's move first. A mouse's
+        // press is where its last move put it, which is queued again if
+        // another pointer has moved since (#3951).
         if let WindowEvent::PointerButton {
             state,
             position,
@@ -139,6 +140,15 @@ impl RinchRuntime {
                 let (lx, ly) =
                     to_logical_point((position.x, position.y), self.w(role).scale_factor());
                 self.queue_pointer_move(role, lx as f32, ly as f32, pointer, event_loop);
+            } else if let Some((x, y)) = self.w(role).mouse_button_pos()
+                && self.w(role).last_pointer_pos() != Some((x, y))
+            {
+                let down = self.w(role).pressed_pointers.is_down(pointer.id);
+                let moved = SurfacePointer {
+                    primary: *primary,
+                    ..SurfacePointer::mouse(down)
+                };
+                self.queue_pointer_move(role, x, y, moved, event_loop);
             }
             self.flush_pointer_move(role, event_loop);
             self.w(role)

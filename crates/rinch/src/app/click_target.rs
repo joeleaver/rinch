@@ -23,7 +23,9 @@
 //! work a press on a draggable put off (a field's or a surface's focus, a
 //! `<select>`'s list, a text selection) runs at the release only on the
 //! element that was pressed ([`RinchApp::press_work_stands`]), never on one
-//! that has come under the point since.
+//! that has come under the point since. Otherwise the release moves no focus
+//! at all: it neither focuses that one nor blurs what has the keyboard, which
+//! may be a field the app put there and focused during the press.
 
 use super::*;
 use crate::render_surface::SurfacePointerKind;
@@ -145,8 +147,8 @@ impl RinchApp {
         target
     }
 
-    /// Whether the work of the press at `(x, y)` (focus, a `<select>`'s list,
-    /// a text selection) may run. Always, on the press. At the release, where
+    /// Whether the work of the press at `(x, y)` (moving or dropping the
+    /// focus, a `<select>`'s list, a text selection) may run. Always, on the press. At the release, where
     /// a press on a draggable puts it off to, only while the element pressed
     /// is still the one at that point: what replaced it, or moved there, was
     /// never pressed. A finger's press is at its release in Chrome, on

@@ -529,10 +529,14 @@ the mouse's. Another pointer's left **press** still ends them and takes over. So
 with a finger resting on the page, a second finger's drag is its own. Before, the
 resting finger's travel drove that drag and its lift committed it there. A field
 drag-select autoscrolls to its own pointer (`press_pointer_pos`), as `cursor_pos` is
-any pointer's last. The owner is forgotten when it comes up, so a `Drag` started
+any pointer's last. A press or release is judged where its own pointer is: a
+finger's and a pen's carry their position, and the shell keeps the mouse's
+(`ShellWindow::mouse_pos`) and hands it over as a move first if another pointer moved
+since (#3951). The owner is forgotten when it comes up, so a `Drag` started
 later with nothing held is anyone's. An event that names no pointer (Android, whose
 recognizer reports one touch; embed; the debug server) may be anyone's too, and so
-may a gesture whose press named none. Pins: `app/tests/second_finger_tests.rs`.
+may a gesture whose press named none. Pins: `app/tests/second_finger_tests.rs`,
+`shell/rinch_runtime/touch_cancel_tests.rs`.
 
 **A gesture ends on the release of the button that started it** (#1087). The
 `MouseUp` arm ends the left-armed gestures — an element drag (dropped, or
@@ -1179,10 +1183,14 @@ window. A press on a draggable also puts off its own work to the release: a
 field's or a surface's focus, a `<select>`'s list, a text selection.
 `press_work_stands` lets that run only while the element pressed is still the
 one at the press point, so nothing that has replaced it or moved there is
-focused or opened (a finger's press is at its release, as in Chrome).
+focused or opened (a finger's press is at its release, as in Chrome). Otherwise
+the release moves **no** focus: it does not blur either, since what has the
+keyboard may be a rename field the app put in the pressed label's place and
+focused, from `onmousedown` or a hold timer.
 
 Pins: `rinch/src/app/tests/release_click_target_tests.rs` (the table, in
-selectable text and in a draggable; the titlebar; a field under the point),
+selectable text and in a draggable; the titlebar; a field under the point; a
+focus given during the press),
 `rinch-dom/tests/it/dom_lifecycle/press_target_tests.rs`,
 `rinch-web/tests/it/pointer/draggable_child_click_2133.rs`.
 

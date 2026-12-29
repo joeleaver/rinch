@@ -145,6 +145,7 @@ pub(super) fn settle_step_icon(
         live = wanted;
         live_key = target.to_owned();
         icon_box.set_attribute(ICON_LIVE_ATTR, target);
+        settle_icon_disabled(&icon_box, target);
     } else if !has.iter().any(|k| k == target)
         && let Some(icon) = d.default_for(target)
     {

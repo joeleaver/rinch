@@ -204,3 +204,49 @@ fn a_second_fingers_end_does_not_click_what_the_first_one_presses() {
         assert_eq!(*log.borrow(), ["click"], "cancelled {cancelled}");
     }
 }
+
+/// A mouse's press and release are judged where the mouse is, not where a
+/// finger resting on the screen last was (#3951).
+#[test]
+fn a_mouse_button_is_judged_at_the_mouses_own_position() {
+    const BLANK: (f64, f64) = (50.0, 250.0);
+    let mouse = |runtime: &mut RinchRuntime, state| {
+        send(
+            runtime,
+            WindowEvent::PointerButton {
+                device_id: None,
+                state,
+                position: ROW.into(),
+                primary: true,
+                button: ButtonSource::Mouse(winit::event::MouseButton::Left),
+                is_macos_activation_click: false,
+            },
+        );
+    };
+    // The finger is the last to report before the press, or before the
+    // release alone.
+    for before_press in [true, false] {
+        let (mut runtime, log) = mount();
+        if !before_press {
+            button(&mut runtime, 0, ElementState::Pressed, BLANK);
+        }
+        send(
+            &mut runtime,
+            WindowEvent::PointerMoved {
+                device_id: None,
+                position: ROW.into(),
+                primary: true,
+                source: PointerSource::Mouse,
+            },
+        );
+        if before_press {
+            button(&mut runtime, 0, ElementState::Pressed, BLANK);
+        }
+        mouse(&mut runtime, ElementState::Pressed);
+        if !before_press {
+            moved(&mut runtime, 0, (120.0, 230.0));
+        }
+        mouse(&mut runtime, ElementState::Released);
+        assert_eq!(*log.borrow(), ["click"], "before the press: {before_press}");
+    }
+}

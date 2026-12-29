@@ -28,7 +28,8 @@ impl RinchApp {
     /// A press at `(x, y)` that nothing before it took: focus, the caret, a
     /// text selection, then the click `at` says it makes. For a press on a
     /// draggable all of it runs at the release, where only the click is the
-    /// release's own (`press_work_stands`).
+    /// release's own: where the press's work no longer stands
+    /// (`press_work_stands`), the focus stays where it is.
     pub(super) fn handle_click(
         &mut self,
         (x, y): (f32, f32),
@@ -161,6 +162,9 @@ impl RinchApp {
 
         // ── Phase 2: apply the focus change ─────────────────────────
         match click_focus {
+            // The release moves no focus for an element that was not pressed:
+            // the app may have put the editor's focus there since the press.
+            ClickFocus::Blur if !press_stands => {}
             ClickFocus::Blur => {
                 // A click on the focused editor's OWN chrome (padding / empty
                 // area) is not a blur — only blur when the click landed outside
@@ -449,7 +453,8 @@ impl RinchApp {
             if self.focused_input_node_id == Some(nid) {
                 self.spell_user_focus(nid);
             }
-        } else if !press_keeps_claim
+        } else if press_stands
+            && !press_keeps_claim
             && matches!(
                 self.focus_target,
                 FocusTarget::Input(_) | FocusTarget::Surface(_) | FocusTarget::Node(_)
@@ -458,7 +463,10 @@ impl RinchApp {
             // Clicked a non-input target: drop input/surface/generic-node focus.
             // Editor focus is preserved here so its toolbar buttons (data-rid,
             // dispatched below) keep working; an empty/non-toolbar click already
-            // blurred the editor in Phase 2 (`ClickFocus::Blur`).
+            // blurred the editor in Phase 2 (`ClickFocus::Blur`). Not where
+            // the press's work does not stand: the owner may be the field the
+            // app put in the pressed element's place and focused, which the
+            // release must not blur.
             self.set_focus_target(FocusTarget::None);
         }
 

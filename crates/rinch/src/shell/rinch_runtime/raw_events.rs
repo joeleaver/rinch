@@ -213,7 +213,7 @@ impl RinchRuntime {
     /// The raw event a pointer or focus event of `role`'s window is, unless
     /// something ahead of the content takes it.
     fn raw_pointer_event(&mut self, role: WindowRole, event: &WindowEvent) -> Option<RawEvent> {
-        let cursor = self.raw_cursor(role);
+        let cursor = self.raw_cursor(role, event);
         let w = self.w(role);
         if matches!(event, WindowEvent::PointerMoved { .. })
             && w.layer.as_ref().is_some_and(|l| l.gesture.is_some())
@@ -241,13 +241,15 @@ impl RinchRuntime {
         }
     }
 
-    /// Where the interface will have the pointer when it handles a press.
-    fn raw_cursor(&mut self, role: WindowRole) -> (f32, f32) {
+    /// Where the interface will have the pointer when it handles `event`: a
+    /// button of the mouse, or a wheel.
+    fn raw_cursor(&mut self, role: WindowRole, event: &WindowEvent) -> (f32, f32) {
         let w = self.w(role);
-        w.pending_pointer_move
-            .map(|(x, y, _)| (x, y))
-            .or(w.app.cursor_pos)
-            .unwrap_or((0.0, 0.0))
+        match event {
+            WindowEvent::PointerButton { .. } => w.mouse_button_pos(),
+            _ => w.last_pointer_pos(),
+        }
+        .unwrap_or((0.0, 0.0))
     }
 
     fn press_reaches_content(

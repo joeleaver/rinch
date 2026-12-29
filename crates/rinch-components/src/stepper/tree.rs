@@ -59,6 +59,26 @@ pub(super) fn say_disabled(part: &NodeHandle) {
     part.set_attribute("aria-disabled", "true");
 }
 
+/// Set on a disabled step's icon box when the step has an `icon_section`: its
+/// base glyph is the app's own nodes, which are not marked
+/// ([`settle_icon_disabled`]).
+pub(super) const ICON_SECTION_ATTR: &str = "data-icon-section";
+
+/// Mark a disabled step's icon box, or unmark it while it draws the step's
+/// `icon_section`. A box without [`ICON_SECTION_ATTR`] keeps the mark it was
+/// rendered with.
+pub(super) fn settle_icon_disabled(icon_box: &NodeHandle, live_key: &str) {
+    if icon_box.get_attribute(ICON_SECTION_ATTR).is_none() {
+        return;
+    }
+    let marked = icon_box.get_attribute("aria-disabled").is_some();
+    match live_key == KEY_BASE {
+        true if marked => icon_box.remove_attribute("aria-disabled"),
+        false if !marked => say_disabled(icon_box),
+        _ => {}
+    }
+}
+
 /// Set by [`StepperStep::render`] when the step asked for its own
 /// clickability (`allow_step_click` or `allow_step_select`), so
 /// [`settle_step_clickability`] can tell that ask apart from a class an

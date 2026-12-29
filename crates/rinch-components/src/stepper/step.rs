@@ -58,7 +58,9 @@ pub struct StepperStep {
     /// technology with `aria-disabled="true"`: a step is a `<div>`, on which
     /// HTML `disabled` does nothing (#3874). Its content, and an
     /// `icon_section`, `label_section` or `description_section`, are the
-    /// app's own: a button there stays enabled.
+    /// app's own: a button there stays enabled. The icon box says it again
+    /// while it draws the loader or the completed or progress icon in place
+    /// of the `icon_section`.
     pub disabled: bool,
     /// Step state — `"completed"`, `"progress"`, or anything else for inactive.
     ///
@@ -143,9 +145,6 @@ impl Component for StepperStep {
         // Step number/icon
         let step_number = self.step.map(|n| n + 1).unwrap_or(1);
         let icon_container = rinch_macros::rsx! { div { class: "rinch-stepper__step-icon" } };
-        if self.disabled && self.icon_section.is_none() {
-            say_disabled(&icon_container);
-        }
 
         // Which content keys this step supplies a glyph of its own for. Every
         // other key the box ever shows is a built-in placeholder, which a parent
@@ -174,6 +173,17 @@ impl Component for StepperStep {
             StepState::Progress if self.progress_icon.is_some() => Some(KEY_PROGRESS),
             _ => Some(KEY_BASE),
         };
+
+        // The box says it is disabled, but not over the app's own nodes. A
+        // parent `Stepper` that changes the glyph settles this again.
+        if self.disabled {
+            if self.icon_section.is_some() {
+                icon_container.set_attribute(ICON_SECTION_ATTR, "");
+            }
+            if self.icon_section.is_none() || live_key != Some(KEY_BASE) {
+                say_disabled(&icon_container);
+            }
+        }
 
         let icon_content = match live_key {
             None => {
