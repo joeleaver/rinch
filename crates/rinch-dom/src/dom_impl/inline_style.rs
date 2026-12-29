@@ -264,11 +264,11 @@ impl RinchDocument {
     /// are unaffected — so the cascade and IFC invalidation the normal path
     /// pays are skipped and Stylo's style, `ComputedStyle` and the Taffy inset
     /// are written directly. The values come out of `pdb`, the declaration
-    /// block Stylo just parsed from the merged style attribute, never from a parser of our
-    /// own: what the fast path applies is by construction what the next full
-    /// cascade of that same block applies, so the two cannot disagree (#236)
-    /// — not on a unitless number Stylo drops, not on `inset:` versus `left:`
-    /// precedence, not on rounding.
+    /// block Stylo just parsed from the merged style attribute, never from a
+    /// parser of our own: what the fast path applies is by construction what
+    /// the next full cascade of that same block applies, so the two cannot
+    /// disagree (#236) — not on a unitless number Stylo drops, not on `inset:`
+    /// versus `left:` precedence, not on rounding.
     ///
     /// Declined — `None`, nothing touched — for:
     /// - a batch that is empty or not inset-only;

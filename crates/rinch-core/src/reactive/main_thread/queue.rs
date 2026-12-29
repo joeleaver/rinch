@@ -3,7 +3,7 @@
 //! A queued closure's thread is settled when it is queued (#3895), not when
 //! something drains it:
 //!
-//! - one sent to a named thread (a [`HostThread`](crate::HostThread), a
+//! - one sent to a named thread (a [`HostThread`], a
 //!   [`Signal::send`](crate::Signal::send)) is for that thread;
 //! - one an interface thread queues is for itself;
 //! - one a native `rinch::worker`'s thread queues is for the interface thread
@@ -344,7 +344,7 @@ pub(crate) fn dispatch_main_callback_for(owner: u32, f: Box<dyn FnOnce() + Send>
 
 /// [`dispatch_main_callback_for`], for the interface thread tagged `owner`
 /// while it has serial `serial` (`0`: whichever thread holds the tag): the route
-/// a [`HostThread`](crate::HostThread) sends by (#3201).
+/// a [`HostThread`] sends by (#3201).
 pub(crate) fn dispatch_main_callback_to(owner: u32, serial: u64, f: Box<dyn FnOnce() + Send>) {
     let target = Target::of(owner, serial);
     // The dispatcher wakes the main interface thread, so only what is for that
@@ -377,7 +377,7 @@ pub(crate) fn dispatch_main_callback_to(owner: u32, serial: u64, f: Box<dyn FnOn
 /// With several interface threads (an embedded `RinchContext` on a thread of its
 /// own), a worker started by one of the others does not belong to it, and its
 /// closure goes to the main one all the same. To come back to the thread that
-/// started the work, take a [`HostThread`](crate::HostThread) there first, or
+/// started the work, take a [`HostThread`] there first, or
 /// write one of its signals with [`Signal::send`](crate::Signal::send), which
 /// goes to the thread that made the signal.
 ///
