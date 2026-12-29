@@ -352,11 +352,8 @@ fn vello_asks_for_lcd_masks_where_software_does() {
 fn lcd_quality_probe_2286() {
     use rinch_dom::paint::glyph_atlas::{AtlasStats, RunSpec, place};
     let dir = std::path::PathBuf::from(std::env::var("RINCH_LCD_PROBE_DIR").expect("a dir"));
-    let inter = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/assets/fonts/Inter-Regular.ttf"
-    );
-    let mut fonts = vec![inter.to_string()];
+    let inter = rinch_core::test_program::manifest_dir().join("assets/fonts/Inter-Regular.ttf");
+    let mut fonts = vec![inter.display().to_string()];
     if let Ok(more) = std::env::var("RINCH_LCD_PROBE_FONTS") {
         fonts.extend(more.split(':').map(str::to_string));
     }

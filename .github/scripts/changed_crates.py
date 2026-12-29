@@ -50,7 +50,8 @@ It writes, to `$GITHUB_OUTPUT` when set and to stdout:
 
 and explains the selection in `$GITHUB_STEP_SUMMARY` when set.
 
-Exits 1, naming each file, when the audit finds an undeclared read.
+Exits 1, naming each file, when the audit finds an undeclared read, or a source
+that bakes the checkout's path into its compiled output.
 
 Self-test: `.github/scripts/test_changed_crates.py` (the job runs it first).
 """
@@ -268,6 +269,23 @@ class Workspace:
                             f"[package.metadata.ci.reads] {key!r} does not cover")
         return problems
 
+    def baked_paths(self, sources=None):
+        """Every source that writes the checkout's path into what it compiles to.
+
+        Such a crate, and everything that depends on it, is compiled again in
+        each new worktree, since no compiler cache can share it."""
+        sources = sources or self._sources
+        problems = []
+        for name, d in sorted(self.dirs.items()):
+            for path, text in sources(name, d):
+                lines = text.splitlines()
+                # Comment lines emptied, not dropped: a call may span lines,
+                # and the line numbers must stay.
+                code = "\n".join("" if raw.strip().startswith("//") else raw for raw in lines)
+                for at in sorted({code.count("\n", 0, m.start()) for m in BAKED_PATH.finditer(code)}):
+                    problems.append(f"{path}:{at + 1}: {lines[at].strip()}")
+        return problems
+
     def _sources(self, name, d):
         base = os.path.join(self.root, d)
         nested = [self.dirs[o] for o in self.dirs if o != name and self.dirs[o].startswith(d + "/")]
@@ -299,9 +317,13 @@ FILE_RELATIVE = re.compile(
 # `env!("CARGO_MANIFEST_DIR")`), or `".."` itself.
 CLIMBING_LITERAL = re.compile(r'"(\.\.|(?:\.\./|/\.\./)[^"\\\n]*)"')
 # Climbing by method from the package's directory (the run-time working
-# directory of a test, or `CARGO_MANIFEST_DIR`).
+# directory of a test, `CARGO_MANIFEST_DIR`, or a helper that asks for it).
 CLIMBING_CALL = re.compile(r"\.parent\(\)|\.ancestors\(\)")
-PACKAGE_DIR = re.compile(r"CARGO_MANIFEST_DIR|current_dir\(\)")
+PACKAGE_DIR = re.compile(r"CARGO_MANIFEST_DIR|current_dir\(\)|\bmanifest_dir\(\)|\bcrate_root\(\)")
+# The checkout's path, written into the compiled output. `env!("OUT_DIR")` is
+# left out: `include!` needs it, and compiler caches know the variable.
+BAKED_PATH = re.compile(
+    r'\b(?:option_)?env!\s*[(\[{]\s*(?:r#*)?"(?:CARGO_MANIFEST_(?:DIR|PATH)|PWD)"')
 # Asking for the repository's root outright.
 REPO_ROOT = re.compile(r'CARGO_WORKSPACE_DIR|"--show-toplevel"|"ls-files"')
 
@@ -628,6 +650,15 @@ def main(argv=None):
             "Sources that read outside their package must declare it, so that a PR changing "
             "what they read runs them (docs/internals/ci.md, \"Tests of what changed\"):\n"
             + "".join(f"  {p}\n" for p in problems))
+        sys.exit(1)
+    baked = ws.baked_paths()
+    if baked:
+        sys.stderr.write(
+            "Sources that write the checkout's path into the program are compiled again in "
+            "every worktree. Ask at run time (`rinch_core::test_program::manifest_dir()`), or "
+            "give `include_str!` a path relative to the file (docs/internals/ci.md, \"Builds "
+            "that do not depend on their folder\"):\n"
+            + "".join(f"  {p}\n" for p in baked))
         sys.exit(1)
     selected, reasons = select(paths, ws, ws.reads())
     if args.shard in FEATURE_GATED_SHARDS:

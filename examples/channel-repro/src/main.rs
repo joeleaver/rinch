@@ -49,7 +49,9 @@ fn app() -> NodeHandle {
         }
     });
 
-    let img_src = concat!(env!("CARGO_MANIFEST_DIR"), "/red.png");
+    // `cargo run` sets it; by hand, start this in the example's folder.
+    let folder = std::env::var("CARGO_MANIFEST_DIR").unwrap_or_else(|_| ".".into());
+    let img_src = format!("{folder}/red.png");
 
     rsx! {
         div { style: "display: flex; flex-direction: row; gap: 20px; padding: 20px; \

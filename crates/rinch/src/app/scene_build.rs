@@ -356,10 +356,9 @@ impl RinchApp {
         size: (u32, u32),
         target: Option<rinch_dom::perf::FullRepaintReason>,
     ) -> (GpuFrame<'_>, Option<crate::split_frame::SplitChange>) {
-        let surface = (
-            (size.0 as f64 * scale).round() as u32,
-            (size.1 as f64 * scale).round() as u32,
-        );
+        // The surface's own size (#2786): the product can be a pixel short of
+        // it, and damage cut there leaves the last column or row stale.
+        let surface = self.frame_pixel_size(scale, size);
         let kind = self.gpu_frame_kind(scale, size, surface, target);
         let change = self.split.change.take();
         self.split.last_kind = Some(kind.clone());

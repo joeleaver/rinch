@@ -25,7 +25,8 @@ impl RinchDocument {
         if text_cut {
             self.refresh_textarea_extents();
         }
-        self.clamp_scroll_offsets(false);
+        // A cell whose text was restyled lost its `vertical-align` padding.
+        self.align_table_cells();
         // The rebuild may have moved an
         // atomic inline along its line (`text-align`), and no
         // read-back runs on this path. It moves an inline span the
@@ -36,6 +37,9 @@ impl RinchDocument {
             self.tree.out_of_flow.abs_late_moves = true;
         }
         crate::out_of_flow::replace_all(&mut self.tree);
+        // Last, over the boxes where they are painted (#3935). A scroller it
+        // moves places the boxes that do not ride it itself.
+        self.clamp_scroll_offsets(false);
         // The rebuild may also have moved the static position of a
         // box that is shrunk to fit from it (`text-align` moves its
         // line, or an atomic inline it sits in): its width is owed a

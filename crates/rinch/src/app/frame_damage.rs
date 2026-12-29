@@ -21,6 +21,26 @@ pub(super) struct FrameDamage {
 }
 
 impl RinchApp {
+    /// The size in device pixels of the frame a paint at `scale` and the
+    /// logical `size` draws, on either renderer (#2786): the window's surface's
+    /// ([`Self::set_surface_size`]) when `size` is that surface's logical
+    /// size, as every shell takes it; else (no surface, or a caller painting
+    /// at another size: a window prepared hidden, a test) `size` times
+    /// `scale`, rounded. Not that product alone: at a fractional scale it
+    /// can be a pixel off the surface (571 × 1.75 rounds to 999 for a
+    /// 1000-pixel surface), which left the surface's last column unpainted
+    /// or the buffer stretched by the compositor. The GPU renderer is
+    /// configured at the surface's size too.
+    pub(super) fn frame_pixel_size(&self, scale: f64, size: (u32, u32)) -> (u32, u32) {
+        match self.surface_size {
+            Some(surface) if rinch_platform::to_logical(surface, scale) == size => surface,
+            _ => (
+                (size.0 as f64 * scale).round() as u32,
+                (size.1 as f64 * scale).round() as u32,
+            ),
+        }
+    }
+
     /// What this frame repaints, decided once for both renderers: the
     /// reason it repaints in full (`fresh` — a first frame or a resize the
     /// caller saw — wins, then an invalidation recorded before the paint,

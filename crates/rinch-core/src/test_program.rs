@@ -18,6 +18,30 @@ pub use release_tier::assert_release_tier_counts;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+/// The directory of the package whose test is running.
+///
+/// Asked at run time, of the `CARGO_MANIFEST_DIR` that `cargo test`, `cargo
+/// nextest` and `cargo run` set for the process, else the working directory,
+/// which is the package's for a test cargo runs: a binary started by hand is
+/// to be started there, from a shell without the variable (one that inherited
+/// another package's reads that package).
+///
+/// Never `env!("CARGO_MANIFEST_DIR")` instead. That writes the checkout's path
+/// into the program, so a compiler cache cannot share it between worktrees,
+/// and a shared target directory can hand a test the binary a since-deleted
+/// worktree built, which then looks there (#275). CI refuses it
+/// (`.github/scripts/changed_crates.py`).
+///
+/// # Panics
+///
+/// With neither the variable nor a working directory.
+pub fn manifest_dir() -> PathBuf {
+    std::env::var_os("CARGO_MANIFEST_DIR").map_or_else(
+        || std::env::current_dir().expect("a working directory"),
+        PathBuf::from,
+    )
+}
+
 /// Every `.rs` file under `<manifest_dir>/tests/it`, in every subdirectory, is
 /// reached by a `mod` line, and every `mod` line names a file that exists.
 ///
@@ -28,10 +52,10 @@ use std::path::{Path, PathBuf};
 /// Inline modules (`mod name { … }`) are part of their file and not counted.
 /// A directory holding no `.rs` file (fixtures) is not a module.
 ///
-/// Pass `env!("CARGO_MANIFEST_DIR")`. The `CARGO_MANIFEST_DIR` that `cargo
-/// test` sets for the test process is preferred to it: a shared target dir can
-/// hand a test the binary a since-deleted worktree built, whose baked-in path
-/// points into that worktree (#275).
+/// `manifest_dir` is used only when the test process has no
+/// `CARGO_MANIFEST_DIR`, which `cargo test` and `cargo nextest` set (see
+/// [`manifest_dir`]). Pass `"."`, the package's directory being the one cargo
+/// runs a test in; never `env!("CARGO_MANIFEST_DIR")`.
 ///
 /// `at_least` is the positive control: the walk must see that many `.rs`
 /// files, so an empty or wrong directory cannot pass.
@@ -393,9 +417,9 @@ mod tests {
     /// the manifest directory: this crate's own `tests/it` passes through it.
     #[test]
     fn a_named_program_directory_is_walked() {
-        assert_every_file_is_a_module_in(env!("CARGO_MANIFEST_DIR"), "tests/it", 2);
+        assert_every_file_is_a_module_in(".", "tests/it", 2);
         let missing = std::panic::catch_unwind(|| {
-            assert_every_file_is_a_module_in(env!("CARGO_MANIFEST_DIR"), "tests/no_such_program", 0)
+            assert_every_file_is_a_module_in(".", "tests/no_such_program", 0)
         });
         assert!(
             missing.is_err(),

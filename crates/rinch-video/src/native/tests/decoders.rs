@@ -125,6 +125,13 @@ fn decoders_tried(
     }
     player.play(&dir.path().join(name));
     player.run();
+    // mpv writes the log from a thread of its own, and what it has not written
+    // when the core goes is lost. This line comes after those looked for.
+    let written = || std::fs::read_to_string(&log).is_ok_and(|l| l.contains("finished playback"));
+    assert!(
+        player.until(|_| written()),
+        "mpv never logged the file's end"
+    );
     drop(player);
     let log = std::fs::read_to_string(&log).unwrap();
     let tried = log

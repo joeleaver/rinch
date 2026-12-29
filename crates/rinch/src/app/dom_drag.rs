@@ -201,7 +201,8 @@ impl RinchApp {
     }
 
     /// Release everything an in-flight press is holding, without completing any
-    /// of it. The body of [`PlatformEvent::PointerCancel`].
+    /// of it. The body of a [`PlatformEvent::PointerCancel`] that names no pointer;
+    /// [`Self::cancel_named_pointer`] is that of one that does.
     ///
     /// This is [`PlatformEvent::MouseUp`]'s teardown with every commit taken
     /// out: no click, no drop, no `on_end`. The pairing is the point — a press
@@ -237,6 +238,7 @@ impl RinchApp {
         crate::editor::end_drag(self.input_doc());
 
         released |= self.release_press_gestures(vp_w, vp_h, None);
+        self.forget_press_pointers();
 
         // The pointer-capture drag's counterpart to the `finish_drag` on
         // `MouseUp`. A no-op when none is active.

@@ -5,7 +5,7 @@
 use peniko::Color;
 use rinch_platform::RenderError;
 use vello::{RenderParams, Renderer as VelloRenderer, Scene};
-#[cfg(test)]
+#[cfg(all(test, feature = "gpu-renderer"))]
 use wgpu::CommandEncoderDescriptor;
 use wgpu::{Device, Extent3d, Queue, Texture, TextureDimension, TextureFormat, TextureUsages};
 
@@ -139,7 +139,7 @@ pub(crate) struct PartialFrame<'a> {
 }
 
 /// [`render_partial_into`] with an encoder of its own, submitted (tests).
-#[cfg(test)]
+#[cfg(all(test, feature = "gpu-renderer"))]
 pub(crate) fn render_partial(
     device: &Device,
     queue: &Queue,

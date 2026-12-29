@@ -77,6 +77,33 @@ pub(super) fn px_rect(r: Rect, w: u32, h: u32) -> (u32, u32, u32, u32) {
     (x0, y0, x1.saturating_sub(x0), y1.saturating_sub(y0))
 }
 
+/// Vello's tile, in device pixels.
+const TILE: f64 = 16.0;
+
+/// `r` out to whole Vello tiles. Vello keeps what is under a clip or a layer
+/// in 16 bits a channel (`pack_backdrop`) in every tile the clip reaches, so
+/// one that comes, goes or moves can round pixels past its own edges the other
+/// way, by 1/255, up to its tiles' edges. An overlay's damage is made of tiles, so those are painted again too
+/// (#3933).
+pub(super) fn tile_rect(r: Rect) -> Rect {
+    let down = |v: f64| (v / TILE).floor() * TILE;
+    let up = |v: f64| (v / TILE).ceil() * TILE;
+    Rect::new(down(r.x0), down(r.y0), up(r.x1), up(r.y1))
+}
+
+/// `damage` of a `w` x `h` target, each rect a [`tile_rect`] (cut at the
+/// target's edge).
+pub(super) fn whole_tiles(damage: &DamageRegion, w: u32, h: u32) -> DamageRegion {
+    let mut tiles = DamageRegion::with_max_rects(f64::from(w), f64::from(h), damage.max_rects());
+    if damage.is_full() {
+        tiles.set_full();
+    }
+    for r in damage.rects() {
+        tiles.add(tile_rect(*r));
+    }
+    tiles
+}
+
 fn meets(damage: &DamageRegion, r: &Rect) -> bool {
     damage
         .rects()
@@ -230,6 +257,7 @@ impl RinchApp {
                 h as f64,
                 rinch_dom::paint::MAX_DAMAGE_RECTS,
             );
+            let damage = whole_tiles(&damage, w, h);
             // Over a viewport the texture is drawn in a slice, whose scene
             // is not kept.
             if !self.split.kept.iter().any(|(_, r)| meets(&damage, r)) {

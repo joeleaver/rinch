@@ -7,7 +7,9 @@ use rinch_dom::RinchDocument;
 use rinch_dom::image_cache::DecodedImage;
 use rinch_dom::paint::skia_painter::TinySkiaPainter;
 
-const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.scratch/r1741");
+fn dir() -> std::path::PathBuf {
+    rinch_core::test_program::manifest_dir().join("../../.scratch/r1741")
+}
 
 fn img1() -> (Vec<u8>, u32, u32) {
     // 4x4, left half opaque magenta, right half transparent.
@@ -178,11 +180,11 @@ fn mount(style: &str) -> RinchDocument {
 #[ignore = "review probe: prints rinch's pixels for comparison with Chrome; asserts nothing"]
 fn review_1741_probe() {
     let phase = std::env::var("PHASE").unwrap_or_default();
-    std::fs::create_dir_all(DIR).unwrap();
+    std::fs::create_dir_all(dir()).unwrap();
     if phase == "gen" {
         for (name, (d, w, h)) in [("img1", img1()), ("img2", img2())] {
             image::save_buffer(
-                format!("{DIR}/{name}.png"),
+                dir().join(format!("{name}.png")),
                 &d,
                 w,
                 h,
@@ -192,7 +194,7 @@ fn review_1741_probe() {
         }
         for (name, style, _) in probes() {
             std::fs::write(
-                format!("{DIR}/{name}.html"),
+                dir().join(format!("{name}.html")),
                 format!(
                     "<!doctype html><html><head><style>html,body{{margin:0;background:#fff}}</style></head>\
                      <body><div style=\"position:absolute;left:0;top:0;{style}\"></div></body></html>"
@@ -217,14 +219,14 @@ fn review_1741_probe() {
         );
         let mine = p.pixels().to_vec();
         image::save_buffer(
-            format!("{DIR}/{name}.rinch.png"),
+            dir().join(format!("{name}.rinch.png")),
             &mine,
             side,
             side,
             image::ColorType::Rgba8,
         )
         .unwrap();
-        let Ok(chrome) = image::open(format!("{DIR}/{name}.chrome.png")) else {
+        let Ok(chrome) = image::open(dir().join(format!("{name}.chrome.png"))) else {
             println!("{name}: no chrome png");
             continue;
         };

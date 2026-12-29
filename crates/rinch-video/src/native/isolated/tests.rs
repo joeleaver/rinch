@@ -152,8 +152,10 @@ impl Player {
         let (done, peak) = self.until(pid, over);
         assert!(
             done,
-            "the file neither ended nor failed: {:?}",
-            self.state()
+            "the file neither ended nor failed: {:?}, polling {:?}, decoder alive: {}",
+            self.state(),
+            self.player.inner.borrow().polling(),
+            exists(pid)
         );
         (self.state(), peak)
     }
@@ -391,6 +393,59 @@ fn an_idle_decoder_is_not_hung() {
     p.player.play();
     let (state, _) = p.run(pid);
     assert_eq!(state, PlaybackState::Ended);
+}
+
+/// What `play()` and `pause()` do after the end is as in this process
+/// (`native/tests/replay.rs`), and after a failure the error stays.
+#[test]
+fn an_ended_isolated_video_can_be_played_again() {
+    let Some(_) = libmpv() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let small = write(&dir, "small.avi", &media::small_avi());
+    tests_spawned::take();
+    let p = Player::new(&small, &isolated(decoder(DECODER))).unwrap();
+    let pid = spawned();
+    let quiet = |_: &Player| !crate::is_video_active();
+    assert_eq!(p.run(pid).0, PlaybackState::Ended);
+
+    p.player.pause();
+    assert_eq!(p.state(), PlaybackState::Ended);
+    p.player.play();
+    assert_eq!(p.player.position.get(), 0.0);
+    let moving = |p: &Player| (0.01..0.3).contains(&p.player.position.get());
+    assert!(p.until(pid, moving).0, "not from the beginning");
+    assert_eq!(p.run(pid).0, PlaybackState::Ended);
+
+    p.player.pause();
+    p.player.play();
+    p.player.pause();
+    assert!(p.until(pid, quiet).0, "polled for good: {:?}", p.state());
+    assert_eq!(p.state(), PlaybackState::Paused);
+    p.player.play();
+    assert_eq!(p.run(pid).0, PlaybackState::Ended);
+
+    // Sought back, it plays from there, and is shown there first.
+    p.player.seek(0.2);
+    assert_eq!(p.state(), PlaybackState::Paused);
+    assert!(p.until(pid, quiet).0, "polled for good: {:?}", p.state());
+    assert_eq!(p.state(), PlaybackState::Paused);
+    p.player.play();
+    let mut first = f64::INFINITY;
+    let (ended, _) = p.until(pid, |p| {
+        first = first.min(p.player.position.get());
+        p.state() == PlaybackState::Ended
+    });
+    assert!(ended, "{:?}", p.state());
+    assert!(first > 0.15, "played from {first}");
+
+    let bad = write(&dir, "bad.avi", b"not a video at all");
+    p.player.set_source(bad.to_str().unwrap());
+    p.player.play();
+    let pid = spawned();
+    assert!(matches!(p.run(pid).0, PlaybackState::Error(_)));
+    p.player.play();
+    assert!(p.until(pid, quiet).0, "polled for good: {:?}", p.state());
+    assert!(matches!(p.state(), PlaybackState::Error(_)));
 }
 
 /// A decoder that sends a frame over the player's limits, as a compromised

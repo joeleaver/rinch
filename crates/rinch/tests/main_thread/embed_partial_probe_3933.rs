@@ -85,15 +85,18 @@ fn probe_a_counter_over_a_busy_overlay_3933() {
             pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).unwrap();
         eprintln!("#3933 on {}, {W}x{H}", adapter.get_info().name);
         for viewport in [false, true] {
-            for (what, ticks, whole) in [
-                ("counter, whole", true, true),
-                ("counter, partial", true, false),
-                ("nothing changed, whole", false, true),
-                ("nothing changed, partial", false, false),
+            for (what, ticks, whole, read_only) in [
+                ("counter, whole", true, true, true),
+                ("counter", true, false, false),
+                ("counter, read only", true, false, true),
+                ("unchanged, whole", false, true, true),
+                ("unchanged", false, false, false),
+                ("unchanged, read only", false, false, true),
             ] {
                 let (mut ctx, counter) = page(viewport);
                 let mut overlay =
                     RinchOverlayRenderer::new(&device, W, H, wgpu::TextureFormat::Rgba8Unorm);
+                overlay.set_texture_read_only(read_only);
                 let mut frame = |n: u32| {
                     if ticks {
                         counter.set_text(&format!("Score {n}"));

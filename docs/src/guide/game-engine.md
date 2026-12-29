@@ -1228,15 +1228,27 @@ context, and for one renderer drawing several contexts in turn: a renderer
 that does not hold the context's last painted frame has that frame painted
 again for it.
 
-**Only what changed is drawn** (#3933). The overlay's texture is kept between
-renders. A `render` redraws the parts of the interface that changed since the
-last one, over a cleared background, and one with nothing changed draws
-nothing: a counter ticking over a full-window game costs the counter. The
-pixels are the ones a whole redraw gives. You need do nothing for it, and you
-may skip renders or not show one: what changed waits for the next `render`. A
-resize, a scale change or a new renderer redraws everything once. The one thing
-to know is that your engine must not write into the overlay's texture; if it
-does, call `overlay.repaint_all()` before the next `render`.
+**Only what changed is drawn** (#3933). A `render` redraws the parts of the
+interface that changed since the last one: a counter ticking over a full-window
+game costs the counter, and nothing changed costs no drawing of the interface.
+The pixels are the ones a whole redraw gives. You need do nothing for it, and
+you may skip renders or not show one: what changed waits for the next `render`.
+A resize, a scale change or a new renderer redraws everything once.
+
+The overlay keeps the interface in a texture of its own and copies all of it to
+`overlay.texture()` at every `render`, in one full-surface pass, so your engine
+may draw into that texture as it likes. If it only ever reads the texture, say
+so once and save that too:
+
+```rust
+let mut overlay = RinchOverlayRenderer::new(&device, width, height, format);
+overlay.set_texture_read_only(true);
+```
+
+A `render` then writes only the pixels that changed, and none when nothing did.
+Without a `GameViewport` the overlay also needs one texture of the surface's
+size less. If you made that promise and did write to the texture, call
+`overlay.repaint_all()` before the next `render`.
 
 **Frames in flight.** `render` waits for the GPU only to keep the overlay's
 frames in flight at `rinch::gpu_frames_in_flight()` (two by default, #2688): it
@@ -1635,7 +1647,9 @@ match ctx.take_ime_change() {
 
 `take_ime_change()` answers the change from what it last reported, so call it
 once per frame and apply every answer: it is the same decision the desktop
-shell makes for its window after every event-loop turn. `ime_state()` reads the
+shell makes for its window after every event-loop turn. An editor that commits a
+composition itself (a press elsewhere, `finish_composition`) answers a `Disable` and,
+on the next call, an `Enable`, so the input method drops the text. `ime_state()` reads the
 wanted state itself (`ImeState { enabled, cursor_area, .. }`) without consuming
 anything. The IME is on for a focused `<input>`/`<textarea>`, an editor that is
 not read-only, and a node registered with `FocusEntry::on_ime`; it is off for
@@ -2182,7 +2196,8 @@ PlatformEvent::Resized { width: 1920, height: 1080 }
 | `new(device, w, h, format)` | Create from game's wgpu device |
 | `render(device, queue, &mut ctx) -> TextureView` | Render the context's UI to a texture, transparent inside each `GameViewport` (straight alpha), with its host textures drawn. Call it in place of `ctx.scene()`. Before #1866 it took `ctx.scene()`. A new renderer on an existing context (after a device loss) draws the whole UI on its first call (#1976) |
 | `check_frames(device) -> OverlayCheck` | Whether another `render` is owed (a frame that did not fit, slices that failed), and when to ask again. Never waits |
-| `repaint_all()` | Draw the next `render` whole. Only for a host that wrote into the overlay's texture itself |
+| `set_texture_read_only(bool)` | Promise that only the overlay writes `texture()`: each `render` then writes only the pixels that changed (#3933). Off by default |
+| `repaint_all()` | Draw the next `render` whole. Only for a host that made that promise and wrote into the texture |
 | `resize(device, w, h)` | Resize render target |
 | `texture()` | Get the underlying wgpu Texture |
 

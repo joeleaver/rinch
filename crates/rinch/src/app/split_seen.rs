@@ -139,7 +139,7 @@ impl RefusedSurfaces {
         self.0.extend_from_slice(refused);
     }
 
-    #[cfg(all(feature = "gpu-renderer", software_shell))]
+    #[cfg(any(test, all(feature = "gpu-renderer", software_shell)))]
     pub(super) fn why(&self, id: usize) -> Option<rinch_dom::paint::painter::Refusal> {
         self.0.iter().find(|r| r.surface_id == id).map(|r| r.why)
     }

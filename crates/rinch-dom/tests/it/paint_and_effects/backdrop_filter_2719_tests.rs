@@ -337,3 +337,25 @@ body { width: 360px; height: 260px; position: relative; }
     );
     assert_eq!(px, fresh(37.0, Some("left: 140px; background: #1e1")));
 }
+
+/// One backdrop element behind another: the upper one's own background is in
+/// neither backdrop. The lower one took the upper for its backdrop root when
+/// it was painted again behind it, and showed that background grey (found by
+/// #3933's random changes). Chrome 159: `rgb(255, 127, 127)`.
+#[test]
+fn a_backdrop_behind_another_does_not_show_what_is_over_it() {
+    let glass = "position: absolute; left: 20px; top: 20px; width: 60px; height: 60px; \
+                 backdrop-filter: grayscale(1)";
+    let page = format!(
+        "<style>body {{ margin: 0 }}</style><body><div style='{glass}'></div>\
+         <div style='{glass}; background: rgba(255, 0, 0, 0.5)'></div></body>"
+    );
+    let (w, _, px) = render(&page, 1.0);
+    let at = (50 * w as usize + 50) * 4;
+    let near = |a: u8, b: u8| a.abs_diff(b) <= 1;
+    let got = &px[at..at + 3];
+    assert!(
+        near(got[0], 255) && near(got[1], 128) && near(got[2], 128),
+        "{got:?}"
+    );
+}

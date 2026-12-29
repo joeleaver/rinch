@@ -1,30 +1,24 @@
 //! What only an untrusted player does: take one checked file, and refuse it
 //! when it is over a limit or cannot be shown.
 
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::sync::{Arc, PoisonError};
 
-use super::MpvPlayer;
+use super::{MpvPlayer, Stage};
 use crate::error::VideoError;
 use crate::native::local_stream::LocalStream;
-use crate::player::{PlaybackState, Polling};
 
 /// The state only an untrusted player has.
 pub(super) struct UntrustedSource {
     pub(super) stream: Arc<LocalStream>,
     /// The source's playlist entry.
     pub(super) entry: Cell<Option<i64>>,
-    /// Whether mpv has opened that entry. Until then what it says of sizes may
-    /// be about the last one.
-    pub(super) loaded: Cell<bool>,
     /// Whether that entry has a video track, other than a cover picture, of
     /// which no picture is known to have been decoded.
     pub(super) undecoded: Cell<bool>,
     /// Whether it is known if the source plays: there is none, or it has begun
     /// to, has ended, or was refused.
     pub(super) settled: Cell<bool>,
-    /// Why the source was refused, until another is set.
-    pub(super) rejected: RefCell<Option<String>>,
 }
 
 impl MpvPlayer {
@@ -37,12 +31,10 @@ impl MpvPlayer {
         // Whatever is known of the last file is not true of this one.
         self.forget_video();
         self.forget_seek();
-        // The last source's end is not this one's, so a refusal is reported.
-        self.finished.set(false);
-        untrusted.rejected.take();
+        // The last source's outcome is not this one's.
+        self.set_stage(Stage::Waiting);
         let url = untrusted.stream.offer(file);
         untrusted.entry.set(None);
-        untrusted.loaded.set(false);
         untrusted.undecoded.set(false);
         untrusted.settled.set(false);
         let entry = {
@@ -57,7 +49,7 @@ impl MpvPlayer {
     /// file. Without it, no event could be told to be about this file rather
     /// than the last: none would be taken, and it would neither play nor be
     /// refused. So it is an error (#3123).
-    pub(super) fn take_entry(&self, entry: Option<i64>) -> Result<(), VideoError> {
+    pub(in crate::native) fn take_entry(&self, entry: Option<i64>) -> Result<(), VideoError> {
         let Some(untrusted) = &self.untrusted else {
             return Err(VideoError::Source("not an untrusted player".into()));
         };
@@ -83,16 +75,6 @@ impl MpvPlayer {
         )
     }
 
-    /// Whether this is an untrusted player and mpv is paused, by itself (at
-    /// the end of a file) or not. Asked of mpv: the events that say so are
-    /// late.
-    pub(super) fn is_paused_untrusted(&self) -> bool {
-        self.untrusted.is_some() && {
-            let core = self.core.lock().unwrap_or_else(PoisonError::into_inner);
-            core.get_str("pause").as_deref() == Some("yes")
-        }
-    }
-
     /// A frame or a file of a size over the limits was seen. The report may be
     /// out of date (about the last file, or half of a size change), so the file
     /// is refused once it is known to be the one open, and by what mpv says
@@ -102,7 +84,7 @@ impl MpvPlayer {
     /// Either way nothing is rendered at the size reported.
     pub(super) fn refuse_size(&self, width: &str, height: &str) {
         let (w, h) = self.sizes(width, height);
-        let stale = self.untrusted.as_ref().is_some_and(|u| !u.loaded.get());
+        let stale = self.untrusted.is_some() && self.is_waiting();
         if stale || w <= 0 || h <= 0 || self.limits.check(w, h).is_some() {
             self.video_size.set((0, 0));
             return;
@@ -119,66 +101,12 @@ impl MpvPlayer {
         };
         untrusted.stream.withdraw();
         self.forget_video();
-        self.forget_seek();
         untrusted.settled.set(true);
-        untrusted.rejected.replace(Some(reason));
         {
             let core = self.core.lock().unwrap_or_else(PoisonError::into_inner);
             let _ = core.command(&["stop"]);
         }
-        self.hold_rejection();
-    }
-
-    /// Whether the source was refused. If so, discard what mpv says of it and
-    /// keep the error state, which `play()` overwrites.
-    pub(super) fn hold_rejection(&self) -> bool {
-        let Some(reason) = self
-            .untrusted
-            .as_ref()
-            .and_then(|untrusted| untrusted.rejected.borrow().clone())
-        else {
-            return false;
-        };
-        while self.update_rx.try_recv().is_ok() {}
-        self.signals.playing.set_if_changed(false);
-        self.signals
-            .state
-            .set_if_changed(PlaybackState::Error(reason));
-        true
-    }
-
-    /// When this player is to be polled, when no seek is in progress. An
-    /// untrusted one, also while it is paused and it is not known yet whether
-    /// its source is refused.
-    pub(super) fn untrusted_polling(&self) -> Polling {
-        let state = self.signals.state.try_get();
-        // Playing, or about to say whether it is: mpv is not asked, which
-        // would lock the core on every frame of a load (#3136). `Loading` is
-        // never a paused player's: it is the state before FILE_LOADED, or a
-        // stall for the cache, which mpv only makes of one that plays.
-        let underway = matches!(state, Some(PlaybackState::Playing | PlaybackState::Loading));
-        let Some(untrusted) = &self.untrusted else {
-            // Not after a seek while paused. At the end of the file mpv
-            // pauses itself, and the end is still to be reported.
-            return if underway || !self.paused_before_the_end() {
-                Polling::WhilePlaying
-            } else {
-                Polling::Done
-            };
-        };
-        if untrusted.rejected.borrow().is_some() {
-            return match state {
-                Some(PlaybackState::Error(_)) => Polling::Done,
-                _ => Polling::Needed,
-            };
-        }
-        if !untrusted.settled.get() {
-            Polling::Needed
-        } else if underway || !self.is_paused_untrusted() {
-            Polling::WhilePlaying
-        } else {
-            Polling::Done
-        }
+        self.fail(reason);
     }
 
     /// `entry` begins to play, or would if it were not paused: whether it can

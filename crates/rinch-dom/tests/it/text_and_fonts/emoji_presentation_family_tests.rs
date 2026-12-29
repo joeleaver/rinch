@@ -331,7 +331,7 @@ fn no_source_pushes_a_font_family_by_hand() {
             }
         }
     }
-    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let manifest = rinch_core::test_program::manifest_dir();
     let mut files = Vec::new();
     for krate in ["../rinch-dom/src", "../rinch/src"] {
         walk(&manifest.join(krate), &mut files);

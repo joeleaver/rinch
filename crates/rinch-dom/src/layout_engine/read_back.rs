@@ -661,9 +661,11 @@ impl RinchDocument {
             }
         }
 
+        let align = is_table_cell && self.take_back_cell_shift(node_id);
         self.read_children_layout_results(node_id);
-        if is_table_cell {
-            self.note_table_cell_read(node_id);
+        // After the cells inside it: a row's baseline is read from them.
+        if align {
+            self.tree.blocks.cells_to_align.push(node_id);
         }
     }
 }

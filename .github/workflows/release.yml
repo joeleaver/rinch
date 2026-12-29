@@ -229,8 +229,9 @@ jobs:
           # (1, #3894), the GPU time of a paint: with a present, a lost
           # device, another thread's submissions, no feature, and split slices
           # (4, #3894), and a layered surface filling its clipping box, in
-          # line and there (2, #3927).
-          run 175 -p rinch --features gpu,video --lib -- \
+          # line and there (2, #3927), and a partial frame that repaints what
+          # overflows the changed box (1, #1395).
+          run 176 -p rinch --features gpu,video --lib -- \
             --ignored gpu_ --skip gpu_hover_probe --skip text_aa_cost_probe_2286 --skip lcd_cost_probe_2286 \
             --skip probe_2688 --skip gpu_a_surface_worker --test-threads=1
           # A surface worker's frames in a window: each colour it draws is
@@ -252,7 +253,7 @@ jobs:
           # #3933's partial frames on the embed overlay: random changes against a
           # whole repaint, a counter over a full-window viewport, frames read
           # on another thread, and #3916's failed slice.
-          run 4 -p rinch --features gpu,video --test main_thread -- \
+          run 5 -p rinch --features gpu,video --test main_thread -- \
             --ignored embed_partial_3933:: --test-threads=1
           # #2082's host textures on the embed overlay: a texture's life (draw
           # into, swap, resize, OnChange, unregister), the converted formats and
@@ -374,6 +375,10 @@ jobs:
           # (block and inline) and under its glyphs, and an unowned one under.
           run 2 -p rinch --features gpu,video --test it -- \
             --ignored gpu_highlight_owner_2666:: --test-threads=1
+          # #3853's selected <img>: tinted by the selection drawn over it, its
+          # column washed once, at 1x and 2x.
+          run 1 -p rinch --features gpu,video --test it -- \
+            --ignored gpu_selected_image_3853:: --test-threads=1
           # #549's fixed box escaping the clips above its stacking context.
           run 3 -p rinch --features gpu,video --test it -- \
             --ignored gpu_fixed_escape_549:: --test-threads=1

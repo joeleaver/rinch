@@ -1,7 +1,6 @@
 //! The gate's rules, on threads and no GPU, and that nothing in rinch
 //! configures a surface or submits past [`super`].
 
-use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
@@ -197,7 +196,7 @@ fn every_wait_ends() {
 /// the gate.
 #[test]
 fn everything_goes_through_the_gate() {
-    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let src = rinch_core::test_program::manifest_dir().join("src");
     let mut files = Vec::new();
     crate::device_life::sources(&src, &mut files);
     let (mut strays, mut configures, mut submits) = (Vec::new(), 0, 0);

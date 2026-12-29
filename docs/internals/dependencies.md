@@ -19,6 +19,8 @@ Load-bearing dependency facts (detail and history in `docs/internals/dependencie
 - **tiny-skia 0.12.0 from `joeleaver/tiny-skia-fork` at a pinned rev** in `rinch-dom` (#3314, masks with an origin, so clip masks are clip-sized; a dependency, not a patch). resvg and sctk-adwaita keep crates.io's copy; no type crosses between the two. See `docs/internals/dependencies.md` "tiny-skia Fork".
 - **webrtc-rs 0.21.1 (`webrtc` and `rtc`) from `joeleaver/webrtc-fork` at a pinned rev**, whose `rtc` submodule is `joeleaver/rtc-fork` (#3267, a stopped transceiver on port 0; a dependency, not a patch). Both lines name the same repository and rev, so there is one `rtc`. See `docs/internals/dependencies.md` "webrtc-rs Forks".
 
+- **`ureq` 3.2 to 3.6 and `tungstenite` 0.24 on `rustls` 0.23 with `ring` as the one crypto provider** (#3940). No crate may turn on `rustls`' `aws-lc-rs`, which `ureq`'s default features do from 3.6 on. See "TLS and its crypto provider".
+
 ## Project Overview
 
 Rinch is a lightweight cross-platform GUI library for Rust, built on rinch-dom, Taffy, Parley, and dual rendering backends (Vello for GPU, tiny-skia for software). The goal is to provide a reactive GUI framework using HTML/CSS for layout.
@@ -473,7 +475,7 @@ Likewise an IFC's measure is `InlineLayout::measured_width`, not
     matched. The `jump-*` step positions parse (#1581).
   - The `cssparser` API lost its lifetimes: `Parser::new(&str)` replaces `ParserInput`, and
     `ParseError<E>` carries no location (`ParseError::custom(e)`).
-- **vello** - 2D GPU rendering via wgpu (GPU mode, enabled with `features = ["gpu"]`). **Vello 0.11 on wgpu 30** (#1955; workspace `[workspace.dependencies]`, every crate takes `workspace = true`), no wgpu patch (`app-and-windows.md` "wgpu Fork"). Vello pins wgpu's major (0.8 → 28, 0.9/0.10 → 29, 0.11 → 30), so the two move together; peniko stays 0.6 (kurbo 0.13). Check `cargo tree -d` for a second wgpu/vello/skrifa after a bump. wgpu 30 needs wasm-bindgen ≥ 0.2.127 (CI's `wasm-bindgen-test-runner` follows `Cargo.lock`). Rendering changes met in 0.7 → 0.11: images are sampled at the pixel centre since Vello 0.9 (rinch dropped its own half-pixel shift for images; `platform.md` item 6); `ImageQuality::High` became bicubic (rinch uses Low/Medium only); gradients are still evaluated at the pixel corner and the ramp is unchanged for the default `InterpolationAlphaSpace::Premultiplied`. `anyrender`/`anyrender_vello` were removed in #1955: no rinch code used them, and they pulled a second (crates.io) Vello. **Vello comes from `joeleaver/vello-fork` at a pinned rev** (workspace `vello = { git, rev }`; its `vello` takes the patched `vello_encoding` by path): Vello 0.9+ keeps its image atlas across renders, and the fork fixes the atlas being wiped by a render with no images, gradients or glyphs and images staying resident two renders after their last use (`app-and-windows.md` "Vello Fork"). A dependency, not a `[patch]`, so apps get it with nothing to copy; they use `rinch::vello`. Nothing else may pull crates.io `vello` (check `cargo tree -d`), or the graph has two Vellos. Images reach Vello as one blob per image (`DecodedImage::blob`, `frame_blob`), so a repainted image stays resident.
+- **vello** - 2D GPU rendering via wgpu (GPU mode, enabled with `features = ["gpu"]`). **Vello 0.11 on wgpu 30** (#1955; workspace `[workspace.dependencies]`, every crate takes `workspace = true`), no wgpu patch (`app-and-windows.md` "wgpu Fork"). Vello pins wgpu's major (0.8 → 28, 0.9/0.10 → 29, 0.11 → 30), so the two move together; peniko stays 0.6 (kurbo 0.13). Check `cargo tree -d` for a second wgpu/vello/skrifa after a bump. wgpu 30 needs wasm-bindgen ≥ 0.2.127 (CI's `wasm-bindgen-test-runner` follows `Cargo.lock`). Rendering changes met in 0.7 → 0.11: images are sampled at the pixel centre since Vello 0.9 (rinch dropped its own half-pixel shift for images; `platform.md` item 6); `ImageQuality::High` became bicubic (rinch uses Low/Medium only); gradients are still evaluated at the pixel corner and the ramp is unchanged for the default `InterpolationAlphaSpace::Premultiplied`. `anyrender`/`anyrender_vello` were removed in #1955: no rinch code used them, and they pulled a second (crates.io) Vello. **Vello comes from `joeleaver/vello-fork` at a pinned rev** (workspace `vello = { git, rev }`; its `vello` takes the patched `vello_encoding` by path): Vello 0.9+ keeps its image atlas across renders, and the fork fixes the atlas being wiped by a render with no images, gradients or glyphs and images staying resident two renders after their last use (`app-and-windows.md` "Vello Fork"). Its `vello_shaders` build script must put no absolute path into the source it generates, or the compiler cache misses for Vello and everything above it (#3946, same section). A dependency, not a `[patch]`, so apps get it with nothing to copy; they use `rinch::vello`. Nothing else may pull crates.io `vello` (check `cargo tree -d`), or the graph has two Vellos. Images reach Vello as one blob per image (`DecodedImage::blob`, `frame_blob`), so a repainted image stays resident.
 - **tiny-skia** - 2D software rendering (default mode, no GPU required). **0.12** since #2111 (was 0.11): resvg 0.49 needs 0.12, and winit's `sctk-adwaita` already built 0.12 on Linux, so the bump removed a duplicate rather than adding one. The one API change met: `RadialGradient::new` takes a start radius (`skia_painter`, `0.0`, the 0.11 behaviour). rinch-dom's tests passed unchanged on 0.12.
 - **resvg / usvg 0.49** - SVG files as images (#2111, `svg_image.rs`), a plain dependency of rinch-dom (no feature gate: the cost below is small, and a build without it would quietly draw nothing for an `.svg`). **Default features off**: no `text` (fontdb + harfrust + skrifa shaping; SVG `<text>` is not drawn — usvg can take a `fontdb::Database`, not rinch's fontique collection, so supporting text means a second font database), no `system-fonts`/`memmap-fonts` (a fontconfig scan at startup), no `raster-images` (an `<image>` inside a file is refused anyway), no `svgz`. 0.49 is the version whose graph lines up: tiny-skia 0.12, kurbo 0.13 (peniko's), roxmltree 0.21 (already built), base64 0.23 only behind `writer`, which is off. **New crates**: resvg, usvg, svgtypes, simplecss, data-url, imagesize, pico-args, float-cmp (eight), no second copy of anything: `cargo tree -d -e normal --target all` lists the same set as main minus tiny-skia/tiny-skia-path. 0.45 (tiny-skia 0.11) would have added kurbo 0.11, roxmltree 0.20 and svgtypes 0.15 as second copies. `roxmltree` is locked at **0.21.2**: 0.21.1 recursed once per nesting level and a 28 KB SVG overflowed a load thread's stack in release (review of #2125; rinch's own `svg_image::prescan` also caps nesting before it parses). rinch-dom also names `svgtypes = "0.16"` (usvg's own) for the root's `viewBox`/`preserveAspectRatio`. An `embed` build (no software painter) gets tiny-skia through resvg; that is its rasteriser for SVG files. Measured on #2111 (release `hello-rinch-dom`, desktop features, against the same main): the binary grows 37,006,952 → 37,630,680 bytes (+624 KB, +1.7%), stripped 26,218,680 → 26,707,112 (+488 KB, +1.9%). Build: the eight new crates take 20 s of compile time between them (usvg 10.6 s, the rest under 2.5 s each; `--timings`, `-j 4`, a loaded host), and dropping tiny-skia 0.11 saves 16 s, so a clean build is about even (wall clock 408 s on the branch, 466 s on main, inside the noise).
 - **softbuffer** - Software window presentation (default mode)
@@ -2320,6 +2322,38 @@ new upstream revs: rtc-fork first, then webrtc-fork with the gitlink moved. The 
 pins the port-0 behaviour end to end, offer and answer, and
 `media_loopback::native_media_end_to_end` an inactive section coming back to sendrecv.
 
+## TLS and its crypto provider
+
+`rustls` does its cryptography through a *provider*, `ring` or `aws-lc-rs`. A library that
+does not name one gets the one of the process, else the only one in the build; with none or
+two in the build `rustls` panics. `ureq` turned on `ring` up to 3.5 and turns on `aws-lc-rs`
+from 3.6, so `rinch-ws`, which had `ring`, would have panicked on every `wss://` (#3940).
+
+- **Every rinch crate uses `ring`,** and names it: `crypto_provider()` in
+  `rinch-http/src/native.rs` and in `rinch-ws/src/native/net.rs`, `agent()` in
+  `rinch-tabler-icons/build.rs`; `rinch-rtc` chooses it per connection (`crypto-ring`, `rtc.md`).
+- **The app's comes first.** One it installed for the process
+  (`CryptoProvider::install_default`) is used by `rinch-http` and `rinch-ws`; neither ever
+  installs one. `rinch-http` asks when it makes its agent, with the first request.
+- **An app may have both in its build,** through another library: since each crate names its
+  provider, nothing is left to choose.
+- `ureq` and `rustls` are taken with `default-features = false`. Check after a bump:
+  `cargo tree --workspace --target all -e all -i aws-lc-rs` must find no such package, and
+  `cargo tree --workspace --target all -i ring` shows who uses `ring`.
+- The tests turn on `rustls`' `custom-provider`, with which it chooses nothing by itself:
+  whatever forgets to name its provider panics there, as in an app with two.
+
+**Why `ring` and not `aws-lc-rs`.** `rinch-rtc` and the fork under it are on `ring` already, so
+the other one would mean two in every app with calls, or moving all of it. It is also larger: a
+release program that makes one `https://` request with `ureq` 3.6.1 is 2,933,000 bytes with
+`ring` and 5,065,448 with `aws-lc-rs` (stripped, Linux x86-64, 2026-12-28), and builds in 22 s
+instead of 29. Both compile C for each target; `aws-lc-sys` is a 69 MB source package. Both
+have licences that allow any use (`ring`: Apache-2.0 and ISC; `aws-lc-sys` adds MIT and
+BSD-3-Clause parts). **What it costs:** no
+post-quantum key exchange, for which `rustls` 0.23.48 deprecates its `ring` module (hence the
+`allow(deprecated)`); `rustls` 0.24 moves the providers into crates of their own, which is the
+time to look at this again. Until then an app that needs one installs `aws-lc-rs`.
+
 ## yrs Fork
 
 **Carried since 2026-12-15** (for #3485). `rinch-editor-collab` depends on yrs 0.28.2 (the
@@ -2400,8 +2434,9 @@ release that has made both walks iterative drops the commit. Commit 2 is a const
 
 The accessibility tree (`docs/design/accessibility-tree.md`, #2737) and the editor's tree
 use **accesskit 0.24** (`rinch-editor-core`, `rinch`, `rinch-a11y`), with **accesskit_unix
-0.22** as rinch's Linux adapter (AT-SPI over D-Bus) and **accesskit_consumer 0.37**, the
-version accesskit_unix itself builds on, in `rinch-a11y`'s tests only: they apply each
+0.22** (0.22.1 at least) as rinch's Linux adapter (AT-SPI over D-Bus), always on its `tokio`
+feature (`accessibility.md`, "zbus and tokio"), and **accesskit_consumer 0.38**, the
+version accesskit_unix itself builds on, in `rinch-a11y`'s and `rinch`'s tests only: they apply each
 update to a consumer `Tree`, as a platform adapter does, and assert on what it holds. All
 three come from crates.io and must move together: a consumer of another major reads a
 different `TreeUpdate`. `accesskit_winit` is not used, since it binds winit 0.30 and

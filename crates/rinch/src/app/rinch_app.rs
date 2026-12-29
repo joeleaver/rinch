@@ -55,6 +55,8 @@ pub struct RinchApp {
     pub(crate) pixels_log: pixels_log::PixelsLog,
     /// Current cursor position.
     pub(crate) cursor_pos: Option<(f32, f32)>,
+    /// Which pointer the press gestures below belong to.
+    pub(crate) press_pointer: press_pointer::PressPointer,
     /// Active scrollbar drag state.
     pub(crate) scrollbar_drag: Option<ScrollbarDrag>,
     /// A pointer drag on a native range input (#3730, `range_drag`).
@@ -238,6 +240,12 @@ pub struct RinchApp {
     /// Rendered inline at the input caret as an underlined overlay (via the
     /// `data-preedit` attribute) and never part of the input's committed value.
     pub(crate) focused_input_preedit: Option<(String, Option<(usize, usize)>)>,
+    /// See `take_ime_restart`.
+    #[cfg(any(feature = "windowing", feature = "embed", test))]
+    pub(crate) ime_restart: bool,
+    /// The last composition an editor ended itself, and when: see `is_ime_echo`.
+    #[cfg(feature = "windowing")]
+    pub(crate) ime_echo: Option<(String, Instant)>,
     /// The horizontal goal of the last ArrowUp/ArrowDown in a `<textarea>`
     /// (issue #307): `(node, caret generation after the move, x)`. A run of
     /// vertical moves keeps aiming at the column it started from, as a

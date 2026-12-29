@@ -86,11 +86,12 @@ fn gtt_kib() -> u64 {
 
 /// The most hal command encoders alive at once over `rounds` rounds of
 /// `burst` overlay frames rendered back to back, each round then waited for.
-fn peak_encoders(limit: usize, burst: usize, rounds: usize) -> isize {
+fn peak_encoders(limit: usize, burst: usize, rounds: usize, read_only: bool) -> isize {
     rinch::set_gpu_frames_in_flight(limit);
     let (device, queue) = gpu();
     let mut ctx = context();
     let mut overlay = RinchOverlayRenderer::new(&device, W, H, wgpu::TextureFormat::Rgba8Unorm);
+    overlay.set_texture_read_only(read_only);
     let mut peak = 0;
     for _ in 0..rounds {
         for _ in 0..burst {
@@ -120,14 +121,18 @@ fn restore_default_limit() {
 /// One overlay frame has two encoders in flight (Vello's and wgpu's
 /// pending-writes one for Vello's uploads) and one more ready (the
 /// pending-writes encoder that replaced it): three. Each frame more in flight
-/// adds two.
+/// adds two. A texture the host may write to is copied out in an encoder of
+/// its own (#3933): one more for each frame in flight.
 #[test]
 #[ignore]
 fn gpu_embed_frames_in_flight_are_limited_2688() {
     on_ui_thread(|| {
-        for (limit, most) in [(1, 3), (2, 5)] {
-            let peak = peak_encoders(limit, 8, 6);
-            eprintln!("#2688 embed, limit {limit}, bursts of 8: at most {peak} hal encoders");
+        for (limit, read_only, most) in [(1, true, 3), (2, true, 5), (1, false, 4), (2, false, 7)] {
+            let peak = peak_encoders(limit, 8, 6, read_only);
+            eprintln!(
+                "#2688 embed, limit {limit}, read only {read_only}, bursts of 8: \
+                 at most {peak} hal encoders"
+            );
             assert!(
                 peak <= most,
                 "{peak} hal encoders alive at once with {limit} overlay frames in flight"
@@ -144,7 +149,7 @@ fn embed_no_frame_limit_probe_2688() {
     on_ui_thread(|| {
         for limit in [0, 2, 1] {
             for burst in [1, 2, 4, 8] {
-                let peak = peak_encoders(limit, burst, 6);
+                let peak = peak_encoders(limit, burst, 6, true);
                 eprintln!(
                     "#2688 embed, limit {limit}, bursts of {burst}: at most {peak} hal encoders"
                 );

@@ -10,6 +10,9 @@
 //! overflow Chrome's layout units can hold, so a box that much too narrow
 //! still cuts and still wraps.
 //!
+//! Also here, over the same labels: a float after the text (#3925) and a
+//! `text-indent` (#3924) in such a box, and in one a little narrower.
+//!
 //! Set in the bundled Inter under an override name, so the widths, and with
 //! them which labels lose a step, are this face's and not the host's.
 
@@ -374,6 +377,7 @@ fn a_near_miss_the_breakers_record_hides_is_still_found() {
         ("hung line", "white-space: pre-wrap; padding: 0 9.6px", 2),
         ("line then float", "padding: 0 9.6px", 2),
         ("empty float", "padding: 0 9.6px", 1),
+        ("empty float", "text-indent: 1.7em; padding: 0 9.6px", 1),
     ] {
         let mut wrong = Vec::new();
         for size in FONT_SIZES {
@@ -456,4 +460,138 @@ fn a_label_wider_than_its_box_by_a_chrome_unit_is_still_cut_and_wrapped() {
             }
         }
     }
+}
+
+/// `Save as` before a float, in a box of `width` px (`None`: its own width):
+/// that width, how many lines paint has, and the height the measure gave.
+fn before_a_float(side: &str, style: &str, label: &str, width: Option<f32>) -> (f32, usize, f32) {
+    let mut d = doc();
+    let body = d.body();
+    let width = width.map_or("max-content".to_string(), |w| format!("{w}px"));
+    let holder = element(
+        &mut d,
+        body,
+        "",
+        &format!("overflow: hidden; {style}; width: {width}"),
+    );
+    let t = text(&mut d, holder, label);
+    let float = format!("float: {side}; width: 15.3px; height: 10px");
+    element(&mut d, holder, "", &float);
+    d.resolve_layout(800.0, 600.0);
+    let p = painted(&d, t);
+    let root = d.tree.get(t.0).unwrap().ifc_root.unwrap();
+    let own = d.tree.get(root).unwrap().text_layout.as_ref().unwrap();
+    (own.max_width, p.lines, p.height)
+}
+
+/// A box a hair too narrow for its text and the float after it is as tall as
+/// the lines it paints (#3925): the measure let the float beside the text with
+/// 0.01px to spare, paint then had 0.001px, and broke a second line below the
+/// box. Swept in steps finer than either, across both.
+#[test]
+fn a_float_after_text_fits_in_measure_as_in_paint() {
+    let (mut wrong, mut beside, mut below) = (Vec::new(), 0, 0);
+    for side in ["left", "right"] {
+        for (style, indent) in [
+            ("font-size: 16px", 0.0),
+            ("font-size: 12.35px; letter-spacing: 0.02em", 0.0),
+            ("font-size: 13.3px", 22.61),
+            ("font-size: 14.4px; padding: 0 9.6px", -3.1),
+        ] {
+            let (own, lines, height) = before_a_float(side, style, "Save as", None);
+            assert_eq!((lines, height), (1, 20.0), "{side}, {style}: its own width");
+            // As wide as the indent, the text and the float together.
+            let own = own + indent;
+            let style = &format!("{style}; text-indent: {indent}px");
+            let steps = (0..60)
+                .map(|i| i as f32 * 0.0002)
+                .chain((0..40).map(|i| 0.0008 + i as f32 * 0.00001))
+                .chain([CHROME_UNIT, 1.0]);
+            for short in steps {
+                let (_, lines, height) = before_a_float(side, style, "Save as", Some(own - short));
+                // One line with the float beside it, or below it (30px), as
+                // Chrome 159 has it in a box 1px short.
+                match (lines, height) {
+                    (1, 20.0) if short < CHROME_UNIT / 4.0 => beside += 1,
+                    (1, 30.0) if short > 0.0005 => below += 1,
+                    _ => wrong.push(format!(
+                        "{side}, {style}, {short} short: {lines} lines, {height}px"
+                    )),
+                }
+            }
+        }
+    }
+    let some = wrong[..wrong.len().min(12)].join("\n");
+    assert!(wrong.is_empty(), "{} of them:\n{some}", wrong.len());
+    assert!(beside > 40 && below > 40, "{beside} beside, {below} below");
+}
+
+/// A `text-indent` counts in what a line has to fit, either way (#3924): a
+/// negative one pulls the text out of the box's start edge, so a box sized
+/// from it is narrower than the text and still holds its end, and a positive
+/// one pushes it past the end of a box as wide as the text. Chrome 159, by
+/// its pixels: `Save as` at `-12px` is whole from 46px and cut at 45, at
+/// `12px` whole from 70 and cut at 68.
+#[test]
+fn an_indented_label_is_cut_where_its_end_leaves_the_box() {
+    let mut wrong = Vec::new();
+    for direction in ["ltr", "rtl"] {
+        for indent in ["-2.3px", "-12px", "-0.7em", "12px"] {
+            for size in FONT_SIZES {
+                // Each `(label, width)` in a box of its own: how wide the box
+                // is, and what is cut.
+                let run = |boxes: &[(&str, String)]| -> Vec<(f32, Option<Vec<String>>)> {
+                    let mut d = doc();
+                    let body = d.body();
+                    let texts: Vec<_> = boxes
+                        .iter()
+                        .map(|(label, width)| {
+                            let style = format!(
+                                "font-size: {size}px; white-space: nowrap; direction: {direction}; \
+                                 text-indent: {indent}; width: {width}"
+                            );
+                            let holder = element(&mut d, body, "label", &style);
+                            text(&mut d, holder, label)
+                        })
+                        .collect();
+                    d.resolve_layout(800.0, 600.0);
+                    let own = |t: NodeId| {
+                        let root = d.tree.get(t.0).unwrap().ifc_root.unwrap();
+                        let root = d.tree.get(root).unwrap();
+                        root.text_layout.as_ref().unwrap().max_width
+                    };
+                    texts
+                        .iter()
+                        .map(|&t| (own(t), painted(&d, t).cut))
+                        .collect()
+                };
+                let what = format!("{direction}, {indent}, {size}px");
+                let auto: Vec<_> = LABELS
+                    .iter()
+                    .map(|l| (*l, "max-content".to_string()))
+                    .collect();
+                let mut near = Vec::new();
+                for (label, (own, cut)) in LABELS.iter().zip(run(&auto)) {
+                    if cut.is_some() {
+                        wrong.push(format!("{what}: `{label}` in its own width: {cut:?}"));
+                    }
+                    if own > 1.0 {
+                        near.extend(
+                            [(-0.6, true), (CHROME_UNIT, false), (1.0, false)]
+                                .map(|(short, whole)| (*label, own - short, short, whole)),
+                        );
+                    }
+                }
+                assert!(near.len() > LABELS.len(), "{what}: boxes to narrow");
+                let boxes: Vec<_> = near.iter().map(|n| (n.0, format!("{}px", n.1))).collect();
+                for ((label, _, short, whole), (_, cut)) in near.iter().zip(run(&boxes)) {
+                    if cut.is_none() != *whole {
+                        wrong.push(format!("{what}: `{label}`, {short}px short: {cut:?}"));
+                    }
+                }
+            }
+        }
+    }
+    let some = wrong[..wrong.len().min(12)].join("\n");
+    assert!(wrong.is_empty(), "{} of them:\n{some}", wrong.len());
 }

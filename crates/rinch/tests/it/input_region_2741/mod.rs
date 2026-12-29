@@ -147,7 +147,7 @@ fn probe_binary() -> PathBuf {
     if !probe.is_file() {
         // A separate build directory (`CARGO_BUILD_BUILD_DIR`) keeps the
         // test binary there and puts the example in the target directory.
-        probe = Path::new(env!("CARGO_MANIFEST_DIR"))
+        probe = rinch_core::test_program::manifest_dir()
             .join("../../target")
             .join(profile_dir.file_name().expect("a profile directory"))
             .join("examples")

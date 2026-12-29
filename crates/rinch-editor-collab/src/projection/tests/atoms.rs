@@ -175,6 +175,7 @@ fn an_inline_atom_is_one_placeholder_char_carrying_the_reserved_attribute() {
                 .with(ATOM_TYPE, AttrValue::from("image")),
             start: 6,
             end: 7,
+            keyed: false,
         }],
         "one span, over the placeholder char only"
     );
@@ -306,6 +307,7 @@ fn an_atom_attribute_over_an_ordinary_char_is_ignored_rather_than_fatal() {
             attrs: Attrs::new().with(ATOM_TYPE, AttrValue::from("image")),
             start: 0,
             end: 2,
+            keyed: false,
         }],
     };
     let built = build_block(&s, &stray).expect("a stray atom attribute is not fatal");
@@ -330,6 +332,7 @@ fn a_corrupt_atom_attribute_with_a_real_placeholder_fails_loud() {
             attrs,
             start: 0,
             end: 1,
+            keyed: false,
         }],
     };
     // A type the schema does not know.

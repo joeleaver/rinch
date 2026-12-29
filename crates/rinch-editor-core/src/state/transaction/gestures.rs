@@ -10,8 +10,11 @@ impl Transaction {
     // -- selection-aware gestures ----------------------------------------
 
     /// Type `text` at the current selection: replace the selected range with a text
-    /// node carrying the transaction's `stored_marks` (or the marks inherited at the
-    /// insertion point), then place the cursor after it. The typing path.
+    /// node carrying the transaction's `stored_marks`, else the marks inherited at a
+    /// caret ([`ResolvedPos::marks`](crate::pos::ResolvedPos::marks)) or those of the
+    /// text replaced ([`marks_across`](crate::pos::ResolvedPos::marks_across); from
+    /// an unmarked hard break on, the caret's), then place the cursor after it. The
+    /// typing path.
     pub fn insert_text(&mut self, text: &str) -> Result<&mut Self, StepError> {
         if text.is_empty() {
             return Ok(self);
@@ -23,7 +26,26 @@ impl Transaction {
             .doc
             .resolve(Pos(from))
             .map_err(|e| StepError::new(e.to_string()))?;
-        let marks = self.stored_marks.clone().unwrap_or_else(|| r.marks());
+        let marks = match &self.stored_marks {
+            Some(stored) => stored.clone(),
+            None if from == to => r.marks(),
+            None => {
+                // `to` is resolved only if the marks depend on it. One past the
+                // document's end is otherwise refused by the replace, with the
+                // same error.
+                let across = r.marks_across_with(|| {
+                    let end = self.doc.resolve(Pos(to));
+                    end.map_err(|e| StepError::new(e.to_string()))
+                })?;
+                let across = across.filter(|m| {
+                    // A break the command inserted carries no marks of its own, so
+                    // it says nothing about the text it stands in.
+                    let first = r.parent().content().maybe_child(r.index(r.depth()));
+                    !(m.is_empty() && first.is_some_and(|n| n.type_name() == "hard_break"))
+                });
+                across.unwrap_or_else(|| r.marks())
+            }
+        };
         self.with_table_repair(from, to, false, Some(r), |tr, spot| {
             tr.insert_text_inner(from, to, text, marks, spot)
         })?;

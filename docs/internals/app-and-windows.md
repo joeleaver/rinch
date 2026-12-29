@@ -1561,10 +1561,8 @@ half of them opened while the last one was closing; and the interface stuck for 
 where its picture went on (seen in sway), an Escape waited and then closed it, and a press outside the
 app closed it (`Dismissal::System`) once the interface was back. No protocol error.
 
-**Accessibility with the tray or `file-dialogs` in one build** (an interface thread or not): `ksni` and
-rfd put the build's zbus in its tokio mode, and `accesskit_unix`, built for async-io, then panics on its
-own thread, so a screen reader gets nothing. The services test checks accessibility in
-a build without either.
+**Accessibility with the tray or `file-dialogs` in one build** (an interface thread or not) works since
+#3930: `accessibility.md`, "zbus and tokio". The services test runs in both of zbus's modes.
 
 ### Pointer lock and raw motion (#2092)
 
@@ -2692,7 +2690,9 @@ switch at once.
   for `MouseDown`/`KeyDown`, keeps each window's newest press, decision C;
   the fork's own `NoGrabCause` still answers later as `Failed`), builds
   `WindowProps` (`popup::window_props_for`: content-sized up to `max_size`,
-  never a layer surface, a tooltip's `input_region: None`), wraps the content
+  never a layer surface, a tooltip's `input_region: None`, `transparent` as
+  asked: opaque by default, so white outside rounded corners, #3932, which
+  the `popup-menu` example's own test pins), wraps the content
   to push a `push_dismiss_handler_within` entry at its root (Escape →
   `dismiss(id, Escape)`), and opens it through `window_handle::open` with a
   `PopupEntry` on the registry entry: parent, props, the placement signal (in
@@ -3266,7 +3266,8 @@ types from `rinch::wgpu`, which is now wgpu 30, and Vello types from
 
 **Carried since #1955** (Vello 0.11). The workspace depends on `vello` from
 https://github.com/joeleaver/vello-fork, pinned by rev
-(`865e6072d888b0e30deb2afc0ae550d311cf312a`, the merge of joeleaver/vello-fork#29,
+(`8f0e660305e11cdbbaf823450b54b331a9f610a5`, the head of joeleaver/vello-fork#30,
+naga modules named relative to `OUT_DIR` (#3946), over `865e6072`, the merge of #29,
 hard stops in gradients drawn where they are (#3613), over `d5a3fd6d`, #28,
 sweeps with coinciding angles drawn as Skia draws them (#3593), blurred rects
 at pixel centres (#3594) and the COLR Porter-Duff composites held to Chrome
@@ -3616,6 +3617,12 @@ decode, which would need the build script's naga and wgpu's to differ (cargo
 resolves one 30.x for both), falls back to its WGSL with a warning. Pin: the
 fork's `vello_shaders/tests/naga_ir.rs` (each shader's IR is byte-for-byte a
 fresh parse of its WGSL).
+
+The generated `shaders.rs` names each module with
+`include_bytes!(concat!(env!("OUT_DIR"), …))`, never by an absolute path
+(#3946, joeleaver/vello-fork#30). A written-out path made the source differ in
+every build folder, so the shared compiler cache missed for `vello_shaders`,
+`vello`, `rinch-dom` and `rinch`. Keep it that way through a Vello rebase.
 
 rinch builds every window, overlay and embed renderer, and the Android
 shell's, through `gpu_init::new_renderer` (the Android GPU self-test in

@@ -2,7 +2,7 @@
 //! only the damaged rects, with render surfaces split into their own layers
 //! where they can be (#1865).
 
-use super::overlay_frame::px_rect;
+use super::overlay_frame::{px_rect, tile_rect, whole_tiles};
 use super::*;
 
 /// `r` without `k` (both `(x, y, width, height)` in device pixels): up to four
@@ -68,8 +68,17 @@ impl RinchApp {
             ghost_now,
             inspect_now,
             tooltip_now,
-            by_node,
+            mut by_node,
         } = self.frame_damage(scale, w, h, target, true, attribute);
+        if overlay {
+            damage = whole_tiles(&damage, w, h);
+            if damage.is_full() {
+                full.get_or_insert(rinch_dom::perf::FullRepaintReason::RegionTooLarge);
+            }
+            for r in by_node.iter_mut().flatten().flat_map(|d| &mut d.rects) {
+                *r = tile_rect(*r);
+            }
+        }
         // The lists are consumed: the software pixmap (should this window
         // present with it again) no longer has a region to catch up with.
         #[cfg(software_shell)]
@@ -355,7 +364,7 @@ impl RinchApp {
                     if !split_hit.contains(id) {
                         split_hit.push(*id);
                     }
-                    if damage.add(*r) {
+                    if damage.add(if overlay { tile_rect(*r) } else { *r }) {
                         full = Some(rinch_dom::perf::FullRepaintReason::RegionTooLarge);
                     }
                 }

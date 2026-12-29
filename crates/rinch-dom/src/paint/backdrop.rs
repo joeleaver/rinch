@@ -32,7 +32,8 @@
 //! **Damage.** A change behind a backdrop element changes the element's
 //! pixels as far as the blur spreads it, inside the element's box:
 //! [`grow_damage`] adds, for each backdrop element a damage rect meets, that
-//! rect grown by the filter's reach and cut to the box.
+//! rect grown by the filter's reach and cut to the box, and so on through the
+//! backdrop elements over that one. [`invalidate`] follows the same chain.
 //!
 //! **Costs and limits.** Each paint of a backdrop element paints what is
 //! behind it, inside its box, a second time, and filters it. A GPU frame
@@ -153,43 +154,86 @@ pub(crate) fn reach_css(node: &Node) -> f32 {
         .fold(0.0, f32::max)
 }
 
-/// Grow `region` for the backdrop elements of `tree` (the module doc): each
-/// rect that meets one's box (grown by its reach) adds itself grown by the
-/// reach, cut to the box. One pass, in tree order.
-pub(super) fn grow_damage(tree: &NodeTree, scale: f64, region: &mut super::DamageRegion) {
-    if !tree.paint_features.backdrop_filters || region.is_full() || region.is_empty() {
-        return;
+/// A backdrop element a change behind it spreads through.
+struct Spreader {
+    id: RawNodeId,
+    /// Its border box and how far its filter spreads a pixel, on the device.
+    bbox: Rect,
+    reach: f64,
+}
+
+impl Spreader {
+    /// What of the element a change of `r` behind it changes: `r` grown by
+    /// the reach, cut to the box. `None` when it is out of reach.
+    fn spread(&self, r: Rect) -> Option<Rect> {
+        let (g, b) = (r.inflate(self.reach, self.reach), self.bbox);
+        (g.x0 < b.x1 && g.x1 > b.x0 && g.y0 < b.y1 && g.y1 > b.y0).then(|| g.intersect(b))
     }
-    for &id in &tree.damage.backdrop_nodes {
-        let Some(node) = tree.get(id) else {
-            continue;
-        };
+
+    /// Whether what `source` paints is in this element's backdrop, as far as
+    /// can be told: not when it is inside the element or painted after it.
+    fn is_over(&self, tree: &NodeTree, source: RawNodeId) -> bool {
+        let mut up = Some(source);
+        while let Some(id) = up {
+            if id == self.id {
+                return false;
+            }
+            up = tree.get(id).and_then(|n| n.parent);
+        }
+        !paints_after(tree, source, self.id)
+    }
+}
+
+/// The elements of `tree` with a `backdrop-filter` that changes something.
+fn spreaders(tree: &NodeTree, scale: f64) -> Vec<Spreader> {
+    let of = |&id: &RawNodeId| {
+        let node = tree.get(id)?;
         if !node.computed_style.has_backdrop_effect()
             || node.layout.width <= 0.0
             || node.layout.height <= 0.0
         {
-            continue;
+            return None;
         }
         let (_, _, t) = super::compute_absolute_position_and_transform(tree, id, scale);
         let c = t.as_coeffs();
-        let m = reach_css(node) as f64 * scale * c[0].hypot(c[1]).max(c[2].hypot(c[3]));
-        if m <= 0.0 {
-            continue;
-        }
-        let bbox = super::painted_border_box(tree, id, scale);
-        let meets = |r: &Rect| {
-            let g = r.inflate(m, m);
-            g.x0 < bbox.x1 && g.x1 > bbox.x0 && g.y0 < bbox.y1 && g.y1 > bbox.y0
-        };
-        let grown: Vec<Rect> = region
-            .rects()
-            .iter()
-            .filter(|r| meets(r))
-            .map(|r| r.inflate(m, m).intersect(bbox))
-            .collect();
-        for r in grown {
-            if r.width() > 0.0 && r.height() > 0.0 && region.add(r) {
+        Some(Spreader {
+            id,
+            bbox: super::painted_border_box(tree, id, scale),
+            reach: reach_css(node) as f64 * scale * c[0].hypot(c[1]).max(c[2].hypot(c[3])),
+        })
+    };
+    tree.damage.backdrop_nodes.iter().filter_map(of).collect()
+}
+
+/// Grow `region` for the backdrop elements of `tree` (the module doc): each
+/// rect that meets one's box (grown by its reach) adds itself grown by the
+/// reach, cut to the box; and what that adds does the same to the elements
+/// over that one.
+pub(super) fn grow_damage(tree: &NodeTree, scale: f64, region: &mut super::DamageRegion) {
+    if !tree.paint_features.backdrop_filters || region.is_full() || region.is_empty() {
+        return;
+    }
+    let mut elements = spreaders(tree, scale);
+    elements.retain(|e| e.reach > 0.0);
+    // Each rect with the element whose backdrop changed there.
+    let mut changed: Vec<(Option<RawNodeId>, Rect)> =
+        region.rects().iter().map(|&r| (None, r)).collect();
+    let mut next = 0;
+    while let Some(&(source, rect)) = changed.get(next) {
+        next += 1;
+        for e in &elements {
+            if source.is_some_and(|s| !e.is_over(tree, s)) {
+                continue;
+            }
+            let Some(r) = e.spread(rect) else { continue };
+            if region.add(r) {
                 return;
+            }
+            let known = |&(of, k): &(Option<RawNodeId>, Rect)| {
+                of.is_none_or(|of| of == e.id) && k.contains_rect(r)
+            };
+            if !changed.iter().any(known) {
+                changed.push((Some(e.id), r));
             }
         }
     }
@@ -293,7 +337,7 @@ pub(super) fn draw(
         // it shows; the repaint opens no clip cull of the frame's.
         let cut = super::drawn_text::cut_now(scale).map_or(wanted, |c| c.intersect(wanted));
         let _cut = super::drawn_text::FrameCut::enter(Some(cut));
-        let _state = Repaint::enter(node_id, root.node, region);
+        let _state = Repaint::enter(node_id, root, region);
         let mut shifted = super::filter::Shifted {
             inner: &mut raster,
             shift: Affine::translate((-(rx0 as f64), -(ry0 as f64))),
@@ -416,8 +460,9 @@ fn paints_after(tree: &NodeTree, d: RawNodeId, e: RawNodeId) -> bool {
 /// above it, where it is and where it was painted, and a removed node's old
 /// rect. A kept backdrop is cleared when such a rect, grown by the element's
 /// own reach, meets the element's box, unless the change is inside the
-/// element or painted after it ([`paints_after`]). A change damage cannot
-/// bound (a full region) clears them all.
+/// element or painted after it ([`paints_after`]). What that changes of the
+/// element is itself a change behind the backdrop elements over it. A change
+/// damage cannot bound (a full region) clears them all.
 pub(super) fn invalidate(tree: &NodeTree) {
     if !tree.paint_features.backdrop_filters {
         return;
@@ -458,41 +503,52 @@ pub(super) fn invalidate(tree: &NodeTree) {
         cached.iter().for_each(|&id| clear(id));
         return;
     }
-    for e in cached {
-        let Some(en) = tree.get(e) else { continue };
-        let (_, _, t) = super::compute_absolute_position_and_transform(tree, e, 1.0);
-        let c = t.as_coeffs();
-        let m = reach_css(en) as f64 * c[0].hypot(c[1]).max(c[2].hypot(c[3])) + 1.0;
-        let bbox = super::painted_border_box(tree, e, 1.0);
-        let meets = |r: &Rect| {
-            let g = r.inflate(m, m);
-            g.x0 < bbox.x1 && g.x1 > bbox.x0 && g.y0 < bbox.y1 && g.y1 > bbox.y0
-        };
-        let inside = |d: RawNodeId| {
-            let mut cur = Some(d);
-            while let Some(id) = cur {
-                if id == e {
-                    return true;
-                }
-                cur = tree.get(id).and_then(|n| n.parent);
-            }
-            false
-        };
-        let stale = changes.iter().any(|ch| {
-            let behind = match ch.node {
-                Some(d) => !inside(d) && !paints_after(tree, d, e),
-                None => true,
+    let mut elements = spreaders(tree, 1.0);
+    elements.iter_mut().for_each(|e| e.reach += 1.0);
+    // What changes of each element's backdrop, if anything does.
+    let mut stale: Vec<Option<Rect>> = elements
+        .iter()
+        .map(|e| {
+            changes
+                .iter()
+                .filter(|ch| ch.node.is_none_or(|d| e.is_over(tree, d)))
+                .flat_map(|ch| ch.rects.iter().filter_map(|&r| e.spread(r)))
+                .reduce(|a, b| a.union(b))
+        })
+        .collect();
+    let mut queue: Vec<usize> = (0..elements.len())
+        .filter(|&i| stale[i].is_some())
+        .collect();
+    while let Some(below) = queue.pop() {
+        let Some(rect) = stale[below] else { continue };
+        for (i, e) in elements.iter().enumerate() {
+            let Some(r) = e
+                .spread(rect)
+                .filter(|_| e.is_over(tree, elements[below].id))
+            else {
+                continue;
             };
-            behind && ch.rects.iter().any(meets)
-        });
-        if stale {
-            clear(e);
+            let all = stale[i].map_or(r, |s| s.union(r));
+            if stale[i] != Some(all) {
+                stale[i] = Some(all);
+                queue.push(i);
+            }
+        }
+    }
+    for id in cached {
+        // One without an effect now keeps nothing for when it has it again.
+        let kept = elements
+            .iter()
+            .position(|e| e.id == id)
+            .is_some_and(|i| stale[i].is_none());
+        if !kept {
+            clear(id);
         }
     }
 }
 
 /// The paint state of one backdrop's second paint, restored on drop: paint
-/// stops at the element, the root is bare, the damage is the region, and the
+/// stops at the element, the root is the innermost one and bare, the damage is the region, and the
 /// clip-cull stack is a fresh one.
 struct Repaint {
     stop: Option<RawNodeId>,
@@ -504,16 +560,21 @@ struct Repaint {
 }
 
 impl Repaint {
-    fn enter(element: RawNodeId, root: RawNodeId, region: Rect) -> Self {
+    fn enter(element: RawNodeId, root: RootFrame, region: Rect) -> Self {
         DEPTH.with(|d| d.set(d.get() + 1));
-        Self {
+        let state = Self {
             stop: STOP.with(|s| s.replace(Some(element))),
             stopped: STOPPED.with(|s| s.replace(false)),
-            bare: BARE.with(|b| b.replace(Some(root))),
+            bare: BARE.with(|b| b.replace(Some(root.node))),
             dirty: super::DIRTY_REGION.with(|d| d.replace(Some(vec![region]))),
             clips: super::CLIP_CULL.with(|c| std::mem::take(&mut *c.borrow_mut())),
             roots: ROOTS.with(|r| r.borrow().len()),
-        }
+        };
+        // `element` is on the stack above its root. Without the root on top, a
+        // backdrop element painted again behind it took `element` for its own
+        // root, and drew it, with what is over it, into its backdrop.
+        ROOTS.with(|r| r.borrow_mut().push(root));
+        state
     }
 }
 

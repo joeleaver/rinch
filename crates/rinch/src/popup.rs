@@ -97,8 +97,9 @@ pub struct PopupProps {
     /// The largest size its content may take, logical px. Default: its
     /// parent's output.
     pub max_size: Option<(f32, f32)>,
-    /// Whether its surface is transparent where nothing is painted (rounded
-    /// corners, a shadow).
+    /// Whether its surface is transparent where nothing is painted. Set it for
+    /// rounded corners or a shadow: an opaque popup (the default) is white
+    /// there.
     pub transparent: bool,
     /// Give a menu the keyboard through its parent layer surface (Wayland):
     /// before the popup is made, its parent's keyboard interactivity is

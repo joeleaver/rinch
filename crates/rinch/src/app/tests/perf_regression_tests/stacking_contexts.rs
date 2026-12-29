@@ -80,14 +80,11 @@ fn a_box_that_becomes_a_stacking_context_repaints_its_subtrees_reach() {
 }
 
 /// The twin that reorders nothing: the same card, already a stacking context,
-/// changes only its opacity. Its own rect (104 x 104), as before #1384 — the order check
-/// is one compare and walks nothing.
-///
-/// A pinned **finding**: the card's badge overflows it and is redrawn at the
-/// new opacity by a full repaint, so 10816 px leaves it stale (#1395). A fix
-/// raises this number.
+/// changes only its opacity. The badge past it is composited with it, so the
+/// damage is the subtree's reach, as above (#1395; the card's own 104 x 104
+/// left the badge at its old opacity).
 #[test]
-fn a_stacking_context_that_only_changes_opacity_repaints_its_own_box() {
+fn a_stacking_context_that_only_changes_opacity_repaints_its_subtrees_reach() {
     let (mut app, card) = order_page("card dim");
     let s = interaction(&mut app, |_| card.set_attribute("class", "card dimmer"));
     expect_frame(
@@ -104,12 +101,13 @@ fn a_stacking_context_that_only_changes_opacity_repaints_its_own_box() {
             (PaintFrames, 1),
             (RepaintPartial, 1),
             (DamageRects, 1),
-            (RepaintedPx, 10816),
+            (RepaintedPx, 26416),
             (SurfacePx, 480000),
-            (PaintNodesVisited, 4),
+            (PaintNodesVisited, 6),
             (StackingOrderBuilds, 2),
             (ClipMasks, 1),
             (PaintLayers, 1),
+            (LayerPx, 10608),
         ],
     );
 }
@@ -278,15 +276,12 @@ fn big_list_page() -> (RinchApp, NodeHandle) {
     (app, list)
 }
 
-/// A pinned **cost**, accepted by PR #1399 (#1384): a box holding more than
-/// 512 nodes that becomes a stacking context repaints the whole window,
-/// because the walk that measures its subtree's reach gives up at its
-/// 512-node budget. Before #1384 this frame repainted the list's own rect,
-/// as the colour change below still does. A clipping box with no escaping
-/// absolute could keep its own rect when the budget trips; a fix lowers
-/// `RepaintedPx` to the twin's.
+/// A clipping box draws nothing past itself, so one that becomes a stacking
+/// context repaints its own rect, as the colour change below does, however
+/// many nodes it holds. It was a repaint of the window from #1384 to #1395:
+/// the walk that measures the subtree gave up at 512 nodes.
 #[test]
-fn a_large_list_that_becomes_a_stacking_context_repaints_in_full() {
+fn a_large_list_that_becomes_a_stacking_context_repaints_its_own_box() {
     let (mut app, list) = big_list_page();
     let s = interaction(&mut app, |_| list.set_attribute("class", "list dim"));
     expect_frame(
@@ -301,13 +296,13 @@ fn a_large_list_that_becomes_a_stacking_context_repaints_in_full() {
             (LayoutResolves, 1),
             (LayoutSkippedPaintOnly, 1),
             (PaintFrames, 1),
-            (RepaintFull, 1),
-            (RepaintFullRegionTooLarge, 1),
-            (RepaintedPx, 480000),
+            (RepaintPartial, 1),
+            (DamageRects, 1),
+            (RepaintedPx, 41616),
             (SurfacePx, 480000),
-            (PaintNodesVisited, 31),
+            (PaintNodesVisited, 25),
             (StackingOrderBuilds, 2),
-            (ClipMasks, 1),
+            (ClipMasks, 2),
             (PaintLayers, 1),
             // The layer composites the rects its rows' dots were drawn in,
             // not the span from the first to the last (#2057: 10504 before).
@@ -341,6 +336,99 @@ fn a_large_list_that_only_changes_colour_repaints_its_own_box() {
             (PaintNodesVisited, 25),
             (StackingOrderBuilds, 1),
             (ClipMasks, 2),
+        ],
+    );
+}
+
+// ── What a step of a fade repaints (#1395) ────────────────────────────────
+
+/// A page of `html`, whose `id="t"` box fades from `opacity: 0.9`.
+fn fade_step(html: String) -> FrameStats {
+    let out: Rc<RefCell<Option<NodeHandle>>> = Rc::new(RefCell::new(None));
+    let out2 = out.clone();
+    let mut app = mount_settled(move |scope: &mut RenderScope| {
+        let root = scope.create_element("div");
+        root.set_inner_html(&html);
+        fn find(n: &NodeHandle) -> Option<NodeHandle> {
+            if n.get_attribute("id").as_deref() == Some("t") {
+                return Some(n.clone());
+            }
+            n.children().iter().find_map(find)
+        }
+        *out2.borrow_mut() = find(&root);
+        root
+    });
+    let target = out.borrow().clone().expect("the fading box");
+    interaction(&mut app, |_| target.set_style("opacity", "0.8"))
+}
+
+/// An `inline-flex` button is a box in the page's text, not text of it: a
+/// step of its fade repaints the button, and not the page that holds it.
+#[test]
+fn a_fading_inline_button_repaints_its_own_box() {
+    let s = fade_step(
+        "<div style='height: 500px'>\
+         <div id='t' style='display: inline-flex; width: 80px; height: 24px; opacity: 0.9; \
+         background: rgb(200, 50, 50)'>\
+         <div style='width: 12px; height: 12px; background: rgb(50, 50, 200)'></div></div>\
+         <div style='position: sticky; top: 0; height: 20px'></div></div>"
+            .to_string(),
+    );
+    expect_frame(
+        "a fading inline-flex button",
+        &s,
+        &[
+            (StyleResolves, 1),
+            (ElementsCascaded, 1),
+            (StyleNodesVisited, 2),
+            (TaffyStyleSyncs, 1),
+            (LayoutResolves, 1),
+            (LayoutSkippedPaintOnly, 1),
+            (PaintFrames, 1),
+            (RepaintPartial, 1),
+            (DamageRects, 1),
+            (RepaintedPx, 2520),
+            (SurfacePx, 480000),
+            (PaintNodesVisited, 7),
+            (StackingOrderBuilds, 2),
+            (ClipMasks, 1),
+            (PaintLayers, 1),
+            (LayerPx, 2296),
+        ],
+    );
+}
+
+/// A list that clips its rows draws nothing past its own box, however many
+/// rows it holds: a step of its fade repaints that box and visits no row for
+/// it.
+#[test]
+fn a_fading_clipped_list_repaints_its_own_box() {
+    let html = format!(
+        "<div id='t' style='width: 200px; height: 200px; overflow: hidden; opacity: 0.9; \
+         background: rgb(200, 50, 50)'>{}</div>",
+        "<div style='height: 4px'></div>".repeat(600)
+    );
+    let s = fade_step(html);
+    expect_frame(
+        "a fading clipped list",
+        &s,
+        &[
+            (StyleResolves, 1),
+            (ElementsCascaded, 1),
+            (StyleNodesVisited, 601),
+            (TaffyStyleSyncs, 1),
+            (LayoutResolves, 1),
+            (LayoutSkippedPaintOnly, 1),
+            (PaintFrames, 1),
+            (RepaintPartial, 1),
+            (DamageRects, 1),
+            (RepaintedPx, 41616),
+            (SurfacePx, 480000),
+            (PaintNodesVisited, 54),
+            (StackingOrderBuilds, 2),
+            (ClipMasks, 2),
+            (PaintLayers, 1),
+            (LayerPx, 40804),
         ],
     );
 }

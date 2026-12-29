@@ -34,7 +34,7 @@ DOM, and the browser builds the platform tree from the same tags and ARIA
   editor's container rather than replaced.
 - AccessKit **0.24** and `accesskit_unix` **0.22**, the versions rinch already
   uses (recorded in `docs/internals/dependencies.md` with the implementation).
-  `accesskit_consumer` 0.37 (already in the lock file, under `accesskit_unix`)
+  `accesskit_consumer` 0.38 (already in the lock file, under `accesskit_unix`)
   is the test oracle.
 
 Not in this design: the Windows and macOS adapters (the bridge stays a no-op

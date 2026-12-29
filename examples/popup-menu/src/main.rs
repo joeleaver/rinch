@@ -28,6 +28,9 @@
 //!   placement and why it went), shows the tooltip at once, closes the bar
 //!   after `POPUP_SCRIPT_MS` (8000) ms and exits: what the live checks read.
 //!
+//! The popups' corners are rounded, so each asks for a transparent surface
+//! ([`PopupProps::transparent`]): an opaque one is white outside the curve.
+//!
 //! Where popups are not supported (X11, Windows, macOS for now) the bar
 //! says so and the button does nothing.
 
@@ -154,6 +157,7 @@ fn menu_content(level: u32, depth: u32) -> impl FnOnce(&mut RenderScope) -> Node
                     placement: Placement::RIGHT_START,
                     // The submenu's first row level with its opener.
                     offset: (0.0, -6.0),
+                    transparent: true, // outside its rounded corners
                     on_dismissed: told(name),
                     ..PopupProps::default()
                 },
@@ -188,6 +192,7 @@ fn menu_content(level: u32, depth: u32) -> impl FnOnce(&mut RenderScope) -> Node
                 if level < depth {
                     div {
                         ref: sub_row,
+                        class: "more",
                         style: row,
                         onmouseenter: open_sub,
                         onclick: open_sub,
@@ -200,6 +205,17 @@ fn menu_content(level: u32, depth: u32) -> impl FnOnce(&mut RenderScope) -> Node
                     {moving_picture(__scope)}
                 }
             }
+        }
+    }
+}
+
+fn tip_content(__scope: &mut RenderScope) -> NodeHandle {
+    rsx! {
+        div {
+            style: "padding: 4px 8px; background: #fff8c5; color: #222; \
+                    font-family: sans-serif; font-size: 12px; \
+                    border: 1px solid #d4c26a; border-radius: 4px;",
+            "A popup tooltip: it can leave the bar"
         }
     }
 }
@@ -230,6 +246,7 @@ fn bar() -> NodeHandle {
                 adjust: Adjust::BAR_MENU,
                 // A 4 px gap from the bar.
                 offset: (0.0, if top_edge() { 4.0 } else { -4.0 }),
+                transparent: true, // outside its rounded corners
                 keyboard_via_parent: std::env::var("POPUP_KEYBOARD").is_ok(),
                 on_dismissed: told("menu"),
                 ..PopupProps::default()
@@ -262,19 +279,11 @@ fn bar() -> NodeHandle {
                 },
                 kind: PopupKind::Tooltip,
                 offset: (0.0, if top_edge() { 6.0 } else { -6.0 }),
+                transparent: true, // outside its rounded corners
                 on_dismissed: told("tooltip"),
                 ..PopupProps::default()
             },
-            |__scope: &mut RenderScope| {
-                rsx! {
-                    div {
-                        style: "padding: 4px 8px; background: #fff8c5; color: #222; \
-                                font-family: sans-serif; font-size: 12px; \
-                                border: 1px solid #d4c26a; border-radius: 4px;",
-                        "A popup tooltip: it can leave the bar"
-                    }
-                }
-            },
+            tip_content,
         );
         match opened {
             Ok(h) => {
@@ -379,5 +388,55 @@ fn main() {
         rinch::run_on_interface_thread(build);
     } else {
         build().run();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rinch::testing::TestApp;
+
+    /// `content` in a window with `props`, a popup's: nothing is painted
+    /// outside its rounded corner, and its border is opaque.
+    fn has_a_clear_corner(
+        name: &str,
+        props: WindowProps,
+        content: impl FnOnce(&mut RenderScope) -> NodeHandle + 'static,
+    ) {
+        let app = TestApp::builder(content).window_props(props).mount();
+        let frame = app.frame().unwrap_or_else(|| panic!("{name}: no frame"));
+        assert_eq!(frame.pixel(0, 0), [0; 4], "{name}: outside its corner");
+        let middle = app.bounds("div").width as u32 / 2;
+        assert_eq!(frame.pixel(middle, 0)[3], 255, "{name}: its border");
+    }
+
+    /// #3932: the popups' surfaces were opaque, so white outside the curve.
+    #[test]
+    fn every_rounded_popup_is_clear_outside_its_corners() {
+        let mut app = TestApp::mount(bar);
+        app.hover(".help");
+        app.settle();
+        let tip = *app.windows().last().expect("the tooltip");
+        let tip_props = app.window(tip).props().clone();
+
+        app.click_on(".menu-button");
+        app.settle();
+        let menu = *app.windows().last().expect("the menu");
+        assert_ne!(menu, tip, "the menu opened");
+        let menu_props = app.window(menu).props().clone();
+
+        // The pointer over the row opens it.
+        let mut window = app.window(menu);
+        let (x, y) = window.center(".more");
+        window.mouse_move(x, y);
+        app.settle();
+        let submenu = *app.windows().last().expect("the submenu");
+        assert_ne!(submenu, menu, "the submenu opened");
+        let submenu_props = app.window(submenu).props().clone();
+        drop(app);
+
+        has_a_clear_corner("tooltip", tip_props, tip_content);
+        has_a_clear_corner("menu", menu_props, menu_content(1, 3));
+        has_a_clear_corner("submenu", submenu_props, menu_content(2, 3));
     }
 }

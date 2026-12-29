@@ -64,6 +64,8 @@ mod embed_input_paste;
 #[cfg(feature = "gpu-renderer")]
 mod embed_partial_3933;
 #[cfg(feature = "gpu-renderer")]
+mod embed_partial_3933_plan;
+#[cfg(feature = "gpu-renderer")]
 mod embed_partial_probe_3933;
 #[cfg(any(feature = "gpu-renderer", feature = "embed"))]
 mod embed_render_surface;
@@ -122,11 +124,7 @@ mod worker_1772;
 /// only those, so a file without one would silently never run.
 #[test]
 fn every_file_is_a_module() {
-    rinch_core::test_program::assert_every_file_is_a_module_in(
-        env!("CARGO_MANIFEST_DIR"),
-        "tests/main_thread",
-        30,
-    );
+    rinch_core::test_program::assert_every_file_is_a_module_in(".", "tests/main_thread", 30);
 }
 
 /// The count on each line of the release tier's GPU job that runs this
@@ -136,7 +134,7 @@ fn every_file_is_a_module() {
 #[test]
 fn the_release_tier_counts_match() {
     rinch_core::test_program::assert_release_tier_counts(
-        env!("CARGO_MANIFEST_DIR"),
+        ".",
         "../../.github/workflows/release.yml",
         "-p rinch --features gpu,video --test main_thread",
     );
