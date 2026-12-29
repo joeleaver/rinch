@@ -33,8 +33,8 @@ mod scrollbar_over_hoisted_1717_tests;
 #[cfg(feature = "software-renderer")]
 mod scroller_clip_cull_tests;
 mod subpixel_overflow_2116_tests;
-#[cfg(feature = "software-renderer")]
 mod table_cell_scroll_range_3935_tests;
+#[cfg(feature = "software-renderer")]
 mod transform_3d_tests;
 mod transform_interpolation_tests;
 mod transform_none_2724_tests;
