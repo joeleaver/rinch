@@ -486,12 +486,12 @@ Likewise an IFC's measure is `InlineLayout::measured_width`, not
 
 **Carried since #2080** (floats). rinch-dom depends on `taffy` from
 https://github.com/joeleaver/taffy-fork, pinned by rev
-(`aa31b6b9c200b51ac6e542685cc01bb3cc404963`, the head of fork PR joeleaver/taffy-fork#48 (item 46) on branch `rinch-patch`, with fork PRs #43 (item 46), #42 (item 45), #41 (item 44), #40 (item 43), #39 (items 41 and 42), #38 (item 41), #37 (item 40), #36 (item 40's gentest fix), #35 (item 39), #33 (item 38), #31 (item 37), #30 (item 36), #29 (item 35), #27 (item 34), joeleaver/taffy-fork#14 (#2541's two, `a319a29e` and `37899060`), #15 (`99d66827`, #2403 #2395 #2328), #16 (`f85df4be`, #2333), #17 (`4a6a6e73` and `20e46064`, #2392, item 29) and #18 (`1a9fe737`, `f1a3c1a1`, `31be5276`, `b76ecd84` and `4fe4d315`, #2596 #2598, item 30), #19 (`d93e6685`, #2377, item 31), #21 (`bab141f8`, `1553ab1c` and `6e4523b9`, #2700 #1280, item 32) and #22 (`6b6efe5d` and `c1b43f9a`, #2717, item 33) merged): ninety-three commits on the taffy `v0.14.0` tag (two of them aspect-ratio's, `77ed3108` and `85244a41`, #1561 #1562 #1570 #1571 #2536)
+(`76643c947cdee0ee0614cee3b13004331e60bb56`, the head of fork PR joeleaver/taffy-fork#48 (item 46) on branch `rinch-patch`, with fork PRs #43 (item 46), #42 (item 45), #41 (item 44), #40 (item 43), #39 (items 41 and 42), #38 (item 41), #37 (item 40), #36 (item 40's gentest fix), #35 (item 39), #33 (item 38), #31 (item 37), #30 (item 36), #29 (item 35), #27 (item 34), joeleaver/taffy-fork#14 (#2541's two, `a319a29e` and `37899060`), #15 (`99d66827`, #2403 #2395 #2328), #16 (`f85df4be`, #2333), #17 (`4a6a6e73` and `20e46064`, #2392, item 29) and #18 (`1a9fe737`, `f1a3c1a1`, `31be5276`, `b76ecd84` and `4fe4d315`, #2596 #2598, item 30), #19 (`d93e6685`, #2377, item 31), #21 (`bab141f8`, `1553ab1c` and `6e4523b9`, #2700 #1280, item 32) and #22 (`6b6efe5d` and `c1b43f9a`, #2717, item 33) merged): ninety-three commits on the taffy `v0.14.0` tag (two of them aspect-ratio's, `77ed3108` and `85244a41`, #1561 #1562 #1570 #1571 #2536)
 (item 10 is two of them, item 15 three, item 18 four, item 19 three: two and a comment, `5fd0f954`, #2403). It is a dependency, not a
 `[patch.crates-io]` entry, so an app on rinch gets it with nothing to copy, and
 Taffy's types never reach an app (nothing re-exports them). The rev is pinned
 so a push to the fork's branch never changes rinch; moving it is a commit here,
-and a Taffy bump rebases the ninety-three commits onto the new tag. All are upstream
+and a Taffy bump rebases the ninety-four commits onto the new tag. All are upstream
 candidates.
 
 Since stage 4 of `docs/design/taffy-own-storage.md`, rinch-dom builds Taffy
@@ -1313,6 +1313,15 @@ describe `TaffyTree`, which only the test oracle builds now.
      style: a percentage or `stretch` min or max height, or `height` where the node applies it),
      a bit in the entry's key that makes a lookup compare the parent's height too. Any other
      node's entries are found as before.
+
+   Three smaller things in Chrome 159 go with it (fork PR #48 again):
+   - **A table's first baseline is its first row's bottom**, captions passed over
+     (`table_first_baseline`, `compute/grid/item_layout.rs`), or its wrapper's bottom with no row.
+     The line of a baseline-aligned cell is not taken yet, where Chrome takes it.
+   - **A percentage or `stretch` min size is zero, not `auto`, while a grid's tracks are sized**, so
+     a `min-height: 100%` item does not grow a `1fr` row to its content. Any item, both axes.
+   - **A content keyword min or max height is measured without the parent's height**, so the box's
+     own `max-height: 40%` does not hold the content that `min-height: min-content` stands for.
 
    A parent does not clamp a table's own `height` by its min and max; the table does, and is
    measured at it to get its wrapper's height. A row flex container also measures a `height:

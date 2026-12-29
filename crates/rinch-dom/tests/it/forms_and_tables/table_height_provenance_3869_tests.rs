@@ -5,9 +5,10 @@
 //! holds the wrapper by every min and max. A table resolves them itself, from
 //! its parent's height, so its parent changing height must measure it again.
 //!
-//! `table_height_provenance_chrome_3869/chrome_159.txt` holds 355 layouts
-//! measured in Chrome 159 with `getBoundingClientRect`, a sample of 17,288
-//! compared once. A line is a case (its name, markup and what Chrome gives),
+//! `table_height_provenance_chrome_3869/chrome_159.txt` holds 363 layouts
+//! measured in Chrome 159 with `getBoundingClientRect`: a sample of 17,288
+//! compared once, then the layouts an earlier fix of these got wrong (a box
+//! beside a table on its baseline, content minimums in a `1fr` row). A line is a case (its name, markup and what Chrome gives),
 //! or, from `+`, a restyle of the case above it (its name, the `data-m` of the
 //! box restyled, that box's new `style`, what Chrome gives then). What Chrome
 //! gives is each `data-m` box's top, from the case's, and height. Markup
@@ -144,5 +145,5 @@ fn a_tables_height_is_chromes_and_a_relayout_is_a_fresh_layout_issue_3869() {
         wrong.len(),
         wrong.join("\n")
     );
-    assert_eq!((cases, restyles), (261, 94));
+    assert_eq!((cases, restyles), (269, 94));
 }

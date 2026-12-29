@@ -1196,7 +1196,8 @@ and `flex-basis`** since #691, on **`min-*`/`max-*`** since #1275.
 A `min-height` keyword on a grid item that spans flexible (`1fr`) rows holds
 the item at its content's height, but does not grow the rows: the item
 overflows its area, as in Chrome 159. A length `min-height`, or
-`grid-template-rows: minmax(min-content, 1fr)`, grows them. On a `<table>`, a
+`grid-template-rows: minmax(min-content, 1fr)`, grows them; a percentage or
+`stretch` one does not, nor a percentage `min-width` a column (#3857). On a `<table>`, a
 `stretch` height, min height or max height is the room the table fills with
 its captions in it; a length or percentage one is the table without its
 captions, which are added on top (#3857). In a column flex container a table's
