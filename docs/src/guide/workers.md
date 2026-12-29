@@ -105,6 +105,9 @@ Three things differ on the desktop:
     handler or an `update()`. So a timer may borrow the context and call `update()`
     on it. It also means a handler that loops over `update()` without returning gets
     none of them: return, and drive the context from a `set_interval`.
+    A timer or task is one `batch`, so effects of what is written during such an
+    `update()` may run only when the timer returns: a `scene()` taken in the same
+    tick can be one tick behind.
   - `run_on_main_thread` keeps its closure on the worker: `rinch::run_on_main_thread`
     queues it for the next `update()`, `rinch_core::run_on_main_thread` runs it at
     once. What is sent to the thread by name (a `HostThread` taken there,
