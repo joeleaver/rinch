@@ -94,7 +94,7 @@ softbuffer = { git = "https://github.com/rust-windowing/softbuffer", rev = "672d
 [dev-dependencies]
 # Test-only: `a11y::tests` applies the window's updates to a consumer tree, as a
 # platform adapter does (the version accesskit_unix builds on).
-accesskit_consumer = "0.37"
+accesskit_consumer = "0.38"
 # Test-only: the headless DomDocument double, used by the new editor view's tests.
 rinch-core = { workspace = true, features = ["test-util"] }
 # Test-only: direct tree/text queries against RinchDocument (tests/main_thread/multi_context.rs).
@@ -165,9 +165,19 @@ libc = { version = "0.2", optional = true }
 # this covers every rustix 1.x user linked with rinch (calloop, polling,
 # wayland-backend, …).
 rustix = { version = "1.1", features = ["fs", "event", "time", "use-libc-auxv"], optional = true }
-# AT-SPI (D-Bus) accessibility adapter for Linux. Pulls zbus/atspi/async-io; only
-# compiled when the `a11y` feature is on. Windows/macOS adapters are a follow-up.
-accesskit_unix = { version = "0.22", optional = true }
+# AT-SPI (D-Bus) accessibility adapter for Linux; only compiled when the `a11y`
+# feature is on. Windows/macOS adapters are a follow-up.
+#
+# On `tokio`, always (#3930): the adapter's thread then runs a current-thread
+# tokio runtime of its own, which is right in both of zbus's modes. zbus is one
+# crate per build and any crate can turn its `tokio` feature on (the tray's ksni,
+# rfd, an app's own D-Bus client); on its default `async-io` the adapter's thread
+# has no runtime, and panicked as soon as one did. This feature does not turn on
+# zbus's. accesskit_unix refuses to build with both of its own features
+# (`docs/internals/accessibility.md`, "zbus and tokio").
+#
+# 0.22.1 at least: 0.22.0 panicked on most errors of the accessibility bus.
+accesskit_unix = { version = "0.22.1", default-features = false, features = ["tokio"], optional = true }
 
 # Native file and message dialogs. The browser's message dialogs need no crate
 # and no feature (`dialogs::web`, #1821), and a browser file picker gives no
@@ -624,6 +634,13 @@ required-features = ["windowing"]
 name = "interface_thread_services_3893"
 harness = false
 required-features = ["windowing"]
+
+# Accessibility over a private D-Bus through its bus's whole life, in both of
+# zbus's modes (#3930): an ordinary app, so its own `main` and process.
+[[test]]
+name = "a11y_bus_3930"
+harness = false
+required-features = ["a11y"]
 
 # Probe app for the ignored e2e test tests/it/debug_event_latency.rs (issue #153).
 [[example]]

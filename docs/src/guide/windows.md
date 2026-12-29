@@ -2252,6 +2252,9 @@ fn TrayButton() -> NodeHandle {
   included). It belongs to the owner in scope as an `open_window` window
   does, takes its parent's theme, and is drawn at its parent's scale from
   its first frame with the renderer the parent uses.
+- **Rounded corners and shadows** need `transparent: true`: a popup is opaque
+  by default, and an opaque window is white wherever its content paints
+  nothing.
 - **Its parent** is the anchor's window: a node's window for
   `PopupAnchor::Node`, the named window for `PopupAnchor::Rect` (the
   current one with `window: None`). A popup anchored in a popup is above it

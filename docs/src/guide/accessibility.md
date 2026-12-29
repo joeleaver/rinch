@@ -13,6 +13,17 @@ Windows and macOS have no adapter yet: the feature builds there and does
 nothing. In the browser (`rinch-web`), the browser builds the tree from the
 real DOM, so the feature isn't needed.
 
+It works beside the tray, the file dialogs and D-Bus clients of your own. If
+another crate in your app uses `accesskit_unix` too (`accesskit_winit` does)
+and the build stops with *Both "async-io" (default) and "tokio" features
+cannot be enabled at the same time*, put that crate on its `tokio` feature:
+rinch uses that one.
+
+If the desktop's accessibility service itself restarts while your app runs,
+turn the screen reader off and on, or restart the app, to reach its windows
+again. An app started on a system without that service needs a restart once the
+service is installed.
+
 ## What it costs
 
 Nothing until an assistive technology asks for the tree. When one does, the

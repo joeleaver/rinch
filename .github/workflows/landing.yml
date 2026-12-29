@@ -273,10 +273,14 @@ jobs:
               # `shell::rinch_runtime::a11y_events_tests`). Nothing in the
               # workspace turns `a11y` on, so this line is where they run.
               cargo test -p rinch --no-default-features --features a11y,components,theme --lib a11y
-              # #3893: a real app with an interface thread, on a private Xvfb and
-              # D-Bus. Twice: accesskit_unix panics beside the tray (see the test).
-              cargo test -p rinch --no-default-features --features a11y,components,theme --test interface_thread_services_3893
-              cargo test -p rinch --no-default-features --features system-tray,global-hotkeys --test interface_thread_services_3893
+              # #3930 and #3893: real apps on a private Xvfb and D-Bus, one
+              # ordinary (accessibility through its bus's whole life), one with
+              # an interface thread. Twice, for zbus's two modes: accessibility
+              # alone leaves it in async-io mode; the tray and the file dialogs
+              # put it in tokio mode, where accesskit_unix panicked. The
+              # variable makes the test assert the mode it found.
+              RINCH_3930_ZBUS_MODE=async-io cargo test -p rinch --no-default-features --features a11y,components,theme --test a11y_bus_3930 --test interface_thread_services_3893
+              RINCH_3930_ZBUS_MODE=tokio cargo test -p rinch --no-default-features --features a11y,components,theme,system-tray,global-hotkeys,file-dialogs --test a11y_bus_3930 --test interface_thread_services_3893
           - shard: feature-gated-2
             run: |
               cargo test -p rinch-editor-core --features serde,markdown
@@ -354,7 +358,8 @@ jobs:
       #   The `unit` shard runs them, an integration shard runs
       #   `tests/raw_input_stuck_3893.rs`, which types into an app on one, and
       #   `tests/interface_thread_ends_3893.rs`, which closes one,
-      #   the feature-gated shard `tests/interface_thread_services_3893.rs`, and
+      #   the feature-gated shard `tests/interface_thread_services_3893.rs`
+      #   and `tests/a11y_bus_3930.rs`, and
       #   `RINCH_REQUIRE_XVFB` below makes them fail rather than skip without
       #   Xvfb. Those apps load libxkbcommon-x11 at run time.
       - name: Install system dependencies
