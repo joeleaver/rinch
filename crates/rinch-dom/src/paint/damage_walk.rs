@@ -145,9 +145,6 @@ pub(super) fn compute_damage_impl(
         // stacking context and no box moves (#1395). One that does not clip
         // and whose scroll offset changed draws its content elsewhere.
         let recomposited = node.painted.is_some() && !unseen && effects.as_ref() != painted_effects;
-        let shift = |e: Option<&PaintedEffects>| e.map_or((0.0, 0.0), |e| e.shift);
-        let (now, then) = (shift(effects.as_ref()), shift(painted_effects));
-        let shifted = Vec2::new(now.0 - then.0, now.1 - then.1) * scale;
         let walk_moved = moved
             && !unseen
             && (matches!(
@@ -233,6 +230,9 @@ pub(super) fn compute_damage_impl(
             let old = old_filter_reach as f64 * scale;
             let bounds = bounds.inflate(old, old);
             // Where its content was, before its scroll offset changed.
+            let shift = |e: Option<&PaintedEffects>| e.map_or((0.0, 0.0), |e| e.shift);
+            let (now, then) = (shift(effects.as_ref()), shift(painted_effects));
+            let shifted = Vec2::new(now.0 - then.0, now.1 - then.1) * scale;
             let bounds = bounds.union(bounds + shifted);
             let reach = Outsets {
                 left: ax - bounds.x0,

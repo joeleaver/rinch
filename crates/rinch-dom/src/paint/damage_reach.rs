@@ -284,7 +284,7 @@ pub(crate) fn clip_chain_bounds_counted(
     // ancestor (#1372), which only such an ancestor ends.
     let mut escaping: Option<bool> = None;
     let mut clip: Option<Rect> = None;
-    let mut current = frame.box_parent(tree, node_id);
+    let mut current = frame.box_parent(tree, node);
     loop {
         match position {
             PositionValue::Fixed => break,
@@ -358,7 +358,7 @@ pub(crate) fn clip_chain_bounds_counted(
         }
         position = a.position;
         contained_fixed = a.contained_fixed;
-        current = frame.box_parent(tree, id);
+        current = frame.box_parent(tree, ancestor);
     }
     clip
 }

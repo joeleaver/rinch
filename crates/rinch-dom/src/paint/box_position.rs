@@ -92,18 +92,20 @@ impl Frame {
         }
     }
 
-    /// The box `id`'s offset is relative to in this frame. An out-of-flow box
+    /// The box `node`'s offset is relative to in this frame. An out-of-flow box
     /// in an inline element is held by the block around it, until the element
     /// stops being an inline: painted, it is placed from the box that held it.
-    pub(super) fn box_parent(self, tree: &NodeTree, id: RawNodeId) -> Option<RawNodeId> {
+    /// Asked at every step of a chain, by callers holding the node.
+    #[inline]
+    pub(super) fn box_parent(self, tree: &NodeTree, node: &Node) -> Option<RawNodeId> {
         if self == Frame::Painted
             && !tree.damage.painted_hosts.is_empty()
-            && let Some(&host) = tree.damage.painted_hosts.get(&id)
-            && let Some(node) = tree.get_live(id).filter(|n| n.painted.is_some())
+            && node.painted.is_some()
+            && let Some(&host) = tree.damage.painted_hosts.get(&node.id)
         {
             return host.or(node.run_box).or(node.parent);
         }
-        crate::RinchDocument::box_tree_parent(&tree.nodes, id)
+        node.box_tree_parent()
     }
 
     fn is_identity(self, node: &Node) -> bool {
@@ -244,7 +246,7 @@ pub(super) fn position_and_transform_in(
         if id == tree.body_id {
             break;
         }
-        current = frame.box_parent(tree, id);
+        current = frame.box_parent(tree, node);
     }
     // A hoisted fixed box drops its ancestors' transforms but not the body's.
     if hoisted_fixed && let Some(body) = tree.get(tree.body_id) {
@@ -268,7 +270,7 @@ pub(super) fn position_and_transform_in(
             // anonymous box that lays it out, so the box's own offset is part
             // of this sum. Stepping to `parent` here lands every run after the
             // first at its container's origin.
-            let up = frame.box_parent(tree, id);
+            let up = frame.box_parent(tree, node);
             if let Some(parent) = up.and_then(|pid| tree.get_live(pid)) {
                 x -= parent.scroll_offset.0 * scale;
                 y -= parent.scroll_offset.1 * scale;
@@ -289,7 +291,7 @@ pub(super) fn position_and_transform_in(
         if frame.position(node) == PositionValue::Fixed || id == tree.body_id {
             break;
         }
-        current = frame.box_parent(tree, id);
+        current = frame.box_parent(tree, node);
     }
 
     let mut off_x = 0.0_f64;

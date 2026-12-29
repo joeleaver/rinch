@@ -36,9 +36,38 @@
 /// `foreignObject` **is** here — the element itself is SVG — but its HTML
 /// descendants are not, and they fall out correctly without a special case,
 /// because their own tags are HTML ones.
+#[inline]
 pub fn is_svg_content_tag(tag: &str) -> bool {
-    SVG_CONTENT_TAGS.binary_search(&tag).is_ok()
+    may_be_svg_content(tag.as_bytes()) && SVG_CONTENT_TAGS.binary_search(&tag).is_ok()
 }
+
+/// Whether some name of [`SVG_CONTENT_TAGS`] has `tag`'s length and first
+/// letter. Damage asks [`is_svg_content_tag`] of every box it measures, and
+/// this answers for most HTML ones (`div`, `p`, `button`) without the search.
+#[inline]
+fn may_be_svg_content(tag: &[u8]) -> bool {
+    match (tag.first(), FIRST_LETTERS.get(tag.len())) {
+        (Some(first), Some(letters)) => letters & (1 << (first & 63)) != 0,
+        _ => false,
+    }
+}
+
+/// By length, the first letters of the names in [`SVG_CONTENT_TAGS`]: bit
+/// `letter & 63`, which no two ASCII letters share.
+const FIRST_LETTERS: [u64; LONGEST + 1] = {
+    let mut letters = [0; LONGEST + 1];
+    let mut i = 0;
+    while i < SVG_CONTENT_TAGS.len() {
+        let tag = SVG_CONTENT_TAGS[i].as_bytes();
+        letters[tag.len()] |= 1 << (tag[0] & 63);
+        i += 1;
+    }
+    letters
+};
+
+/// The length of the longest name in [`SVG_CONTENT_TAGS`]; one longer fails
+/// the build of [`FIRST_LETTERS`].
+const LONGEST: usize = "feComponentTransfer".len();
 
 /// The SVG element names, minus the four that collide with HTML — see
 /// [`is_svg_content_tag`]. Sorted by ASCII order (uppercase sorts *before*

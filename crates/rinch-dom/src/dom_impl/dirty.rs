@@ -239,13 +239,23 @@ impl RinchDocument {
             let node = &mut self.tree.nodes[node_id];
             node.painted = None;
             node.prev_layout = node.layout;
-            self.tree.damage.painted_svg_ink.remove(&node_id);
-            self.tree.damage.painted_image_tints.remove(&node_id);
-            self.tree.damage.painted_effects.remove(&node_id);
+            let scrolls = node.scrolls_x() || node.scrolls_y();
+            // No hash in a document with no such box: a removal from an empty
+            // map hashes its key too.
+            let damage = &mut self.tree.damage;
+            if !damage.painted_svg_ink.is_empty() {
+                damage.painted_svg_ink.remove(&node_id);
+            }
+            if !damage.painted_image_tints.is_empty() {
+                damage.painted_image_tints.remove(&node_id);
+            }
+            if !damage.painted_effects.is_empty() {
+                damage.painted_effects.remove(&node_id);
+            }
             // Its own bars, if it is a scroll container, are forgotten with
             // the rest of its painted state.
-            if node.scrolls_x() || node.scrolls_y() {
-                self.tree.damage.painted_bars.remove(&node_id);
+            if scrolls {
+                damage.painted_bars.remove(&node_id);
             }
         }
     }

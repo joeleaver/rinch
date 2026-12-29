@@ -95,6 +95,10 @@ pub(crate) fn read_only_selection_outsets(node: &Node) -> [f32; 4] {
     let Some(layout) = node.text_layout.as_ref() else {
         return o;
     };
+    let selected = read_only_selection(node);
+    if selected.is_empty() {
+        return o;
+    }
     // Where the highlight is painted: moved by the box's scroll (#1707).
     let (ox, oy) = super::ifc_root_content_origin(node);
     let (ox, oy) = (
@@ -102,7 +106,7 @@ pub(crate) fn read_only_selection_outsets(node: &Node) -> [f32; 4] {
         oy - node.scroll_offset.1 as f32,
     );
     let (w, h) = (node.layout.width, node.layout.height);
-    for (left, top, width, height) in read_only_selection(node)
+    for (left, top, width, height) in selected
         .into_iter()
         .flat_map(|(a, b)| crate::text_query::selection_rects_for_inline(layout, a, b))
     {
@@ -152,14 +156,21 @@ pub(super) fn paint_text_selection_highlight(
 /// its border box ([`crate::text_query::selected_image_stretch`]); `None` for
 /// any other node. `get` looks a node up. The image paints the tint and counts
 /// it as its own ink.
+#[inline]
 pub(crate) fn selected_image_tint<'a>(
     node: &Node,
     get: impl Fn(crate::node::RawNodeId) -> Option<&'a Node>,
 ) -> Option<(f32, f32)> {
+    // Nearly every box is on no line: asked before its tag is compared.
+    let root = node.ifc_root?;
     if node.tag() != Some("img") {
         return None;
     }
-    let root = get(node.ifc_root?)?;
+    image_tint_in(node, get(root)?)
+}
+
+/// [`selected_image_tint`] of the `<img>` `node`, on a line of `root`.
+fn image_tint_in(node: &Node, root: &Node) -> Option<(f32, f32)> {
     let selected = read_only_selection(root);
     if selected.is_empty() {
         return None;

@@ -134,7 +134,8 @@ pub use ifc_placement::{
 pub use ink_outsets::decoration_band;
 use ink_outsets::*;
 pub(crate) use ink_outsets::{
-    ink_outsets_in, is_displayed, lines_past_box, member_text_shadows, text_stroke_reach,
+    ink_outsets_in, ink_outsets_with_lines, is_displayed, lines_past_box, member_text_shadows,
+    text_stroke_reach,
 };
 use paint_cull::*;
 pub use paint_cull::{set_dirty_rects, set_dirty_region};

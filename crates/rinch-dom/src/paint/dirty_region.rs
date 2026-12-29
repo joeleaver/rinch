@@ -142,6 +142,7 @@ pub fn compute_damage_attributed(
 
 /// The rects the node just measured named, with the node that paints them,
 /// into `by_node` when [`compute_damage_attributed`] asks.
+#[inline]
 pub(super) fn record_named(
     by_node: Option<&mut Vec<NodeDamage>>,
     tree: &NodeTree,

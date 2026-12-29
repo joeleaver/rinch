@@ -536,6 +536,10 @@ impl Walk<'_> {
     ) -> Extent {
         let outer = self.clipper_below_cb;
         let outer_fixed = self.clipper_below_fixed_cb;
+        let contains = (
+            node.establishes_abs_containing_block(),
+            node.establishes_fixed_containing_block(),
+        );
         // The root's own clip, and the clips paint has open around it, are
         // escaped by an absolute inside whose containing block is above the
         // root (#2815). Asked of the cull only, the one caller that reads
@@ -546,24 +550,20 @@ impl Walk<'_> {
             && (node.clips_overflow()
                 || crate::paint::open_clips_an_absolute_escapes(self.tree, node.id));
         self.clipper_below_cb = if is_root {
-            root_escaped && !node.establishes_abs_containing_block()
-        } else if node.establishes_abs_containing_block() {
+            root_escaped && !contains.0
+        } else if contains.0 {
             false
         } else {
             outer || node.clips_overflow()
         };
         self.clipper_below_fixed_cb = if is_root {
-            root_escaped && !node.establishes_fixed_containing_block()
-        } else if node.establishes_fixed_containing_block() {
+            root_escaped && !contains.1
+        } else if contains.1 {
             false
         } else {
             outer_fixed || node.clips_overflow()
         };
         let uncontained = (self.uncontained, self.uncontained_fixed);
-        let contains = (
-            node.establishes_abs_containing_block(),
-            node.establishes_fixed_containing_block(),
-        );
         if !is_root {
             self.uncontained &= !contains.0;
             self.uncontained_fixed &= !contains.1;

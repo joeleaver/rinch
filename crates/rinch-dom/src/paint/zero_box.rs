@@ -227,6 +227,7 @@ pub(super) fn atomics_paint(
     atomics_paint_within(tree, node, scale, x, y, transform, &mut budget)
 }
 
+#[inline]
 fn atomics_paint_within(
     tree: &NodeTree,
     node: &Node,
@@ -236,16 +237,33 @@ fn atomics_paint_within(
     transform: Affine,
     budget: &mut u32,
 ) -> bool {
+    node.text_layout.as_ref().is_some_and(|inline| {
+        atomics_of_paint_within(tree, node, inline, scale, x, y, transform, budget)
+    })
+}
+
+/// [`atomics_paint_within`] for the root `node` of the lines `inline`.
+#[allow(clippy::too_many_arguments)]
+fn atomics_of_paint_within(
+    tree: &NodeTree,
+    node: &Node,
+    inline: &crate::node::InlineLayout,
+    scale: f64,
+    x: f64,
+    y: f64,
+    transform: Affine,
+    budget: &mut u32,
+) -> bool {
     // (An evicted layout holds no atomic.)
-    let Some(inline) = node.text_layout.as_ref() else {
+    // Nearly every text box holds none: asked before where they would be.
+    let mut atomics = inline.atomic_inlines().peekable();
+    if atomics.peek().is_none() {
         return false;
-    };
+    }
     let (ox, oy) = ifc_root_content_origin(node);
     let x = x + (ox as f64 - node.scroll_offset.0) * scale;
     let y = y + (oy as f64 - node.scroll_offset.1) * scale;
-    inline
-        .atomic_inlines()
-        .any(|(id, _)| !paints_nothing_within(tree, id, scale, x, y, transform, budget))
+    atomics.any(|(id, _)| !paints_nothing_within(tree, id, scale, x, y, transform, budget))
 }
 
 /// Nodes [`paints_nothing_without_visit`] may look at to answer one question

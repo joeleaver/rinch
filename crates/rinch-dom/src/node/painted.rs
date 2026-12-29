@@ -88,7 +88,22 @@ pub(crate) struct PaintedEffects {
 
 impl PaintedEffects {
     /// `node`'s, or `None` when it does nothing to its subtree.
+    #[inline]
     pub fn of(node: &Node) -> Option<Self> {
+        let cs = &node.computed_style;
+        // Nearly every box.
+        if cs.opacity >= 1.0
+            && cs.filter.is_empty()
+            && cs.mask_image.is_empty()
+            && node.scroll_offset == (0.0, 0.0)
+        {
+            return None;
+        }
+        Self::of_composited(node)
+    }
+
+    /// [`Self::of`] a box that has an effect or a scroll offset.
+    fn of_composited(node: &Node) -> Option<Self> {
         let cs = &node.computed_style;
         let masked = !cs.mask_image.is_empty();
         let (clips_x, clips_y) = node.clip_axes();
@@ -192,8 +207,9 @@ impl PaintedState {
             })
         });
         let (clips_x, clips_y) = node.clip_axes();
+        let lines = crate::paint::lines_past_box(node);
         Self {
-            ink: crate::paint::ink_outsets_in(node, members, get),
+            ink: crate::paint::ink_outsets_with_lines(node, lines, members, get),
             transform,
             clips_x,
             clips_y,
@@ -206,7 +222,7 @@ impl PaintedState {
             scroll: node.scroll_offset,
             subtree_reach: None,
             reach_apart: ReachApart::Nothing,
-            lines_past_box: crate::paint::lines_past_box(node).is_some(),
+            lines_past_box: lines.is_some(),
             hidden: false,
             filter_reach: if cs.filter.is_empty() {
                 0.0

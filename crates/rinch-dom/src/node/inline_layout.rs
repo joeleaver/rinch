@@ -157,6 +157,7 @@ impl InlineLayout {
     /// The height of the lines: parley's layout height, which sums the
     /// lines' heights, and the gaps left above lines moved down below a
     /// float.
+    #[inline]
     pub(crate) fn content_height(&self) -> f32 {
         if let Some(line) = self.clamped_line() {
             return line.metrics().block_max_coord + self.float_drop;
@@ -166,8 +167,13 @@ impl InlineLayout {
 
     /// The last line [`Self::line_clamp`] keeps, when there are lines past
     /// it.
+    #[inline]
     pub(crate) fn clamped_line(&self) -> Option<parley::layout::Line<'_, Brush>> {
-        let n = self.line_clamp?;
+        self.line_clamp.and_then(|n| self.last_line_of(n))
+    }
+
+    /// [`Self::clamped_line`] for a clamp of `n` lines.
+    fn last_line_of(&self, n: usize) -> Option<parley::layout::Line<'_, Brush>> {
         if n == 0 || self.layout.len() < n || (self.layout.len() == n && !self.clamp_continues) {
             return None;
         }
@@ -313,6 +319,7 @@ impl InlineLayout {
     /// layout's width, or no wider than the box for lines cut by
     /// `text-overflow: ellipsis` (#1100), whose glyphs past the box are not
     /// drawn.
+    #[inline]
     pub(crate) fn painted_width(&self) -> f32 {
         let w = self.layout.width();
         if self.ellipsis.is_some() {

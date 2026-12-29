@@ -21,7 +21,8 @@ pub(super) fn ink_rect(
     // it is laid out.
     let r = pixel_snap::box_reach(x, y, w, h);
     // And its lines, which a box of a definite size may not hold (#1395).
-    let r = match lines_past_box(node) {
+    let lines = lines_past_box(node);
+    let r = match lines {
         Some(o) => r.union(Rect::new(
             x - o[0] as f64 * scale,
             y - o[1] as f64 * scale,
@@ -49,7 +50,9 @@ pub(super) fn ink_rect(
         return r;
     }
     Outsets::from_css(
-        ink_outsets_in(node, tree.walks_inline_members(), |id| tree.get_live(id)),
+        ink_outsets_with_lines(node, lines, tree.walks_inline_members(), |id| {
+            tree.get_live(id)
+        }),
         scale,
     )
     .grow(r)
@@ -88,12 +91,23 @@ pub(crate) fn ink_outsets_in<'a>(
     enabled: bool,
     get: impl Fn(RawNodeId) -> Option<&'a Node> + 'a,
 ) -> [f32; 4] {
+    ink_outsets_with_lines(node, lines_past_box(node), enabled, get)
+}
+
+/// [`ink_outsets_in`], for a caller that has asked [`lines_past_box`] of
+/// `node` already.
+pub(crate) fn ink_outsets_with_lines<'a>(
+    node: &'a Node,
+    lines: Option<[f32; 4]>,
+    enabled: bool,
+    get: impl Fn(RawNodeId) -> Option<&'a Node> + 'a,
+) -> [f32; 4] {
     let mut o = own_ink_outsets(&node.computed_style);
     // A selected `<img>`'s tint, its line box tall (#3866).
     let tint = contenteditable::selected_image_tint(node, &get);
     // What the root's inline content draws past its border box: shifted
     // text, inline backgrounds and borders, wavy underlines (#1815, #1817).
-    let past = inline_ink_outsets(node, enabled, &get);
+    let past = inline_ink_outsets(node, lines, enabled, &get);
     let mut shadow = text_shadow_outsets(&node.computed_style.text_shadow);
     // Its own `-webkit-text-stroke`, and that of the inline elements whose
     // text it draws (#2719), as for their shadows.
@@ -145,16 +159,32 @@ pub(crate) fn ink_outsets_in<'a>(
 /// `[left, top, right, bottom]`, or `None` when it holds them: a box of a
 /// definite height with more lines than fit, or narrower than a word. An axis
 /// the box clips draws nothing past it.
+#[inline]
 pub(crate) fn lines_past_box(node: &Node) -> Option<[f32; 4]> {
-    let inline = node.text_layout.as_ref()?;
+    // Asked of every box, and most are no IFC root.
+    past_box(node, node.text_layout.as_ref()?)
+}
+
+/// [`lines_past_box`] of the root `node` of the lines `inline`.
+fn past_box(node: &Node, inline: &crate::node::InlineLayout) -> Option<[f32; 4]> {
     let (ox, oy) = lines_origin(node);
+    let [left, top, right, bottom] = [
+        -ox,
+        -oy,
+        ox + inline.painted_width() - node.layout.width,
+        oy + inline.content_height() - node.layout.height,
+    ];
+    // Nearly every box holds its lines: no need to ask what it clips.
+    if !(left > 0.0 || top > 0.0 || right > 0.0 || bottom > 0.0) {
+        return None;
+    }
     let (clips_x, clips_y) = node.clip_axes();
     let on = |clipped: bool, reach: f32| if clipped { 0.0 } else { reach.max(0.0) };
     let past = [
-        on(clips_x, -ox),
-        on(clips_y, -oy),
-        on(clips_x, ox + inline.painted_width() - node.layout.width),
-        on(clips_y, oy + inline.content_height() - node.layout.height),
+        on(clips_x, left),
+        on(clips_y, top),
+        on(clips_x, right),
+        on(clips_y, bottom),
     ];
     (past != [0.0; 4]).then_some(past)
 }
@@ -191,16 +221,18 @@ fn lines_origin(node: &Node) -> (f32, f32) {
 const ROUNDED_AWAY: f32 = 1.0;
 
 /// How far IFC root `node`'s inline content draws past its border box, in
-/// CSS px `[left, top, right, bottom]`: its line boxes ([`lines_past_box`]),
-/// and what is drawn past those, [`text::inline_ink_past_lines`]
-/// (shifted text, inline backgrounds and borders, wavy underlines, glyphs
-/// past the lines' room: a `nowrap` line wider than the box, ascenders and
-/// descenders past a short line box), the same geometry the clip proof reads.
+/// CSS px `[left, top, right, bottom]`: its line boxes (`lines`, what
+/// [`lines_past_box`] answers for it), and what is drawn past those,
+/// [`text::inline_ink_past_lines`] (shifted text, inline backgrounds and
+/// borders, wavy underlines, glyphs past the lines' room: a `nowrap` line
+/// wider than the box, ascenders and descenders past a short line box), the
+/// same geometry the clip proof reads.
 /// `None` when it draws nothing past its box. A root draws none of it past
 /// its padding box on an axis it clips (the clip is elided only when nothing
 /// reaches past it).
 fn inline_ink_outsets<'a>(
     node: &Node,
+    lines: Option<[f32; 4]>,
     outlines: bool,
     get: impl Fn(RawNodeId) -> Option<&'a Node> + Copy,
 ) -> Option<[f32; 4]> {
@@ -209,7 +241,7 @@ fn inline_ink_outsets<'a>(
     if clips_x && clips_y {
         return None;
     }
-    let lines = lines_past_box(node).filter(|o| o.iter().any(|&side| side >= ROUNDED_AWAY));
+    let lines = lines.filter(|o| o.iter().any(|&side| side >= ROUNDED_AWAY));
     let Some(past) = text::inline_ink_past_lines(get, inline, 1.0, outlines) else {
         return lines;
     };
