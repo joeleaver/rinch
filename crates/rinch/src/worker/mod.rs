@@ -54,7 +54,10 @@
 //! On the desktop [`run_on_main_thread`](rinch_core::run_on_main_thread), called in
 //! a handler or in such a task or timer, runs its closure on the interface thread
 //! that made the worker. A `RinchContext` made in a handler makes the worker's
-//! thread one itself: there the closure then runs at once.
+//! thread one itself, for as long as the worker lives: the closure then stays on
+//! the worker. What the context's code starts, or anything started inside its
+//! `update()`, runs in an `update()`; what the handler starts runs between messages,
+//! never in an `update()`, so a handler that does not return gets none of it.
 //!
 //! A worker cannot [`spawn`](Worker::spawn) workers.
 //!

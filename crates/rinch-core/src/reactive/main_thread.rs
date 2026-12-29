@@ -150,7 +150,6 @@ pub fn mark_host_thread() {
         q.serial.set(serial);
         q.host.set(true);
     });
-    crate::worker_loop::became_interface();
 }
 
 /// The interface thread tagged `tag` is ending: it is no host any more, and

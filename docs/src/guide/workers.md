@@ -98,11 +98,20 @@ Three things differ on the desktop:
   On the web a worker shares no memory with the page, so the closure runs in the
   worker. `replies.send` reaches the UI thread on both.
 - **A `RinchContext` made in a handler** makes the worker's thread an
-  [interface thread](./game-engine.md#rinchcontext), and `run_on_main_thread` there
-  then runs its closure at once, on the worker. The timers, tasks and requests of
-  the context's UI are answered in its `update()`, as anywhere. Those the handler
-  itself starts still run between messages, and in an `update()` too, so a handler
-  that keeps calling `update()` gets them.
+  [interface thread](./game-engine.md#rinchcontext).
+  - Timers, tasks and requests started by the context's UI, or by anything else that
+    runs inside its `update()`, are answered in an `update()`, as anywhere.
+  - Those the handler itself starts run between messages only, never inside the
+    handler or an `update()`. So a timer may borrow the context and call `update()`
+    on it. It also means a handler that loops over `update()` without returning gets
+    none of them: return, and drive the context from a `set_interval`.
+  - `run_on_main_thread` keeps its closure on the worker: `rinch::run_on_main_thread`
+    queues it for the next `update()`, `rinch_core::run_on_main_thread` runs it at
+    once. What is sent to the thread by name (a `HostThread` taken there,
+    `Signal::send`) waits for the next `update()` too.
+  - The thread stays an interface thread when the context is dropped. With no other
+    context on it to `update()`, what is queued for it then never runs; the handler's
+    own timers, tasks and requests still do.
 
 On both, send a reply for each step of progress you want the UI to see.
 

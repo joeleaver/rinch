@@ -180,6 +180,7 @@ impl RinchContext {
     /// call `update` again at [`next_wake`](RinchContext::next_wake) even with
     /// no input.
     pub fn update(&mut self, events: &[PlatformEvent]) -> Vec<AppAction> {
+        let _in_context = rinch_core::worker_loop::InContext::new();
         let mut all_actions = Vec::new();
 
         // One `update` (plus the `scene` that follows it) is one performance

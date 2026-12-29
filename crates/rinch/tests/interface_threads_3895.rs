@@ -355,29 +355,34 @@ fn a_surfaces_frame_wakes_the_thread_the_surface_is_on() {
     });
 }
 
-/// A context made in a worker's handler (#3908). What its component starts is
-/// answered in its `update()` and only there; what the handler starts, by
-/// whichever comes first, an `update()` or the worker's loop.
+/// A context made in a worker's handler (#3908). What its component starts, and
+/// what is started in an `update()`, runs in an `update()` and only there; what the
+/// handler starts, between messages and only there, so it may borrow the context.
 #[test]
 fn a_context_on_a_workers_thread_and_the_workers_loop_keep_to_their_own_work() {
-    type Log = Rc<RefCell<Vec<&'static str>>>;
     thread_local! {
-        static HUD: RefCell<Option<(RinchContext, Log)>> = const { RefCell::new(None) };
+        static HUD: RefCell<Option<RinchContext>> = const { RefCell::new(None) };
+        static LOG: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
     }
-    fn note(log: &Log, what: &'static str) -> impl FnOnce() + 'static {
-        let log = log.clone();
-        move || log.borrow_mut().push(what)
+    fn note(what: &'static str) {
+        LOG.with_borrow_mut(|log| log.push(what));
+    }
+    fn log() -> String {
+        LOG.with_borrow(|log| log.join(", "))
+    }
+    /// What a handler's timer does with its context.
+    fn frame(what: &'static str) {
+        HUD.with_borrow_mut(|hud| hud.as_mut().unwrap().update(&[]));
+        note(what);
     }
     /// As the editor's paste and a third party's request do.
-    fn ask(then: impl FnOnce() + 'static) {
-        let id = rinch_core::park_main_callback::<()>(move |()| then());
+    fn ask(what: &'static str) {
+        let id = rinch_core::park_main_callback::<()>(move |()| note(what));
         let home = rinch_core::HostThread::current();
         std::thread::spawn(move || home.run(move || rinch_core::resume_main_callback(id, ())));
     }
     fn handler(step: String, replies: &Replies<String>) {
         if step == "make" {
-            let log = Log::default();
-            let l = log.clone();
             let config = RinchContextConfig {
                 width: 200,
                 height: 100,
@@ -386,49 +391,61 @@ fn a_context_on_a_workers_thread_and_the_workers_loop_keep_to_their_own_work() {
                 fonts: Vec::new(),
             };
             let mut ctx = RinchContext::new(config, move |__scope: &mut RenderScope| {
-                set_timeout(1, note(&l, "context timer"));
-                ask(note(&l, "context answer"));
+                set_timeout(1, || note("context timer"));
+                ask("context answer");
+                // Runs in an `update()`, but in no document.
+                let home = rinch_core::HostThread::current();
+                std::thread::spawn(move || {
+                    home.run(|| {
+                        set_timeout(1, || note("sent timer"));
+                    })
+                });
                 rsx! { div {} }
             });
             let (wake, woken) = mpsc::channel();
             ctx.set_waker(move || {
                 let _ = wake.send(());
             });
-            set_timeout(1, note(&log, "handler timer"));
-            ask(note(&log, "handler answer"));
-            let l = log.clone();
-            spawn_local(async move { note(&l, "handler task")() });
+            // `HUD` is empty until this handler is about to return.
+            set_timeout(1, || frame("handler timer"));
+            spawn_local(async { frame("handler task") });
+            // Sent to the thread by name, so an `update()`'s.
+            ask("handler answer");
             let here = std::thread::current().id();
             rinch_core::run_on_main_thread(move || {
                 assert_eq!(std::thread::current().id(), here);
             });
             ctx.update(&[]);
-            while log.borrow().len() < 5 {
+            while LOG.with_borrow(Vec::len) < 4 {
                 woken.recv_timeout(HANG).expect("woken");
                 ctx.update(&[]);
             }
-            let mut got = std::mem::take(&mut *log.borrow_mut());
+            std::thread::sleep(Duration::from_millis(20));
+            ctx.update(&[]);
+            let mut got = LOG.take();
             got.sort_unstable();
+            HUD.set(Some(ctx));
             replies.send(got.join(", "));
-            HUD.set(Some((ctx, log)));
         } else if step == "leave" {
-            // Both due at once, with no `update()` until the next message.
+            // Due with no `update()` until the next message.
             HUD.with_borrow(|hud| {
-                let (ctx, log) = hud.as_ref().unwrap();
-                let doc = ctx.app().doc().unwrap().borrow().doc_key();
-                let _in_context = rinch_core::push_context_root(doc);
-                set_timeout(1, note(log, "context timer"));
+                let doc = hud.as_ref().unwrap().app().doc().unwrap();
+                let _in_context = rinch_core::push_context_root(doc.borrow().doc_key());
+                set_timeout(1, || note("context timer"));
             });
             let r = replies.clone();
-            set_timeout(20, move || {
-                HUD.with_borrow(|hud| r.send(hud.as_ref().unwrap().1.borrow().join(", ")));
-            });
+            set_timeout(20, move || r.send(log()));
         } else {
-            HUD.with_borrow_mut(|hud| {
-                let (ctx, log) = hud.as_mut().unwrap();
-                ctx.update(&[]);
-                replies.send(log.borrow().join(", "));
+            // Comes due while this handler works, before its own `update()`.
+            let r = replies.clone();
+            set_timeout(1, move || {
+                frame("handler timer");
+                r.send(log());
             });
+            std::thread::sleep(Duration::from_millis(20));
+            LOG.take();
+            frame("handler");
+            replies.send(log());
         }
     }
 
@@ -440,8 +457,11 @@ fn a_context_on_a_workers_thread_and_the_workers_loop_keep_to_their_own_work() {
         let g = got.clone();
         worker.on_event(move |event| g.borrow_mut().push(event));
         let mut replies = Vec::new();
-        for (n, step) in ["make", "leave", "update"].into_iter().enumerate() {
-            worker.send(step.into());
+        // The last answer is the timer's that "update" left behind.
+        for (n, step) in ["make", "leave", "update", ""].into_iter().enumerate() {
+            if !step.is_empty() {
+                worker.send(step.into());
+            }
             interface.run_until(|_| got.borrow().len() > n);
             match &got.borrow()[n] {
                 WorkerEvent::Message(m) => replies.push(m.clone()),
@@ -453,9 +473,10 @@ fn a_context_on_a_workers_thread_and_the_workers_loop_keep_to_their_own_work() {
     assert_eq!(
         got,
         [
-            "context answer, context timer, handler answer, handler task, handler timer",
-            "",
-            "context timer",
+            "context answer, context timer, handler answer, sent timer",
+            "handler task, handler timer",
+            "context timer, handler",
+            "context timer, handler, handler timer",
         ]
     );
 }

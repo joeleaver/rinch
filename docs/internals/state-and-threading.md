@@ -749,14 +749,19 @@ taken where the task or timer starts. The rules:
   (`refuse_blocked_sleep`). A `block_on` of one inside a task, or of a
   `fetch_async`, is not noticed.
 - **A `RinchContext` made in a handler** makes the thread an interface thread too.
-  `Home::current` then tells the two apart by the running code's `CallbackFrame`:
-  the context's own work (a context root or a document is current) goes to the
-  thread's inbox and runs in `update()` alone; the handler's goes to the loop. As a
-  handler that loops over `update()` never returns to the loop, posting ready work
-  also queues one `run_ready` in the inbox (at most one at a time), which wakes the
-  host and runs it in the `update()` if the loop has not. `maker()` is `None` on
-  such a thread, so `run_on_main_thread` runs inline there, as on any interface
-  thread.
+  `Home::current` then tells the two apart by where the work is started. Under a
+  `CallbackFrame` (a context root or a document is current), or inside `update()` or
+  `scene()` (`InContext`: a closure another thread sent, a poll's source and a
+  render callback have no frame), it is the context's: it goes to the inbox and runs in an `update()` alone. Anything else
+  is the handler's: it goes to the loop and runs between messages alone. It must not
+  run in an `update()` as well, for the sake of a handler that never returns: the
+  caller holds the context there, so a timer that borrows it (`HUD.with_borrow_mut(..)`)
+  would panic and end the worker, now and then, by timing. `maker()` is `None` on
+  such a thread, so `rinch_core::run_on_main_thread` runs inline there, as on any
+  interface thread (the desktop's `rinch::run_on_main_thread` queues for the next
+  `update()`). The thread stays an interface thread once the context is dropped:
+  the loop's work goes on, but its inbox waits for an `update()` of another context,
+  and is dropped with the thread.
 
 **Web**: shared memory is not available — `+atomics` needs `-Z build-std`, i.e.
 nightly (measured on 1.99.0: `rust-lld: --shared-memory is disallowed by std …

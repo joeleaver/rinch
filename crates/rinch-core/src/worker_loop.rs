@@ -11,11 +11,13 @@
 //!
 //! **An interface on the thread.** A handler may make a `RinchContext`, which
 //! makes the thread an interface thread as well. Then:
-//! - what the context's own code starts is the context's: it travels by the
-//!   thread's queue, runs in the context's `update()`, and the loop never takes it;
-//! - what the handler starts stays the loop's. A handler that keeps calling
-//!   `update()` does not return to the loop, so an `update()` runs what is ready
-//!   of it too (`WorkerLoop::run_ready`), whichever comes first;
+//! - what the context's own code starts, and what is started inside `update()`, is
+//!   the context's: it travels by the thread's queue, runs in an `update()`, and
+//!   the loop never takes it;
+//! - what the handler starts is the loop's, and runs between messages only, never
+//!   in an `update()`: the caller of `update()` holds the context, which a timer of
+//!   the handler's may want to borrow. So a handler that never returns gets none
+//!   of it;
 //! - "the main thread" is this one for code on it, as on any interface thread
 //!   ([`maker`] is `None`).
 //!
@@ -36,6 +38,8 @@ use crate::context::CallbackFrame;
 thread_local! {
     /// The loop this thread runs, from its start to the thread's end.
     static CURRENT: RefCell<Option<WorkerLoop>> = const { RefCell::new(None) };
+    /// A `RinchContext` on this thread is in its `update()` or `scene()`.
+    static IN_CONTEXT: Cell<bool> = const { Cell::new(false) };
 }
 
 /// One thing for the worker's thread to do.
@@ -56,35 +60,6 @@ struct Queue {
     tasks: VecDeque<u64>,
     /// Messages, due timers and answers.
     turns: VecDeque<Work>,
-    /// The worker's own thread, once it is an interface thread too.
-    interface: Option<HostThread>,
-    /// A [`WorkerLoop::run_ready`] is queued for `interface`. One at a time, so
-    /// that a thread nobody drains does not collect them.
-    asked: bool,
-}
-
-impl Queue {
-    /// The next thing to do that is not a message.
-    fn pop_ready(&mut self) -> Option<Work> {
-        if let Some(id) = self.tasks.pop_front() {
-            return Some(Work::Task(id));
-        }
-        let ready = |work: &Work| !matches!(work, Work::Message(_));
-        let at = self.turns.iter().position(ready)?;
-        self.turns.remove(at)
-    }
-
-    fn has_ready(&self) -> bool {
-        let ready = |work: &Work| !matches!(work, Work::Message(_));
-        !self.tasks.is_empty() || self.turns.iter().any(ready)
-    }
-
-    /// Whether to ask `interface`'s thread for a [`WorkerLoop::run_ready`].
-    fn ask(&mut self) -> Option<HostThread> {
-        let interface = self.interface.filter(|_| !self.asked)?;
-        self.asked = true;
-        Some(interface)
-    }
 }
 
 struct Shared {
@@ -135,41 +110,11 @@ impl WorkerLoop {
         if self.is_closed() {
             return;
         }
-        let message = matches!(work, Work::Message(_));
         match work {
             Work::Task(id) => queue.tasks.push_back(id),
             turn => queue.turns.push_back(turn),
         }
         self.0.wake.notify_one();
-        let ask = if message { None } else { queue.ask() };
-        // Unlocked: this calls the interface's wakers, the host's code.
-        drop(queue);
-        self.ask_interface(ask);
-    }
-
-    fn ask_interface(&self, interface: Option<HostThread>) {
-        if let Some(interface) = interface {
-            let this = self.clone();
-            interface.run(move || this.run_ready());
-        }
-    }
-
-    /// Run what is ready now, messages apart. In the `update()` of a
-    /// `RinchContext` on the worker's thread, which a handler may be calling
-    /// over and over.
-    fn run_ready(&self) {
-        let ready = {
-            let mut queue = self.0.queue.lock().unwrap();
-            // First, so that what comes from here on asks again.
-            queue.asked = false;
-            queue.tasks.len() + queue.turns.len()
-        };
-        for _ in 0..ready {
-            let Some(work) = self.0.queue.lock().unwrap().pop_ready() else {
-                return;
-            };
-            run_work(work);
-        }
     }
 
     /// End the loop once what runs now returns: nothing queued runs any more.
@@ -230,7 +175,10 @@ impl WorkerLoop {
                 });
                 match work {
                     Work::Message(bytes) => on_message(bytes),
-                    work => run_work(work),
+                    #[cfg(not(target_arch = "wasm32"))]
+                    Work::Timer(id) => crate::timer::fire_timeout(id),
+                    Work::Task(id) => crate::task::poll_task(id),
+                    Work::Answer(answer) => crate::reactive::batch(answer),
                 }
             }
         }));
@@ -239,17 +187,6 @@ impl WorkerLoop {
         }
         self.close();
         drop_pending();
-    }
-}
-
-/// Run what is not a message.
-fn run_work(work: Work) {
-    match work {
-        Work::Message(_) => unreachable!("a message is the handler's"),
-        #[cfg(not(target_arch = "wasm32"))]
-        Work::Timer(id) => crate::timer::fire_timeout(id),
-        Work::Task(id) => crate::task::poll_task(id),
-        Work::Answer(answer) => crate::reactive::batch(answer),
     }
 }
 
@@ -285,20 +222,6 @@ fn current() -> Option<WorkerLoop> {
     CURRENT.try_with(|c| c.borrow().clone()).ok().flatten()
 }
 
-/// This thread has become an interface thread: when it is a worker's, have its
-/// `update()`s run what the handler has started, too.
-pub(crate) fn became_interface() {
-    let Some(this) = current() else { return };
-    let ask = {
-        let mut queue = this.0.queue.lock().unwrap();
-        let here = HostThread::current();
-        queue.interface = (here != HostThread::default()).then_some(here);
-        // Ready already, and posted with no interface to tell.
-        if queue.has_ready() { queue.ask() } else { None }
-    };
-    this.ask_interface(ask);
-}
-
 /// Whether this thread is a worker's that runs a [`WorkerLoop`], and no
 /// interface thread.
 pub(crate) fn is_current() -> bool {
@@ -317,6 +240,27 @@ pub fn maker() -> Option<HostThread> {
         .filter(|_| HostThread::current() == HostThread::default())
 }
 
+/// Held by a `RinchContext` while it runs its `update()` or `scene()`: on a
+/// worker's thread, what is started meanwhile is the context's.
+#[must_use]
+pub struct InContext {
+    outer: bool,
+}
+
+impl InContext {
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> Self {
+        let outer = IN_CONTEXT.replace(true);
+        Self { outer }
+    }
+}
+
+impl Drop for InContext {
+    fn drop(&mut self) {
+        IN_CONTEXT.set(self.outer);
+    }
+}
+
 /// The thread a task, a timer or a request lives on, where its polls and its
 /// callback are sent.
 #[derive(Clone)]
@@ -327,13 +271,16 @@ pub(crate) enum Home {
 
 impl Home {
     /// For what the running code starts: on a worker's thread its loop, but for
-    /// the code of a `RinchContext` there the interface thread it is.
+    /// the code of a `RinchContext` there the interface thread it is. That code
+    /// runs in the context's root or document, or in neither but inside its
+    /// `update()` (a closure another thread sent, a `poll_signal`'s source) or
+    /// `scene()` (a surface's render callback).
     pub(crate) fn current() -> Self {
         let Some(worker) = current() else {
             return Self::Host(HostThread::current());
         };
         let here = HostThread::current();
-        let in_context = CallbackFrame::current() != CallbackFrame::default();
+        let in_context = IN_CONTEXT.get() || CallbackFrame::current() != CallbackFrame::default();
         if in_context && here != HostThread::default() {
             Self::Host(here)
         } else {
