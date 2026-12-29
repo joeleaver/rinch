@@ -5,8 +5,11 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 #[cfg(feature = "android-gpu")]
-use super::VELLO_CHECK_INTERVAL;
+use android_activity::AndroidApp;
+
 use super::loop_state::LoopState;
+#[cfg(feature = "android-gpu")]
+use super::{GpuContext, VELLO_CHECK_INTERVAL};
 use super::{RATE_RECHECK, REDRAW_PENDING};
 use crate::shell::android_frame::{self, Frame};
 
@@ -88,6 +91,44 @@ impl LoopState {
         self.app.end_perf_frame();
     }
 
+    /// Replace a GPU device lost while its window is on screen (#3887), when
+    /// it is time ([`GpuRecovery`](crate::shell::android_gpu_recovery::GpuRecovery)):
+    /// the desktop's `settle_gpu_device`. Run in the loop body, not inside
+    /// `poll_events`: compiling Vello's pipelines takes a second or so, as at
+    /// startup.
+    ///
+    /// There is no app to tell, as `on_gpu_device_replaced` does on the desktop:
+    /// this shell's device is its own. No handle to it is published, and
+    /// `RenderSurface` has no GPU render callback here.
+    #[cfg(feature = "android-gpu")]
+    pub(super) fn replace_lost_gpu_device(&mut self, android_app: &AndroidApp) {
+        // With no window the next one replaces it (`GpuContext::attach`).
+        if self.surface.is_none() && !self.gpu_recovery.active() {
+            return;
+        }
+        let now = Instant::now();
+        let lost = self.gpu.as_ref().and_then(GpuContext::lost_after);
+        if !self.gpu_recovery.due(lost, now) {
+            return;
+        }
+        // Gone between its `TerminateWindow` and here: that event's to handle.
+        let Some(window) = android_app.native_window() else {
+            return self.gpu_recovery.failed(now);
+        };
+        // Gone first: a window takes one swapchain at a time. Nothing of the
+        // old device's frames is left to ask Vello for.
+        self.surface = None;
+        self.vello_check_in = None;
+        let (w, h) = self.physical_size;
+        self.surface = GpuContext::attach_once(&mut self.gpu, &window, w, h);
+        if self.surface.is_none() {
+            return self.gpu_recovery.failed(now);
+        }
+        // One lost again meanwhile is the next loss, seen in the next turn.
+        self.gpu_recovery.replaced();
+        REDRAW_PENDING.store(true, Ordering::Release);
+    }
+
     /// A frame that overflowed Vello's buffers went out undrawn, and nothing
     /// else would draw it again on a screen at rest (#2071). This path
     /// renders the whole scene every time, so a redraw is all it takes.
@@ -131,11 +172,13 @@ impl LoopState {
     /// `ZERO` when it overran, and should — that is catching up, not failing
     /// faster.
     ///
-    /// Nothing is retried on a lost GPU device: no frame can reach the glass
-    /// until the next `InitWindow` replaces it, and that asks for one.
+    /// Nothing is retried on a lost GPU device, or with no surface while it is
+    /// being replaced: no frame can reach the glass until it is
+    /// ([`replace_lost_gpu_device`](Self::replace_lost_gpu_device), or the next
+    /// `InitWindow`), and that asks for one.
     fn retry_unpresented_frame(&mut self, attempted: bool) {
         #[cfg(feature = "android-gpu")]
-        let can_present = !self.surface.as_ref().is_some_and(|s| s.life.is_lost());
+        let can_present = self.surface.as_ref().is_some_and(|s| !s.life.is_lost());
         #[cfg(not(feature = "android-gpu"))]
         let can_present = true;
         if android_frame::retry_owed_frame(attempted, self.presented, can_present) {

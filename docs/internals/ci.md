@@ -876,7 +876,8 @@ So from 2026-12-01 most files were modules of a program per area, and since 2026
 all modules of one program, `tests/it/`: the areas are `tests/it/<area>/mod.rs`
 (`components`, `document`, `editor`, `editor_caret`, `focus`, `pointer`), and a few modules sit
 beside them (`drag_auto_scroll`, `editor_read_only`, `editor_word_dictionary`,
-`render_surface_gpu_1768`, `render_surface_gpu_lost_1768`, `review2_1592`,
+`render_surface_gpu_1768`, `render_surface_gpu_lost_1768`,
+`render_surface_gpu_lost_again_3886`, `review2_1592`,
 `review_1449_caret_point`, `rv6_frozen_keys`, `surface_worker_3894`). The shared helpers are `tests/it/support/`; the
 non-Rust files the runner serves or runs (`page.html`, `page_frame.js`, `real_keys.mjs`, the
 scripts) stay in `tests/support/`, with `real_input.rs`, which only the programs of their own use.

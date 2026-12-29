@@ -11,24 +11,24 @@ use wasm_bindgen::prelude::*;
 #[wasm_bindgen]
 extern "C" {
     #[wasm_bindgen(catch, js_name = setTimeout)]
-    pub(super) fn set_timeout(callback: &js_sys::Function, ms: i32) -> Result<i32, JsValue>;
+    pub(crate) fn set_timeout(callback: &js_sys::Function, ms: i32) -> Result<i32, JsValue>;
 
     #[wasm_bindgen(catch, js_name = clearTimeout)]
     fn try_clear_timeout(handle: i32) -> Result<(), JsValue>;
 
     #[wasm_bindgen(catch, js_name = requestAnimationFrame)]
-    pub(super) fn request_animation_frame(callback: &js_sys::Function) -> Result<i32, JsValue>;
+    pub(crate) fn request_animation_frame(callback: &js_sys::Function) -> Result<i32, JsValue>;
 
     #[wasm_bindgen(catch, js_name = cancelAnimationFrame)]
     fn try_cancel_animation_frame(handle: i32) -> Result<(), JsValue>;
 }
 
 /// Withdraw a timeout. Where there is no `clearTimeout` nothing was ever set.
-pub(super) fn clear_timeout(handle: i32) {
+pub(crate) fn clear_timeout(handle: i32) {
     let _ = try_clear_timeout(handle);
 }
 
 /// Withdraw an animation frame, as [`clear_timeout`] does a timeout.
-pub(super) fn cancel_animation_frame(handle: i32) {
+pub(crate) fn cancel_animation_frame(handle: i32) {
     let _ = try_cancel_animation_frame(handle);
 }

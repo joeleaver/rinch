@@ -5350,6 +5350,7 @@ dependencies = [
  "wayland-protocols-plasma",
  "wayland-protocols-wlr",
  "web-sys",
+ "web-time",
  "wgpu",
  "windows",
  "windows-core",

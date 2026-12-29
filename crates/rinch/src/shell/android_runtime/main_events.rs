@@ -54,6 +54,8 @@ impl LoopState {
                 // second of black screen for a device Vulkan never
                 // invalidated.
                 self.surface = None;
+                #[cfg(feature = "android-gpu")]
+                self.gpu_recovery.reset();
                 // Nothing is drawn until a window comes back: no animation
                 // ticks, and the poll holds no wake for one (#3328).
                 self.app.set_occluded(true);
@@ -146,7 +148,15 @@ impl LoopState {
             }
             #[cfg(feature = "android-gpu")]
             {
+                // Whether a failure below is a device that went away: one that
+                // never started is not tried for again.
+                let had_device = self.gpu.is_some() || self.gpu_recovery.active();
+                self.gpu_recovery.reset();
                 self.surface = GpuContext::attach(&mut self.gpu, &native_window, w, h);
+                let gone = self.gpu.as_ref().is_none_or(|ctx| ctx.life.is_lost());
+                if self.surface.is_none() && had_device && gone {
+                    self.gpu_recovery.window_without_device(Instant::now());
+                }
             }
 
             // Push the display scale into Stylo (issue #211).

@@ -451,11 +451,12 @@ fn a_repeating_present_fault_is_reported_once_until_a_present_succeeds() {
     );
 }
 
-/// A lost GPU device fails every frame until a new window replaces it, so the
-/// loop sleeps instead of failing one per display frame, and the new window's
-/// own redraw request starts it again.
+/// A lost GPU device fails every frame until it is replaced, so the loop
+/// sleeps instead of failing one per display frame, and the replacement's own
+/// redraw request starts it again. (What wakes the loop to replace it under a
+/// window on screen is `android_gpu_recovery`'s, not this policy's.)
 #[test]
-fn a_lost_device_puts_the_loop_to_sleep_until_a_new_window() {
+fn a_lost_device_puts_the_loop_to_sleep_until_it_is_replaced() {
     let spent = Duration::from_millis(4);
     let mut state = LoopState {
         redraw_pending: true,
@@ -463,7 +464,7 @@ fn a_lost_device_puts_the_loop_to_sleep_until_a_new_window() {
         ..LoopState::default()
     };
     assert_eq!(iterate(&mut state, true, false, spent), None);
-    // `InitWindow`: another device, and `REDRAW_PENDING` stored.
+    // Another device, and `REDRAW_PENDING` stored.
     state.device_lost = false;
     state.redraw_pending = true;
     assert_eq!(iterate(&mut state, false, true, spent), Some(FRAME - spent));
@@ -493,7 +494,7 @@ fn only_an_attempted_present_that_did_not_happen_arms_a_retry() {
     );
     assert!(
         !retry_owed_frame(true, false, false),
-        "the GPU device is lost: every retry fails until a new window \
-         replaces it, so arming would fail frames at the panel's rate"
+        "the GPU device is lost: every retry fails until it is replaced, \
+         so arming would fail frames at the panel's rate"
     );
 }

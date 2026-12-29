@@ -122,6 +122,13 @@ pub use gpu_antialiasing::{GpuAntialiasing, gpu_antialiasing, set_gpu_antialiasi
 pub use shell::frame_pacing::{WaylandFramePacing, set_wayland_frame_pacing};
 #[cfg(any(feature = "gpu-renderer", feature = "embed", feature = "android-gpu"))]
 mod device_life;
+/// When a lost GPU device is replaced, and when no longer (#1788, #3886, #3887).
+#[cfg(any(
+    feature = "gpu-renderer",
+    all(feature = "android-gpu", target_os = "android"),
+    web_gpu
+))]
+mod device_recovery;
 /// Submitting to the shared device's queue while a surface is configured (#3891).
 #[cfg(any(
     feature = "gpu-renderer",

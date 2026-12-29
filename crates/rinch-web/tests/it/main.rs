@@ -35,6 +35,8 @@ mod editor_word_dictionary;
 mod render_surface_gpu_1768;
 #[cfg(feature = "web-gpu")]
 mod render_surface_gpu_lost_1768;
+#[cfg(feature = "web-gpu")]
+mod render_surface_gpu_lost_again_3886;
 mod review2_1592;
 mod review_1449_caret_point;
 #[cfg(feature = "collaboration")]

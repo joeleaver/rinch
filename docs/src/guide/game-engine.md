@@ -183,7 +183,9 @@ rinch = { version = "…", default-features = false, features = ["components", "
   canvas that falls back is still free for the 2D context. There is no WebGL path.
 - **Device loss.** A device rinch made that is lost is requested again: the surface waits,
   then draws on the new device with a new `f.generation` — rebuild what you made on the old
-  one. Where none can be had (the browser blocks WebGPU after repeated GPU crashes), or the
+  one. A device that keeps getting lost within 10 seconds of its first use is requested again after
+  500 ms, 1 s and 2 s, and given up on at the fifth such loss in a row, as on the desktop. Then, or
+  where none can be had (the browser blocks WebGPU after repeated GPU crashes), or the
   device was `destroy()`ed, GPU frames stop being available and the render callback runs. A
   surface that drew GPU frames then gets a new `<canvas>` in the old one's place (a canvas
   keeps its first kind of context): the surface's node handle and a `bounds_signal()` on it
