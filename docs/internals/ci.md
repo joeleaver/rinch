@@ -275,7 +275,8 @@ every crate above it. So no source uses `env!("CARGO_MANIFEST_DIR")`: a test ask
 process), and `include_str!` takes a path relative to the file. The same job refuses the macro
 (`Workspace.baked_paths`; it reads the files the audit reads, well under a second). A build
 script names a generated file by `env!("OUT_DIR")` in the code it writes, never by its absolute
-path. To find a crate that is compiled again in a second folder, build one commit in two
+path; the `clippy` job refuses that in any crate, dependencies included
+(`.github/scripts/generated_paths.py`, which reads the `OUT_DIR`s cargo reports). To find a crate that is compiled again in a second folder, build one commit in two
 worktrees and run `kache explain <crate>`: it names the input that differs, and "a dependency"
 means the cause is further down.
 
