@@ -171,6 +171,50 @@ fn parse_colour(value: &str) -> Option<Rgba> {
     Some([channel(rgb[0])?, channel(rgb[1])?, channel(rgb[2])?, alpha])
 }
 
+/// Whether two CSS colour values are one colour: the same text (case and white space
+/// aside), or the same colour in two of the notations of [`parse_colour`] and `hsl()`.
+/// A browser copies a colour in any of them as `rgb()`, and a name as the name.
+pub(super) fn same_colour(a: &str, b: &str) -> bool {
+    let bare = |v: &str| -> String {
+        v.chars()
+            .filter(|c| !c.is_whitespace())
+            .map(|c| c.to_ascii_lowercase())
+            .collect()
+    };
+    let parsed = |v: &str| parse_colour(v).or_else(|| parse_hsl(v));
+    bare(a) == bare(b) || parsed(a).is_some_and(|a| Some(a) == parsed(b))
+}
+
+/// `hsl()`/`hsla()` with a unitless hue, comma or space separated, as RGBA.
+fn parse_hsl(value: &str) -> Option<Rgba> {
+    let lower = value.trim().to_ascii_lowercase();
+    let args = lower
+        .strip_prefix("hsla(")
+        .or_else(|| lower.strip_prefix("hsl("))?
+        .strip_suffix(')')?;
+    let number = |p: &str| p.trim_end_matches('%').parse::<f64>().ok();
+    let parts: Vec<&str> = args
+        .split(|c: char| c == ',' || c == '/' || c.is_whitespace())
+        .filter(|p| !p.is_empty())
+        .collect();
+    let (hue, saturation, lightness, alpha) = match parts.as_slice() {
+        [h, s, l] => (h, s, l, 1.0),
+        [h, s, l, a] if a.ends_with('%') => (h, s, l, number(a)? / 100.0),
+        [h, s, l, a] => (h, s, l, number(a)?),
+        _ => return None,
+    };
+    let hue = number(hue)?.rem_euclid(360.0) / 30.0;
+    let saturation = (number(saturation)? / 100.0).clamp(0.0, 1.0);
+    let lightness = (number(lightness)? / 100.0).clamp(0.0, 1.0);
+    // CSS Color 4 §7.1.
+    let channel = |n: f64| {
+        let k = (n + hue) % 12.0;
+        let a = saturation * lightness.min(1.0 - lightness);
+        unit(lightness - a * (k - 3.0).min(9.0 - k).clamp(-1.0, 1.0))
+    };
+    Some([channel(0.0)?, channel(8.0)?, channel(4.0)?, unit(alpha)?])
+}
+
 /// `fraction` (clamped to 0–1) as a 0–255 channel; `None` for NaN.
 fn unit(fraction: f64) -> Option<u8> {
     if fraction.is_nan() {
@@ -204,6 +248,30 @@ fn parse_hex(hex: &str) -> Option<Rgba> {
 mod tests {
     use super::*;
     use crate::serialize::html_tree::HtmlFragmentParser;
+
+    #[test]
+    fn one_colour_in_two_notations_is_the_same() {
+        for (a, b) in [
+            ("#f00", "rgb(255, 0, 0)"),
+            ("Red", "red"),
+            ("rgb(1,2,3)", "rgb(1, 2, 3)"),
+            // As Chrome copies them.
+            ("hsl(120, 100%, 25%)", "rgb(0, 128, 0)"),
+            ("hsl(210 40% 60% / 50%)", "rgba(112, 153, 194, 0.5)"),
+            ("chartreuse", "chartreuse"),
+        ] {
+            assert!(same_colour(a, b), "{a} {b}");
+        }
+        for (a, b) in [
+            ("#f00", "#f01"),
+            ("red", "blue"),
+            ("chartreuse", "tomato"),
+            ("hsl(120, 100%, 25%)", "hsl(121, 100%, 25%)"),
+            ("rgb(0,0,0)", "rgba(0,0,0,0.5)"),
+        ] {
+            assert!(!same_colour(a, b), "{a} {b}");
+        }
+    }
 
     fn forest(html: &str) -> Vec<ParsedNode> {
         HtmlFragmentParser::new(html).parse()

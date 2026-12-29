@@ -58,11 +58,15 @@ struct Harness {
 }
 
 fn mount(html_blocks: Node) -> Harness {
+    mount_with(Rc::new(Schema::starter_kit()), html_blocks)
+}
+
+/// [`mount`] with an editor over `schema`.
+fn mount_with(schema: Rc<Schema>, html_blocks: Node) -> Harness {
     let mock = Rc::new(RefCell::new(MockDomDocument::new()));
     let doc: Rc<RefCell<dyn DomDocument>> = mock.clone();
     let container_id = doc.borrow_mut().create_element("div");
     let container = NodeHandle::new(container_id, Rc::downgrade(&doc));
-    let schema = Rc::new(Schema::starter_kit());
     let handle = EditorHandle::new(
         container,
         Rc::downgrade(&doc),

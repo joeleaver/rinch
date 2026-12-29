@@ -9,7 +9,7 @@ use crate::handle::ScrollAlign;
 use crate::node_views::{Kept, Registry, Slot, Work};
 use rinch_core::dom::{CaretAffinity, DomDocument, GeneratedFlatRange, NodeFont, NodeHandle};
 use rinch_editor_core::decoration::DecorationSet;
-use rinch_editor_core::serialize::{mark_dom_tag, node_dom_tag};
+use rinch_editor_core::serialize::{mark_dom_tag, mark_span_attrs, node_dom_tag};
 use rinch_editor_core::transform::Mapping;
 use rinch_editor_core::{EditorState, EditorView, Mark, Node, Pos, Selection, ViewRequest};
 

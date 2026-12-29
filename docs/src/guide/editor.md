@@ -312,6 +312,21 @@ automatic insertion of required nodes. Required attrs (`link.href`, `image.src`,
 `heading.level`) are applied/enforced at the step boundary, so attr-aware round-trip
 is structural, not best-effort.
 
+**An app can add types of its own.** `Schema::starter_kit_builder()` is the starter kit
+before it is built; `.mark(name, spec)` adds a mark type, and
+`create_editor_with_schema(Rc::new(schema))` makes an editor over the result. A mark
+type's `MarkSpec::span` (`MarkSpecBuilder::span`) is a `MarkSpan`: `write` turns the
+mark's attributes into those of the `<span>` it is shown as, and `read` turns a
+`<span>`'s back into the mark's (ProseMirror's `toDOM` and `parseDOM`). The view, the
+HTML writer and the Markdown writer all use `write`
+(`serialize::mark_span_attrs(&mark)` calls it), so they agree; the HTML reader uses
+`read`, and drops a mark whose `read` leaves out a required attribute. A type that names
+itself in `excludes` is on a text once: adding it with other attributes replaces it. One
+with attributes that does not may be there several times (`MarkSpec::may_repeat`), as
+comments that overlap are.
+[Marks of your own](contenteditable.md#marks-of-your-own-inline-formatting-the-editor-does-not-have)
+has a complete example, and what happens to a document whose mark a schema lacks.
+
 **Node and mark types are interned per `Schema` instance, and compared by pointer.**
 `NodeType`/`MarkType` equality is `Rc::ptr_eq`, so two `Schema::starter_kit()` values
 mint two `bold` handles that are never equal — and a `Mark` carries its `MarkType`, so
@@ -572,6 +587,7 @@ syntax for:
 | `highlight` | `<mark>…</mark>`, `<mark style="background-color:C">…</mark>` | |
 | `text_color` | `<span style="color:C">…</span>` | |
 | `subscript`, `superscript` | `<sub>…</sub>`, `<sup>…</sup>` | |
+| an app's own mark with a `MarkSpan` | the `<span>` its `write` gives, `\|` and line breaks in a value as character references | not read back: the text is kept, the mark is not |
 | `link`, `image`, `code`, `hard_break` | Markdown syntax; a hard break is `<br>` at a textblock's end and in a heading | `<br>`, `<br/>` |
 | `table` | a GFM pipe table when it has one header row, no merged cells and one inline paragraph per cell; otherwise an HTML `<table>` block | |
 | `task_list` > `task_item` | GFM's `- [ ] …` / `- [x] …`; in a table written as HTML, `<ul data-type="taskList">` > `<li data-type="taskItem" data-checked="true">` | `[X]` |
@@ -653,7 +669,7 @@ lenient read would drop or degrade, naming it with a `Construct` (`InlineHtml`,
 `HtmlBlock`, `UnmatchedTag`, `Footnote`, `TaskList`, `UnsafeLink`, `UnsafeImage`,
 `UnsupportedMark`, `Nesting`, `Other`; the enum is `#[non_exhaustive]`) and its 1-based line.
 `MarkdownError::Invalid` carries a schema validation error. Strict accepts everything
-the writer writes (`strict_reads_everything_the_writer_writes` in the fuzz holds it to
+the writer writes, except the `<span>` of an app's own mark (`strict_reads_everything_the_writer_writes` in the fuzz holds it to
 that, losses included): a textblock of only hard breaks, written `<br>` alone on a line
 — which CommonMark reads as an HTML block — reads back as one. That block runs to the
 next blank line, so `<br>` with lines under it (`<br>\ntext`) is one block too: both

@@ -260,7 +260,12 @@ impl ResolvedPos {
             .iter()
             .filter(|m| {
                 m.typ.spec().inclusive
-                    || other.is_some_and(|o| o.marks().iter().any(|om| om.typ == m.typ))
+                    || other.is_some_and(|o| {
+                        let goes_on = |om: &Mark| {
+                            om.typ == m.typ && (!m.typ.spec().may_repeat() || om.attrs == m.attrs)
+                        };
+                        o.marks().iter().any(goes_on)
+                    })
             })
             .cloned()
             .collect()
@@ -272,9 +277,11 @@ impl ResolvedPos {
     /// typed over a bold word is bold, whatever stands before the word, and one
     /// typed over a whole link is not part of it.
     ///
-    /// "Goes on" asks for a mark of the same **type** after `end`, as
-    /// [`marks`](Self::marks) does at a seam, and for the reason given there
-    /// (ProseMirror asks for the same attrs too).
+    /// "Goes on" asks what [`marks`](Self::marks) asks at a seam: a mark of the same
+    /// **type** after `end`, for the reason given there (ProseMirror asks for the same
+    /// attrs too), and for a type that may repeat
+    /// ([`MarkSpec::may_repeat`](crate::MarkSpec::may_repeat)) that very mark, so text
+    /// typed over one comment right before another is in neither.
     ///
     /// `None` when no inline node starts the selection: the position is at its
     /// textblock's end, or outside any textblock. ProseMirror's callers type plain
@@ -287,7 +294,13 @@ impl ResolvedPos {
             .maybe_child(self.index(self.depth))
             .filter(|n| n.is_inline())?;
         let next = end.parent().content().maybe_child(end.index(end.depth));
-        let goes_on = |m: &Mark| next.is_some_and(|n| n.marks().iter().any(|nm| nm.typ == m.typ));
+        let goes_on = |m: &Mark| {
+            next.is_some_and(|n| {
+                n.marks().iter().any(|nm| {
+                    nm.typ == m.typ && (!m.typ.spec().may_repeat() || nm.attrs == m.attrs)
+                })
+            })
+        };
         let marks = first.marks().iter();
         Some(
             marks
@@ -417,6 +430,39 @@ mod tests {
         assert_eq!(d.resolve(Pos(3)).unwrap().marks(), vec![a]);
     }
 
+    /// The starter kit with a `comment` mark that may repeat, and comments 1 and 2.
+    fn two_comments() -> (Schema, Mark, Mark) {
+        use crate::schema::{AttrSpec, MarkSpec};
+        let spec = MarkSpec::builder("comment")
+            .attr("id", AttrSpec::required())
+            .inclusive(false)
+            .build();
+        let s = Schema::starter_kit_builder().mark("comment", spec).build();
+        let comment = |id: &str| {
+            let attrs = Attrs::from_iter([("id", crate::AttrValue::from(id))]);
+            Mark::new(s.mark_type("comment").unwrap().clone(), attrs)
+        };
+        let (one, two) = (comment("1"), comment("2"));
+        (s, one, two)
+    }
+
+    /// A mark that may repeat goes on only where that very mark does: at the seam of two
+    /// comments, one ends.
+    #[test]
+    fn at_the_seam_of_two_comments_the_first_ends() {
+        let (s, one, two) = two_comments();
+        let both = vec![one.clone(), two.clone()];
+        let d = doc(&s, vec![("ab", vec![one]), ("cd", both), ("ef", vec![two])]);
+        let ids = |pos: usize| -> Vec<String> {
+            let marks = d.resolve(Pos(pos)).unwrap().marks();
+            let id = |m: &Mark| m.attrs.get_str("id").unwrap().to_string();
+            marks.iter().map(id).collect()
+        };
+        assert_eq!(ids(3), ["1"], "1 goes on, 2 has not begun");
+        assert_eq!(ids(5), ["2"], "1 ends");
+        assert!(ids(7).is_empty());
+    }
+
     #[test]
     fn at_a_textblock_edge_a_link_is_not_reported() {
         let s = Schema::starter_kit();
@@ -469,5 +515,14 @@ mod tests {
         // Right against another link, as `marks` at that seam.
         let two = vec![("one", vec![a.clone()]), ("two", vec![link(&s, "b")])];
         assert_eq!(across(&doc(&s, two), 1, 4), Some(vec![a]));
+    }
+
+    /// As `marks` at that seam: another comment after the text is not this one going on.
+    #[test]
+    fn text_typed_over_a_comment_right_before_another_is_in_neither() {
+        let (s, one, two) = two_comments();
+        let d = doc(&s, vec![("ab", vec![one.clone()]), ("cd", vec![two])]);
+        assert_eq!(across(&d, 1, 3), Some(vec![]), "the whole of comment 1");
+        assert_eq!(across(&d, 1, 2), Some(vec![one]), "its first half");
     }
 }

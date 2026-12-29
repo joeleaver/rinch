@@ -194,7 +194,7 @@ pub(super) fn reconcile_text(
 ) -> Result<()> {
     let (old, old_marks) = read_text_data(txn, text)?;
     let mut target_marks = b.marks.clone();
-    target_marks.sort_by(|a, b| (a.start, a.end, &a.name).cmp(&(b.start, b.end, &b.name)));
+    target_marks.sort_by(SpanMark::order);
 
     let o: Vec<char> = old.chars().collect();
     let n: Vec<char> = b.text.chars().collect();
@@ -268,7 +268,7 @@ pub(super) fn reconcile_text(
     // Last to first, so each hunk's old offsets are still the stored text's.
     for hunk in hunks.iter().rev() {
         if inserts_after_non_inclusive(&o, &old_marks, &target_marks, per_char, hunk) {
-            splice_min_with_marks(txn, text, &o, &n, &target_marks, hunk);
+            splice_min_with_marks(txn, text, (&o, &old_marks), (&n, &target_marks), hunk);
         } else {
             splice_min(txn, text, &o, &n, hunk);
         }
@@ -492,17 +492,17 @@ fn reconcile_read_text(
     for m in target_marks {
         if m.start < m.end {
             let (start, end) = (now.stored[m.start], now.stored[m.end - 1] + 1);
-            push_mark_span(&mut target, &m.name, m.attrs.clone(), start, end);
+            push_mark_span(&mut target, &m.name, m.attrs.clone(), start..end, m.keyed);
         }
     }
     for m in current_marks.iter().filter(|m| m.name == ATOM_MARK) {
         for i in m.start..m.end {
             if now.hidden_atom[i] {
-                push_mark_span(&mut target, ATOM_MARK, m.attrs.clone(), i, i + 1);
+                push_mark_span(&mut target, ATOM_MARK, m.attrs.clone(), i..i + 1, false);
             }
         }
     }
-    target.sort_by(|a, b| (a.start, a.end, &a.name).cmp(&(b.start, b.end, &b.name)));
+    target.sort_by(SpanMark::order);
     if current_marks != target || inserts_an_atom(&target, &inserted) {
         resync_marks(
             txn,
