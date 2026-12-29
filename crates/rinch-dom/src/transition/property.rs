@@ -104,7 +104,7 @@ pub enum TransitionProperty {
 }
 
 /// All individual animatable properties (excluding All).
-const _ALL_ANIMATABLE: &[TransitionProperty] = &[
+pub(crate) const _ALL_ANIMATABLE: &[TransitionProperty] = &[
     TransitionProperty::Opacity,
     TransitionProperty::BackgroundColor,
     TransitionProperty::Color,

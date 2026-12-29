@@ -257,7 +257,17 @@ impl RinchDocument {
                 (animated, Some(Box::new(base)))
             }
         };
-        self.tree.nodes[node_id].base_style = base_style;
+        let cascaded_with_samples = base_style.is_some();
+        let before = std::mem::replace(&mut self.tree.nodes[node_id].base_style, base_style);
+        if cascaded_with_samples || before.is_some() {
+            // The first cascade before a sync replaces the style that sync
+            // compares against (#3919).
+            self.tree
+                .animations
+                .before_change
+                .entry(node_id)
+                .or_insert_with(|| before.map(|b| b.style));
+        }
 
         // Store the computed style in the node's ElementData
         {

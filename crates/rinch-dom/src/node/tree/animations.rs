@@ -4,7 +4,9 @@ use crate::animation::types::ActiveAnimation;
 use crate::node::RawNodeId;
 use crate::transition::ActiveTransition;
 use crate::transition::TransitionProperty;
+use servo_arc::Arc as ServoArc;
 use std::collections::HashMap;
+use style::properties::ComputedValues;
 
 /// Running CSS transitions and animations, and the nodes they restyle.
 ///
@@ -69,6 +71,12 @@ pub struct Animations {
     /// so the frame that starts a transition already hands its start value
     /// down, and every tick's value reaches what inherits it.
     pub animated_recascade: Vec<RawNodeId>,
+    /// What the rules alone gave each node before the cascade a sync is about
+    /// to apply, for a node cascaded with samples (`Node::base_style`) then or
+    /// now: the style its transitions compare against (#3919). `None` for one
+    /// that had no samples before, whose `computed_style` is that style. Empty
+    /// between frames, and for a node without samples.
+    pub(crate) before_change: HashMap<RawNodeId, Option<ServoArc<ComputedValues>>>,
     /// The nodes whose samples the last tick wrote (or whose animation it
     /// ended): those it judged would be drawn differently (#3318). The rest
     /// kept the frame on screen, so what follows a tick — the text-measure
@@ -107,6 +115,7 @@ impl Animations {
             ended_animations: Vec::new(),
             transitions_enabled: false,
             animated_recascade: Vec::new(),
+            before_change: HashMap::new(),
             ticked: Vec::new(),
             next_tick_due_ms: None,
             transitions_ticked: Vec::new(),
