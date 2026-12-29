@@ -84,100 +84,106 @@ fn a_caret_among_deleted_words_stays_in_its_paragraph() {
     }
 }
 
-/// The other side of it: a half that did move is followed though the peer typed at both
-/// its ends and in it.
+/// Where the peer changed the half it split off as well, nothing shows that it is that half:
+/// the caret stays in its own paragraph, where the half was.
 #[test]
-fn a_caret_in_a_moved_half_stays_through_edits_of_that_half() {
+fn a_caret_in_a_half_that_was_moved_and_changed_stays_in_its_paragraph() {
     let (mut me, mut them) = paragraphs(&["The tide turns twice a day, and Ada wrote", "last"]);
     me.put_caret_after("and Ada");
     them.put_caret_after("twice a day,");
     them.enter();
-    them.type_text("Later");
-    them.type_after("Ada wr", "r");
-    them.type_after("ote", " it");
+    them.type_after("Ada wrote", " it");
     me.takes_all_of(&mut them);
     me.type_text("X");
-    let half = "Later and AdaX wrrote it";
-    assert_eq!(me.texts(), ["The tide turns twice a day,", half, "last"]);
+    let texts = ["The tide turns twice a day,X", " and Ada wrote it", "last"];
+    assert_eq!(me.texts(), texts);
 }
 
-/// A peer deletes the paragraph one end of my selection is in, with rules around it: the
-/// end stays in text, and typing over the selection takes no rule it did not hold.
+/// One character, or a word, deleted at my caret and typed in other paragraphs: a peer
+/// proofreading. `three` puts it in two others, with a paragraph between.
 #[test]
-fn a_selection_into_a_deleted_paragraph_beside_a_rule_ends_in_text() {
-    // The blocks (a dash is a rule), the two ends of the selection, and the blocks once an
-    // X is typed over it.
-    type Case = (
-        &'static [&'static str],
-        &'static str,
-        &'static str,
-        &'static [&'static str],
-    );
-    let cases: [Case; 5] = [
+fn what_is_deleted_at_the_caret_and_typed_elsewhere_does_not_take_it() {
+    for (a, gone, b, c, typed, d) in [
+        ("I like apple", "s", " and pears", "Two egg", "s", " please"),
+        ("Well", ",", " I think so", "Yes", ",", " that is right"),
+        ("Send it", " ", "now", "Milk and", " ", "bread"),
+        ("Send it to", " the", " office", "Ask", " the", " others"),
+        ("Send it to", " the", "", "Ask", " the", ""),
+        ("Nice", "\u{1F44D}", " work", "Good", "\u{1F44D}", " job"),
+        ("caf", "e\u{301}", " au lait", "th", "e\u{301}", " vert"),
+        ("cafe", "\u{301}", " au lait", "the", "\u{301}", " vert"),
         (
-            &["one two", "gone", "-", "last"],
-            "one",
-            "go",
-            &["oneX", "-", "last!"],
+            "It is a very",
+            " very",
+            " good idea",
+            "This is",
+            " very",
+            " long",
         ),
-        (
-            &["one", "-", "gone", "two", "last"],
-            "go",
-            "tw",
-            &["one", "-", "Xo", "last!"],
-        ),
-        (
-            &["one two", "-", "gone", "-", "last"],
-            "one",
-            "go",
-            &["oneX", "-", "-", "last!"],
-        ),
-        (
-            &["one", "-", "gone", "-", "two", "last"],
-            "go",
-            "tw",
-            &["one", "-", "-", "Xo", "last!"],
-        ),
-        // A selection wholly in what is gone.
-        (
-            &["-", "gone", "-", "last"],
-            "g",
-            "go",
-            &["-", "-", "Xlast!"],
-        ),
-    ];
-    for (texts, from, to, want) in cases {
-        for backwards in [false, true] {
-            let (mut me, mut them) = pair(|s| {
-                let block = |t: &&str| match *t {
-                    "-" => s.branch("horizontal_rule", Fragment::empty()).unwrap(),
-                    text => para(s, text),
-                };
-                texts.iter().map(block).collect()
-            });
-            let (from, to) = (me.after(from), me.after(to));
-            let (anchor, head) = if backwards { (to, from) } else { (from, to) };
-            me.select(anchor, head);
-            let end = them.after("gone");
-            them.edit(|tr| {
-                tr.delete(end - 5, end + 1).unwrap();
-            });
-            them.type_after("last", "!");
-            me.takes_all_of(&mut them);
-            let now = &me.state.selection;
-            for end in [now.anchor(), now.head()] {
-                let at = me.state.doc.resolve(end).unwrap();
-                assert!(at.parent().is_textblock(), "{texts:?}: {now:?}");
+    ] {
+        for three in [false, true] {
+            let (mine, other) = (format!("{a}{gone}{b}"), format!("{c}{d}"));
+            let texts: &[&str] = match three {
+                true => &[&mine, "between", &other, "more", &other],
+                false => &[&mine, &other],
+            };
+            let (mut me, mut them) = paragraphs(texts);
+            let (from, len) = (1 + a.chars().count(), gone.chars().count());
+            me.select(from + len, from + len);
+            them.cut(from, from + len);
+            for (start, text) in blocks(&them.state.doc).iter().rev() {
+                if *text == other {
+                    let at = start + c.chars().count();
+                    them.select(at, at);
+                    them.type_text(typed);
+                }
             }
+            me.takes_all_of(&mut them);
             me.type_text("X");
-            let doc = &me.state.doc;
-            let left: Vec<String> = (0..doc.child_count())
-                .map(|i| match doc.child(i) {
-                    rule if rule.is_leaf() => "-".to_string(),
-                    block => block.child(0).text().unwrap().to_string(),
-                })
-                .collect();
-            assert_eq!(left, want, "{texts:?} backwards {backwards}");
+            // Between " the" and " office" either space may be the one that went.
+            let past = b.chars().next().filter(|c| gone.starts_with(*c));
+            let other_side = past.map(|c| format!("{a}{c}X{}", &b[c.len_utf8()..]));
+            let now = me.texts()[0].clone();
+            let beside = now == format!("{a}X{b}") || Some(&now) == other_side.as_ref();
+            assert!(beside, "{texts:?}: {now}");
         }
+    }
+}
+
+/// A letter that ends my paragraph is deleted, and a new paragraph below starts with it.
+#[test]
+fn a_new_paragraph_that_starts_with_the_deleted_text_does_not_take_the_caret() {
+    for (gone, typed) in [("s", "so be it"), (" the", " the box"), (" the", "in the")] {
+        let mine = format!("Send it to{gone}");
+        let (mut me, mut them) = paragraphs(&[&mine, "last"]);
+        me.put_caret_after(&mine);
+        let end = them.after(&mine);
+        them.cut(end - gone.len(), end);
+        them.enter();
+        them.type_text(typed);
+        me.takes_all_of(&mut them);
+        me.type_text("X");
+        assert_eq!(me.texts(), ["Send it toX", typed, "last"]);
+    }
+}
+
+/// My paragraph is deleted and a character of it typed elsewhere: the caret goes where the
+/// text rule has it, not to that character.
+#[test]
+fn a_caret_whose_block_is_gone_does_not_follow_a_character() {
+    for typed in ["s", ".", " milk"] {
+        let texts = ["first", "Buy eggs and milk.", "next", "Two apple", "last"];
+        let (mut me, mut them) = paragraphs(&texts);
+        me.put_caret_after(if typed == "s" { "eggs" } else { "milk." });
+        let end = them.after("milk.");
+        them.cut(end - 19, end + 1);
+        them.type_after("apple", typed);
+        me.takes_all_of(&mut them);
+        me.type_text("X");
+        assert!(
+            !me.texts()[2].contains('X') || typed == "s",
+            "{:?}",
+            me.texts()
+        );
     }
 }

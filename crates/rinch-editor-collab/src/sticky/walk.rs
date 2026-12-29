@@ -55,7 +55,7 @@ pub(super) fn model_node_at<'a>(
 }
 
 /// The content ranges of every textblock of `doc`, in document order.
-pub(super) fn textblock_ranges(doc: &Node) -> Vec<(usize, usize)> {
+pub(crate) fn textblock_ranges(doc: &Node) -> Vec<(usize, usize)> {
     fn collect(node: &Node, start: usize, out: &mut Vec<(usize, usize)>) {
         let mut pos = start;
         for i in 0..node.child_count() {

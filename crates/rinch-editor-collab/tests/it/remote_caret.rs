@@ -6,12 +6,16 @@
 //! sentence was typed into the peer's paragraph. Two exchanges a second apart are enough:
 //! the peer types, presses Enter, types on, and all of it arrives at once.
 
+mod differential;
 mod left_alone;
+mod ranges;
+mod splits_and_joins;
 
 use std::rc::Rc;
 
 use rinch_editor_collab::testing::{session_from_bytes_with_client_id, session_with_client_id};
 use rinch_editor_collab::{CollabPlugin, CollabSession};
+use rinch_editor_core::serialize::slice_from_html;
 use rinch_editor_core::{
     EditorState, Fragment, Node, Plugin, Pos, Schema, Selection, Transaction, default_plugins,
 };
@@ -58,6 +62,16 @@ fn pair(blocks: impl Fn(&Schema) -> Vec<Node>) -> (Peer, Peer) {
         session,
     };
     (me, them)
+}
+
+/// Two editors of the document `html` reads as.
+fn from_html(html: &str) -> (Peer, Peer) {
+    pair(|s| {
+        let content = slice_from_html(s, html).unwrap().content.clone();
+        (0..content.child_count())
+            .map(|i| content.child(i).clone())
+            .collect()
+    })
 }
 
 fn paragraphs(texts: &[&str]) -> (Peer, Peer) {
@@ -130,6 +144,15 @@ impl Peer {
     fn type_after(&mut self, place: &str, text: &str) {
         self.put_caret_after(place);
         self.type_text(text);
+    }
+
+    /// Delete `from..to` and leave the caret there.
+    fn cut(&mut self, from: usize, to: usize) {
+        self.edit(|tr| {
+            tr.delete(from, to).unwrap();
+            let caret = Selection::near(tr.doc(), Pos(from), 1);
+            tr.set_selection(caret);
+        });
     }
 
     fn enter(&mut self) {
@@ -334,280 +357,4 @@ fn a_sentence_typed_among_a_peers_edits_stays_whole() {
             me.texts()
         );
     }
-}
-
-/// What the caret's paragraphs read once a peer pressed Enter after `split` in `text`
-/// and `X` was typed at a caret after `caret`, `below` standing under them.
-fn split_and_type(text: &str, caret: &str, split: &str, below: &[&str]) -> Vec<String> {
-    let mut blocks = vec![text];
-    blocks.extend(below);
-    let (mut me, mut them) = paragraphs(&blocks);
-    me.put_caret_after(caret);
-    them.put_caret_after(split);
-    them.enter();
-    me.takes_all_of(&mut them);
-    me.type_text("X");
-    let mut texts = me.texts();
-    texts.truncate(2);
-    texts
-}
-
-/// The projection writes the shorter half of a split anew, so the caret's character is
-/// another one in the CRDT.
-#[test]
-fn a_caret_in_the_half_of_a_split_written_anew_stays_with_its_character() {
-    const TEXT: &str = "one two three four";
-    for below in [&[][..], &["last"][..]] {
-        let split = |caret, at| split_and_type(TEXT, caret, at, below);
-        // The tail is the shorter half.
-        assert_eq!(split("four", "three"), ["one two three", " fourX"]);
-        assert_eq!(split("fo", "three"), ["one two three", " foXur"]);
-        assert_eq!(split("four", "fou"), ["one two three fou", "rX"]);
-        assert_eq!(split("three", "three"), ["one two threeX", " four"]);
-        assert_eq!(split("two", "three"), ["one twoX three", " four"]);
-        // The head is.
-        assert_eq!(split("one", "one two"), ["oneX two", " three four"]);
-        assert_eq!(split("", "one"), ["Xone", " two three four"]);
-        assert_eq!(split("o", "o"), ["oX", "ne two three four"]);
-        assert_eq!(split("one", "one"), ["oneX", " two three four"]);
-        assert_eq!(split("four", "one"), ["one", " two three fourX"]);
-    }
-}
-
-#[test]
-fn a_caret_after_an_emoji_that_moved_stays_after_it() {
-    let texts = split_and_type("one two \u{1f600}\u{1f680} ab", "\u{1f680}", "two", &[]);
-    assert_eq!(texts, ["one two", " \u{1f600}\u{1f680}X ab"]);
-}
-
-#[test]
-fn a_caret_in_a_moved_half_stays_through_several_changes_in_one_update() {
-    let (mut me, mut them) = paragraphs(&["first", "one two three four", "last"]);
-    me.put_caret_after("four");
-    them.type_after("one", " and");
-    them.put_caret_after("three");
-    them.enter();
-    them.type_text("so");
-    them.type_after("last", " of all");
-    them.enter();
-    them.type_text("more");
-    them.type_after("first", "!");
-    me.takes_all_of(&mut them);
-    me.type_text("X");
-    let want = [
-        "first!",
-        "one and two three",
-        "so fourX",
-        "last of all",
-        "more",
-    ];
-    assert_eq!(me.texts(), want);
-}
-
-/// One paragraph, changed on both sides of the caret.
-#[test]
-fn a_caret_between_two_changes_of_its_paragraph_stays_between_them() {
-    let (mut me, mut them) = paragraphs(&["one two three four"]);
-    me.put_caret_after("two");
-    them.type_after("one", "!");
-    them.type_after("three", "!");
-    me.takes_all_of(&mut them);
-    me.type_text("X");
-    assert_eq!(me.texts(), ["one! twoX three! four"]);
-}
-
-#[test]
-fn a_caret_in_a_line_joined_to_the_one_above_goes_with_its_text() {
-    for (line, caret) in [("the tail", "the ta"), ("ab", "a"), ("ab", "ab")] {
-        let (mut me, mut them) = paragraphs(&["one two three", line, "last"]);
-        me.put_caret_after(caret);
-        let (start, _) = blocks(&them.state.doc)[1];
-        them.edit(|tr| {
-            tr.delete(start - 2, start).unwrap();
-        });
-        them.type_after("last", "!");
-        me.takes_all_of(&mut them);
-        me.type_text("X");
-        let typed = format!("one two three{caret}X{}", &line[caret.len()..]);
-        assert_eq!(me.texts(), [typed.as_str(), "last!"]);
-    }
-}
-
-/// The two ends of a selection land in the two halves.
-#[test]
-fn a_selection_split_by_a_peer_keeps_both_its_ends() {
-    for backwards in [false, true] {
-        for text in ["one two three four", "one two three four five six seven"] {
-            let (mut me, mut them) = paragraphs(&[text]);
-            let ends = |peer: &Peer| {
-                let (from, to) = (peer.after("two "), peer.after("fou"));
-                if backwards { (to, from) } else { (from, to) }
-            };
-            let (anchor, head) = ends(&me);
-            me.select(anchor, head);
-            them.put_caret_after("three");
-            them.enter();
-            me.takes_all_of(&mut them);
-            let now = &me.state.selection;
-            assert_eq!((now.anchor().0, now.head().0), ends(&me), "{text}");
-        }
-    }
-}
-
-/// Text a peer deleted is not looked for in what it wrote elsewhere, however alike.
-#[test]
-fn a_caret_whose_character_was_deleted_stays_where_that_was() {
-    let (mut me, mut them) = paragraphs(&["one two t", "last"]);
-    me.put_caret_after("two t");
-    let end = them.after("two t");
-    them.edit(|tr| {
-        tr.delete(end - 1, end).unwrap();
-    });
-    them.put_caret_after("two ");
-    them.enter();
-    them.type_text("the box is at");
-    me.takes_all_of(&mut them);
-    me.type_text("X");
-    assert_eq!(me.texts(), ["one two X", "the box is at", "last"]);
-}
-
-/// Not at the end of all that changed: at the start of what followed the block.
-#[test]
-fn a_caret_whose_block_a_peer_deleted_among_other_changes_lands_where_it_was() {
-    for (gone, want) in [
-        (0, ["Xsecond", "third", "last!"]),
-        (1, ["first", "Xthird", "last!"]),
-    ] {
-        let (mut me, mut them) = paragraphs(&["first", "second", "third", "last"]);
-        let (start, text) = blocks(&me.state.doc)[gone].clone();
-        me.select(start + 2, start + 2);
-        them.edit(|tr| {
-            tr.delete(start - 1, start + text.len() + 1).unwrap();
-        });
-        them.type_after("last", "!");
-        me.takes_all_of(&mut them);
-        me.type_text("X");
-        assert_eq!(me.texts(), want);
-    }
-}
-
-/// Every character of the document is another, so where the caret's is can be looked up:
-/// a peer splits, joins, types and deletes at random, several times an update, and each
-/// end of the selection stays beside its character wherever that is moved with some of
-/// the text around it.
-#[test]
-fn an_end_stays_beside_its_character_through_random_changes() {
-    let mut checked = 0;
-    for seed in 1..=150u64 {
-        let mut x = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
-        let mut roll = move |n: usize| {
-            x ^= x << 13;
-            x ^= x >> 7;
-            x ^= x << 17;
-            (x % n as u64) as usize
-        };
-        let mut next = 0x4E00u32;
-        let mut fresh = |n: usize| -> String {
-            (0..n)
-                .map(|_| {
-                    next += 1;
-                    char::from_u32(next).unwrap()
-                })
-                .collect()
-        };
-        let texts: Vec<String> = (0..4).map(|_| fresh(14)).collect();
-        let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
-        let (mut me, mut them) = paragraphs(&texts);
-        for round in 0..12 {
-            let old = blocks(&me.state.doc);
-            let mut place = || {
-                let (start, text) = &old[roll(old.len())];
-                start + roll(text.chars().count() + 1)
-            };
-            let (anchor, head) = (place(), place());
-            let (anchor, head) = if round % 2 == 0 {
-                (head, head)
-            } else {
-                (anchor, head)
-            };
-            me.select(anchor, head);
-            for _ in 0..1 + roll(4) {
-                let held = blocks(&them.state.doc);
-                let at = roll(held.len());
-                let (start, text) = held[at].clone();
-                let len = text.chars().count();
-                let place = start + roll(len + 1);
-                match roll(4) {
-                    0 => {
-                        them.select(place, place);
-                        them.enter();
-                    }
-                    1 if at > 0 => them.edit(|tr| {
-                        tr.delete(start - 2, start).unwrap();
-                    }),
-                    2 if len > 0 => {
-                        let from = start + roll(len);
-                        let to = (from + 1 + roll(3)).min(start + len);
-                        them.edit(|tr| {
-                            tr.delete(from, to).unwrap();
-                        });
-                    }
-                    _ => {
-                        them.select(place, place);
-                        them.type_text(&fresh(1 + roll(6)));
-                    }
-                }
-            }
-            me.takes_all_of(&mut them);
-            assert_eq!(me.texts(), them.texts());
-            let new = blocks(&me.state.doc);
-            let now = (me.state.selection.anchor().0, me.state.selection.head().0);
-            for (was, is, other) in [(anchor, now.0, head), (head, now.1, anchor)] {
-                if let Some(want) = expected(&old, &new, was, was >= other) {
-                    checked += 1;
-                    // In a paragraph alone in changing, what is typed right at the start of
-                    // a selection goes in it, as the text rule has it.
-                    let before = expected(&old, &new, was, true);
-                    if was < other && Some(is) == before {
-                        continue;
-                    }
-                    assert_eq!(
-                        is, want,
-                        "seed {seed} round {round}: {was} of {old:?} in {new:?}"
-                    );
-                }
-            }
-        }
-    }
-    assert!(
-        checked > 1500,
-        "only {checked} ends had a place to be checked at"
-    );
-}
-
-/// Where the end at `pos` of `old` is in `new`, every character being another: beside the
-/// character before it (`after_its_char`) or after it. `None` when that one is gone, or
-/// fewer than four of the characters on either side are still there in a row.
-fn expected(
-    old: &[(usize, String)],
-    new: &[(usize, String)],
-    pos: usize,
-    after_its_char: bool,
-) -> Option<usize> {
-    let (start, text) = old.iter().rev().find(|b| b.0 <= pos)?;
-    let text: Vec<char> = text.chars().collect();
-    let offset = pos - start;
-    let after_its_char = offset > 0 && (after_its_char || offset == text.len());
-    let char = *text.get(offset - usize::from(after_its_char))?;
-    let (start, now, at) = new.iter().find_map(|(start, now)| {
-        let now: Vec<char> = now.chars().collect();
-        let at = now.iter().position(|c| *c == char)? + usize::from(after_its_char);
-        Some((start, now, at))
-    })?;
-    let before = text[..offset].iter().rev().zip(now[..at].iter().rev());
-    let after = text[offset..].iter().zip(&now[at..]);
-    let kept =
-        before.take_while(|(a, b)| a == b).count() + after.take_while(|(a, b)| a == b).count();
-    // The start of a text is held as such: what is typed there goes after the caret.
-    (kept >= 4 && offset > 0).then_some(start + at)
 }

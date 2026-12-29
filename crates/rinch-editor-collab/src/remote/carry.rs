@@ -145,7 +145,7 @@ pub(super) fn carried_position(
 /// keeps its place when a peer types in that paragraph — the remote change replaces
 /// the whole top-level quote, and the step mapping alone would carry the caret to its
 /// end. Anything else (a block that changed kind) is `None`.
-fn carried_into(
+pub(super) fn carried_into(
     old_block: &Node,
     new_block: &Node,
     old_at: usize,

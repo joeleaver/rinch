@@ -84,42 +84,45 @@ in), except that where the live selection is re-anchored to the nearest valid pl
 anchor answers `None`: its block was removed, split, joined or changed kind (the changed
 run has a different block count before and after), and "nearby" would be a guess. It used
 to die on every remote change. Pins: `rinch-editor-view/tests/it/review_1433.rs` `collab::c1`
-to `c5`.
-
-**A live selection the text cannot carry is carried by the CRDT** (#3890). `carried_position`
-knows where an end belongs while one block changed for one and the character before it is in
-the text the two share (`text_tells`). For the rest (a split, a join, several blocks changed in one
-update, changes on both sides of a caret) `integrate_remote` holds each end before the
-update is applied (`remote/held.rs`, `HeldEnds`): a sticky index with its block trailer, the
-CRDT id of the character the end keeps to (the one before a caret; the one inside for a
-range), and up to 16 characters on either side. Afterwards the sticky index is the answer if
-that character is still there. It often is not, since a split or a join writes the shorter
-half anew (#1850, below), and the sticky index then answers the split point; so the held
-characters are looked for in the changed blocks (`remote/moved.rs`, `moved_to`).
-
-What decides is two whole runs, not a few equal characters (" the" is in most sentences): the
-text **deleted** around the end, and the text the update **inserted** around the place (`ID.clock`
-past the state vector from before). The same from end to end is a move anywhere. Less counts
-only where something moves text: into a block the update inserted, or from a block that is gone,
-the match reaches an end of both runs or most of the two is the same text (the peer typed at the
-piece or in it); within the end's own block, only most of a longer text. `was_moved` has the exact
-rules. Weaker evidence leaves the caret to the text rule, or where its text was deleted: not
-following is a smaller fault than jumping into another paragraph.
-
-An end whose block was deleted goes into the text right after its place, or else right before it;
-between two leaf blocks (a rule, an embed) it goes to the nearest text towards the selection's
-other end, so a range takes in no rule it did not hold (`text_near`). Both ends are checked to be
-in a textblock before the selection is set.
-
-Limits: nothing is held in a table; a caret in a moved piece of which little is left, or that is
-mostly new text, goes to the split point; and a text a peer deleted and retyped whole elsewhere in
-the same update is followed. Pins: `rinch-editor-collab/tests/it/remote_caret.rs` and, for where
-it must not go, `remote_caret/left_alone.rs`.
-
-This is
+to `c5`. This is
 what makes the asynchronous Ctrl+V (#149) land in the right place — desktop's
 `dispatch_editor_paste` anchors, reads the clipboard off-thread, then inserts at the
 anchor.
+
+**The live caret in a peer's update** (#3890). The text rule (`carried_position`) pairs the changed
+blocks by index, which an update that adds, removes, splits or joins a block breaks. So a session
+holds the two characters beside each end, its block and the block's two edge characters by their
+CRDT ids before the update is applied (`remote/held.rs`, `HeldEnds`), and a caret goes, in order:
+
+1. beside the character before it, if the CRDT still has it;
+2. with that character if a split or a join moved it. The projection writes the shorter half of a
+   split, and a joined or retyped block, anew (#1850, below), which leaves a shape: **split**, the
+   next (or previous) textblock is one the update inserted, the text it was written with is exactly
+   the end (or start) of the old text, and that is gone from here to its edge; **join or retype**,
+   the block is gone, and its whole text is the text of a new block at its place, or stands at the
+   near end of the block it was next to, whose own text is whole;
+3. beside the character after it;
+4. where the text rule puts it in its own block, paired by CRDT id instead of by index, if the
+   block's first or last character is still there (its text can be reused for another paragraph);
+5. with its block gone or reused, or nothing held: where the text rule and the step mapping alone put it.
+
+Equal letters are never looked for: they only confirm shape 2. Where one block changed and the text
+rule is no guess (`text_tells`) the CRDT is not asked.
+
+A **range** is decided with both ends together (`Carried::range`): each must be beside a character it
+was beside (1 to 3; the earlier end keeps to the character after it) or outside the change, in the
+same order as before, both in one table cell or in none, and with nothing between them that was not
+selected (`adds`), unless one paragraph is all that changed. Otherwise it is the caret at its head.
+It never turns round or takes in a rule, a table or text that was not selected.
+
+Limits: nothing is held in a table. A caret is not followed, and stays at the split point in its own
+paragraph, when the moved half was changed in the same update too, or split again, or typed on at its
+end, or something stands between the halves: the ids cannot tell those from a new paragraph that has
+the same letters. There the text rule, pairing by index, is sometimes luckier (3 of 48,010 random
+carets, against 7,273 the other way). A caret whose
+paragraph was deleted goes to the end of what changed, as without a session. Text cut and pasted
+elsewhere is not followed. Pins: `rinch-editor-collab/tests/it/remote_caret.rs` and the files in
+`remote_caret/`; `differential.rs` there compares with the text rule through random edits.
 
 **Seeing and rewriting a paste: `Plugin::handle_paste(&self, &EditorState, &PasteContent) -> Option<Transaction>`.** Every paste the platform reports as a paste event goes through `EditorHandle::paste(&PasteContent { text, html })`: desktop's Ctrl+V, Ctrl+Shift+V and context-menu Paste (`apply_paste_at_anchor`, at the anchor, in `app/editor_paste.rs`) and the web's `paste` event (`on_paste`, `editor_input/clipboard.rs`). A mobile keyboard's clipboard chip inserts text directly (`insert_text` / `beforeinput insertText`) and does **not** reach the hook. It asks `EditorState::handle_paste`, which offers the paste to each plugin in order; the first `Some` is dispatched as the paste (one transaction, so one undo step; `input: true`, so it scrolls; `commit`, so read-only refuses it and collaboration records it), and a claim that is refused does **not** fall through. No claim: html (`replace_selection_with_html`), else text; in a `NodeSpec::code` textblock the text flavour whenever there is one, verbatim. An empty paste asks no one; an image-only paste never reaches the hook (desktop's `RichPaste::Image`, the web's image-file branch). Desktop reads the text beside an html answer in the **same** clipboard job (`rinch_clipboard::paste_rich_with_text_async`), so a plugin sees both flavours on both platforms: a copied link's html is an `<a>` whose text may be a title, and the text is how a plugin tells a pasted URL. The web keeps its order html → image file → text: a bitmap with no html goes in as an image, as desktop's probe orders it. `set_paste_interceptor` still skips editor pastes; this is the editor's hook. Pins: `rinch-editor-core/tests/it/paste_hook.rs`, `rinch-editor-view/tests/it/paste_hook.rs`, `rinch/tests/main_thread/editor_paste_hook.rs` (a real Ctrl+V through the clipboard worker; its own process because the completion needs a registered main thread), `rinch-web/tests/it/editor/editor_paste_hook.rs`.
 

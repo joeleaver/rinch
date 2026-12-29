@@ -98,7 +98,9 @@
 use crate::table::{cell_maps, is_table_map};
 
 use yrs::updates::encoder::Encode;
-use yrs::{ArrayRef, Assoc, ID, IndexedSequence, MapRef, ReadTxn, StickyIndex, TextRef, Transact};
+use yrs::{
+    Array, ArrayRef, Assoc, IndexedSequence, MapRef, Out, ReadTxn, StickyIndex, TextRef, Transact,
+};
 
 use rinch_editor_core::{Node, Pos, ResolvedPos, Schema};
 
@@ -110,6 +112,8 @@ mod locate;
 #[cfg(test)]
 mod tests;
 mod walk;
+
+pub(crate) use walk::textblock_ranges;
 
 use format::{
     TRAILER_MAGIC, TRAILER_VERSION, decode_yrs_index, fnv1a, parse_anchor, write_uvarint,
@@ -321,7 +325,16 @@ impl CollabDoc {
             let model_node = rp.node(depth + 1);
             let map = match level {
                 Level::List(list) => {
-                    let (map, raw) = visible_child_at(txn, &list, index)?;
+                    // As many children as the model shows: none is void, and only the
+                    // one asked for is read.
+                    let (map, raw) = if list.len(txn) as usize == rp.node(depth).child_count() {
+                        let Out::YMap(map) = list.get(txn, index as u32)? else {
+                            return None;
+                        };
+                        (map, index as u32)
+                    } else {
+                        visible_child_at(txn, &list, index)?
+                    };
                     if trailer {
                         entries.push(list.sticky_index(txn, raw, Assoc::After)?);
                     }
@@ -350,18 +363,6 @@ impl CollabDoc {
             };
         }
         Some((text?, entries))
-    }
-
-    /// The CRDT identity of the character that starts at `pos` of `doc`, the model
-    /// document this CRDT projects. `None` where no character does (the end of a text, a
-    /// position outside every textblock) or [`Self::sticky_index`] answers none.
-    pub(crate) fn char_id(&self, doc: &Node, pos: Pos) -> Option<ID> {
-        let at = doc.resolve(pos).ok()?;
-        if at.parent_offset() >= at.parent().content_size() {
-            return None;
-        }
-        let bytes = self.sticky_index(doc, pos)?;
-        decode_yrs_index(&bytes)?.0.id().copied()
     }
 
     /// Where the sticky index `bytes` (from [`Self::sticky_index`], on this replica or
