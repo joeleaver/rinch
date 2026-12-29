@@ -435,7 +435,12 @@ pub(super) fn extend_with_child<const UNROUNDED: bool>(
     // `content_extents`). Not for an `absolute` box: it has no in-flow area.
     let mut offset = (0.0, 0.0);
     if cs.position != PositionValue::Absolute {
-        if matches!(cs.position, PositionValue::Relative | PositionValue::Sticky) {
+        if let Some(inline) = atomic_line(tree, child) {
+            // Its line's offset, the one its `layout` was moved by (#3956).
+            offset = inline
+                .own_box_offset(child.id)
+                .map_or((0.0, 0.0), |(dx, dy)| (dx as f64, dy as f64));
+        } else if matches!(cs.position, PositionValue::Relative | PositionValue::Sticky) {
             // Taffy lays a `relative` (and a `sticky`, which it is handed as
             // one) box out at its offset position; `left` wins over `right`
             // and `top` over `bottom`, percentages of the content box.
@@ -522,6 +527,9 @@ pub(super) fn extend_with_child<const UNROUNDED: bool>(
     // padding — so it comes off here.
     let transformed = child.has_applied_transform();
     if cs.position == PositionValue::Absolute || transformed || offset != (0.0, 0.0) {
+        // An atomic inline's place is from its IFC root's content origin.
+        let (ox, oy) = crate::paint::ifc_content_box_offset(tree, child);
+        let (x, y) = (x + ox as f64, y + oy as f64);
         let drawn = kurbo::Rect::new(x, y, x + w, y + h);
         let drawn = if transformed {
             frame.transforms.set(true);
@@ -548,6 +556,18 @@ pub(super) fn extend_with_child<const UNROUNDED: bool>(
             reach.left = reach.left.min(x + inline.layout.lines_left());
         }
     }
+}
+
+/// The lines that place `child`, when it is an atomic inline an inline
+/// formatting context lays out.
+fn atomic_line<'a>(
+    tree: &'a NodeTree,
+    child: &crate::node::Node,
+) -> Option<&'a crate::node::InlineLayout> {
+    if !child.display_mode.is_atomic_inline() {
+        return None;
+    }
+    tree.get_live(child.ifc_root?)?.text_layout.as_deref()
 }
 
 /// A box's layout rect `(x, y, width, height)` in its parent's frame, as

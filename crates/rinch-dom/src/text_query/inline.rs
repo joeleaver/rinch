@@ -230,8 +230,8 @@ pub fn glyph_cluster_in_inline(
 }
 
 /// [`inline_box_at_point`] over an IFC root's lines, each box where it is
-/// drawn: moved by the relative inline elements around it (#2346, #2404),
-/// on its line moved with it. `get` looks a node up.
+/// drawn: moved by the relative inline elements around it (#2346, #2404) and
+/// by its own offset (#3956), on its line moved with it. `get` looks a node up.
 pub fn inline_box_in_inline<'a>(
     inline: &crate::node::InlineLayout,
     x: f32,

@@ -5,7 +5,10 @@ use super::caret::caret_x;
 use super::*;
 
 mod images;
+mod inline;
 pub(crate) use images::selected_image_stretch;
+pub(crate) use inline::text_selection_rects_for_inline;
+pub use inline::{selection_rects_for_inline, selection_rects_with_boxes_for_inline};
 
 /// Selection rectangles `(x, y, width, height)` (layout-local) covering the
 /// byte range `[a, b)` in `layout`: one rect per visual piece of the range on
@@ -70,135 +73,6 @@ pub(crate) fn leaf_content_area<'a>(
     } else {
         node.computed_style.content_area_px()
     }
-}
-
-/// [`selection_rects_for_layout`] over an IFC root's lines, each piece moved
-/// where its text is drawn by the relative inline elements around it (#1425).
-/// Of its inline boxes only an `<img>` in the range is highlighted
-/// (`Boxes::Text`, #3839):
-/// the range is cut at every relative span's edge inside it and each part is
-/// moved by the offset its first byte is drawn at. The same rects as
-/// [`selection_rects_for_layout`] when nothing in the IFC is relatively
-/// positioned.
-pub fn selection_rects_for_inline(
-    inline: &crate::node::InlineLayout,
-    a: usize,
-    b: usize,
-) -> Vec<(f32, f32, f32, f32)> {
-    let image = |id: u64| inline.image_boxes.contains(&id);
-    inline_rects(inline, a, b, &image)
-}
-
-/// [`selection_rects_for_inline`] with its `<img>`s left out: the wash
-/// painted under the text. Each image's stretch is painted over the image,
-/// by the image ([`selected_image_stretch`], #3853), as Chrome 159 paints it.
-pub(crate) fn text_selection_rects_for_inline(
-    inline: &crate::node::InlineLayout,
-    a: usize,
-    b: usize,
-) -> Vec<(f32, f32, f32, f32)> {
-    inline_rects(inline, a, b, &|_| false)
-}
-
-/// [`selection_rects_for_inline`], highlighting the atomic inlines `kept`
-/// names.
-fn inline_rects(
-    inline: &crate::node::InlineLayout,
-    a: usize,
-    b: usize,
-    kept: &dyn Fn(u64) -> bool,
-) -> Vec<(f32, f32, f32, f32)> {
-    let (a, b) = (a.min(b), a.max(b));
-    let primary = |byte| inline.content_area_at(byte);
-    let boxes = Boxes::Text(kept);
-    if inline.relative_spans.is_empty() {
-        return selection_rects_impl(&inline.layout, a, b, boxes, &primary);
-    }
-    let mut cuts: Vec<usize> = inline
-        .relative_spans
-        .iter()
-        .flat_map(|s| [s.start, s.end])
-        .filter(|&c| a < c && c < b)
-        .collect();
-    cuts.push(a);
-    cuts.push(b);
-    cuts.sort_unstable();
-    cuts.dedup();
-    let mut out = Vec::new();
-    for w in cuts.windows(2) {
-        let (dx, dy) = inline.relative_offset_at(w[0]);
-        out.extend(
-            selection_rects_impl(&inline.layout, w[0], w[1], boxes, &primary)
-                .into_iter()
-                .map(|(x, y, width, height)| (x + dx, y + dy, width, height)),
-        );
-    }
-    out
-}
-
-/// [`selection_rects_with_boxes`] over an IFC root's lines, moved where the
-/// text and boxes are drawn (#1425), as [`selection_rects_for_inline`] moves
-/// the text: the range is cut at each relative span's edge, and each part is
-/// asked with the selected boxes that are drawn at its offset and stand in
-/// it (each box once). `get` looks a node up.
-pub fn selection_rects_with_boxes_for_inline<'a>(
-    inline: &crate::node::InlineLayout,
-    a: usize,
-    b: usize,
-    selected: &[u64],
-    get: impl Fn(crate::node::RawNodeId) -> Option<&'a crate::node::Node> + Copy,
-) -> Vec<(f32, f32, f32, f32)> {
-    let (a, b) = (a.min(b), a.max(b));
-    let primary = |byte| inline.content_area_at(byte);
-    if inline.relative_spans.is_empty() {
-        return selection_rects_impl(&inline.layout, a, b, Boxes::Selected(selected), &primary);
-    }
-    let mut cuts: Vec<usize> = inline
-        .relative_spans
-        .iter()
-        .flat_map(|s| [s.start, s.end])
-        .filter(|&c| a < c && c < b)
-        .collect();
-    cuts.push(a);
-    cuts.push(b);
-    cuts.sort_unstable();
-    cuts.dedup();
-    // Each selected box: where it stands in the text (an atomic inline's
-    // byte; `None` for an edge box) and the offset it is drawn at.
-    let at: std::collections::HashMap<u64, usize> = inline.atomic_inlines().collect();
-    let boxes: Vec<(u64, Option<usize>, (f32, f32))> = selected
-        .iter()
-        .map(|&id| {
-            (
-                id,
-                at.get(&id).copied(),
-                inline.inline_box_relative_offset(id, get),
-            )
-        })
-        .collect();
-    let mut taken = vec![false; boxes.len()];
-    let mut out = Vec::new();
-    for w in cuts.windows(2) {
-        let offset = inline.relative_offset_at(w[0]);
-        let mine: Vec<u64> = boxes
-            .iter()
-            .zip(taken.iter_mut())
-            .filter_map(|(&(id, at, o), taken)| {
-                let here = o == offset && at.is_none_or(|at| w[0] <= at && at <= w[1]);
-                (here && !*taken).then(|| {
-                    *taken = true;
-                    id
-                })
-            })
-            .collect();
-        let (dx, dy) = offset;
-        out.extend(
-            selection_rects_impl(&inline.layout, w[0], w[1], Boxes::Selected(&mine), &primary)
-                .into_iter()
-                .map(|(x, y, width, height)| (x + dx, y + dy, width, height)),
-        );
-    }
-    out
 }
 
 /// [`selection_rects_for_layout`] for a selection that says which inline

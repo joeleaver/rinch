@@ -404,6 +404,35 @@ would push it rinch's does not stick (sticky offsets are applied to boxes).
 Pinned in `tests/it/positioning/relative_inline_offset_2346_tests.rs`
 (layout, paint, pixels, Chrome 156) and `rinch/src/app/relative_inline_hit_2346_tests.rs`.
 
+**An atomic inline's own relative offset moves its box and leaves its line**
+(#3956): an `<img>`, an `inline-block`, `inline-flex`, `inline-grid` or
+`inline-table` box or a form control in a line. Its box is detached from
+Taffy's tree and placed by its line, so the inset in its Taffy style moved
+nothing. The IFC walk now records an `InlineRelativeSpan` for it as well,
+over the **empty** range where it stands (so it moves no glyph), and
+everything above holds for it: the same containing block, percentages, rtl
+rule and re-resolve on kept lines. `InlineLayout::inline_box_relative_offset`
+is the box's own offset plus those of the relative elements around it, and
+`write_inline_positions` writes the box's `layout` moved by it: paint, hit
+testing, `painted_border_box`, damage, layer bounds and its absolute children
+read that. A change of insets is a Taffy style change, so it runs a compute
+that keeps the lines; a change of `position` rebuilds them
+(`same_atomic_relative`). What reads the *lines* rather than the box asks the
+same function. The box leaves its line's rows, so what stands on the line
+beside it takes only the sideways part of its own offset
+(`InlineLayout::own_box_offset`), as in Chrome 159: the caret beside it is at
+its drawn edge on the line's rows (`inline_box_caret_in_inline`), and its
+selection highlight is a column at the box, from the line's top to the box's
+bottom, with a gap where it would have been (`text_query/selection/inline.rs`;
+the read-only tint is the image's own paint, `selected_image_stretch`). The
+outline of an inline element holding it goes round it where it is drawn; the
+element's background does not follow it. The scroll range counts its line at
+rest and its border box where it is drawn (`paint::scrollbar::measure`). A
+`sticky` atomic inline is not moved in layout: only paint moves it
+(`paint::sticky_y`, as for any sticky box). Pinned in
+`tests/it/positioning/relative_atomic_inline_3956_tests.rs` and
+`rinch/src/app/relative_inline_hit_2346_tests.rs`.
+
 **A relative inline element paints as a positioned box** (#2819, CSS 2.1
 Appendix E step 8): its background, border, text, decorations and the atomic
 inlines in it are drawn in its own entry of the stacking context's sequence,

@@ -100,8 +100,8 @@ impl RinchDocument {
         }
     }
 
-    /// Resolve each relative inline element's offset (#1425, #2346; CSS 2.1
-    /// §9.4.3) against its containing block, and set the spans that move
+    /// Resolve each relative inline element's and atomic inline's offset
+    /// (#1425, #2346, #3956; CSS 2.1 §9.4.3) against its containing block, and set the spans that move
     /// nothing aside (`InlineLayout::relative_spans_resting`), so an IFC whose
     /// relative spans are only containing blocks (a tooltip's anchor) pays
     /// nothing at paint. Run when the lines are built and again, over the
@@ -268,15 +268,13 @@ impl RinchDocument {
                             continue;
                         }
                         let child_id = positioned_box.id as RawNodeId;
-                        // Moved by every relatively positioned inline element
-                        // around it (#2346): its line placed it where it would
-                        // be without them.
-                        let (dx, dy) = (!inline_layout.relative_spans.is_empty())
-                            .then_some(child_id)
-                            .and_then(|c| self.tree.nodes.get_live(c)?.parent)
-                            .map_or((0.0, 0.0), |p| {
-                                inline_layout
-                                    .element_relative_offset(p, |id| self.tree.nodes.get(id))
+                        // Moved by its own `position: relative` offset
+                        // (#3956) and by every relatively positioned inline
+                        // element around it (#2346): its line placed it where
+                        // it would be without them.
+                        let (dx, dy) = inline_layout
+                            .inline_box_relative_offset(positioned_box.id, |id| {
+                                self.tree.nodes.get(id)
                             });
                         if let Some(child) = self.tree.nodes.get_live_mut(child_id) {
                             // The inline box is its margin box on the block

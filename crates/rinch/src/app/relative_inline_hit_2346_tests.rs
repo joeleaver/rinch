@@ -270,3 +270,36 @@ fn a_filtered_span_is_hit_as_without_its_filter() {
         );
     }
 }
+
+/// An `inline-block` moved by its **own** offset (#3956) is hit there, and
+/// not where its line left its place; inside a clipping box, only where the
+/// box shows it.
+#[test]
+fn a_box_moved_by_its_own_offset_is_hit_where_it_is_painted() {
+    let build = |clip: &str, offset: &str| {
+        let mut doc = RinchDocument::new();
+        let body = doc.body();
+        doc.set_inner_html(
+            body,
+            &format!(
+                r#"<div id="c" style="position: absolute; left: 100px; top: 50px; width: 300px; height: 40px; font: 16px/20px sans-serif; {clip}">lead <b id="ib" style="display: inline-block; width: 30px; height: 20px; {offset}"></b></div>"#
+            ),
+        );
+        doc.resolve_layout(800.0, 600.0);
+        let find = |s| rinch_dom::testing::query_selector(&doc.tree, s)[0];
+        let ids = (NodeId(find("#c")), NodeId(find("#ib")));
+        (doc, ids.0, ids.1)
+    };
+    let (still, _, still_ib) = build("", "");
+    let (old_x, old_y) = center(&still, still_ib);
+    // The second is outside the container's box altogether.
+    for (dx, dy) in [(40.0, 12.0), (60.0, 90.0)] {
+        let offset = format!("position: relative; left: {dx}px; top: {dy}px");
+        let (doc, c, ib) = build("", &offset);
+        assert_eq!(center(&doc, ib), (old_x + dx, old_y + dy));
+        assert_eq!(hit_test(&doc.tree, old_x + dx, old_y + dy), Some(ib.0));
+        assert_eq!(hit_test(&doc.tree, old_x, old_y), Some(c.0));
+    }
+    let (doc, _, ib) = build("overflow: hidden", "position: relative; top: 90px");
+    assert_ne!(hit_test(&doc.tree, old_x, old_y + 90.0), Some(ib.0));
+}

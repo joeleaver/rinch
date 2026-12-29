@@ -293,9 +293,9 @@ fn atomic_border_boxes<'a>(
                 continue;
             };
             let (top, bottom) = crate::ifc::atomic_vertical_margins(&node.computed_style);
-            // Moved where it is drawn: by the offset of every relative
-            // inline element around it, its own nearest one included, not
-            // only `owner`'s (#3829; Chrome 159 rings an inline-block in a
+            // Moved where it is drawn: by its own offset (#3956) and that of
+            // every relative inline element around it, its own nearest one
+            // included, not only `owner`'s (#3829; Chrome 159 rings an inline-block in a
             // `left: 20px; top: 30px` span inside a `top: 10px` one 40px
             // below where the line put it).
             let (dx, dy) = inline_layout.inline_box_relative_offset(b.id, get);

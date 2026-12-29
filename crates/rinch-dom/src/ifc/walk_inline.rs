@@ -490,6 +490,20 @@ impl RinchDocument {
                         builder.push_edge_box(child_id, true, h * scale);
                     }
                     child_positions.push((child_id, LayoutResult::default()));
+                    // #3956: its own offset moves it after its line is laid
+                    // out, as a relative inline element's moves what it holds:
+                    // recorded over the empty range where it stands.
+                    if child.computed_style.position
+                        == crate::computed_style::PositionValue::Relative
+                    {
+                        relative_spans.push(crate::node::InlineRelativeSpan {
+                            owner: child_id,
+                            start: *flat_pos,
+                            end: *flat_pos,
+                            dx: 0.0,
+                            dy: 0.0,
+                        });
+                    }
                 }
                 NodeKind::Element(_)
                     if role == InlineFlowRole::Contents
