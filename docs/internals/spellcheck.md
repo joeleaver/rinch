@@ -782,8 +782,10 @@ misspelled only when every language reports an error whose
   four threads at once, `Add` reaching the system dictionary as seen by a
   second checker and `Remove` taking it out, the default configuration
   marking through `Session::check_ranges`), plus every other unit test and
-  `tests/it/hunspell.rs`. (`tests/it/system.rs` fails there only because its
-  fixtures path is the Linux one, `CARGO_MANIFEST_DIR` baked at build time.)
+  `tests/it/hunspell.rs`. (`tests/it/system.rs` failed there, its
+  fixtures path being the Linux one, then baked in at build time. It now asks at
+  run time, so an `.exe` started by hand needs `tests/fixtures/` under its
+  working folder.)
 - The Windows run was repeated after the review fixes (`ComprehensiveCheck`,
   unwaited `Add`/`Remove`).
 - **macOS: compiled only** (`cargo clippy -p rinch-spell --all-targets

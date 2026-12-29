@@ -31,11 +31,13 @@ use crate::player::{PlaybackState, Polling, VideoPlayer, VideoPlayerBackend};
 
 mod refusal;
 mod seek;
+mod stage;
 #[cfg(test)]
 mod tests;
 
 use refusal::UntrustedSource;
 use seek::Seeks;
+use stage::Stage;
 
 /// libmpv-based video player with software frame rendering.
 pub struct MpvPlayer {
@@ -55,11 +57,13 @@ pub struct MpvPlayer {
     update_rx: mpsc::Receiver<MpvUpdate>,
     /// Signal references for applying updates on the main thread.
     pub(super) signals: PlayerSignals,
-    /// Cleared to stop the event thread.
+    /// Whether there is an event thread: cleared to stop it, and once it is
+    /// found gone.
     running: Arc<AtomicBool>,
-    /// Set to true on EndFile — short-circuits all mpv interaction in poll_updates.
-    /// Cleared when play() restarts playback.
-    finished: Cell<bool>,
+    /// Whether `cleanup` ended the event thread, which is no failure.
+    cleaned_up: Cell<bool>,
+    /// How far the source is.
+    stage: RefCell<Stage>,
     /// Optional frame sink for delivering frames to the RenderSurface pipeline.
     frame_sink: RefCell<Option<crate::player::FrameSink>>,
     seeks: Seeks,
@@ -104,30 +108,23 @@ impl std::fmt::Debug for MpvPlayer {
 
 impl VideoPlayerBackend for MpvPlayer {
     fn poll_updates(&self) {
-        // Short-circuit: once playback ended, stop all mpv interaction.
-        // This prevents any render API calls that might block after EndFile.
-        // A refused source has nothing to update either.
-        if self.hold_rejection() || self.finished.get() {
-            return;
-        }
-
-        // Drain mpv event updates (position, duration, state, video dimensions)
+        // Drain mpv event updates (position, duration, state, video dimensions).
+        // Once the source has ended or failed, stop all mpv interaction: no
+        // render API call that might block then, and no late report (mpv's own
+        // pause at the end) in place of the outcome.
         loop {
+            if self.has_ended() || (self.has_failed() && self.discard_reports()) {
+                self.show_outcome();
+                return;
+            }
             match self.update_rx.try_recv() {
                 Ok(update) => self.apply(update),
                 Err(mpsc::TryRecvError::Empty) => break,
-                // The event thread is gone: the core shut down, or its lock
-                // was poisoned. Nothing will report a seek's end any more.
                 Err(mpsc::TryRecvError::Disconnected) => {
-                    self.forget_seek();
+                    self.reports_are_over();
                     break;
                 }
             }
-        }
-
-        // The source may just have been refused.
-        if self.hold_rejection() {
-            return;
         }
 
         // Try to query video dimensions synchronously if we don't have them yet.
@@ -166,7 +163,13 @@ impl VideoPlayerBackend for MpvPlayer {
     }
 
     fn play(&self) {
-        self.finished.set(false);
+        // At the end there is nothing to play on: it starts over, as in a
+        // browser. Only unpaused, mpv would pause itself again there, and
+        // report no second end. A seek in progress says itself where to play.
+        if !self.seeking() && (self.has_ended() || self.is_at_unread_end()) {
+            self.start_seek(0.0);
+            self.signals.position.set_if_changed(0.0);
+        }
         if let Ok(core) = self.core.lock()
             && let Err(e) = core.set_flag("pause", false)
         {
@@ -205,6 +208,7 @@ impl VideoPlayerBackend for MpvPlayer {
 
     fn set_source(&self, src: &str) {
         self.forget_seek();
+        self.set_stage(Stage::Waiting);
         if self.untrusted.is_none() {
             if let Ok(core) = self.core.lock()
                 && let Err(e) = core.command(&["loadfile", src])
@@ -222,6 +226,7 @@ impl VideoPlayerBackend for MpvPlayer {
     }
 
     fn cleanup(&self) {
+        self.cleaned_up.set(true);
         // Signal the event thread to stop
         self.running.store(false, Ordering::Release);
         self.forget_seek();
@@ -239,11 +244,7 @@ impl VideoPlayerBackend for MpvPlayer {
     }
 
     fn polling(&self) -> Polling {
-        if self.seeking() {
-            // Until the picture the seek lands on is rendered, paused or not.
-            return Polling::Needed;
-        }
-        self.untrusted_polling()
+        self.stage_polling()
     }
 
     fn set_frame_sink(&self, sink: crate::player::FrameSink) {
@@ -270,8 +271,8 @@ impl MpvPlayer {
             MpvUpdate::Volume(vol) => self.signals.volume.set(vol),
             MpvUpdate::Muted(m) => self.signals.muted.set(m),
             // Perhaps from before the seek in progress; at its end mpv is
-            // asked whether it is at the end.
-            MpvUpdate::EofReached(_) if self.seeking() => {}
+            // asked whether it is at the end. Or about the last source.
+            MpvUpdate::EofReached(_) if self.seeking() || self.is_waiting() => {}
             MpvUpdate::EofReached(eof) => {
                 if eof {
                     // With keep-open=yes, mpv pauses at the last frame and sets
@@ -301,10 +302,10 @@ impl MpvPlayer {
                     if untrusted.entry.get() != Some(entry) {
                         return; // about a file played before this one
                     }
-                    untrusted.loaded.set(true);
                     untrusted.undecoded.set(video.is_some() && !cover);
                 }
-                self.signals.state.set(if self.is_paused_untrusted() {
+                self.set_stage(Stage::Open);
+                self.signals.state.set(if self.says_yes("pause") {
                     PlaybackState::Paused
                 } else {
                     PlaybackState::Playing
@@ -320,22 +321,19 @@ impl MpvPlayer {
             }
             MpvUpdate::PlaybackRestart { entry } => self.settle(entry),
             MpvUpdate::SeekDone { seek } => self.seek_done(seek),
+            // Of the file played before this one.
+            MpvUpdate::EndFile if self.untrusted.is_some() && self.is_waiting() => {}
             MpvUpdate::EndFile => self.end(),
             MpvUpdate::Error { reason, entry } => match &self.untrusted {
-                None => {
-                    self.forget_seek();
-                    self.signals.state.set(PlaybackState::Error(reason));
-                }
+                None => self.fail(reason),
                 // About a file played before this one.
                 Some(untrusted) if untrusted.entry.get().is_some_and(|e| e != entry) => {}
-                // Kept, where a trusted player's is overwritten by the next
-                // change of `pause`.
                 Some(_) => self.reject(reason),
             },
             // About the last file. What is missed of this one is asked for in
             // `poll_updates`.
             MpvUpdate::VideoWidth(_) | MpvUpdate::VideoHeight(_)
-                if self.untrusted.as_ref().is_some_and(|u| !u.loaded.get()) => {}
+                if self.untrusted.is_some() && self.is_waiting() => {}
             MpvUpdate::VideoWidth(w) => {
                 if w > 0 {
                     self.video_size.set((w, self.video_size.get().1));
@@ -347,26 +345,6 @@ impl MpvPlayer {
                 }
             }
         }
-    }
-
-    /// The end of the file was reached.
-    fn end(&self) {
-        if self
-            .untrusted
-            .as_ref()
-            .is_some_and(|u| u.entry.get().is_some() && !u.loaded.get())
-        {
-            return; // of the file played before this one
-        }
-        self.forget_seek();
-        self.signals.playing.set(false);
-        self.signals.state.set(PlaybackState::Ended);
-        self.finished.set(true);
-        if let Some(untrusted) = &self.untrusted {
-            untrusted.settled.set(true);
-            self.refuse_undecoded();
-        }
-        // Active state derived from ACTIVE_PLAYERS list
     }
 
     /// Render the current video frame using the SW render API and deliver via the frame sink.
@@ -490,10 +468,8 @@ impl MpvPlayer {
                 let source = UntrustedSource {
                     stream,
                     entry: Cell::default(),
-                    loaded: Cell::default(),
                     undecoded: Cell::default(),
                     settled: Cell::new(true),
-                    rejected: RefCell::default(),
                 };
                 (FrameLimits::untrusted(limits), Some(source))
             }
@@ -530,7 +506,8 @@ impl MpvPlayer {
             update_rx,
             signals: PlayerSignals::new(),
             running,
-            finished: Cell::new(false),
+            cleaned_up: Cell::new(false),
+            stage: RefCell::default(),
             frame_sink: RefCell::new(None),
             seeks: Seeks::default(),
         })

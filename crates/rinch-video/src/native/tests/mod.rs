@@ -16,6 +16,7 @@ pub(in crate::native) mod media;
 mod options;
 mod paused;
 mod pinned;
+mod replay;
 mod seek;
 mod untrusted_player;
 

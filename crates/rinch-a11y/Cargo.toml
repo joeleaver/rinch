@@ -15,4 +15,4 @@ accesskit = "0.24"
 rinch-core = { workspace = true }
 # The tree model the platform adapters read: every test feeds its updates
 # through it, so an update the adapters would reject fails the test.
-accesskit_consumer = "0.37"
+accesskit_consumer = "0.38"

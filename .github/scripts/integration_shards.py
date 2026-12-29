@@ -88,7 +88,8 @@ def runs(target, enabled):
     """Whether `cargo test` runs this `[[test]]` target with features
     `enabled` (`default_features`): it is not `test = false`, and its
     `required-features` are all on. Without them cargo skips the target
-    silently, so counting it would let a shard pass running nothing (#3537)."""
+    silently (`cargo test`) or refuses the command (`--test '*'`), so it is not
+    counted: a shard would pass running nothing, or fail (#3537)."""
     if "test" not in target["kind"] or target.get("test") is False:
         return False
     return all(f in enabled for f in target.get("required-features") or ())

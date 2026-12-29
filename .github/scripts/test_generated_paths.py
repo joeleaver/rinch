@@ -38,6 +38,12 @@ class GeneratedPaths(unittest.TestCase):
         self.generate("dir=@OUT@", name="CMakeCache.txt")
         self.assertEqual(self.check(dirs), [])
 
+    def test_an_out_dir_that_is_not_there_is_reported(self):
+        there = self.generate("")
+        gone = os.path.join(self.target, "debug", "build", "gone-0123", "out")
+        self.assertEqual(generated_paths.missing(there + [("gone 1.0", gone)]),
+                         [f"gone 1.0: {gone}"])
+
     def test_only_the_out_dirs_cargo_reports_are_read(self):
         lines = [
             "    Finished `dev` profile\n",

@@ -2466,8 +2466,9 @@ release that has made both walks iterative drops the commit. Commit 2 is a const
 
 The accessibility tree (`docs/design/accessibility-tree.md`, #2737) and the editor's tree
 use **accesskit 0.24** (`rinch-editor-core`, `rinch`, `rinch-a11y`), with **accesskit_unix
-0.22** as rinch's Linux adapter (AT-SPI over D-Bus) and **accesskit_consumer 0.37**, the
-version accesskit_unix itself builds on, in `rinch-a11y`'s tests only: they apply each
+0.22** (0.22.1 at least) as rinch's Linux adapter (AT-SPI over D-Bus), always on its `tokio`
+feature (`accessibility.md`, "zbus and tokio"), and **accesskit_consumer 0.38**, the
+version accesskit_unix itself builds on, in `rinch-a11y`'s and `rinch`'s tests only: they apply each
 update to a consumer `Tree`, as a platform adapter does, and assert on what it holds. All
 three come from crates.io and must move together: a consumer of another major reads a
 different `TreeUpdate`. `accesskit_winit` is not used, since it binds winit 0.30 and
