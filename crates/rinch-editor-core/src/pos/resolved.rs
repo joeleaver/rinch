@@ -260,7 +260,12 @@ impl ResolvedPos {
             .iter()
             .filter(|m| {
                 m.typ.spec().inclusive
-                    || other.is_some_and(|o| o.marks().iter().any(|om| om.typ == m.typ))
+                    || other.is_some_and(|o| {
+                        let goes_on = |om: &Mark| {
+                            om.typ == m.typ && (!m.typ.spec().may_repeat() || om.attrs == m.attrs)
+                        };
+                        o.marks().iter().any(goes_on)
+                    })
             })
             .cloned()
             .collect()
@@ -384,6 +389,33 @@ mod tests {
             ],
         );
         assert_eq!(d.resolve(Pos(3)).unwrap().marks(), vec![a]);
+    }
+
+    /// A mark that may repeat goes on only where that very mark does: at the seam of two
+    /// comments, one ends.
+    #[test]
+    fn at_the_seam_of_two_comments_the_first_ends() {
+        use crate::schema::{AttrSpec, MarkSpec};
+        let spec = MarkSpec::builder("comment")
+            .attr("id", AttrSpec::required())
+            .inclusive(false)
+            .build();
+        let s = Schema::starter_kit_builder().mark("comment", spec).build();
+        let comment = |id: &str| {
+            let attrs = Attrs::from_iter([("id", crate::AttrValue::from(id))]);
+            Mark::new(s.mark_type("comment").unwrap().clone(), attrs)
+        };
+        let (one, two) = (comment("1"), comment("2"));
+        let both = vec![one.clone(), two.clone()];
+        let d = doc(&s, vec![("ab", vec![one]), ("cd", both), ("ef", vec![two])]);
+        let ids = |pos: usize| -> Vec<String> {
+            let marks = d.resolve(Pos(pos)).unwrap().marks();
+            let id = |m: &Mark| m.attrs.get_str("id").unwrap().to_string();
+            marks.iter().map(id).collect()
+        };
+        assert_eq!(ids(3), ["1"], "1 goes on, 2 has not begun");
+        assert_eq!(ids(5), ["2"], "1 ends");
+        assert!(ids(7).is_empty());
     }
 
     #[test]

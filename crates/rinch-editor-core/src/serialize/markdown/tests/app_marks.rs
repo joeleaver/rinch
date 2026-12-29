@@ -111,6 +111,39 @@ fn any_value_leaves_an_html_table_whole() {
     }
 }
 
+/// Several marks of one type leave no tag and lose no text.
+#[test]
+fn two_marks_of_one_type_leave_the_text_whole() {
+    let s = schema();
+    let (one, two) = (
+        mark(&s, "voice", &[("name", "1")]),
+        mark(&s, "voice", &[("name", "2")]),
+    );
+    let of = |runs: [&[&Mark]; 3]| {
+        let [a, b, c] = runs;
+        let inline = vec![t(&s, "a", a), t(&s, "b", b), t(&s, "c", c)];
+        doc(&s, vec![para(&s, inline)])
+    };
+    let md = doc_to_markdown(&of([&[&one], &[&one, &two], &[&two]]));
+    for name in ["\"1\"", "\"2\""] {
+        assert!(md.contains(name), "{md}");
+    }
+    let plain = doc(&s, vec![para(&s, vec![t(&s, "abc", &[])])]);
+    assert_eq!(doc_from_markdown(&s, &md).unwrap(), plain, "{md}");
+}
+
+/// A self-closing tag has no end tag, so the next one closes the mark around it.
+#[test]
+fn a_self_closing_tag_waits_for_no_end_tag() {
+    let s = schema();
+    let u = mark(&s, "underline", &[]);
+    for unread in ["<u class=\"q\"/>", "<u />"] {
+        let inline = vec![t(&s, "a b", &[&u]), t(&s, " c", &[])];
+        let read = doc_from_markdown(&s, &format!("<u>a {unread}b</u> c")).unwrap();
+        assert_eq!(read, doc(&s, vec![para(&s, inline)]), "{unread}");
+    }
+}
+
 /// The end tag of an app's `<span>` does not end the `<span>` of a colour around it.
 #[test]
 fn a_colour_around_an_apps_mark_is_read_whole() {

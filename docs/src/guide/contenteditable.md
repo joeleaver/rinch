@@ -969,7 +969,23 @@ fn app() -> NodeHandle {
   mark, and the HTML and Markdown written from it do not have it.
 - **`read` returning `None`** makes no mark. So does a result without an attribute the
   mark declares as required: that mark is left out, and the rest is read as usual.
-- **HTML** keeps the mark both ways: `load_html`, `content:`, copy and paste.
+- **`excludes` says whether a text can have the mark twice.** `size` names itself there,
+  so a new size replaces the old one, and of two spans one inside the other the inner one
+  counts. A mark with attributes that does not name itself, such as a comment with an
+  `id`, may lie over another of its type: the overlap has both, and typing, undo, HTML
+  and collaboration keep both. `MarkSpec::may_repeat` tells which a type is.
+- **HTML** keeps the mark both ways (`load_html`, `content:`, copy and paste), for every
+  mark `write` shows and `read` knows again. What `write` puts in its own `style` is not
+  read as formatting besides: a mark shown in red does not come back as red text too. A
+  colour or bold the text really has stays, inside or outside the mark. So does what a
+  page's own `style` says and `write` would not.
+- **`tr.add_mark` does not check the attributes.** A `Mark` made without a required
+  attribute goes into the document, `write` finds nothing to show, and another editor
+  refuses the document. Give every required one, as `set_size` does, or let
+  `mark_type.compute_attrs(&attrs)?` check them and fill in the defaults.
+- **Without the `Editor` component**, mount the handle yourself:
+  `create_editor_with_schema(schema)` and then `EditorHandle::mount`.
+  `mount_editor` always has the editor's own schema.
 - **Markdown does not read the mark back.** It is written as its `<span>`, and
   `doc_from_markdown` keeps the text and drops the mark; `doc_from_markdown_strict`
   refuses it. (In a table that Markdown can only hold as HTML, the lenient reader does
@@ -987,7 +1003,13 @@ another app):
 | A peer's edit during a collaboration | The session is poisoned: it neither applies nor sends edits, and `collab_take_error()` says why (see [Collaboration](#collaboration-optional-collaboration-feature)). |
 
 So ship the declaration to every peer before anyone can set the mark, and keep
-declaring a mark for as long as documents may hold it.
+declaring a mark for as long as documents may hold it. A shared document stores a mark
+that may be on a text twice in a form that versions of rinch from before it refuse in the
+same way, so update every peer first. What they stored themselves still opens.
+
+**When two peers change one mark's attributes at the same time**, a mark that is on a text
+once ends as one of the two; one that may repeat ends as both. Keep what changes (whether
+a comment is resolved, say) in your app's own data, under an `id` the mark carries.
 
 ### Node views: your component in the document
 

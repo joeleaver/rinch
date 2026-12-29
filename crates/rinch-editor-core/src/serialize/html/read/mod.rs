@@ -9,9 +9,11 @@
 mod blocks;
 mod inline;
 mod lists;
+mod span_style;
 mod tables;
 
 pub(in crate::serialize::html) use inline::*;
+use span_style::*;
 
 use super::*;
 

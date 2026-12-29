@@ -1,6 +1,7 @@
 //! The HTML writer and reader, tested from inside the module.
 
 mod app_marks;
+mod app_marks_nested;
 mod integers;
 mod read;
 mod tables;

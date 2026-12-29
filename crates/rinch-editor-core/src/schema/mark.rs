@@ -60,8 +60,10 @@ pub struct MarkSpec {
     /// None = excludes nothing.
     /// Some("") = excludes all other marks.
     /// Some("bold italic") = excludes specific marks (space-separated).
-    /// A mark type with attributes that names itself here can be on a text once only:
-    /// adding it with other attributes replaces the one that is there.
+    /// A mark type with attributes that names itself here (or excludes all) can be on a
+    /// text once only: adding it with other attributes replaces the one that is there. One
+    /// that does not may be there several times, with other attributes each time
+    /// ([`Self::may_repeat`]).
     pub excludes: Option<String>,
 
     /// HTML tags to parse as this mark (e.g., ["strong", "b"])
@@ -102,6 +104,20 @@ impl MarkSpec {
     /// Create a new mark spec builder.
     pub fn builder(name: impl Into<String>) -> MarkSpecBuilder {
         MarkSpecBuilder::new(name)
+    }
+
+    /// Whether a text can carry several marks of this type at once, told apart by their
+    /// attributes: two comments that overlap. So for a type of an app's own that has
+    /// attributes and does not exclude itself ([`Self::excludes`]). Never for the
+    /// built-in `link`, `highlight` and `text_color`, of which a text has the innermost.
+    ///
+    /// HTML, the marks typed text takes on and a shared document keep each of them.
+    /// Changing the answer for a type that documents already hold changes how a shared
+    /// document stores it, so every peer should run the same declaration.
+    pub fn may_repeat(&self) -> bool {
+        !self.attrs.is_empty()
+            && !self.excludes_mark(&self.name)
+            && !matches!(self.name.as_str(), "link" | "highlight" | "text_color")
     }
 
     /// Check if this mark excludes another mark type.
@@ -197,6 +213,20 @@ mod tests {
         assert_eq!(spec.name, "link");
         assert_eq!(spec.attrs.len(), 2);
         assert!(spec.attrs["href"].required);
+    }
+
+    #[test]
+    fn a_mark_with_attributes_that_does_not_exclude_itself_may_repeat() {
+        let comment = || MarkSpec::builder("comment").attr("id", AttrSpec::required());
+        assert!(comment().build().may_repeat());
+        assert!(comment().excludes("code").build().may_repeat());
+        assert!(!comment().excludes("code comment").build().may_repeat());
+        assert!(!comment().excludes("").build().may_repeat());
+        assert!(!MarkSpec::simple("comment").may_repeat());
+        let kit = crate::Schema::starter_kit();
+        for (name, spec) in &kit.marks {
+            assert!(!spec.may_repeat(), "{name}");
+        }
     }
 
     #[test]

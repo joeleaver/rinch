@@ -28,9 +28,13 @@ pub(in crate::serialize::html) fn image_width(value: &str) -> Option<i64> {
 }
 
 /// `active` with `mark` in place of any mark of its type: of two links, or
-/// two colours, one inside the other, the inner one is what the text has.
+/// two colours, one inside the other, the inner one is what the text has. A
+/// mark that may be on a text several times ([`MarkSpec::may_repeat`]: two
+/// comments) joins those of its type.
+///
+/// [`MarkSpec::may_repeat`]: crate::schema::MarkSpec::may_repeat
 pub(in crate::serialize::html) fn with_mark(active: &[Mark], mark: Mark) -> Vec<Mark> {
-    if active.iter().any(|m| m.type_name() == mark.type_name()) {
+    if !mark.typ.spec().may_repeat() && active.iter().any(|m| m.same_type(&mark)) {
         let others: Vec<Mark> = active
             .iter()
             .filter(|m| m.type_name() != mark.type_name())
@@ -73,7 +77,8 @@ pub(in crate::serialize::html) fn inline_fragment(nodes: Vec<Node>) -> Fragment 
 /// `node` with `mark` added to every inline node inside it that the inline
 /// reader would have put it on, had the mark's element been inside the
 /// block: text and images, where the parent allows the mark and the node
-/// carries no mark of that type already (an inner link keeps its own href).
+/// carries no mark of that type already (an inner link keeps its own href),
+/// unless the type may repeat ([`with_mark`]).
 /// A hard break carries no mark, there as here (#1401), so
 /// `<strong><p>a<br>b</p></strong>` and `<p><strong>a<br>b</strong></p>` are
 /// one document.
@@ -84,6 +89,7 @@ pub(in crate::serialize::html) fn with_mark_inside(node: &Node, mark: &Mark) -> 
     if node.is_leaf() || node.is_text() {
         return node.clone();
     }
+    let repeats = mark.typ.spec().may_repeat();
     let allowed = node.node_type().spec().marks.allows(mark.type_name());
     let children: Vec<Node> = node
         .content()
@@ -94,10 +100,7 @@ pub(in crate::serialize::html) fn with_mark_inside(node: &Node, mark: &Mark) -> 
                 with_mark_inside(child, mark)
             } else if allowed
                 && child.type_name() != "hard_break"
-                && !child
-                    .marks()
-                    .iter()
-                    .any(|m| m.type_name() == mark.type_name())
+                && (repeats || !child.marks().iter().any(|m| m.same_type(mark)))
             {
                 child.with_marks(mark.add_to_set(child.marks()))
             } else {
@@ -373,7 +376,8 @@ impl<'a> HtmlParser<'a> {
     /// each as the mark the schema reads `<b>`, `<em>`, `<u>`, `<s>`,
     /// `<sub>` and `<sup>` as. A known source's default text colour was
     /// taken out of its copy before this reads it (`html_sources`, #3096).
-    /// The marks of an app's own that read the span come first ([`MarkSpan`](crate::schema::MarkSpan)).
+    /// The marks of an app's own that read the span come first ([`MarkSpan`](crate::schema::MarkSpan)),
+    /// and what such a mark is itself shown with says nothing more ([`OwnStyles`]).
     /// Returns the new active mark set, or `None` for a span that says nothing.
     pub(in crate::serialize::html) fn span_marks(
         &self,
@@ -381,6 +385,7 @@ impl<'a> HtmlParser<'a> {
         active: &[Mark],
     ) -> Result<Option<Vec<Mark>>, ReadError> {
         let mut next = active.to_vec();
+        let mut own = OwnStyles::default();
         // The app's own marks (`MarkSpan`), in name order: a mark set is a list.
         for mt in &self.span_marks {
             let read = mt.spec().span.map(|span| span.read);
@@ -390,14 +395,17 @@ impl<'a> HtmlParser<'a> {
                 .and_then(|read| read(attributes))
                 .and_then(|attrs| mt.compute_attrs(&attrs).ok())
             {
-                next = with_mark(&next, Mark::new((*mt).clone(), attrs));
+                let mark = Mark::new((*mt).clone(), attrs);
+                own.add(&mark);
+                next = with_mark(&next, mark);
             }
         }
         let Some(style) = attr(attributes, "style") else {
             return Ok((next != active).then_some(next));
         };
         if let (Some(color), Some(mt)) = (
-            parse_style(style, "color").filter(|c| is_safe_css_color(c)),
+            parse_style(style, "color")
+                .filter(|c| is_safe_css_color(c) && !own.has_colour("color", c)),
             self.schema.mark_type("text_color"),
         ) {
             let attrs = mt.compute_attrs(&Attrs::from_iter([("color", AttrValue::from(color))]))?;
@@ -405,50 +413,20 @@ impl<'a> HtmlParser<'a> {
         }
         // `transparent` is no highlight: Google Docs says it on every span.
         if let (Some(bg), Some(mt)) = (
-            parse_style(style, "background-color")
-                .filter(|c| is_safe_css_color(c) && !c.trim().eq_ignore_ascii_case("transparent")),
+            parse_style(style, "background-color").filter(|c| {
+                is_safe_css_color(c)
+                    && !c.trim().eq_ignore_ascii_case("transparent")
+                    && !own.has_colour("background-color", c)
+            }),
             self.schema.mark_type("highlight"),
         ) {
             let attrs = mt.compute_attrs(&Attrs::from_iter([("color", AttrValue::from(bg))]))?;
             next = with_mark(&next, Mark::new(mt.clone(), attrs));
         }
-        let lower =
-            |property: &str| parse_style(style, property).map(|v| v.trim().to_ascii_lowercase());
-        if let Some(weight) = lower("font-weight") {
-            let bold = match weight.as_str() {
-                "bold" | "bolder" => Some(true),
-                "normal" | "lighter" => Some(false),
-                n => n.parse::<f32>().ok().map(|n| n >= 600.0),
-            };
-            next = self.style_mark(next, "strong", bold)?;
-        }
-        if let Some(font_style) = lower("font-style") {
-            let italic = if font_style == "normal" {
-                Some(false)
-            } else if font_style.starts_with("italic") || font_style.starts_with("oblique") {
-                Some(true)
-            } else {
-                None
-            };
-            next = self.style_mark(next, "em", italic)?;
-        }
-        // A decoration is drawn over an inner element's text whatever that
-        // element says, so `none` takes nothing off.
-        for property in ["text-decoration", "text-decoration-line"] {
-            if let Some(line) = lower(property) {
-                for word in line.split_ascii_whitespace() {
-                    match word {
-                        "underline" => next = self.style_mark(next, "u", Some(true))?,
-                        "line-through" => next = self.style_mark(next, "s", Some(true))?,
-                        _ => {}
-                    }
-                }
+        for (tag, on) in style_formats(style) {
+            if !own.has_format(tag, on) {
+                next = self.style_mark(next, tag, Some(on))?;
             }
-        }
-        match lower("vertical-align").as_deref() {
-            Some("sub") => next = self.style_mark(next, "sub", Some(true))?,
-            Some("super") => next = self.style_mark(next, "sup", Some(true))?,
-            _ => {}
         }
         Ok(Some(next))
     }

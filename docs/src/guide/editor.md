@@ -321,7 +321,9 @@ mark's attributes into those of the `<span>` it is shown as, and `read` turns a
 HTML writer and the Markdown writer all use `write`
 (`serialize::mark_span_attrs(&mark)` calls it), so they agree; the HTML reader uses
 `read`, and drops a mark whose `read` leaves out a required attribute. A type that names
-itself in `excludes` is on a text once: adding it with other attributes replaces it.
+itself in `excludes` is on a text once: adding it with other attributes replaces it. One
+with attributes that does not may be there several times (`MarkSpec::may_repeat`), as
+comments that overlap are.
 [Marks of your own](contenteditable.md#marks-of-your-own-inline-formatting-the-editor-does-not-have)
 has a complete example, and what happens to a document whose mark a schema lacks.
 

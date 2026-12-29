@@ -23,8 +23,9 @@ impl<'a> MdBuilder<'a> {
         match tag {
             InlineTag::Open { tag, mark, color } => {
                 let Some(mt) = self.schema.mark_type(mark) else {
+                    // Nothing to note for its end tag (`open_unread_tag`): no tag of
+                    // this name makes a mark, so there is none around it to close.
                     self.refuse(Construct::UnsupportedMark)?;
-                    self.open_unread_tag(html);
                     return Ok(());
                 };
                 let attrs = match color {
