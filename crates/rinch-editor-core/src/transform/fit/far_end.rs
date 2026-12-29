@@ -192,7 +192,8 @@ fn far_end(
         Some(_) => slice.clone(),
         None => start_alone(slice).or_else(|| cell_from.then(|| textblock_alone(slice))?)?,
     };
-    let slice = match continuing(schema, r_from.parent(), &slice) {
+    let continued = cell_from.then(|| continuing(schema, r_from.parent(), &slice));
+    let slice = match continued.flatten() {
         Some(slice) => slice,
         None if from_text => apart_from(r_from.parent(), &slice),
         None => slice,
@@ -328,7 +329,8 @@ fn carry_step(
                 Some(slot) => (slice.content.clone(), slot),
                 None => after_rule(&slice.content, target.copy_with_content(Fragment::empty()))?,
             };
-            return carry_into(doc, (r_from, r_to), (shared, top), closed, slot, schema);
+            let at = (slot, slot);
+            return carry_into(doc, (r_from, r_to), (shared, top), closed, at, schema);
         }
         // The text after the range keeps its block, last in `container`: in
         // the cell, or in an item of its own in `from`'s list (Chrome's
@@ -353,17 +355,25 @@ fn carry_step(
         };
         append_at(&slice.content, levels, own, inner)?
     };
-    carry_into(doc, (r_from, r_to), (shared, top), closed, slot, schema)
+    // In a block of its own the text after the range is not the paste's: a
+    // paste that ends in text has the caret at the end of that text, as in
+    // Chrome, and one that ends closed (a rule, a table) before what follows.
+    let caret = match end_text(&slice.content) {
+        Some(text) if !joins && slice.open_end > 0 => text,
+        _ => slot,
+    };
+    let at = (slot, caret);
+    carry_into(doc, (r_from, r_to), (shared, top), closed, at, schema)
 }
 
 /// `carry_step`'s step: `closed`, the content at the slice's top level, with
-/// the text after the range at `slot` in it.
+/// the text after the range at `slot` in it and the caret at `caret`.
 fn carry_into(
     doc: &Node,
     (r_from, r_to): (&ResolvedPos, &ResolvedPos),
     (shared, top): (usize, usize),
     closed: Fragment,
-    slot: usize,
+    (slot, caret): (usize, usize),
     schema: &crate::schema::Schema,
 ) -> Option<Fit> {
     let (depth_f, depth_t) = (r_from.depth(), r_to.depth());
@@ -379,9 +389,10 @@ fn carry_into(
         tail = Fragment::from_node(r_to.node(d).copy_with_content(tail));
     }
     let content = wrap_start(schema, r_from, shared, top, closed)?.append(&tail);
-    // `slot` is past the slice's `depth_f - top` opening tokens, which `from`
-    // is past too.
+    // `slot` and `caret` are past the slice's `depth_f - top` opening tokens,
+    // which `from` is past too.
     let insert = (slot + top).checked_sub(depth_f)?;
+    let end = (r_from.pos().0 + caret + top).checked_sub(depth_f)?;
     let fitted = Slice::new(content, depth_f - shared, kept - shared);
     let step: Box<dyn Step> = Box::new(ReplaceAroundStep::new(
         r_from.pos().0,
@@ -392,7 +403,7 @@ fn carry_into(
         insert,
         false,
     ));
-    changed(doc, step, r_from.pos().0 + insert)
+    changed(doc, step, end)
 }
 
 /// The fit of `step`, when it applies and changes the document: a step

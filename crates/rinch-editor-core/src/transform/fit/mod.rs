@@ -250,15 +250,10 @@ pub(crate) fn fit_after_delete(
         Err(_) => fit_step(doc, from, to, &Slice::empty())?.step,
     };
     let deleted = applied(doc, delete.as_ref())?;
-    // The heading is still there, holding what followed the range. Marked
-    // text a code block cannot take is not in it: the far-end fit has that,
-    // but for a slice closed at its start, which goes before both.
+    // The heading is still there, holding what followed the range, or empty
+    // before it (marked text a code block cannot take keeps its paragraph).
     let r = deleted.resolve(Pos(from)).ok()?;
-    if r.depth() != depth
-        || r.parent_offset() != 0
-        || (text_after && r.parent().content_size() == 0 && !(cell && slice.open_start == 0))
-        || !same_markup_but_data(r.parent(), block)
-    {
+    if r.depth() != depth || r.parent_offset() != 0 || !same_markup_but_data(r.parent(), block) {
         return None;
     }
     // Whether code is lines of text is the range's to say, not the caret's
@@ -280,17 +275,40 @@ pub(crate) fn fit_after_delete(
             applied(&deleted, found.step.as_ref()).map(|done| (found, done))
         })?;
     let (found, done) = found;
-    // With nothing after the paste, the caret goes to the end of its last
-    // text: after a closed end, the next text is another cell's.
-    let end = match done.resolve(Pos(found.end)).ok()?.node_before() {
-        Some(last) if cell && !text_after && !last.is_inline() => {
-            let start = found.end - last.node_size();
-            far_end_slice::end_text(&Fragment::from_node(last)).map_or(found.end, |at| start + at)
-        }
-        _ => found.end,
+    let end = if cell {
+        caret_in_cell(&done, found.end, &slice, text_after)?
+    } else {
+        found.end
     };
     let step = one_step(doc, &done, delete.as_ref(), found.step.as_ref(), from, to)?;
     Some(Fit { step, end })
+}
+
+/// Where the caret goes after `slice` pasted at the start of a textblock in a
+/// table cell, `end` being where its fit ends in `done`: the end of its last
+/// text. The fit ends after the paste's last block where nothing follows it
+/// (the next text there is another cell's), and at the start of the text
+/// after the range where that did not join the paste (`<h3>1</h3>` before
+/// `<h2>d</h2>`), so typing would go on in that text's block. After a paste
+/// that ends closed (a rule, a table) the text after it is the place.
+fn caret_in_cell(done: &Node, end: usize, slice: &Slice, text_after: bool) -> Option<usize> {
+    let r = done.resolve(Pos(end)).ok()?;
+    let after_last = if !r.parent().is_textblock() {
+        end
+    } else if r.parent_offset() == 0 && far_end_slice::ends_in_text(slice) {
+        r.before(r.depth())?
+    } else {
+        return Some(end);
+    };
+    if text_after && slice.open_end == 0 {
+        return Some(end);
+    }
+    let before = done.resolve(Pos(after_last)).ok()?.node_before();
+    let text = before.and_then(|last| {
+        let start = after_last - last.node_size();
+        Some(start + far_end_slice::end_text(&Fragment::from_node(last))?)
+    });
+    Some(text.unwrap_or(end))
 }
 
 /// Whether [`fit_after_delete`] comes before [`fit_far_end`] for `slice`

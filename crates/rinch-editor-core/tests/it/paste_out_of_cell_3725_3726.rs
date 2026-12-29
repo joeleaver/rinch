@@ -74,7 +74,10 @@ fn a_paste_to_the_end_of_a_quote_after_the_table_keeps_the_row() {
 
 /// #3726, 1: from the start of a heading in a cell to text after the table,
 /// the heading is what it is outside a table (#3651): the block the text
-/// after the range joins, after the paste's other blocks.
+/// after the range joins, after the paste's other blocks. The caret is after
+/// the paste's last text: outside a table, where that text and the text
+/// after the range are in different blocks, it is before the second (as
+/// before #3726), and in a cell where Chrome puts it.
 #[test]
 fn a_paste_from_a_headings_start_in_a_cell_is_the_one_outside_a_table() {
     let mut wrong = Vec::new();
@@ -105,15 +108,8 @@ fn a_paste_from_a_headings_start_in_a_cell_is_the_one_outside_a_table() {
                 if block.starts_with("<p>[") && end != "c]" {
                     continue;
                 }
-                // Code takes no marked text, so the first block continues it
-                // in a cell, whatever that block is; and items pasted from an
-                // item's start are its siblings there.
-                let not_text = ["<h3>", "<ul>", "<p><strong>"];
-                if (block.starts_with("<pre>")
-                    && end.contains("<strong>")
-                    && not_text.iter().any(|t| clip.starts_with(t)))
-                    || (block.starts_with("<ul>") && clip.starts_with("<ul>") && end == "c]")
-                {
+                // Items pasted from an item's start are its siblings there.
+                if block.starts_with("<ul>") && clip.starts_with("<ul>") && end == "c]" {
                     continue;
                 }
                 let outside =
@@ -123,6 +119,20 @@ fn a_paste_from_a_headings_start_in_a_cell_is_the_one_outside_a_table() {
                     Some(at) if !outside.contains('^') => {
                         let (before, after) = outside.split_at(at + 4);
                         format!("{before}<p>^</p>{after}")
+                    }
+                    _ => outside,
+                };
+                let text_last = !clip.ends_with("<hr>") && !clip.ends_with("</table>");
+                let outside = match outside.split_once('^') {
+                    Some((before, after)) if text_last => {
+                        let text = ["1</", "2</"].iter().filter_map(|t| before.rfind(t)).max();
+                        // Joined, the paste's last text is just before it.
+                        match text {
+                            Some(at) if before.ends_with('>') => {
+                                format!("{}^{}{after}", &before[..=at], &before[at + 1..])
+                            }
+                            _ => outside,
+                        }
                     }
                     _ => outside,
                 };
@@ -144,8 +154,42 @@ fn a_paste_from_a_headings_start_in_a_cell_is_the_one_outside_a_table() {
     assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// From a code block's start into marked text, which code cannot take: the
+/// caret is after the paste, and what follows keeps its block, in the cell
+/// or outside a table. Outside, the paste is what it was before #3726.
+#[test]
+fn a_paste_from_codes_start_into_marked_text_keeps_the_caret() {
+    let quote =
+        "<blockquote><pre>[ab</pre></blockquote><ul><li><p>c<strong>]d</strong></p></li></ul>";
+    let plain = "<pre>[ab</pre><p>c<strong>]d</strong></p>";
+    let cell = "<table><tr><td><pre>[ab</pre></td><td><p>x</p></td></tr></table>\
+                <p>c<strong>]d</strong></p>";
+    for (doc, clip, want) in [
+        (plain, "<p>1</p>", "<pre>1^</pre><p><strong>d</strong></p>"),
+        (
+            quote,
+            "<h3>1</h3>",
+            "<blockquote><h3>1^</h3></blockquote><ul><li><p><strong>d</strong></p></li></ul>",
+        ),
+        (
+            cell,
+            "<p>1</p>",
+            "<table><tr><td><pre>1^</pre><p><strong>d</strong></p></td><td><p></p></td></tr></table>",
+        ),
+        // chrome: the same, but for `d`, which it keeps in a code block.
+        (
+            cell,
+            "<h3>1</h3>",
+            "<table><tr><td><h3>1^</h3><p><strong>d</strong></p></td><td><p></p></td></tr></table>",
+        ),
+    ] {
+        assert_eq!(caret(&paste(&selected(doc), clip)), want, "{doc} + {clip}");
+    }
+}
+
 /// #3726, 2: the paste's first block drops the marks the code block it
-/// continues cannot hold, and is fitted as it is without them.
+/// continues cannot hold, and is fitted as it is without them. Out of a
+/// cell only: elsewhere the paste is the one it was before.
 #[test]
 fn a_mark_does_not_change_the_fit_into_code() {
     let table = |pre: &str, x: &str, after: &str| {
@@ -156,12 +200,12 @@ fn a_mark_does_not_change_the_fit_into_code() {
         (
             quote,
             "<p><strong>1</strong></p><p>3</p>",
-            "<blockquote><pre>a1</pre></blockquote><p>3d</p>",
+            "<blockquote><pre>a1</pre><p>3d</p></blockquote>",
         ),
         (
-            quote,
+            &table("a[b", "x", "<p>c]d</p>"),
             "<p><strong>1</strong>2<br>4</p><p><em>3</em></p>",
-            "<blockquote><pre>a12\n4</pre></blockquote><p><em>3</em>d</p>",
+            "<table><tr><td><pre>a12\n4</pre><p><em>3</em></p></td><td><p></p></td></tr></table><p>d</p>",
         ),
         (
             &table("a[b", "x", "<p>c]d</p>"),

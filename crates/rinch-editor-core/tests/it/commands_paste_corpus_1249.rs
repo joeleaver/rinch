@@ -236,7 +236,7 @@ const COMMANDS_HASH: u64 = 9266202348521479181;
 /// closed at its end (open `(1, 0)`) out of the first cell (or the second,
 /// to the end of `<p>z</p>`): its row keeps the second cell, emptied
 /// (`<td><p>x</p><pre>y</pre></td><td><p></p></td>`; was the cell gone).
-/// Since #3725, 40 of the 2288 pastes changed, all out of the table's first
+/// Since #3725, 40 of the 2272 pastes (2288 lines) changed, all out of the table's first
 /// cell into `<p>z</p>`, each of a slice closed at its start or of one that
 /// starts in a list or quote: the row keeps its second cell, emptied
 /// (`<td><p>x</p><pre>y</pre></td><td><p></p></td>`; was the cell gone), and

@@ -106,6 +106,13 @@ pub(super) fn end_text(fragment: &Fragment) -> Option<usize> {
     Some(before + 1 + end_text(last.content())?)
 }
 
+/// Whether `slice` is open at its end in a textblock that holds something.
+pub(super) fn ends_in_text(slice: &Slice) -> bool {
+    end_path(slice)
+        .and_then(|path| path.last().copied())
+        .is_some_and(|last| last.is_textblock() && last.content_size() > 0)
+}
+
 /// `fragment` with `node` appended `levels` children down along its end,
 /// and the position in the result `inner` tokens into `node`.
 pub(super) fn append_at(
