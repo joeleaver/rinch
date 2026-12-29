@@ -310,6 +310,42 @@ platform adapter (`accesskit_unix` on Linux, a no-op elsewhere, a fake under
   handler may have disabled it since the tree was sent), and steps only a
   control that took the focus.
 
+### zbus and tokio (#3930)
+
+zbus is one crate per build, and any crate can put it in its tokio mode (the
+tray's ksni, rfd, an app's own D-Bus client). There it spawns with
+`tokio::spawn`, which panics on a thread with no tokio runtime.
+`accesskit_unix` starts its own thread, where rinch cannot enter a runtime,
+so rinch builds it with its `tokio` feature, always: the thread then runs a
+current-thread runtime, which zbus uses in tokio mode and ignores in
+async-io mode (`accesskit_unix` ticks zbus's executor in both). The feature
+does not itself turn on zbus's. On its default, `async-io`, any tokio-mode
+build panicked as the adapter's thread connected.
+
+`accesskit_unix` refuses to compile with both its features. An app with
+another crate on the same `accesskit_unix` version in its default `async-io`
+(`accesskit_winit`, say) gets that `compile_error!`, and must put the other
+crate on `tokio` too; the guide says so. No choice of ours avoids it short of
+a fork.
+
+**Known limits,** `accesskit_unix`'s and zbus's own, in code both modes share.
+When the accessibility bus dies and another
+takes its place, `accesskit_unix` puts the windows on the new one only after
+`org.a11y.Bus` has said `IsEnabled` false and then true. Told only "true", it
+joins the new bus with its windows missing (its adapters still count as
+active); told nothing, it does not join. Turning the screen reader off and on
+recovers the app, and so does restarting it. And if nothing owns or can
+activate `org.a11y.Bus` when the app starts, a service started later is never
+noticed; desktops with AT-SPI installed start it on demand. Fixes belong in
+those crates.
+
+`crates/rinch/tests/a11y_bus_3930.rs` runs an ordinary app on private buses:
+accessibility wanted after the app started, no longer wanted, wanted again,
+the accessibility bus killed under the app, and another bus at another
+address. It runs in both modes on the feature-gated shard, where
+`RINCH_3930_ZBUS_MODE` asserts the mode; `interface_thread_services_3893.rs`
+has the tray in the same app.
+
 The bridge's tests (`a11y/tests.rs`, `a11y/components_tests.rs` for the
 components, `shell/rinch_runtime/a11y_events_tests.rs` for the actions,
 `shell/rinch_runtime/a11y_window_tests.rs` for the focus seed, the screen
