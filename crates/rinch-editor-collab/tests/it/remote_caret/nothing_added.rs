@@ -9,15 +9,16 @@ use super::*;
 use rinch_editor_core::serialize::node_to_html;
 use rinch_editor_core::{AttrValue, SetNodeAttrStep};
 use yrs::branch::{Branch, BranchID};
+use yrs::types::text::YChange;
 use yrs::updates::decoder::Decode;
 use yrs::{
     Any, Array, ArrayRef, Assoc, Doc, ID, IndexedSequence, Map, MapRef, OffsetKind, Options, Out,
-    ReadTxn, Text, Transact, Update,
+    ReadTxn, Text, TextRef, Transact, Update,
 };
 
 /// A letter, an inline atom or a block of a document.
 #[derive(Debug)]
-struct Item {
+pub(super) struct Item {
     id: ID,
     /// Where it is; for a block, its start, which carries its type and attributes.
     at: usize,
@@ -36,16 +37,30 @@ fn id_of(map: &MapRef) -> ID {
 
 /// Everything `peer`'s document holds, in order.
 fn items(peer: &Peer) -> Vec<Item> {
+    items_of(&shared_copy(peer), &peer.state.doc)
+}
+
+/// A document of its own with what `peer` shares.
+pub(super) fn shared_copy(peer: &Peer) -> Doc {
     let doc = Doc::with_options(Options {
         offset_kind: OffsetKind::Utf16,
         ..Options::default()
     });
-    let content = doc.get_or_insert_array("content");
-    doc.transact_mut()
-        .apply_update(Update::decode_v1(&peer.session.snapshot()).unwrap())
-        .unwrap();
+    doc.get_or_insert_array("content");
+    receive(&doc, &peer.session.snapshot());
+    doc
+}
+
+pub(super) fn receive(shared: &Doc, update: &[u8]) {
+    let update = Update::decode_v1(update).unwrap();
+    shared.transact_mut().apply_update(update).unwrap();
+}
+
+/// Everything `shared` holds, in order, which reads as `model`.
+pub(super) fn items_of(shared: &Doc, model: &Node) -> Vec<Item> {
+    let content = shared.get_or_insert_array("content");
     let mut out = Vec::new();
-    read_list(&doc.transact(), &content, &peer.state.doc, 0, &mut out);
+    read_list(&shared.transact(), &content, model, 0, &mut out);
     out
 }
 
@@ -88,6 +103,10 @@ fn read_list<T: ReadTxn>(
 ) {
     let mut shown = maps(txn, list);
     shown.retain(|map| !is_void(txn, map));
+    if shown.is_empty() && parent.child_count() == 1 && parent.child(0).content_size() == 0 {
+        // All that was in it is gone: the editor shows an empty paragraph nothing stands for.
+        return;
+    }
     assert_eq!(
         shown.len(),
         parent.child_count(),
@@ -101,6 +120,28 @@ fn read_list<T: ReadTxn>(
     }
 }
 
+/// Where in `text` each character is that the editor shows. A code block shows no picture,
+/// though its text may hold one from before it was code.
+fn shown_offsets<T: ReadTxn>(txn: &T, text: &TextRef, is_code: bool) -> Vec<u32> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    for chunk in text.diff(txn, YChange::identity) {
+        let Out::Any(Any::String(letters)) = chunk.insert else {
+            panic!("{:?} is no text", chunk.insert);
+        };
+        let atom = chunk.attributes.as_ref().and_then(|a| a.get("@atom"));
+        let is_picture = matches!(atom, Some(Any::Map(atom))
+            if atom.get("@type") == Some(&Any::from("image")));
+        for letter in letters.chars() {
+            if !(is_code && is_picture && letter == '\u{FFFC}') {
+                out.push(at);
+            }
+            at += letter.len_utf16() as u32;
+        }
+    }
+    out
+}
+
 fn read_block<T: ReadTxn>(txn: &T, map: &MapRef, node: &Node, at: usize, out: &mut Vec<Item>) {
     out.push(Item {
         id: id_of(map),
@@ -109,11 +150,14 @@ fn read_block<T: ReadTxn>(txn: &T, map: &MapRef, node: &Node, at: usize, out: &m
         what: format!("{} {:?}", node.type_name(), node.attrs()),
     });
     if let Some(Out::YText(text)) = map.get(txn, "text") {
-        let (mut stored, mut pos) = (0, at + 1);
+        let mut shown = shown_offsets(txn, &text, node.type_name() == "code_block").into_iter();
+        let mut pos = at + 1;
         for i in 0..node.child_count() {
             let child = node.child(i);
             let letters: Vec<String> = match child.text() {
                 Some(text) => text.chars().map(String::from).collect(),
+                // A block made code shows its breaks as the ends of its lines.
+                None if child.type_name() == "hard_break" => vec!["\n".into()],
                 None => vec![format!(
                     "\u{FFFC} {} {:?}",
                     child.type_name(),
@@ -121,8 +165,8 @@ fn read_block<T: ReadTxn>(txn: &T, map: &MapRef, node: &Node, at: usize, out: &m
                 )],
             };
             for letter in letters {
-                let place = text.sticky_index(txn, stored, Assoc::After).unwrap();
-                stored += letter.chars().next().unwrap().len_utf16() as u32;
+                let offset = shown.next().expect("the text has every letter shown");
+                let place = text.sticky_index(txn, offset, Assoc::After).unwrap();
                 out.push(Item {
                     id: *place.id().unwrap(),
                     at: pos,
@@ -132,7 +176,7 @@ fn read_block<T: ReadTxn>(txn: &T, map: &MapRef, node: &Node, at: usize, out: &m
                 pos += 1;
             }
         }
-        assert_eq!(text.len(txn), stored, "{}", node_to_html(node));
+        assert_eq!(shown.next(), None, "{}", node_to_html(node));
     } else if let Some(list) = array(txn, map, "content") {
         read_list(txn, &list, node, at + 1, out);
     } else if array(txn, map, "rows").is_some() {
@@ -165,7 +209,7 @@ fn read_block<T: ReadTxn>(txn: &T, map: &MapRef, node: &Node, at: usize, out: &m
 }
 
 /// Where the innermost cell around `pos` starts.
-fn cell_around(doc: &Node, pos: usize) -> Option<usize> {
+pub(super) fn cell_around(doc: &Node, pos: usize) -> Option<usize> {
     let at = doc.resolve(Pos(pos)).unwrap();
     let is_cell = |depth: &usize| at.node(*depth).type_name().contains("cell");
     (1..=at.depth()).rev().find(is_cell).map(|d| at.start(d))
@@ -173,7 +217,7 @@ fn cell_around(doc: &Node, pos: usize) -> Option<usize> {
 
 /// The first difference between what `was` held in the old document and what `is` holds in
 /// the new one: something put in, taken out, changed or written again.
-fn difference(
+pub(super) fn difference(
     old: &[Item],
     new: &[Item],
     was: (usize, usize),
@@ -194,7 +238,11 @@ fn difference(
 
 /// Where the first and the last letter of the selection are now, if it began right before a
 /// letter and ended right after one, and both are still there.
-fn ends_now(old: &[Item], new: &[Item], (from, to): (usize, usize)) -> Option<(usize, usize)> {
+pub(super) fn ends_now(
+    old: &[Item],
+    new: &[Item],
+    (from, to): (usize, usize),
+) -> Option<(usize, usize)> {
     let now = |at: usize| {
         let letter = old.iter().find(|item| item.is_inline && item.at == at)?;
         new.iter().find(|item| item.id == letter.id)
@@ -204,7 +252,7 @@ fn ends_now(old: &[Item], new: &[Item], (from, to): (usize, usize)) -> Option<(u
 }
 
 /// Bold, another attribute of a picture or an embed, or what `edit` does.
-fn any_edit(
+pub(super) fn any_edit(
     peer: &mut Peer,
     roll: &mut dyn FnMut(usize) -> usize,
     fresh: &mut dyn FnMut(usize) -> String,
@@ -242,6 +290,17 @@ fn any_edit(
     }
 }
 
+/// A document with something of every kind in it.
+pub(super) fn mixed() -> String {
+    r#"<h1>ab ab</h1><p>ab ab ab ab</p><p>ab ab ab ab</p><p></p><p>ab<img src="a.png">ab</p>
+    <div data-pm-type="embed" data-id="7"></div><p>ab</p><ul><li><p>ab ab</p></li><li>
+    <p>ab ab</p></li></ul><hr><blockquote><p>ab ab</p><p>ab</p></blockquote><table><tbody>
+    <tr><td><p>ab ab ab</p><p>ab</p></td><td><p>ab</p></td></tr></tbody></table><p>ab ab</p>"#
+        .lines()
+        .map(str::trim)
+        .collect()
+}
+
 #[test]
 fn a_selection_holds_just_what_it_held_before_an_update() {
     let (mut kept, mut elsewhere, mut lost, mut updates) = (0, 0, 0, 0);
@@ -254,16 +313,7 @@ fn a_selection_holds_just_what_it_held_before_an_update() {
                 .map(|_| ['a', 'b', ' ', '\u{1f600}'][letters(4)])
                 .collect()
         };
-        let mut peers = peers(
-            &r#"<h1>ab ab</h1><p>ab ab ab ab</p><p>ab ab ab ab</p><p></p><p>ab<img src="a.png">ab</p>
-            <div data-pm-type="embed" data-id="7"></div><p>ab</p><ul><li><p>ab ab</p></li><li>
-            <p>ab ab</p></li></ul><hr><blockquote><p>ab ab</p><p>ab</p></blockquote><table><tbody>
-            <tr><td><p>ab ab ab</p><p>ab</p></td><td><p>ab</p></td></tr></tbody></table><p>ab ab</p>"#
-                .lines()
-                .map(str::trim)
-                .collect::<String>(),
-            2 + seed % 2,
-        );
+        let mut peers = peers(&mixed(), 2 + seed % 2);
         for round in 0..12 {
             for who in 0..peers.len() {
                 for _ in 0..roll(3) {

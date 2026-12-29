@@ -15,9 +15,10 @@ use crate::projection::{
 };
 use crate::sticky::char_offset;
 use crate::sync::{Edited, TypeEdit, UpdateEdits};
-use crate::table::{cell_maps, cell_on_path, is_table_map, same_map};
+use crate::table::{cell_on_path, is_table_map, same_map};
 
-/// Whether the last update applied to `cdoc` did anything in `range` of `target`, the
+/// Whether what was applied to `cdoc` since the model was last read from it (one update, or
+/// several of which all but the last could not be read) did anything in `range` of `target`, the
 /// document `cdoc` reads as now: put in or took out text, a block or an atom, or changed a
 /// format, a type or an attribute of what is in there. Typing over the range would delete
 /// what a peer did.
@@ -53,6 +54,7 @@ pub(super) fn touches(
     }
     let txn = cdoc.doc.transact();
     let mut search = Search {
+        cdoc,
         txn: &txn,
         range,
         starts,
@@ -93,6 +95,7 @@ fn changes_an_atom(
 
 /// Looks for one range in the document and in the CRDT side by side.
 struct Search<'a, T: ReadTxn> {
+    cdoc: &'a CollabDoc,
     txn: &'a T,
     range: &'a Range<usize>,
     /// Where each top-level block starts.
@@ -302,7 +305,13 @@ impl<T: ReadTxn> Search<'_, T> {
         let cell = match found {
             None => None,
             Some((i, k, node, content)) => Some(Cell {
-                map: cell_maps(self.txn, map).ok()?.get(i)?.get(k)?.clone()?,
+                map: self
+                    .cdoc
+                    .grid(self.txn, map)
+                    .ok()?
+                    .get(i)?
+                    .get(k)?
+                    .clone()?,
                 node,
                 content,
             }),

@@ -7,11 +7,13 @@ use rinch_editor_core::{EditorState, Node, Pos, Selection};
 
 use super::carry::{carried_into, flat_units};
 use super::cell_of;
-use crate::projection::CollabDoc;
+use crate::projection::{CollabDoc, child_map};
 use crate::sticky::{anchor_bytes, textblock_ranges};
+use crate::table::{have_cell_index, is_table_map};
 
 /// The two ends of a text selection by the block and the characters they are at, taken
-/// before a peer's update is applied and asked for after it ([`HeldEnds::caret`],
+/// before a peer's update is applied and asked for after it, or after the first one since that
+/// leaves a document the model can be read from ([`HeldEnds::caret`],
 /// [`HeldEnds::range`]).
 ///
 /// The text rule (`carry::carried_position`) pairs the changed blocks by index, which an
@@ -21,7 +23,10 @@ use crate::sticky::{anchor_bytes, textblock_ranges};
 /// Holding is paid for by every update, so it reads the block of each end and no other. A
 /// table's cells are only found by reading it, so in one the ends of a range are held and a
 /// caret is not.
+#[derive(Debug)]
 pub(crate) struct HeldEnds {
+    /// Where the anchor and the head were.
+    at: (Pos, Pos),
     anchor: Option<HeldEnd>,
     head: Option<HeldEnd>,
     /// What the CRDT held before the update: a block past it is one the update inserted.
@@ -38,6 +43,7 @@ enum Side {
     After,
 }
 
+#[derive(Debug)]
 struct HeldEnd {
     /// An anchor on the block's text as a whole that outlives the block
     /// ([`anchor_bytes`]).
@@ -57,7 +63,11 @@ impl HeldEnds {
         };
         let (anchor, head) = (state.selection.anchor(), state.selection.head());
         let is_caret = anchor == head;
+        if !is_caret {
+            index_tables(cdoc, &state.doc, [anchor, head]);
+        }
         Some(HeldEnds {
+            at: (anchor, head),
             anchor: (!is_caret)
                 .then(|| hold_at(cdoc, &state.doc, anchor))
                 .flatten(),
@@ -66,6 +76,11 @@ impl HeldEnds {
                 .flatten(),
             seen: cdoc.state_vector(),
         })
+    }
+
+    /// Whether `selection` is the one held, for a document that has not changed since.
+    pub(crate) fn is_of(&self, selection: &Selection) -> bool {
+        matches!(selection, Selection::Text(_)) && self.at == (selection.anchor(), selection.head())
     }
 
     /// Where a caret at the head, which was at `pos` of `old`, is in `target`, the document
@@ -387,6 +402,25 @@ fn end_of_range(
 /// How long `units` are in the CRDT.
 fn utf16(units: &[char]) -> u32 {
     units.iter().map(|c| c.len_utf16() as u32).sum()
+}
+
+/// Have the top-level tables that `ends` are in read once, for this update and the ones after
+/// it ([`have_cell_index`]).
+fn index_tables(cdoc: &CollabDoc, doc: &Node, ends: [Pos; 2]) {
+    if cdoc.top_void {
+        // An index in the model is not one in the CRDT.
+        return;
+    }
+    let txn = cdoc.doc.transact();
+    for end in ends {
+        let Ok(at) = doc.resolve(end) else { continue };
+        if cell_of(doc, end.0).is_some()
+            && let Some(map) = child_map(&txn, &cdoc.content, at.index(0) as u32)
+            && is_table_map(&txn, &map)
+        {
+            have_cell_index(&txn, cdoc.uid, cdoc.epoch(), &map, at.node(1));
+        }
+    }
 }
 
 /// Hold `pos`. `None` in a text the model reads as something else.

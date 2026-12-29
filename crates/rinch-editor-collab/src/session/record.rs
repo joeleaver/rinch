@@ -262,6 +262,7 @@ impl CollabSession {
             Ok(()) => {
                 self.stalled = None;
                 self.model_ahead = false;
+                self.cdoc.model_was_read();
                 self.settle_rebased_atoms(schema, before, after, before_ids, base_ids)
             }
             Err(e) => {

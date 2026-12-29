@@ -106,7 +106,8 @@ impl CollabSession {
     /// * Bytes that were **applied** but leave the document failing its converged
     ///   rebuild ([`CollabDoc::to_doc`]) cannot be un-applied (yrs has no rollback).
     ///   If yrs holds updates parked on **missing dependencies**, the failure is
-    ///   transient — the missing delta cures it. Otherwise the session **poisons
+    ///   transient — the missing delta cures it, and brings the model everything the
+    ///   failed ones did as well. Otherwise the session **poisons
     ///   itself**: this call — and every subsequent convergence-relevant call,
     ///   outbound included — fails with the sticky
     ///   [`SessionPoisoned`](CollabError::SessionPoisoned). The read that decides
@@ -207,11 +208,15 @@ impl CollabSession {
         };
         // The selection by the characters it is at, noted before the update moves
         // them: only while the model is the CRDT's read, which is what tells a
-        // position's character.
-        let held = self
-            .model_matches_crdt()
-            .then(|| HeldEnds::hold(&self.cdoc, state))
-            .flatten();
+        // position's character. An update that fails below leaves the model behind the
+        // CRDT, and the next one keeps what was noted before the first of them, for the
+        // same selection of the same document. Every way out but the last leaves it.
+        if self.model_matches_crdt() {
+            self.held = HeldEnds::hold(&self.cdoc, state);
+        } else if !self.crdt_has_every_edit() || !self.cdoc.only_updates_unread() {
+            self.held = None;
+        }
+        self.held.take_if(|held| !held.is_of(&state.selection));
         if let Err(apply_err) = self.cdoc.apply_decoded(update) {
             // yrs commits on drop with no rollback, so a failed apply may have
             // partially integrated. Projectability decides how loud to be: if the
@@ -255,6 +260,12 @@ impl CollabSession {
         note_read(changed.is_some());
         let (target, new_ids, new_inline, touched) = match changed {
             Some(read) => {
+                for t in &read.touched {
+                    if matches!(t.read, crate::projection::TouchedRead::Cells) {
+                        let written = self.cdoc.epoch();
+                        crate::table::carry_grid(self.cdoc.uid, epoch, written, &t.map);
+                    }
+                }
                 if incremental_read_checked() {
                     check_against_whole_read(&self.cdoc, state.schema(), &read);
                 }
@@ -316,7 +327,7 @@ impl CollabSession {
             ids.as_ref(),
             Some(Applied {
                 cdoc: &self.cdoc,
-                held: held.as_ref(),
+                held: self.held.as_ref(),
             }),
         )?;
         let next = tr
@@ -368,6 +379,8 @@ impl CollabSession {
             }
         }
         // The model is the CRDT's read now: note it for the next operation.
+        self.cdoc.model_was_read();
+        self.held = None;
         if self.model_matches_crdt() && self.frozen().is_none() {
             atom_cache::set_synced(self.uid, next, written, next_no_atoms);
         }

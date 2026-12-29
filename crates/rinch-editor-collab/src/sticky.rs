@@ -95,7 +95,7 @@
 //! The one block with no CRDT behind it is the starter paragraph of a CRDT holding
 //! zero blocks (see [`CollabDoc::to_doc`]): positions in it have no sticky index.
 
-use crate::table::{cell_maps, is_table_map};
+use crate::table::{Grid, is_table_map};
 
 use yrs::updates::encoder::Encode;
 use yrs::{
@@ -293,6 +293,11 @@ impl CollabDoc {
         })
     }
 
+    /// The cell maps of the table node map `table` ([`crate::table::grid`]).
+    pub(crate) fn grid<T: ReadTxn>(&self, txn: &T, table: &MapRef) -> Result<Grid> {
+        crate::table::grid(txn, self.uid, self.epoch(), table)
+    }
+
     /// The CRDT text of the textblock the model position `rp` is in, and with `trailer`
     /// the block's entries in their parent arrays, outermost first. `None` outside a
     /// textblock, or where the CRDT does not hold what the model shows.
@@ -313,8 +318,8 @@ impl CollabDoc {
         // (one the CRDT does not hold) has no text to stick to.
         enum Level {
             List(ArrayRef),
-            Table(Vec<Vec<Option<MapRef>>>),
-            Row(Vec<Option<MapRef>>),
+            Table(Grid),
+            Row(Grid, usize),
         }
         let mut level = Level::List(self.content.clone());
         let mut text: Option<TextRef> = None;
@@ -344,10 +349,10 @@ impl CollabDoc {
                     if model_node.type_name() != "table_row" {
                         return None;
                     }
-                    level = Level::Row(rows.into_iter().nth(index)?);
+                    level = Level::Row(rows, index);
                     continue;
                 }
-                Level::Row(cells) => cells.into_iter().nth(index)??,
+                Level::Row(rows, row) => rows.get(row)?.get(index)?.clone()?,
             };
             if node_type(txn, &map)? != model_node.type_name() {
                 return None;
@@ -357,7 +362,7 @@ impl CollabDoc {
                 break;
             }
             level = if is_table_map(txn, &map) {
-                Level::Table(cell_maps(txn, &map).ok()?)
+                Level::Table(self.grid(txn, &map).ok()?)
             } else {
                 Level::List(node_content(txn, &map)?)
             };
@@ -377,7 +382,7 @@ impl CollabDoc {
     pub fn resolve_sticky(&self, doc: &Node, bytes: &[u8]) -> Option<Pos> {
         let (sticky, _) = decode_yrs_index(bytes)?;
         let txn = self.doc.transact();
-        resolve_text_index(&txn, &self.content, doc, &sticky).map(|(pos, _)| pos)
+        resolve_text_index(&txn, self, doc, &sticky).map(|(pos, _)| pos)
     }
 
     /// Where the sticky index `bytes` (from [`Self::sticky_index_with`] or
@@ -422,7 +427,7 @@ impl CollabDoc {
     fn locate_live(&self, doc: &Node, bytes: &[u8]) -> Option<Option<StickyLocation>> {
         let (primary, entries) = parse_anchor(bytes)?;
         let txn = self.doc.transact();
-        let Some((pos, owner)) = resolve_text_index(&txn, &self.content, doc, &primary) else {
+        let Some((pos, owner)) = resolve_text_index(&txn, self, doc, &primary) else {
             return Some(None);
         };
         let chained = entries.first().is_none_or(|e| e.id().copied() == owner);

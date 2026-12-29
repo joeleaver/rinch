@@ -113,7 +113,8 @@ CRDT ids before the update is applied (`remote/held.rs`, `HeldEnds`), and a care
 5. with its block gone or reused, or nothing held: where the text rule and the step mapping alone put it.
 
 Equal letters are never looked for: they only confirm shape 2. Where one block changed and the text
-rule is no guess (`text_tells`) the CRDT is not asked.
+rule finds one place (`text_tells`) the CRDT is not asked. After a repeated text ("ab ab") that place
+can still be the wrong one of two equal ones; only a caret goes by it, never a selection.
 
 **A selection stays one only if the update did nothing inside it** (`remote/range.rs`,
 `remote/touches.rs`), or the next key would delete a peer's work. Never compare contents to decide
@@ -140,7 +141,18 @@ apply, a model that is not the CRDT's read) it is the caret at its head. So:
 - a selected **node** stays when a peer changes its own attributes. This is the one exception: the
   object was chosen, and its node view stays in use.
 
-The check costs what the update changed, not the length of the selection. Without a CRDT
+**The check covers everything since the model was last read** (`sync/unread.rs`). An update can be
+merged and leave the document unreadable until another peer's arrives (`integrate_incremental` fails,
+not poisoned): the model stays, the CRDT has moved on. What such an update did is kept and added to
+what the next one did (`AppliedChanges::edits`), each place held by the ids beside it while the next is
+applied, until a read reaches the model (`CollabDoc::model_was_read`); the selection's ends stay those
+noted before the first of them (`CollabSession::held`). A local edit, another selection, poisoning or
+`CollabSession::merge` in between makes it a caret. Until then `model_matches_crdt` is false, so the
+sticky calls answer `None`: a model position names nothing in the CRDT.
+
+The check costs what the update changed, not the length of the selection. With an end in a top-level
+table, the table is read once and its cells are then known for as long as updates leave its grid alone
+(`table/cell_edit.rs`, `have_cell_index`, `grid`). Without a CRDT
 (`build_remote_transaction`) nothing tells who wrote what, and a range is kept only if it holds
 exactly what it held.
 
@@ -153,7 +165,8 @@ carets, against 7,273 the other way). A caret whose
 paragraph was deleted goes to the end of what changed, as without a session. Text cut and pasted
 elsewhere is not followed. Pins: `rinch-editor-collab/tests/it/remote_caret.rs` and the files in
 `remote_caret/`; `differential.rs` there compares carets with the text rule through random edits, and
-`nothing_added.rs` checks selections against the ids read from the shared document's bytes.
+`nothing_added.rs` checks selections against the ids read from the shared document's bytes, and
+`out_of_order.rs` does so for updates that arrive before the ones they build on.
 
 **Seeing and rewriting a paste: `Plugin::handle_paste(&self, &EditorState, &PasteContent) -> Option<Transaction>`.** Every paste the platform reports as a paste event goes through `EditorHandle::paste(&PasteContent { text, html })`: desktop's Ctrl+V, Ctrl+Shift+V and context-menu Paste (`apply_paste_at_anchor`, at the anchor, in `app/editor_paste.rs`) and the web's `paste` event (`on_paste`, `editor_input/clipboard.rs`). A mobile keyboard's clipboard chip inserts text directly (`insert_text` / `beforeinput insertText`) and does **not** reach the hook. It asks `EditorState::handle_paste`, which offers the paste to each plugin in order; the first `Some` is dispatched as the paste (one transaction, so one undo step; `input: true`, so it scrolls; `commit`, so read-only refuses it and collaboration records it), and a claim that is refused does **not** fall through. No claim: html (`replace_selection_with_html`), else text; in a `NodeSpec::code` textblock the text flavour whenever there is one, verbatim. An empty paste asks no one; an image-only paste never reaches the hook (desktop's `RichPaste::Image`, the web's image-file branch). Desktop reads the text beside an html answer in the **same** clipboard job (`rinch_clipboard::paste_rich_with_text_async`), so a plugin sees both flavours on both platforms: a copied link's html is an `<a>` whose text may be a title, and the text is how a plugin tells a pasted URL. The web keeps its order html → image file → text: a bitmap with no html goes in as an image, as desktop's probe orders it. `set_paste_interceptor` still skips editor pastes; this is the editor's hook. Pins: `rinch-editor-core/tests/it/paste_hook.rs`, `rinch-editor-view/tests/it/paste_hook.rs`, `rinch/tests/main_thread/editor_paste_hook.rs` (a real Ctrl+V through the clipboard worker; its own process because the completion needs a registered main thread), `rinch-web/tests/it/editor/editor_paste_hook.rs`.
 
