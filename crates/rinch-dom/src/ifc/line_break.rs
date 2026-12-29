@@ -235,7 +235,12 @@ pub(super) fn hang_pass<'p>(
                         (float, width, placer.as_deref_mut())
                     {
                         let top = breaker.state().line_y() as f32;
-                        if width <= max - indent - at.advance + 0.01 {
+                        // `max` has the allowance paint breaks the line with
+                        // beside the float's band, and the float takes no
+                        // more: placed on less room, it left the line's own
+                        // text too wide for it there, and paint broke a
+                        // second line in a box measured for one (#3925).
+                        if width <= max - indent - at.advance {
                             if let Some(now) = placer.place(float, top) {
                                 bands = Some(now);
                                 placed_after_content |= at.advance > 0.01;

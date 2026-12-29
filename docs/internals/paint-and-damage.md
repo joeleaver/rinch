@@ -1146,7 +1146,7 @@ extent is its text, which a typed edit writes with no mutation that
 | A tick of a transform the extents read | `NodeTree::region_generation`, compared only by extents that read one, so an animation elsewhere drops nothing |
 | A tick that takes a transform to or from the identity | `KeptExtents::note_tick`, called by both ticks: a box at the identity is not noted as a transform read |
 | A push that changed the walk of what is below the children | `DeepOverflow::changes`: every read of a box that scrolls has that walk checked, as when every read measured (an `overflow: hidden` box does not use it) |
-| A box `resolve_layout` places after its clamp has measured (an aligned table cell's content, a list marker) | `resolve_layout` drops them before it settles the scroll writes, if anything in it invalidated |
+| A box `resolve_layout` places after its clamp has measured (a list marker) | `resolve_layout` drops them before it settles the scroll writes, if anything in it invalidated |
 
 With a layout owed (`NodeTree::layout_is_current` is false) they are neither
 read nor stored: a tick or a restyle may have written a style whose boxes are
@@ -1161,12 +1161,15 @@ rows. One read is not free: the first after a scroll of a scroller *inside* this
 one, whose push has the check go over this one's own children once, with none of
 them measured.
 
-A fault older than this, and left as it was: a table's cells are aligned after
-the layout's clamp may have walked what is below the children
-(`DeepOverflow`), and only a later push from below the cell has that measured
-again, so a scroller around or on a
-cell that is not aligned to the top can report the range it had with the
-content at the cell's top.
+**Table cells are aligned before the clamp measures** (#3935).
+`vertical-align` moves a cell's content after the compute, and it used to do so
+after the clamp too: the clamp measured the content at the cell's top, a range
+short by the shift, so an offset at the end was pulled back on every layout, and
+`DeepOverflow` went on answering the short range until something below the cell
+was pushed. `align_table_cells` now runs first on every path that clamps, and
+pushes each box it moves and each cell whose shift is not the one it had
+(`TableCell::settled`), which is what `DeepOverflow` listens to. Pins:
+`tests/it/scroll_and_transforms/table_cell_scroll_range_3935_tests.rs`.
 
 Two limits. Only an in-flow box Taffy laid out directly in the scroller is
 read unrounded: an absolute, hoisted, `sticky` or `relative`-offset or

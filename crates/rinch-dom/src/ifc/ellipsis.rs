@@ -7,11 +7,12 @@ impl RinchDocument {
     /// when no line overflows `container_width`.
     ///
     /// A line overflows when its content (its advance less its trailing white
-    /// space, as parley's own `Layout::width` measures it) is wider than the
-    /// box, by more than the noise in the box's width ([`cut_noise`]) (#1091: the question is asked per line, after wrapping). On such a
-    /// line everything whose **visual** extent passes the point where the "…"
-    /// still fits before the line's end edge is hidden — each cluster, and
-    /// each atomic inline whole — and the "…" is placed right after what is
+    /// space, after its `text-indent`, which may be negative) is wider than the
+    /// box, by more than the noise in the box's width ([`cut_noise`]) (#1091:
+    /// the question is asked per line, after wrapping). On such a line
+    /// everything whose **visual** extent passes the point where the "…" still
+    /// fits before the line's end edge is hidden — each cluster, and each
+    /// atomic inline whole — and the "…" is placed right after what is
     /// kept: the box's right edge less the "…" when the line leaves the box by
     /// its right, its left edge plus the "…" when it leaves by its left (an
     /// overflowing right-to-left line, which parley aligns to the left of the
@@ -47,7 +48,11 @@ impl RinchDocument {
         let noise = cut_noise(container_width);
         let overflowing = |line: &parley::layout::Line<'_, Brush>| {
             let m = line.metrics();
-            text_overflow && m.advance - m.hanging_advance > container_width + noise
+            // Where its content ends from the line's start edge: a
+            // `text-indent` moves it, out of the box as much as into it
+            // (#3924; Chrome 159 cuts by the sum either way).
+            let end = m.indent + m.advance - m.hanging_advance;
+            text_overflow && end > container_width + noise
         };
         if clamp_line.is_none() && !il.layout.lines().any(|l| overflowing(&l)) {
             return None;
