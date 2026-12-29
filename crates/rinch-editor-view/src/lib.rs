@@ -63,6 +63,12 @@ pub use rinch_core::dom::CaretAffinity;
 /// the [`EditorHandle`] collaboration methods.
 #[cfg(feature = "collaboration")]
 pub use rinch_editor_collab::{CollabError, OversizedTable, StickyAssoc, StickyLocation};
+/// What an app declares and sets a mark type of its own with
+/// ([`create_editor_with_schema`]), so it needs no dependency on `rinch-editor-core`.
+pub use rinch_editor_core::{
+    AttrValue, Attrs, Mark,
+    schema::{AttrSpec, MarkSpan, MarkSpec, MarkSpecBuilder, Schema, SchemaBuilder, SpanAttrs},
+};
 /// A parsed key chord ([`EditorHandle::bind_key`]'s syntax) and whether keys
 /// arrive under macOS's conventions — together, a toolbar tooltip's chord
 /// (`KeyBinding::parse("Mod-b")?.label(host_is_macos())`: `⌘B` or `Ctrl+B`).
@@ -79,7 +85,7 @@ use std::time::Duration;
 
 use rinch_core::dom::{NodeHandle, RenderScope};
 use rinch_editor_core::model::Fragment;
-use rinch_editor_core::{Node, Plugin, Schema, default_plugins};
+use rinch_editor_core::{Node, Plugin, default_plugins};
 
 /// Create an unmounted [`EditorHandle`] over a fresh (single empty paragraph)
 /// document — the factory for the declarative API (mirrors `create_render_surface`).

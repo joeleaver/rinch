@@ -175,6 +175,13 @@ pub use rinch_editor_view::{
     set_image_source,
 };
 
+// What an app declares and sets a mark type of its own with (`rinch::editor` has the
+// same names on the desktop).
+pub use rinch_editor_view::{
+    AttrSpec, AttrValue, Attrs, Mark, MarkSpan, MarkSpec, MarkSpecBuilder, Schema, SchemaBuilder,
+    SpanAttrs,
+};
+
 // Collaborative editing (M9), behind the `collaboration` feature. The collab methods
 // live on `EditorHandle` (lit up by the feature); these add the error type and the
 // by-container inbound entry point. On web there is no thread marshalling — a JS
