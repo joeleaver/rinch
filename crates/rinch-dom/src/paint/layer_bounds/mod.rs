@@ -190,12 +190,13 @@ use peniko::kurbo::{Affine, Rect};
 
 use crate::node::{NodeTree, RawNodeId};
 
+mod group;
 mod queries;
 mod walk;
 
-pub(super) use queries::{
-    clip_cuts_nothing, opacity_layer_shape, subtree_is_entirely_outside, subtree_paint_extent,
-};
+pub(super) use group::{GroupBudget, group_reach};
+
+pub(super) use queries::{clip_cuts_nothing, opacity_layer_shape, subtree_is_entirely_outside};
 use walk::Walk;
 
 /// A rect no clip can cut anything out of, at any scale a real window reaches.
@@ -248,6 +249,15 @@ const MAX_VISITS: u32 = 512;
 /// How deep the walk will go. A subtree deeper than this is not worth
 /// descending for a bounds hint; the same "give up conservatively" rule applies.
 const MAX_DEPTH: u32 = 32;
+
+/// [`MAX_VISITS`] for a damage rect. Giving up there costs a repaint of the
+/// window, which is worth more looking than a layer's bounds: about 80us at
+/// the most, asked of a box whose group changed and whose recorded reach no
+/// longer holds, and of a box's direct children when a paint records it.
+const MAX_DAMAGE_VISITS: u32 = 4096;
+
+/// [`MAX_DEPTH`] for a damage rect, for the same reason.
+const MAX_DAMAGE_DEPTH: u32 = 128;
 
 /// What a subtree paints, as far as this walk can tell.
 ///
@@ -438,23 +448,6 @@ pub(super) fn paints_nothing_at_all(
     }
 }
 
-/// [`opacity_layer_bounds`] with the root's own `overflow` clip left out:
-/// what the subtree paints when the root does not clip it. For a damage
-/// computation on a box whose clipping changed since it was painted (#2222):
-/// what it painted unclipped is cleared, though it clips now.
-pub(super) fn unclipped_root_bounds(
-    tree: &NodeTree,
-    node_id: RawNodeId,
-    scale: f64,
-    x: f64,
-    y: f64,
-) -> Rect {
-    match layer_extent(tree, node_id, scale, x, y, true) {
-        Extent::Within(r) if r.width() > 0.0 && r.height() > 0.0 => r,
-        _ => UNBOUNDED,
-    }
-}
-
 /// What a **moved** box's subtree paints, for its damage (#2222):
 /// [`opacity_layer_bounds`] with viewport-`fixed` descendants left out, since
 /// they do not move with it.
@@ -511,15 +504,20 @@ pub(super) fn unbudgeted_subtree_bounds(
 pub(crate) fn measure_subtree_reach(
     tree: &NodeTree,
     node_id: RawNodeId,
-) -> Option<crate::node::SubtreeReach> {
-    use crate::node::SubtreeReach;
-    let node = tree.get(node_id)?;
+) -> (Option<crate::node::SubtreeReach>, crate::node::ReachApart) {
+    use crate::node::{ReachApart, SubtreeReach};
+    let Some(node) = tree.get(node_id) else {
+        return (None, ReachApart::Nothing);
+    };
     let (w, h) = (node.layout.width, node.layout.height);
     if !(w > 0.0 && h > 0.0) {
-        return None;
+        return (None, ReachApart::Nothing);
     }
     let mut walk = Walk {
         measuring: true,
+        for_damage: true,
+        budget: MAX_DAMAGE_VISITS,
+        unfade_root: true,
         ..Walk::new(tree, 1.0, false, true)
     };
     let extent = walk.node(
@@ -531,7 +529,7 @@ pub(crate) fn measure_subtree_reach(
         0,
     );
     let snap_gain = walk.snap_gain.map(|g| g as f32);
-    Some(match extent {
+    let reach = match extent {
         Extent::Within(r) => SubtreeReach::Within {
             rect: [
                 (r.x0 as f32).min(0.0),
@@ -548,7 +546,8 @@ pub(crate) fn measure_subtree_reach(
         },
         Extent::Unknown => SubtreeReach::Unknown,
         Extent::Escapes => SubtreeReach::Escapes,
-    })
+    };
+    (Some(reach), walk.apart)
 }
 
 /// Where a subtree whose recorded reach is `rect` / `snap_gain`
@@ -614,5 +613,10 @@ fn damage_walk(
     let offset_y = y - node.layout.y as f64 * scale;
 
     let mut walk = Walk::new(tree, scale, skip_root_clip, skip_fixed);
+    // Only a move leaves the fixed boxes out, and it is a damage rect.
+    if skip_fixed {
+        walk.for_damage = true;
+        walk.budget = MAX_DAMAGE_VISITS;
+    }
     walk.node(node_id, offset_x, offset_y, Affine::IDENTITY, true, 0)
 }

@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use super::{NodeTree, PaintedState, RawNodeId, unrounded_rect};
+use super::{NodeTree, PaintedEffects, PaintedState, RawNodeId, unrounded_rect};
 
 impl NodeTree {
     /// The paint that consumed `paint_dirty_nodes` has run: forget them, and
@@ -42,21 +42,36 @@ impl NodeTree {
         let taffy = &self.taffy;
         let nodes = &mut self.nodes;
         let svg_inks = &mut self.damage.painted_svg_ink;
+        let tints = &mut self.damage.painted_image_tints;
+        let effects = &mut self.damage.painted_effects;
         let mut svg_roots: Vec<RawNodeId> = Vec::new();
         // Each state is read with the slab borrowed shared (an IFC root's ink
         // reads its inline elements' styles, #1048), then written.
         // Answers whether the node's subtree reach is to be measured after
         // the paint: a box painted for the first time, or one that moved —
-        // what a later move would read. A box that changed in place is left
-        // unmeasured until it moves (a text edit does not pay for it).
+        // what a later move would read. Or one whose opacity or filter
+        // changed: the next step of a fade reads it (#1395). A box that
+        // changed otherwise in place is left unmeasured until it moves (a
+        // text edit does not pay for it).
         let mut refresh = |nodes: &mut crate::node_slab::NodeSlab, id: RawNodeId, layout: bool| {
             let Some(node) = nodes.get(id) else {
                 return false;
             };
+            let effect = PaintedEffects::of(node);
+            // No hash in a document with no such box.
+            let recomposited =
+                (effect.is_some() || !effects.is_empty()) && effects.get(&id) != effect.as_ref();
             let measure = layout
                 && (node.painted.is_none()
+                    || recomposited
                     || node.prev_layout.x != node.layout.x
                     || node.prev_layout.y != node.layout.y);
+            if recomposited {
+                match effect {
+                    Some(effect) => effects.insert(id, effect),
+                    None => effects.remove(&id),
+                };
+            }
             let mut state = PaintedState::of_in(node, members, |i| nodes.get(i));
             // SVG content's ink is recorded per `<svg>`, below.
             match crate::paint::svg_content_root(&|i| nodes.get(i), node) {
@@ -67,22 +82,40 @@ impl NodeTree {
                 }
                 None => {}
             }
+            match crate::paint::selected_image_tint(node, |i| nodes.get(i)) {
+                Some(tint) => {
+                    tints.insert(id, tint);
+                }
+                None if !tints.is_empty() => {
+                    tints.remove(&id);
+                }
+                None => {}
+            }
             state.unrounded = unrounded_rect(taffy, node);
+            if (node.layout.width <= 0.0 || node.layout.height <= 0.0)
+                && !crate::paint::is_displayed(node, |i| nodes.get(i))
+            {
+                state.hidden = true;
+                state.lines_past_box = false;
+            }
             // A box that only moved keeps its subtree's reach (#2222): its
-            // size, scroll offset and clip are what of its own the reach
-            // reads beyond its subtree. A change under it drops the reach
+            // size, ink, filter, scroll offset, clip and which boxes it
+            // contains are what of its own the reach reads beyond its
+            // subtree. A change under it drops the reach
             // below. A whole-document restyle (`layout` false) drops it.
-            state.subtree_reach = node
-                .painted
-                .as_ref()
-                .filter(|old| {
-                    layout
-                        && old.scroll == state.scroll
-                        && (old.clips_x, old.clips_y) == (state.clips_x, state.clips_y)
-                        && node.prev_layout.width == node.layout.width
-                        && node.prev_layout.height == node.layout.height
-                })
-                .and_then(|old| old.subtree_reach);
+            let kept = node.painted.as_ref().filter(|old| {
+                layout
+                    && old.scroll == state.scroll
+                    && old.ink == state.ink
+                    && old.filter_reach == state.filter_reach
+                    && (old.clips_x, old.clips_y) == (state.clips_x, state.clips_y)
+                    && (old.contains_abs, old.contains_fixed)
+                        == (state.contains_abs, state.contains_fixed)
+                    && node.prev_layout.width == node.layout.width
+                    && node.prev_layout.height == node.layout.height
+            });
+            state.subtree_reach = kept.and_then(|old| old.subtree_reach);
+            state.reach_apart = kept.map(|old| old.reach_apart).unwrap_or_default();
             let node = &mut nodes[id];
             if layout {
                 node.prev_layout = node.layout;
@@ -192,6 +225,7 @@ impl NodeTree {
             }
         }
         self.damage.bar_check_parents.clear();
+        self.damage.painted_hosts.clear();
         self.damage.whole_document_damaged = false;
         self.out_of_flow.deep_overflow.after_paint_consumed();
     }
@@ -257,9 +291,10 @@ impl NodeTree {
             .collect();
         todo.sort_unstable_by_key(|&(depth, _)| std::cmp::Reverse(depth));
         for (_, id) in todo {
-            let reach = crate::paint::measure_subtree_reach(self, id);
+            let (reach, apart) = crate::paint::measure_subtree_reach(self, id);
             if let Some(p) = self.nodes.get_mut(id).and_then(|n| n.painted.as_mut()) {
                 p.subtree_reach = reach;
+                p.reach_apart = apart;
             }
         }
     }

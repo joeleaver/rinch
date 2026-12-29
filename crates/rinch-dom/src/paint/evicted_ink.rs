@@ -173,6 +173,11 @@ mod tests {
                 ".s { position: sticky; padding: 9px 0 7px; }",
                 format!("a <span class=\"o\">x <span class=\"s\">{long}</span> y</span> b"),
             ),
+            // A hidden one's still do (#3851, #3872).
+            (
+                ".s { position: sticky; padding: 9px 0 7px; visibility: hidden; }",
+                format!("a <span class=\"o\">x <span class=\"s\">{long}</span> y</span> b"),
+            ),
         ];
         for (css, html) in &cases {
             for scale in [1.0, 1.25, 2.0] {
@@ -208,5 +213,23 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A hidden outlined element draws no outline, so an evicted root answers
+    /// no reach for it (#3872), while its visible neighbour has one.
+    #[test]
+    fn an_evicted_roots_hidden_outlined_element_has_no_reach() {
+        let (mut doc, root) = doc(
+            "",
+            "a <span class=\"o\" style=\"visibility: hidden\">hidden</span> \
+             <span class=\"o\" id=\"v\">seen</span>",
+        );
+        let seen = doc.query_selector("#v").unwrap().0;
+        doc.tree.text_residency.set_evict_everything(true);
+        doc.settle_text_residency();
+        let inline = doc.tree.get(root).unwrap().text_layout.as_ref().unwrap();
+        assert!(!inline.layout.is_resident(), "the root is evicted");
+        let owners: Vec<_> = fragments(&doc, root, 1.0).iter().map(|f| f.0).collect();
+        assert_eq!(owners, [seen]);
     }
 }

@@ -36,7 +36,7 @@ impl RinchApp {
     /// The buffer is the size of the window's surface, the size
     /// [`window_physical_size`](crate::window::window_physical_size) answers,
     /// whenever the shell gave one and `size` is its logical size (#2786; see
-    /// `software_buffer_size`). The document is still laid out and painted at
+    /// `frame_pixel_size`). The document is still laid out and painted at
     /// `size`. When the surface is wider or taller than `size` times `scale`
     /// (a 1000-pixel surface at 1.75 is laid out 571 wide, which is 999.25
     /// device pixels), the device pixels past the document show its edge (see
@@ -47,7 +47,7 @@ impl RinchApp {
         size: (u32, u32),
         transparent: bool,
     ) -> (&[u8], u32, u32) {
-        let (w, h) = self.software_buffer_size(scale, size);
+        let (w, h) = self.frame_pixel_size(scale, size);
         self.presents_gpu_frames = false;
         // A drag that started while the GPU presented owes its ghost (#3065).
         if let (Some(drag), Some(doc)) = (&mut self.active_dnd, &self.doc) {
@@ -326,8 +326,8 @@ impl RinchApp {
         rects
     }
 
-    /// The size of the software buffer a paint at `scale` and the logical
-    /// `size` draws into (#2786): the window's surface's
+    /// The size in device pixels of the frame a paint at `scale` and the
+    /// logical `size` draws, on either renderer (#2786): the window's surface's
     /// ([`Self::set_surface_size`]) when `size` is that surface's logical
     /// size, as every shell takes it; else (no surface, or a caller painting
     /// at another size: a window prepared hidden, a test) `size` times
@@ -336,7 +336,7 @@ impl RinchApp {
     /// 1000-pixel surface), which left the surface's last column unpainted
     /// or the buffer stretched by the compositor. The GPU renderer is
     /// configured at the surface's size too.
-    fn software_buffer_size(&self, scale: f64, size: (u32, u32)) -> (u32, u32) {
+    pub(super) fn frame_pixel_size(&self, scale: f64, size: (u32, u32)) -> (u32, u32) {
         match self.surface_size {
             Some(surface) if rinch_platform::to_logical(surface, scale) == size => surface,
             _ => (

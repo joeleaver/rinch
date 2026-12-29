@@ -1,49 +1,12 @@
-//! The questions paint asks of the walk besides a layer's bounds: where a
-//! subtree paints, for damage; whether a clip cuts nothing; whether a subtree
-//! lies entirely outside a region, for the cull; and an opacity layer's shape.
+//! The questions paint asks of the walk besides a layer's bounds: whether a
+//! clip cuts nothing; whether a subtree lies entirely outside a region, for
+//! the cull; and an opacity layer's shape.
 
 use peniko::kurbo::{Affine, Rect};
 
-use super::{Extent, MAX_VISITS, UNBOUNDED, Walk, opacity_layer_extent};
+use super::{Extent, UNBOUNDED, Walk, opacity_layer_extent};
 use crate::node::{NodeTree, RawNodeId};
 use crate::paint::painter::PaintShape;
-
-/// Where `node_id`'s subtree paints, for a damage computation: `Some(rect)`,
-/// `Some` of an empty rect when it provably paints nothing, `None` when the
-/// walk cannot bound it.
-///
-/// [`opacity_layer_bounds`](super::opacity_layer_bounds) folds "nothing" into [`UNBOUNDED`], which is right
-/// for a layer about to be drawn into and wrong for damage: a box-less block
-/// whose only content was just hidden paints nothing, and reading that as
-/// unbounded repainted the whole surface.
-pub(in crate::paint) fn subtree_paint_extent(
-    tree: &NodeTree,
-    node_id: RawNodeId,
-    scale: f64,
-    x: f64,
-    y: f64,
-) -> Option<Rect> {
-    let node = tree.get(node_id)?;
-    let offset_x = x - node.layout.x as f64 * scale;
-    let offset_y = y - node.layout.y as f64 * scale;
-    let mut walk = Walk {
-        tree,
-        scale,
-        budget: MAX_VISITS,
-        skip_root_clip: false,
-        absolutes_escape_clips: false,
-        skip_fixed: false,
-        measuring: false,
-        snap_gain: [0.0, 0.0],
-        clipper_below_cb: false,
-        clipper_below_fixed_cb: false,
-    };
-    match walk.node(node_id, offset_x, offset_y, Affine::IDENTITY, true, 0) {
-        Extent::Nothing => Some(Rect::ZERO),
-        Extent::Within(r) => Some(r),
-        Extent::Unknown | Extent::Escapes => None,
-    }
-}
 
 /// Would `node_id`'s clip bracket cut anything that is actually drawn?
 ///
@@ -99,18 +62,7 @@ pub(in crate::paint) fn clip_cuts_nothing(
     let offset_x = x - node.layout.x as f64 * scale;
     let offset_y = y - node.layout.y as f64 * scale;
 
-    let mut walk = Walk {
-        tree,
-        scale,
-        budget: MAX_VISITS,
-        skip_root_clip: true,
-        absolutes_escape_clips: false,
-        skip_fixed: false,
-        measuring: false,
-        snap_gain: [0.0, 0.0],
-        clipper_below_cb: false,
-        clipper_below_fixed_cb: false,
-    };
+    let mut walk = Walk::new(tree, scale, true, false);
     match walk.node(node_id, offset_x, offset_y, Affine::IDENTITY, true, 0) {
         // Half a device pixel of slack, matching the tolerance every other
         // geometric comparison in paint carries: a box whose right edge is its
@@ -181,16 +133,8 @@ pub(in crate::paint) fn subtree_is_entirely_outside(
     let offset_y = y - node.layout.y as f64 * scale;
 
     let mut walk = Walk {
-        tree,
-        scale,
-        budget: MAX_VISITS,
-        skip_root_clip: false,
         absolutes_escape_clips: true,
-        skip_fixed: false,
-        measuring: false,
-        snap_gain: [0.0, 0.0],
-        clipper_below_cb: false,
-        clipper_below_fixed_cb: false,
+        ..Walk::new(tree, scale, false, false)
     };
     match walk.node(node_id, offset_x, offset_y, Affine::IDENTITY, true, 0) {
         Extent::Within(r) => !region_hits(transform.transform_rect_bbox(r)),

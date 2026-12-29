@@ -328,6 +328,12 @@ impl RinchDocument {
     ) {
         let mut owners: Vec<RawNodeId> = Vec::new();
         for (id, old, new) in changes {
+            // Its painted offset is from the host it had then, and the new
+            // offset may be the same number from another box: repainted.
+            if self.tree.nodes.get(id).is_some_and(|n| n.painted.is_some()) {
+                self.tree.damage.painted_hosts.entry(id).or_insert(old);
+                self.tree.damage.paint_dirty_nodes.push(id);
+            }
             for host in [old, new].into_iter().flatten() {
                 if self.tree.nodes.contains(host) && !owners.contains(&host) {
                     owners.push(host);
