@@ -39,6 +39,12 @@ def build_root(out_dir):
     return root
 
 
+def missing(dirs):
+    """The packages whose OUT_DIR is not there: read as one with no files, it
+    would pass."""
+    return [f"{package}: {out_dir}" for package, out_dir in dirs if not os.path.isdir(out_dir)]
+
+
 def problems(dirs, checkout):
     found = []
     for package, out_dir in dirs:
@@ -59,6 +65,11 @@ def main():
     dirs = out_dirs(sys.stdin)
     if not dirs:
         print("::error::cargo reported no build script: the check proves nothing")
+        return 1
+    gone = missing(dirs)
+    for p in gone:
+        print(f"::error::an OUT_DIR cargo reported does not exist: {p}")
+    if gone:
         return 1
     found = problems(dirs, os.getcwd())
     for p in found:

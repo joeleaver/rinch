@@ -273,10 +273,12 @@ writes the build's path into its output is compiled again in every new worktree,
 every crate above it. So no source uses `env!("CARGO_MANIFEST_DIR")`: a test asks at run time
 (`rinch_core::test_program::manifest_dir()`, which reads the variable cargo sets for the
 process), and `include_str!` takes a path relative to the file. The same job refuses the macro
-(`Workspace.baked_paths`; it reads the files the audit reads, well under a second). A build
-script names a generated file by `env!("OUT_DIR")` in the code it writes, never by its absolute
-path; the `clippy` job refuses that in any crate, dependencies included
-(`.github/scripts/generated_paths.py`, which reads the `OUT_DIR`s cargo reports). To find a crate that is compiled again in a second folder, build one commit in two
+(`Workspace.baked_paths`; it reads the files the audit reads, well under a second). It reads our
+sources only, so it cannot see a dependency's macro that expands to one: gungraun's do, and
+rinch-bench's benches hold the path. A build script names a generated file by `env!("OUT_DIR")`
+in the code it writes, never by its absolute path; the `clippy` job refuses that in any crate,
+dependencies included (`.github/scripts/generated_paths.py`, which reads the `OUT_DIR`s cargo
+reports). To find a crate that is compiled again in a second folder, build one commit in two
 worktrees and run `kache explain <crate>`: it names the input that differs, and "a dependency"
 means the cause is further down.
 
