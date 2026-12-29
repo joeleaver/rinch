@@ -7,6 +7,8 @@
 //! questions the transform engine and selection need: the parent node, the offset
 //! within it, and the positions before/after/inside any ancestor.
 
+use std::borrow::Borrow;
+
 use crate::EditorError;
 use crate::model::{Mark, Node};
 use crate::pos::Pos;
@@ -288,11 +290,32 @@ impl ResolvedPos {
     /// text then; [`Transaction::insert_text`](crate::Transaction::insert_text) takes
     /// [`marks`](Self::marks), as a caret there would.
     pub fn marks_across(&self, end: &ResolvedPos) -> Option<Vec<Mark>> {
-        let first = self
+        let Ok(marks) = self.marks_across_with(|| Ok::<_, std::convert::Infallible>(end));
+        marks
+    }
+
+    /// [`marks_across`](Self::marks_across), asking for `end` only when a mark of
+    /// the first node selected is not inclusive: inclusive ones are taken wherever
+    /// the selection ends, and resolving a position in a table walks every row
+    /// before it.
+    pub(crate) fn marks_across_with<R: Borrow<ResolvedPos>, E>(
+        &self,
+        end: impl FnOnce() -> Result<R, E>,
+    ) -> Result<Option<Vec<Mark>>, E> {
+        let Some(first) = self
             .parent()
             .content()
             .maybe_child(self.index(self.depth))
-            .filter(|n| n.is_inline())?;
+            .filter(|n| n.is_inline())
+        else {
+            return Ok(None);
+        };
+        let marks = first.marks();
+        if marks.iter().all(|m| m.typ.spec().inclusive) {
+            return Ok(Some(marks.to_vec()));
+        }
+        let end = end()?;
+        let end = end.borrow();
         let next = end.parent().content().maybe_child(end.index(end.depth));
         let goes_on = |m: &Mark| {
             next.is_some_and(|n| {
@@ -301,13 +324,13 @@ impl ResolvedPos {
                 })
             })
         };
-        let marks = first.marks().iter();
-        Some(
+        Ok(Some(
             marks
+                .iter()
                 .filter(|m| m.typ.spec().inclusive || goes_on(m))
                 .cloned()
                 .collect(),
-        )
+        ))
     }
 
     /// If the position is inside (or at the left edge of) a text node, return that
