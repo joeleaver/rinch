@@ -229,8 +229,9 @@ jobs:
           # (1, #3894), the GPU time of a paint: with a present, a lost
           # device, another thread's submissions, no feature, and split slices
           # (4, #3894), and a layered surface filling its clipping box, in
-          # line and there (2, #3927).
-          run 175 -p rinch --features gpu,video --lib -- \
+          # line and there (2, #3927), and a partial frame that repaints what
+          # overflows the changed box (1, #1395).
+          run 176 -p rinch --features gpu,video --lib -- \
             --ignored gpu_ --skip gpu_hover_probe --skip text_aa_cost_probe_2286 --skip lcd_cost_probe_2286 \
             --skip probe_2688 --skip gpu_a_surface_worker --test-threads=1
           # A surface worker's frames in a window: each colour it draws is

@@ -185,6 +185,9 @@ fn paints_nothing_within(
     if clip_x && clip_y {
         return true;
     }
+    if atomics_paint_within(tree, node, scale, x, y, node_transform, budget) {
+        return false;
+    }
     let child_x = x - node.scroll_offset.0 * scale;
     let child_y = y - node.scroll_offset.1 * scale;
     crate::RinchDocument::box_tree_children(&tree.nodes, node_id)
@@ -205,6 +208,44 @@ fn paints_nothing_within(
                     budget,
                 )
         })
+}
+
+/// Whether an atomic inline (`inline-block`, `-flex`, `-grid`) on the lines
+/// of IFC root `node`, whose border box is at `(x, y)`, may paint inside the
+/// cull. The root draws it, so a root culled by its own box and ink left out
+/// what an atomic draws past the lines: its shadow or outline (#889), or a
+/// child that overflows it.
+pub(super) fn atomics_paint(
+    tree: &NodeTree,
+    node: &Node,
+    scale: f64,
+    x: f64,
+    y: f64,
+    transform: Affine,
+) -> bool {
+    let mut budget = PAINTS_NOTHING_BUDGET;
+    atomics_paint_within(tree, node, scale, x, y, transform, &mut budget)
+}
+
+fn atomics_paint_within(
+    tree: &NodeTree,
+    node: &Node,
+    scale: f64,
+    x: f64,
+    y: f64,
+    transform: Affine,
+    budget: &mut u32,
+) -> bool {
+    // (An evicted layout holds no atomic.)
+    let Some(inline) = node.text_layout.as_ref() else {
+        return false;
+    };
+    let (ox, oy) = ifc_root_content_origin(node);
+    let x = x + (ox as f64 - node.scroll_offset.0) * scale;
+    let y = y + (oy as f64 - node.scroll_offset.1) * scale;
+    inline
+        .atomic_inlines()
+        .any(|(id, _)| !paints_nothing_within(tree, id, scale, x, y, transform, budget))
 }
 
 /// Nodes [`paints_nothing_without_visit`] may look at to answer one question

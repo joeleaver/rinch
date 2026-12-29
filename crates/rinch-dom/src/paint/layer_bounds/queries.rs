@@ -15,28 +15,22 @@ use crate::paint::painter::PaintShape;
 /// [`opacity_layer_bounds`](super::opacity_layer_bounds) folds "nothing" into [`UNBOUNDED`], which is right
 /// for a layer about to be drawn into and wrong for damage: a box-less block
 /// whose only content was just hidden paints nothing, and reading that as
-/// unbounded repainted the whole surface.
+/// unbounded repainted the whole surface. `unfade_root` measures a node at
+/// `opacity: 0` as though it were not (#1395).
 pub(in crate::paint) fn subtree_paint_extent(
     tree: &NodeTree,
     node_id: RawNodeId,
     scale: f64,
     x: f64,
     y: f64,
+    unfade_root: bool,
 ) -> Option<Rect> {
     let node = tree.get(node_id)?;
     let offset_x = x - node.layout.x as f64 * scale;
     let offset_y = y - node.layout.y as f64 * scale;
     let mut walk = Walk {
-        tree,
-        scale,
-        budget: MAX_VISITS,
-        skip_root_clip: false,
-        absolutes_escape_clips: false,
-        skip_fixed: false,
-        measuring: false,
-        snap_gain: [0.0, 0.0],
-        clipper_below_cb: false,
-        clipper_below_fixed_cb: false,
+        unfade_root,
+        ..Walk::new(tree, scale, false, false)
     };
     match walk.node(node_id, offset_x, offset_y, Affine::IDENTITY, true, 0) {
         Extent::Nothing => Some(Rect::ZERO),
@@ -106,6 +100,8 @@ pub(in crate::paint) fn clip_cuts_nothing(
         skip_root_clip: true,
         absolutes_escape_clips: false,
         skip_fixed: false,
+        omitted_fixed: false,
+        unfade_root: false,
         measuring: false,
         snap_gain: [0.0, 0.0],
         clipper_below_cb: false,
@@ -187,6 +183,8 @@ pub(in crate::paint) fn subtree_is_entirely_outside(
         skip_root_clip: false,
         absolutes_escape_clips: true,
         skip_fixed: false,
+        omitted_fixed: false,
+        unfade_root: false,
         measuring: false,
         snap_gain: [0.0, 0.0],
         clipper_below_cb: false,

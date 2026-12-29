@@ -79,6 +79,7 @@ pub use inline_spans::{
 pub(crate) use layout_tree::LayoutBox;
 pub use layout_tree::{LayoutBoxId, LayoutBoxKind, LayoutTree, OverrideSource};
 pub use node_struct::Node;
+pub(crate) use painted::PaintedEffects;
 pub use painted::{PaintedState, PaintedTransform, SubtreeReach, snap_to_device};
 pub use payload::{DirtyFlags, ElementData, LayoutResult, NodeKind, StyloData, TextData};
 pub use taffy_context::{

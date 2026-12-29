@@ -471,6 +471,23 @@ pub(super) fn moved_subtree_bounds(
     }
 }
 
+/// Everything `node_id` composites as one group, for the damage of a change
+/// to its `opacity`, `filter` or mask (#1395): its fixed descendants too,
+/// which this walk cannot place, and whatever it covers when shown if it is
+/// now at `opacity: 0`.
+pub(super) fn recomposited_subtree_bounds(
+    tree: &NodeTree,
+    node_id: RawNodeId,
+    scale: f64,
+    x: f64,
+    y: f64,
+) -> Rect {
+    match subtree_paint_extent(tree, node_id, scale, x, y, true) {
+        Some(r) if r.width() > 0.0 && r.height() > 0.0 => r,
+        _ => UNBOUNDED,
+    }
+}
+
 /// [`opacity_layer_bounds`] for a question asked once rather than once a
 /// frame, so with no visit budget: what a drag ghost's snapshot paints,
 /// measured when the drag starts (#3065). [`MAX_DEPTH`] still guards the
@@ -511,15 +528,18 @@ pub(super) fn unbudgeted_subtree_bounds(
 pub(crate) fn measure_subtree_reach(
     tree: &NodeTree,
     node_id: RawNodeId,
-) -> Option<crate::node::SubtreeReach> {
+) -> (Option<crate::node::SubtreeReach>, bool) {
     use crate::node::SubtreeReach;
-    let node = tree.get(node_id)?;
+    let Some(node) = tree.get(node_id) else {
+        return (None, false);
+    };
     let (w, h) = (node.layout.width, node.layout.height);
     if !(w > 0.0 && h > 0.0) {
-        return None;
+        return (None, false);
     }
     let mut walk = Walk {
         measuring: true,
+        unfade_root: true,
         ..Walk::new(tree, 1.0, false, true)
     };
     let extent = walk.node(
@@ -531,7 +551,7 @@ pub(crate) fn measure_subtree_reach(
         0,
     );
     let snap_gain = walk.snap_gain.map(|g| g as f32);
-    Some(match extent {
+    let reach = match extent {
         Extent::Within(r) => SubtreeReach::Within {
             rect: [
                 (r.x0 as f32).min(0.0),
@@ -548,7 +568,8 @@ pub(crate) fn measure_subtree_reach(
         },
         Extent::Unknown => SubtreeReach::Unknown,
         Extent::Escapes => SubtreeReach::Escapes,
-    })
+    };
+    (Some(reach), walk.omitted_fixed)
 }
 
 /// Where a subtree whose recorded reach is `rect` / `snap_gain`

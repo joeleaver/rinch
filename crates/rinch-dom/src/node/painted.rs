@@ -59,6 +59,55 @@ pub struct PaintedState {
     /// only moved keeps it, which is what lets a reflow that shifts a long
     /// list damage each moved row without walking its subtree.
     pub subtree_reach: Option<SubtreeReach>,
+    /// Whether [`Self::subtree_reach`] leaves out a viewport-`fixed`
+    /// descendant, which does not move with the box and so is no part of
+    /// what a move repaints, but is composited with the box's `opacity` and
+    /// colour filters (#1395).
+    pub reach_omits_fixed: bool,
+    /// Whether its lines reached past it: a box of no area still drew them,
+    /// and they counted in its scroll container's range.
+    pub lines_past_box: bool,
+    /// Whether it had no area because it was `display: none`, or under a box
+    /// that was: neither it nor anything under it was drawn. A displayed box
+    /// of no area may still have had content past it.
+    pub hidden: bool,
+}
+
+/// What a box did to its whole subtree when it was last painted, content past
+/// the box included, that no box in it says of itself: a change of one
+/// repaints the subtree (#1395). Kept for the boxes that have one, beside the tree
+/// (`PaintDamage::painted_effects`), as every `Node` holds a [`PaintedState`].
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct PaintedEffects {
+    pub opacity: f32,
+    pub filter: Vec<crate::computed_style::FilterOp>,
+    /// Whether it had a `mask-image`, which cuts the subtree to the box.
+    pub masked: bool,
+    /// The scroll offset it moved its content by past itself: on an axis it
+    /// does not clip, where such an offset stands as it was written.
+    pub shift: (f64, f64),
+}
+
+impl PaintedEffects {
+    /// `node`'s, or `None` when it does nothing to its subtree.
+    pub fn of(node: &Node) -> Option<Self> {
+        let cs = &node.computed_style;
+        let masked = !cs.mask_image.is_empty();
+        let (clips_x, clips_y) = node.clip_axes();
+        let (x, y) = node.scroll_offset;
+        let shift = (if clips_x { 0.0 } else { x }, if clips_y { 0.0 } else { y });
+        if (cs.opacity >= 1.0 && cs.filter.is_empty() && !masked && shift == (0.0, 0.0))
+            || cs.display == crate::computed_style::DisplayValue::Contents
+        {
+            return None;
+        }
+        Some(Self {
+            opacity: cs.opacity,
+            filter: cs.filter.clone(),
+            masked,
+            shift,
+        })
+    }
 }
 
 /// A subtree's painted reach ([`PaintedState::subtree_reach`]).
@@ -141,6 +190,9 @@ impl PaintedState {
             unrounded: None,
             scroll: node.scroll_offset,
             subtree_reach: None,
+            reach_omits_fixed: false,
+            lines_past_box: crate::paint::lines_past_box(node).is_some(),
+            hidden: false,
             filter_reach: if cs.filter.is_empty() {
                 0.0
             } else {

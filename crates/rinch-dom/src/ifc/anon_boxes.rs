@@ -20,7 +20,7 @@ pub(crate) struct RetiredAnonBox {
 #[derive(Default)]
 pub(crate) struct RetiredAnonBoxes {
     by_first_member: HashMap<RawNodeId, RetiredAnonBox>,
-    unmatched: Vec<RawNodeId>,
+    unmatched: Vec<RetiredAnonBox>,
 }
 
 impl RetiredAnonBoxes {
@@ -28,10 +28,10 @@ impl RetiredAnonBoxes {
         match r.run_members.first() {
             Some(&first) => {
                 if let Some(other) = self.by_first_member.insert(first, r) {
-                    self.unmatched.push(other.id);
+                    self.unmatched.push(other);
                 }
             }
-            None => self.unmatched.push(r.id),
+            None => self.unmatched.push(r),
         }
     }
 
@@ -45,11 +45,8 @@ impl RetiredAnonBoxes {
         self.by_first_member.remove(&first)
     }
 
-    fn into_ids(self) -> impl Iterator<Item = RawNodeId> {
-        self.by_first_member
-            .into_values()
-            .map(|r| r.id)
-            .chain(self.unmatched)
+    fn into_boxes(self) -> impl Iterator<Item = RetiredAnonBox> {
+        self.by_first_member.into_values().chain(self.unmatched)
     }
 }
 
@@ -201,13 +198,46 @@ impl RinchDocument {
     /// Free the retired boxes `create_anonymous_block_boxes` did not mint a run
     /// into: their run is gone, or has changed.
     pub(super) fn free_retired_anonymous_boxes(&mut self, retired: RetiredAnonBoxes) {
-        for id in retired.into_ids() {
+        for retired in retired.into_boxes() {
+            self.record_pixels_of_retired_box(&retired);
+            let id = retired.id;
             self.tree.nodes.remove(id);
             // `remove_subtree`'s reason, as for a freed box above: the slab
             // recycles the id.
             self.tree.ifc.ifc_measure_cache.remove(&id);
             self.tree.out_of_flow.deep_overflow.forget_freed(&[id]);
         }
+    }
+
+    /// Record what a retired box about to be freed was painted with: its lines,
+    /// and the boxes on them, which were placed from it. Like a move to another
+    /// parent (`record_pixels_left_by_move`), and for its reason: its old
+    /// place is known for the last time.
+    fn record_pixels_of_retired_box(&mut self, retired: &RetiredAnonBox) {
+        let id = retired.id;
+        if !self.tree.contains(retired.parent)
+            || self.tree.get(id).is_none_or(|n| n.painted.is_none())
+        {
+            return;
+        }
+        self.tree.nodes[id].parent = Some(retired.parent);
+        for &member in &retired.run_members {
+            // A box: a text node's pixels are the lines', recorded below. One
+            // freed or removed since was recorded then, and has no painted
+            // state.
+            let Some(node) = self.tree.nodes.get_live_mut(member) else {
+                continue;
+            };
+            if !node.is_element() || node.painted.is_none() {
+                continue;
+            }
+            let now = node.run_box.replace(id);
+            self.mark_subtree_paint_dirty_below(member);
+            self.tree.nodes[member].run_box = now;
+            self.mark_subtree_paint_dirty_ids(member);
+        }
+        self.mark_subtree_paint_dirty_below(id);
+        self.tree.nodes[id].parent = None;
     }
 
     /// Rebuild `node_id`'s Taffy child list — and, when it is a boxless

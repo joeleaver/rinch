@@ -250,7 +250,8 @@ pub(super) fn painted_rect_with(
     let painted = node.painted.as_ref()?;
     let pw = node.prev_layout.width as f64 * scale;
     let ph = node.prev_layout.height as f64 * scale;
-    if pw <= 0.0 || ph <= 0.0 {
+    // A box of no area draws nothing of its own but its text, past it.
+    if (pw <= 0.0 || ph <= 0.0) && !(painted.lines_past_box && painted.ink != [0.0; 4]) {
         return None;
     }
     let (px, py, pt) = position_and_transform_in(tree, node_id, scale, Frame::Painted);
@@ -275,6 +276,10 @@ impl Outsets {
         right: 0.0,
         bottom: 0.0,
     };
+
+    pub(super) fn is_zero(&self) -> bool {
+        [self.left, self.top, self.right, self.bottom] == [0.0; 4]
+    }
 
     pub(super) fn from_css(o: [f32; 4], scale: f64) -> Self {
         Self {

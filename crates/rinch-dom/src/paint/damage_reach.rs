@@ -82,12 +82,17 @@ pub(crate) fn bar_watch_scrollers(tree: &NodeTree) -> Vec<RawNodeId> {
 /// compared) — or its **unrounded** rect changed while the rounded one held:
 /// a scroller's range is measured unrounded (#2116), so 100.4px of content
 /// growing to 100.55px gives it a pixel's range with no rounded rect moving.
-/// The unrounded rect is read only when everything else held.
+/// The unrounded rect is read only when everything else held. What overflows
+/// the box counts in that range too, so a box that started or stopped
+/// clipping, or whose lines reach past it, may have changed it in place.
 pub(super) fn geometry_may_have_moved(tree: &NodeTree, node: &Node) -> bool {
     let Some(painted) = node.painted.as_ref() else {
         return true;
     };
     node.prev_layout != node.layout
+        || (painted.clips_x, painted.clips_y) != node.clip_axes()
+        || painted.lines_past_box
+        || lines_past_box(node).is_some()
         || painted.position != node.box_position()
         || painted.transform.is_some()
         || node.has_applied_transform()

@@ -20,6 +20,16 @@ pub(super) fn ink_rect(
     // The box as paint draws it, on the device grid (#2368), as well as where
     // it is laid out.
     let r = pixel_snap::box_reach(x, y, w, h);
+    // And its lines, which a box of a definite size may not hold (#1395).
+    let r = match lines_past_box(node) {
+        Some(o) => r.union(Rect::new(
+            x - o[0] as f64 * scale,
+            y - o[1] as f64 * scale,
+            x + w + o[2] as f64 * scale,
+            y + h + o[3] as f64 * scale,
+        )),
+        None => r,
+    };
     let cs = &node.computed_style;
     if cs.box_shadow.is_empty()
         && cs.text_shadow.is_empty()
@@ -124,33 +134,94 @@ pub(crate) fn ink_outsets_in<'a>(
     o
 }
 
+/// How far IFC root `node`'s line boxes reach past its border box, in CSS px
+/// `[left, top, right, bottom]`, or `None` when it holds them: a box of a
+/// definite height with more lines than fit, or narrower than a word. An axis
+/// the box clips draws nothing past it.
+pub(crate) fn lines_past_box(node: &Node) -> Option<[f32; 4]> {
+    let inline = node.text_layout.as_ref()?;
+    let (ox, oy) = lines_origin(node);
+    let (clips_x, clips_y) = node.clip_axes();
+    let on = |clipped: bool, reach: f32| if clipped { 0.0 } else { reach.max(0.0) };
+    let past = [
+        on(clips_x, -ox),
+        on(clips_y, -oy),
+        on(clips_x, ox + inline.painted_width() - node.layout.width),
+        on(clips_y, oy + inline.content_height() - node.layout.height),
+    ];
+    (past != [0.0; 4]).then_some(past)
+}
+
+/// Whether nothing at or above `node` is `display: none`. A hidden box has no
+/// area and keeps its lines, so a box of no area is asked this before its
+/// lines count as drawn.
+pub(crate) fn is_displayed<'a>(
+    node: &'a Node,
+    get: impl Fn(RawNodeId) -> Option<&'a Node>,
+) -> bool {
+    let mut current = Some(node);
+    while let Some(n) = current {
+        if n.computed_style.display == crate::computed_style::DisplayValue::None {
+            return false;
+        }
+        current = n.parent.and_then(&get);
+    }
+    true
+}
+
+/// Where IFC root `node` draws its lines from its border box, in CSS px: its
+/// content box, less its scroll offset, which a box that does not clip holds
+/// too and which then moves the lines out of it.
+fn lines_origin(node: &Node) -> (f32, f32) {
+    let (ox, oy) = ifc_root_content_origin(node);
+    let (sx, sy) = node.scroll_offset;
+    (ox - sx as f32, oy - sy as f32)
+}
+
+/// How far a box's size, rounded to whole CSS px, can be from what it was
+/// laid out at. Lines that reach no further past it are not counted as ink:
+/// the damage's margin covers them, and most text boxes would name one.
+const ROUNDED_AWAY: f32 = 1.0;
+
 /// How far IFC root `node`'s inline content draws past its border box, in
-/// CSS px `[left, top, right, bottom]` — [`text::inline_ink_past_lines`]
+/// CSS px `[left, top, right, bottom]`: its line boxes ([`lines_past_box`]),
+/// and what is drawn past those, [`text::inline_ink_past_lines`]
 /// (shifted text, inline backgrounds and borders, wavy underlines, glyphs
 /// past the lines' room: a `nowrap` line wider than the box, ascenders and
-/// descenders past a short line box), the same geometry the clip proof reads
-/// — or `None` when it draws nothing past its line boxes. A root that clips
-/// its overflow draws none of it outside its padding box (the clip is elided
-/// only when nothing reaches past it).
+/// descenders past a short line box), the same geometry the clip proof reads.
+/// `None` when it draws nothing past its box. A root draws none of it past
+/// its padding box on an axis it clips (the clip is elided only when nothing
+/// reaches past it).
 fn inline_ink_outsets<'a>(
     node: &Node,
     outlines: bool,
     get: impl Fn(RawNodeId) -> Option<&'a Node> + Copy,
 ) -> Option<[f32; 4]> {
     let inline = node.text_layout.as_ref()?;
-    if node.clips_overflow() {
+    let (clips_x, clips_y) = node.clip_axes();
+    if clips_x && clips_y {
         return None;
     }
-    let past = text::inline_ink_past_lines(get, inline, 1.0, outlines)?;
-    let (ox, oy) = ifc_root_content_origin(node);
+    let lines = lines_past_box(node).filter(|o| o.iter().any(|&side| side >= ROUNDED_AWAY));
+    let Some(past) = text::inline_ink_past_lines(get, inline, 1.0, outlines) else {
+        return lines;
+    };
+    let (ox, oy) = lines_origin(node);
     let (w, h) = (node.layout.width as f64, node.layout.height as f64);
     let (ox, oy) = (ox as f64, oy as f64);
-    Some([
-        (-(ox + past.x0)).max(0.0) as f32,
-        (-(oy + past.y0)).max(0.0) as f32,
-        (ox + past.x1 - w).max(0.0) as f32,
-        (oy + past.y1 - h).max(0.0) as f32,
-    ])
+    let mut o = lines.unwrap_or_default();
+    let sides = [
+        (clips_x, -(ox + past.x0)),
+        (clips_y, -(oy + past.y0)),
+        (clips_x, ox + past.x1 - w),
+        (clips_y, oy + past.y1 - h),
+    ];
+    for (side, (clipped, reach)) in o.iter_mut().zip(sides) {
+        if !clipped {
+            *side = side.max(reach as f32);
+        }
+    }
+    Some(o)
 }
 
 /// How far a `text-shadow` list carries text past its box, in CSS px:

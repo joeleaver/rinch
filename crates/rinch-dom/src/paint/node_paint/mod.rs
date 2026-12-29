@@ -440,7 +440,14 @@ fn outside_dirty(
         // returning. `clip_axes()` runs the shared display/contents guards
         // once rather than the two single-axis predicates running them twice.
         let (node_clips_x, node_clips_y) = node.clip_axes();
-        if (node_clips_x && node_clips_y) || node.children.is_empty() {
+        if node_clips_x && node_clips_y {
+            return Cull::Skip;
+        }
+        // Drawn with the lines, by the node itself.
+        if atomics_paint(tree, node, scale, x, y, node_transform) {
+            return Cull::Draw;
+        }
+        if node.children.is_empty() {
             return Cull::Skip;
         }
         return Cull::ChildrenOnly;

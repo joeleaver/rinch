@@ -108,7 +108,10 @@ impl Walk<'_> {
             return Extent::Nothing;
         }
         let cs = &node.computed_style;
-        if cs.opacity <= 0.0 && cs.display != DisplayValue::Contents {
+        if cs.opacity <= 0.0
+            && cs.display != DisplayValue::Contents
+            && !(is_root && self.unfade_root)
+        {
             return Extent::Nothing;
         }
         if cs.display == DisplayValue::None {
@@ -146,6 +149,7 @@ impl Walk<'_> {
             // asserts on the bounds themselves.
             if node.box_position() == PositionValue::Fixed {
                 return if self.skip_fixed {
+                    self.omitted_fixed = true;
                     Extent::Nothing
                 } else {
                     Extent::Escapes
@@ -259,8 +263,10 @@ impl Walk<'_> {
         // every ancestor of a changed node).
         if self.measuring
             && !is_root
-            && let Some(reach) = node.painted.as_ref().and_then(|p| p.subtree_reach)
+            && let Some(painted) = node.painted.as_ref()
+            && let Some(reach) = painted.subtree_reach
         {
+            self.omitted_fixed |= painted.reach_omits_fixed;
             return match reach {
                 crate::node::SubtreeReach::Within { rect, snap_gain } => {
                     // Unsnapped, as this walk measures (#2368), its own

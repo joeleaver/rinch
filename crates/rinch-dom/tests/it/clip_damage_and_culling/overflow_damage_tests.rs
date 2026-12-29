@@ -1,0 +1,241 @@
+//! A change to a box repaints what overflows it: one case per cause that
+//! `partial_repaint_fuzz_tests` (whose painting these share) turned up. Each
+//! is a partial frame against a whole one, at three scales, with a control
+//! that the change shows past the box.
+
+use rinch_core::dom::{DomContent, DomScroll, DomTree, NodeId};
+use rinch_dom::RinchDocument;
+use rinch_dom::paint::{UNBOUNDED, compute_damage};
+
+use super::partial_repaint_fuzz_tests::{H, Painted, SCALES, Screen, W};
+
+/// Paint `html`, change it, and hold the partial frame to a whole one.
+/// `#p` is the box that changes, given to `change`.
+fn repaints(what: &str, html: &str, change: impl Fn(&mut RinchDocument, NodeId)) {
+    for scale in SCALES {
+        let mut screen = Screen::new(scale);
+        let page = screen.doc.query_selector("#page").expect("the page");
+        screen.doc.set_inner_html(page, html);
+        screen.frame(true);
+        let p = screen.doc.query_selector("#p").expect("the box");
+        change(&mut screen.doc, p);
+        // What the frame on screen shows of the change.
+        screen.doc.resolve_layout(W, H);
+        assert!(
+            screen.stale().len() > 60,
+            "{what} at {scale}: the change shows"
+        );
+        assert_eq!(screen.frame(false), Painted::Part, "{what} at {scale}");
+        let stale = screen.stale();
+        assert!(
+            stale.is_empty(),
+            "{what} at {scale}: {} stale pixels, from {:?} to {:?}",
+            stale.len(),
+            stale.first(),
+            stale.last()
+        );
+    }
+}
+
+const TALL: &str = "<div style='width: 90px; height: 70px; background: rgb(200, 40, 40)'></div>";
+
+/// A box with a definite height holds fewer lines than it draws.
+#[test]
+fn text_past_a_short_box_is_repainted() {
+    for height in ["8px", "0"] {
+        repaints(
+            &format!("text in a box {height} tall"),
+            &format!("<div id='p' style='width: 50px; height: {height}'>one two three four</div>"),
+            |doc, p| doc.set_text_content(p, "five six"),
+        );
+        repaints(
+            &format!("colour in a box {height} tall"),
+            &format!("<div id='p' style='width: 50px; height: {height}'>one two three four</div>"),
+            |doc, p| doc.set_style(p, "color", "rgb(230, 0, 0)"),
+        );
+        repaints(
+            &format!("a span's colour in a box {height} tall"),
+            &format!(
+                "<div style='width: 50px; height: {height}'>one two <span id='p'>three four</span></div>"
+            ),
+            |doc, p| doc.set_style(p, "color", "rgb(230, 0, 0)"),
+        );
+    }
+}
+
+/// Clipped on one axis, a box still draws its lines past it on the other.
+#[test]
+fn text_past_a_box_clipped_across_only_is_repainted() {
+    repaints(
+        "overflow-x: clip",
+        "<div id='p' style='width: 50px; height: 8px; overflow-x: clip'>one two three four</div>",
+        |doc, p| doc.set_text_content(p, "five six"),
+    );
+}
+
+/// The children of a box whose `opacity`, `filter` or mask changes are
+/// composited anew with it, past it too (#1395).
+#[test]
+fn what_overflows_a_recomposited_box_is_repainted() {
+    let changes = [
+        ("opacity: 0.9", "opacity", "0.3"),
+        ("opacity: 0.9", "opacity", "0"),
+        ("opacity: 0", "opacity", "0.9"),
+        ("filter: brightness(0.9)", "filter", "brightness(0.4)"),
+        ("filter: brightness(0.9)", "filter", "invert(1)"),
+        (
+            "opacity: 0.9",
+            "mask-image",
+            "linear-gradient(black, black)",
+        ),
+    ];
+    for (from, property, to) in changes {
+        for size in ["width: 40px; height: 10px", "width: 40px; height: 0"] {
+            // A box of no area is drawn without its `filter` and mask.
+            if size.ends_with(" 0") && property != "opacity" {
+                continue;
+            }
+            repaints(
+                &format!("{from} to {property}: {to}, {size}"),
+                &format!("<div id='p' style='{size}; {from}'>{TALL}</div>"),
+                |doc, p| doc.set_style(p, property, to),
+            );
+        }
+    }
+}
+
+/// An inline element composites the boxes on its lines with it.
+#[test]
+fn what_overflows_a_box_in_a_recomposited_inline_is_repainted() {
+    repaints(
+        "opacity of a span round an inline-block",
+        &format!(
+            "<div>ab <span id='p' style='opacity: 0.9'>cd \
+             <div style='display: inline-block; width: 30px; height: 9px'>{TALL}</div></span></div>"
+        ),
+        |doc, p| doc.set_style(p, "opacity", "0.3"),
+    );
+}
+
+/// A fade reads the reach its last frame recorded: every step of it is a
+/// partial frame, though the box holds more than a walk may visit, and one
+/// that has a fixed box in it repaints that too.
+#[test]
+fn each_step_of_a_fade_is_repainted() {
+    let row = "<i style='display: block; height: 1px'></i>".repeat(30);
+    let many = format!("<div>{row}</div>").repeat(30);
+    let mut screen = Screen::new(1.0);
+    let page = screen.doc.query_selector("#page").expect("the page");
+    screen.doc.set_inner_html(
+        page,
+        &format!(
+            "<div id='p' style='width: 40px; height: 10px; opacity: 0.9'>\
+             <div style='width: 60px; height: 50px; background: teal; overflow: hidden'>{many}</div></div>"
+        ),
+    );
+    screen.frame(true);
+    let p = screen.doc.query_selector("#p").expect("the box");
+    for opacity in ["0.7", "0.5", "0.2"] {
+        screen.doc.set_style(p, "opacity", opacity);
+        assert_eq!(screen.frame(false), Painted::Part, "opacity {opacity}");
+        assert_eq!(screen.stale(), [], "opacity {opacity}");
+    }
+
+    let mut screen = Screen::new(1.0);
+    let page = screen.doc.query_selector("#page").expect("the page");
+    screen.doc.set_inner_html(
+        page,
+        "<div id='p' style='width: 40px; height: 10px; opacity: 0.9'>\
+         <div style='position: fixed; left: 200px; top: 150px; width: 60px; height: 50px; background: teal'></div></div>",
+    );
+    screen.frame(true);
+    let p = screen.doc.query_selector("#p").expect("the box");
+    for opacity in ["0.7", "0.5", "0.2"] {
+        screen.doc.set_style(p, "opacity", opacity);
+        screen.frame(false);
+        assert_eq!(screen.stale(), [], "opacity {opacity}, a fixed box inside");
+    }
+}
+
+/// The damage of a recomposited box is what it draws, no more: a box that
+/// holds its content is damaged as before.
+#[test]
+fn a_fade_damages_only_what_the_box_draws() {
+    let damage = |child: &str| {
+        let mut screen = Screen::new(1.0);
+        let page = screen.doc.query_selector("#page").expect("the page");
+        screen.doc.set_inner_html(
+            page,
+            &format!("<div id='p' style='width: 100px; height: 50px; opacity: 0.9'>{child}</div>"),
+        );
+        screen.frame(true);
+        let p = screen.doc.query_selector("#p").expect("the box");
+        screen.doc.set_style(p, "opacity", "0.5");
+        screen.doc.resolve_layout(W, H);
+        let damage = compute_damage(&screen.doc.tree, 1.0, W as f64, H as f64);
+        assert!(!damage.is_full());
+        damage
+            .rects()
+            .iter()
+            .fold((0.0_f64, 0.0_f64), |m, r| (m.0.max(r.x1), m.1.max(r.y1)))
+    };
+    assert_eq!(damage("held"), (104.0, 54.0));
+    assert_eq!(damage(TALL), (104.0, 74.0));
+    assert!(UNBOUNDED.width() > W as f64);
+}
+
+/// A scroll offset stands as written on a box that does not clip, and moves
+/// its text and its children where they are drawn, past it.
+#[test]
+fn what_a_scroll_offset_moves_past_a_box_is_repainted() {
+    for (what, inner) in [("a child", TALL), ("text", "one two three four")] {
+        for overflow in ["visible", "clip visible"] {
+            let html = |top: &str| {
+                format!(
+                    "<div style='height: {top}'></div>\
+                     <div id='p' style='width: 50px; height: 20px; overflow: {overflow}'>{inner}</div>"
+                )
+            };
+            repaints(
+                &format!("scrolling {what}, overflow {overflow}"),
+                &html("60px"),
+                |doc, p| doc.set_scroll_top(p, 30.0),
+            );
+        }
+        repaints(
+            &format!("{what} scrolled, no longer clipped"),
+            &format!(
+                "<div style='height: 60px'></div><div id='p' style='width: 50px; height: 20px; overflow: auto'>{inner}</div>"
+            ),
+            |doc, p| {
+                doc.set_scroll_top(p, 15.0);
+                doc.set_style(p, "overflow", "visible");
+            },
+        );
+    }
+}
+
+/// Text that stops overflowing below the window shortens the page's range,
+/// with no box moved and nothing on screen but the bar changed.
+#[test]
+fn a_bar_follows_what_a_box_stops_overflowing() {
+    repaints(
+        "clipping a box below the window",
+        "<div style='height: 250px'></div>\
+         <div id='p' style='width: 50px; height: 4px'>one two three four five six</div>",
+        |doc, p| doc.set_style(p, "overflow", "clip"),
+    );
+}
+
+/// A block in a span splits its text into anonymous boxes. The span's end,
+/// and what a run's boxes hold, are cleared where they were when a change
+/// takes those boxes away.
+#[test]
+fn what_an_anonymous_box_drew_is_cleared_when_it_goes() {
+    repaints(
+        "a block in a short box's text made inline",
+        "<div style='width: 60px; height: 8px'>one \
+         <div id='p' style='width: 30px; height: 30px; background: teal'></div>two three</div>",
+        |doc, p| doc.set_style(p, "display", "inline-block"),
+    );
+}

@@ -28,6 +28,12 @@ pub(super) struct Walk<'a> {
     /// descendants stay where they are (#2222). A fixed box that changed is
     /// paint-dirty itself.
     pub(super) skip_fixed: bool,
+    /// While [`Self::skip_fixed`]: whether a fixed descendant was left out.
+    pub(super) omitted_fixed: bool,
+    /// Measure the root as though its `opacity` were above 0, for the damage
+    /// of a box that has just faded out, or in: what it covers is on screen
+    /// in one of the two frames (#1395). Descendants at 0 draw nothing.
+    pub(super) unfade_root: bool,
     /// Measure a subtree reach (`PaintedState::subtree_reach`): only
     /// [`measure_subtree_reach`](super::measure_subtree_reach) sets it, right after the paint, when every
     /// recorded reach describes the tree as it is. The walk then answers a
@@ -86,6 +92,8 @@ impl<'a> Walk<'a> {
             skip_root_clip,
             absolutes_escape_clips: false,
             skip_fixed,
+            omitted_fixed: false,
+            unfade_root: false,
             measuring: false,
             snap_gain: [0.0, 0.0],
             clipper_below_cb: false,

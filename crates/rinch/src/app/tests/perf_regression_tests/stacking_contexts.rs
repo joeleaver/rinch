@@ -80,14 +80,11 @@ fn a_box_that_becomes_a_stacking_context_repaints_its_subtrees_reach() {
 }
 
 /// The twin that reorders nothing: the same card, already a stacking context,
-/// changes only its opacity. Its own rect (104 x 104), as before #1384 — the order check
-/// is one compare and walks nothing.
-///
-/// A pinned **finding**: the card's badge overflows it and is redrawn at the
-/// new opacity by a full repaint, so 10816 px leaves it stale (#1395). A fix
-/// raises this number.
+/// changes only its opacity. The badge past it is composited with it, so the
+/// damage is the subtree's reach, as above (#1395; the card's own 104 x 104
+/// left the badge at its old opacity).
 #[test]
-fn a_stacking_context_that_only_changes_opacity_repaints_its_own_box() {
+fn a_stacking_context_that_only_changes_opacity_repaints_its_subtrees_reach() {
     let (mut app, card) = order_page("card dim");
     let s = interaction(&mut app, |_| card.set_attribute("class", "card dimmer"));
     expect_frame(
@@ -104,12 +101,13 @@ fn a_stacking_context_that_only_changes_opacity_repaints_its_own_box() {
             (PaintFrames, 1),
             (RepaintPartial, 1),
             (DamageRects, 1),
-            (RepaintedPx, 10816),
+            (RepaintedPx, 26416),
             (SurfacePx, 480000),
-            (PaintNodesVisited, 4),
+            (PaintNodesVisited, 6),
             (StackingOrderBuilds, 2),
             (ClipMasks, 1),
             (PaintLayers, 1),
+            (LayerPx, 10608),
         ],
     );
 }

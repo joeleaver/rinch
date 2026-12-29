@@ -3,6 +3,7 @@
 //! [`compute_dirty_region`] for what it measures and why).
 
 use super::*;
+use crate::node::PaintedEffects;
 
 pub(super) fn compute_damage_impl(
     tree: &NodeTree,
@@ -169,7 +170,22 @@ pub(super) fn compute_damage_impl(
         // of more rows than the walk's budget from repainting the window.
         // (What escapes its clip is absolute against a box above it, which
         // the walk narrows at the clip too, #550.)
+        // A box at `opacity: 0`, now and as it was painted, shows nothing of
+        // its subtree in either place.
+        let effects = PaintedEffects::of(node);
+        let painted_effects = tree.damage.painted_effects.get(&node_id);
+        let faded = |e: Option<&PaintedEffects>| e.is_some_and(|e| e.opacity <= 0.0);
+        let unseen = faded(effects.as_ref()) && faded(painted_effects);
+        // A box whose `opacity`, `filter` or mask changed composites its
+        // whole subtree anew, wherever that reaches, while it stays a
+        // stacking context and no box moves (#1395). One that does not clip
+        // and whose scroll offset changed draws its content elsewhere.
+        let recomposited = node.painted.is_some() && !unseen && effects.as_ref() != painted_effects;
+        let shift = |e: Option<&PaintedEffects>| e.map_or((0.0, 0.0), |e| e.shift);
+        let (now, then) = (shift(effects.as_ref()), shift(painted_effects));
+        let shifted = Vec2::new(now.0 - then.0, now.1 - then.1) * scale;
         let walk_moved = moved
+            && !unseen
             && (matches!(
                 node.computed_style.position,
                 PositionValue::Absolute | PositionValue::Fixed | PositionValue::Relative
@@ -190,7 +206,7 @@ pub(super) fn compute_damage_impl(
             || (!node.computed_style.filter.is_empty() && node.computed_style.has_raster_filter());
         // A reordered box's place against a split surface may have changed:
         // not placed by its own start (S4).
-        if attributing && reordered {
+        if attributing && (reordered || recomposited) {
             located.set(None);
         }
         // Whether the rects below are clipped as an absolute box at this
@@ -201,23 +217,37 @@ pub(super) fn compute_damage_impl(
         // everything under it but a fixed box — #549). Clippers above that
         // containing block clip either way.
         let mut escapes = false;
-        if (walk_moved || clip_changed || reordered || filtered) && w > 0.0 && h > 0.0 {
+        // What a box that was also resized drew, where it was.
+        let mut resized_from: Option<Rect> = None;
+        if (walk_moved || clip_changed || reordered || filtered || recomposited)
+            && w > 0.0
+            && h > 0.0
+        {
             let bounds = if clip_changed {
                 layer_bounds::unclipped_root_bounds(tree, node_id, scale, ax, ay)
             } else if reordered || filtered {
                 opacity_layer_bounds(tree, node_id, scale, ax, ay)
             } else {
-                // Only moved: the reach its last paint recorded holds where it
-                // was and where it is, while nothing under it has changed
-                // (#2222). Otherwise walked, its fixed descendants left out:
-                // they do not move with it.
+                // Only moved or recomposited: the reach its last paint
+                // recorded holds where it was and where it is, while nothing
+                // under it has changed (#2222). Otherwise walked, the fixed
+                // descendants of a moved box left out: they do not move with
+                // it, but are composited with it.
                 // The reach is unsnapped; placing it adds what snapping its
                 // boxes to this scale's device grid can (#2368).
-                match node.painted.as_ref().and_then(|p| p.subtree_reach) {
+                let recorded = node
+                    .painted
+                    .as_ref()
+                    .filter(|p| !(recomposited && p.reach_omits_fixed) && shifted == Vec2::ZERO)
+                    .and_then(|p| p.subtree_reach);
+                match recorded {
                     Some(crate::node::SubtreeReach::Within { rect, snap_gain })
                         if !has_dirty_below(node_id) =>
                     {
                         layer_bounds::placed_subtree_reach(rect, snap_gain, scale, ax, ay)
+                    }
+                    _ if recomposited => {
+                        layer_bounds::recomposited_subtree_bounds(tree, node_id, scale, ax, ay)
                     }
                     _ => layer_bounds::moved_subtree_bounds(tree, node_id, scale, ax, ay),
                 }
@@ -227,13 +257,15 @@ pub(super) fn compute_damage_impl(
             }
             let old = old_filter_reach as f64 * scale;
             let bounds = bounds.inflate(old, old);
+            // Where its content was, before its scroll offset changed.
+            let bounds = bounds.union(bounds + shifted);
             let reach = Outsets {
                 left: ax - bounds.x0,
                 top: ay - bounds.y0,
                 right: bounds.x1 - (ax + w),
                 bottom: bounds.y1 - (ay + h),
             };
-            if reordered {
+            if reordered || recomposited {
                 let contains = node.establishes_abs_containing_block()
                     && node.painted.as_ref().is_some_and(|p| p.contains_abs);
                 // An absolute that escapes a clipper at or below this box
@@ -251,6 +283,23 @@ pub(super) fn compute_damage_impl(
                 escapes = !contains && subtree_has_escaping_absolute(tree, node_id);
             }
             ink = ink.max(reach);
+            // Resized as well: its old content reached past its old box by
+            // another amount. What its last paint recorded, else what it
+            // draws now, from the old box's corner.
+            // A box hidden until now has no old corner: it was drawn nowhere.
+            let old = &node.prev_layout;
+            if (old.width != node.layout.width || old.height != node.layout.height)
+                && node.painted.as_ref().is_some_and(|p| !p.hidden)
+            {
+                let (px, py, pt) = position_and_transform_in(tree, node_id, scale, Frame::Painted);
+                let drawn = match node.painted.as_ref().and_then(|p| p.subtree_reach) {
+                    Some(crate::node::SubtreeReach::Within { rect, snap_gain }) => {
+                        layer_bounds::placed_subtree_reach(rect, snap_gain, scale, px, py)
+                    }
+                    _ => bounds + Vec2::new(px - ax, py - ay),
+                };
+                resized_from = Some(pt.transform_rect_bbox(drawn));
+            }
         }
         // A box whose rect now and rect as painted, each grown by its ink and
         // reach, both lie off the surface names nothing visible: every rect
@@ -317,15 +366,38 @@ pub(super) fn compute_damage_impl(
                 let (rx, ry, rt) = compute_absolute_position_and_transform(tree, root_id, scale);
                 let rw = root.layout.width as f64 * scale;
                 let rh = root.layout.height as f64 * scale;
-                if rw > 0.0
-                    && rh > 0.0
+                let ink = Outsets::from_css(
+                    ink_outsets_in(root, tree.walks_inline_members(), |id| tree.get_live(id)),
+                    scale,
+                );
+                if ((rw > 0.0 && rh > 0.0)
+                    || (!ink.is_zero() && is_displayed(node, |id| tree.get_live(id))))
                     && add(
-                        rt.transform_rect_bbox(pixel_snap::box_reach(rx, ry, rw, rh)),
+                        rt.transform_rect_bbox(ink.grow(pixel_snap::box_reach(rx, ry, rw, rh))),
                         clip_now(root_id),
                     )
                 {
                     return DamageRegion::full(viewport_w, viewport_h);
                 }
+            }
+        }
+
+        // An inline element composites the boxes in its text with it, and
+        // what overflows them (#1395): neither its lines nor its own rect
+        // reach there. Asked of the box that draws them.
+        if recomposited
+            && (node.is_split_inline() || node.ifc_root.is_some_and(|root| root != node_id))
+            && node
+                .children
+                .iter()
+                .any(|&c| tree.get(c).is_some_and(|c| c.tag().is_some()))
+            && let Some(owner) = boxed_owner(tree, node_id)
+        {
+            located.set(None);
+            let (ox, oy, ot) = compute_absolute_position_and_transform(tree, owner, scale);
+            let bounds = layer_bounds::recomposited_subtree_bounds(tree, owner, scale, ox, oy);
+            if bounds == UNBOUNDED || add(ot.transform_rect_bbox(bounds), clip_now(owner)) {
+                return DamageRegion::full(viewport_w, viewport_h);
             }
         }
 
@@ -376,8 +448,8 @@ pub(super) fn compute_damage_impl(
                 let (sx, sy) = filter::axis_scales(rt);
                 now.max(old_filter_reach) as f64 * scale * sx.max(sy)
             };
-            if rw > 0.0
-                && rh > 0.0
+            if ((rw > 0.0 && rh > 0.0)
+                || (!root_ink.is_zero() && is_displayed(root, |id| tree.get_live(id))))
                 && add(
                     rt.transform_rect_bbox(root_ink.grow(pixel_snap::box_reach(rx, ry, rw, rh)))
                         .inflate(own_reach, own_reach),
@@ -410,7 +482,7 @@ pub(super) fn compute_damage_impl(
             // A subtree that paints nothing now — a block whose only content
             // was just hidden — adds nothing here; its old pixels are named by
             // its painted rect below.
-            let Some(bounds) = subtree_paint_extent(tree, node_id, scale, ax, ay) else {
+            let Some(bounds) = subtree_paint_extent(tree, node_id, scale, ax, ay, !unseen) else {
                 return DamageRegion::full(viewport_w, viewport_h);
             };
             if bounds.width() > 0.0 && bounds.height() > 0.0 {
@@ -436,6 +508,12 @@ pub(super) fn compute_damage_impl(
         // same subtree, translated; a descendant that changed brings its own
         // painted rect).
         if let Some(r) = painted_rect_with(tree, node_id, scale, ink)
+            && add(r, clip_then(node_id))
+        {
+            return DamageRegion::full(viewport_w, viewport_h);
+        }
+
+        if let Some(r) = resized_from
             && add(r, clip_then(node_id))
         {
             return DamageRegion::full(viewport_w, viewport_h);

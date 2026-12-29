@@ -38,6 +38,9 @@ pub struct PaintDamage {
     /// when it drew nothing. Kept here rather than in `PaintedState`, which
     /// every `Node` holds inline (`node_stays_small`).
     pub(crate) painted_svg_ink: HashMap<RawNodeId, Option<peniko::kurbo::Rect>>,
+    /// What composited the subtree of each painted box that has an
+    /// `opacity`, a `filter` or a mask, as last painted (#1395).
+    pub(crate) painted_effects: HashMap<RawNodeId, crate::node::PaintedEffects>,
     /// Set when the whole document was restyled (a stylesheet, the theme, the
     /// viewport, the device pixel ratio or the root font-size changed —
     /// [`NodeTree::note_full_restyle`](crate::NodeTree::note_full_restyle)). Such a restyle can change the paint of
@@ -79,6 +82,7 @@ impl PaintDamage {
             bar_check_parents: Vec::new(),
             painted_bars: HashMap::new(),
             painted_svg_ink: HashMap::new(),
+            painted_effects: HashMap::new(),
             whole_document_damaged: false,
             backdrop_nodes: Vec::new(),
             raster_cached: std::cell::RefCell::new(Vec::new()),
