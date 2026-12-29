@@ -41,6 +41,41 @@ An END_FILE event whose reason is STOP is ignored: it is about a file that was
 stopped or replaced. It used to be taken for the end of the new file, so that a
 source set while another played was never shown.
 
+## Stages, the end, and polling (#3949)
+
+`mpv_player/stage.rs`. A source is `Waiting` (mpv has not opened it), `Open`,
+`Ended` or `Failed`. The last two are its outcome, and `polling()` follows from
+the stage:
+
+- **An outcome that the state shows: `Done`.** One that it does not show
+  (`play()` just wrote `Playing`): `Needed`, and the next poll shows it again.
+  An outcome ends the poll that reads it, so mpv's own `pause`, which can be
+  reported after the end, does not replace it.
+- **Paused, by mpv's word: `Done`, unless mpv is at an end not read yet.** mpv
+  pauses itself at the end (`keep-open`) and reports `pause` before
+  `eof-reached`. A poll between the two that answered `Done` left the player
+  `Paused` for good, in a decoder process as in the app's.
+- A trusted player that failed is `Done` once mpv is idle: until then its
+  playlist may go on.
+
+**`play()` never only unpauses at the end.** mpv would pause itself again, and
+as `eof-reached` did not change, report no second end: the player said
+`Playing`, or was polled, for good. It seeks to the start, whether the end was
+read (`Ended`) or not (`is_at_unread_end`), and `VideoPlayer::pause` leaves an
+ended player alone. (A property that changed and changed back unseen is
+reported: a replay shorter than the event thread's 8 ms look still ends.)
+
+If the event thread ends (SHUTDOWN, or a poisoned lock), the channel is
+disconnected and `reports_are_over` forgets the seek in progress and gives the
+source an outcome: `Ended` if mpv is there, else an error. (After `cleanup`,
+which ends the thread itself, neither.)
+
+An isolated player keeps its own copy of a failure (`IsolatedPlayer::failure`),
+since the decoder that reported it is gone.
+
+`stage_polling` does not ask mpv while the state is `Playing` or `Loading`: it
+would lock the core every frame of a load (#3136).
+
 ## Seeking (#3133)
 
 `mpv_player/seek.rs`. A seek is run with `mpv_command_async`, numbered. Its
@@ -63,23 +98,13 @@ While a seek is in progress (`VideoPlayer::seeking`):
   #3133 a paused player was neither polled nor rendered, so a paused seek kept
   the old picture until play. mpv's `flip_page` waits up to 200 ms for the
   frame to be rendered, so rendering while paused also ends the seek sooner.
-- A trusted player then answers `Done` once mpv is paused before the end of the
-  file (`paused_before_the_end`; at the end mpv pauses itself before
-  `eof-reached` is reported, and must still be polled to report it).
 
-A seek after the end clears `finished` and leaves the state `Paused`, as mpv
+A seek after the end makes the source `Open` again and leaves the state `Paused`, as mpv
 is; if mpv is still at the end when the seek is over, it is `Ended` again. A
 paused seek past the end rests `Paused` on the last picture: mpv does not say
 `eof-reached` until it plays. A refused seek sets `position` from `time-pos`,
 which mpv does not have during a load: the position the seek set then stands
-until the next report.
-
-If the event thread ends (SHUTDOWN, or a poisoned lock), the channel is
-disconnected and `poll_updates` forgets the seek in progress: nothing would
-end it, and the player would ask to be polled for good.
-
-`untrusted_polling` does not ask mpv while the state is `Playing` or
-`Loading`: it would lock the core every frame of a load (#3136).
+until the next report. A source that failed is not sought in.
 
 ## Untrusted players
 
@@ -109,13 +134,6 @@ is decoded (PLAYBACK_RESTART), it ended or it was refused.
 `VideoPlayerBackend::polling` says so, and `poll_active_players` drops a player
 whose answer is `Done`.
 
-**A player paused at the end of its file is polled until the end is reported.**
-mpv pauses itself there (`keep-open`), and reports `pause` before
-`eof-reached`. A poll between the two finds the player paused; answering `Done`
-then left it `Paused` for good, in a decoder process as in the app's (#3949).
-So `untrusted_polling` asks mpv whether it is at the end, as a trusted player's
-does.
-
 Traps found while making it:
 
 - **`avformat_find_stream_info` decodes**, with decoders that get none of
@@ -143,8 +161,8 @@ Traps found while making it:
   `vd-lavc-o`: FFmpeg drops it when it is used. So their effect is tested, not
   only their value.
 - **`pause`'s first report can come after the error** of a file that failed at
-  once, and overwrote it. An untrusted player keeps a failure
-  (`MpvPlayer::reject`) until the next source.
+  once, and overwrote it. A player keeps a failure (`Stage::Failed`) until the
+  next source.
 - **Every event is matched to a playlist entry**, read as `playlist/0/id`
   after `loadfile`. A source whose entry mpv does not give is refused
   (`take_entry`): no event could be taken as its, so it would neither play
@@ -231,7 +249,9 @@ file is also played by a trusted player, which must fall for it: without that, a
 file that does nothing would pass. `ao=null` is set on every core.
 
 `mpv_player/tests.rs` has what needs the player's private state: the event
-thread's end, the core's lock while polling, the playlist entry.
+thread's end, the core's lock while polling, the playlist entry, an end
+reported late or unseen. `tests/replay.rs` is what `play()` and `pause()` do
+after the end.
 `decoders.rs`'s VC-1 control shows nothing on an FFmpeg with one VC-1
 decoder, so an AAC file whose setup FFmpeg's `aac` refuses is the control
 that holds everywhere: every FFmpeg has `aac_fixed` too.

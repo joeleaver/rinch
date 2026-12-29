@@ -25,6 +25,19 @@ fn app() -> NodeHandle {
 
 On the web the browser plays the video. On the desktop libmpv does.
 
+## At the end
+
+When the video reaches its end, `player.state` becomes `PlaybackState::Ended`
+and the last picture stays. From there, as in a browser:
+
+- `play()` starts it again from the beginning, and it ends again. To loop a
+  video, call `play()` from an effect that reads `Ended`.
+- `pause()` changes nothing: it stays `Ended`.
+- `seek(seconds)` moves it, paused, and `play()` then plays from there.
+
+A desktop video that failed stays in `PlaybackState::Error`, whatever `play()`
+and `pause()` are asked, until it is given another source.
+
 ## Seeking
 
 `player.seek(seconds)` sets `player.position` to `seconds` at once, and the

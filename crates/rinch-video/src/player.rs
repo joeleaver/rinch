@@ -166,9 +166,10 @@ impl VideoPlayer {
 
     /// Start or resume playback.
     ///
-    /// If the video has ended, seeks to the beginning first.
+    /// A video that has ended starts again from the beginning. One moved with
+    /// [`seek`](Self::seek) after its end plays from there.
     pub fn play(&self) {
-        if self.state.get() == PlaybackState::Ended {
+        if self.has_ended() {
             self.inner.borrow().seek(0.0);
             self.position.set(0.0);
         }
@@ -179,12 +180,24 @@ impl VideoPlayer {
     }
 
     /// Pause playback.
+    ///
+    /// A video that has ended is stopped already, and stays
+    /// [`PlaybackState::Ended`].
     pub fn pause(&self) {
+        if self.has_ended() {
+            return;
+        }
         self.inner.borrow().pause();
         self.playing.set(false);
         self.state.set(PlaybackState::Paused);
         crate::unregister_active_player(self);
         crate::poll_as_needed(self);
+    }
+
+    /// Read untracked: an effect that plays or pauses a video does not depend
+    /// on its state by that.
+    fn has_ended(&self) -> bool {
+        rinch_core::untracked(|| self.state.get()) == PlaybackState::Ended
     }
 
     /// Toggle between play and pause.

@@ -123,7 +123,7 @@ fn a_player_is_polled_until_the_end_is_reported() {
 
     let deadline = Instant::now() + Duration::from_secs(30);
     let mut between = false;
-    while !player.finished.get() {
+    while !player.has_ended() {
         assert!(Instant::now() < deadline, "the end was never reported");
         if player.render.borrow().take_update() {
             player.render_scratch();
@@ -142,4 +142,30 @@ fn a_player_is_polled_until_the_end_is_reported() {
     assert!(between, "the control: the pause is reported before the end");
     assert_eq!(player.signals.state.get(), PlaybackState::Ended);
     assert_eq!(player.polling(), Polling::Done);
+}
+
+/// The core shut down under a player that plays: nothing more will be
+/// reported, so it says so rather than `Playing`, and is not polled.
+#[test]
+fn a_player_whose_core_shut_down_has_failed() {
+    for options in [
+        PlayerOptions::new(),
+        PlayerOptions::new().untrusted(UntrustedOptions::new()),
+    ] {
+        let Some(player) = player(&options) else {
+            return;
+        };
+        let _ = player.core.lock().unwrap().command(&["quit"]);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !matches!(player.signals.state.get(), PlaybackState::Error(_)) {
+            assert!(
+                Instant::now() < deadline,
+                "{:?}",
+                player.signals.state.get()
+            );
+            player.poll_updates();
+            std::thread::sleep(Duration::from_millis(4));
+        }
+        assert_eq!(player.polling(), Polling::Done);
+    }
 }

@@ -395,6 +395,45 @@ fn an_idle_decoder_is_not_hung() {
     assert_eq!(state, PlaybackState::Ended);
 }
 
+/// What `play()` and `pause()` do after the end is as in this process
+/// (`native/tests/replay.rs`), and after a failure the error stays.
+#[test]
+fn an_ended_isolated_video_can_be_played_again() {
+    let Some(_) = libmpv() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let small = write(&dir, "small.avi", &media::small_avi());
+    tests_spawned::take();
+    let p = Player::new(&small, &isolated(decoder(DECODER))).unwrap();
+    let pid = spawned();
+    let quiet = |_: &Player| !crate::is_video_active();
+    assert_eq!(p.run(pid).0, PlaybackState::Ended);
+
+    p.player.pause();
+    assert_eq!(p.state(), PlaybackState::Ended);
+    p.player.play();
+    assert_eq!(p.player.position.get(), 0.0);
+    let moving = |p: &Player| (0.01..0.3).contains(&p.player.position.get());
+    assert!(p.until(pid, moving).0, "not from the beginning");
+    assert_eq!(p.run(pid).0, PlaybackState::Ended);
+
+    p.player.pause();
+    p.player.play();
+    p.player.pause();
+    assert!(p.until(pid, quiet).0, "polled for good: {:?}", p.state());
+    assert_eq!(p.state(), PlaybackState::Paused);
+    p.player.play();
+    assert_eq!(p.run(pid).0, PlaybackState::Ended);
+
+    let bad = write(&dir, "bad.avi", b"not a video at all");
+    p.player.set_source(bad.to_str().unwrap());
+    p.player.play();
+    let pid = spawned();
+    assert!(matches!(p.run(pid).0, PlaybackState::Error(_)));
+    p.player.play();
+    assert!(p.until(pid, quiet).0, "polled for good: {:?}", p.state());
+    assert!(matches!(p.state(), PlaybackState::Error(_)));
+}
+
 /// A decoder that sends a frame over the player's limits, as a compromised
 /// one could, is ended before the app reads a byte of it.
 #[test]
