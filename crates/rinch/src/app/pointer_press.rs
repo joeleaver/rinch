@@ -17,12 +17,7 @@ impl RinchApp {
         cx: EventCx,
         actions: &mut Vec<AppAction>,
     ) {
-        let EventCx {
-            vp_w,
-            vp_h,
-            scale_factor,
-            ..
-        } = cx;
+        let EventCx { vp_w, vp_h, .. } = cx;
         // A missed release was already healed at the top of
         // `handle_event`, ahead of the text menu (issue #381).
 
@@ -104,7 +99,7 @@ impl RinchApp {
             && self.try_new_editor_click(
                 x,
                 y,
-                scale_factor,
+                cx.scale_factor,
                 cx.window_size,
                 self.click_count,
                 self.modifier_state(),
