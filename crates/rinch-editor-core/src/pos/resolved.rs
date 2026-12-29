@@ -266,6 +266,37 @@ impl ResolvedPos {
             .collect()
     }
 
+    /// The marks text typed over the selection from this position to `end` takes:
+    /// those of the first inline node selected, minus every non-inclusive mark that
+    /// does not go on past `end`. Port of `ResolvedPos.marksAcross`: a character
+    /// typed over a bold word is bold, whatever stands before the word, and one
+    /// typed over a whole link is not part of it.
+    ///
+    /// "Goes on" asks for a mark of the same **type** after `end`, as
+    /// [`marks`](Self::marks) does at a seam, and for the reason given there
+    /// (ProseMirror asks for the same attrs too).
+    ///
+    /// `None` when no inline node starts the selection: the position is at its
+    /// textblock's end, or outside any textblock. ProseMirror's callers type plain
+    /// text then; [`Transaction::insert_text`](crate::Transaction::insert_text) takes
+    /// [`marks`](Self::marks), as a caret there would.
+    pub fn marks_across(&self, end: &ResolvedPos) -> Option<Vec<Mark>> {
+        let first = self
+            .parent()
+            .content()
+            .maybe_child(self.index(self.depth))
+            .filter(|n| n.is_inline())?;
+        let next = end.parent().content().maybe_child(end.index(end.depth));
+        let goes_on = |m: &Mark| next.is_some_and(|n| n.marks().iter().any(|nm| nm.typ == m.typ));
+        let marks = first.marks().iter();
+        Some(
+            marks
+                .filter(|m| m.typ.spec().inclusive || goes_on(m))
+                .cloned()
+                .collect(),
+        )
+    }
+
     /// If the position is inside (or at the left edge of) a text node, return that
     /// node and the char offset within it; otherwise `None`.
     ///
@@ -403,5 +434,40 @@ mod tests {
             ["bold"],
             "at the end: the node before, minus the link"
         );
+    }
+
+    /// The marks typed text takes over `from..to`.
+    fn across(d: &Node, from: usize, to: usize) -> Option<Vec<Mark>> {
+        let end = d.resolve(Pos(to)).unwrap();
+        d.resolve(Pos(from)).unwrap().marks_across(&end)
+    }
+
+    #[test]
+    fn text_typed_over_a_selection_takes_the_marks_it_replaces() {
+        let s = Schema::starter_kit();
+        // "an " 1..4, bold "old" 4..7, " one" 7..11.
+        let b = vec![bold(&s)];
+        let d = doc(
+            &s,
+            vec![("an ", vec![]), ("old", b.clone()), (" one", vec![])],
+        );
+        assert_eq!(across(&d, 4, 7), Some(b.clone()), "the bold word");
+        assert_eq!(across(&d, 4, 9), Some(b), "from it, on into plain text");
+        assert_eq!(across(&d, 2, 7), Some(vec![]), "from plain text into it");
+        assert_eq!(across(&d, 11, 11), None, "nothing after the start");
+    }
+
+    #[test]
+    fn text_typed_over_a_link_is_in_it_only_if_the_link_goes_on() {
+        let s = Schema::starter_kit();
+        let a = link(&s, "a");
+        let d = linked(&s, vec![a.clone()]);
+        assert_eq!(across(&d, 5, 9), Some(vec![]), "the whole link");
+        assert_eq!(across(&d, 5, 7), Some(vec![a.clone()]), "its first half");
+        assert_eq!(across(&d, 7, 9), Some(vec![]), "its second half");
+        assert_eq!(across(&d, 6, 8), Some(vec![a.clone()]), "its middle");
+        // Right against another link, as `marks` at that seam.
+        let two = vec![("one", vec![a.clone()]), ("two", vec![link(&s, "b")])];
+        assert_eq!(across(&doc(&s, two), 1, 4), Some(vec![a]));
     }
 }

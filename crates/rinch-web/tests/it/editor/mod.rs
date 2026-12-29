@@ -34,6 +34,7 @@ mod editor_tab_stop_3474;
 mod editor_table_keys_1847;
 mod editor_touch_tap_compat;
 mod editor_unmount_capture;
+mod editor_waiting_marks;
 mod editor_word_delete;
 mod node_view_first_mount_2075;
 mod review_1436;
