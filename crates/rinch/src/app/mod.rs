@@ -52,6 +52,8 @@ mod dom_drag;
 mod dom_file_drop;
 mod drag_auto_scroll;
 #[cfg(feature = "windowing")]
+mod editor_composition_end;
+#[cfg(feature = "windowing")]
 mod editor_file_drop;
 #[cfg(feature = "windowing")]
 mod editor_hit;

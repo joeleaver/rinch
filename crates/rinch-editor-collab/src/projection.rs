@@ -26,7 +26,9 @@
 //!       "text"    -> Text         // a textblock's plain text
 //!         (marks are the Text's own *formatting attributes*: the attribute key is
 //!          the mark type name; its value is `true` for an attr-less mark or a
-//!          `Map` of the mark's attrs. Per the Yjs convention a `null` value
+//!          `Map` of the mark's attrs. A mark of a type that may be on a text
+//!          several times has a key of its own, `@mark:<hash>:<type>`, see
+//!          `mark_key.rs`. Per the Yjs convention a `null` value
 //!          *removes* the format over a range.)
 //!       "content" -> Array<Node>  // a container block's child nodes, recursively
 //! ```
@@ -358,12 +360,49 @@ pub(crate) fn lock_outbox(outbox: &Outbox) -> std::sync::MutexGuard<'_, Vec<Vec<
 }
 
 /// One coalesced run of a single mark over a block's text (char offsets).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub(crate) struct SpanMark {
+    /// The mark type's name (or a name the projection reserves, [`ATOM_MARK`]).
     pub name: String,
     pub attrs: Attrs,
     pub start: usize,
     pub end: usize,
+    /// Whether the mark is written under a key of its own (`crate::mark_key`) rather
+    /// than its type's name; read back, whether some of the span is. Not part of
+    /// equality: it is the same mark either way.
+    pub keyed: bool,
+}
+
+impl PartialEq for SpanMark {
+    fn eq(&self, other: &Self) -> bool {
+        (self.start, self.end) == (other.start, other.end)
+            && self.name == other.name
+            && self.attrs == other.attrs
+    }
+}
+
+impl Eq for SpanMark {}
+
+impl SpanMark {
+    /// The canonical order of a span list. The attributes decide between two marks of
+    /// one type over the same chars that each have a key, which the CRDT hands back in no
+    /// order of its own. Two under one name keep the order they are in: only the last is
+    /// written, which has to be the one put on last (a link over a link).
+    pub(crate) fn order(&self, other: &Self) -> std::cmp::Ordering {
+        fn key(m: &SpanMark) -> (usize, usize, &str, Option<&Attrs>) {
+            (m.start, m.end, &m.name, m.keyed.then_some(&m.attrs))
+        }
+        key(self).cmp(&key(other))
+    }
+
+    /// The name of the formatting attribute this mark is written under.
+    pub(crate) fn wire_key(&self) -> std::borrow::Cow<'_, str> {
+        if self.keyed {
+            crate::mark_key::mark_key(&self.name, &self.attrs).into()
+        } else {
+            self.name.as_str().into()
+        }
+    }
 }
 
 /// The plain text of a flat block plus the marks over it, ready to project. A **leaf

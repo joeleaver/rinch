@@ -43,6 +43,8 @@ mod debug_event_latency;
 #[cfg(all(feature = "testing", feature = "windowing"))]
 mod dropdown_menu_escape_hook_3458;
 #[cfg(feature = "windowing")]
+mod editor_app_marks_3892;
+#[cfg(feature = "windowing")]
 mod editor_html_roundtrip;
 #[cfg(all(feature = "testing", feature = "windowing"))]
 mod editor_tab_focus_3455;

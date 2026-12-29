@@ -1,6 +1,7 @@
 //! The minimal text splice, and resyncing the marks and atoms it touched.
 
 use std::collections::BTreeSet;
+use std::ops::Range;
 
 use yrs::types::Attrs as YAttrs;
 use yrs::{Any, Text, TextRef, TransactionMut};
@@ -9,6 +10,7 @@ use rinch_editor_core::Attrs;
 
 use crate::atoms::{AtomChar, scan_text, write_atom_change, write_own_value};
 use crate::attr_value::encode_mark_value;
+use crate::mark_key::parse_key;
 use crate::steps::Hunk;
 
 use super::*;
@@ -76,7 +78,7 @@ pub(super) fn inserts_after_non_inclusive(
             .filter(|m| m.start <= i && i < m.end)
             .map(|m| (m.name.clone(), m.attrs.clone()))
             .collect();
-        v.sort_by(|a, b| a.0.cmp(&b.0));
+        v.sort();
         v
     };
     let before = at(old_marks, hunk.old.start - 1);
@@ -115,9 +117,8 @@ pub(super) fn inserts_after_non_inclusive(
 pub(super) fn splice_min_with_marks(
     txn: &mut TransactionMut,
     text: &TextRef,
-    o: &[char],
-    n: &[char],
-    target: &[SpanMark],
+    (o, old_marks): (&[char], &[SpanMark]),
+    (n, target): (&[char], &[SpanMark]),
     hunk: &Hunk,
 ) {
     let mut at: u32 = o[..hunk.old.start]
@@ -131,11 +132,24 @@ pub(super) fn splice_min_with_marks(
     if del_u16 > 0 {
         text.remove_range(txn, at, del_u16);
     }
+    // A mark that goes on after the insertion is written under the key it has there, which
+    // a build from before the keys of `crate::mark_key` made its type's name.
+    let as_after = |m: &SpanMark| {
+        old_marks
+            .iter()
+            .find(|o| {
+                o.start <= hunk.old.end
+                    && hunk.old.end < o.end
+                    && o.name == m.name
+                    && o.attrs == m.attrs
+            })
+            .map_or_else(|| m.wire_key().into(), |o| o.wire_key().into())
+    };
     let attrs_at = |p: usize| -> YAttrs {
         target
             .iter()
             .filter(|m| m.start <= p && p < m.end)
-            .map(|m| (m.name.as_str().into(), encode_mark_value(&m.attrs)))
+            .map(|m| (as_after(m), encode_mark_value(&m.attrs)))
             .collect()
     };
     let end = hunk.new.end;
@@ -160,7 +174,7 @@ pub(super) fn apply_mark(txn: &mut TransactionMut, text: &TextRef, s: &str, m: &
     if len == 0 {
         return;
     }
-    let attrs = YAttrs::from([(m.name.as_str().into(), encode_mark_value(&m.attrs))]);
+    let attrs = YAttrs::from([(m.wire_key().into(), encode_mark_value(&m.attrs))]);
     text.format(txn, at, len, attrs);
 }
 
@@ -212,6 +226,9 @@ pub(super) fn apply_mark(txn: &mut TransactionMut, text: &TextRef, s: &str, m: &
 /// diffing *every* mark per char loses a peer's concurrent link change in a typing
 /// shape of its own.
 ///
+/// A mark **with a key of its own** (`crate::mark_key`: two comments over one text) is
+/// diffed by [`resync_keyed`], since several of one name can be on a char.
+///
 /// A yrs formatting clear is per *attribute key*, so a peer clearing `bold` over the
 /// atom's char cannot take `@atom` with it. Writing the attribute *with* the
 /// placeholder's insert (`insert_with_attributes`) instead would not prevent the
@@ -226,9 +243,18 @@ pub(super) fn resync_marks(
     per_char: &BTreeSet<String>,
     inserted: &[std::ops::Range<usize>],
 ) {
-    let is_per_char = |name: &str| name == ATOM_MARK || per_char.contains(name);
+    // The mark types some span of which has a key of its own.
+    let keyed: BTreeSet<&str> = current_marks
+        .iter()
+        .chain(target)
+        .filter(|m| m.keyed)
+        .map(|m| m.name.as_str())
+        .collect();
+    let is_per_char =
+        |name: &str| name == ATOM_MARK || per_char.contains(name) || keyed.contains(name);
     resync_atoms(txn, text, current, current_marks, target, inserted);
-    for name in per_char {
+    resync_keyed(txn, text, current, target, &keyed);
+    for name in per_char.iter().filter(|n| !keyed.contains(n.as_str())) {
         resync_per_char(txn, text, current, current_marks, target, name);
     }
     for m in current_marks {
@@ -251,6 +277,94 @@ pub(super) fn resync_marks(
             apply_mark(txn, text, current, m);
         }
     }
+}
+
+/// The half of [`resync_marks`] for the mark types `names`, whose marks are told apart by
+/// their attributes (`crate::mark_key`). Each formatting attribute the text holds for such
+/// a mark, under whatever key, is cleared exactly where `target` does not have the mark,
+/// and a mark is written exactly where no attribute holds it yet. So one that did not
+/// change is never written again (#193), one a build from before these keys wrote under
+/// the type's plain name stays as it is, and clearing one leaves the others alone.
+fn resync_keyed(
+    txn: &mut TransactionMut,
+    text: &TextRef,
+    current: &str,
+    target: &[SpanMark],
+    names: &BTreeSet<&str>,
+) {
+    if names.is_empty() {
+        return;
+    }
+    // The read of `current` just succeeded on this same text, so this one does.
+    let Ok(scanned) = scan_text(txn, text) else {
+        return;
+    };
+    // `(key, attrs, range)`, the runs yrs splits at every formatting change joined.
+    let mut held: Vec<(String, Attrs, Range<usize>)> = Vec::new();
+    for (key, attrs, start, end) in scanned.spans {
+        if !names.contains(parse_key(&key).0) {
+            continue;
+        }
+        match held
+            .iter_mut()
+            .find(|(k, a, r)| r.end == start && *k == key && *a == attrs)
+        {
+            Some((_, _, range)) => range.end = end,
+            None => held.push((key, attrs, start..end)),
+        }
+    }
+    // The order of the writes must not depend on the order yrs lists attributes in.
+    held.sort_by(|a, b| (a.2.start, a.2.end, &a.0).cmp(&(b.2.start, b.2.end, &b.0)));
+
+    for (key, attrs, range) in &held {
+        let name = parse_key(key).0;
+        let wanted = target
+            .iter()
+            .filter(|m| m.name == name && m.attrs == *attrs)
+            .map(|m| m.start..m.end);
+        for gap in uncovered(range.clone(), wanted) {
+            let (at, len) = u16_span(current, gap.start, gap.end);
+            text.format(
+                txn,
+                at,
+                len,
+                YAttrs::from([(key.as_str().into(), Any::Null)]),
+            );
+        }
+    }
+    for m in target.iter().filter(|m| names.contains(m.name.as_str())) {
+        let there = held
+            .iter()
+            .filter(|(key, attrs, _)| parse_key(key).0 == m.name && *attrs == m.attrs)
+            .map(|(_, _, range)| range.clone());
+        for gap in uncovered(m.start..m.end, there) {
+            let part = SpanMark {
+                start: gap.start,
+                end: gap.end,
+                ..m.clone()
+            };
+            apply_mark(txn, text, current, &part);
+        }
+    }
+}
+
+/// The parts of `range` that none of `covers` covers, in order.
+fn uncovered(range: Range<usize>, covers: impl Iterator<Item = Range<usize>>) -> Vec<Range<usize>> {
+    let mut covers: Vec<Range<usize>> = covers.collect();
+    covers.sort_by_key(|c| c.start);
+    let mut out = Vec::new();
+    let mut at = range.start;
+    for c in covers {
+        let until = c.start.min(range.end);
+        if at < until {
+            out.push(at..until);
+        }
+        at = at.max(c.end);
+    }
+    if at < range.end {
+        out.push(at..range.end);
+    }
+    out
 }
 
 /// The per-char half of [`resync_marks`] for one attribute `name` — [`ATOM_MARK`], or a
@@ -318,6 +432,7 @@ fn resync_per_char(
                 attrs: want.clone(),
                 start,
                 end: i,
+                keyed: false,
             },
         );
     }

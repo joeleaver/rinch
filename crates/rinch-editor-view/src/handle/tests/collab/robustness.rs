@@ -384,3 +384,45 @@ fn unsupported_local_edit_fails_loud_without_touching_the_peer() {
         "the peer is untouched by an unsupported local edit (no partial sync)"
     );
 }
+
+/// A mark type one peer declares and the other does not (`MarkSpan`): the peer without it
+/// refuses to join, and a session under way is poisoned when the mark arrives, its
+/// document as it was; taking the mark off lets it go on.
+#[test]
+fn a_mark_the_other_peer_did_not_declare_is_refused_loudly() {
+    use rinch_editor_core::Mark;
+    use rinch_editor_core::schema::MarkSpec;
+    let s = Rc::new(
+        Schema::starter_kit_builder()
+            .mark("size", MarkSpec::builder("size").build())
+            .build(),
+    );
+    let host = mount_with(s.clone(), doc_node(&s, vec![para(&s, "hello")])).handle;
+    let plain = schema();
+    let guest = mount(doc_node(&plain, vec![para(&plain, "")])).handle;
+    loopback(&host, &guest);
+    assert_eq!(doc_text(&guest), "hello");
+
+    let size = Mark::new(s.mark_type("size").unwrap().clone(), Default::default());
+    assert!(host.update(|state| {
+        let mut tr = state.tr();
+        tr.add_mark(1, 6, size.clone()).ok()?;
+        Some(tr)
+    }));
+    assert!(guest.is_collaboration_poisoned());
+    let error = guest.collab_take_error().unwrap().to_string();
+    assert!(error.contains("unknown mark type `size`"), "{error}");
+    assert_eq!(doc_text(&guest), "hello");
+
+    let late = mount(doc_node(&plain, vec![para(&plain, "mine")])).handle;
+    let snapshot = host.collab_snapshot().unwrap();
+    assert!(late.start_collaboration_guest(&snapshot, |_| {}).is_err());
+    assert_eq!(doc_text(&late), "mine");
+
+    assert!(host.update(|state| {
+        let mut tr = state.tr();
+        tr.remove_mark(1, 6, size.clone()).ok()?;
+        Some(tr)
+    }));
+    assert!(!guest.is_collaboration_poisoned());
+}

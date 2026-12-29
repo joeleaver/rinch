@@ -133,6 +133,16 @@ impl EditorHandle {
         } else {
             doc
         };
+        // A composition in progress was begun in the document being replaced: it
+        // is dropped, never carried into this one, and the input method told so
+        // (desktop; an app that wants the text calls `finish_composition` first).
+        if crate::registry::blur_handler().is_none()
+            && let Some(view) = core.view.as_mut()
+            && let Some(text) = view.preedit().map(str::to_string)
+        {
+            view.set_preedit("");
+            crate::registry::note_composition_ended(view.doc_key(), text);
+        }
         let prev = core.state.clone();
         let next = EditorState::create(core.schema.clone(), doc, core.plugins.clone());
         // Deliberately does not fire `on_change`: loading a document is a

@@ -1,11 +1,35 @@
 //! Mark types and specifications.
 
 use super::node::AttrSpec;
+use crate::model::Attrs;
 use std::collections::BTreeMap;
 
 // NOTE: the old dyn `Mark` trait was dropped in the rearchitecture (M0). The
 // concrete `Mark` value type lives in `crate::model` (M1); the schema only deals
 // in `MarkSpec` (the *specification* of a mark type), never a mark instance.
+
+/// The attributes of a `<span>`, by name: what [`MarkSpan::write`] gives.
+pub type SpanAttrs = Vec<(&'static str, String)>;
+
+/// How a mark type of an app's own is shown and copied: as a `<span>` with the
+/// attributes `write` gives, read back by `read` (ProseMirror's `toDOM` and
+/// `parseDOM`). The editor's view, the copied HTML and `node_to_html` all write it, so
+/// they agree. Function pointers, so a spec stays `Clone` and `Debug`.
+///
+/// Both ends see values nobody checked (a `DocNode`, a collaboration peer, a page's
+/// markup), so both refuse what they do not know.
+#[derive(Debug, Clone, Copy)]
+pub struct MarkSpan {
+    /// The attributes of the `<span>` for a mark with these attributes (`style` is the
+    /// declarations as text), or `None` for a value that is not shown: its text is then
+    /// written without the mark, which the document keeps. Values are escaped by the
+    /// writer; that a `style` holds only the CSS meant is up to this function.
+    pub write: fn(&Attrs) -> Option<SpanAttrs>,
+    /// The mark a pasted or loaded `<span>` with these attributes (names lower-case)
+    /// makes, or `None`. One without an attribute the type requires is no mark either.
+    /// One `<span>` may make several marks.
+    pub read: fn(&[(String, String)]) -> Option<Attrs>,
+}
 
 /// Specification for a mark type in the schema.
 #[derive(Debug, Clone)]
@@ -36,10 +60,18 @@ pub struct MarkSpec {
     /// None = excludes nothing.
     /// Some("") = excludes all other marks.
     /// Some("bold italic") = excludes specific marks (space-separated).
+    /// A mark type with attributes that names itself here (or excludes all) can be on a
+    /// text once only: adding it with other attributes replaces the one that is there. One
+    /// that does not may be there several times, with other attributes each time
+    /// ([`Self::may_repeat`]).
     pub excludes: Option<String>,
 
     /// HTML tags to parse as this mark (e.g., ["strong", "b"])
     pub parse_html_tags: Vec<String>,
+
+    /// How a mark type of an app's own is shown and copied. `None` for the marks this
+    /// crate knows, and for one shown as the first of [`Self::parse_html_tags`].
+    pub span: Option<MarkSpan>,
 }
 
 impl MarkSpec {
@@ -52,6 +84,7 @@ impl MarkSpec {
             inclusive: true,
             excludes: None,
             parse_html_tags: Vec::new(),
+            span: None,
         }
     }
 
@@ -64,12 +97,27 @@ impl MarkSpec {
             inclusive: true,
             excludes: None,
             parse_html_tags: Vec::new(),
+            span: None,
         }
     }
 
     /// Create a new mark spec builder.
     pub fn builder(name: impl Into<String>) -> MarkSpecBuilder {
         MarkSpecBuilder::new(name)
+    }
+
+    /// Whether a text can carry several marks of this type at once, told apart by their
+    /// attributes: two comments that overlap. So for a type of an app's own that has
+    /// attributes and does not exclude itself ([`Self::excludes`]). Never for the
+    /// built-in `link`, `highlight` and `text_color`, of which a text has the innermost.
+    ///
+    /// HTML, the marks typed text takes on and a shared document keep each of them.
+    /// Changing the answer for a type that documents already hold changes how a shared
+    /// document stores it, so every peer should run the same declaration.
+    pub fn may_repeat(&self) -> bool {
+        !self.attrs.is_empty()
+            && !self.excludes_mark(&self.name)
+            && !matches!(self.name.as_str(), "link" | "highlight" | "text_color")
     }
 
     /// Check if this mark excludes another mark type.
@@ -105,6 +153,12 @@ impl MarkSpecBuilder {
     /// Set HTML tags that parse to this mark.
     pub fn parse_html(mut self, tags: Vec<String>) -> Self {
         self.spec.parse_html_tags = tags;
+        self
+    }
+
+    /// Show and copy this mark as a `<span>` (see [`MarkSpan`]).
+    pub fn span(mut self, span: MarkSpan) -> Self {
+        self.spec.span = Some(span);
         self
     }
 
@@ -159,6 +213,20 @@ mod tests {
         assert_eq!(spec.name, "link");
         assert_eq!(spec.attrs.len(), 2);
         assert!(spec.attrs["href"].required);
+    }
+
+    #[test]
+    fn a_mark_with_attributes_that_does_not_exclude_itself_may_repeat() {
+        let comment = || MarkSpec::builder("comment").attr("id", AttrSpec::required());
+        assert!(comment().build().may_repeat());
+        assert!(comment().excludes("code").build().may_repeat());
+        assert!(!comment().excludes("code comment").build().may_repeat());
+        assert!(!comment().excludes("").build().may_repeat());
+        assert!(!MarkSpec::simple("comment").may_repeat());
+        let kit = crate::Schema::starter_kit();
+        for (name, spec) in &kit.marks {
+            assert!(!spec.may_repeat(), "{name}");
+        }
     }
 
     #[test]

@@ -462,15 +462,20 @@ fn marks_at(schema: &Schema, block: &str, spans: &[SpanMark], i: usize) -> Resul
             // (a code block) merges into its `Text` all the same. Checked after the
             // type lookup, so a mark the schema does not know still fails loud.
             if schema.allows_mark(block, &s.name) {
-                out.push(Mark::new(mt.clone(), attrs));
+                let mark = Mark::new(mt.clone(), attrs);
+                // Two spans can be one mark once the schema's defaults are filled in.
+                if !mark.is_in(&out) {
+                    out.push(mark);
+                }
             }
         }
     }
     // Canonical (mark-type-name) order, matching `Mark::add_to_set`. `spans` is sorted
     // by `(start, end, name)`, so a char covered by two marks with *different* extents
     // would otherwise come out in span-start order, not name order — and the rebuilt
-    // node would compare unequal (mark-`Vec` order) to the edited model.
-    out.sort_by(|a, b| a.type_name().cmp(b.type_name()));
+    // node would compare unequal (mark-`Vec` order) to the edited model. Several marks
+    // of one type are in the order of their attributes, there as here.
+    out.sort_by(|a, b| (a.type_name(), &a.attrs).cmp(&(b.type_name(), &b.attrs)));
     Ok(out)
 }
 
