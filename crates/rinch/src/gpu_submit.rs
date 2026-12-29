@@ -197,9 +197,9 @@ mod configuring {
     /// configure does. It looks every 2 ms or more often, so it can end that
     /// much later, and can miss a shorter gap between two unguarded submissions.
     ///
-    /// `false`: other threads kept the queue busy without a guard, or kept
-    /// losing this one's callbacks with failing configures of their own, or
-    /// the GPU did not finish in [`GIVE_UP`]. The surface is as it was, not at
+    /// `false`: other threads kept the queue busy without a guard, or lost
+    /// this one's callback with a failing configure of their own and no
+    /// answer followed, or the GPU did not finish in [`GIVE_UP`]. The surface is as it was, not at
     /// `config`, so no frame may be acquired from it until a later call
     /// answers `true`.
     #[must_use = "an unconfigured surface must not be asked for a frame"]
@@ -211,24 +211,25 @@ mod configuring {
         config: &SurfaceConfiguration,
     ) -> bool {
         let _alone = GATE.configure();
-        let configured = configure_behind(&WgpuQueue {
+        configure_behind(&WgpuQueue {
             life,
             surface,
             device,
             queue,
             config,
-        });
-        if !configured {
-            static WARNED: AtomicBool = AtomicBool::new(false);
-            if !WARNED.swap(true, Ordering::Relaxed) {
-                tracing::warn!(
-                    "a window's surface cannot be configured while another thread keeps \
-                     submitting to the shared GPU queue, or configuring a surface on it; \
-                     its frames wait. Hold rinch::gpu_submit_guard() around those calls"
-                );
-            }
+        })
+    }
+
+    /// Say, once a process, that other threads are why a window waits.
+    fn warn_queue_busy() {
+        static WARNED: AtomicBool = AtomicBool::new(false);
+        if !WARNED.swap(true, Ordering::Relaxed) {
+            tracing::warn!(
+                "a window's surface cannot be configured while another thread keeps \
+                 submitting to the shared GPU queue, or configuring a surface on it; \
+                 its frames wait. Hold rinch::gpu_submit_guard() around those calls"
+            );
         }
-        configured
     }
 
     /// What [`configure_behind`] asks of wgpu, so that a test can stand in
@@ -290,6 +291,8 @@ mod configuring {
                         "the GPU has not finished its work in {GIVE_UP:?}; a window's \
                          surface is not configured, and its frames wait"
                     );
+                } else {
+                    warn_queue_busy();
                 }
                 return false;
             }
@@ -300,6 +303,7 @@ mod configuring {
                 return true;
             }
             if start.elapsed() >= RETRY_FOR {
+                warn_queue_busy();
                 return false;
             }
         }
@@ -371,8 +375,9 @@ mod configuring {
     /// submits or configures may take that one, with all others that are due:
     ///
     /// - A configure that then fails drops them. That is no promise that the
-    ///   work was finished, so this asks again. A thread that does it time
-    ///   after time is given up on after [`WAITED_LONG`].
+    ///   work was finished, so this asks again. From the first such drop it
+    ///   waits [`WAITED_LONG`] for an answer, whether or not another drop
+    ///   follows, and then gives up (`false`).
     /// - A poll calls them in turn, and one before ours may take its time, or
     ///   wait for this very thread. So this also asks anew every
     ///   [`ASK_AGAIN_EVERY`]. wgpu hands out callbacks in the order of their

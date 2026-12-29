@@ -400,7 +400,8 @@ the new size, so no frame may be acquired until a configure succeeds. Everything
   which wgpu refuses at once on such a device. When the wait took over 250 ms and unguarded threads
   submitted meanwhile, `configure` answers `false` instead of waiting for their work too.
   The wait's own callback can be taken by another thread. A failing configure there drops it: the
-  wait notices (`Ask`'s `Drop`) and asks again, and answers `false` when that goes on for 250 ms. A
+  wait notices (`Ask`'s `Drop`) and asks again, and answers `false` when no answer has come 250 ms
+  after the first drop. A
   poll there may be stuck in an earlier callback, so the wait asks anew every 5 ms: any later answer
   shows that wgpu has handed out the earlier callbacks. As a last resort it logs an error and
   answers `false` after 30 s (`GIVE_UP`): nothing is lost by that, but the window's thread was held
@@ -602,7 +603,8 @@ says so: the desktop's quick-loss waits and limit, and its tries for one device 
 to 1 s, for 5 s). `poll_timeout` wakes the loop for each. A loss is noticed by the frame that meets
 it, as on an idle desktop window. After giving up, by either limit, there are no frames until the
 next window, which starts the count again: a GPU build of the Android shell has no software
-renderer to fall back to. While a device is being replaced the window may have no surface, and the
+renderer to fall back to. If that window's own first try fails too, nothing is retried until the
+window after (#3959). While a device is being replaced the window may have no surface, and the
 loop runs for it all the same (`has_window`), so its input is still read. No app has to be told: this
 shell publishes no `gpu_handle`, and `RenderSurface` has no GPU callback on Android. Pins:
 `android_gpu_recovery.rs`'s tests, on the host; the wiring is compiled only, and has not run on a
@@ -658,7 +660,8 @@ desktop, the CPU callback's rAF loop unchanged (D6).
   which surfaces see as pending; the first to ask after it starts the request, and a surface's
   asking sets the one timer (`WaitTimer`), so a page whose last GPU surface was unmounted
   (`surfaces_gone`) has no timer and requests nothing, and a later mount goes on with the rest of
-  the wait. A request that fails is still final, with no retries as on the desktop. An app's
+  the wait. That holds on the page; a surface worker without a canvas still asks, up to the limit
+  (#3959). A request that fails is still final, with no retries as on the desktop. An app's
   device is not watched or counted. Pin: `rinch-web/tests/it/render_surface_gpu_lost_again_3886.rs`,
   which needs no adapter.
 - **The frame** (`web_gpu::draw_frame`, from `run_web_frame`, the rAF loop's body): the
