@@ -306,6 +306,8 @@ It answers for every property a transition can move, about the last frame:
 for an element that was removed or has not been laid out yet, and for a value
 that cannot be animated, such as a gradient `background`. The other sources
 are `Own`, `Transition` and `Animation` (running, paused or in its delay).
+An `!important` declaration wins over an animation, as in a browser, and the
+source is then `Own` while the animation runs on.
 
 ### Hidden windows
 

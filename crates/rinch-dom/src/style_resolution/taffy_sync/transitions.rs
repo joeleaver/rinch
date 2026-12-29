@@ -342,8 +342,11 @@ impl RinchDocument {
         };
         // A transition that goes on where nothing changed is not among the
         // `transitioning` above, and the style assigned beside samples is not
-        // the one compared: its lengths are at the animated `font-size`.
-        if sampled
+        // the one compared: its lengths are at the animated `font-size`. Nor
+        // is one that an animation hid behind an `!important` value (#3958):
+        // the node showed that value, so nothing changes where the animation
+        // ends or goes. `sync_animations` hides it again while it runs on.
+        if (sampled || self.tree.animations.any_overridden(node_id))
             && let Some(running) = self.tree.animations.active_transitions.get(&node_id)
             && Self::is_rendered_for_transition(
                 &self.tree,

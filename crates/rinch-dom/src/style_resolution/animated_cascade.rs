@@ -301,7 +301,9 @@ impl RinchDocument {
     /// animation started on a property already in transition wins, for the
     /// element and for what inherits from it, and the transition shows again
     /// if the animation goes first (Chrome 159). Stylo's cascade alone would
-    /// let the transition win, and the children differ from their parent.
+    /// let the transition win, and the children differ from their parent. So
+    /// too where the element's own `!important` value then wins over the
+    /// animation (#3958): neither sample is in the cascade.
     pub(crate) fn cascade_samples(&self, node_id: RawNodeId, now: f64) -> CascadeSamples {
         let mut out = CascadeSamples::default();
         let anims = self.tree.animations.active_animations.get(&node_id);
@@ -315,10 +317,10 @@ impl RinchDocument {
         if let Some(anims) = anims {
             // Later animations in the list win, as in the composite order.
             for anim in anims {
-                if !anim.animates_any(|p| cascades(p, || true)) {
+                if !anim.applies_any(|p| cascades(p, || true)) {
                     continue;
                 }
-                if let AnimationResult::Values(values) = anim.values_at(now) {
+                if let AnimationResult::Values(values) = anim.applied_values_at(now) {
                     for (p, v) in values {
                         if cascades(p, &mut wants_colour) {
                             set(&mut out.animations, p, v);
@@ -328,8 +330,12 @@ impl RinchDocument {
             }
         }
         if let Some(trans) = trans {
+            let held = self.tree.animations.held_by_important(node_id, now);
             for (&p, t) in trans {
-                if !cascades(p, &mut wants_colour) || out.animations.iter().any(|(q, _)| *q == p) {
+                if !cascades(p, &mut wants_colour)
+                    || out.animations.iter().any(|(q, _)| *q == p)
+                    || held.contains(&p)
+                {
                     continue;
                 }
                 if let Some(v) = t.value_at(now) {
@@ -424,9 +430,7 @@ impl NodeTree {
                     && anims.iter().any(|a| {
                         !a.is_paused()
                             && !a.settled
-                            && a.animates_any(|p| {
-                                cascades(p, || self.colour_reaches_children(**id))
-                            })
+                            && a.applies_any(|p| cascades(p, || self.colour_reaches_children(**id)))
                     })
             })
             .map(|(id, _)| *id)

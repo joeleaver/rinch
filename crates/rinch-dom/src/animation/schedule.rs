@@ -37,14 +37,15 @@ pub const SCAN_STEP_MS: f64 = 1000.0 / 240.0;
 pub const SCAN_HORIZON_MS: f64 = 250.0;
 
 /// The values `animations` write at `time_ms`, last writer of a property
-/// winning, as the tick applies them in order.
+/// winning, as the tick applies them in order, without the ones the node's
+/// own `!important` declarations hold.
 pub(crate) fn merged_values_at(
     animations: &[ActiveAnimation],
     time_ms: f64,
 ) -> Vec<(TransitionProperty, AnimatableValue)> {
     let mut merged: Vec<(TransitionProperty, AnimatableValue)> = Vec::new();
     for anim in animations {
-        if let AnimationResult::Values(values) = anim.values_at(time_ms) {
+        if let AnimationResult::Values(values) = anim.applied_values_at(time_ms) {
             for (prop, value) in values {
                 match merged.iter_mut().find(|(p, _)| *p == prop) {
                     Some(slot) => slot.1 = value,

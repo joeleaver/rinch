@@ -32,11 +32,12 @@ pub struct PropertyValue {
 /// What decides a property's value ([`PropertyValue::source`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PropertyValueSource {
-    /// The node's own value: nothing animates the property now. (An `em`
-    /// length still moves with an animated `font-size`, and then differs
-    /// from [`PropertyValue::own`].) A finished
-    /// animation that does not fill forwards, and one still in its delay that
-    /// does not fill backwards, decide nothing.
+    /// The node's own value: nothing animates the property now, or the value
+    /// comes from an `!important` declaration, which wins over an animation.
+    /// (An `em` length still moves with an animated `font-size`, and then
+    /// differs from [`PropertyValue::own`].) A finished animation that does
+    /// not fill forwards, and one still in its delay that does not fill
+    /// backwards, decide nothing.
     Own,
     /// A CSS transition.
     Transition,
@@ -85,7 +86,8 @@ impl RinchDocument {
     ///
     /// Of several animations of the property the last in the
     /// `animation-name` list that has a value now decides, and any animation
-    /// comes before a transition.
+    /// comes before a transition. An `!important` declaration of the node
+    /// comes before its animations.
     ///
     /// The answer is about the last frame: the last tick
     /// ([`Self::tick_transitions`], [`Self::tick_animations`]) and the
@@ -162,6 +164,17 @@ impl RinchDocument {
         for a in of_node.into_iter().flatten().rev() {
             if !a.animates(property) {
                 continue;
+            }
+            if a.is_overridden(property) {
+                // Its value hides a transition's, and is not shown itself.
+                match a.values_at(now) {
+                    AnimationResult::Values(_) => return PropertyValueSource::Own,
+                    // Over, and the tick that shows a transition again is due.
+                    AnimationResult::Complete if current.same_computed_value(own) => {
+                        return PropertyValueSource::Own;
+                    }
+                    AnimationResult::Complete | AnimationResult::NoValues => continue,
+                }
             }
             match a.values_at(now) {
                 AnimationResult::Values(values) => {

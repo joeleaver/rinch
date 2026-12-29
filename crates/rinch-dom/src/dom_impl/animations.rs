@@ -184,7 +184,9 @@ impl RinchDocument {
                 anims.iter().any(|a| {
                     !a.is_paused()
                         && !a.settled
-                        && (a.changes_text_measure() || (inline && a.changes_inline_edge()))
+                        && a.applies_any(|p| {
+                            p.changes_text_measure() || (inline && p.changes_inline_edge())
+                        })
                 })
             })
             .map(|(id, _)| *id)
@@ -196,7 +198,7 @@ impl RinchDocument {
             anims.iter().any(|a| {
                 !a.is_paused()
                     && !a.settled
-                    && a.animates(crate::transition::TransitionProperty::Color)
+                    && a.applies(crate::transition::TransitionProperty::Color)
             })
         };
         let colour_nodes: Vec<RawNodeId> = self

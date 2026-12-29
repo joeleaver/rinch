@@ -97,6 +97,9 @@ fn tick_node(tree: &mut NodeTree, node_id: RawNodeId, now_ms: f64) -> bool {
     let mut any_active = false;
     let mut completed = Vec::new();
     let mut writes: Vec<(TransitionProperty, AnimatableValue)> = Vec::new();
+    // Hidden by an animation, and it by the node's own `!important` value,
+    // which the node already shows (#3958).
+    let held = tree.animations.held_by_important(node_id, now_ms);
     for (prop, transition) in &transitions {
         if transition.is_complete(now_ms) {
             completed.push(*prop);
@@ -108,6 +111,7 @@ fn tick_node(tree: &mut NodeTree, node_id: RawNodeId, now_ms: f64) -> bool {
             any_active = true;
         }
     }
+    writes.retain(|(prop, _)| !held.contains(prop));
 
     let judge = Judge::of(tree, node_id);
     // A transition that ends writes its end value whatever the judge says:
@@ -235,10 +239,14 @@ fn next_change_ms<'a>(
         due = due.min(begin + t.duration_ms.max(0.0));
     }
     let style = &tree.nodes[node_id].computed_style;
+    // One the node does not show changes nothing; when its animation ends is
+    // that animation's to say.
+    let held = tree.animations.held_by_important(node_id, now_ms);
     first_change_ms(now_ms, due, |at| {
         transitions.clone().any(|t| {
-            t.value_at(at)
-                .is_some_and(|v| judge.differs(style, t.property, &v))
+            !held.contains(&t.property)
+                && t.value_at(at)
+                    .is_some_and(|v| judge.differs(style, t.property, &v))
         })
     })
 }

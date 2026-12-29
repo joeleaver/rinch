@@ -10,7 +10,7 @@ use crate::RinchDocument;
 use crate::computed_style::ComputedStyle;
 use crate::computed_style::DisplayValue;
 use crate::node::RawNodeId;
-use crate::transition::apply_value_to_style;
+use crate::transition::{TransitionProperty, apply_value_to_style};
 
 impl RinchDocument {
     /// Start, keep or drop `node_id`'s `@keyframes` animations and write their
@@ -107,10 +107,12 @@ impl RinchDocument {
                     // #2000, F2: a finished `font-size` one-shot made every
                     // later restyle of its node re-measure and lay out).
                     if let Some(animations) = self.tree.animations.active_animations.get(&node_id) {
-                        animated_text_measure = animations.iter().any(|a| a.changes_text_measure());
+                        animated_text_measure = animations
+                            .iter()
+                            .any(|a| a.applies_any(|p| p.changes_text_measure()));
                         for anim in animations {
                             if let crate::animation::AnimationResult::Values(values) =
-                                anim.values_at(current_time_ms)
+                                anim.applied_values_at(current_time_ms)
                             {
                                 for (prop, value) in &values {
                                     apply_value_to_style(
@@ -122,6 +124,7 @@ impl RinchDocument {
                             }
                         }
                     }
+                    animated_text_measure |= self.show_important_values(node_id, current_time_ms);
                 } else {
                     // Not rendered: nothing starts, and anything this node
                     // was already running stops. The subtree walk below
@@ -144,6 +147,43 @@ impl RinchDocument {
         }
 
         animated_text_measure
+    }
+
+    /// Put back `node_id`'s own `!important` values that a running transition
+    /// was written over while an animation has a value for them: the
+    /// animation hides the transition, and `!important` wins over the
+    /// animation (#3958). Answers whether one changes how text is measured.
+    fn show_important_values(&mut self, node_id: RawNodeId, current_time_ms: f64) -> bool {
+        let animations = &self.tree.animations;
+        let Some(running) = animations.active_transitions.get(&node_id) else {
+            return false;
+        };
+        let mut held = animations.held_by_important(node_id, current_time_ms);
+        held.retain(|p| running.contains_key(p));
+        if held.is_empty() {
+            return false;
+        }
+        // The style it was cascaded to, where an `em` is the animated
+        // `font-size`. A transition sample still in it is taken out by the
+        // cascade that `animated_cascade_stale` asks for next.
+        let shown = {
+            let data = self.tree.nodes[node_id].stylo_element_data.borrow();
+            data.as_ref().and_then(|d| d.styles.get_primary()).cloned()
+        };
+        let Some(shown) = shown else {
+            return false;
+        };
+        let own = self.animated_style(node_id, &shown);
+        let style = self.tree.nodes[node_id].computed_style.make_mut();
+        for &p in &held {
+            if p == TransitionProperty::Transform {
+                // `none` has no animated form (`write_samples`).
+                style.transform = own.transform.clone();
+            } else if let Some(value) = crate::animation::visible::presented(&own, p) {
+                apply_value_to_style(style, p, &value);
+            }
+        }
+        held.iter().any(|p| p.changes_text_measure())
     }
 
     /// Cancel or restart the transitions and animations of `node_id`'s
