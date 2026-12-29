@@ -34,18 +34,30 @@
 //!   It needs the wasm-bindgen glue built for `--target web` (trunk's default)
 //!   and a Content-Security-Policy that allows `blob:` workers.
 //!
-//! **After the handler returns.** On the web a handler may leave work behind:
+//! **After the handler returns.** A handler may leave work behind:
 //! [`spawn_local`](rinch_core::spawn_local),
-//! [`set_timeout`](rinch_core::set_timeout), `set_interval`, `sleep`,
-//! `rinch_http` and `rinch_storage` work in a worker as they do on the page,
-//! and [`Replies`] is `Clone`, so that work can reply (issue #3896). It runs
-//! between messages, so a later message may be handled while an earlier one's
-//! task is still waiting. When the worker ends, however it ends, that work ends
-//! with it: timers do not fire, tasks are not polled again and requests are
-//! cancelled. A panic in it ends the worker, as one in the handler does. On the
-//! desktop nothing runs tasks or timers on a worker's thread: `spawn_local`,
-//! `set_timeout` and `set_interval` panic there, and a request is made with
-//! `rinch_http::fetch_blocking`.
+//! [`set_timeout`](rinch_core::set_timeout), `set_interval` and `sleep` work in a
+//! worker as they do on the UI thread (issues #3896, #3908), as do the futures of
+//! `rinch_storage`, and [`Replies`] is `Clone`, so that work can reply. It runs on
+//! the worker, between messages: a woken task before the next message or timer,
+//! those two in the order they came. So a later message may be handled while an
+//! earlier one's task is still waiting. When the worker ends, however it ends,
+//! that work ends with it: timers do not fire and tasks are not polled again (on
+//! the desktop they are dropped, on the worker's thread). A panic in it ends the
+//! worker, as one in the handler does.
+//!
+//! `rinch_http`'s `fetch`, `fetch_async` and `fetch_stream` work in a worker on
+//! both, and answer there. On the desktop open WebSockets on the UI thread. Do not
+//! block on a future that waits for the worker itself: a `sleep` no task polls
+//! panics there, and a `fetch_async` would wait for good.
+//!
+//! On the desktop [`run_on_main_thread`](rinch_core::run_on_main_thread), called in
+//! a handler or in such a task or timer, runs its closure on the interface thread
+//! that made the worker. A `RinchContext` made in a handler makes the worker's
+//! thread one itself, for as long as the worker lives: the closure then stays on
+//! the worker. What the context's code starts, or anything started inside its
+//! `update()`, runs in an `update()`; what the handler starts runs between messages,
+//! never in an `update()`, so a handler that does not return gets none of it.
 //!
 //! A worker cannot [`spawn`](Worker::spawn) workers.
 //!
@@ -132,7 +144,8 @@ impl WorkerMessage for String {
 pub enum WorkerEvent<Out> {
     /// A reply the handler sent.
     Message(Out),
-    /// Something went wrong. After a handler panic, or a worker that could
+    /// Something went wrong. After a panic in the handler or in a task or timer
+    /// it left behind, or a worker that could
     /// not start, the worker has ended: no event follows. A message that did
     /// not decode is reported here too, and the worker goes on.
     Error(String),
@@ -140,8 +153,8 @@ pub enum WorkerEvent<Out> {
 
 /// The worker side: where a handler sends its replies.
 ///
-/// A clone sends to the same place, so a task or timer the handler leaves behind
-/// (on the web) or a thread it starts (on the desktop) can hold one.
+/// A clone sends to the same place, so a task or timer the handler leaves behind,
+/// or a thread it starts (on the desktop), can hold one.
 pub struct Replies<Out> {
     sink: backend::Sink,
     _out: PhantomData<fn(Out)>,
@@ -187,7 +200,7 @@ pub(crate) enum Raw {
     Reply(Vec<u8>),
     /// A recoverable error: the worker goes on.
     Error(String),
-    /// The worker has ended (a handler panic, a failed start).
+    /// The worker has ended (a panic, a failed start).
     Failed(String),
 }
 
@@ -355,7 +368,7 @@ impl<In: WorkerMessage, Out: WorkerMessage> Worker<In, Out> {
 
     /// Stop the worker: on the web at once, on the desktop when the running
     /// handler returns (see [`Replies::is_terminated`]). Messages not yet
-    /// handled are dropped, and no event arrives afterwards; a pending
+    /// handled are dropped, with the tasks and timers the handler left behind, and no event arrives afterwards; a pending
     /// [`next`](Self::next) resolves to `None` once the events already
     /// received are read.
     pub fn terminate(&self) {

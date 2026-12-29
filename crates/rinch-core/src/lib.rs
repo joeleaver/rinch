@@ -71,6 +71,8 @@ pub mod test_program;
 pub mod timer;
 pub mod video_sink;
 pub mod virtual_list;
+#[doc(hidden)]
+pub mod worker_loop;
 
 #[cfg(test)]
 mod batch_dom_order_tests;
@@ -112,7 +114,7 @@ pub use reconcile::{ListOp, diff_keyed};
 
 // Re-export the main-thread callback-parking primitive
 pub use main_thread::{
-    MainCallbackId, cancel_main_callback, park_main_callback, resume_main_callback,
+    MainCallbackId, cancel_main_callback, park_answer, park_main_callback, resume_main_callback,
 };
 
 // Futures on the UI thread (issue #1767)

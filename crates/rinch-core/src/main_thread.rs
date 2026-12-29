@@ -29,6 +29,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::reactive::is_main_thread;
+use crate::worker_loop::Home;
 
 /// A parked continuation, plus the scope that parked it.
 struct Parked {
@@ -95,7 +96,9 @@ impl MainCallbackId {
 ///
 /// Must be called on the main thread: [`resume_main_callback`] looks the callback
 /// up in *its* thread's registry, so a callback parked off-main could never be
-/// resumed (debug-asserted).
+/// resumed (debug-asserted). So on a native worker's thread, unless a
+/// `RinchContext` made there drains it: a debug build panics, a release build logs
+/// an error once.
 ///
 /// # Cancelled when the component that parked it unmounts
 ///
@@ -123,11 +126,54 @@ impl MainCallbackId {
 /// rinch_core::reactive::unowned(|| set_timeout(500, move || flush_to_disk()));
 /// ```
 pub fn park_main_callback<T: 'static>(cb: impl FnOnce(T) + 'static) -> MainCallbackId {
+    crate::task::report_unanswered_in_worker();
     debug_assert!(
         is_main_thread(),
         "park_main_callback must be called on the main thread; a callback parked \
          off-main can never be resumed (resume runs on the main thread)."
     );
+    park_here(cb)
+}
+
+/// A callback parked by [`park_answer`], for the thread that does the work to
+/// answer.
+#[doc(hidden)]
+pub struct Answer<T> {
+    id: MainCallbackId,
+    home: Home,
+    _payload: std::marker::PhantomData<fn(T)>,
+}
+
+/// [`park_main_callback`] for one answer from another thread, which comes back to
+/// this one: an interface thread, or a native `rinch::worker`'s, whose loop runs
+/// the callback between messages (#3908). For `rinch-http`.
+#[doc(hidden)]
+pub fn park_answer<T: Send + 'static>(cb: impl FnOnce(T) + 'static) -> Answer<T> {
+    let home = Home::current();
+    let id = if home.is_worker() {
+        park_here(cb)
+    } else {
+        park_main_callback(cb)
+    };
+    Answer {
+        id,
+        home,
+        _payload: std::marker::PhantomData,
+    }
+}
+
+impl<T: Send + 'static> Answer<T> {
+    /// Resume the callback with `payload`, on the thread that parked it. Nothing
+    /// happens when that thread or its worker has ended.
+    pub fn send(self, payload: T) {
+        let id = self.id;
+        self.home.run(move || resume_main_callback(id, payload));
+    }
+}
+
+/// [`park_main_callback`] on whatever thread this is: for what comes back to the
+/// thread that parked it, a worker's included (a timer, a [`park_answer`]).
+pub(crate) fn park_here<T: 'static>(cb: impl FnOnce(T) + 'static) -> MainCallbackId {
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
     let boxed: Box<dyn FnOnce(T)> = Box::new(cb);
     let parked = Parked {
@@ -137,6 +183,13 @@ pub fn park_main_callback<T: 'static>(cb: impl FnOnce(T) + 'static) -> MainCallb
     };
     PARKED.with(|p| p.borrow_mut().insert(id, parked));
     MainCallbackId(id)
+}
+
+/// The ids parked on this thread, oldest first.
+pub(crate) fn parked() -> Vec<u64> {
+    let mut ids: Vec<u64> = PARKED.with(|p| p.borrow().keys().copied().collect());
+    ids.sort_unstable();
+    ids
 }
 
 /// Resume the callback parked under `id`, passing it `payload`.

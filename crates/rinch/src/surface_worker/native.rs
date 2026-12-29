@@ -180,8 +180,8 @@ pub(super) fn spawn<W: SurfaceWorker>(
     let spawned = std::thread::Builder::new()
         .name(format!("rinch-surface-worker-{id}"))
         .spawn(move || {
-            // As a `rinch::worker`: it may start no worker, and no loop runs
-            // rinch tasks or timers here.
+            // As a `rinch::worker` it may start no worker; unlike there, no loop
+            // runs rinch tasks or timers here.
             crate::worker::enter_worker_thread();
             let ran = catch_unwind(AssertUnwindSafe(|| {
                 run(steps::start::<W>, init, &link, &registrar)

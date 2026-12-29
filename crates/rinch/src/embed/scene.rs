@@ -247,6 +247,7 @@ impl RinchContext {
         self.surface_ids.clear();
         self.surface_ids = self.app.update_render_surface_layouts(s, false);
         rs::note_embedded(&self.surface_ids);
+        let _in_context = rinch_core::worker_loop::InContext::new();
         rs::invoke_render_callbacks_for(&self.surface_ids);
         let (pixels, fresh) = rs::collect_surface_pixels_for(&self.surface_ids);
         if !fresh.is_empty() {

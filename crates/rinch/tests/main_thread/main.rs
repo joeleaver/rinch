@@ -113,6 +113,8 @@ mod video_sink_offthread_drop;
 mod window_component_2416;
 #[cfg(feature = "worker")]
 mod worker_1772;
+#[cfg(feature = "worker")]
+mod worker_tasks_3908;
 
 /// Every file under `tests/main_thread/` is reached by a `mod` line: cargo builds
 /// only those, so a file without one would silently never run.

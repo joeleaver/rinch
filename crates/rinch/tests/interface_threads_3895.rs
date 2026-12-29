@@ -13,7 +13,7 @@
 
 #![cfg(all(feature = "embed", feature = "worker", not(target_arch = "wasm32")))]
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -353,6 +353,132 @@ fn a_surfaces_frame_wakes_the_thread_the_surface_is_on() {
             .recv_timeout(HANG)
             .expect("woken for the frame");
     });
+}
+
+/// A context made in a worker's handler (#3908). What its component starts, and
+/// what is started in an `update()`, runs in an `update()` and only there; what the
+/// handler starts, between messages and only there, so it may borrow the context.
+#[test]
+fn a_context_on_a_workers_thread_and_the_workers_loop_keep_to_their_own_work() {
+    thread_local! {
+        static HUD: RefCell<Option<RinchContext>> = const { RefCell::new(None) };
+        static LOG: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
+    }
+    fn note(what: &'static str) {
+        LOG.with_borrow_mut(|log| log.push(what));
+    }
+    fn log() -> String {
+        LOG.with_borrow(|log| log.join(", "))
+    }
+    /// What a handler's timer does with its context.
+    fn frame(what: &'static str) {
+        HUD.with_borrow_mut(|hud| hud.as_mut().unwrap().update(&[]));
+        note(what);
+    }
+    /// As the editor's paste and a third party's request do.
+    fn ask(what: &'static str) {
+        let id = rinch_core::park_main_callback::<()>(move |()| note(what));
+        let home = rinch_core::HostThread::current();
+        std::thread::spawn(move || home.run(move || rinch_core::resume_main_callback(id, ())));
+    }
+    fn handler(step: String, replies: &Replies<String>) {
+        if step == "make" {
+            let config = RinchContextConfig {
+                width: 200,
+                height: 100,
+                scale_factor: 1.0,
+                theme: None,
+                fonts: Vec::new(),
+            };
+            let mut ctx = RinchContext::new(config, move |__scope: &mut RenderScope| {
+                set_timeout(1, || note("context timer"));
+                ask("context answer");
+                // Runs in an `update()`, but in no document.
+                let home = rinch_core::HostThread::current();
+                std::thread::spawn(move || {
+                    home.run(|| {
+                        set_timeout(1, || note("sent timer"));
+                    })
+                });
+                rsx! { div {} }
+            });
+            let (wake, woken) = mpsc::channel();
+            ctx.set_waker(move || {
+                let _ = wake.send(());
+            });
+            // `HUD` is empty until this handler is about to return.
+            set_timeout(1, || frame("handler timer"));
+            spawn_local(async { frame("handler task") });
+            // Sent to the thread by name, so an `update()`'s.
+            ask("handler answer");
+            let here = std::thread::current().id();
+            rinch_core::run_on_main_thread(move || {
+                assert_eq!(std::thread::current().id(), here);
+            });
+            ctx.update(&[]);
+            while LOG.with_borrow(Vec::len) < 4 {
+                woken.recv_timeout(HANG).expect("woken");
+                ctx.update(&[]);
+            }
+            std::thread::sleep(Duration::from_millis(20));
+            ctx.update(&[]);
+            let mut got = LOG.take();
+            got.sort_unstable();
+            HUD.set(Some(ctx));
+            replies.send(got.join(", "));
+        } else if step == "leave" {
+            // Due with no `update()` until the next message.
+            HUD.with_borrow(|hud| {
+                let doc = hud.as_ref().unwrap().app().doc().unwrap();
+                let _in_context = rinch_core::push_context_root(doc.borrow().doc_key());
+                set_timeout(1, || note("context timer"));
+            });
+            let r = replies.clone();
+            set_timeout(20, move || r.send(log()));
+        } else {
+            // Comes due while this handler works, before its own `update()`.
+            let r = replies.clone();
+            set_timeout(1, move || {
+                frame("handler timer");
+                r.send(log());
+            });
+            std::thread::sleep(Duration::from_millis(20));
+            LOG.take();
+            frame("handler");
+            replies.send(log());
+        }
+    }
+
+    let _turn = turn();
+    let window = Host::window("threads:beside-worker-context");
+    let got = window.run(|interface| {
+        let worker = Worker::<String, String>::spawn(handler);
+        let got = Rc::new(RefCell::new(Vec::new()));
+        let g = got.clone();
+        worker.on_event(move |event| g.borrow_mut().push(event));
+        let mut replies = Vec::new();
+        // The last answer is the timer's that "update" left behind.
+        for (n, step) in ["make", "leave", "update", ""].into_iter().enumerate() {
+            if !step.is_empty() {
+                worker.send(step.into());
+            }
+            interface.run_until(|_| got.borrow().len() > n);
+            match &got.borrow()[n] {
+                WorkerEvent::Message(m) => replies.push(m.clone()),
+                other => panic!("{step}: {other:?}"),
+            }
+        }
+        replies
+    });
+    assert_eq!(
+        got,
+        [
+            "context answer, context timer, handler answer, sent timer",
+            "handler task, handler timer",
+            "context timer, handler",
+            "context timer, handler, handler timer",
+        ]
+    );
 }
 
 /// The app starts after the context: its thread still becomes the main one.

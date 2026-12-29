@@ -494,13 +494,15 @@ when it is queued, never by who drains first:
 | `Signal::send` / `update_send`, from anywhere | the interface thread that made the signal |
 | `HostThread::run`, from anywhere | the thread the `HostThread` was taken on |
 | a closure queued on an interface thread | that thread |
+| a closure queued by a native `rinch::worker` (its handler, tasks, timers), unless its thread is an interface thread too | the interface thread that made the worker (#3908) |
 | a closure queued on any other thread | the main interface thread |
 
 The alternative was to have a worker remember the interface thread that started
 it. Nothing can do that in general: a `std::thread::spawn`, a tokio pool or a
 library's callback thread does not say who started it, and a pool thread serves
 several. A guess that is right for `spawn` and wrong for a pool is worse than a
-fixed answer, so a worker that answers another thread names it, with a
+fixed answer (a `rinch::worker` is the exception: rinch started its thread and knows
+who made it), so a worker that answers another thread names it, with a
 `HostThread` or a signal. With one interface thread the two readings are the
 same, so such an app behaves as it did.
 
@@ -693,24 +695,73 @@ ends it too. A callback found with a dead owner is taken and sets
 nobody may call) until the next `on_event`. `next()` keeps a list of wakers,
 all woken per event. `Worker::spawn` inside a worker (`is_worker()`) returns an
 already-ended worker holding one `Error`: on the web the app's start function
-re-runs in every instance and would otherwise spawn itself recursively. A
-desktop worker thread calls `rinch_core::task::__enter_worker_context` at its
-start, after which `spawn_local`, `set_timeout` and `set_interval` panic
-(`refuse_in_worker`): nothing drives tasks or timers there, and making the thread
-an interface thread would change what `run_on_main_thread` means in a handler.
+re-runs in every instance and would otherwise spawn itself recursively.
 A startup failure on the web is reported from a `queueMicrotask`, not a rinch
 task: before the web runtime is installed (the first mount, a
 `RinchContext`, or `install_web_runtime`) no task scheduler is installed. Ending unlists the id first, so a reply already on its way is
 dropped on the UI side whatever the backend does.
 
-**Desktop**: one thread per worker (`rinch-worker-<id>`), an `mpsc` channel in,
-`dispatch_main_callback` out — so replies arrive where `Signal::send`'s do, in
-order. The handler runs under `catch_unwind`; a panic posts `Failed` and ends
-the thread. `terminate` sets a shared `AtomicBool` (read by
-`Replies::is_terminated` and checked before each message and each reply) and
-drops the sender: cooperative, the running handler is not interrupted. Messages
-go through bytes here too (Joe's decision, recorded on #1772), so a lossy codec
-fails on both backends.
+**Desktop**: one thread per worker (`rinch-worker-<id>`) running a `WorkerLoop`
+(`rinch-core/src/worker_loop.rs`): one mutex-guarded queue in, the maker's
+callback queue out (`HostThread::run`), so replies arrive where `Signal::send`'s
+do, in order. The loop runs under `catch_unwind`; a panic posts `Failed` and ends
+the thread. `terminate` closes the loop, which drops what is queued and silences
+replies (`Replies::is_terminated`), and joins nothing: cooperative, the running
+handler is not interrupted. Messages go through bytes here too (Joe's decision,
+recorded on #1772), so a lossy codec fails on both backends.
+
+**Tasks and timers on the desktop (#3908).** They use the task table, the parked
+callbacks and the `rinch-timer` thread every other thread uses. Only where a poll
+or a due timer is *sent* differs: a `Home` is a `HostThread` or a `WorkerLoop`,
+taken where the task or timer starts. The rules:
+
+- **The thread is not an interface thread.** That would make `run_on_main_thread`
+  run on the worker, and cost every worker a thread tag and a signal store.
+  Instead `queue::Target::of` asks `worker_loop::maker()` for a closure that names
+  no thread, and `run_on_main_thread` never runs inline there, even with no main
+  thread registered (a `TestApp`).
+- **No polling, no deadlines in the loop.** It waits on its condition variable
+  alone; the timer thread posts to it. A worker with no timer or task sleeps until
+  the next message, and one that never sets a timer starts no timer thread.
+- **Order.** Messages and due timers share one FIFO, so neither starves the other;
+  woken tasks are polled before the next of either, as a browser's microtasks
+  are. A task that wakes itself without end therefore holds up both, as on the web.
+  `close` is looked at before each step, so even that one can be ended.
+- **The end.** `drop_pending` aborts the tasks and withdraws the timers on the
+  worker's thread, after the loop has closed and before thread-local teardown (where
+  the task table forgets its futures). What a drop starts is dropped too, for a
+  bounded number of rounds.
+- **An installed timer, yield or task backend is the main thread's**, and is passed
+  over on a worker's thread.
+- **Requests** (`rinch_http::fetch`, `fetch_async`) park their callback with
+  `park_answer`, which takes a `Home`: the loop resumes it as a turn
+  (`Work::Answer`). `HostThread` was not made to name a worker: it is public, and
+  one taken in a handler means "the interface thread" to those who use it so.
+- **What answers through a `HostThread`** taken in the handler (`rinch_ws`, a
+  caller's own `park_main_callback`) therefore does not come back to a worker.
+  `park_main_callback` says so (`report_unanswered_in_worker`): a panic in a debug
+  build, one logged error in a release build, which must not end a worker over a
+  lost callback. What answers through a task's waker alone (`fetch_stream`,
+  `rinch_storage`) works. A surface worker's thread has no such loop: it refuses
+  tasks and timers (`refuse_undriven`), and reports a `fetch` the same way.
+- **Blocking on a `sleep`** in a handler would wait for good, as the loop cannot
+  fire its timer. A `sleep` first polled on a worker by no task panics
+  (`refuse_blocked_sleep`). A `block_on` of one inside a task, or of a
+  `fetch_async`, is not noticed.
+- **A `RinchContext` made in a handler** makes the thread an interface thread too.
+  `Home::current` then tells the two apart by where the work is started. Under a
+  `CallbackFrame` (a context root or a document is current), or inside `update()` or
+  `scene()` (`InContext`: a closure another thread sent, a poll's source and a
+  render callback have no frame), it is the context's: it goes to the inbox and runs in an `update()` alone. Anything else
+  is the handler's: it goes to the loop and runs between messages alone. It must not
+  run in an `update()` as well, for the sake of a handler that never returns: the
+  caller holds the context there, so a timer that borrows it (`HUD.with_borrow_mut(..)`)
+  would panic and end the worker, now and then, by timing. `maker()` is `None` on
+  such a thread, so `rinch_core::run_on_main_thread` runs inline there, as on any
+  interface thread (the desktop's `rinch::run_on_main_thread` queues for the next
+  `update()`). The thread stays an interface thread once the context is dropped:
+  the loop's work goes on, but its inbox waits for an `update()` of another context,
+  and is dropped with the thread.
 
 **Web**: shared memory is not available — `+atomics` needs `-Z build-std`, i.e.
 nightly (measured on 1.99.0: `rust-lld: --shared-memory is disallowed by std …
@@ -737,10 +788,10 @@ nothing more runs in the trapped instance while the page hears of it. `terminate
 is `Worker.terminate()`: Firefox stops a busy worker at once, Chrome after its
 ~2 s forcible-termination delay (measured: a 1.5 s busy loop runs to its end, a
 5 s one does not). Pins:
-`crates/rinch/tests/main_thread/worker_1772.rs` (desktop), `crates/rinch-web/tests/it/document/worker_1772.rs`
+`crates/rinch/tests/main_thread/worker_1772.rs` and `worker_tasks_3908.rs` (desktop), `crates/rinch-web/tests/it/document/worker_1772.rs`
 (Chrome 155 and Firefox 155; a `BroadcastChannel` shows whether a terminated
 handler reached its end), `crates/rinch-web/tests/it/document/worker_start_failure_1772.rs`
-(a failed start before any mount). CI runs the desktop file through its own
+(a failed start before any mount). CI runs the desktop files through their own
 line in the feature-gated step (`[[test]] required-features = ["worker"]`).
 
 **Browser services in a web worker (#3896).** `__rinch_worker_run` calls

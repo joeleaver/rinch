@@ -1347,8 +1347,10 @@ What crosses threads:
 - `signal.send(..)` and `signal.update_send(..)` go to the thread that made the
   signal. Writing or reading another interface thread's signal directly panics,
   with a message that says so.
-- A worker's `run_on_main_thread(..)` goes to the **main** interface thread: the
-  window's, or the first context's where there is no window. To answer another
+- `run_on_main_thread(..)` from a thread you started goes to the **main** interface
+  thread: the window's, or the first context's where there is no window. (In a
+  [`rinch::worker`](./workers.md) handler it goes to the interface thread that made
+  the worker.) To answer another
   one, take a `HostThread` on it before the work starts:
 
 ```rust
