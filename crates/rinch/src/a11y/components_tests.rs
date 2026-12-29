@@ -213,6 +213,26 @@ fn a_slider_is_a_slider_with_its_value_range_and_steps() {
     }
 }
 
+/// `Select`'s trigger is a `<div>`, on which HTML `disabled` does nothing
+/// (#3874), so it is disabled to a screen reader through `aria-disabled`.
+#[test]
+fn a_disabled_select_is_disabled_and_offers_nothing() {
+    let app = mount(|scope| {
+        Select {
+            label: "Fruit".into(),
+            data: vec![SelectOption::new("pear", "Pear")],
+            disabled: true,
+            ..Default::default()
+        }
+        .render(scope, &[])
+    });
+    let tree = tree(&app);
+    let combo = one(&tree, Role::ComboBox);
+    assert!(combo.is_disabled());
+    assert!(!combo.data().supports_action(Action::Focus));
+    assert_eq!(offering(&tree, Action::Click), 0);
+}
+
 #[test]
 fn a_disabled_checkbox_offers_no_click() {
     let app = mount(|scope| {

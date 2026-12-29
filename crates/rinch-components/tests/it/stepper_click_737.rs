@@ -244,6 +244,14 @@ fn a_disabled_step_is_never_clickable_whatever_else_grants_it() {
         !has_class(&steps[1], "rinch-stepper__step--clickable"),
         "no cursor either — a disabled step must not even look clickable"
     );
+    // A step is a `<div>`, on which HTML `disabled` does nothing (#3874): it
+    // says it is disabled through ARIA, and is no Tab stop.
+    assert_eq!(
+        steps[1].get_attribute("aria-disabled").as_deref(),
+        Some("true")
+    );
+    assert_eq!(steps[1].get_attribute("disabled"), None);
+    assert_eq!(steps[1].get_attribute("tabindex"), None);
 }
 
 // --------------------------------------- (d) a late-arriving step (#716/#745)

@@ -909,7 +909,7 @@ child **moved away**. `set_text` on an element that has children and
 Because of that, a step's `state`, `step` and `disabled` are read when the step
 arrives or moves, not on every change to the list: change them through the
 `StepperStep` props (which re-renders the step), not by writing `data-state`,
-`data-step` or `disabled` on a mounted step by hand or through a reactive root
+`data-step` or `aria-disabled` on a mounted step by hand or through a reactive root
 attribute.
 
 The removal half is handed the node the subtree *left* — its former parent —
@@ -1758,7 +1758,7 @@ skips them. Open and close are instant.
 | `allow_step_select` | `bool` | `false` | The same grant as `allow_step_click` — Mantine keeps both names, so rinch does too |
 | `loading` | `bool` | `false` | The icon box draws the shared `Loader` (in `.rinch-stepper__loader`) in place of its icon |
 | `loader_type` | `String` | `""` | The loader drawn while `loading`: "oval", "bars", "dots". Empty uses the app's `LoaderDefaults` (which can also give a custom loader), then oval |
-| `disabled` | `bool` | `false` | Never clickable, never focusable, whatever else grants it (#737) — the plain HTML `disabled` attribute, read tag-agnostically |
+| `disabled` | `bool` | `false` | Never clickable, never focusable, whatever else grants it (#737). The step says so to assistive technology with `aria-disabled="true"` |
 | `state` | `String` | `""` | `"completed"` or `"progress"`; anything else is inactive. Leave it unset and the parent `Stepper` derives it from this step's position against `active` (#709). Set it to override that for this one step: what a step names, it keeps |
 | `step` | `Option<u32>` | `None` | Step index, 0-based. Set by the parent `Stepper` from this step's position unless named here, in which case that is the index shown — and the number in the icon box, one higher. An index named here changes the label, **not** the position the state derives from |
 

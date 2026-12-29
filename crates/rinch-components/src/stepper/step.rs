@@ -53,9 +53,9 @@ pub struct StepperStep {
     /// uses the app's [`LoaderDefaults`](crate::LoaderDefaults) (which can
     /// also supply a custom loader), then oval.
     pub loader_type: String,
-    /// Never clickable, never focusable, whatever else grants it — the plain
-    /// HTML `disabled` attribute (issue #737), read the way rinch's own focus
-    /// arbiter reads it on any tag, not only the ones a browser does.
+    /// Never clickable, never focusable, whatever else grants it (issue
+    /// #737). The step carries `aria-disabled="true"`: it is a `<div>`, on
+    /// which HTML `disabled` does nothing (#3874).
     pub disabled: bool,
     /// Step state — `"completed"`, `"progress"`, or anything else for inactive.
     ///

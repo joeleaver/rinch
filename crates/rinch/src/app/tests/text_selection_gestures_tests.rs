@@ -162,7 +162,7 @@ fn a_drag_across_a_link_selects_it_and_follows_nothing() {
 
 /// A `<button>` with selectable text and a link in it, whose `onclick` counts
 /// its clicks; returns the button's handle so a test can disable it.
-fn button_with_a_link() -> (RinchApp, Rc<Cell<u32>>, Rc<RefCell<Option<NodeHandle>>>) {
+fn button_with_a_link() -> (RinchApp, Rc<Cell<u32>>, NodeHandle) {
     let clicks = Rc::new(Cell::new(0));
     let button: Rc<RefCell<Option<NodeHandle>>> = Rc::default();
     let (c, b) = (clicks.clone(), button.clone());
@@ -185,6 +185,7 @@ fn button_with_a_link() -> (RinchApp, Rc<Cell<u32>>, Rc<RefCell<Option<NodeHandl
     });
     app.mount_component(VP.0 as f32, VP.1 as f32);
     app.resolve_and_repaint(VP.0 as f32, VP.1 as f32);
+    let button = button.borrow_mut().take().unwrap();
     (app, clicks, button)
 }
 
@@ -201,11 +202,7 @@ fn a_held_link_click_is_dropped_when_its_control_is_disabled_before_release() {
         app.held_link_click.is_some(),
         "the press holds the link's click"
     );
-    button
-        .borrow()
-        .as_ref()
-        .unwrap()
-        .set_attribute("disabled", "");
+    button.set_attribute("disabled", "");
     release(&mut app, on_link);
     assert_eq!(
         clicks.get(),

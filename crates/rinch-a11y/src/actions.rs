@@ -48,8 +48,8 @@ pub(crate) struct ClickGate {
     /// Nothing inside it is clicked, since a mouse click on what is inside
     /// a disabled `<button>` dispatches no click at all, and the shell's
     /// pointer path and keyboard activation stop there by the same test
-    /// (#3772). A `data-disabled` element or a `<div disabled>` stops
-    /// nothing: the browser does not know them, and a click inside reaches
+    /// (#3772). A `data-disabled` element stops nothing: the browser does
+    /// not know the attribute, and a click inside reaches
     /// the handler. (Chrome's tree offers click-ancestor inside a disabled
     /// button too, and carries it out as a scripted `click()`, which runs
     /// the disabled button's own handler; rinch does not offer what a click
@@ -147,8 +147,7 @@ pub(crate) fn add_actions(tree: &NodeTree, node: &Node, role: Role, ak: &mut AkN
     // the other actions the shell refuses on a node rinch's runtime holds
     // disabled (`rinch_dom::node_is_disabled_in_tree`). That is Chrome's
     // state for every form control and link (#3771), and wider only for a
-    // `<div disabled>` or a `data-disabled` element, which `is_disabled`
-    // already holds disabled.
+    // `data-disabled` element, which `is_disabled` already holds disabled.
     let refused = rinch_dom::node_is_disabled_in_tree(tree, node.id);
     let focusable = !refused && rinch_dom::effective_tabindex(node).is_some();
     if focusable {

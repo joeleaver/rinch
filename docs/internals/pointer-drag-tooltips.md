@@ -1114,7 +1114,12 @@ one above it. Measured in Chrome 159 with a real mouse: no `click` is
 dispatched at all. A disabled `<fieldset>` is not such a control: a click
 on its box, its legend's text or the text in its body reaches its handlers
 and those above, and its first legend's controls are enabled. Neither is a
-`<div disabled>` or a `data-disabled` element.
+`data-disabled` element, nor a `<div disabled>`, which is not disabled at all
+(#3874).
+
+A click on a link in selectable text is held for the release
+(`HeldLinkClick`), and the release asks `click_is_blocked` of the press's start
+node again, so a control disabled between the two follows nothing (#3873).
 
 The rule is `rinch_dom::node_blocks_click` (one node) and
 `click_is_blocked` (the node and its ancestors), and every click path asks
