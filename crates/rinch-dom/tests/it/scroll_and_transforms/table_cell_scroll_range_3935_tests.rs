@@ -402,3 +402,56 @@ fn a_changed_document_is_as_a_fresh_one() {
         }
     }
 }
+
+/// A child with no box keeps a zero rect in an aligned cell, counts in no
+/// height and moves with nothing: hidden, shown and hidden again it is as in a
+/// fresh document, and so is what stands beside it. A `display: contents`
+/// wrapper hands its children to the cell.
+#[test]
+fn a_child_without_a_box_is_not_aligned() {
+    let html = |align: &str, x: &str, display: &str| {
+        let content = format!(
+            r#"<!-- c --><div id="k" class="h"></div><div id="x" style="{x}; display: {display}"><div id="g" class="h"></div></div>"#
+        );
+        cell(&format!("vertical-align: {align}"), &content, "")
+    };
+    let all = |d: &RinchDocument| {
+        ["c", "k", "x", "g"].map(|n| {
+            let l = &d.tree.get(id(d, n).0).unwrap().layout;
+            (l.x, l.y, l.width, l.height)
+        })
+    };
+    // #k's place with #x hidden, and with #x shown in the flow.
+    for (align, hidden, shown) in [
+        ("top", 0.0, 0.0),
+        ("middle", 35.0, 30.0),
+        ("bottom", 70.0, 60.0),
+        ("baseline", 0.0, 0.0),
+    ] {
+        for x in ["color: red", "position: absolute"] {
+            let mut d = build(&html(align, x, "none"));
+            for display in [
+                "none", "block", "none", "contents", "none", "contents", "block",
+            ] {
+                style(&mut d, "x", "display", display);
+                d.resolve_layout(800.0, 600.0);
+                let fresh = build(&html(align, x, display));
+                // Again with the cell restyled, and again with it left alone.
+                for (node, property, value) in [
+                    ("other", "height", "5px"),
+                    ("c", "color", "red"),
+                    ("other", "height", "9px"),
+                    ("c", "color", "blue"),
+                ] {
+                    let what = format!("{align}, {x}, {display}, {node} {property}");
+                    assert_eq!(all(&d), all(&fresh), "{what}");
+                    let out = display == "none" || (display == "block" && x.contains("absolute"));
+                    assert_eq!(y(&d, "k"), if out { hidden } else { shown }, "{what}");
+                    assert_eq!(d.taffy_tree_violations(), Vec::<String>::new(), "{what}");
+                    style(&mut d, node, property, value);
+                    d.resolve_layout(800.0, 600.0);
+                }
+            }
+        }
+    }
+}

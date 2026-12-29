@@ -9,9 +9,10 @@ impl RinchDocument {
     /// A line overflows when its content (its advance less its trailing white
     /// space, after its `text-indent`, which may be negative) is wider than the
     /// box, by more than the noise in the box's width ([`cut_noise`]) (#1091:
-    /// the question is asked per line, after wrapping). On such a line everything whose **visual** extent passes the point where the "…"
-    /// still fits before the line's end edge is hidden — each cluster, and
-    /// each atomic inline whole — and the "…" is placed right after what is
+    /// the question is asked per line, after wrapping). On such a line
+    /// everything whose **visual** extent passes the point where the "…" still
+    /// fits before the line's end edge is hidden — each cluster, and each
+    /// atomic inline whole — and the "…" is placed right after what is
     /// kept: the box's right edge less the "…" when the line leaves the box by
     /// its right, its left edge plus the "…" when it leaves by its left (an
     /// overflowing right-to-left line, which parley aligns to the left of the

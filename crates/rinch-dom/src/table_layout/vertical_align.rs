@@ -8,6 +8,7 @@ use crate::computed_style::values::LengthPercentageValue;
 use crate::computed_style::values::PositionValue;
 use crate::computed_style::values::TablePart;
 use crate::computed_style::values::VerticalAlignValue;
+use crate::node::InlineFlowRole;
 use crate::node::RawNodeId;
 
 impl RinchDocument {
@@ -296,6 +297,31 @@ impl RinchDocument {
         }
     }
 
+    /// The boxes a cell's content is made of: its box-tree children, less what
+    /// generates no box and keeps a zero rect whatever the cell's alignment (a
+    /// `display: none` child, a comment), and with the boxes of a
+    /// `display: contents` child in its place.
+    fn cell_boxes(nodes: &crate::node_slab::NodeSlab, id: RawNodeId) -> Vec<RawNodeId> {
+        let role = |c: RawNodeId| nodes.get_live(c).map(|n| n.inline_flow_role());
+        let mut kids = Self::box_tree_children(nodes, id).into_owned();
+        // `box_tree_children` flattens a wrapper only where the cell has a run
+        // or a split inline. Without one the units are the boxes.
+        if kids
+            .iter()
+            .any(|&c| role(c) == Some(InlineFlowRole::Contents))
+        {
+            kids.clear();
+            Self::collect_run_units(nodes, id, &mut kids);
+        }
+        kids.retain(|&c| {
+            !matches!(
+                role(c),
+                None | Some(InlineFlowRole::NoBox | InlineFlowRole::Comment)
+            )
+        });
+        kids
+    }
+
     /// The height of a cell's content as it lays out, before alignment: its
     /// lines (and the floats among them), or the in-flow boxes and floats
     /// Taffy places in it.
@@ -310,7 +336,7 @@ impl RinchDocument {
         match &node.text_layout {
             Some(l) => l.content_height(),
             None => {
-                Self::box_tree_children(&self.tree.nodes, id)
+                Self::cell_boxes(&self.tree.nodes, id)
                     .iter()
                     .filter(|&&c| !self.tree.nodes[c].is_out_of_flow())
                     .map(|&c| {
@@ -407,6 +433,9 @@ impl RinchDocument {
                     let Some(n) = nodes.get(c) else {
                         continue;
                     };
+                    if n.inline_flow_role() == InlineFlowRole::NoBox {
+                        continue;
+                    }
                     if n.computed_style.float != taffy::Float::None {
                         floats = floats.max(
                             n.layout.y - kids_old
@@ -421,7 +450,7 @@ impl RinchDocument {
                 l.content_height().max(floats)
             }
             None => {
-                let kids = Self::box_tree_children(&self.tree.nodes, id);
+                let kids = Self::cell_boxes(&self.tree.nodes, id);
                 // An out-of-flow box is no content of the cell's (Chrome 159).
                 kids.iter()
                     .filter(|&&c| !self.tree.nodes[c].is_out_of_flow())
@@ -453,6 +482,8 @@ impl RinchDocument {
     /// inline formatting context positions, and an offset on the `y` of each
     /// child Taffy places (`TableCell::kids_shift`), each applied as the
     /// difference from what it carries. A percentage top padding takes none.
+    /// A child with no box ([`Self::cell_boxes`]) is not moved: a read-back
+    /// starts the others from their own place, one shown since included.
     ///
     /// An out-of-flow child is moved only where it keeps its static position,
     /// as in Chrome 159: an inset is from its containing block, which does not
@@ -490,7 +521,7 @@ impl RinchDocument {
         if shift == old && shift == kids_old {
             return;
         }
-        let children = Self::box_tree_children(&self.tree.nodes, id).into_owned();
+        let children = Self::cell_boxes(&self.tree.nodes, id);
         let node = &mut self.tree.nodes[id];
         match (node.table_cell.as_mut(), node.anon_cell.as_mut()) {
             (Some(c), _) => (c.shift, c.kids_shift) = (shift, shift),

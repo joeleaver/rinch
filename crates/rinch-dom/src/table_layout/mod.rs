@@ -291,7 +291,7 @@ pub struct TableCell {
     pub kids_shift: f32,
     /// The shift the cell was last aligned with, which a read-back and a
     /// restyle leave: what its content moved from, for damage.
-    pub settled: f32,
+    pub(crate) settled: f32,
     /// A caption's: what its Taffy margins (top, right, bottom, left) add to
     /// its own, to take it out of the table's padding and outer spacing
     /// (#2350; see *Captions* in the module docs). Zero for a cell.
@@ -301,12 +301,12 @@ pub struct TableCell {
 /// What `vertical-align` moved in a cell standing in an anonymous
 /// inline-table's place, on [`crate::node::Node::anon_cell`]: the same two
 /// halves as [`TableCell::shift`] and [`TableCell::kids_shift`] (#2514), and
-/// [`TableCell::settled`].
+/// `TableCell::settled`.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct CellShift {
     pub shift: f32,
     pub kids_shift: f32,
-    pub settled: f32,
+    pub(crate) settled: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
