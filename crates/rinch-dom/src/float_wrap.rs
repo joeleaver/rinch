@@ -252,7 +252,8 @@ impl crate::ifc::PlaceFloats for BlockFloats<'_, '_> {
 /// The width of a paragraph asked only its intrinsic width beside its own
 /// floats (`BlockContext::is_intrinsic`, #2326). The floats share the lines
 /// they stand in (CSS 2.2 §9.5), so at max-content a line is as wide as its
-/// content and its floats together (Blink's `NGInlineNode::ComputeMinMaxSizes`):
+/// `text-indent` (which may be negative, #3943), its content and its floats
+/// together (Blink's `NGInlineNode::ComputeMinMaxSizes`):
 /// an auto table cell or a float holding `<float> text` is as wide as both,
 /// not the wider of the two.
 ///
@@ -300,7 +301,7 @@ pub(crate) fn intrinsic_width_beside_floats(
         }
         if most > 0.0 {
             let m = line.metrics();
-            widest = widest.max(m.advance - m.hanging_advance + most);
+            widest = widest.max(m.indent + m.advance - m.hanging_advance + most);
         }
     }
     match at_room {

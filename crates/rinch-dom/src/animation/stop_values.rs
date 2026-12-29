@@ -95,7 +95,9 @@ pub(super) fn convert_declaration(
         PropertyDeclaration::FlexBasis(b) => Some((
             TransitionProperty::FlexBasis,
             AnimatableValue::Dimension(match &**b {
-                style::values::generics::flex::GenericFlexBasis::Content => DimensionValue::Auto,
+                style::values::generics::flex::GenericFlexBasis::Content => {
+                    DimensionValue::Intrinsic(crate::computed_style::IntrinsicSize::Content)
+                }
                 style::values::generics::flex::GenericFlexBasis::Size(s) => size(s, basis)?,
             }),
         )),
