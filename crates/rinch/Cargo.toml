@@ -289,6 +289,9 @@ web-sys = { version = "0.3", features = [
 # `web-gpu` (#1768) and `notifications` (#3372): promises awaited in tasks of
 # their own. Already in Cargo.lock (the dev-dependency below, and wgpu's `webgpu`).
 wasm-bindgen-futures = { version = "0.4", optional = true }
+# `web-gpu`: how long a WebGPU device ran before it was lost (#3886), on a page
+# and in a worker. Already in Cargo.lock.
+web-time = { version = "1", optional = true }
 
 # Test-only: the browser tests under `tests/` that need `rinch` alone (no
 # `rinch-web`), e.g. `embed_web_runtime_1956.rs` (`--features embed`).
@@ -586,7 +589,7 @@ global-hotkeys = [
 # the canvas's current texture. WebGPU only, no WebGL (without WebGPU the surface
 # reports no GPU frames and the CPU render callback runs). Off by default, so a
 # web build that does not ask links no wgpu. It does nothing off the browser.
-web-gpu = ["dep:wgpu", "dep:wasm-bindgen-futures"]
+web-gpu = ["dep:wgpu", "dep:wasm-bindgen-futures", "dep:web-time"]
 
 # Background workers that reply on the UI thread (`rinch::worker`, issue
 # #1772): a thread on the desktop, a Web Worker running the app's own wasm

@@ -2,8 +2,8 @@
 //! `settle_gpu_slot` on a slot of the test's own, with no device: `publish`
 //! notes one was made, as a window's renderer does, and `lose` is what the
 //! device-lost callback calls.
-use super::recovery::*;
 use super::*;
+use crate::device_recovery::{GPU_QUICK_LOSS_LIMIT, GPU_SETTLED_AFTER};
 use crate::render_surface::compositor_routing_tests::presenting_lock;
 use crate::shell::renderer::{Renderer, gpu_presenting, set_gpu_presenting};
 

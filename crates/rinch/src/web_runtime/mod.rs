@@ -15,7 +15,7 @@
 //! `rinch_web::install_runtime` call [`install_web_runtime`]; a `RinchContext`
 //! created on wasm32 installs the scheduling half itself.
 
-mod global;
+pub(crate) mod global;
 mod polls;
 
 use std::cell::Cell;

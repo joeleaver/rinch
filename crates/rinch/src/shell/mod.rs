@@ -100,6 +100,15 @@ pub mod android_runtime;
 #[cfg(any(all(feature = "android", target_os = "android"), test))]
 pub(crate) mod android_frame;
 
+// When a GPU device lost on screen is replaced (#3887): a policy, testable
+// without a phone. It needs the desktop's rule, so the host tests of a build
+// with the GPU renderer compile it.
+#[cfg(any(
+    all(feature = "android-gpu", target_os = "android"),
+    all(feature = "gpu-renderer", test)
+))]
+pub(crate) mod android_gpu_recovery;
+
 // The Android IME composition translator. `android_runtime` compiles only for
 // `target_os = "android"`, but the composing region is a state machine over
 // `InputConnection` calls — pure, and the part that has to be pinned down by

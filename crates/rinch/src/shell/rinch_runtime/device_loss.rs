@@ -5,20 +5,14 @@ use std::time::{Duration, Instant};
 
 use super::presenting::SurfaceIs;
 use super::*;
+use crate::device_recovery::{
+    AfterLoss, GPU_REBUILD_FIRST_DELAY, GPU_REBUILD_LIMIT, GPU_REBUILD_MAX_DELAY,
+};
 use crate::shell::gpu_device::{self, Due, GPU, GpuSlot};
 
 mod recovery;
-use recovery::{AfterLoss, give_up_on_gpu};
-pub(super) use recovery::{QuickLosses, gpu_given_up};
-
-/// How long the windows' rebuild after a device loss keeps trying before the
-/// startup rule decides (a fallback to software, or a panic): a TDR or a
-/// driver reset can take a few seconds before a new device can be made.
-pub(super) const GPU_REBUILD_LIMIT: Duration = Duration::from_secs(5);
-/// The wait before the rebuild's second try; each later wait is twice the
-/// last, up to [`GPU_REBUILD_MAX_DELAY`], and never past the limit.
-pub(super) const GPU_REBUILD_FIRST_DELAY: Duration = Duration::from_millis(100);
-pub(super) const GPU_REBUILD_MAX_DELAY: Duration = Duration::from_secs(1);
+use recovery::give_up_on_gpu;
+pub(super) use recovery::gpu_given_up;
 
 thread_local! {
     /// When the event loop last retired a lost device (the event loop's
@@ -248,8 +242,8 @@ impl RinchRuntime {
     /// builds one with no surface (#2891).
     ///
     /// A device lost soon after it was made is replaced after a wait, and
-    /// given up on after a few such losses in a row ([`recovery`]); a device
-    /// the app handed over is no loss, and is taken up at once.
+    /// given up on after a few such losses in a row (`crate::device_recovery`);
+    /// a device the app handed over is no loss, and is taken up at once.
     fn replace_gpu_device(&mut self, slot: &GpuSlot, due: Due, now: Instant) {
         let wait = match due {
             Due::Handover => Duration::ZERO,
