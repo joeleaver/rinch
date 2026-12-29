@@ -447,11 +447,9 @@ Likewise an IFC's measure is `InlineLayout::measured_width`, not
     parses and matches them (the fork's one change, #3604, is to the `:has()` invalidation
     dependencies, **Stylo Fork** below); the restyles need the host's half of Gecko's
     invalidation (`docs/internals/layout-and-style-invalidation.md`, "Style invalidation").
-  - **Every computed `font-size` is rounded to 11 significant bits**
-    (`specified::FontSize::quantize_font_size`, Gecko's rule, no pref): the form controls' and
-    `smaller`'s 13.3333px is 13.328125, 16.6667 is 16.65625, 19.2 is 19.1875 (at most 2⁻¹¹ of the
-    size; an integer size up to 2048px is exact). Chrome does not round. The four
-    `ua_*_defaults` pins assert the rounded values and name Chrome's.
+  - **Upstream rounds every computed `font-size` to 10 or 11 significant bits**
+    (`specified::FontSize::quantize_font_size`, Gecko's rule, no pref): 13.3333px was 13.328125.
+    Chrome does not, and since #3861 neither does the fork's servo build (Stylo Fork item 13).
   - **`attr()` is a substitution function** (css-values-5), in any property, resolved in the
     cascade through `TElement::get_attr`; `ContentItem::Attr` is gone, and the value reaches
     `content` as a string. `get_attr` sets `Node::content_reads_attrs`, which
@@ -1354,15 +1352,16 @@ passed with the defaults, 6,412 with all features, `tests/deep_nesting_stack.rs`
 
 **Carried since the parley 0.12 upgrade.** The workspace depends on `parley` from
 https://github.com/joeleaver/parley-fork, pinned by rev
-(`22d7775986507fd5857693b0d5b2510af3fa774e`, on `rinch-patch`, its merge of fork PR
-joeleaver/parley-fork#29, item 33).
+(`350b78f6db6d117142b6add5abbac30805f5dc1d`, fork PR joeleaver/parley-fork#30, item 34, into
+`rinch-patch`).
 `rinch-patch` has fork PRs joeleaver/parley-fork#6 and #8 (items 7 and 8), #7 (item 9), #9 (item
 10), #10 (items 11 and 12), #12 (`BreakLines::line_indent`, #2628), #13 (items 14 and 15), #14
 (items 16 and 17), #15 (item 18), #16 (items 19 and 20, rinch #2940 and #2950), #17 (item 22,
 rinch #2962), #18 (item 21, rinch #2944), #19 (item 23), #20 (item 24, rinch #3249), #21
 (item 25, rinch #3380), #22 (item 26, rinch #3450), #23 (item 27, rinch #3157), #24 (item
 28, rinch #3700), #25 (item 29, rinch #3717), #26 (item 30, rinch #3782 and #3781), #27 (item 31,
-rinch #3831), #28 (item 32, rinch #3833 and #3834) and #29 (item 33, rinch #3847) merged. All
+rinch #3831), #28 (item 32, rinch #3833 and #3834), #29 (item 33, rinch #3847) and #30 (item 34,
+rinch #3860). All
 of them are commits on parley's `v0.12.0` tag. Like the Taffy and Vello forks it is a
 dependency, not a `[patch]` entry. The git dependency brings the fork's whole workspace (`parley_engine`, `parley_data`, `parley_emoji`,
 `fontique`, `parlance`), so `rinch`'s own `parlance` line names the same repository and rev:
@@ -2007,7 +2006,8 @@ commit here; a parley bump rebases these commits onto the new tag. Nothing is fi
     `ch`/`ic` through `freetype_advance` (#3833). Measured in Chrome 159 on the axis face with
     one `FontFace` per case (item 30's 1764 cases): the drawn size is exact in 441, 441, 441 and
     440 (was 423, 441, 266 and 440; the miss is 16px `ex-height 0.49375` under `none`, 1/64 px
-    over), and 5289 of the 5292 `10ch`/`10ex`/`10cap` widths (was 1960). Chrome's caches also
+    over; since item 34 441, 439, 441 and 441), and 5289 of the 5292 `10ch`/`10ex`/`10cap` widths
+    (was 1960; 5286 since item 34). Chrome's caches also
     outlive the element, so a page's history can move a case (7 of 1764 measured differently
     on one page); a search here starts with no fonts. Pinned by the fork's
     `an_advance_is_freetypes_linear_advance`, `a_font_found_again_is_the_one_made_first` and
@@ -2021,8 +2021,31 @@ commit here; a parley bump rebases these commits onto the new tag. Nothing is fi
     so, adjusted or not, and reads every font-relative unit there: a hundred `x`s of the axis
     face at 10.11px are 50 times 10.09375px, at 13.3333px 50 times 13.328125px. rinch's provider
     reads `ex`/`cap`/`ch`/`ic` at these sizes with no adjustment (`font_metrics::scale`); text is
-    still shaped at the computed size (#3860). Pinned by the fork's
+    shaped there since item 34. Pinned by the fork's
     `an_unadjusted_font_is_made_at_chromes_sizes` and rinch's `font_units_chrome_3847_tests.rs`.
+34. **Unadjusted text is drawn at Chrome's sizes, and lines are read at the effective size**
+    (`728f65cb`, `9400fe5b` and the docs-only `350b78f6`; fork PR joeleaver/parley-fork#30, rinch #3860). Text with no `font-size-adjust` is
+    shaped at `UsedSize::made_at` of its font size: 16.8px (1679.9999 hundredths in `f32`) is
+    16.79px, drawn at 16.78125. A run's metrics (its line, decorations and caret) are read at the
+    **effective** size, adjusted or not: Chrome 159's Inter line agrees with that at 433 of 433
+    sizes picked around the ones it rounds over at, with the computed size at 338 and the drawn
+    size at 330. `ResolvedStyle::css_font_size` keeps the size before the layout's scale, since
+    scaling and unscaling it can lose an ulp and with it a hundredth (74 of 560 sizes at 1.5).
+    - **The 1/64 px step is FreeType's**, so Linux's and Android's; the hundredths are Blink's on
+      every platform. rinch takes both everywhere, as item 32 does for adjusted text, so a layout
+      is the same on each. The fork's line-breaking data was upstream's (Chrome 149, a system
+      without the step); it is recorded again in Chrome 159 on Linux, and all 2048 cases agree
+      within 1/64 px of line width.
+    - **At a real device scale** (`--force-device-scale-factor=1.5`) Chrome takes both steps in
+      device pixels, so 392 of 477 text widths differ slightly from scale 1. rinch takes them in
+      CSS px at every scale: its layout does not depend on the scale.
+    - **A height's aspect is `units * (size / upem)` over the size**, the arithmetic rinch's
+      provider reads `ex` and `cap` with, and so `from-font`'s factor (#3864). As `units / upem *
+      size` it could differ by an ulp and take a hundredth off the size: 48 of 636 `from-font`
+      sizes on the axis face. No one form gives Chrome's answer everywhere: 12px `ex-height 0.7`
+      and 16px `0.525` are now 1/64 px under, and 16px `0.49375` under `none` is exact.
+    Pinned by the fork's `unadjusted_text_is_shaped_at_chromes_drawn_size` and
+    `metrics_are_read_at_the_effective_size`, and rinch's `font_sizes_chrome_3860_tests.rs`.
 
 **Hebrew and hyphens** (#2622): the UAX #14 data and rules ICU4X carries allow no break after a
 hyphen or a soft hyphen between Hebrew letters (the old LB21a, `HL (HY | BA) ×`); Unicode 15.1 has
@@ -2072,8 +2095,8 @@ Three more such breaks, all Chrome 156's (`tests/it/line_breaking/nowrap_seam_br
 ## Stylo Fork
 
 **Carried since 2026-12-15** (for #3604). rinch depends on Stylo from
-https://github.com/joeleaver/stylo-fork, pinned by rev (`7456f6cbb3141d8c5c0e019a765eb800c1f23a77`,
-the merge of fork PR joeleaver/stylo-fork#12 into `rinch-patch`, after #11's `d30c31a7`) in the root `Cargo.toml`'s
+https://github.com/joeleaver/stylo-fork, pinned by rev (`c3b58809d90405690b014169dbecfd930699be19`,
+fork PR joeleaver/stylo-fork#13 into `rinch-patch`, item 13, after #12's `7456f6cb`) in the root `Cargo.toml`'s
 `[workspace.dependencies]`: `stylo`, `stylo_traits`, `stylo_dom`, `stylo_atoms`,
 `stylo_static_prefs`, `servo_arc` and `selectors` all name the same repository and rev, so every
 Stylo-family crate (with `stylo_derive`, `stylo_malloc_size_of`, `to_shmem` and
@@ -2270,6 +2293,15 @@ The fork's commits on top of the tag:
     size alone though its `ex` is half an em; gecko keeps `0.5`. Tests in
     `style_resolution/media_font_tests.rs` and `font_size_adjust_fallbacks_3717_tests.rs`; they
     fail on `01f42cb3`.
+13. **Computed font sizes are not rounded, and `from-font` leaves every size alone** (`c3b58809`,
+    fork PR #13, rinch #3861 and #3864; not upstream). `FontSize::quantize_font_size` only limits
+    the size in the servo build. Chrome 159's computed value is the specified size at all 9531
+    cases of a sweep from 10 to 64px; rounded, `20em` at 16.8px was 336.25px, not 336, and `40em`
+    at 19.2px 767.5px, not 768. An animated size (`from_animated_value`) never was rounded, so no
+    cache sees sizes it did not before. `font-size-adjust: from-font` divides the metric by the
+    **effective** size the provider reads it at (`UsedSize::effective`); divided by the computed size, the aspect was short and the used size a
+    hundredth or more under Chrome's, which is the unadjusted size in all 9531 cases. Tests in
+    `font_sizes_chrome_3860_tests.rs`.
 
 ## tiny-skia Fork
 

@@ -547,7 +547,7 @@ impl RinchDocument {
                 if let Some(&(_, m)) = styles.iter().find(|(k, _)| *k == key) {
                     return m;
                 }
-                let m = font_box(font_cx, layout_cx, style);
+                let m = font_box(font_cx, layout_cx, style).map_or((0.0, 0.0), |b| b.px());
                 styles.push((key, m));
                 m
             };

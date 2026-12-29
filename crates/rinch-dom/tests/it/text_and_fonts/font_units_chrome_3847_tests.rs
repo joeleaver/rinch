@@ -1,8 +1,7 @@
 //! #3847: `ex`, `ch` and `cap` with no `font-size-adjust`, against Chrome 159
-//! over a sweep of font sizes: every size from 10 to 64px that Stylo's
-//! quantization of a computed font size to 10 bits keeps (steps of 1/64,
-//! 1/32 and 1/16 px, 1409 sizes; any other size computes to a different one
-//! in rinch, #3861), on the generated axis face (under
+//! over a sweep of font sizes: 1409 sizes from 10 to 64px in steps of 1/64,
+//! 1/32 and 1/16 px, those Stylo's rounding to 10 bits kept before #3861
+//! (`font_sizes_chrome_3860_tests.rs` has sizes between them), on the generated axis face (under
 //! `font-optical-sizing: auto` and `none`) and the bundled Inter: 4227 cases,
 //! each unit's width in 1/64 px.
 //!
@@ -104,8 +103,6 @@ fn unadjusted_units_are_chromes() {
     let mut missed = Vec::new();
     for ((group, size, chrome), blocks) in cases.iter().zip(&blocks) {
         for (unit, &b) in blocks.iter().enumerate() {
-            // Stylo quantizes a computed font size to 10 bits (#3861):
-            // every size here is one it keeps.
             let kept = d.tree.get(b.0).unwrap().computed_style.font_size;
             assert_eq!(kept, size.parse::<f32>().unwrap(), "{size}px");
             let got = (f64::from(width(&d, b)) * 64.0).floor() as i64;
@@ -142,8 +139,7 @@ fn unadjusted_units_are_chromes() {
 /// A face with no `0` reads `ch` as half an em of its effective size, the
 /// size in whole hundredths, with or without an adjustment (#3847). Chrome
 /// 159's `1000ch` of "Miss" (no `0`, `x`, `H` or `水`): 323200/64 px at
-/// 10.11px (5.05px each, half of 10.10; Stylo computes 10.109375px, #3861,
-/// whose hundredths are the same) and 246400/64 under
+/// 10.11px (5.05px each, half of 10.10) and 246400/64 under
 /// `font-size-adjust: 0.61` (3.85, half the effective 7.70, where the drawn
 /// size is 7.6875px). Its `1000ex` (the ascent, 800 units, at the effective
 /// size) is 517120/64 and 394240/64.

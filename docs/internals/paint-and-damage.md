@@ -1926,16 +1926,33 @@ in the `embed` build without it). Stage 2 of the text-antialiasing plan in
   (device size, emboldening, hinting, coords) new when its font file did not
   draw it in the last 8 frames (`SIZE_MEMORY_FRAMES`); a new size in a font
   file that drew new sizes in each of the two frames before is animating and is
-  drawn as outlines. When it stops changing it is no longer new and is back on
-  the atlas. Remembering 8 frames matters for partial frames, which draw only
-  their damage: a caret line and a clock in one face repainted on alternate
-  frames, or a size that comes back (A, B, A), are not new (round 2 of the
-  review: they were, and stayed on outlines). A still page draws no new size
-  after its first frame, and a translation changes no size, so neither falls
-  back; a static heading beside an animating run in the same face keeps the
-  atlas. Per painter, because a frame may reset several painters; a painter
-  made fresh each frame never sees an animation. The global switch is
-  `TextRasterization::gpu_glyph_outlines`. **The switch is visible**: outlines
+  drawn as outlines in the first 4 frames that draw it (`OUTLINE_DRAWS`), then
+  from the atlas. So text whose size has stopped changing is back on the atlas
+  after 4 repaints, the animation's last frame included, however far apart they
+  are (every frame, every second one, a caret blink); nothing asks for those
+  repaints, so a page that goes still keeps the outlines until something
+  repaints it. Not sooner, since text is drawn in whole 1/64 px (#3860): one
+  `font-size` animating alone and growing by about a pixel a second draws some sizes twice, and
+  twice more if it turns round, and would go back and forth between outlines
+  and masks. A frame that draws such a repeated size as outlines keeps the
+  animation going as a new size does. **Known limit (#3960):** 4 draws are
+  enough only for a size animating alone. New sizes are counted per font file,
+  so when several sizes of one file animate together and one holds each 1/64 px
+  step for more than 4 frames (under about 0.23 px/s at 60 Hz), the others keep
+  the file animating and the slow text switches between outlines and masks at
+  every step (edges move by about a quarter px). A still text that first appears in a font
+  file while a size animates there is drawn as outlines for the same 4 frames:
+  it cannot be told from an animation that holds its size. Remembering 8 frames
+  matters for partial frames, which draw only their damage: a caret line and a
+  clock in one face repainted on alternate frames, or a size that comes back
+  (A, B, A), are not new (round 2 of the review: they were, and stayed on
+  outlines). Three sizes of one face that are each away for more than 8 frames
+  and then drawn in frames running do still count as an animation. A still page
+  draws no new size after its first frame, and a translation changes no size,
+  so neither falls back; a static heading beside an animating run in the same
+  face keeps the atlas. Per painter, because a frame may reset several
+  painters; a painter made fresh each frame never sees an animation. The global
+  switch is `TextRasterization::gpu_glyph_outlines`. **The switch is visible**: outlines
   (Vello's rasteriser) and masks (swash) differ, so the frame an animation
   starts drawing outlines, and the frame it settles back onto masks, moves
   glyph edges by about a quarter pixel and changes the ink by about 1%

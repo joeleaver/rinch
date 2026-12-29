@@ -12,7 +12,7 @@
 use style::properties::style_structs::Font as StyloFont;
 
 use super::FontMetricsCache;
-use crate::computed_style::NormalLine;
+use crate::computed_style::{EffectiveFontSize, NormalLine};
 
 /// `line-height: normal` against a font with no face yet (its key is
 /// recorded and the cascade runs again), or none at all: the factor rinch
@@ -34,8 +34,8 @@ pub(super) struct LastLine {
 }
 
 impl FontMetricsCache {
-    /// `font`'s normal line at `size` CSS px, per em of `size`
-    /// ([`NormalLine`]); `None` when its key is not resolved yet (it is
+    /// `font`'s normal line at `size` CSS px, per em of `size`'s effective
+    /// size ([`NormalLine`]); `None` when its key is not resolved yet (it is
     /// recorded, for [`Self::resolve_pending`]), it found no face, or the
     /// size is not a positive number.
     ///
@@ -60,7 +60,14 @@ impl FontMetricsCache {
             state.clears
         };
         let (m, used) = self.lookup(font, size, dpr)?;
-        let per_em = used.drawn() / size;
+        // Chrome 159 reads the line at the effective size, whole hundredths,
+        // not at the 1/64 px size the text is drawn at (#3860), as parley
+        // does for the text's own line. Under 0.01px that size is 0 and so is
+        // the line, whatever its ems: they are then the font's own, for a
+        // larger `font-size` a transition writes later.
+        let per_em = EffectiveFontSize::of(size)
+            .em(used.effective)
+            .unwrap_or(1.0);
         let line = NormalLine {
             ascent: m.ascent * per_em,
             descent: m.descent * per_em,

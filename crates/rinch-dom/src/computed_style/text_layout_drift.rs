@@ -3,7 +3,8 @@
 //! `build_parley_layout_directed` runs on every layout it builds in a debug
 //! build.
 //!
-//! Without `font-size-adjust` every run is at the computed font size. Under
+//! Without `font-size-adjust` every run is at the size Chrome draws the
+//! computed font size at (#3860, `UsedSize::made_at`). Under
 //! one, each font is drawn at its own adjusted size (#3700), fallback fonts
 //! included, so there is no single size to compare against. Each run is
 //! checked against the size the adjustment gives that run's own font
@@ -24,7 +25,8 @@ impl ComputedStyle {
     /// `(expected, actual)` in device px; `None` when every run on the line
     /// agrees.
     ///
-    /// Without an adjustment the size is the computed one; under one it is
+    /// Without an adjustment the size is Chrome's drawn size for the computed
+    /// one ([`parley::style::UsedSize::made_at`]); under one it is
     /// [`parley::style::FontSizeAdjust::used_size`] of the run's own font, at
     /// the synthesis the run was shaped with, the author's variations and the
     /// style's optical sizing, as parley sizes each run. The run's synthesis
@@ -47,25 +49,18 @@ impl ComputedStyle {
                 return None;
             };
             let run = glyph_run.run();
-            let expected = match adjust {
-                None => self.font_size * scale,
-                Some(adjust) => {
-                    adjust
-                        .used_size(
-                            run.font(),
-                            run.synthesis(),
-                            self.font_settings.variations(),
-                            // As parley has it: the size scaled, then unscaled
-                            // (`ResolvedStyle::font_at`), which can be an ulp
-                            // off the CSS size and flip the 1/64 px floor.
-                            self.font_size * scale / scale,
-                            scale,
-                            optical,
-                        )
-                        .size
-                        * scale
-                }
+            let used = match adjust {
+                None => parley::style::UsedSize::made_at(self.font_size),
+                Some(adjust) => adjust.used_size(
+                    run.font(),
+                    run.synthesis(),
+                    self.font_settings.variations(),
+                    self.font_size,
+                    scale,
+                    optical,
+                ),
             };
+            let expected = used.size * scale;
             let actual = run.font_size();
             ((actual - expected).abs() >= TOLERANCE).then_some((expected, actual))
         })

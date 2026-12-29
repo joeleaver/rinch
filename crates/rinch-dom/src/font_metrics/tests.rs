@@ -130,7 +130,7 @@ fn mvar_moved_ascent_and_x_height_are_rounded_to_whole_units() {
 #[test]
 fn scaling_keeps_os2_heights_unrounded() {
     let m = inter_like();
-    let at = super::size_adjust::Used::Computed(16.0);
+    let at = UsedSize::made_at(16.0);
     let f = scale(&m, at, 1.0, false);
     assert_eq!(f.x_height, Some(Length::new(1118.0 * (16.0 / 2048.0))));
     assert_eq!(f.cap_height, Some(Length::new(1490.0 * (16.0 / 2048.0))));
@@ -161,7 +161,7 @@ fn inter_like() -> EmMetrics {
 #[test]
 fn an_unadjusted_face_reads_its_units_at_chromes_sizes() {
     let m = inter_like();
-    let f = scale(&m, super::size_adjust::Used::Computed(10.11), 1.0, false);
+    let f = scale(&m, UsedSize::made_at(10.11), 1.0, false);
     assert_eq!(f.x_height, Some(Length::new(1118.0 * (10.1 / 2048.0))));
     assert_eq!(f.ascent, Length::new(1984.0 * (10.1 / 2048.0)));
     let ch = f.zero_advance_measure.unwrap().px();
@@ -188,12 +188,12 @@ fn an_adjusted_face_reads_heights_and_advances_at_chromes_sizes() {
         descent: 0.25,
         line_gap: 0.0,
     };
-    let used = parley::style::UsedSize {
+    let used = UsedSize {
         size: 25.9375,
         effective: 25.95,
         optical_size: 25.953,
     };
-    let f = scale(&m, super::size_adjust::Used::Adjusted(used), 1.0, false);
+    let f = scale(&m, used, 1.0, false);
     assert_eq!(f.x_height, Some(Length::new(0.5 * 25.95)));
     assert_eq!(f.ascent, Length::new(0.75 * 25.95));
     assert_eq!(
