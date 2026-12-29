@@ -14,5 +14,5 @@ mod scenario_navigation;
 
 #[test]
 fn every_file_is_a_module() {
-    rinch_core::test_program::assert_every_file_is_a_module(env!("CARGO_MANIFEST_DIR"), 4);
+    rinch_core::test_program::assert_every_file_is_a_module(".", 4);
 }

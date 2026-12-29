@@ -59,6 +59,19 @@ runs:
       shell: bash
       run: cargo clippy --workspace --all-targets -- -D warnings
 
+    # Right after the line above, with the same flags: everything is fresh, and
+    # cargo only names each build script's OUT_DIR again (seconds). A crate
+    # whose generated code holds that path is compiled again in every worktree,
+    # with all that is above it (#3946; docs/internals/ci.md, "Builds that do
+    # not depend on their folder").
+    - name: No generated code names its build folder
+      shell: bash
+      run: |
+        set -euo pipefail
+        python3 .github/scripts/test_generated_paths.py
+        cargo clippy --workspace --all-targets --message-format json -- -D warnings \
+          | python3 .github/scripts/generated_paths.py
+
     # `cargo clippy --workspace` above unifies `rinch/gpu` on (pulled in by the
     # GPU examples), and `gpu` is a default feature of `rinch` too, so the
     # software-only shell (`cfg(not(feature = "gpu-renderer"))`) is linted

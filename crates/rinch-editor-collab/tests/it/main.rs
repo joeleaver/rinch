@@ -47,5 +47,5 @@ mod undo_among_peers_1249;
 
 #[test]
 fn every_file_is_a_module() {
-    rinch_core::test_program::assert_every_file_is_a_module(env!("CARGO_MANIFEST_DIR"), 33);
+    rinch_core::test_program::assert_every_file_is_a_module(".", 33);
 }

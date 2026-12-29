@@ -55,7 +55,7 @@ fn no_library_is_an_error_that_is_not_remembered() {
 /// the crate's folder.
 #[test]
 fn a_bare_name_is_not_found_in_the_current_directory() {
-    let dir = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+    let dir = tempfile::tempdir_in(std::env::current_dir().unwrap()).unwrap();
     let good = stub::build(dir.path(), "good", GOOD, &stub::symbols());
     let name = format!(
         "rinch_video_bare_{}{}",

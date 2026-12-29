@@ -7,7 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub fn tests_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
+    rinch_core::test_program::manifest_dir()
         .join("../rinch-web/tests")
         .canonicalize()
         .unwrap()
