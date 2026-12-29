@@ -56,7 +56,9 @@ impl Mark {
     /// collab projection reconstructs marks name-sorted — so without a canonical order
     /// the same logical mark *set* would compare unequal and break the
     /// `model ≡ project(model)` invariant. (A fuzz over random mark toggles caught
-    /// exactly this.)
+    /// exactly this.) Several marks of one type that may repeat
+    /// ([`MarkSpec::may_repeat`](crate::schema::MarkSpec::may_repeat)) are in the order
+    /// of their attributes, for the same reason.
     pub fn add_to_set(&self, set: &[Mark]) -> Vec<Mark> {
         let mut copy: Option<Vec<Mark>> = None;
         for (i, other) in set.iter().enumerate() {
@@ -76,10 +78,14 @@ impl Mark {
             }
         }
         let mut copy = copy.unwrap_or_else(|| set.to_vec());
+        let repeats = self.typ.spec().may_repeat();
         // Insert in canonical (type-name) order so the set stays sorted.
         let at = copy
             .iter()
-            .position(|m| m.type_name() > self.type_name())
+            .position(|m| {
+                m.type_name() > self.type_name()
+                    || (repeats && self.same_type(m) && m.attrs > self.attrs)
+            })
             .unwrap_or(copy.len());
         copy.insert(at, self.clone());
         copy

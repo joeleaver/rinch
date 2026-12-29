@@ -6,10 +6,8 @@
 //! must run its callback on the interface thread.
 //!
 //! The hotkey, the tray and accessibility are tried where their features are
-//! on, accessibility only without the tray: `ksni` (and `file-dialogs`' rfd)
-//! puts the build's zbus in its tokio mode, where `accesskit_unix`, built for
-//! the other, panics on its own thread, with an interface thread or without. CI
-//! runs both builds.
+//! on. CI runs them all in one app, where `ksni` puts zbus in its tokio mode,
+//! and accessibility alone, where it is in its async-io mode (#3930).
 //!
 //! The software renderer draws, so no GPU is touched. Without Xvfb on `PATH`
 //! (or at `$RINCH_XVFB`) it says so and passes, unless `RINCH_REQUIRE_XVFB` is
@@ -27,24 +25,25 @@ mod private_x;
 mod xdnd;
 
 #[cfg(all(target_os = "linux", feature = "windowing"))]
+#[path = "support/a11y_desktop.rs"]
+mod a11y_desktop;
+
+#[cfg(all(target_os = "linux", feature = "windowing"))]
 mod linux {
     use std::sync::Mutex;
     use std::sync::mpsc::{Receiver, Sender, channel};
     use std::thread::ThreadId;
     use std::time::Duration;
 
+    use super::a11y_desktop::{
+        A11yBus, A11yStatus, Accessible, BUS_PATH, Client, ROOT, Registry, start_runtime,
+    };
     use super::private_x::PrivateX;
     use super::xdnd;
     use rinch::prelude::*;
     use rinch_core::test_dbus::PrivateBus;
     use x11rb::connection::Connection;
     use x11rb::rust_connection::RustConnection;
-    use zbus::zvariant::OwnedObjectPath;
-    #[cfg(all(
-        feature = "a11y",
-        not(any(feature = "system-tray", feature = "file-dialogs"))
-    ))]
-    use zbus::zvariant::OwnedValue;
     #[cfg(feature = "system-tray")]
     use zbus::zvariant::Value;
 
@@ -156,80 +155,25 @@ mod linux {
         }
     }
 
-    /// `org.a11y.Bus`: the accessibility bus is this one, and is wanted.
-    struct A11yBus(String);
-
-    #[zbus::interface(name = "org.a11y.Bus")]
-    impl A11yBus {
-        fn get_address(&self) -> &str {
-            &self.0
-        }
-    }
-
-    struct A11yStatus;
-
-    #[zbus::interface(name = "org.a11y.Status")]
-    impl A11yStatus {
-        #[zbus(property)]
-        fn is_enabled(&self) -> bool {
-            true
-        }
-        #[zbus(property)]
-        fn screen_reader_enabled(&self) -> bool {
-            true
-        }
-    }
-
-    type Accessible = (String, OwnedObjectPath);
-
-    /// The registry: says which app came.
-    struct Registry(Sender<Accessible>);
-
-    #[zbus::interface(name = "org.a11y.atspi.Socket")]
-    impl Registry {
-        fn embed(
-            &self,
-            plug: Accessible,
-            #[zbus(connection)] here: &zbus::Connection,
-        ) -> (Accessible,) {
-            let _ = self.0.send(plug);
-            let name = here.unique_name().expect("on a bus").to_string();
-            ((name, ROOT.try_into().unwrap()),)
-        }
-    }
-
-    const ROOT: &str = "/org/a11y/atspi/accessible/root";
-
     #[allow(dead_code, reason = "which are used depends on the features")]
     struct Desktop {
-        /// Runs the bus connection, on a thread of its own: ksni puts zbus in
-        /// its tokio mode.
-        runtime: tokio::runtime::Handle,
-        bus: zbus::Connection,
+        client: Client,
         items: Receiver<String>,
         apps: Receiver<Accessible>,
     }
 
     impl Desktop {
+        /// One bus is the session's and the accessibility bus.
         fn start(address: &str) -> Self {
             let (item, items) = channel();
             let (app, apps) = channel();
-            let (made, runtime) = channel();
-            std::thread::spawn(move || {
-                let runtime = tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()
-                    .expect("a runtime");
-                made.send(runtime.handle().clone()).unwrap();
-                runtime.block_on(std::future::pending::<()>());
-            });
-            let runtime = runtime.recv().unwrap();
+            let runtime = start_runtime();
             let bus = runtime
                 .block_on(async {
                     zbus::connection::Builder::address(address)?
                         .serve_at("/StatusNotifierWatcher", Watcher(item))?
-                        .serve_at("/org/a11y/bus", A11yBus(address.to_owned()))?
-                        .serve_at("/org/a11y/bus", A11yStatus)?
+                        .serve_at(BUS_PATH, A11yBus(address.to_owned()))?
+                        .serve_at(BUS_PATH, A11yStatus(true))?
                         .serve_at(ROOT, Registry(app))?
                         .name("org.kde.StatusNotifierWatcher")?
                         .name("org.a11y.Bus")?
@@ -239,72 +183,10 @@ mod linux {
                 })
                 .expect("the test's desktop on the private bus");
             Self {
-                runtime,
-                bus,
+                client: Client { runtime, bus },
                 items,
                 apps,
             }
-        }
-
-        #[allow(dead_code, reason = "which are used depends on the features")]
-        fn call<B, R>(&self, of: (&str, &str), interface: &str, method: &str, body: &B) -> R
-        where
-            B: zbus::export::serde::Serialize + zbus::zvariant::DynamicType,
-            R: zbus::export::serde::de::DeserializeOwned + zbus::zvariant::Type,
-        {
-            self.try_call(of, interface, method, body)
-                .unwrap_or_else(|e| panic!("{interface}.{method} on {of:?}: {e}"))
-        }
-
-        #[allow(dead_code, reason = "which are used depends on the features")]
-        fn try_call<B, R>(
-            &self,
-            of: (&str, &str),
-            interface: &str,
-            method: &str,
-            body: &B,
-        ) -> zbus::Result<R>
-        where
-            B: zbus::export::serde::Serialize + zbus::zvariant::DynamicType,
-            R: zbus::export::serde::de::DeserializeOwned + zbus::zvariant::Type,
-        {
-            let call = self
-                .bus
-                .call_method(Some(of.0), of.1, Some(interface), method, body);
-            self.runtime.block_on(call)?.body().deserialize()
-        }
-
-        #[cfg(all(
-            feature = "a11y",
-            not(any(feature = "system-tray", feature = "file-dialogs"))
-        ))]
-        fn name_of(&self, of: (&str, &str)) -> zbus::Result<String> {
-            let body = ("org.a11y.atspi.Accessible", "Name");
-            let name: OwnedValue =
-                self.try_call(of, "org.freedesktop.DBus.Properties", "Get", &body)?;
-            Ok(name.try_into().expect("a string"))
-        }
-
-        /// The accessible called `name` below `of`. The app puts its objects on
-        /// the bus after it has announced itself, and one at a time: an error
-        /// is one that is not there yet.
-        #[cfg(all(
-            feature = "a11y",
-            not(any(feature = "system-tray", feature = "file-dialogs"))
-        ))]
-        fn find(&self, of: &Accessible, name: &str) -> zbus::Result<Option<Accessible>> {
-            let at = (of.0.as_str(), of.1.as_str());
-            let children: Vec<Accessible> =
-                self.try_call(at, "org.a11y.atspi.Accessible", "GetChildren", &())?;
-            for child in children {
-                if self.name_of((&child.0, child.1.as_str()))? == name {
-                    return Ok(Some(child));
-                }
-                if let Some(found) = self.find(&child, name)? {
-                    return Ok(Some(found));
-                }
-            }
-            Ok(None)
         }
     }
 
@@ -361,34 +243,23 @@ mod linux {
         {
             let item = desktop.items.recv_timeout(HANG).expect("the tray item");
             let at = (item.as_str(), "/StatusNotifierItem");
-            let () = desktop.call(at, "org.kde.StatusNotifierItem", "Activate", &(0i32, 0i32));
+            let () =
+                desktop
+                    .client
+                    .call(at, "org.kde.StatusNotifierItem", "Activate", &(0i32, 0i32));
             heard.expect("tray activated");
             let at = (item.as_str(), "/MenuBar");
             let click = (1i32, "clicked", Value::from(0i32), 0u32);
-            let () = desktop.call(at, "com.canonical.dbusmenu", "Event", &click);
+            let () = desktop
+                .client
+                .call(at, "com.canonical.dbusmenu", "Event", &click);
             heard.expect("tray menu");
         }
-        #[cfg(all(
-            feature = "a11y",
-            not(any(feature = "system-tray", feature = "file-dialogs"))
-        ))]
+        #[cfg(feature = "a11y")]
         {
-            let app = desktop
-                .apps
-                .recv_timeout(HANG)
-                .expect("the app, accessible");
-            let started = std::time::Instant::now();
-            // The window joins its app when its first tree is built.
-            let button = loop {
-                let found = desktop.find(&app, "Push");
-                if let Ok(Some(button)) = found {
-                    break button;
-                }
-                assert!(started.elapsed() < HANG, "no button in the app: {found:?}");
-            };
-            let at = (button.0.as_str(), button.1.as_str());
-            let done: bool = desktop.call(at, "org.a11y.atspi.Action", "DoAction", &0i32);
-            assert!(done);
+            let app = desktop.apps.recv_timeout(HANG);
+            let app = app.expect("the app, accessible");
+            desktop.client.click_button(&app, "Push", HANG);
             heard.expect("pushed");
         }
 

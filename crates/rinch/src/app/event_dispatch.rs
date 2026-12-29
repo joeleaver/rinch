@@ -5,13 +5,11 @@ use super::*;
 /// What the event handlers `handle_event_inner` routes to need besides the
 /// event itself: the logical (CSS-pixel) viewport every `resolve_and_repaint`
 /// and hit test uses, and the scale factor and physical window size it came
-/// from. Computed once per event. Only the editor's pointer handling reads the
-/// window size, so it exists only where the editor does (`windowing`).
+/// from. Computed once per event.
 #[derive(Clone, Copy)]
 pub(super) struct EventCx {
     pub(super) vp_w: f32,
     pub(super) vp_h: f32,
-    #[cfg(feature = "windowing")]
     pub(super) window_size: (u32, u32),
     pub(super) scale_factor: f64,
 }
@@ -247,7 +245,18 @@ impl RinchApp {
             self.begin_pointer_press();
         }
         let wheel = matches!(event, PlatformEvent::MouseWheel { .. });
+        let released = match event {
+            PlatformEvent::MouseUp { button, .. } => Some(button),
+            _ => None,
+        };
+        if released.is_some() {
+            Self::begin_release();
+        }
         let mut actions = self.handle_event_inner(event, window_size, scale_factor);
+        // Here, not in `on_mouse_up`: an open menu may have taken it.
+        if let Some(button) = released {
+            self.forget_released_pointer(button);
+        }
         // A gesture's source belongs to the wheel after it alone, even one
         // that never reached its default scroll (a text menu took it; #3658).
         if wheel {
@@ -336,18 +345,24 @@ impl RinchApp {
     /// pointer capture: while it holds, the pointer leaving the viewport
     /// fires no `mouseleave` (Chrome and Firefox).
     pub(crate) fn pointer_captured(&self) -> bool {
+        rinch_core::Drag::is_active()
+            || !self.surface_captures.is_empty()
+            || self.press_gesture_held()
+    }
+
+    /// Whether a left press holds a gesture of the document's own: any of
+    /// [`Self::pointer_captured`]'s but the `Drag` and the surfaces.
+    pub(super) fn press_gesture_held(&self) -> bool {
         #[cfg(feature = "windowing")]
         let editor_drag = crate::editor::drag_anchor(self.input_doc()).is_some();
         #[cfg(not(feature = "windowing"))]
         let editor_drag = false;
-        rinch_core::Drag::is_active()
-            || self.pending_drag.is_some()
+        self.pending_drag.is_some()
             || self.active_dnd.is_some()
             || self.scrollbar_drag.is_some()
             || self.range_drag.is_some()
             || self.text_selecting
             || self.field_select_held()
-            || !self.surface_captures.is_empty()
             || editor_drag
     }
 
@@ -361,7 +376,7 @@ impl RinchApp {
     }
 
     #[allow(clippy::too_many_lines)]
-    fn handle_event_inner(
+    pub(super) fn handle_event_inner(
         &mut self,
         event: PlatformEvent,
         window_size: (u32, u32),
@@ -434,24 +449,23 @@ impl RinchApp {
         // hover move.
         if matches!(event, PlatformEvent::MouseMove { .. })
             && super::released_buttons::take()
-            && self.heal_missed_release(
+            && self.end_press_of_pointer(
+                crate::render_surface::current_pointer(false).id,
                 vp_w,
                 vp_h,
-                Some(crate::render_surface::current_pointer(false).id),
             )
         {
             actions.push(AppAction::RequestRedraw);
         }
-        if self.event_preamble(&event, window_size, scale_factor, &mut actions) {
-            return actions;
-        }
         let cx = EventCx {
             vp_w,
             vp_h,
-            #[cfg(feature = "windowing")]
             window_size,
             scale_factor,
         };
+        if self.event_preamble(&event, cx, &mut actions) {
+            return actions;
+        }
 
         match event {
             PlatformEvent::Resumed => {
@@ -497,7 +511,11 @@ impl RinchApp {
                 delta_y,
             } => self.on_mouse_wheel(x, y, delta_x, delta_y, &mut actions),
             PlatformEvent::PointerCancel => {
-                if self.cancel_pointer_interaction(vp_w, vp_h) {
+                let cancelled = match crate::render_surface::named_pointer() {
+                    Some(pointer) => self.cancel_named_pointer(pointer.id, vp_w, vp_h),
+                    None => self.cancel_pointer_interaction(vp_w, vp_h),
+                };
+                if cancelled {
                     actions.push(AppAction::RequestRedraw);
                 }
             }

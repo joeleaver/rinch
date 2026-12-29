@@ -1,6 +1,10 @@
 //! A model node validated and read as `NodeData` (the outbound read).
 
-use rinch_editor_core::{AttrValue, Attrs, Mark, Node};
+use std::ops::Range;
+
+use rinch_editor_core::{AttrValue, Attrs, Node};
+
+use crate::mark_key::is_keyed;
 
 use crate::error::{CollabError, Result};
 use crate::table::{TABLE, read_model_table};
@@ -119,15 +123,28 @@ pub(crate) fn read_block(block: &Node) -> Result<BlockData> {
                     )));
                 }
                 text.push(ATOM_PLACEHOLDER);
-                push_mark_span(&mut marks, ATOM_MARK, atom_attrs(child)?, start, start + 1);
+                push_mark_span(
+                    &mut marks,
+                    ATOM_MARK,
+                    atom_attrs(child)?,
+                    start..start + 1,
+                    false,
+                );
             }
         }
         let end = text.chars().count();
         for m in child.marks() {
-            push_span(&mut marks, m, start, end);
+            let keyed = is_keyed(m, child.marks());
+            push_mark_span(
+                &mut marks,
+                m.type_name(),
+                m.attrs.clone(),
+                start..end,
+                keyed,
+            );
         }
     }
-    marks.sort_by(|a, b| (a.start, a.end, &a.name).cmp(&(b.start, b.end, &b.name)));
+    marks.sort_by(SpanMark::order);
     Ok(BlockData {
         atom_idents: Vec::new(),
         id: None,
@@ -139,25 +156,21 @@ pub(crate) fn read_block(block: &Node) -> Result<BlockData> {
 }
 
 /// Append a mark over `start..end`, coalescing with an immediately-preceding span of
-/// the same (type, attrs).
-fn push_span(marks: &mut Vec<SpanMark>, m: &Mark, start: usize, end: usize) {
-    push_mark_span(marks, m.type_name(), m.attrs.clone(), start, end);
-}
-
-/// The coalescing half of [`push_span`], shared with the CRDT read-back so both sides
-/// produce the same canonical span list for the same logical formatting.
+/// the same (type, attrs). Shared by the model read and the CRDT read-back, so both
+/// produce the same canonical span list for the same logical formatting: a mark the CRDT
+/// holds over the same chars under two keys (`crate::mark_key`) is one span.
 pub(super) fn push_mark_span(
     marks: &mut Vec<SpanMark>,
     name: &str,
     attrs: Attrs,
-    start: usize,
-    end: usize,
+    Range { start, end }: Range<usize>,
+    keyed: bool,
 ) {
-    if let Some(prev) = marks
-        .iter_mut()
-        .find(|s| s.end == start && s.name == name && s.attrs == attrs)
-    {
+    if let Some(prev) = marks.iter_mut().find(|s| {
+        (s.end == start || (s.start <= start && s.end == end)) && s.name == name && s.attrs == attrs
+    }) {
         prev.end = end;
+        prev.keyed |= keyed;
         return;
     }
     marks.push(SpanMark {
@@ -165,6 +178,7 @@ pub(super) fn push_mark_span(
         attrs,
         start,
         end,
+        keyed,
     });
 }
 

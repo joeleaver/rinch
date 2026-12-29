@@ -12,22 +12,17 @@ use common::pump_until;
 use rinch_ws::connect;
 
 /// The `wss://` path must reach a real TLS handshake and report failures through
-/// `on_error` — not panic.
+/// `on_error`, and not panic: on the connection's worker thread that is a silent
+/// hang, with neither `on_error` nor `on_open`.
 ///
-/// Regression test for a missing rustls crypto provider. `tungstenite`'s
-/// `rustls-tls-webpki-roots` enables the `rustls` dependency but no provider
-/// feature, so rustls had no compiled-in default and panicked on the first
-/// handshake with "Could not automatically determine the process-level
-/// CryptoProvider". Because that panic happened on the connection's worker
-/// thread, it surfaced as a *silent hang*: no `on_error`, no `on_open`. It was
-/// masked whenever an app also linked `rinch-http` (ureq enables `rustls/ring`
-/// and cargo unifies features), so `wss://` worked only by accident of what else
-/// was in the dependency graph.
+/// `rustls` panics when it is left to choose a crypto provider and cannot. In
+/// this program it never can (`custom-provider` in the dev-dependencies), as in
+/// an app with none or with two in its build; `rinch-http` is in it as well, whose
+/// `ureq` turned on another provider from 3.6 on (#3940).
 ///
-/// A full `wss://` round-trip isn't practical offline (webpki roots reject a
-/// self-signed cert by design), so this drives the handshake against a plain-TCP
-/// listener that answers with garbage: enough to prove rustls initialized and
-/// that the failure is reported rather than swallowed.
+/// This drives the handshake against a plain-TCP listener that answers with
+/// garbage. A handshake that succeeds is in `src/native/tests.rs`, whose
+/// certificate only the unit tests can trust.
 #[test]
 fn wss_handshake_failure_is_reported_not_panicked() {
     let _main = common::init();
@@ -68,4 +63,22 @@ fn wss_handshake_failure_is_reported_not_panicked() {
         err.borrow().is_some(),
         "on_error must fire (a worker-thread panic would leave this None)"
     );
+    assert!(rustls::crypto::CryptoProvider::get_default().is_none());
+}
+
+/// The same of `rinch-http` in the same program, whichever is first, and neither
+/// installs a provider for the process.
+#[test]
+fn https_beside_wss_fails_as_an_error_too() {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let url = format!("https://{}/", listener.local_addr().unwrap());
+    thread::spawn(move || {
+        use std::io::Write;
+        let (mut stream, _) = listener.accept().unwrap();
+        let _ = stream.write_all(b"not a tls handshake\r\n\r\n");
+        thread::sleep(Duration::from_millis(300));
+    });
+    let e = rinch_http::fetch_blocking(rinch_http::Request::get(url)).unwrap_err();
+    assert!(matches!(e, rinch_http::HttpError::Network(_)), "{e:?}");
+    assert!(rustls::crypto::CryptoProvider::get_default().is_none());
 }

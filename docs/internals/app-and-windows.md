@@ -1561,10 +1561,8 @@ half of them opened while the last one was closing; and the interface stuck for 
 where its picture went on (seen in sway), an Escape waited and then closed it, and a press outside the
 app closed it (`Dismissal::System`) once the interface was back. No protocol error.
 
-**Accessibility with the tray or `file-dialogs` in one build** (an interface thread or not): `ksni` and
-rfd put the build's zbus in its tokio mode, and `accesskit_unix`, built for async-io, then panics on its
-own thread, so a screen reader gets nothing. The services test checks accessibility in
-a build without either.
+**Accessibility with the tray or `file-dialogs` in one build** (an interface thread or not) works since
+#3930: `accessibility.md`, "zbus and tokio". The services test runs in both of zbus's modes.
 
 ### Pointer lock and raw motion (#2092)
 
@@ -2692,7 +2690,9 @@ switch at once.
   for `MouseDown`/`KeyDown`, keeps each window's newest press, decision C;
   the fork's own `NoGrabCause` still answers later as `Failed`), builds
   `WindowProps` (`popup::window_props_for`: content-sized up to `max_size`,
-  never a layer surface, a tooltip's `input_region: None`), wraps the content
+  never a layer surface, a tooltip's `input_region: None`, `transparent` as
+  asked: opaque by default, so white outside rounded corners, #3932, which
+  the `popup-menu` example's own test pins), wraps the content
   to push a `push_dismiss_handler_within` entry at its root (Escape →
   `dismiss(id, Escape)`), and opens it through `window_handle::open` with a
   `PopupEntry` on the registry entry: parent, props, the placement signal (in

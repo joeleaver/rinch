@@ -7,6 +7,8 @@
 //! questions the transform engine and selection need: the parent node, the offset
 //! within it, and the positions before/after/inside any ancestor.
 
+use std::borrow::Borrow;
+
 use crate::EditorError;
 use crate::model::{Mark, Node};
 use crate::pos::Pos;
@@ -260,10 +262,75 @@ impl ResolvedPos {
             .iter()
             .filter(|m| {
                 m.typ.spec().inclusive
-                    || other.is_some_and(|o| o.marks().iter().any(|om| om.typ == m.typ))
+                    || other.is_some_and(|o| {
+                        let goes_on = |om: &Mark| {
+                            om.typ == m.typ && (!m.typ.spec().may_repeat() || om.attrs == m.attrs)
+                        };
+                        o.marks().iter().any(goes_on)
+                    })
             })
             .cloned()
             .collect()
+    }
+
+    /// The marks text typed over the selection from this position to `end` takes:
+    /// those of the first inline node selected, minus every non-inclusive mark that
+    /// does not go on past `end`. Port of `ResolvedPos.marksAcross`: a character
+    /// typed over a bold word is bold, whatever stands before the word, and one
+    /// typed over a whole link is not part of it.
+    ///
+    /// "Goes on" asks what [`marks`](Self::marks) asks at a seam: a mark of the same
+    /// **type** after `end`, for the reason given there (ProseMirror asks for the same
+    /// attrs too), and for a type that may repeat
+    /// ([`MarkSpec::may_repeat`](crate::MarkSpec::may_repeat)) that very mark, so text
+    /// typed over one comment right before another is in neither.
+    ///
+    /// `None` when no inline node starts the selection: the position is at its
+    /// textblock's end, or outside any textblock. ProseMirror's callers type plain
+    /// text then; [`Transaction::insert_text`](crate::Transaction::insert_text) takes
+    /// [`marks`](Self::marks), as a caret there would.
+    pub fn marks_across(&self, end: &ResolvedPos) -> Option<Vec<Mark>> {
+        let Ok(marks) = self.marks_across_with(|| Ok::<_, std::convert::Infallible>(end));
+        marks
+    }
+
+    /// [`marks_across`](Self::marks_across), asking for `end` only when a mark of
+    /// the first node selected is not inclusive: inclusive ones are taken wherever
+    /// the selection ends, and resolving a position in a table walks every row
+    /// before it.
+    pub(crate) fn marks_across_with<R: Borrow<ResolvedPos>, E>(
+        &self,
+        end: impl FnOnce() -> Result<R, E>,
+    ) -> Result<Option<Vec<Mark>>, E> {
+        let Some(first) = self
+            .parent()
+            .content()
+            .maybe_child(self.index(self.depth))
+            .filter(|n| n.is_inline())
+        else {
+            return Ok(None);
+        };
+        let marks = first.marks();
+        if marks.iter().all(|m| m.typ.spec().inclusive) {
+            return Ok(Some(marks.to_vec()));
+        }
+        let end = end()?;
+        let end = end.borrow();
+        let next = end.parent().content().maybe_child(end.index(end.depth));
+        let goes_on = |m: &Mark| {
+            next.is_some_and(|n| {
+                n.marks().iter().any(|nm| {
+                    nm.typ == m.typ && (!m.typ.spec().may_repeat() || nm.attrs == m.attrs)
+                })
+            })
+        };
+        Ok(Some(
+            marks
+                .iter()
+                .filter(|m| m.typ.spec().inclusive || goes_on(m))
+                .cloned()
+                .collect(),
+        ))
     }
 
     /// If the position is inside (or at the left edge of) a text node, return that
@@ -386,6 +453,39 @@ mod tests {
         assert_eq!(d.resolve(Pos(3)).unwrap().marks(), vec![a]);
     }
 
+    /// The starter kit with a `comment` mark that may repeat, and comments 1 and 2.
+    fn two_comments() -> (Schema, Mark, Mark) {
+        use crate::schema::{AttrSpec, MarkSpec};
+        let spec = MarkSpec::builder("comment")
+            .attr("id", AttrSpec::required())
+            .inclusive(false)
+            .build();
+        let s = Schema::starter_kit_builder().mark("comment", spec).build();
+        let comment = |id: &str| {
+            let attrs = Attrs::from_iter([("id", crate::AttrValue::from(id))]);
+            Mark::new(s.mark_type("comment").unwrap().clone(), attrs)
+        };
+        let (one, two) = (comment("1"), comment("2"));
+        (s, one, two)
+    }
+
+    /// A mark that may repeat goes on only where that very mark does: at the seam of two
+    /// comments, one ends.
+    #[test]
+    fn at_the_seam_of_two_comments_the_first_ends() {
+        let (s, one, two) = two_comments();
+        let both = vec![one.clone(), two.clone()];
+        let d = doc(&s, vec![("ab", vec![one]), ("cd", both), ("ef", vec![two])]);
+        let ids = |pos: usize| -> Vec<String> {
+            let marks = d.resolve(Pos(pos)).unwrap().marks();
+            let id = |m: &Mark| m.attrs.get_str("id").unwrap().to_string();
+            marks.iter().map(id).collect()
+        };
+        assert_eq!(ids(3), ["1"], "1 goes on, 2 has not begun");
+        assert_eq!(ids(5), ["2"], "1 ends");
+        assert!(ids(7).is_empty());
+    }
+
     #[test]
     fn at_a_textblock_edge_a_link_is_not_reported() {
         let s = Schema::starter_kit();
@@ -403,5 +503,49 @@ mod tests {
             ["bold"],
             "at the end: the node before, minus the link"
         );
+    }
+
+    /// The marks typed text takes over `from..to`.
+    fn across(d: &Node, from: usize, to: usize) -> Option<Vec<Mark>> {
+        let end = d.resolve(Pos(to)).unwrap();
+        d.resolve(Pos(from)).unwrap().marks_across(&end)
+    }
+
+    #[test]
+    fn text_typed_over_a_selection_takes_the_marks_it_replaces() {
+        let s = Schema::starter_kit();
+        // "an " 1..4, bold "old" 4..7, " one" 7..11.
+        let b = vec![bold(&s)];
+        let d = doc(
+            &s,
+            vec![("an ", vec![]), ("old", b.clone()), (" one", vec![])],
+        );
+        assert_eq!(across(&d, 4, 7), Some(b.clone()), "the bold word");
+        assert_eq!(across(&d, 4, 9), Some(b), "from it, on into plain text");
+        assert_eq!(across(&d, 2, 7), Some(vec![]), "from plain text into it");
+        assert_eq!(across(&d, 11, 11), None, "nothing after the start");
+    }
+
+    #[test]
+    fn text_typed_over_a_link_is_in_it_only_if_the_link_goes_on() {
+        let s = Schema::starter_kit();
+        let a = link(&s, "a");
+        let d = linked(&s, vec![a.clone()]);
+        assert_eq!(across(&d, 5, 9), Some(vec![]), "the whole link");
+        assert_eq!(across(&d, 5, 7), Some(vec![a.clone()]), "its first half");
+        assert_eq!(across(&d, 7, 9), Some(vec![]), "its second half");
+        assert_eq!(across(&d, 6, 8), Some(vec![a.clone()]), "its middle");
+        // Right against another link, as `marks` at that seam.
+        let two = vec![("one", vec![a.clone()]), ("two", vec![link(&s, "b")])];
+        assert_eq!(across(&doc(&s, two), 1, 4), Some(vec![a]));
+    }
+
+    /// As `marks` at that seam: another comment after the text is not this one going on.
+    #[test]
+    fn text_typed_over_a_comment_right_before_another_is_in_neither() {
+        let (s, one, two) = two_comments();
+        let d = doc(&s, vec![("ab", vec![one.clone()]), ("cd", vec![two])]);
+        assert_eq!(across(&d, 1, 3), Some(vec![]), "the whole of comment 1");
+        assert_eq!(across(&d, 1, 2), Some(vec![one]), "its first half");
     }
 }

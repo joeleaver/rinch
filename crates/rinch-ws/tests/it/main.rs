@@ -23,6 +23,8 @@ mod connect_failure_close;
 mod drop_at_exit_1952;
 #[cfg(not(target_arch = "wasm32"))]
 mod echo;
+#[cfg(target_os = "linux")]
+mod interrupted_3884;
 #[cfg(not(target_arch = "wasm32"))]
 mod review_drop_unregisters_1983;
 #[cfg(not(target_arch = "wasm32"))]
@@ -39,5 +41,5 @@ mod web_subprotocols_1773;
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn every_file_is_a_module() {
-    rinch_core::test_program::assert_every_file_is_a_module(".", 12);
+    rinch_core::test_program::assert_every_file_is_a_module(".", 13);
 }

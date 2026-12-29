@@ -12,6 +12,12 @@ rinch-core = { workspace = true }
 rinch-macros = { workspace = true }
 
 [build-dependencies]
-ureq = "3"
+# Only for a download when `data/` is missing. Its defaults but for the crypto
+# provider, which `build.rs` names: `ring` as in every rinch crate, where `ureq`
+# 3.6 would build `aws-lc-rs` for everyone who builds this crate.
+ureq = { version = "3.2", default-features = false, features = [
+    "gzip", "rustls-no-provider", "rustls-webpki-roots",
+] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde_json = "1"
 heck = "0.5"

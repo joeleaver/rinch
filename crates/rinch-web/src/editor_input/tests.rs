@@ -4,7 +4,7 @@
 use super::context_menu::{
     HIDDEN_CAPTURE_STYLE, park_around, park_right_of, parked_capture_style, select_all_chosen,
 };
-use super::mirror::{chars_of_utf16, text_diff, utf16_of_chars};
+use super::mirror::{chars_of_utf16, inserted_at, text_diff, utf16_of_chars};
 use super::text_input::{EditIntent, edit_intent};
 use super::touch::is_tap;
 use super::*;
@@ -352,4 +352,21 @@ fn an_empty_platform_falls_back_to_the_user_agent() {
         !apple_platform("Linux armv8l", ipad),
         "the platform decides"
     );
+}
+
+/// Where a repeated letter went is the caret's to say, not the diff's.
+#[test]
+fn an_insertion_is_read_at_the_caret_when_it_can_have_been_there() {
+    assert_eq!(inserted_at("Hello", "Helllo", 3).as_deref(), Some("l"));
+    assert_eq!(text_diff("Hello", "Helllo"), Some((4, 4, "l".to_string())));
+    assert_eq!(inserted_at("", "new", 0).as_deref(), Some("new"));
+    assert_eq!(
+        inserted_at("\u{e9}t", "\u{e9}\u{e9}t", 1).as_deref(),
+        Some("\u{e9}")
+    );
+    // Not an insertion there: elsewhere, a replacement, a deletion, nothing.
+    assert_eq!(inserted_at("word", "world", 4), None);
+    assert_eq!(inserted_at("word", "wOrd", 4), None);
+    assert_eq!(inserted_at("aa", "a", 1), None);
+    assert_eq!(inserted_at("word", "word", 2), None);
 }
