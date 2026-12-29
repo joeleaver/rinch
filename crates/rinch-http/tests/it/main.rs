@@ -17,6 +17,7 @@ mod delete_body_3942;
 mod fetch_async_1767;
 mod limits_3937;
 mod native_roundtrip;
+mod redirect_location_3941;
 mod stream_3896;
 
 #[test]
