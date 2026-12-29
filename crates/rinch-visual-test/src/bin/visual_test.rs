@@ -18,7 +18,7 @@ fn main() -> ExitCode {
         .unwrap_or_else(|| PathBuf::from("tests/visual/tests.json"));
 
     // Determine paths relative to crate root
-    let crate_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let crate_root = rinch_visual_test::crate_root();
     let scripts_dir = crate_root.join("scripts");
     let output_dir = crate_root.join("tests/visual/output");
     let baselines_dir = crate_root.join("tests/visual/baselines");

@@ -43,10 +43,7 @@ fn run_traced(seed: u64, n: usize, steps: usize) -> Option<String> {
     let e = r.err()?;
     let dump = TRACE.with(|t| t.borrow().join("\n"));
     let _ = std::fs::write(
-        format!(
-            "{}/../../.scratch/fail-{seed}.log",
-            env!("CARGO_MANIFEST_DIR")
-        ),
+        rinch_core::test_program::manifest_dir().join(format!("../../.scratch/fail-{seed}.log")),
         dump,
     );
     Some(
