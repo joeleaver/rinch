@@ -56,9 +56,9 @@ pub struct StepperStep {
     /// Never clickable, never focusable, whatever else grants it (issue
     /// #737). Its icon, `label` and `description` say so to assistive
     /// technology with `aria-disabled="true"`: a step is a `<div>`, on which
-    /// HTML `disabled` does nothing (#3874). Its content, and a
-    /// `label_section` or `description_section`, are the app's own: a button
-    /// there stays enabled.
+    /// HTML `disabled` does nothing (#3874). Its content, and an
+    /// `icon_section`, `label_section` or `description_section`, are the
+    /// app's own: a button there stays enabled.
     pub disabled: bool,
     /// Step state — `"completed"`, `"progress"`, or anything else for inactive.
     ///
@@ -143,7 +143,7 @@ impl Component for StepperStep {
         // Step number/icon
         let step_number = self.step.map(|n| n + 1).unwrap_or(1);
         let icon_container = rinch_macros::rsx! { div { class: "rinch-stepper__step-icon" } };
-        if self.disabled {
+        if self.disabled && self.icon_section.is_none() {
             say_disabled(&icon_container);
         }
 

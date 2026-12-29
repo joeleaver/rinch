@@ -17,6 +17,13 @@
 //!
 //! The walk from that element to a handler is the press's own
 //! ([`click_claim`]), so a disabled control stops it wherever it starts.
+//!
+//! **A release only clicks.** What belongs to a press starts from a press:
+//! [`click_claim`] answers `DragWindow` for [`ClickAt::Press`] alone, and the
+//! work a press on a draggable put off (a field's or a surface's focus, a
+//! `<select>`'s list, a text selection) runs at the release only on the
+//! element that was pressed ([`RinchApp::press_work_stands`]), never on one
+//! that has come under the point since.
 
 use super::*;
 use crate::render_surface::SurfacePointerKind;
@@ -35,7 +42,7 @@ pub(super) enum ClickClaim {
         /// The node is a `BACKDROP_ATTRIBUTE` backdrop.
         backdrop: bool,
     },
-    /// Moves the window (`data-drag-window`).
+    /// Moves the window (`data-drag-window`). Only ever a press's.
     DragWindow,
 }
 
@@ -49,8 +56,8 @@ pub(super) enum ClickAt {
     Release(Option<u64>),
 }
 
-/// The click a click on `start` makes: the nearest live `data-rid` or
-/// `data-drag-window` from it up, and the nearest `<a href>` on the way there
+/// The click a click on `start` makes: the nearest live `data-rid` or, for a
+/// press, `data-drag-window` from it up, and the nearest `<a href>` on the way there
 /// (`events::click_link`). An IFC's text is hit as its root, so `start` is
 /// the text node or inline element under the point (`shared_event_target`):
 /// an inline `<a>` or `onclick` span in a paragraph is on the way, as in a
@@ -63,6 +70,10 @@ pub(super) enum ClickAt {
 /// `data-drag-window` does not take such a press either: the press was on the
 /// control.
 ///
+/// At a release a `data-drag-window` is an element like any other, as it is
+/// to a browser's `click`: no button is held to move the window with, and the
+/// walk goes on to a handler above it.
+///
 /// The liveness probe keeps a *stale* `data-rid` from swallowing the click.
 /// Disposing a scope frees its handlers (issue #141) but nothing strips the
 /// attribute from a node that outlives them, and this walk commits to the
@@ -72,6 +83,7 @@ pub(super) enum ClickAt {
 pub(super) fn click_claim(
     tree: &rinch_dom::NodeTree,
     start: u64,
+    at: ClickAt,
 ) -> (Option<ClickClaim>, Option<String>) {
     let mut link: Option<String> = None;
     if rinch_dom::click_is_blocked(tree, start) {
@@ -100,7 +112,7 @@ pub(super) fn click_claim(
             };
             return (Some(claim), link);
         }
-        if node.attributes().contains_key("data-drag-window") {
+        if at == ClickAt::Press && node.attributes().contains_key("data-drag-window") {
             return (Some(ClickClaim::DragWindow), link);
         }
         cur = node.parent;
@@ -115,20 +127,42 @@ impl RinchApp {
         let Some(doc) = &self.doc else {
             return;
         };
-        let target = {
-            let d = doc.borrow();
-            let mut target = self.shared_target(&d, x, y);
-            // A box the page did not write (`::before`, a list marker, an
-            // anonymous block) is minted again by a restyle or a layout. The
-            // press is on its element, as in the DOM.
-            while let Some(node) = target.and_then(|id| d.tree.get(id))
-                && (node.is_pseudo_element || node.is_anonymous_block_box)
-            {
-                target = node.parent;
-            }
-            target
-        };
+        let target = self.press_element(&doc.borrow(), x, y);
         doc.borrow_mut().tree.interaction.press_target = target;
+    }
+
+    /// The element a press at `(x, y)` is on. A box the page did not write
+    /// (`::before`, a list marker, an anonymous block) is minted again by a
+    /// restyle or a layout, so a press on one is on its element, as in the
+    /// DOM.
+    fn press_element(&self, d: &RinchDocument, x: f32, y: f32) -> Option<u64> {
+        let mut target = self.shared_target(d, x, y);
+        while let Some(node) = target.and_then(|id| d.tree.get(id))
+            && (node.is_pseudo_element || node.is_anonymous_block_box)
+        {
+            target = node.parent;
+        }
+        target
+    }
+
+    /// Whether the work of the press at `(x, y)` (focus, a `<select>`'s list,
+    /// a text selection) may run. Always, on the press. At the release, where
+    /// a press on a draggable puts it off to, only while the element pressed
+    /// is still the one at that point: what replaced it, or moved there, was
+    /// never pressed. A finger's press is at its release in Chrome, on
+    /// whatever is there by then.
+    pub(super) fn press_work_stands(&self, at: ClickAt, (x, y): (f32, f32)) -> bool {
+        if at == ClickAt::Press
+            || crate::render_surface::current_pointer(false).kind == SurfacePointerKind::Touch
+        {
+            return true;
+        }
+        let Some(doc) = &self.doc else {
+            return false;
+        };
+        let d = doc.borrow();
+        let pressed = d.tree.interaction.press_target;
+        pressed.is_some() && self.press_element(&d, x, y) == pressed
     }
 
     /// The element the release at `released`, of the left press made at
@@ -175,7 +209,7 @@ impl RinchApp {
             let Some(doc) = &self.doc else {
                 return;
             };
-            click_claim(&doc.borrow().tree, target)
+            click_claim(&doc.borrow().tree, target, ClickAt::Release(Some(target)))
         };
         if let Some(ClickClaim::Rid { node, handler, .. }) = claim {
             self.dispatch_rid_click(

@@ -1141,8 +1141,20 @@ press on its label released outside it still clicks the card around both.
   taken out and put back, **still clicks with a mouse or pen**, unlike Chrome
   and desktop. A link in selectable text clicks on the press there.
 
+**A release only clicks (desktop).** What belongs to a press starts from a
+press: a window drag (`data-drag-window`), a borderless window's resize edge,
+an element drag, a context menu. The click walk (`click_claim`) is told whether
+it is a press's or a release's, and at a release a `data-drag-window` is an
+element like any other: a tab in a titlebar pressed near its edge and released
+on the bare titlebar clicks what is above both, if anything, and moves no
+window. A press on a draggable also puts off its own work to the release: a
+field's or a surface's focus, a `<select>`'s list, a text selection.
+`press_work_stands` lets that run only while the element pressed is still the
+one at the press point, so nothing that has replaced it or moved there is
+focused or opened (a finger's press is at its release, as in Chrome).
+
 Pins: `rinch/src/app/tests/release_click_target_tests.rs` (the table, in
-selectable text and in a draggable),
+selectable text and in a draggable; the titlebar; a field under the point),
 `rinch-dom/tests/it/dom_lifecycle/press_target_tests.rs`,
 `rinch-web/tests/it/pointer/draggable_child_click_2133.rs`.
 
@@ -1158,7 +1170,7 @@ and those above, and its first legend's controls are enabled. Neither is a
 (#3874).
 
 A click held for the release asks `click_is_blocked` then, so a control
-disabled between the two follows nothing (#3873; next section).
+disabled between the two follows nothing (#3873; previous section).
 
 The rule is `rinch_dom::node_blocks_click` (one node) and
 `click_is_blocked` (the node and its ancestors), and every click path asks

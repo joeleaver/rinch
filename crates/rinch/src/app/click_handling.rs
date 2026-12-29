@@ -26,7 +26,9 @@ impl RinchApp {
     }
 
     /// A press at `(x, y)` that nothing before it took: focus, the caret, a
-    /// text selection, then the click `at` says it makes.
+    /// text selection, then the click `at` says it makes. For a press on a
+    /// draggable all of it runs at the release, where only the click is the
+    /// release's own (`press_work_stands`).
     pub(super) fn handle_click(
         &mut self,
         (x, y): (f32, f32),
@@ -44,10 +46,12 @@ impl RinchApp {
         // `handle_event` (`handle_open_select_press`): a press on the list
         // never gets here, and one elsewhere closed it before coming on.
 
+        let press_stands = self.press_work_stands(at, (x, y));
+
         // ── Phase 0: render surface detection ────────────────────────
         // Check if the click lands on a render surface. If so, dispatch
         // the event, set focus, and return early.
-        if self.press_render_surface(doc, x, y, button) {
+        if press_stands && self.press_render_surface(doc, x, y, button) {
             actions.push(AppAction::RequestRedraw);
             return actions;
         }
@@ -67,7 +71,7 @@ impl RinchApp {
         // skips nothing these presses need: the focus move below has already
         // blurred an editor or committed a field, as phase 2 and 3 would,
         // and a right or middle press dispatches no `data-rid` (#1093).
-        {
+        if press_stands {
             let select_hit = {
                 let d = doc.borrow();
                 self.shared_hit(&d, x, y)
@@ -204,7 +208,8 @@ impl RinchApp {
                         .get(hit)
                         .is_some_and(|n| matches!(n.tag(), Some("img")))
             };
-            if let Some(hit_id) = self.shared_hit(&d, x, y)
+            if press_stands
+                && let Some(hit_id) = self.shared_hit(&d, x, y)
                 && !on_picture(hit_id)
             {
                 if let Some(ifc_node_id) = Self::selectable_at(&d.tree, hit_id, x, y) {
@@ -247,7 +252,7 @@ impl RinchApp {
         // custom control carrying `data-oninput`. This must happen before the
         // data-rid walk which may return early.
         let mut found_input_focus: Option<(u64, Option<usize>, String)> = None; // (node_id, handler_id, value)
-        {
+        if press_stands {
             let mut check = Some(hit_id);
             while let Some(nid) = check {
                 if let Some(node) = d.tree.get(nid) {
@@ -313,8 +318,14 @@ impl RinchApp {
         // the clicked subtree, and node ids are recycled slab indices — this
         // `hit_id` is a *fresh* hit test, so it must be compared against a
         // resolution from the same tree, not a possibly-stale id.
-        // From the element pressed, as the claim walked (#2648).
-        let pressed = self.shared_target(&d, x, y).unwrap_or(hit_id);
+        // From the element pressed, as the claim walked (#2648): at a
+        // release, the one the press noted, if it is still there.
+        let pressed = match at {
+            ClickAt::Press => None,
+            ClickAt::Release(_) => d.tree.interaction.press_target,
+        }
+        .or_else(|| self.shared_target(&d, x, y))
+        .unwrap_or(hit_id);
         let press_keeps_claim = match Self::resolve_click_focus(&d.tree, Some(pressed)) {
             PressFocus::Preserve => true,
             PressFocus::Node(nid) => self.focus_target == FocusTarget::Node(nid),
@@ -336,7 +347,7 @@ impl RinchApp {
             ClickAt::Release(target) => target,
         };
         let (click_claim, click_link) =
-            click_start.map_or((None, None), |start| click_claim(&d.tree, start));
+            click_start.map_or((None, None), |start| click_claim(&d.tree, start, at));
 
         // A left press on a `<label>` (issue #866) activates the label's
         // control once the press's own click has run — resolved here, on the

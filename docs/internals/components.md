@@ -132,8 +132,8 @@ The active step and every step past it need `allow_next_steps_select` or the
 step's own `allow_step_click`/`allow_step_select`, and `StepperStep::disabled`
 (`data-step-disabled` on the step) always wins over every grant. A step is a
 `<div>`, on which HTML `disabled` does nothing (#3874), so it says it is
-disabled through `aria-disabled="true"`, on its icon box and on the label and
-description it wrote from strings. Never on the step or its body: an
+disabled through `aria-disabled="true"`, on its icon box (unless it has an
+`icon_section`) and on the label and description it wrote from strings. Never on the step or its body: an
 `aria-disabled` covers every focusable element inside, and with
 `content_for_active_only: false` the step holds its content, whose buttons
 work. The wiring is done by the same `settle_steps`

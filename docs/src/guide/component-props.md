@@ -1758,7 +1758,7 @@ skips them. Open and close are instant.
 | `allow_step_select` | `bool` | `false` | The same grant as `allow_step_click` — Mantine keeps both names, so rinch does too |
 | `loading` | `bool` | `false` | The icon box draws the shared `Loader` (in `.rinch-stepper__loader`) in place of its icon |
 | `loader_type` | `String` | `""` | The loader drawn while `loading`: "oval", "bars", "dots". Empty uses the app's `LoaderDefaults` (which can also give a custom loader), then oval |
-| `disabled` | `bool` | `false` | Never clickable, never focusable, whatever else grants it (#737). Its icon, `label` and `description` say so to assistive technology with `aria-disabled="true"`; a button in its content, or in a label or description section, stays enabled |
+| `disabled` | `bool` | `false` | Never clickable, never focusable, whatever else grants it (#737). Its icon, `label` and `description` say so to assistive technology with `aria-disabled="true"`; a button in its content, or in an icon, label or description section, stays enabled |
 | `state` | `String` | `""` | `"completed"` or `"progress"`; anything else is inactive. Leave it unset and the parent `Stepper` derives it from this step's position against `active` (#709). Set it to override that for this one step: what a step names, it keeps |
 | `step` | `Option<u32>` | `None` | Step index, 0-based. Set by the parent `Stepper` from this step's position unless named here, in which case that is the index shown — and the number in the icon box, one higher. An index named here changes the label, **not** the position the state derives from |
 

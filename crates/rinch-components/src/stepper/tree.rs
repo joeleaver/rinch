@@ -36,7 +36,7 @@ pub(super) const SETTLED_BY_ATTR: &str = "data-stepper-settled";
 /// Set (its presence is the value) on a [`StepperStep::disabled`] step: never
 /// clickable, never focusable, whatever else granted it the class. The step
 /// gates itself, since it is a `<div>`, on which HTML `disabled` does nothing
-/// (#3874): [`settle_step_clickability`](super::derive::settle_step_clickability)
+/// (#3874): [`settle_step_clickability`]
 /// never gives it a `tabindex` or a `data-rid`.
 ///
 /// A mark of the stepper's own and not `aria-disabled`, which covers a node's
@@ -53,8 +53,8 @@ pub(super) fn step_is_disabled(step: &NodeHandle) -> bool {
 
 /// Tell assistive technology that `part` of a disabled step is disabled: its
 /// icon box, or the label or description it wrote from a string. Never
-/// anything holding what the app rendered (the step, its body, its content, a
-/// label or description section): see [`DISABLED_ATTR`].
+/// anything holding what the app rendered (the step, its body, its content, an
+/// icon, label or description section): see [`DISABLED_ATTR`].
 pub(super) fn say_disabled(part: &NodeHandle) {
     part.set_attribute("aria-disabled", "true");
 }

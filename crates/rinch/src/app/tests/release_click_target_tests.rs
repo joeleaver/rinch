@@ -295,3 +295,65 @@ fn a_cancel_drops_the_click() {
         assert_eq!(*log.borrow(), ["btn"], "draggable {draggable}");
     }
 }
+
+/// A draggable tab in a `data-drag-window` titlebar, pressed near its edge and
+/// released on the bare titlebar: the click is for what holds both, and the
+/// window is not asked to move, since no button is held. A press on the
+/// titlebar still moves it.
+#[test]
+fn a_release_on_a_titlebar_does_not_drag_the_window() {
+    let (mut app, card, log) = mount(true);
+    // `btn` is the titlebar and `one` the tab.
+    card.card.remove_attribute("draggable");
+    card.btn.remove_attribute("data-rid");
+    card.btn.set_attribute("data-drag-window", "");
+    card.one.set_attribute("draggable", "true");
+    let tab = log.clone();
+    let id = rinch_core::events::register_handler(Rc::new(move || tab.borrow_mut().push("tab")));
+    card.one.set_attribute("data-rid", &id.to_string());
+    app.resolve_and_repaint(VP.0 as f32, VP.1 as f32);
+
+    let mut step = |x: f32, down: bool| {
+        let (x, y) = from_card(&app, &card, (x, 10.0));
+        let button = MouseButton::Left;
+        let event = if down {
+            PlatformEvent::MouseDown { x, y, button }
+        } else {
+            PlatformEvent::MouseUp { x, y, button }
+        };
+        let actions = app.handle_event(event, VP, 1.0);
+        let drags = actions.iter().any(|a| matches!(a, AppAction::DragWindow));
+        (drags, std::mem::take(&mut *log.borrow_mut()))
+    };
+    // On the tab, then from the tab onto the titlebar beside it.
+    for (up, clicked) in [(98.0, "tab"), (102.0, "card")] {
+        assert_eq!(step(98.0, true), (false, vec![]), "press, up at {up}");
+        assert_eq!(step(up, false), (false, vec![clicked]), "up at {up}");
+    }
+    assert_eq!(step(150.0, true), (true, vec![]), "a press on the titlebar");
+    assert_eq!(step(150.0, false), (false, vec![]), "its release");
+}
+
+/// A field that takes the pressed label's place in a draggable was not
+/// pressed, so the release does not focus it.
+#[test]
+fn a_release_does_not_focus_a_field_that_was_not_pressed() {
+    for replaced in [true, false] {
+        let (mut app, card, _) = mount(true);
+        let field = |node: &NodeHandle| node.set_attribute("data-oninput", "1");
+        if !replaced {
+            field(&card.one);
+        }
+        app.resolve_and_repaint(VP.0 as f32, VP.1 as f32);
+        let p = from_card(&app, &card, (10.0, 10.0));
+        press(&mut app, p);
+        if replaced {
+            field(&card.fresh);
+            card.one.replace_with(&card.fresh);
+        }
+        app.resolve_and_repaint(VP.0 as f32, VP.1 as f32);
+        release(&mut app, p);
+        let focused = matches!(app.focus_target, FocusTarget::Input(_));
+        assert_eq!(focused, !replaced, "replaced: {replaced}");
+    }
+}
