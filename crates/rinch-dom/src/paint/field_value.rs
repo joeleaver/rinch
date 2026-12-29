@@ -278,7 +278,9 @@ pub(super) fn paint_input_value(
     // #3731, #3784).
     if let Some((a, b)) = shown.preedit {
         let (a, b) = (a.min(text.len()), b.min(text.len()));
-        let (start_x, start_y) = fc::field_caret_position(
+        // On the line of its first byte's caret, read from that byte, not
+        // found from where the caret stands (#3854).
+        let (start_x, start_y, line) = fc::field_caret_on_line(
             node,
             &text_layout,
             scale as f32,
@@ -287,11 +289,7 @@ pub(super) fn paint_input_value(
         );
         let (end_x, _) = crate::text_query::caret_position_for_offset_layout(&text_layout, b);
         let height = fc::field_caret_height(node, scale as f32) as f64;
-        let dy = lines.dy(fc::line_index_at(
-            &text_layout,
-            start_y + height as f32 / 2.0,
-        ));
-        let underline_y = text_y + start_y as f64 + dy + height - scale;
+        let underline_y = text_y + start_y as f64 + lines.dy(line) + height - scale;
         let ul_rect = Rect::new(
             text_x + start_x as f64,
             underline_y,
@@ -328,26 +326,29 @@ fn caret_rect(
     } else {
         fc::caret_affinity(node)
     };
-    let (cx, cy) = if text.is_empty() || shown.is_placeholder {
+    // The caret and the line it is drawn on, read from its byte and
+    // affinity: found from its midpoint, at a `line-height` of a pixel or two
+    // it could be the line above (#3854, as #3842 found for a selection
+    // rect).
+    let (cx, cy, line) = if text.is_empty() || shown.is_placeholder {
         // Where the field's alignment puts an empty line (#2939) — not at a
         // shown placeholder's start — over where a glyph would stand on it
         // (#320), as `form_control::painted_caret_rect` puts it. Relative to
         // the text's origin, which sits at the placeholder's offset in the
         // column (and the empty field has no scroll).
-        (
-            (fc::field_empty_caret_x(node) - fc::field_line_offset(node, layout, scale as f32))
-                * scale as f32,
-            fc::field_caret_position(
-                node,
-                layout,
-                scale as f32,
-                0,
-                rinch_core::dom::CaretAffinity::Downstream,
-            )
-            .1,
-        )
+        let (_, cy, line) = fc::field_caret_on_line(
+            node,
+            layout,
+            scale as f32,
+            0,
+            rinch_core::dom::CaretAffinity::Downstream,
+        );
+        let cx = (fc::field_empty_caret_x(node)
+            - fc::field_line_offset(node, layout, scale as f32))
+            * scale as f32;
+        (cx, cy, line)
     } else {
-        fc::field_caret_position(
+        fc::field_caret_on_line(
             node,
             layout,
             scale as f32,
@@ -360,6 +361,5 @@ fn caret_rect(
     // Held inside the column (#2939): a caret at a line's right edge.
     let right = x + (column_left + column_width) as f64 * scale - fc::CARET_WIDTH as f64 * scale;
     let caret_x = (text_x + cx as f64).min(right);
-    let dy = lines.dy(fc::line_index_at(layout, cy + height as f32 / 2.0));
-    (caret_x, text_y + cy as f64 + dy, height)
+    (caret_x, text_y + cy as f64 + lines.dy(line), height)
 }
