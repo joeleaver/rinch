@@ -35,7 +35,11 @@ mod one_draw_per_box_tests;
 #[cfg(feature = "software-renderer")]
 mod opacity_layer_clip_tests;
 #[cfg(feature = "software-renderer")]
+mod overflow_damage_tests;
+#[cfg(feature = "software-renderer")]
 mod paint_layout_agreement_tests;
+#[cfg(feature = "software-renderer")]
+mod partial_repaint_fuzz_tests;
 #[cfg(feature = "software-renderer")]
 mod positioned_row_cull_1719_tests;
 #[cfg(feature = "software-renderer")]

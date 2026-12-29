@@ -7,11 +7,12 @@
 #[path = "../../support/selection_paint_3866.rs"]
 mod scene;
 
-use peniko::kurbo::Rect;
 use rinch_core::dom::{DomContent, DomTree};
 use rinch_dom::RinchDocument;
-use rinch_dom::paint::painter::Painter;
 use rinch_dom::paint::skia_painter::TinySkiaPainter;
+use rinch_dom::paint::{
+    MAX_SOFTWARE_DAMAGE_RECTS, compute_damage_with_max_rects, paint_document_damage,
+};
 
 fn paint(d: &mut RinchDocument, p: &mut TinySkiaPainter, scale: f64) {
     let mut cx: parley::LayoutContext<peniko::Brush> = parley::LayoutContext::new();
@@ -52,25 +53,27 @@ fn a_partial_frame_of_a_selected_image_is_the_full_one() {
     type Change = fn(&mut RinchDocument);
     let select: Change = |d| scene::select(d, true);
     let clear: Change = |d| scene::select(d, false);
+    // Far from its lines: the image is a damage rect of its own, which its
+    // root, the box that draws it, does not touch.
     let turn: Change = |d| {
         let img = d.query_selector("#i1").unwrap();
-        d.set_attribute(img, "style", "transform: translate(30px, 20px)");
+        d.set_attribute(img, "style", "transform: translate(250px, 60px)");
         d.resolve_layout(scene::W as f32, scene::H as f32);
     };
     for scale in [1.0, 2.0] {
         let mut d = scene::document();
         let mut p = surface(scale);
         paint(&mut d, &mut p, scale);
+        d.tree.consume_paint_dirty();
         for (step, change) in [select, turn, clear, select].into_iter().enumerate() {
-            d.tree.consume_paint_dirty();
             change(&mut d);
             repaint_partly(&mut d, &mut p, scale, &format!("{scale}x, step {step}")).unwrap();
         }
     }
 }
 
-/// Repaint what changed over `p`'s last frame, which must then be the frame
-/// painted whole.
+/// Repaint what changed over `p`'s last frame as the software shell does, a
+/// pass per damage rect; it must then be the frame painted whole.
 fn repaint_partly(
     d: &mut RinchDocument,
     p: &mut TinySkiaPainter,
@@ -78,11 +81,11 @@ fn repaint_partly(
     what: &str,
 ) -> Result<(), String> {
     let (w, h) = (scene::W as f64 * scale, scene::H as f64 * scale);
-    let damage = rinch_dom::paint::compute_damage(&d.tree, scale, w, h);
+    let damage = compute_damage_with_max_rects(&d.tree, scale, w, h, MAX_SOFTWARE_DAMAGE_RECTS);
+    d.tree.consume_paint_dirty();
     assert!(!damage.is_full(), "{what}: damaged the whole frame");
-    let rects: Vec<Rect> = damage.rects().to_vec();
-    for r in &rects {
-        let r = r.intersect(Rect::new(0.0, 0.0, w, h)).expand();
+    let rects = damage.rects();
+    for r in rects {
         p.clear_rect_white(
             r.x0 as u32,
             r.y0 as u32,
@@ -90,11 +93,16 @@ fn repaint_partly(
             r.height() as u32,
         );
     }
-    p.push_damage_clip(&damage);
-    rinch_dom::paint::set_dirty_rects(Some(&rects));
-    paint(d, p, scale);
-    rinch_dom::paint::set_dirty_region(None);
-    Painter::pop_layer(p);
+    let mut cx: parley::LayoutContext<peniko::Brush> = parley::LayoutContext::new();
+    paint_document_damage(
+        &d.tree,
+        p,
+        scale,
+        (scene::W as f32, scene::H as f32),
+        &mut d.font_cx,
+        &mut cx,
+        &damage,
+    );
     let mut full = surface(scale);
     paint(d, &mut full, scale);
     let off = p
@@ -180,8 +188,8 @@ fn a_line_box_that_changes_repaints_its_selected_images_tint() {
             let mut p = surface(1.0);
             paint(&mut d, &mut p, 1.0);
             let el = d.query_selector(&format!("#{target}")).unwrap();
+            d.tree.consume_paint_dirty();
             for now in [to, from] {
-                d.tree.consume_paint_dirty();
                 d.set_attribute(el, "style", now);
                 d.resolve_layout(size.0, size.1);
                 let what = format!("{what}, image {image:?}, to {now:?}");
