@@ -21,7 +21,7 @@ use rinch_platform::PlatformRenderer;
 use wgpu::rwh;
 use x11_dl::xlib;
 
-use super::configuring::{configure, configured};
+use super::configuring::{configure, configured, device_is_gone};
 use super::{GATE, gpu_submit_guard};
 use crate::app::GpuFrame;
 use crate::device_life::DeviceLife;
@@ -368,17 +368,20 @@ fn gpu_configure_3891_calls_back_for_earlier_work() {
 }
 
 /// An app's device destroyed before rinch hears of it: nothing is called back
-/// on it any more, and a configure does not wait long for that.
+/// on it any more, and a configure does not wait for that.
 #[test]
 #[ignore = "needs a GPU adapter and Xvfb"]
 fn gpu_configure_3891_goes_on_with_a_destroyed_device() {
     let f = Fixture::new();
     assert!(f.configure());
+    super::submit(&f.queue, None);
+    assert!(!device_is_gone(&f.device), "it is there");
     f.device.destroy();
+    assert!(device_is_gone(&f.device));
     let start = Instant::now();
     f.configure();
     let took = start.elapsed();
-    assert!(took < Duration::from_millis(800), "waited {took:?}");
+    assert!(took < Duration::from_millis(200), "waited {took:?}");
 }
 
 /// The desktop renderer, resized while a thread submits without a guard: it

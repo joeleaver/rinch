@@ -392,8 +392,15 @@ the new size, so no frame may be acquired until a configure succeeds. Everything
   its loop retries anyway. Opening a window does not fail for it either.
 - A failed configure drops, uncalled, the callbacks of work that finished in its wait, Vello's
   counter readbacks among them. `call_finished` has them called first, by submitting nothing until
-  the queue's earlier work is done (`Device::poll` would panic on a loss). It waits
-  250 ms at most: a destroyed device whose loss rinch has not heard of yet calls nothing back.
+  the queue's earlier work is done (`Device::poll` would panic on a loss), however long that takes:
+  wgpu's configure waits for the same work, so the thread is held no longer. (Until #3901 it gave up
+  after 250 ms, and a GPU further behind than that lost the callbacks.) A destroyed device whose loss
+  rinch has not heard of calls nothing back: every 5 ms `device_is_gone` asks, by mapping a buffer,
+  which wgpu refuses at once on such a device. When the wait took over 250 ms and unguarded threads
+  submitted meanwhile, `configure` answers `false` instead of waiting for their work too.
+  What can still be lost is the callbacks of unguarded work submitted during wgpu's own wait.
+  Tested against a model of the queue (`gpu_submit/backlog_tests.rs`): lavapipe blocks a submitter
+  while an earlier submission is pending, so it is never behind.
 - *No deadlock:* a thread's own holds never keep it waiting (a guard in a guard, a configure under
   a guard, a guard in a callback wgpu runs while configuring); a thread waiting to configure does
   not hold up another configure with its guards; a waiting configure goes before new guards; and
