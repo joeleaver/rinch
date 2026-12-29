@@ -348,3 +348,27 @@ fn every_box_in_a_layered_span_is_hit_where_it_is_painted() {
         }
     }
 }
+
+/// Of two boxes one over the other in a span that is a stacking context, the
+/// one painted last is hit: the higher `z-index`, not the later on the line.
+#[test]
+fn boxes_in_a_layered_span_are_hit_in_paint_order() {
+    let b = "display: inline-block; width: 30px; height: 20px; position: relative";
+    for span in ["position: sticky; top: 0", "opacity: 0.9"] {
+        for (z, top) in [("z-index: 1", "#one"), ("", "#two")] {
+            let mut doc = RinchDocument::new();
+            let body = doc.body();
+            doc.set_inner_html(
+                body,
+                &format!(
+                    "<p style='font-size: 0'><span style='{span}'><b id=one style='{b}; {z}'></b><b id=two style='{b}; left: -30px'></b></span></p>"
+                ),
+            );
+            doc.resolve_layout(800.0, 600.0);
+            let id = |s: &str| NodeId(rinch_dom::testing::query_selector(&doc.tree, s)[0]);
+            let (x, y) = center(&doc, id("#one"));
+            assert_eq!(center(&doc, id("#two")), (x, y), "one over the other");
+            assert_eq!(hit_test(&doc.tree, x, y), Some(id(top).0), "{span} | {z}");
+        }
+    }
+}

@@ -139,9 +139,11 @@ pub fn layered_span_boxes(
         .iter()
         .map(|&(id, _)| id)
         .filter(|&id| {
-            let own = |n| crate::paint::atomic_paints_in_own_entry(tree, n);
-            spans.owner_of(tree, root.id, id) == Some(span.id)
-                && !tree.get_live(id).is_some_and(own)
+            // The positions hold the text and the inline elements too.
+            tree.get_live(id).is_some_and(|n| {
+                n.display_mode.is_atomic_inline()
+                    && !crate::paint::atomic_paints_in_own_entry(tree, n)
+            }) && spans.owner_of(tree, root.id, id) == Some(span.id)
         })
         .collect()
 }
