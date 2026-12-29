@@ -29,6 +29,8 @@ pub(crate) struct PendingDrag {
     /// Mouse position at mousedown, in **logical** (CSS) pixels — the space
     /// every `PlatformEvent` pointer coordinate arrives in (#299).
     pub mousedown_pos: (f32, f32),
+    /// A finger's press: its focus is settled as it lifts (`click_target.rs`).
+    pub focus_waits: bool,
 }
 
 /// An OS file drag over the window (#1649), from its first

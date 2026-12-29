@@ -26,10 +26,10 @@ impl RinchApp {
     }
 
     /// A press at `(x, y)` that nothing before it took: focus, the caret, a
-    /// text selection, then the click `at` says it makes. For a press on a
-    /// draggable all of it runs at the release, where only the click is the
-    /// release's own: where the press's work no longer stands
-    /// (`press_work_stands`), the focus stays where it is.
+    /// text selection, then the click. A press on a draggable runs it in two
+    /// parts, and `at` says which this is: the focus is settled in one of them
+    /// (`ClickAt::settles_focus`), here and nowhere else but
+    /// `claim_press_focus`, which ran just before it.
     pub(super) fn handle_click(
         &mut self,
         (x, y): (f32, f32),
@@ -47,12 +47,15 @@ impl RinchApp {
         // `handle_event` (`handle_open_select_press`): a press on the list
         // never gets here, and one elsewhere closed it before coming on.
 
+        let settles_focus = at.settles_focus();
         let press_stands = self.press_work_stands(at, (x, y));
 
         // ── Phase 0: render surface detection ────────────────────────
         // Check if the click lands on a render surface. If so, dispatch
         // the event, set focus, and return early.
-        if press_stands && self.press_render_surface(doc, x, y, button) {
+        if (press_stands || settles_focus)
+            && self.press_render_surface(doc, x, y, button, (press_stands, settles_focus))
+        {
             actions.push(AppAction::RequestRedraw);
             return actions;
         }
@@ -72,16 +75,23 @@ impl RinchApp {
         // skips nothing these presses need: the focus move below has already
         // blurred an editor or committed a field, as phase 2 and 3 would,
         // and a right or middle press dispatches no `data-rid` (#1093).
-        if press_stands {
+        //
+        // In a draggable a mouse's press focuses the control and its release
+        // opens the list, if the control still has the keyboard.
+        if press_stands || settles_focus {
             let select_hit = {
                 let d = doc.borrow();
                 self.shared_hit(&d, x, y)
                     .and_then(|hid| Self::select_ancestor(&d.tree, hid))
             };
             if let Some(select_id) = select_hit {
-                if button == MouseButton::Left && self.select_closed_by_press != Some(select_id) {
+                let opens = press_stands
+                    && button == MouseButton::Left
+                    && self.select_closed_by_press != Some(select_id)
+                    && (settles_focus || self.focus_target == FocusTarget::Node(select_id));
+                if opens {
                     self.open_select_popup(select_id, viewport_width, viewport_height);
-                } else {
+                } else if settles_focus {
                     self.focus_select_control(select_id);
                 }
                 actions.push(AppAction::RequestRedraw);
@@ -108,11 +118,15 @@ impl RinchApp {
             Blur,
             /// No hit at all.
             NoHit,
+            /// The press settled the focus already.
+            Settled,
         }
 
         let click_focus = {
             let d = doc.borrow();
-            if let Some(hit_id) = self.shared_hit(&d, x, y) {
+            if !settles_focus {
+                ClickFocus::Settled
+            } else if let Some(hit_id) = self.shared_hit(&d, x, y) {
                 let mut preserves = false;
                 // From where the click walk starts (an inline handler in a
                 // paragraph is on the way: phase 3 runs it), up to the hit.
@@ -162,9 +176,6 @@ impl RinchApp {
 
         // ── Phase 2: apply the focus change ─────────────────────────
         match click_focus {
-            // The release moves no focus for an element that was not pressed:
-            // the app may have put the editor's focus there since the press.
-            ClickFocus::Blur if !press_stands => {}
             ClickFocus::Blur => {
                 // A click on the focused editor's OWN chrome (padding / empty
                 // area) is not a blur — only blur when the click landed outside
@@ -178,6 +189,7 @@ impl RinchApp {
                     self.set_focus_target(FocusTarget::None);
                 }
             }
+            ClickFocus::Settled => {}
             ClickFocus::PreserveEditor => {
                 // Editor focus preserved — fall through to Phase 3 for the
                 // `data-rid` dispatch (the toolbar-button case).
@@ -200,7 +212,7 @@ impl RinchApp {
         // leaves the selection, and a selection drag in progress, alone.
         let mut started_selection = false;
         self.held_link_click = None;
-        let text_sel_action = if button != MouseButton::Left {
+        let text_sel_action = if button != MouseButton::Left || at == ClickAt::HeldPress {
             TextSelAction::Keep
         } else {
             let d = doc.borrow();
@@ -256,7 +268,7 @@ impl RinchApp {
         // custom control carrying `data-oninput`. This must happen before the
         // data-rid walk which may return early.
         let mut found_input_focus: Option<(u64, Option<usize>, String)> = None; // (node_id, handler_id, value)
-        if press_stands {
+        if settles_focus {
             let mut check = Some(hit_id);
             while let Some(nid) = check {
                 if let Some(node) = d.tree.get(nid) {
@@ -322,14 +334,8 @@ impl RinchApp {
         // the clicked subtree, and node ids are recycled slab indices — this
         // `hit_id` is a *fresh* hit test, so it must be compared against a
         // resolution from the same tree, not a possibly-stale id.
-        // From the element pressed, as the claim walked (#2648): at a
-        // release, the one the press noted, if it is still there.
-        let pressed = match at {
-            ClickAt::Press => None,
-            ClickAt::Release(_) => d.tree.interaction.press_target,
-        }
-        .or_else(|| self.shared_target(&d, x, y))
-        .unwrap_or(hit_id);
+        // From the element pressed, as the claim walked (#2648).
+        let pressed = self.shared_target(&d, x, y).unwrap_or(hit_id);
         let press_keeps_claim = match Self::resolve_click_focus(&d.tree, Some(pressed)) {
             PressFocus::Preserve => true,
             PressFocus::Node(nid) => self.focus_target == FocusTarget::Node(nid),
@@ -348,7 +354,8 @@ impl RinchApp {
         // from the element the release clicks, which may be none.
         let click_start = match at {
             ClickAt::Press => Some(self.shared_event_target(&d, x, y).unwrap_or(hit_id)),
-            ClickAt::Release(target) => target,
+            ClickAt::HeldPress => None,
+            ClickAt::Release { target, .. } => target,
         };
         let (click_claim, click_link) =
             click_start.map_or((None, None), |start| click_claim(&d.tree, start, at));
@@ -360,7 +367,8 @@ impl RinchApp {
         let label_press = if button == MouseButton::Left {
             let on = match at {
                 ClickAt::Press => Some(hit_id),
-                ClickAt::Release(target) => target,
+                ClickAt::HeldPress => None,
+                ClickAt::Release { target, .. } => target,
             };
             on.and_then(|on| Self::pressed_label(&d.tree, on))
                 .and_then(|label| Some((label, Self::labeled_control(&d.tree, label)?)))
@@ -453,7 +461,7 @@ impl RinchApp {
             if self.focused_input_node_id == Some(nid) {
                 self.spell_user_focus(nid);
             }
-        } else if press_stands
+        } else if settles_focus
             && !press_keeps_claim
             && matches!(
                 self.focus_target,
@@ -463,11 +471,15 @@ impl RinchApp {
             // Clicked a non-input target: drop input/surface/generic-node focus.
             // Editor focus is preserved here so its toolbar buttons (data-rid,
             // dispatched below) keep working; an empty/non-toolbar click already
-            // blurred the editor in Phase 2 (`ClickFocus::Blur`). Not where
-            // the press's work does not stand: the owner may be the field the
-            // app put in the pressed element's place and focused, which the
-            // release must not blur.
+            // blurred the editor in Phase 2 (`ClickFocus::Blur`).
             self.set_focus_target(FocusTarget::None);
+        }
+
+        if at == ClickAt::HeldPress {
+            // The pointer is the draggable's: a field focused in it starts no
+            // drag-select.
+            self.release_field_select();
+            return actions;
         }
 
         // A `data-rid` is a `click`, and a browser clicks for the primary

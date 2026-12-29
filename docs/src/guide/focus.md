@@ -178,6 +178,12 @@ Focus arrives three ways, and all three go through the same arbiter:
   keyboard there — a nested focusable inside a focused node counts as
   "somewhere else" — and a press that resolves to nothing releases it.
 
+  The press on a `draggable` element moves the focus too, as in a browser,
+  though its `onclick` waits for the release: the field the user was typing in
+  is blurred, and its `onchange` runs, even if the press becomes a drag. A
+  finger on one may still pan or drag, so its focus moves as it lifts, if that
+  was a tap.
+
   This applies to `tabindex="-1"` too — it keeps an element out of the Tab
   order, but it does not keep a click from focusing it, in rinch or in a
   browser. A control that must **not** steal focus from the field it sits

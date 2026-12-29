@@ -18,14 +18,29 @@
 //! The walk from that element to a handler is the press's own
 //! ([`click_claim`]), so a disabled control stops it wherever it starts.
 //!
-//! **A release only clicks.** What belongs to a press starts from a press:
-//! [`click_claim`] answers `DragWindow` for [`ClickAt::Press`] alone, and the
-//! work a press on a draggable put off (a field's or a surface's focus, a
-//! `<select>`'s list, a text selection) runs at the release only on the
-//! element that was pressed ([`RinchApp::press_work_stands`]), never on one
-//! that has come under the point since. Otherwise the release moves no focus
-//! at all: it neither focuses that one nor blurs what has the keyboard, which
-//! may be a field the app put there and focused during the press.
+//! **The press settles the focus, once; a release only clicks.** That is
+//! Chrome's order (159, measured with real input). A mouse's or a pen's press
+//! on a draggable moves the focus at once, as any other press does
+//! ([`ClickAt::HeldPress`]): a field, surface, `<select>` or focusable element
+//! under it takes the keyboard, and otherwise what had it is blurred, its
+//! `onchange` run, unless `data-nofocus` (or, for an editor, a `data-rid`)
+//! keeps it. The release then moves no focus, so it does not matter to the
+//! focus what became of the pressed element, whether a drag started or the
+//! press was cancelled, and what the app focused during the press stays
+//! focused.
+//!
+//! A finger may still pan or drag, and Chrome sends its whole press as it
+//! lifts, if it was a tap. So a finger on a draggable moves no focus when it
+//! lands, and as it lifts settles it by the same code, on what is under it
+//! then (`PendingDrag::focus_waits`). A drag or a cancel moves none.
+//!
+//! The rest of what belongs to a press starts from a press too:
+//! [`click_claim`] answers `DragWindow` for [`ClickAt::Press`] alone. What a
+//! press on a draggable must still put off, as it may become a drag (a
+//! surface's press, a `<select>`'s list, a text selection), runs at the
+//! release only on the element that was pressed
+//! ([`RinchApp::press_work_stands`]), never on one that has come under the
+//! point since.
 
 use super::*;
 use crate::render_surface::SurfacePointerKind;
@@ -48,19 +63,37 @@ pub(super) enum ClickClaim {
     DragWindow,
 }
 
-/// Where a click starts its walk to a handler.
+/// Which part of a press and its click [`RinchApp::handle_click`] is to run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ClickAt {
-    /// The node under the press: the click runs on the press.
+    /// All of it: the click runs on the press, on the node under it.
     Press,
-    /// The element [`RinchApp::release_click_target`] answered: the click
-    /// runs at the release, and `None` is no click.
-    Release(Option<u64>),
+    /// The focus alone: a mouse's or a pen's press on a draggable, whose rest
+    /// waits for the release.
+    HeldPress,
+    /// The release of a press on a draggable.
+    Release {
+        /// The element [`RinchApp::release_click_target`] answered; `None` is
+        /// no click.
+        target: Option<u64>,
+        /// A finger's, whose press settled no focus.
+        settles_focus: bool,
+    },
+}
+
+impl ClickAt {
+    /// Whether this is where the press settles the focus (the module docs).
+    pub(super) fn settles_focus(self) -> bool {
+        match self {
+            ClickAt::Press | ClickAt::HeldPress => true,
+            ClickAt::Release { settles_focus, .. } => settles_focus,
+        }
+    }
 }
 
 /// The click a click on `start` makes: the nearest live `data-rid` or, for a
-/// press, `data-drag-window` from it up, and the nearest `<a href>` on the way there
-/// (`events::click_link`). An IFC's text is hit as its root, so `start` is
+/// press, `data-drag-window` from it up, and the nearest `<a href>` on the way
+/// there (`events::click_link`). An IFC's text is hit as its root, so `start` is
 /// the text node or inline element under the point (`shared_event_target`):
 /// an inline `<a>` or `onclick` span in a paragraph is on the way, as in a
 /// browser.
@@ -147,17 +180,20 @@ impl RinchApp {
         target
     }
 
-    /// Whether the work of the press at `(x, y)` (moving or dropping the
-    /// focus, a `<select>`'s list, a text selection) may run. Always, on the press. At the release, where
-    /// a press on a draggable puts it off to, only while the element pressed
-    /// is still the one at that point: what replaced it, or moved there, was
-    /// never pressed. A finger's press is at its release in Chrome, on
-    /// whatever is there by then.
+    /// Whether the work of the press at `(x, y)` other than its focus (a
+    /// surface's press, a `<select>`'s list, a text selection) may run now. At
+    /// the release a press on a draggable puts it off to, only while the
+    /// element pressed is still the one at that point: what replaced it, or
+    /// moved there, was never pressed. A finger's press is at its release in
+    /// Chrome, on whatever is there by then.
     pub(super) fn press_work_stands(&self, at: ClickAt, (x, y): (f32, f32)) -> bool {
-        if at == ClickAt::Press
-            || crate::render_surface::current_pointer(false).kind == SurfacePointerKind::Touch
-        {
-            return true;
+        match at {
+            ClickAt::HeldPress => return false,
+            ClickAt::Release {
+                settles_focus: false,
+                ..
+            } => {}
+            _ => return true,
         }
         let Some(doc) = &self.doc else {
             return false;
@@ -182,6 +218,13 @@ impl RinchApp {
             return (dx.hypot(dy) <= TOUCH_CLICK_SLOP).then_some(under);
         }
         dblclick::common_inclusive_ancestor(&d.tree, d.tree.interaction.press_target?, under)
+    }
+
+    /// Whether the element pressed is still where it was in the document.
+    pub(super) fn press_target_is_there(&self) -> bool {
+        self.doc
+            .as_ref()
+            .is_some_and(|doc| doc.borrow().tree.interaction.press_target.is_some())
     }
 
     /// The left press is over: nothing is pressed.
@@ -211,7 +254,11 @@ impl RinchApp {
             let Some(doc) = &self.doc else {
                 return;
             };
-            click_claim(&doc.borrow().tree, target, ClickAt::Release(Some(target)))
+            let at = ClickAt::Release {
+                target: Some(target),
+                settles_focus: false,
+            };
+            click_claim(&doc.borrow().tree, target, at)
         };
         if let Some(ClickClaim::Rid { node, handler, .. }) = claim {
             self.dispatch_rid_click(

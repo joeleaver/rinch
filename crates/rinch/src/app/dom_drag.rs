@@ -295,6 +295,18 @@ impl RinchApp {
 
     // ── Drag-and-drop helpers ─────────────────────────────────────────────
 
+    /// The draggable a press at `(x, y)` is on. An IFC's text is hit as its
+    /// root, so the walk starts where the click walk starts, at the text node
+    /// under the glyphs (`event_target_at`): an inline `<span draggable>` or
+    /// `<a draggable>` in a paragraph is on the way, as Chrome starts its drag
+    /// (#2233).
+    pub(super) fn draggable_at(&self, x: f32, y: f32) -> Option<u64> {
+        let d = self.doc.as_ref()?.borrow();
+        let hit = self.shared_hit(&d, x, y)?;
+        let from = self.shared_event_target(&d, x, y).unwrap_or(hit);
+        Self::find_draggable(&d.tree, from)
+    }
+
     /// Walk up from `hit_id` looking for a `draggable="true"` attribute.
     /// Returns the node ID of the first draggable ancestor (or self).
     pub(crate) fn find_draggable(tree: &rinch_dom::NodeTree, hit_id: u64) -> Option<u64> {

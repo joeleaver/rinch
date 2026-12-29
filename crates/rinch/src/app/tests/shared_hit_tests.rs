@@ -223,7 +223,7 @@ fn a_mousedown_that_scrolls_clicks_the_row_now_under_the_pointer() {
 
 /// Review of #1003: one event asks about two points. A release under the drag
 /// threshold hits the release point (`data-onmouseup`, the click's target),
-/// then the *press* point (the press's focus work); the memo must not answer
+/// then the *press* point (what the press put off); the memo must not answer
 /// the second from the first (mutant: drop the point from the key). The click
 /// is for what holds both elements, as in Chrome.
 #[test]

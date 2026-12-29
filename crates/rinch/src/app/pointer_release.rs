@@ -60,12 +60,26 @@ impl RinchApp {
             // A chord, or another pointer's release: the element drag,
             // pending or active, stays live.
         } else if let Some(pending) = self.pending_drag.take() {
-            // Threshold was never crossed: the press's own work (focus, the
-            // caret) at the press point, and the click of this release.
+            // Threshold was never crossed: the click of this release, and
+            // what the press put off, at the press point. A finger's whole
+            // press is here, where it lifts, if that is a tap.
             let press = pending.mousedown_pos;
-            let at = ClickAt::Release(self.release_click_target(press, (x, y)));
-            let click_actions = self.handle_click(press, MouseButton::Left, (vp_w, vp_h), at);
-            actions.extend(click_actions);
+            let mut target = self.release_click_target(press, (x, y));
+            let settles_focus = pending.focus_waits;
+            let point = if settles_focus { (x, y) } else { press };
+            if settles_focus && target.is_some() {
+                self.claim_press_focus(x, y, false);
+                // The handlers of the focus it moved may have taken the
+                // target out: that is no click on what is behind it.
+                target = target.filter(|_| self.release_click_target(press, (x, y)) == target);
+            }
+            if !settles_focus || target.is_some() {
+                let at = ClickAt::Release {
+                    target,
+                    settles_focus,
+                };
+                actions.extend(self.handle_click(point, MouseButton::Left, (vp_w, vp_h), at));
+            }
         } else if let Some(drag) = self.active_dnd.take() {
             // Check if dropping on a surface
             if let Some((surface_sid, surface_nid)) = self.drag_over_surface.take() {

@@ -360,7 +360,10 @@ mod popup_backdrop_hit_tests;
 mod range_pointer_3730_tests;
 #[cfg(all(software_shell, feature = "windowing"))]
 mod rehover_2766_tests;
+#[cfg(feature = "windowing")]
 mod release_click_target_tests;
+#[cfg(feature = "windowing")]
+mod release_focus_tests;
 #[cfg(feature = "windowing")]
 mod render_surface_pacing_1768_tests;
 #[cfg(software_shell)]

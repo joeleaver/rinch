@@ -128,28 +128,21 @@ impl RinchApp {
         // still open, which is one on the list's own scrollbar
         // (`handle_open_select_press`): the list keeps the keyboard,
         // and the claim would put `:focus` on its panel.
-        if !self.is_select_open() {
+        // Nor for a finger on a draggable, which may still pan or drag: its
+        // focus is settled as it lifts (`click_target.rs`).
+        let touch = crate::render_surface::current_pointer(true).kind
+            == crate::render_surface::SurfacePointerKind::Touch;
+        let focus_waits =
+            touch && !on_scrollbar && !range_held && self.draggable_at(x, y).is_some();
+        if focus_waits {
+            self.press_active(x, y);
+        } else if !self.is_select_open() {
             self.claim_press_focus(x, y, true);
         }
 
         // Check for draggable element — enter pending drag instead of
-        // immediate click handling. An IFC's text is hit as its root,
-        // so the walk starts where the click walk starts, at the text
-        // node under the glyphs (`event_target_at`): an inline
-        // `<span draggable>` or `<a draggable>` in a paragraph is on
-        // the way, as Chrome starts its drag (#2233).
-        let draggable_node = if let Some(doc) = &self.doc {
-            let d = doc.borrow();
-            if let Some(hit_id) = self.shared_hit(&d, x, y) {
-                let from = self.shared_event_target(&d, x, y).unwrap_or(hit_id);
-                Self::find_draggable(&d.tree, from)
-            } else {
-                None
-            }
-        } else {
-            None
-        };
-
+        // immediate click handling.
+        //
         // Not when the press is on a scrollbar: a board of draggable
         // columns paints its bar over them, and a press on the thumb
         // or the track is the scroller's, as in Chrome.
@@ -157,10 +150,25 @@ impl RinchApp {
         // the pointer. (Chrome starts the draggable's drag as well once
         // the pointer moves, so a slider in a draggable card both slides
         // and drags; rinch gives the press to the slider alone.)
-        if let Some(drag_node_id) = draggable_node.filter(|_| !on_scrollbar && !range_held) {
+        if !on_scrollbar
+            && !range_held
+            && let Some(mut node_id) = self.draggable_at(x, y)
+        {
+            if !focus_waits {
+                let at = ClickAt::HeldPress;
+                actions.extend(self.handle_click((x, y), MouseButton::Left, (vp_w, vp_h), at));
+                // A blurred field's `onchange` may have taken the draggable
+                // out: then nothing is left to drag or click.
+                match self.draggable_at(x, y) {
+                    Some(found) => node_id = found,
+                    None if self.press_target_is_there() => {}
+                    None => return,
+                }
+            }
             self.pending_drag = Some(PendingDrag {
-                node_id: drag_node_id,
+                node_id,
                 mousedown_pos: (x, y),
+                focus_waits,
             });
             // Don't fire click yet — wait for threshold or mouseup
             return;
