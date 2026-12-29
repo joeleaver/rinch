@@ -155,8 +155,10 @@
 //! table box's, the captions outside it, and so are its min and max heights
 //! and flex basis (#2596; the parent tells the fork which, its
 //! `LayoutInput::known_height_is_outer`). A `stretch` height, min or max is
-//! the room its wrapper fills, so its captions come out of it (#3857).
-//! `rebuild_table`
+//! the room its wrapper fills, so its captions come out of it (#3857);
+//! `TableRows::wrapper_heights` says so where rinch hands Taffy a length for
+//! it. A column flex container holds the wrapper by all of them, a length
+//! too (#3869). `rebuild_table`
 //! hands the fork each row's section (`TableBox::sections`) and which rows
 //! are captions. A block standing for an anonymous table keeps its own
 //! height. A percentage and a row group's `height` size nothing. A

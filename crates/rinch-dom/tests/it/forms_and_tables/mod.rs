@@ -48,6 +48,7 @@ mod table_cell_max_width_2264_tests;
 mod table_column_weights_2141_tests;
 mod table_direction_routes_tests;
 mod table_display_tests;
+mod table_height_provenance_3869_tests;
 mod table_layout_tests;
 mod table_outer_size_tests;
 mod table_percent_columns_2333_tests;

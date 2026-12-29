@@ -283,6 +283,16 @@ parent (the second compute) took the lines from every such leaf on the page,
 and paint's fallback broke the text again up to 2% wider than its box
 (`tests/it/leaf_layouts_across_computes_tests.rs`).
 
+**A box's cached measure holds under its parent's width, and under its height
+too where the box read it (#3857).** A parent that changes height dirties
+itself and its ancestors, not its children, whose Taffy caches answer again.
+A box whose own style resolves against that height in a measure (a percentage
+or `stretch` min or max height; a table's, which applies its own heights) has
+its measures looked up by the height too: `LayoutView::cache_store` tells
+Taffy so from the box's style (`taffy::reads_parent_height`; `dependencies.md`,
+item 46). Before, a `max-height: 50%` table kept its size when its container
+shrank. `table_height_provenance_3869_tests` compares relayouts with fresh ones.
+
 **A text write whose box keeps its size lays out nothing above it (#3313;
 `layout_engine/text_cutoff.rs`).** A text write used to mark its box dirty in
 Taffy, and every ancestor with it, so the next resolve ran the root compute:

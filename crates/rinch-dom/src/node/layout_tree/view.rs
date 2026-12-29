@@ -311,10 +311,11 @@ impl<M, P> CacheTree for LayoutView<'_, M, P> {
 
     #[inline(always)]
     fn cache_store(&mut self, node: NodeId, input: &LayoutInput, output: LayoutOutput) {
+        let reads_parent_height = taffy::reads_parent_height(style_of(self.boxes, node), input);
         self.boxes
             .state_mut(box_of(node))
             .cache
-            .store(input, output)
+            .store(input, output, reads_parent_height)
     }
 
     #[inline(always)]

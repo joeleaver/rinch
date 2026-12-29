@@ -1199,7 +1199,8 @@ overflows its area, as in Chrome 159. A length `min-height`, or
 `grid-template-rows: minmax(min-content, 1fr)`, grows them. On a `<table>`, a
 `stretch` height, min height or max height is the room the table fills with
 its captions in it; a length or percentage one is the table without its
-captions, which are added on top (#3857). The
+captions, which are added on top (#3857). In a column flex container a table's
+`min-height` and `max-height` always include its captions, as in Chrome (#3869). The
 `min-*`/`max-*` numbers are pinned against Chrome 159 in
 `crates/rinch-dom/tests/it/block_flex_and_grid/min_max_sizing_keywords_tests.rs`.
 
