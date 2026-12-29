@@ -113,8 +113,10 @@ pub fn layered_span_rects(
 
 /// The atomic inlines (`inline-block`s, images) that `span`'s entry paints
 /// (#2819): those of its IFC whose innermost layered span is `span`, in
-/// line order. Hit testing tries them over the span's text, as paint draws
-/// them over it. Empty for anything but a span that
+/// line order. A relative one is tried in its own entry (#3956), unless that
+/// is in the sequence of `span`, a stacking context: hit testing enters no
+/// sequence of a span, so it is among these. Hit testing tries them over the
+/// span's text, as paint draws them over it. Empty for anything but a span that
 /// `paint::paints_in_own_entry`.
 pub fn layered_span_boxes(
     tree: &crate::node::NodeTree,
@@ -136,7 +138,11 @@ pub fn layered_span_boxes(
         .child_positions
         .iter()
         .map(|&(id, _)| id)
-        .filter(|&id| spans.owner_of(tree, root.id, id) == Some(span.id))
+        .filter(|&id| {
+            let own = |n| crate::paint::atomic_paints_in_own_entry(tree, n);
+            spans.owner_of(tree, root.id, id) == Some(span.id)
+                && (span.creates_stacking_context() || !tree.get_live(id).is_some_and(own))
+        })
         .collect()
 }
 
@@ -230,31 +236,50 @@ pub fn glyph_cluster_in_inline(
 }
 
 /// [`inline_box_at_point`] over an IFC root's lines, each box where it is
-/// drawn: moved by the relative inline elements around it (#2346, #2404) and
-/// by its own offset (#3956), on its line moved with it. `get` looks a node up.
+/// drawn: moved by the relative inline elements around it (#2346, #2404) with
+/// its line, and by its own offset (#3956) without it. A box with an offset
+/// of its own is under a point on its own rows; one that offset does not move
+/// sideways, on the rest of its line's rows too, as an unmoved box is. A
+/// point past the right end of a line whose last item is a box is after it
+/// (#1599), as beside an unmoved one. `get` looks a node up.
 pub fn inline_box_in_inline<'a>(
     inline: &crate::node::InlineLayout,
     x: f32,
     y: f32,
     get: impl Fn(u64) -> Option<&'a crate::node::Node>,
 ) -> Option<(u64, bool)> {
+    use parley::layout::PositionedLayoutItem;
     if inline.relative_spans.is_empty() {
         return inline_box_at_point(&inline.layout, x, y);
     }
+    let mut past = None;
     for line in inline.layout.lines() {
-        let (top, bottom) = (crate::ifc::line_top(&line), crate::ifc::line_bottom(&line));
+        let rows = crate::ifc::line_top(&line)..crate::ifc::line_bottom(&line);
+        let mut last = None;
         for item in line.items() {
-            if let parley::layout::PositionedLayoutItem::InlineBox(b) = item
-                && !crate::ifc::is_edge_box(b.id)
-            {
-                let (dx, dy) = inline.inline_box_relative_offset(b.id, &get);
-                if (b.x + dx..b.x + dx + b.width).contains(&x)
-                    && (top + dy..bottom + dy).contains(&y)
-                {
-                    return Some((b.id, x - dx >= b.x + b.width / 2.0));
+            let b = match item {
+                PositionedLayoutItem::InlineBox(b) if crate::ifc::is_edge_box(b.id) => continue,
+                PositionedLayoutItem::InlineBox(b) => b,
+                PositionedLayoutItem::GlyphRun(_) => {
+                    last = None;
+                    continue;
                 }
+            };
+            let (dx, dy) = inline.inline_box_relative_offset(b.id, &get);
+            let own = inline.own_box_offset(b.id).unwrap_or((0.0, 0.0));
+            let on_line = rows.contains(&(y - (dy - own.1)));
+            let on_rows = (own != (0.0, 0.0) && (b.y..b.y + b.height).contains(&(y - dy)))
+                || (own.0 == 0.0 && on_line);
+            if on_rows && (b.x..b.x + b.width).contains(&(x - dx)) {
+                return Some((b.id, x - dx >= b.x + b.width / 2.0));
             }
+            // Past where its line left it, and nearer the drawn box's right
+            // edge than its left.
+            let end = (b.x + b.width - own.0).max(b.x + b.width / 2.0);
+            last = (on_line && x - dx >= end && !b.is_rtl()).then_some((b.id, true));
         }
+        past = past.or(last);
     }
-    None
+    // Not where a moved element's text is drawn past the line's end.
+    past.filter(|_| unmoved_point(inline, x, y) == (x, y))
 }

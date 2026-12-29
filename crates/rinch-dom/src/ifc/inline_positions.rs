@@ -101,8 +101,9 @@ impl RinchDocument {
     }
 
     /// Resolve each relative inline element's and atomic inline's offset
-    /// (#1425, #2346, #3956; CSS 2.1 §9.4.3) against its containing block, and set the spans that move
-    /// nothing aside (`InlineLayout::relative_spans_resting`), so an IFC whose
+    /// (#1425, #2346, #3956; CSS 2.1 §9.4.3) against its containing block, and
+    /// set the spans that move nothing aside
+    /// (`InlineLayout::relative_spans_resting`), so an IFC whose
     /// relative spans are only containing blocks (a tooltip's anchor) pays
     /// nothing at paint. Run when the lines are built and again, over the
     /// spans kept and set aside alike, whenever kept lines may owe a new

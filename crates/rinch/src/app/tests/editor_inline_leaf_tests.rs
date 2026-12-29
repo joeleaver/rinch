@@ -493,3 +493,25 @@ fn consecutive_hard_breaks_each_start_a_line() {
 
 mod selection_beside_image;
 mod trailing_break;
+
+/// A press right of a line-final image drawn at an offset of its own (#3956)
+/// lands after it, as beside an unmoved one (#1599).
+#[test]
+fn a_press_right_of_a_moved_line_final_image_lands_after_it() {
+    for offset in ["", "position: relative; top: 2px"] {
+        let mut p = page("<p>ab<img src=\"x.png\" alt=\"\"></p>");
+        let img = {
+            let mut doc = p.app.doc.as_ref().unwrap().borrow_mut();
+            let img = doc.query_selector("p img").unwrap();
+            doc.set_attribute(img, "style", offset);
+            img.0
+        };
+        p.app.resolve_and_repaint(800.0, 600.0);
+        let (x, y, w, h) = {
+            let doc = p.app.doc.as_ref().unwrap().borrow();
+            painted_element_box(&doc.tree, img)
+        };
+        p.click(x + w + 20.0, y + h / 2.0);
+        assert_eq!(p.head(), 3, "{offset:?}: past its right edge");
+    }
+}

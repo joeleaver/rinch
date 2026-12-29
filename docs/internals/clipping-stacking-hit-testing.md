@@ -591,7 +591,9 @@ hit testing tries the same entry: the atomic inlines it holds
 (`text_query::layered_span_boxes`), then its moved text
 (`text_query::layered_span_at`), which answers the IFC root, under the
 entry's clip chain. Detail: `positioning.md`, "A relative inline element
-paints as a positioned box".
+paints as a positioned box". A relative **atomic** inline (an image, an
+`inline-block`) is a box, painted and hit from its entry as a block-level one
+is (#3956).
 
 **Hit testing prunes and caches** (update-path audit F2.1). A pointer move used
 to run two full hit tests, each O(document): every stacking root rebuilt its

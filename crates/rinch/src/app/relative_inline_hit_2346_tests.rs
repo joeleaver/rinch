@@ -302,4 +302,14 @@ fn a_box_moved_by_its_own_offset_is_hit_where_it_is_painted() {
     }
     let (doc, _, ib) = build("overflow: hidden", "position: relative; top: 90px");
     assert_ne!(hit_test(&doc.tree, old_x, old_y + 90.0), Some(ib.0));
+    // In a filtered span, whose own sequence holds its entry.
+    let (mut doc, c, _) = build("", "");
+    doc.set_inner_html(
+        c,
+        r#"lead <span style="filter: blur(1px)">x<b id="ib" style="display: inline-block; width: 30px; height: 20px; position: relative; top: 90px"></b></span>"#,
+    );
+    doc.resolve_layout(800.0, 600.0);
+    let ib = NodeId(rinch_dom::testing::query_selector(&doc.tree, "#ib")[0]);
+    let (x, y) = center(&doc, ib);
+    assert_eq!(hit_test(&doc.tree, x, y), Some(ib.0));
 }

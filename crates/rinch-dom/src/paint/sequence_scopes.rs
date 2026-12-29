@@ -46,11 +46,13 @@ impl Drop for SnapshotPaintScope {
     }
 }
 
-/// Whether the entry of `span`, a relative inline element, is painted by
-/// the paint under way (#2819): always in a document paint; in a
+/// Whether the entry of `span`, a relative inline element or atomic inline
+/// (#3956), is painted by the paint under way (#2819): always in a document paint; in a
 /// [`paint_subtree`] only when the stacking context whose sequence holds it
 /// is the snapshot's root or inside it. A drag ghost of a plain box holding
-/// such a span has no sequence to draw it, so its IFC root draws it.
+/// such a span has no sequence to draw it, so its IFC root draws it. An
+/// inline element that is a stacking context holds a sequence only where its
+/// own entry is painted, so the walk goes on above it.
 pub(super) fn layered_entry_is_painted(tree: &NodeTree, span: &Node) -> bool {
     let Some(snapshot) = SNAPSHOT_ROOT.get() else {
         return true;
@@ -63,7 +65,7 @@ pub(super) fn layered_entry_is_painted(tree: &NodeTree, span: &Node) -> bool {
         if id == snapshot {
             return id == tree.body_id || n.creates_stacking_context();
         }
-        if id == tree.body_id || n.creates_stacking_context() {
+        if id == tree.body_id || (n.creates_stacking_context() && !n.is_flowed_inline_element()) {
             return true;
         }
         cur = n.parent;

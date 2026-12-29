@@ -461,6 +461,7 @@ pub fn glyph_bounds_for_offset_layout(
 /// (#3956), which leaves the line where it is. Chrome 159: beside an `<img>`
 /// at `left: 60px; top: 40px` the caret is at the image's drawn edge and
 /// covers its line's rows, not the image's. `get` looks a node up.
+#[doc(hidden)]
 pub fn inline_box_caret_in_inline<'a>(
     inline: &crate::node::InlineLayout,
     box_id: u64,

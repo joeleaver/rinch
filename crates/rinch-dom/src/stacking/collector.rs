@@ -366,10 +366,11 @@ impl<'a, const BARS: bool> Collector<'a, BARS> {
         // border-box chain or every tap on a hoisted inline-block lands one
         // padding+border off (the offset double-added).
         // `a_hoisted_inline_block_is_tapped_where_its_ifc_paints_it` in that
-        // file pins it. Paint, for its part, never positions such a box
-        // through this entry: with a live IFC it is skipped by
-        // `drawn_by_its_ifc`, and with a virtualized one (`estimated_height`)
-        // it is not painted at all.
+        // file pins it. Paint, for its part, adds it for the one kind it draws
+        // from this entry, a relative atomic inline (#3956,
+        // `sequence_entry::own_entry_origin`); any other with a live IFC is
+        // skipped by `drawn_by_its_ifc`, and with a virtualized one
+        // (`estimated_height`) it is not painted at all.
         self.hoisted.push((
             dom_order,
             PaintEntry {

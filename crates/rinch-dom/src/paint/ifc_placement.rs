@@ -97,20 +97,19 @@ pub fn is_float_box(node: &Node) -> bool {
 /// double. That is what the old `skip_ifc_children` flag was standing in for,
 /// positionally and only at the sites that happened to pass it.
 ///
-/// **A relative inline element is the exception that is not skipped**
-/// (#2819): it is no box, its entry is where its runs are drawn
-/// ([`paints_in_own_entry`], `paint_layered_span`), and its IFC root leaves
-/// them out of its own paint. `paint_sequence_entry` asks this predicate
-/// first and that one inside it.
+/// **Two kinds are drawn in their own entry instead**, their IFC root
+/// leaving them out: a relative inline element (#2819), which is no box, so
+/// its entry is where its runs are drawn ([`paints_in_own_entry`],
+/// `paint_layered_span`), and a `position: relative` atomic inline (#3956),
+/// a box entered at its entry with the root's content origin added
+/// (`text::atomic_paints_in_own_entry`). `paint_sequence_entry` asks this
+/// predicate first and those inside it.
 ///
-/// **Known divergence.** The IFC's draw is the survivor, so an inline-level
-/// box paints in *inline order* rather than at its `z-index` — visible for
-/// something like `<button style="position: relative; z-index: -1">` inside
-/// text. Preserving z-order instead means making the hoisted entry the
-/// survivor and having `paint_inline_layout` skip boxes that
-/// `paints_at_stacking_root`, which needs the offset correction below to be
-/// exactly right first. Tracked separately; the simple rule is correct about
-/// *where* and *how many*, which is what was broken.
+/// **Known divergence.** For any other atomic inline the IFC's draw is the
+/// survivor, so a static one that is a stacking context (an `opacity`, a
+/// `transform`) and a `sticky` one paint in *inline order*, under the
+/// positioned boxes and later blocks' backgrounds that Chrome puts under
+/// them.
 ///
 /// **#513 is fixed, and this predicate is no longer asked about that shape.**
 /// It used to be the second half of the defect: an inline element holding a

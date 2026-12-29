@@ -40,19 +40,38 @@ pub fn paints_in_own_entry(node: &Node) -> bool {
             || crate::ifc::is_static_inline_layer(&node.computed_style))
 }
 
+/// Whether `node` is an atomic inline (an `inline-block`, an image, a form
+/// control) painted in its **own** entry of a stacking sequence rather than
+/// with its line (#3956): a `position: relative` one. It is a positioned box
+/// (CSS 2.1 Appendix E step 8, or its `z-index`), and its offset can take it
+/// anywhere: over a later block's background, or out of its paragraph's ink,
+/// where the paragraph's own paint is not asked for it. `paint_sequence_entry`
+/// draws it and `paint_inline_layout` leaves it out; in a snapshot that has
+/// no sequence to draw it, its line does (`layered_entry_is_painted`).
+///
+/// Not a static one that is a stacking context (an `opacity`, a `transform`)
+/// nor a `sticky` one: their line draws them.
+pub(crate) fn atomic_paints_in_own_entry(tree: &NodeTree, node: &Node) -> bool {
+    node.display_mode.is_atomic_inline()
+        && node.box_position() == crate::computed_style::PositionValue::Relative
+        && crate::paint::layered_entry_is_painted(tree, node)
+}
+
 /// What layered span `span` draws (#2869), in device px relative to its IFC
 /// root's content origin, or `None` when it is none of the IFC's: the boxes
 /// of the lines its bytes are on, as wide as each line reaches, moved by the
 /// relative offset it is drawn at, with what the root draws past its lines
 /// ([`inline_ink_past_lines`]: backgrounds' padding and borders, overflowing
 /// glyphs) and a margin of `margin` CSS px all round for what is measured by
-/// neither (a glyph's outline past its font's ascent, a text shadow).
+/// neither (a glyph's outline past its font's ascent, a text shadow). An
+/// atomic inline in it that is drawn off its line, at its own offset
+/// (#3956), counts with all its subtree paints there.
 ///
 /// What a filter on the span is drawn through: its offscreen raster covers
 /// this, grown by the filter's reach.
 #[cfg(feature = "filter-raster")]
-pub(crate) fn layered_span_extent<'a>(
-    get: impl Fn(RawNodeId) -> Option<&'a Node> + Copy,
+pub(crate) fn layered_span_extent(
+    tree: &NodeTree,
     inline_layout: &crate::node::InlineLayout,
     span: RawNodeId,
     margin: f64,
@@ -83,12 +102,51 @@ pub(crate) fn layered_span_extent<'a>(
         ink = Some(ink.map_or(r, |i| i.union(r)));
     }
     let ink = ink?;
-    let ink = match inline_ink_past_lines(get, inline_layout, scale, outlines) {
+    let ink = match inline_ink_past_lines(|id| tree.get(id), inline_layout, scale, outlines) {
         Some(past) => ink.union(past),
         None => ink,
     };
     let m = margin * scale;
-    Some(ink.inflate(m, m))
+    Some(
+        moved_boxes(tree, inline_layout, span, (dx, dy), scale)
+            .fold(ink.inflate(m, m), |i, b| i.union(b)),
+    )
+}
+
+/// What each atomic inline inside `span` that is not drawn at `lines`, the
+/// offset the span's lines are, paints: its subtree, in device px relative to
+/// the IFC root's content origin, as its `layout` is.
+#[cfg(feature = "filter-raster")]
+fn moved_boxes(
+    tree: &NodeTree,
+    inline_layout: &crate::node::InlineLayout,
+    span: RawNodeId,
+    lines: (f64, f64),
+    scale: f64,
+) -> impl Iterator<Item = Rect> {
+    let inside = move |id: RawNodeId| {
+        std::iter::successors(tree.get_live(id), |n| {
+            n.parent.and_then(|p| tree.get_live(p))
+        })
+        .skip(1)
+        .take_while(|n| n.is_flowed_inline_element())
+        .any(|n| n.id == span)
+    };
+    inline_layout
+        .child_positions
+        .iter()
+        .filter_map(|&(id, _)| tree.get_live(id))
+        .filter(move |n| {
+            let (dx, dy) = inline_layout.inline_box_relative_offset(n.id, |id| tree.get(id));
+            n.display_mode.is_atomic_inline() && (dx as f64, dy as f64) != lines && inside(n.id)
+        })
+        .map(move |n| {
+            let (x, y) = (n.layout.x as f64 * scale, n.layout.y as f64 * scale);
+            let (w, h) = (n.layout.width as f64, n.layout.height as f64);
+            let own = Rect::new(x, y, x + w * scale, y + h * scale);
+            crate::paint::layer_bounds::unbudgeted_subtree_bounds(tree, n.id, scale, x, y)
+                .map_or(own, |r| r.union(own))
+        })
 }
 
 /// The inline elements of one IFC that [`paints_in_own_entry`] (#2819), each

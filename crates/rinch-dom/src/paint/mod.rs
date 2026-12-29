@@ -94,9 +94,9 @@ pub(crate) use svg::{
     UserUnits as SvgUserUnits, content_root as svg_content_root, max_stretch as affine_max_stretch,
     record_content_inks as record_svg_content_inks, user_units as svg_user_units,
 };
-pub(crate) use text::LayeredSpans;
 pub use text::paints_in_own_entry;
 use text::*;
+pub(crate) use text::{LayeredSpans, atomic_paints_in_own_entry};
 pub use text::{inline_box_reach, inline_element_at, inline_element_at_where};
 pub use text::{set_reference_text_walk, take_text_glyphs_collected, take_text_line_walks};
 pub(crate) use text::{take_held_box_visits, take_span_line_visits};

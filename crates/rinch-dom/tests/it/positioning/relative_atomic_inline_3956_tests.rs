@@ -297,6 +297,48 @@ mod pixels {
         assert_eq!(step(&mut d, &mut p, "the end"), by(100, 0));
     }
 
+    /// What is behind the moved box repaints while the box's paragraph is
+    /// outside the damage: the box is drawn again over it.
+    #[test]
+    fn a_partial_frame_away_from_its_paragraph_keeps_the_box() {
+        let mut d = doc(&format!(
+            "<div id=bg style='position: absolute; top: 90px; width: 300px; height: 80px'></div><p style='margin: 0'>text <b id=b style='{B}; position: relative; top: 100px'></b></p>"
+        ));
+        let mut p = TinySkiaPainter::new(VW as u32, VH as u32);
+        p.fill_white();
+        paint(&mut d, &mut p);
+        d.tree.consume_paint_dirty();
+        let drawn = red(p.pixels());
+        assert!(drawn.is_some_and(|r| r[1] >= 100), "{drawn:?}");
+        let bg = "position: absolute; top: 90px; width: 300px; height: 80px; background: silver";
+        set(&mut d, "#bg", bg);
+        assert_eq!(step(&mut d, &mut p, "behind it"), drawn);
+    }
+
+    /// It is a positioned box: over a later block's background.
+    #[test]
+    fn a_later_blocks_background_is_under_the_moved_box() {
+        for top in [35, 100] {
+            let mut d = doc(&format!(
+                "<p style='margin: 0'>text <b id=b style='{B}; position: relative; top: {top}px'></b></p><p style='margin: 0; height: 200px; background: blue'></p>"
+            ));
+            let [x, y] = at(&d, "#b").map(|v| v.round() as usize);
+            assert_eq!(red(&full(&mut d)), Some([x, y, x + 20, y + 20]), "{top}");
+        }
+    }
+
+    /// The raster a filtered span is drawn through holds the moved box.
+    #[test]
+    fn a_filtered_span_draws_the_moved_box_whole() {
+        for top in [35, 100] {
+            let mut d = doc(&format!(
+                "<p style='margin: 0'><span style='filter: blur(0.1px)'>x <b id=b style='{B}; position: relative; top: {top}px'></b></span></p>"
+            ));
+            let [x, y] = at(&d, "#b").map(|v| v.round() as usize);
+            assert_eq!(red(&full(&mut d)), Some([x, y, x + 20, y + 20]), "{top}");
+        }
+    }
+
     /// A read-only selection's tint over the image is painted with it.
     #[test]
     fn a_selected_images_tint_follows_it() {

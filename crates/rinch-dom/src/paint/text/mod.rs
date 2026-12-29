@@ -47,6 +47,7 @@ pub(super) use draw::draw_text;
 pub use hit_test::{inline_box_reach, inline_element_at, inline_element_at_where};
 pub(super) use ink_reach::line_reach;
 pub(crate) use ink_reach::{inline_ink_past_lines, take_held_box_visits, take_span_line_visits};
+pub(crate) use layered::atomic_paints_in_own_entry;
 #[cfg(feature = "filter-raster")]
 pub(crate) use layered::layered_span_extent;
 pub use layered::paints_in_own_entry;
@@ -358,8 +359,14 @@ pub(super) fn paint_inline_layout(
                 }
                 let child_id = positioned_box.id as RawNodeId;
                 // An atomic inline past an ellipsis cut is hidden whole; one
-                // in a layered span is drawn by the span's entry (#2819).
-                if hidden_boxes.contains(&child_id) || !scope.shows(tree, child_id) {
+                // in a layered span is drawn by the span's entry (#2819), and
+                // a relative one by its own (#3956).
+                if hidden_boxes.contains(&child_id)
+                    || !scope.shows(tree, child_id)
+                    || tree
+                        .get_live(child_id)
+                        .is_some_and(|n| atomic_paints_in_own_entry(tree, n))
+                {
                     continue;
                 }
                 paint_node(

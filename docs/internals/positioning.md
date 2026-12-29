@@ -433,6 +433,21 @@ rest and its border box where it is drawn (`paint::scrollbar::measure`). A
 `tests/it/positioning/relative_atomic_inline_3956_tests.rs` and
 `rinch/src/app/relative_inline_hit_2346_tests.rs`.
 
+**It paints as a positioned box too, offset or not.** Its offset can take it
+over a later block's background or out of its paragraph's ink, so it cannot be
+drawn, bounded and culled as part of its line. `paint_sequence_entry` draws it
+from its own entry (`text::atomic_paints_in_own_entry`), as a block-level
+relative box is, adding its IFC root's content origin, and
+`paint_inline_layout` leaves it out. The exceptions: past a `text-overflow`
+cut nothing draws it, and in a snapshot with no sequence to hold its entry
+(`layered_entry_is_painted`) its line does. Inside a span that is a stacking
+context its entry is in the span's sequence, which hit testing does not enter:
+`text_query::layered_span_boxes` lists it there. A filtered span's raster
+covers it where it is drawn (`layered_span_extent`). A press in the editor is
+on a moved box on the box's own rows, and on the rest of its line's rows only
+if nothing moved it sideways; past the right end of a line it ends, a press is
+after it, as beside an unmoved one (`inline_box_in_inline`, #1599).
+
 **A relative inline element paints as a positioned box** (#2819, CSS 2.1
 Appendix E step 8): its background, border, text, decorations and the atomic
 inlines in it are drawn in its own entry of the stacking context's sequence,
@@ -498,8 +513,9 @@ still drawn with the root's runs (no byte range is recorded for it); an
 absolute box **inside** a relative span is a unit of its host (#591), so it
 is ordered after every positioned descendant of the span, where Chrome puts it
 at its tree position (a relative span after it inside the same span is drawn
-under it, not over); an atomic inline that is itself positioned is still drawn
-by its IFC (`drawn_by_its_ifc`'s own note); the span's `opacity` group is
+under it, not over); an atomic inline that is `sticky`, or static and a
+stacking context (`opacity`, `transform`), is still drawn by its IFC
+(`drawn_by_its_ifc`'s own note); the span's `opacity` group is
 unbounded (its extent is its lines', which no box records).
 **Highlights:** the root draws its read-only selection and the editor's held
 highlight boxes (#2666) under its text, and the span's entry, drawn after,
