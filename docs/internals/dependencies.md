@@ -486,12 +486,12 @@ Likewise an IFC's measure is `InlineLayout::measured_width`, not
 
 **Carried since #2080** (floats). rinch-dom depends on `taffy` from
 https://github.com/joeleaver/taffy-fork, pinned by rev
-(`43bfdf1ab63f481d900d156228d2add7936f380a`, the head of fork branch `sizing-3944` (item 47), on fork PR joeleaver/taffy-fork#48 (item 46) on branch `rinch-patch`, with fork PRs #43 (item 46), #42 (item 45), #41 (item 44), #40 (item 43), #39 (items 41 and 42), #38 (item 41), #37 (item 40), #36 (item 40's gentest fix), #35 (item 39), #33 (item 38), #31 (item 37), #30 (item 36), #29 (item 35), #27 (item 34), joeleaver/taffy-fork#14 (#2541's two, `a319a29e` and `37899060`), #15 (`99d66827`, #2403 #2395 #2328), #16 (`f85df4be`, #2333), #17 (`4a6a6e73` and `20e46064`, #2392, item 29) and #18 (`1a9fe737`, `f1a3c1a1`, `31be5276`, `b76ecd84` and `4fe4d315`, #2596 #2598, item 30), #19 (`d93e6685`, #2377, item 31), #21 (`bab141f8`, `1553ab1c` and `6e4523b9`, #2700 #1280, item 32) and #22 (`6b6efe5d` and `c1b43f9a`, #2717, item 33) merged): ninety-seven commits on the taffy `v0.14.0` tag (two of them aspect-ratio's, `77ed3108` and `85244a41`, #1561 #1562 #1570 #1571 #2536)
-(item 10 is two of them, item 15 three, item 18 four, item 19 three: two and a comment, `5fd0f954`, #2403). It is a dependency, not a
+(`84c58645c83cdebc97e9c631a88afeb94785f60e`, the head of fork branch `sizing-3944` (item 47), on fork PR joeleaver/taffy-fork#48 (item 46) on branch `rinch-patch`, with fork PRs #43 (item 46), #42 (item 45), #41 (item 44), #40 (item 43), #39 (items 41 and 42), #38 (item 41), #37 (item 40), #36 (item 40's gentest fix), #35 (item 39), #33 (item 38), #31 (item 37), #30 (item 36), #29 (item 35), #27 (item 34), joeleaver/taffy-fork#14 (#2541's two, `a319a29e` and `37899060`), #15 (`99d66827`, #2403 #2395 #2328), #16 (`f85df4be`, #2333), #17 (`4a6a6e73` and `20e46064`, #2392, item 29) and #18 (`1a9fe737`, `f1a3c1a1`, `31be5276`, `b76ecd84` and `4fe4d315`, #2596 #2598, item 30), #19 (`d93e6685`, #2377, item 31), #21 (`bab141f8`, `1553ab1c` and `6e4523b9`, #2700 #1280, item 32) and #22 (`6b6efe5d` and `c1b43f9a`, #2717, item 33) merged): ninety-seven commits on the taffy `v0.14.0` tag (two of them aspect-ratio's, `77ed3108` and `85244a41`, #1561 #1562 #1570 #1571 #2536)
+(item 10 is two of them, item 15 three, item 18 four, item 19 three: two and a comment, `5fd0f954`, #2403; item 47 two). It is a dependency, not a
 `[patch.crates-io]` entry, so an app on rinch gets it with nothing to copy, and
 Taffy's types never reach an app (nothing re-exports them). The rev is pinned
 so a push to the fork's branch never changes rinch; moving it is a commit here,
-and a Taffy bump rebases the ninety-seven commits onto the new tag. All are upstream
+and a Taffy bump rebases the ninety-eight commits onto the new tag. All are upstream
 candidates.
 
 Since stage 4 of `docs/design/taffy-own-storage.md`, rinch-dom builds Taffy
@@ -1340,7 +1340,11 @@ describe `TaffyTree`, which only the test oracle builds now.
    (rinch #3944, fork branch `sizing-3944`). All as Chrome 159:
    - *`flex-basis: content`* (css-flexbox-1 §7.2.3): the item's main size property is not its size,
      so its `auto` cross size is not that one through its ratio, and a column gives it its content's
-     height as its contribution (in a row it is still the `width`'s, §9.9.3).
+     height as its contribution. In a row its contribution is still the `width`'s (§9.9.1), so a row
+     sized by its content, at a min- or max-content width or fitting it, does not read it from the
+     basis (`FlexItem::basis_ignores_width`), and a `min-content` or `max-content` width is measured
+     as such: a floated row around `flex: 0 1 content; width: 150px`
+     is 150 wide whatever the item holds.
    - *A ratio is of the `box-sizing` box* (css-sizing-4 §5.1) where a flex item's cross size gives its
      main size or the reverse, and where a block container's known size gives the other: padding and
      border used to be multiplied too (`FlexItem::main_through_ratio`, `cross_through_ratio`).
@@ -1349,7 +1353,16 @@ describe `TaffyTree`, which only the test oracle builds now.
      the spec's "limited" contributions held a `1fr 40px` grid at its item's content; an `auto`
      height is no such constraint at all, so no row uses them; whether an item spans an `auto` or
      a flexible track is asked of its own tracks, not the grid's; and an item whose size is
-     `min-content` or `max-content` has its content as its minimum, over a flexible track too.
+     `min-content` or `max-content` has its content as its minimum, over a flexible track too. A
+     `min-height` keyword is no minimum contribution (padding and border are), nor is it `auto`. A
+     percentage track of a grid with no size yet counts as an `auto` one.
+   - *Growth limits* (css-grid-1 §11.5 and §11.5.1): an item that contributes nothing still makes its
+     track's infinite growth limit finite (`GridTrack::plan_growth_limit_increase`), in the step for
+     items of one track and in those for spanning ones. A row of empty items kept an infinite limit
+     and took a share of a sidebar's height that the row beside it had room for. A `fit-content()`
+     track shares a spanning item's growth up to its argument, where it was left out, and the
+     argument does not hold the item's minimum. A table's empty column keeps its infinite limit: it
+     takes a cell's space before a column of a set width does.
    - *The fr size of a grid sized by its content* (css-grid-1 §11.7.1) takes an item's outer
      max-content contribution: its margins count, and a row's item is as tall as at its columns'
      width (`expand_flexible_tracks` measured it with neither).
