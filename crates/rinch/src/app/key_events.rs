@@ -536,7 +536,7 @@ impl RinchApp {
         }
 
         // 2. Then the focus arbiter's holder, again mirroring KeyDown, unless
-        //    an open menu took the press before it (#3090).
+        //    an open menu took the press and it heard none since (#3090).
         //    Delivered to whoever holds the claim **at release time**,
         //    browser-style — so a focus change mid-chord can hand a
         //    target a release it never saw pressed. That is the

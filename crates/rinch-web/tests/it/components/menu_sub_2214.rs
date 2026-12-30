@@ -1,6 +1,7 @@
 //! Issue #2214 in a real browser: cascading submenus (`DropdownMenuSub`) in
 //! `DropdownMenu` and `ContextMenu`, and the menus' own keys and Escape
-//! (#2169, #2170). Twin of `rinch/src/app/tests/menu_sub_2214_tests.rs`.
+//! (#2169, #2170). Where a flyout is placed is in `placement`, who hears an open
+//! menu's keys in `app_keys_3090`. Twin of `rinch/src/app/tests/menu_sub_2214_tests.rs`.
 //!
 //! The pointer is a synthetic `pointermove` at the element under the point
 //! (`elementFromPoint`), the keys a `keydown` at the focused element — where
@@ -10,6 +11,9 @@
 //! CHROMEDRIVER=/path/to/chromedriver \
 //!   cargo test -p rinch-web --target wasm32-unknown-unknown --test it -- components::menu_sub_2214::
 //! ```
+
+mod app_keys_3090;
+mod placement;
 
 use crate::page_frame::page_test;
 use rinch::components::{
@@ -246,13 +250,20 @@ fn click(e: &web_sys::Element) {
     target.dispatch_event(&ev).unwrap();
 }
 
+/// A fresh press.
 fn key(k: &str) -> bool {
+    key_event("keydown", k, false)
+}
+
+/// A key event at the focused element; whether its default was prevented.
+fn key_event(name: &str, k: &str, repeat: bool) -> bool {
     let init = web_sys::KeyboardEventInit::new();
     init.set_bubbles(true);
     init.set_cancelable(true);
     init.set_key(k);
     init.set_code(k);
-    let ev = web_sys::KeyboardEvent::new_with_keyboard_event_init_dict("keydown", &init).unwrap();
+    init.set_repeat(repeat);
+    let ev = web_sys::KeyboardEvent::new_with_keyboard_event_init_dict(name, &init).unwrap();
     let target: web_sys::EventTarget = doc()
         .active_element()
         .unwrap_or_else(|| doc().body().unwrap().into())
@@ -361,57 +372,6 @@ fn the_keyboard_opens_walks_and_closes() {
     assert!(key("Escape"));
     assert!(!open.get(), "the next Escape closes the menu");
     assert_eq!(log(), vec!["on_close".to_string()]);
-}
-
-/// A clipping (capped, scrolling) panel does not clip the flyout.
-#[page_test]
-fn a_clipping_panel_does_not_clip_the_flyout() {
-    dropdown(
-        "position: fixed; left: 100px; top: 40px; line-height: 0;".into(),
-        Some("max-height: 100px; overflow-y: auto;"),
-    );
-    click(&row("s-new"));
-    let p = center(&el("i-folder"));
-    assert!(
-        p.0 > rect(&el("panel")).2,
-        "premise: outside the panel's clip"
-    );
-    let hit = doc().element_from_point(p.0 as f32, p.1 as f32).unwrap();
-    assert!(
-        el("i-folder").contains(Some(&hit)),
-        "hit {:?}",
-        hit.outer_html()
-    );
-}
-
-/// At the viewport's right and bottom edges: flipped left, shifted up.
-#[page_test]
-fn at_the_edge_it_flips_left_and_shifts_up() {
-    let (vw, vh) = viewport();
-    // Root panel fits below its trigger; Deep's five rows would not.
-    let left = vw - 240.0;
-    let top = vh - 180.0;
-    dropdown(
-        format!("position: fixed; left: {left}px; top: {top}px; line-height: 0;"),
-        None,
-    );
-    click(&row("s-new"));
-    click(&row("s-deep"));
-    let panel = rect(&el("panel"));
-    assert!(
-        panel.3 <= vh,
-        "premise: the root panel is below its trigger, inside"
-    );
-    let fly = rect(&flyout("s-new"));
-    assert!(
-        (fly.2 - (panel.0 + 3.0)).abs() < 0.6,
-        "flipped left: {fly:?} {panel:?}"
-    );
-    let deep = rect(&flyout("s-deep"));
-    assert!(
-        deep.3 <= vh - 4.0 + 0.6,
-        "shifted up inside: {deep:?} vh={vh}"
-    );
 }
 
 /// A disabled submenu opens neither on hover nor on a press.
@@ -561,25 +521,6 @@ async fn a_crossed_sibling_submenu_does_not_open() {
     assert!(is_open("s-other"));
 }
 
-/// A row that grows while the flyout is open: placed again, inside.
-#[page_test]
-async fn a_flyout_whose_content_grows_is_placed_again() {
-    two_subs();
-    click(&row("s-new"));
-    let style = doc().create_element("style").unwrap();
-    style.set_text_content(Some(
-        ".fixture-2214 { --rinch-dropdown-menu-sub-width: auto; } #i-file { width: 600px; }",
-    ));
-    doc().body().unwrap().append_child(&style).unwrap();
-    sleep_ms(100).await;
-    let fly = rect(&flyout("s-new"));
-    let file = rect(&el("i-file"));
-    style.remove();
-    let (vw, _) = viewport();
-    assert!(fly.2 >= file.2 - 0.6, "holds its row: {fly:?} {file:?}");
-    assert!(fly.2 <= vw + 0.6, "inside the viewport: {fly:?} vw={vw}");
-}
-
 /// Type-ahead on the web: a single match is activated.
 #[page_test]
 fn typeahead_activates_a_single_match() {
@@ -607,214 +548,4 @@ fn rows_and_panels_carry_menu_roles() {
         flyout("s-new").get_attribute("role").as_deref(),
         Some("menu")
     );
-}
-
-/// A page scrollbar appearing is not a window resize: `clientWidth` shrinks
-/// by the scrollbar, the window does not, and the submenus stay open (second
-/// review of #2216).
-#[page_test]
-async fn a_page_scrollbar_appearing_does_not_close_the_submenu() {
-    dropdown(
-        "position: fixed; left: 100px; top: 40px; line-height: 0;".into(),
-        None,
-    );
-    click(&row("s-new"));
-    let de = doc().document_element().unwrap();
-    let w0 = de.client_width();
-    let tall = doc().create_element("div").unwrap();
-    tall.set_attribute("style", "height: 5000px; width: 10px;")
-        .unwrap();
-    doc().body().unwrap().append_child(&tall).unwrap();
-    sleep_ms(100).await;
-    // A bounds change of a row re-runs the placement check.
-    click(&row("s-deep"));
-    sleep_ms(100).await;
-    let w1 = de.client_width();
-    let (new_open, deep_open) = (is_open("s-new"), is_open("s-deep"));
-    tall.remove();
-    assert!(w1 < w0, "premise: a scrollbar took width ({w0} -> {w1})");
-    assert!(new_open && deep_open, "New {new_open}, Deep {deep_open}");
-}
-
-/// #3090: an app listener registered before the menu opened, taking every key,
-/// hears only the keys the open menu has no use for; Enter on an item is left
-/// to the browser's own activation (not `preventDefault`ed).
-#[page_test]
-fn an_open_menus_keys_are_not_an_app_listeners() {
-    let open = dropdown("position: fixed; left: 20px; top: 20px;".into(), None);
-    open.set(false);
-    let listener = rinch_core::on_app_key(|k| {
-        if k.is_down() {
-            LOG.with(|l| l.borrow_mut().push(format!("app {}", k.key)));
-        }
-        true
-    });
-    key("ArrowDown");
-    assert_eq!(log(), ["app ArrowDown"], "closed, the menu takes nothing");
-    LOG.with(|l| l.borrow_mut().clear());
-
-    open.set(true);
-    for (k, prevented) in [("ArrowDown", true), ("Enter", false), ("Tab", false)] {
-        assert_eq!(key(k), prevented, "{k}");
-    }
-    assert_eq!(focused_id(), "i-alpha");
-    assert!(log().is_empty(), "the app heard {:?}", log());
-    assert!(key("F5"));
-    assert_eq!(log(), ["app F5"]);
-    LOG.with(|l| l.borrow_mut().clear());
-    assert!(key("Escape"));
-    assert_eq!(log(), ["on_close"]);
-
-    // A focused render surface inside the menu's panel comes before the menu,
-    // one outside does not.
-    let surface = rinch::render_surface::create_render_surface();
-    surface.set_key_handler(|k| {
-        LOG.with(|l| l.borrow_mut().push(format!("surface {}", k.key)));
-        true
-    });
-    let canvas = doc().create_element("canvas").unwrap();
-    canvas.set_id(&format!("rinch-surface-{}", surface.id()));
-    rinch::render_surface::mount_render_surface(&surface);
-    rinch::render_surface::set_focused_surface(Some(surface.id()));
-    open.set(true);
-    for (at, want) in [("panel", vec!["surface ArrowDown"]), ("body", vec![])] {
-        let host = if at == "panel" {
-            el(at)
-        } else {
-            doc().body().unwrap()
-        };
-        host.append_child(&canvas).unwrap();
-        LOG.with(|l| l.borrow_mut().clear());
-        assert!(key("ArrowDown"));
-        assert_eq!(log(), want, "{at}");
-    }
-    canvas.remove();
-    rinch::render_surface::set_focused_surface(None);
-    rinch::render_surface::unregister_render_surface(surface.id());
-
-    // The keyboard in another root of the page: the same rule.
-    let (other, other_open) = other_root();
-    for (at, hears) in [
-        ("b-button", true),
-        ("b-field", false),
-        ("b-in-dialog", false),
-        ("b-dialog-surface", false),
-        ("b-surface", true),
-    ] {
-        open.set(false);
-        el("b-dialog")
-            .set_attribute("data-trap-focus", "false")
-            .unwrap();
-        let surface = at.ends_with("surface").then(|| hold_with_surface(at));
-        if surface.is_none() {
-            el(at).focus().unwrap();
-        }
-        open.set(true);
-        // The dialog opens over the menu.
-        el("b-dialog").set_attribute("data-trap-focus", "").unwrap();
-        LOG.with(|l| l.borrow_mut().clear());
-        key("a");
-        let who = if surface.is_some() {
-            "surface a"
-        } else {
-            "app a"
-        };
-        // An item picked closes the menu too.
-        let first = log().into_iter().next();
-        assert_eq!(
-            first.as_deref(),
-            Some(if hears { "Alpha" } else { who }),
-            "{at}"
-        );
-        if let Some(surface) = surface {
-            rinch::render_surface::set_focused_surface(None);
-            rinch::render_surface::unregister_render_surface(surface.id());
-        }
-    }
-    // Enter is the focused button's, and Escape its root's, as they were.
-    open.set(false);
-    el("b-button").focus().unwrap();
-    open.set(true);
-    LOG.with(|l| l.borrow_mut().clear());
-    key("Enter");
-    key("Escape");
-    assert_eq!(log(), ["app Enter", "app Escape"]);
-    assert!(open.get());
-    key("ArrowDown");
-    assert_eq!(focused_id(), "i-alpha");
-
-    // A menu open in each: the most recently opened one's.
-    for (a_last, want) in [(true, "i-alpha"), (false, "b-first")] {
-        open.set(false);
-        other_open.set(false);
-        el("b-button").focus().unwrap();
-        let (first, last) = if a_last {
-            (other_open, open)
-        } else {
-            (open, other_open)
-        };
-        first.set(true);
-        last.set(true);
-        key("ArrowDown");
-        assert_eq!(focused_id(), want);
-    }
-    other.unmount();
-    listener.remove();
-}
-
-/// A second root: a button, a field, a surface's canvas, a dialog with a button
-/// and a canvas, and a closed `DropdownMenu` of one item.
-fn other_root() -> (RootHandle, Signal<bool>) {
-    let open = Signal::new(false);
-    let host = doc().create_element("div").unwrap();
-    host.set_attribute(HOST_ATTR, "").unwrap();
-    doc().body().unwrap().append_child(&host).unwrap();
-    let root = rinch_web::mount_into(&host, ThemeProviderProps::default(), move |scope| {
-        let mut make = |tag: &str, id: &str| {
-            let node = scope.create_element(tag);
-            node.set_attribute("id", id);
-            node
-        };
-        let root = make("div", "b-root");
-        let dialog = make("div", "b-dialog");
-        dialog.append_child(&make("button", "b-in-dialog"));
-        dialog.append_child(&make("canvas", "b-dialog-surface"));
-        for (tag, id) in [
-            ("button", "b-button"),
-            ("input", "b-field"),
-            ("canvas", "b-surface"),
-        ] {
-            root.append_child(&make(tag, id));
-        }
-        root.append_child(&dialog);
-        let first = item(scope, "First", "b-first");
-        let panel = DropdownMenuDropdown.render(scope, &[first]);
-        let menu = DropdownMenu {
-            opened_fn: Some(Rc::new(move || open.get())),
-            ..Default::default()
-        };
-        root.append_child(&menu.render(scope, &[panel]));
-        root
-    });
-    (root, open)
-}
-
-/// Give the keyboard to a new surface that takes every key, drawn on the canvas
-/// `at`, as a press on it does: the browser's own focus is nowhere.
-fn hold_with_surface(at: &str) -> rinch::render_surface::RenderSurfaceHandle {
-    let surface = rinch::render_surface::create_render_surface();
-    surface.set_key_handler(|k| {
-        LOG.with(|l| l.borrow_mut().push(format!("surface {}", k.key)));
-        true
-    });
-    el(at).set_id(&format!("rinch-surface-{}", surface.id()));
-    rinch::render_surface::mount_render_surface(&surface);
-    if let Some(active) = doc().active_element() {
-        active
-            .unchecked_into::<web_sys::HtmlElement>()
-            .blur()
-            .unwrap();
-    }
-    rinch::render_surface::set_focused_surface(Some(surface.id()));
-    surface
 }

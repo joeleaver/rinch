@@ -60,6 +60,8 @@ impl RinchApp {
             alt,
             meta: modifiers.meta,
         };
+        // Given a press, it is owed the release (#3090).
+        events::take_popup_key(&surface_key_data.code);
         // KeyDown and text input are always delivered, whatever the key turns
         // out to be claimed by below: `set_event_handler` is the input path,
         // and issue #482's claim does not touch it.

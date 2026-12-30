@@ -408,7 +408,8 @@ pub(super) fn install_key_delegation(browser_doc: &web_sys::Document) {
             event.stop_propagation();
         }
 
-        // Not one whose press an open menu took before the surface (#3090).
+        // Not one whose press an open menu took, with none given to a surface
+        // since (#3090).
         let popup_took = events::take_popup_key(&key_data.code);
         if let Some(surface_id) = rinch::render_surface::focused_surface_id()
             && !popup_took
@@ -454,6 +455,8 @@ fn surface_is_inside(id: usize, root: &rinch_core::dom::NodeHandle) -> bool {
 fn offer_key_to_surface(event: &web_sys::KeyboardEvent, surface_id: usize) -> bool {
     use rinch::render_surface::{SurfaceEvent, dispatch_surface_event, dispatch_surface_key_event};
     let data = surface_key_data(event);
+    // Given a press, it is owed the release (#3090).
+    events::take_popup_key(&data.code);
     dispatch_surface_event(surface_id, SurfaceEvent::KeyDown(data.clone()));
     let key = event.key();
     if key.len() == 1 && !event.ctrl_key() && !event.meta_key() && !event.alt_key() {

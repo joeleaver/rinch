@@ -159,6 +159,10 @@ impl NodeHandle {
     }
 
     /// The node `id` of this node's document.
+    ///
+    /// `id` must be one of this document's own: ids are only unique within a
+    /// document, so another document's names an unrelated node here, or none,
+    /// and nothing checks it.
     pub fn in_same_document(&self, id: NodeId) -> NodeHandle {
         NodeHandle::new(id, self.doc.clone())
     }

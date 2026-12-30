@@ -576,7 +576,7 @@ Pins: `rinch/tests/it/context_menu_2170.rs` (each behaviour, `TestApp`),
 unit tests.
 
 Pins: `rinch/src/app/tests/menu_sub_2214_tests.rs` (desktop, real layout, manual timer
-backend), `rinch-web/tests/it/components/menu_sub_2214.rs` (Chrome and Firefox),
+backend), `rinch-web/tests/it/components/menu_sub_2214.rs` and its modules (Chrome and Firefox),
 `dropdown_menu_sub::tests` (`decide`).
 
 ## Keyboard Shortcuts (built-in)

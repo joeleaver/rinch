@@ -5,12 +5,14 @@
 //!
 //! Driven through `TestApp` under the real theme and component stylesheets.
 
+use rinch::platform::{KeyCode, KeyRepeat, PlatformEvent};
 use rinch::prelude::*;
 use rinch::testing::TestApp;
 use rinch_components::{
     DropdownMenu, DropdownMenuDropdown, DropdownMenuItem, DropdownMenuSub, DropdownMenuTarget,
     Modal,
 };
+use rinch_core::events::ModifierState;
 use rinch_core::{Component, KeyEventData};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -223,6 +225,22 @@ impl Fixture {
         !self.app.borrow().is_empty()
     }
 
+    /// An auto-repeat of the held letter `key`.
+    fn repeat(&mut self, key: &str) {
+        let repeat = PlatformEvent::KeyDown {
+            key: match key {
+                "m" => KeyCode::KeyM,
+                "z" => KeyCode::KeyZ,
+                _ => panic!("no code for {key}"),
+            },
+            logical_key: Some(key.into()),
+            text: Some(key.into()),
+            modifiers: Default::default(),
+            repeat: KeyRepeat::Repeat,
+        };
+        self.t.app().handle_event(repeat, (800, 600), 1.0);
+    }
+
     fn focused(&self) -> String {
         self.t
             .focused()
@@ -369,6 +387,86 @@ fn a_widget_or_surface_comes_first_only_inside_the_menu() {
     }
 }
 
+/// A key's release goes to the widget or surface that has the keyboard, unless
+/// the menu took its press and that one heard no repeat of it since: whatever
+/// opens, closes or moves between the press, its repeats and the release.
+#[test]
+fn a_release_goes_where_the_key_was_last_heard() {
+    // `z` matches no row, so the menu takes it and stays open.
+    let table: [(&str, &[&str]); 12] = [
+        ("open, down z, up z", &[]),
+        ("open, down z, close, up z", &[]),
+        ("open, down z, close, again z, up z", &["down z", "up z"]),
+        // Held as the menu opens, a letter is no type-ahead: not the menu's.
+        ("down z, open, again z, up z", &["down z", "down z", "up z"]),
+        // With another key pressed since, the menu takes its repeats.
+        (
+            "down z, down y, open, again z, up z",
+            &["down z", "down y", "up z"],
+        ),
+        (
+            "open, down z, close, again z, open, again z, up z",
+            &["down z", "down z", "up z"],
+        ),
+        ("open, down z, close, move, up z", &[]),
+        (
+            "open, down z, close, move, again z, up z",
+            &["down z", "up z"],
+        ),
+        // The window loses the focus: the key still held, or let go elsewhere.
+        (
+            "open, down z, close, blur, focus, again z, up z",
+            &["down z", "up z"],
+        ),
+        (
+            "open, down z, close, blur, focus, down z, up z",
+            &["down z", "up z"],
+        ),
+        (
+            "open, down z, close, down y, up z, up y",
+            &["down y", "up y"],
+        ),
+        // A chord whose modifier is let go first.
+        (
+            "open, shift, down z, close, unshift, again z, up z",
+            &["down z", "up z"],
+        ),
+    ];
+    for surface in [false, true] {
+        for (steps, want) in table {
+            let mut f = mount(false, true);
+            let hold = |f: &mut Fixture, surface: bool| {
+                if surface {
+                    f.t.click_on("#out-surface");
+                } else {
+                    f.t.focus("#out");
+                }
+            };
+            hold(&mut f, surface);
+            f.t.settle();
+            f.heard.borrow_mut().clear();
+            for step in steps.split(", ") {
+                match step.split_once(' ') {
+                    Some(("down", key)) => f.t.key_down(key),
+                    Some(("again", key)) => f.repeat(key),
+                    Some(("up", key)) => f.t.key_up(key),
+                    _ => match step {
+                        "move" => hold(&mut f, !surface),
+                        "blur" | "focus" => f.t.window_focus(step == "focus"),
+                        "shift" | "unshift" => f.t.set_modifiers(ModifierState {
+                            shift: step == "shift",
+                            ..Default::default()
+                        }),
+                        _ => f.s.open.set(step == "open"),
+                    },
+                }
+                f.t.settle();
+            }
+            assert_eq!(*f.heard.borrow(), want, "{steps}, surface {surface}");
+        }
+    }
+}
+
 /// A dialog opened over the menu has the keyboard, whatever in it holds it; one
 /// the menu was opened from does not keep it from the menu.
 #[test]
@@ -425,14 +523,7 @@ fn a_held_opening_shortcut_is_not_type_ahead() {
     f.app.borrow_mut().clear();
     // `m` typed again without a release is what a repeat looks like only when
     // the platform says so.
-    let repeat = rinch::platform::PlatformEvent::KeyDown {
-        key: rinch::platform::KeyCode::KeyM,
-        logical_key: Some("m".into()),
-        text: Some("m".into()),
-        modifiers: Default::default(),
-        repeat: rinch::platform::KeyRepeat::Repeat,
-    };
-    f.t.app().handle_event(repeat, (800, 600), 1.0);
+    f.repeat("m");
     f.t.settle();
     assert_eq!(*f.app.borrow(), ["m"], "the repeat is the app's");
     f.t.key_up("m");

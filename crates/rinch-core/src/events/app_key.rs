@@ -110,8 +110,8 @@ thread_local! {
     static LAST_FRESH: RefCell<Option<(u64, String)>> = const { RefCell::new(None) };
     /// The count of the fresh press the popups were last offered.
     static OFFERED_FRESH: Cell<u64> = const { Cell::new(0) };
-    /// Physical codes whose fresh press an open popup took before the
-    /// keyboard's holder heard it ([`take_popup_key`]).
+    /// Physical codes whose fresh press an open popup took, and of which no
+    /// holder of the keyboard has been given a press since ([`take_popup_key`]).
     static POPUP_TOOK: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -128,9 +128,15 @@ pub(super) fn note_popup_took(code: &str) {
 }
 
 /// Whether an open popup ([`push_popup_key_handler`](super::push_popup_key_handler))
-/// took the press of the key `code` before the keyboard's holder (a registered
-/// widget, a render surface) heard it. A backend asks once per release, before
-/// it gives the holder the release: a `true` one is not the holder's (#3090).
+/// took the press of the key `code`, and the keyboard's holder (a registered
+/// widget, a render surface) has heard no press of it since. Asking drops the
+/// record.
+///
+/// A backend asks at two places (#3090). Before it gives a holder a release: a
+/// `true` one is not the holder's. And, ignoring the answer, whenever it gives
+/// a holder a press, an auto-repeat included: from then on the holder has heard
+/// the key go down, so the release is its, whoever took the first press.
+///
 /// Always `false` under a host that does not report fresh presses
 /// ([`note_fresh_key_press`]).
 pub fn take_popup_key(code: &str) -> bool {

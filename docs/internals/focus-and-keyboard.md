@@ -1587,12 +1587,17 @@ an earlier step took, or an input method composed with, is not theirs on the
 way up. The element's `onkeyup` is not paired: it hears every release, as a
 browser's `keyup` does.
 
-The press and release of a key go to one receiver where a menu is open: when it
-took a fresh press before the widget or surface that has the keyboard heard it,
-that one is not given the release either (`rinch_core::take_popup_key`, asked
-once per release by both backends; the record is dropped by the next fresh press
-of the key). A key that went down in the holder before the menu opened, and is
-held into the menu, still releases to the holder.
+**A key the menu took is not released to the widget or surface that has the
+keyboard, unless that one was given a press of it since.** The menu notes a
+fresh press it took before the holder heard it; the note goes with the release,
+the next fresh press of the key, and any press, auto-repeat included, given to a
+holder (`rinch_core::take_popup_key`: `focus_registry::offer_key`,
+`offer_key_to_holder`, and rinch-web's `offer_key_to_surface`). So a key held
+past the menu's closing repeats into the surface behind it and is released
+there, and a key that went down in the holder before the menu opened still
+releases to it, whoever took its repeats. Without a note a release goes to
+whoever has the keyboard when it comes, as ever: a holder the focus moved to
+while the key was down hears it.
 
 Steps 0a, 0b and 1 beat the interceptor deliberately (#3062). An accelerator on
 Escape runs before Escape ends a drag because the shell asks the accelerators
