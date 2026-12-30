@@ -108,7 +108,13 @@ impl Peer {
     fn edit(&mut self, f: impl FnOnce(&mut Transaction)) {
         let mut tr = self.state.tr();
         f(&mut tr);
-        self.commit(self.state.apply(tr));
+        // As the editor does, with the steps.
+        let steps = tr.mapping().clone();
+        let next = self.state.apply(tr);
+        self.session
+            .record_local_mapped(&self.schema, &self.state.doc, &next.doc, &steps)
+            .expect("the edit projects");
+        self.state = next;
     }
 
     fn commit(&mut self, next: EditorState) {
@@ -264,6 +270,51 @@ fn a_selection_keeps_its_words_and_its_direction() {
             ends,
             "backwards {backwards}"
         );
+    }
+}
+
+/// `|` is a caret, `[` and `]` the ends of a selection. A peer types or deletes one of
+/// several equal words (#3965).
+#[test]
+fn a_caret_and_a_selection_stay_with_their_own_copy_of_a_repeated_text() {
+    let rows: [(&str, usize, usize, &str, &str); 8] = [
+        // mine, where the peer edits, how much is deleted there, what is typed, mine after
+        ("ha ha|", 0, 0, "ha ", "ha ha ha|"),
+        ("ha ha|", 5, 0, " ha", "ha ha| ha"),
+        ("ha| ha", 0, 0, "ha ", "ha ha| ha"),
+        ("ha ha ha|", 0, 3, "", "ha ha|"),
+        ("ha ha| ha", 0, 3, "", "ha| ha"),
+        ("ha [ha]", 0, 0, "ha ", "ha ha [ha]"),
+        ("[ha] ha", 5, 0, " ha", "[ha] ha ha"),
+        ("ha [ha] ha", 0, 3, "", "[ha] ha"),
+    ];
+    for (mine, at, gone, typed, after) in rows {
+        let text = mine.replace(['|', '[', ']'], "");
+        let ends = |marked: &str| {
+            let from = marked.find(['|', '[']).unwrap();
+            let to = marked.find(']').map_or(from, |to| to - 1);
+            (from + 1, to + 1)
+        };
+        for backwards in [false, true] {
+            let turned = |(from, to)| if backwards { (to, from) } else { (from, to) };
+            let (mut me, mut them) = paragraphs(&[&text]);
+            let (anchor, head) = turned(ends(mine));
+            me.select(anchor, head);
+            them.edit(|tr| {
+                if gone > 0 {
+                    tr.delete(1 + at, 1 + at + gone).unwrap();
+                }
+                if !typed.is_empty() {
+                    tr.set_selection(Selection::cursor(Pos(1 + at)));
+                    tr.insert_text(typed).unwrap();
+                }
+            });
+            me.takes_all_of(&mut them);
+            assert_eq!(me.texts(), [after.replace(['|', '[', ']'], "")]);
+            let now = &me.state.selection;
+            let now = (now.anchor().0, now.head().0);
+            assert_eq!(now, turned(ends(after)), "{mine} -> {after}, {backwards}");
+        }
     }
 }
 

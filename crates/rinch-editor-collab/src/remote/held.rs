@@ -42,6 +42,8 @@ enum Side {
 
 #[derive(Debug)]
 struct HeldEnd {
+    /// The block's text.
+    text: BranchID,
     /// An anchor on the block's text as a whole that outlives the block
     /// ([`anchor_bytes`]).
     block: Vec<u8>,
@@ -60,6 +62,9 @@ impl HeldEnds {
         };
         let (anchor, head) = (state.selection.anchor(), state.selection.head());
         let is_caret = anchor == head;
+        if is_caret && cell_of(&state.doc, head.0).is_some() {
+            return None;
+        }
         if !is_caret {
             index_tables(cdoc, &state.doc, [anchor, head]);
         }
@@ -67,9 +72,7 @@ impl HeldEnds {
             anchor: (!is_caret)
                 .then(|| hold_at(cdoc, &state.doc, anchor))
                 .flatten(),
-            head: (!is_caret || cell_of(&state.doc, head.0).is_none())
-                .then(|| hold_at(cdoc, &state.doc, head))
-                .flatten(),
+            head: hold_at(cdoc, &state.doc, head),
             seen: cdoc.state_vector(),
         })
     }
@@ -81,33 +84,49 @@ impl HeldEnds {
     /// 2. Where a split or a join, as this editor writes them, put that character
     ///    ([`Self::split_off`], [`Self::written_whole`]).
     /// 3. Beside the character after it.
-    /// 4. In its own block, by the text rule, while the first or the last character of the
-    ///    block is still there.
+    /// 4. In its own block, while the first or the last character of that is still there:
+    ///    where the character before it stood, after what a peer wrote in its place, or by
+    ///    the text rule if the CRDT no longer knows.
     ///
     /// `None` when it was not held, or its block is gone, or holds another text, and was not
     /// written again next to where it stood.
+    ///
+    /// `paired` is where the text puts it: if that is in its own block, by the id of the
+    /// block's text, the document is not searched for the block.
     pub(crate) fn caret(
         &self,
-        pos: usize,
+        (pos, paired): (usize, Option<usize>),
         cdoc: &CollabDoc,
         (old, target): (&Node, &Node),
     ) -> Option<usize> {
         let held = self.head.as_ref()?;
         let was = old.resolve(Pos(pos)).ok()?;
         let units = flat_units(was.parent())?;
-        let (at, stood) = cdoc.locate_with_place(target, &held.block)?;
         let end = HeldAt {
             held,
             units: &units,
             offset: was.parent_offset(),
         };
-        if let Some(place) = stood {
-            let start = self.written_whole(&end, was.start(was.depth()), place, cdoc, old, target);
-            return Some(start? + end.offset);
-        }
-        let start = at.pos.0;
+        let own = paired.and_then(|at| {
+            let at = target.resolve(Pos(at)).ok()?;
+            let start = at.start(at.depth());
+            Stored::at(&cdoc.doc.transact(), cdoc, target, start)
+                .filter(|block| AsRef::<Branch>::as_ref(&block.text).id() == held.text)
+        });
+        let block = match own {
+            Some(block) => block,
+            None => {
+                let (at, stood) = cdoc.locate_with_place(target, &held.block)?;
+                if let Some(place) = stood {
+                    let old_start = was.start(was.depth());
+                    let start = self.written_whole(&end, old_start, place, cdoc, old, target);
+                    return Some(start? + end.offset);
+                }
+                Stored::at(&cdoc.doc.transact(), cdoc, target, at.pos.0)?
+            }
+        };
+        let start = block.start;
         let txn = cdoc.doc.transact();
-        let block = Stored::at(&txn, cdoc, target, start)?;
         if units.is_empty() {
             return Some(start);
         }
@@ -124,6 +143,9 @@ impl HeldEnds {
                 // left it is no longer this one.
                 let mut edges = held.edges.iter().flatten();
                 edges.find(|id| block.place_of(&txn, **id).is_some())?;
+                if let Some(at) = held.beside[0].and_then(|id| block.stood_at(&txn, id)) {
+                    return Some(start + at);
+                }
                 let (old_at, new_at) = (was.start(was.depth()) - 1, start - 1);
                 let new = target.resolve(Pos(start)).ok()?;
                 carried_into(was.parent(), new.parent(), old_at, new_at, pos)
@@ -312,22 +334,35 @@ impl Stored {
 
     /// Which character of the text `id` is. `None` when it is deleted, or not of this text.
     fn place_of<T: ReadTxn>(&self, txn: &T, id: ID) -> Option<usize> {
-        let found = StickyIndex::from_id(id, Assoc::After).get_offset(txn)?;
-        let own: &Branch = self.text.as_ref();
-        if found.branch.id() != own.id() {
-            return None;
-        }
+        let index = self.offset_of(txn, id)?;
         // A deleted character answers the place it was at.
-        let there = self.text.sticky_index(txn, found.index, Assoc::After)?;
+        let there = self.text.sticky_index(txn, index, Assoc::After)?;
         if there.id() != Some(&id) {
             return None;
         }
+        Some(self.units_before(index)).filter(|at| *at < self.units.len())
+    }
+
+    /// How many characters of the text stand before `id`, or before where it was deleted.
+    fn stood_at<T: ReadTxn>(&self, txn: &T, id: ID) -> Option<usize> {
+        self.offset_of(txn, id)
+            .map(|index| self.units_before(index))
+    }
+
+    fn offset_of<T: ReadTxn>(&self, txn: &T, id: ID) -> Option<u32> {
+        let found = StickyIndex::from_id(id, Assoc::After).get_offset(txn)?;
+        let own: &Branch = self.text.as_ref();
+        (found.branch.id() == own.id()).then_some(found.index)
+    }
+
+    fn units_before(&self, index: u32) -> usize {
         let mut before = 0;
-        self.units.iter().position(|c| {
-            let here = before == found.index;
+        let is_before = |c: &&char| {
+            let here = before < index;
             before += c.len_utf16() as u32;
             here
-        })
+        };
+        self.units.iter().take_while(is_before).count()
     }
 }
 
@@ -431,6 +466,7 @@ fn hold_at(cdoc: &CollabDoc, doc: &Node, pos: Pos) -> Option<HeldEnd> {
     };
     let offset = at.parent_offset();
     Some(HeldEnd {
+        text: AsRef::<Branch>::as_ref(&text).id(),
         block: anchor_bytes(&text.sticky_index(&txn, 0, Assoc::Before)?, &entries),
         beside: [offset.checked_sub(1).and_then(id), id(offset)],
         edges: [id(0), units.len().checked_sub(1).and_then(id)],
