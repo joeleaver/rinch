@@ -7,9 +7,10 @@
 //! before the allow-list strips the classes, ids and attributes (`type`,
 //! `name`, `data-*`) they name. The matcher is the `selectors` crate, the one
 //! Stylo and css-inline use. Each matched element is marked with
-//! [`MARK`]`="i j"`, the indices of the rules it matched; the allow-list keeps
-//! that attribute (and drops any the document wrote itself), and the view
-//! adds each rule's declarations to the marked elements' `style`
+//! [`MARK`]`="i j"`, the indices of the rules it matched, sealed
+//! ([`seal`](crate::seal)) until the allow-list opens it; the allow-list
+//! drops any mark that is not sealed, which the document wrote itself. The
+//! view adds each rule's declarations to the marked elements' `style`
 //! ([`HtmlView`](crate::HtmlView)).
 //!
 //! Matching costs no pass over a parent's children per element: `A ~ B`
@@ -20,24 +21,18 @@
 //! siblings, and `:nth-child()` & co. count them: quadratic in a sibling
 //! count the document controls.
 
-use std::borrow::Cow;
-use std::fmt;
-
-use cssparser::{Delimiter, ToCss, Token};
-use html5ever::tendril::TendrilSink;
-use html5ever::{Attribute, LocalName as Atom, Namespace, QualName, local_name, ns};
-use precomputed_hash::PrecomputedHash;
-use selectors::attr::{AttrSelectorOperation, CaseSensitivity, NamespaceConstraint};
-use selectors::bloom::BloomFilter;
+use cssparser::{Delimiter, Token};
+use html5ever::{Attribute, LocalName as Atom, QualName, local_name, ns};
+use selectors::SelectorList;
 use selectors::context::{
     MatchingContext, MatchingForInvalidation, MatchingMode, NeedsSelectorFlags, QuirksMode,
     SelectorCaches,
 };
-use selectors::matching::{ElementSelectorFlags, matches_selector_list};
-use selectors::parser::{ParseRelative, SelectorParseErrorKind};
-use selectors::{OpaqueElement, SelectorList};
+use selectors::matching::matches_selector_list;
 
 use crate::depth::{Arena, Id, Kind, Node};
+use crate::matcher::{El, Impl, parse};
+use crate::seal::Seal;
 
 /// The attribute a matched element is marked with: the indices of the rules
 /// it matched, space-separated, so `[data-rinch-user~="2"]` selects rule 2's.
@@ -146,18 +141,21 @@ fn without_important(value: &str) -> &str {
     }
 }
 
-/// `document` with each element that `selectors` match marked ([`MARK`]),
-/// and how many elements each matched. Borrowed when there are no
-/// selectors; otherwise written back as html5ever writes a parsed document
-/// (`<html><head>…<body>…`), with every [`MARK`] the document wrote itself
-/// removed. A selector that does not parse matches nothing. The document's
-/// `<html>`, `<head>` and `<body>` are never marked.
-pub(crate) fn mark<'a>(document: &'a str, selectors: &[String]) -> (Cow<'a, str>, Vec<usize>) {
-    if selectors.is_empty() {
-        return (Cow::Borrowed(document), Vec::new());
-    }
+/// The parsed document `arena` with each element that `selectors` match
+/// marked ([`MARK`]), and how many elements each matched: written back as
+/// html5ever writes a parsed document (`<html><head>…<body>…`), about
+/// `capacity` bytes, the marks sealed with `seal`. A [`MARK`] the
+/// document wrote itself gives way to rinch's on a matched element; any
+/// other is left for the allow-list, which drops every mark not sealed. A
+/// selector that does not parse matches nothing. The document's `<html>`,
+/// `<head>` and `<body>` are never marked.
+pub(crate) fn mark(
+    arena: &Arena,
+    selectors: &[String],
+    seal: &Seal,
+    capacity: usize,
+) -> (String, Vec<usize>) {
     let compiled: Vec<Vec<Part>> = selectors.iter().map(|s| compile(s)).collect();
-    let arena = html5ever::parse_document(Arena::default(), Default::default()).one(document);
     let matched = {
         let nodes = arena.nodes.borrow();
         matching(&nodes, &compiled)
@@ -166,25 +164,23 @@ pub(crate) fn mark<'a>(document: &'a str, selectors: &[String]) -> (Cow<'a, str>
     let mark = QualName::new(None, ns!(), Atom::from(MARK));
     let mut nodes = arena.nodes.borrow_mut();
     for (id, node) in nodes.iter_mut().enumerate() {
-        if let Kind::Element { attrs, .. } = &mut node.kind {
-            attrs.retain(|a| a.name != mark);
-            if !matched[id].is_empty() {
-                for &i in &matched[id] {
-                    counts[i] += 1;
-                }
-                let value: Vec<String> = matched[id].iter().map(usize::to_string).collect();
-                attrs.push(Attribute {
-                    name: mark.clone(),
-                    value: value.join(" ").into(),
-                });
+        if matched[id].is_empty() {
+            continue;
+        }
+        if let Kind::Element { name, attrs, .. } = &mut node.kind {
+            for &i in &matched[id] {
+                counts[i] += 1;
             }
+            let rules: Vec<String> = matched[id].iter().map(usize::to_string).collect();
+            attrs.retain(|a| a.name != mark);
+            attrs.push(Attribute {
+                name: mark.clone(),
+                value: seal.close(&name.local, &rules.join(" ")).into(),
+            });
         }
     }
     drop(nodes);
-    (
-        Cow::Owned(crate::depth::write(&arena, document.len())),
-        counts,
-    )
+    (crate::depth::write(arena, capacity), counts)
 }
 
 /// One selector of a rule's list, ready to match.
@@ -329,328 +325,21 @@ fn matching(nodes: &[Node], rules: &[Vec<Part>]) -> Vec<Vec<usize>> {
     out
 }
 
-fn parse(selector: &str) -> Result<SelectorList<Impl>, String> {
-    let mut parser = cssparser::Parser::new(selector);
-    SelectorList::parse(&SelectorParser, &mut parser, ParseRelative::No)
-        .map_err(|e| format!("{:?}", e.kind))
-}
-
-// ── The `selectors` crate's view of the arena ──────────────────────────────
-
-/// A name (tag, attribute, class, id) as the `selectors` crate needs it.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-struct Name(Atom);
-
-impl From<&str> for Name {
-    fn from(s: &str) -> Self {
-        Self(Atom::from(s))
-    }
-}
-
-impl ToCss for Name {
-    fn to_css<W: fmt::Write>(&self, dest: &mut W) -> fmt::Result {
-        dest.write_str(&self.0)
-    }
-}
-
-impl PrecomputedHash for Name {
-    fn precomputed_hash(&self) -> u32 {
-        self.0.precomputed_hash()
-    }
-}
-
-/// An attribute value in a selector.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Value(String);
-
-impl From<&str> for Value {
-    fn from(s: &str) -> Self {
-        Self(s.to_owned())
-    }
-}
-
-impl AsRef<str> for Value {
-    fn as_ref(&self) -> &str {
-        &self.0
-    }
-}
-
-impl ToCss for Value {
-    fn to_css<W: fmt::Write>(&self, dest: &mut W) -> fmt::Result {
-        cssparser::serialize_string(&self.0, dest)
-    }
-}
-
-/// No pseudo-class beyond the structural ones the crate knows itself.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum PseudoClass {}
-
-impl ToCss for PseudoClass {
-    fn to_css<W: fmt::Write>(&self, _dest: &mut W) -> fmt::Result {
-        match *self {}
-    }
-}
-
-impl selectors::parser::NonTSPseudoClass for PseudoClass {
-    fn is_active_or_hover(&self) -> bool {
-        match *self {}
-    }
-    fn is_user_action_state(&self) -> bool {
-        match *self {}
-    }
-}
-
-/// No pseudo-element: a document's elements are what is left out.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum PseudoElement {}
-
-impl ToCss for PseudoElement {
-    fn to_css<W: fmt::Write>(&self, _dest: &mut W) -> fmt::Result {
-        match *self {}
-    }
-}
-
-impl selectors::parser::PseudoElement for PseudoElement {}
-
-#[derive(Debug, Clone)]
-struct Impl;
-
-impl selectors::SelectorImpl for Impl {
-    type ExtraMatchingData<'a> = std::marker::PhantomData<&'a ()>;
-    type AttrValue = Value;
-    type Identifier = Name;
-    type LocalName = Name;
-    type NamespaceUrl = Namespace;
-    type NamespacePrefix = Name;
-    type BorrowedNamespaceUrl = Namespace;
-    type BorrowedLocalName = Name;
-    type NonTSPseudoClass = PseudoClass;
-    type PseudoElement = PseudoElement;
-}
-
-struct SelectorParser;
-
-impl<'i> selectors::Parser<'i> for SelectorParser {
-    type Impl = Impl;
-    type Error = SelectorParseErrorKind;
-}
-
-/// An element of the arena.
-#[derive(Clone, Copy)]
-struct El<'a> {
-    nodes: &'a [Node],
-    index: &'a [usize],
-    id: Id,
-}
-
-impl fmt::Debug for El<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "El({})", self.id)
-    }
-}
-
-impl<'a> El<'a> {
-    fn at(&self, id: Id) -> Option<Self> {
-        matches!(self.nodes[id].kind, Kind::Element { .. }).then_some(Self { id, ..*self })
-    }
-
-    fn name(&self) -> &'a html5ever::QualName {
-        match &self.nodes[self.id].kind {
-            Kind::Element { name, .. } => name,
-            _ => unreachable!("an El is an element"),
-        }
-    }
-
-    fn attr(&self, local: &Atom) -> Option<&'a str> {
-        match &self.nodes[self.id].kind {
-            Kind::Element { attrs, .. } => attrs
-                .iter()
-                .find(|a| a.name.ns == ns!() && a.name.local == *local)
-                .map(|a| a.value.as_ref()),
-            _ => None,
-        }
-    }
-
-    fn siblings(&self) -> &'a [Id] {
-        match self.nodes[self.id].parent {
-            Some(p) => &self.nodes[p].children,
-            None => &[],
-        }
-    }
-}
-
-impl selectors::Element for El<'_> {
-    type Impl = Impl;
-
-    fn opaque(&self) -> OpaqueElement {
-        OpaqueElement::new(&self.nodes[self.id])
-    }
-
-    fn parent_element(&self) -> Option<Self> {
-        self.at(self.nodes[self.id].parent?)
-    }
-
-    fn parent_node_is_shadow_root(&self) -> bool {
-        false
-    }
-
-    fn containing_shadow_host(&self) -> Option<Self> {
-        None
-    }
-
-    fn is_pseudo_element(&self) -> bool {
-        false
-    }
-
-    fn prev_sibling_element(&self) -> Option<Self> {
-        #[cfg(test)]
-        tests::SIBLING_STEPS.with(|s| s.set(s.get() + 1));
-        let at = self.index[self.id];
-        self.siblings()[..at].iter().rev().find_map(|&s| self.at(s))
-    }
-
-    fn next_sibling_element(&self) -> Option<Self> {
-        let at = self.index[self.id];
-        self.siblings()
-            .get(at + 1..)?
-            .iter()
-            .find_map(|&s| self.at(s))
-    }
-
-    fn first_element_child(&self) -> Option<Self> {
-        self.nodes[self.id]
-            .children
-            .iter()
-            .find_map(|&c| self.at(c))
-    }
-
-    fn is_html_element_in_html_document(&self) -> bool {
-        self.name().ns == ns!(html)
-    }
-
-    fn has_local_name(&self, name: &Name) -> bool {
-        self.name().local == name.0
-    }
-
-    fn has_namespace(&self, ns: &Namespace) -> bool {
-        self.name().ns == *ns
-    }
-
-    fn is_same_type(&self, other: &Self) -> bool {
-        self.name() == other.name()
-    }
-
-    fn attr_matches(
-        &self,
-        ns: &NamespaceConstraint<&Namespace>,
-        local: &Name,
-        operation: &AttrSelectorOperation<&Value>,
-    ) -> bool {
-        let Kind::Element { attrs, .. } = &self.nodes[self.id].kind else {
-            return false;
-        };
-        attrs.iter().any(|a| {
-            a.name.local == local.0
-                && match ns {
-                    NamespaceConstraint::Any => true,
-                    NamespaceConstraint::Specific(ns) => a.name.ns == **ns,
-                }
-                && operation.eval_str(&a.value)
-        })
-    }
-
-    fn match_non_ts_pseudo_class(
-        &self,
-        pseudo: &PseudoClass,
-        _context: &mut MatchingContext<'_, Impl>,
-    ) -> bool {
-        match *pseudo {}
-    }
-
-    fn match_pseudo_element(
-        &self,
-        pseudo: &PseudoElement,
-        _context: &mut MatchingContext<'_, Impl>,
-    ) -> bool {
-        match *pseudo {}
-    }
-
-    fn apply_selector_flags(&self, _flags: ElementSelectorFlags) {}
-
-    fn is_link(&self) -> bool {
-        self.name().ns == ns!(html)
-            && matches!(
-                self.name().local,
-                local_name!("a") | local_name!("area") | local_name!("link")
-            )
-            && self.attr(&local_name!("href")).is_some()
-    }
-
-    fn is_html_slot_element(&self) -> bool {
-        false
-    }
-
-    fn has_id(&self, id: &Name, case: CaseSensitivity) -> bool {
-        self.attr(&local_name!("id"))
-            .is_some_and(|have| case.eq(have.as_bytes(), id.0.as_bytes()))
-    }
-
-    fn has_class(&self, name: &Name, case: CaseSensitivity) -> bool {
-        self.attr(&local_name!("class")).is_some_and(|classes| {
-            classes
-                .split_ascii_whitespace()
-                .any(|c| case.eq(c.as_bytes(), name.0.as_bytes()))
-        })
-    }
-
-    fn has_custom_state(&self, _name: &Name) -> bool {
-        false
-    }
-
-    fn imported_part(&self, _name: &Name) -> Option<Name> {
-        None
-    }
-
-    fn is_part(&self, _name: &Name) -> bool {
-        false
-    }
-
-    fn is_empty(&self) -> bool {
-        self.nodes[self.id]
-            .children
-            .iter()
-            .all(|&c| match &self.nodes[c].kind {
-                Kind::Element { .. } => false,
-                Kind::Text(t) => t.is_empty(),
-                _ => true,
-            })
-    }
-
-    fn is_root(&self) -> bool {
-        self.nodes[self.id]
-            .parent
-            .is_some_and(|p| matches!(self.nodes[p].kind, Kind::Document))
-    }
-
-    fn add_element_unique_hashes(&self, _filter: &mut BloomFilter) -> bool {
-        false
-    }
-}
-
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::cell::Cell;
 
-    use super::{MARK, mark, rules};
+    use super::{MARK, Seal, mark, rules};
 
     thread_local! {
         /// Calls of `prev_sibling_element`: the walk back over siblings.
-        pub(super) static SIBLING_STEPS: Cell<usize> = const { Cell::new(0) };
+        pub(crate) static SIBLING_STEPS: Cell<usize> = const { Cell::new(0) };
     }
 
     fn steps(doc: &str, selector: &str) -> (usize, usize) {
         SIBLING_STEPS.with(|s| s.set(0));
-        let (out, counts) = mark(doc, &[selector.to_owned()]);
+        let arena = crate::parse::read(doc, crate::parse::As::Document).arena;
+        let (out, counts) = mark(&arena, &[selector.to_owned()], &Seal::of(doc), 0);
         assert!(out.contains(MARK));
         (counts[0], SIBLING_STEPS.with(Cell::get))
     }

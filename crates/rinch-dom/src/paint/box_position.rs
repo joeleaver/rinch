@@ -166,6 +166,9 @@ fn body_transform_in(tree: &NodeTree, scale: f64, frame: Frame) -> Affine {
 /// `(0, 0)` for it. `a_fixed_inline_block_keeps_its_viewport_origin` pins the
 /// outcome, so if that ever stops being true the exemption gets added here
 /// rather than discovered in the wild.
+///
+/// Inlined: it runs once for every box of an ancestor chain.
+#[inline(always)]
 pub(super) fn painted_origin_step(
     tree: &NodeTree,
     node: &Node,

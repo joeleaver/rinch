@@ -33,10 +33,15 @@
 //!   them as presentational hints, as a browser does (`rinch-dom`'s
 //!   `legacy_hints`).
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::sync::Arc;
 
 pub use crate::allow::{AllowList, CARRIED};
+use crate::depth::{cap, fits, flat_row, in_blocks};
+use crate::parse::{As, read};
+use crate::seal::Seal;
+use crate::user_sheet::MARK;
 
 /// Decides a picture's source: `Some` with the source to load (the same, or
 /// rewritten, such as a `cid:` reference turned into a `data:` URL), `None`
@@ -171,19 +176,35 @@ pub fn clean_at(document: &str, policy: &Policy, width: f32) -> Cleaned {
 }
 
 fn clean_inner(document: &str, policy: &Policy, width: Option<f32>) -> Cleaned {
-    let document = crate::depth::cap(document);
     let user_selectors: Vec<String> = crate::user_sheet::rules(&policy.user_css)
         .into_iter()
         .map(|r| r.selector)
         .collect();
-    let (document, user_matches) = crate::user_sheet::mark(&document, &user_selectors);
-    let resolved = crate::media::resolve(&document, width);
-    let inlined = inline_sheets(&resolved);
-    let document = inlined.as_str();
+    let mut seal = None;
+    let mut user_matches = Vec::new();
+    let mut document = Cow::Borrowed(document);
+    if !user_selectors.is_empty() {
+        let capped = cap(document, As::Document);
+        let sealed = Seal::of(&capped.text);
+        let (marked, matches) =
+            crate::user_sheet::mark(&capped.arena, &user_selectors, &sealed, capped.text.len());
+        document = Cow::Owned(marked);
+        user_matches = matches;
+        seal = Some(sealed);
+    }
+    // Each step below parses the document again, so each has a cap straight
+    // before it.
+    let resolved = cap(
+        Cow::Owned(crate::media::resolve(&document, width)),
+        As::Document,
+    );
+    let inlined = inline_sheets(&resolved.text);
     let body_style = match policy.allow {
         Some(_) => String::new(),
-        None => body_style(body_tag(document).unwrap_or_default(), policy),
+        None => body_style(body_tag(&inlined).unwrap_or_default(), policy),
     };
+
+    let document = cap(Cow::Owned(inlined), As::Fragment).text;
 
     // ammonia checks the scheme of every URL attribute first; pictures and
     // links get their own rules below, so it lets through what either may.
@@ -193,22 +214,21 @@ fn clean_inner(document: &str, policy: &Policy, width: Option<f32>) -> Cleaned {
 
     let picture = policy.picture.clone();
     let links: Vec<String> = policy.link_schemes.clone();
-    let mark: Vec<&str> = (!user_selectors.is_empty())
-        .then_some(crate::user_sheet::MARK)
-        .into_iter()
-        .collect();
+    let mark: Vec<&str> = seal.iter().map(|_| MARK).collect();
     let mut builder = ammonia::Builder::default();
     builder
         .add_tags(EXTRA_TAGS)
         .add_generic_attributes(LAYOUT_ATTRIBUTES)
-        // The user sheet's marks (`user_sheet::mark` removed any the
-        // document wrote itself); without a sheet the attribute is dropped.
+        // The user sheet's marks: the filter below opens the sealed ones and
+        // drops any the document wrote itself. Without a sheet the attribute
+        // is not kept at all.
         .add_generic_attributes(&mark[..])
         .add_clean_content_tags(["title"])
         .url_schemes(schemes)
         .link_rel(Some("noopener noreferrer"))
         .attribute_filter(
             move |element, attribute, value| match (element, attribute) {
+                (_, MARK) => seal.as_ref()?.open(element, value).map(Into::into),
                 (_, "style") => Some(crate::style::clean_style(value, &picture).into()),
                 ("img", "src") => picture(value).map(Into::into),
                 ("a", "href") => link(value, &links).map(Into::into),
@@ -222,7 +242,7 @@ fn clean_inner(document: &str, policy: &Policy, width: Option<f32>) -> Cleaned {
     if let Some(allow) = &policy.allow {
         allow.narrow(&mut builder, &mark);
     }
-    let html = builder.clean(document).to_string();
+    let html = within_limits(&document, |text| builder.clean(text).to_string());
     let html = match &policy.allow {
         Some(allow) => crate::allow::carry(&html, allow).into_owned(),
         None => html,
@@ -235,8 +255,27 @@ fn clean_inner(document: &str, policy: &Policy, width: Option<f32>) -> Cleaned {
     }
 }
 
+/// `document` cleaned by `clean`, so that what comes out can be parsed within
+/// the limits too: a browser or an app parses it again, and what the cleaning
+/// takes out can change how the rest is read.
+fn within_limits(document: &str, clean: impl Fn(&str) -> String) -> String {
+    let how = As::Fragment;
+    let html = clean(document);
+    if fits(&read(&html, how), how) {
+        return html;
+    }
+    if let Some(simpler) = in_blocks(document, how) {
+        let html = clean(&simpler.text);
+        if fits(&read(&html, how), how) {
+            return html;
+        }
+    }
+    clean(&flat_row(document, how).text)
+}
+
 /// `document` with its `<style>` sheets applied as inline styles. As it was
-/// if the sheets do not parse.
+/// if the sheets do not parse, or if it would come out many times its size:
+/// a rule is copied onto every element it matches.
 fn inline_sheets(document: &str) -> String {
     let inliner = css_inline::CSSInliner::options()
         .keep_style_tags(false)
@@ -244,9 +283,34 @@ fn inline_sheets(document: &str) -> String {
         .keep_at_rules(false)
         .load_remote_stylesheets(false)
         .build();
-    inliner
-        .inline(document)
-        .unwrap_or_else(|_| document.to_owned())
+    let mut out = AtMost {
+        written: Vec::with_capacity(document.len()),
+        most: (16 << 20) + 8 * document.len(),
+    };
+    match inliner.inline_to(document, &mut out) {
+        Ok(()) => String::from_utf8(out.written).unwrap_or_else(|_| document.to_owned()),
+        Err(_) => document.to_owned(),
+    }
+}
+
+/// Takes what is written, up to `most` bytes.
+struct AtMost {
+    written: Vec<u8>,
+    most: usize,
+}
+
+impl std::io::Write for AtMost {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if self.written.len() + bytes.len() > self.most {
+            return Err(std::io::ErrorKind::FileTooLarge.into());
+        }
+        self.written.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 /// A link's `href`, if its scheme is allowed (a relative link has none and
