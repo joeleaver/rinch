@@ -524,7 +524,7 @@ for a direct `dispatch_dismiss` such as Android Back, even one made from inside
 an Escape's scan; a menu offers it to its `on_key` hook this way, #3442); `push_key_handler(owner: &NodeHandle, on_key:
 |&KeyEventData| -> bool, on_focus_leave: || ())` (in `rinch_core` and the
 `rinch` prelude, #434) hears **every key press** (never a release), ahead of the
-Escape scan, from `dispatch_popup_key` (step 4 of "The key handler order") —
+Escape scan, from `offer_popup_key` (step 4 of "The key handler order") —
 so both backends, no backend branch; a consumed key is `preventDefault`ed on the web. **Focus is part of the
 contract** (the review of #1165, where an open `Select` ate every key in the
 document — a field focused by a "/" shortcut got none, Enter there committed the
@@ -927,7 +927,7 @@ register_focus_target(
   LIFO, per document (`doc_matches`: only two differing `Some` keys are
   refused, so a backend that marks none — rinch-web — reaches every handler),
   owner-checked at dispatch, dispatched from inside
-  `dispatch_popup_key` for an Escape *press*, after the interceptor and the
+  `offer_popup_key` for an Escape *press*, after the interceptor and the
   focused element's handlers (so both backends get it with no edit;
   `dispatch_keyboard_event` is the interceptor then `dispatch_popup_key`). `Modal`/`Drawer`/`Popover`'s
   `close_on_escape` rides it, and so does the **DOM menu bar**, which is the
@@ -1066,7 +1066,7 @@ register_focus_target(
   top with no precedence special case anywhere. A dismiss handler is an
   `Fn() -> bool` and closing the popup needs `&mut RinchApp`, so the handler
   only sets a flag and consumes; `handle_key_down` drains it the moment
-  `dispatch_popup_key` returns — the `PendingFocusWork` shape. On that path
+  `offer_popup_key` returns — the `PendingFocusWork` shape. On that path
   the flag cannot be left set: only a handler that returns `true` sets it, and
   `true` is exactly when the drain site runs. That holds for the Escape path,
   not for the flag as such — `dispatch_dismiss` is public and a shell calling it
@@ -1576,7 +1576,7 @@ offered in this order, and the first party that consumes it ends the walk:
 | 1 | Escape ending an element drag (a pending one too), then an open text context menu (#813), then an open `<select>` list. Each of the popups takes every key while open. | `cancel_active_dnd`, `handle_text_menu_key`, `handle_select_key` |
 | 2 | The keyboard interceptor (`set_keyboard_interceptor`). | `events::dispatch_key_interceptor` |
 | 3 | The target phase: the focused editor's `EditorHandle::on_key`, a node view's `on_key`, or the focused element's `onkeydown` and then its ancestors'. | `offer_key`, `offer_node_view_key`, `offer_element_key` |
-| 4 | The open popups' key entries (`push_key_handler`; an open `DropdownMenu` or `ContextMenu`, `push_popup_key_handler`, #3090), then for Escape the dismiss stack. A key a menu keeps for its default (`PopupKeyAnswer::KeepForDefault`: Enter on its focused item) skips the app-wide listeners of step 5 only. | `events::offer_popup_key` |
+| 4 | The open popups' key entries (`push_key_handler`; an open `DropdownMenu` or `ContextMenu`, `push_popup_key_handler`, #3090), then for Escape the dismiss stack. A key a menu keeps for its default (`PopupKeyAnswer::KeepForDefault`: Enter on its focused item) skips the app-wide listeners of step 5 only. **A registered widget or render surface that has the keyboard inside the menu's panel is asked here, before the menu, instead of in step 5** (`key_holder_is_inside`; not for Escape). | `events::offer_popup_key` |
 | 5 | By the focus arbiter. Editor: the app-wide listeners (`on_app_key`), then its Tab handling and keymap (only while the editor still holds the keyboard). Surface: its `set_key_handler` claim, then the app-wide listeners. Input / Node / nothing: a registered widget's `FocusEntry::on_key` (#147), then the app-wide listeners. | `offer_app_key` |
 | 6 | Rinch's defaults: the field's editing, Tab, activation, `onsubmit`, the DevTools keys, the context-menu keys (#3342; for the editor, in its step-5 arm, after the app-wide listeners and before its keymap, which binds neither key). | `handle_unclaimed_key_fallback`, `keyboard_context_menu` |
 
@@ -1586,6 +1586,13 @@ they were offered its press (`dispatch_app_key`'s `PRESSED` record), so a key
 an earlier step took, or an input method composed with, is not theirs on the
 way up. The element's `onkeyup` is not paired: it hears every release, as a
 browser's `keyup` does.
+
+The press and release of a key go to one receiver where a menu is open: when it
+took a fresh press before the widget or surface that has the keyboard heard it,
+that one is not given the release either (`rinch_core::take_popup_key`, asked
+once per release by both backends; the record is dropped by the next fresh press
+of the key). A key that went down in the holder before the menu opened, and is
+held into the menu, still releases to the holder.
 
 Steps 0a, 0b and 1 beat the interceptor deliberately (#3062). An accelerator on
 Escape runs before Escape ends a drag because the shell asks the accelerators
@@ -1604,7 +1611,7 @@ page has taken it, and Chrome runs no default for it.
 |---|---|
 | `window`, capture (`ensure_window_key_capture`) | A surface's raw input handler (`rinch::raw_input::web::route_key`, #3893; an exclusive key is `preventDefault`ed and stopped, its release too), the menu bar's chords (`menu_bar::dispatch_menu_chord`), then Escape ending an element drag (`preventDefault` only, so every later rinch listener backs off), then the interceptor. |
 | `document`, capture (`editor_input`, only for a key on the capture textarea) | A node view's `on_key`, the editor's `on_key`, then the key entries, the dismiss stack and the app-wide listeners (`offer_popup_and_app_keys`, which marks the event so they are not asked twice), then the keymap. |
-| `document`, bubble (`install_key_delegation`) | The element's `onkeydown` and its ancestors', the key entries and the dismiss stack, a focused surface, the app-wide listeners, then the Tab trap, activation and `onsubmit`. |
+| `document`, bubble (`install_key_delegation`) | The element's `onkeydown` and its ancestors', the key entries (a focused surface inside an open menu's panel just before the menu's) and the dismiss stack, a focused surface not asked yet, the app-wide listeners, then the Tab trap, activation and `onsubmit`. |
 
 The web has no step 1 popups: the browser's own `<select>` list and context
 menu take their keys before the page. A page's `window` capture listener added

@@ -15,7 +15,9 @@
 //! or a pointer lock, an open native `<select>` list, the text context menu)
 //! → [`set_keyboard_interceptor`](super::set_keyboard_interceptor) → the
 //! focused editor's / node view's `on_key` → the focused element's `onkeydown`
-//! and its ancestors' → open popups' [key entries](super::push_key_handler) →
+//! and its ancestors' → open popups' [key entries](super::push_key_handler)
+//! ([an open menu's](super::push_popup_key_handler) too, after a widget or
+//! surface that has the keyboard inside it) →
 //! the [dismiss stack](super::push_dismiss_handler) → a focused registered
 //! widget's `FocusEntry::on_key` (desktop) → a focused render surface's own
 //! claim (`RenderSurfaceHandle::set_key_handler`) → **these listeners** →
@@ -106,6 +108,37 @@ thread_local! {
     static NEXT_ID: Cell<u64> = const { Cell::new(1) };
     /// The newest fresh key press: how many there have been, and its code.
     static LAST_FRESH: RefCell<Option<(u64, String)>> = const { RefCell::new(None) };
+    /// The count of the fresh press the popups were last offered.
+    static OFFERED_FRESH: Cell<u64> = const { Cell::new(0) };
+    /// Physical codes whose fresh press an open popup took before the
+    /// keyboard's holder heard it ([`take_popup_key`]).
+    static POPUP_TOOK: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Whether the popups are being offered the newest fresh press, and `code` is
+/// its: `true` once for it, `false` for its auto-repeats.
+pub(super) fn first_offer_of_fresh_press(code: &str) -> bool {
+    last_fresh_key_press()
+        .is_some_and(|(n, fresh)| fresh == code && OFFERED_FRESH.with(|o| o.replace(n)) != n)
+}
+
+/// An open popup took the fresh press of `code` ahead of the keyboard's holder.
+pub(super) fn note_popup_took(code: &str) {
+    POPUP_TOOK.with(|t| t.borrow_mut().push(code.to_string()));
+}
+
+/// Whether an open popup ([`push_popup_key_handler`](super::push_popup_key_handler))
+/// took the press of the key `code` before the keyboard's holder (a registered
+/// widget, a render surface) heard it. A backend asks once per release, before
+/// it gives the holder the release: a `true` one is not the holder's (#3090).
+/// Always `false` under a host that does not report fresh presses
+/// ([`note_fresh_key_press`]).
+pub fn take_popup_key(code: &str) -> bool {
+    POPUP_TOOK.with(|t| {
+        let mut t = t.borrow_mut();
+        let at = t.iter().position(|c| c == code);
+        at.map(|i| t.swap_remove(i)).is_some()
+    })
 }
 
 /// The newest press [`note_fresh_key_press`] reported, as a running count and
@@ -234,6 +267,7 @@ pub fn note_fresh_key_press(code: &str) {
         let count = l.as_ref().map_or(0, |(n, _)| *n) + 1;
         *l = Some((count, code.to_string()));
     });
+    take_popup_key(code);
     LISTENERS.with_mut(|l| {
         for e in l.iter_mut() {
             e.held.retain(|c| c != code);

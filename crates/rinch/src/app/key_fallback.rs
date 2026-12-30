@@ -4,6 +4,100 @@
 use super::*;
 
 impl RinchApp {
+    /// Whether the node that has the keyboard, a focused render surface's
+    /// included, is `root` or inside it.
+    pub(super) fn key_holder_is_inside(&self, root: &rinch_core::dom::NodeHandle) -> bool {
+        let Some(doc) = self
+            .doc
+            .as_ref()
+            .filter(|_| root.doc_key() == self.doc_key())
+        else {
+            return false;
+        };
+        let tree = &doc.borrow().tree;
+        let mut cur = match self.focus_target {
+            FocusTarget::Node(id) => Some(id),
+            FocusTarget::Surface(surface) => {
+                let surface = surface.to_string();
+                tree.nodes
+                    .iter()
+                    .find(|(_, n)| n.attributes().get("data-render-surface") == Some(&surface))
+                    .map(|(id, _)| id)
+            }
+            _ => None,
+        };
+        while let Some(id) = cur {
+            if id == root.node_id().0 {
+                return true;
+            }
+            cur = tree.get(id).and_then(|n| n.parent);
+        }
+        false
+    }
+
+    /// Offer a press to the keyboard's holder when it answers keys itself: a
+    /// focused render surface, or a registered widget
+    /// ([`Self::offer_registered_node_key`]). Answers whether it consumed.
+    pub(super) fn offer_key_to_holder(
+        &mut self,
+        key: KeyCode,
+        key_str: Option<&String>,
+        text: Option<&String>,
+        modifiers: Modifiers,
+        actions: &mut Vec<AppAction>,
+    ) -> bool {
+        let (ctrl, shift, alt) = (modifiers.primary(), modifiers.shift, modifiers.alt);
+        let FocusTarget::Surface(surface_id) = self.focus_target else {
+            return self.offer_registered_node_key(
+                key,
+                key_str,
+                ctrl,
+                shift,
+                alt,
+                modifiers.meta,
+                actions,
+            );
+        };
+        let surface_key_data = crate::render_surface::SurfaceKeyData {
+            key: key_str.cloned().unwrap_or_default(),
+            code: self.code_of(key),
+            ctrl,
+            shift,
+            alt,
+            meta: modifiers.meta,
+        };
+        // KeyDown and text input are always delivered, whatever the key turns
+        // out to be claimed by below: `set_event_handler` is the input path,
+        // and issue #482's claim does not touch it.
+        crate::render_surface::dispatch_surface_event(
+            surface_id,
+            crate::render_surface::SurfaceEvent::KeyDown(surface_key_data.clone()),
+        );
+        if let Some(t) = text
+            && !t.is_empty()
+            && t.chars().all(|c| !c.is_control())
+        {
+            crate::render_surface::dispatch_surface_event(
+                surface_id,
+                crate::render_surface::SurfaceEvent::TextInput(t.clone()),
+            );
+        }
+        // Issue #482: a focused surface used to swallow every key, deafening a
+        // host's own keybindings and rinch's DevTools and Tab handling the
+        // moment a user clicked the canvas. It stops here only for a key the
+        // surface's own `set_key_handler` claims (default: none). A claimed
+        // key is the surface's, release and all (issue #1784): the app-wide
+        // listeners did not hear this press, so its release reaches only one
+        // that heard the key go down before (a repeat of a key held into the
+        // surface).
+        let claimed =
+            crate::render_surface::dispatch_surface_key_event(surface_id, &surface_key_data);
+        if claimed {
+            actions.push(AppAction::RequestRedraw);
+        }
+        claimed
+    }
+
     /// Self-heal a stale `FocusTarget::Node` claim, then give a focused
     /// registered widget (`register_focus_target`'s `on_key`) first refusal on
     /// the key. Runs ahead of the app-wide key listeners (#1784) and of

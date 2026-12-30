@@ -664,5 +664,32 @@ fn an_open_menus_keys_are_not_an_app_listeners() {
     LOG.with(|l| l.borrow_mut().clear());
     assert!(key("Escape"));
     assert_eq!(log(), ["on_close"]);
+
+    // A focused render surface inside the menu's panel comes before the menu,
+    // one outside does not.
+    let surface = rinch::render_surface::create_render_surface();
+    surface.set_key_handler(|k| {
+        LOG.with(|l| l.borrow_mut().push(format!("surface {}", k.key)));
+        true
+    });
+    let canvas = doc().create_element("canvas").unwrap();
+    canvas.set_id(&format!("rinch-surface-{}", surface.id()));
+    rinch::render_surface::mount_render_surface(&surface);
+    rinch::render_surface::set_focused_surface(Some(surface.id()));
+    open.set(true);
+    for (at, want) in [("panel", vec!["surface ArrowDown"]), ("body", vec![])] {
+        let host = if at == "panel" {
+            el(at)
+        } else {
+            doc().body().unwrap()
+        };
+        host.append_child(&canvas).unwrap();
+        LOG.with(|l| l.borrow_mut().clear());
+        assert!(key("ArrowDown"));
+        assert_eq!(log(), want, "{at}");
+    }
+    canvas.remove();
+    rinch::render_surface::set_focused_surface(None);
+    rinch::render_surface::unregister_render_surface(surface.id());
     listener.remove();
 }

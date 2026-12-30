@@ -549,7 +549,10 @@ use for goes on to them, and a closed menu takes nothing. A shortcut of yours
 that opened the menu and is still held picks nothing in it.
 
 A text field keeps its own keys: nothing but Escape is taken while one holds the
-focus.
+focus. So do a rich-text editor, a widget registered with
+`register_focus_target` and a render surface **inside the menu's panel**: they
+have each key first, and the menu what a widget or surface declines. Outside the
+panel they do not keep an open menu from its keys.
 `on_key` is an escape hatch: it is offered each key press the menu would
 answer before the menu acts, and returning `true` consumes the key. That
 includes Escape: with `close_on_escape` on, the menu offers Escape to `on_key`

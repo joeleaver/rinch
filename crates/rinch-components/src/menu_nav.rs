@@ -28,8 +28,10 @@
 //! recently opened one the only one whose items the keys walk, so a menu
 //! opened inside another's panel gets the keys first. Keys are declined while
 //! a text field holds the focus (a filter field in a menu keeps its arrows and
-//! its typing), or an overlay opened over the menu does (`data-trap-focus`), and keys with
+//! its typing) or an editor in the panel does, or while an overlay opened over the menu does (`data-trap-focus`), and keys with
 //! Ctrl, Alt or Meta are never taken. What a menu declines goes on to the app.
+//! A registered widget or a render surface with the keyboard **inside the
+//! panel** is offered each key before the menu; one outside is not.
 //!
 //! Enter, Space and Tab with the focus inside the menu are the menu's too, but
 //! what they do is the backend's default (activate the focused element, move
@@ -256,8 +258,14 @@ fn answer_press(
     if !opts.keyboard_nav || k.ctrl || k.alt || k.meta {
         return PopupKeyAnswer::Pass;
     }
+    // Typing is the default action of a text field and an editor, so the menu
+    // leaves them their keys. (A widget or surface in the panel that answers
+    // keys itself has been asked before this entry.) Of the editors only one in
+    // the panel: a context menu opened over an editor keeps its arrows.
     let focused = root_panel.active_element();
-    if focused.as_ref().is_some_and(takes_text) {
+    if focused.as_ref().is_some_and(|f| {
+        takes_text(f) || (f.get_attribute("data-pm-editor").is_some() && contains(root_panel, f))
+    }) {
         return PopupKeyAnswer::Pass;
     }
     let walks = matches!(k.key.as_str(), "ArrowDown" | "ArrowUp" | "Home" | "End");
@@ -459,6 +467,12 @@ pub(crate) fn arm_menu_keys(
                             // No `OPEN_MENUS` check as the key entry has: the
                             // dismiss stack already asks the innermost open
                             // menu first (LIFO, and DOM nesting, #803).
+                            // An Escape an input method composes with only
+                            // closes: an entry that is here for the hook alone
+                            // leaves it, as the key entry is not offered one.
+                            if close.is_none() && rinch_core::dismiss_key_composing() {
+                                return false;
+                            }
                             if let (Some(hook), Some(k)) = (&hook, rinch_core::dismiss_key())
                                 && hook(&k)
                             {

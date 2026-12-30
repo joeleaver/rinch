@@ -468,8 +468,17 @@ that one is focus-scoped, and a right-click-opened `ContextMenu` has no
 focused element inside it (a keyboard-opened one focuses its first item, #2170).
 The entry is anchored at the panel, not at `DropdownMenu`'s root, which holds
 the target too. `OPEN_MENUS` makes the most recently opened menu the only one
-whose items the keys walk. Keys are declined while a text-taking field holds the
-focus, while a `data-trap-focus` overlay opened over the menu does, and with
+whose items the keys walk.
+
+**Whoever has the keyboard inside the panel comes before the menu** (#3090). One
+that answers keys itself (a registered widget's `FocusEntry::on_key`, a render
+surface's `set_key_handler`) is offered the key by the backend when the scan
+reaches the menu's entry (`offer_popup_key`'s `holder`), and the menu gets what
+it declines. For one whose keys are a default action (a text field, a rich-text
+editor) the menu declines, and the default runs. A widget, surface or editor
+outside the panel does not keep the menu from its keys; a text field does,
+wherever it is. Escape stays the dismiss stack's in every case. Keys are also
+declined while a `data-trap-focus` overlay opened over the menu has the focus, and with
 Ctrl/Alt/Meta. The arrows walk the panel the focus is in (`nearest_panel`), so
 one entry serves the root panel and every flyout.
 
@@ -482,7 +491,7 @@ click). **The shortcut that opened the menu, still held,** repeats into it:
 the app, or a held letter would activate an item by type-ahead. The arrows,
 Home and End do walk on a repeat.
 
- On close the focus returns to the element focused at open when it was
+On close the focus returns to the element focused at open when it was
 left inside the panel. `DropdownMenu` also closes when the focus leaves its
 root or the window loses the keyboard (#799: a no-key `push_key_handler` entry
 whose `on_focus_leave` closes, `MenuKeyOptions::close_on_focus_leave`), so Tab
@@ -494,7 +503,7 @@ past its last item closes it and goes on, as the WAI-ARIA menu button does;
 `answer_press`, so the key entry offers it every key it gets but Escape, which
 belongs to the dismiss stack: the menu's dismiss entry asks the hook itself:
 `rinch_core::dismiss_key()` is the Escape press the dismiss scan is answering
-(set by `dispatch_popup_key` around `dispatch_dismiss`, modifiers included), and
+(set by `offer_popup_key` around `dispatch_dismiss`, modifiers included), and
 the entry consumes without closing when the hook returns `true`. A direct
 `dispatch_dismiss` (a gesture that is not a key) has no key, even when a
 handler makes one from inside an Escape's scan, and the menu closes without
@@ -502,7 +511,8 @@ asking the hook. Asking from inside the entry, rather than
 moving the hook ahead of the dismiss stack, keeps the stack's order: an overlay
 in front of the menu, or an open submenu, still takes Escape before the menu's
 hook is offered it. With `close_on_escape: false` the entry is there for the
-hook alone and never closes. The submenu's own keys
+hook alone and never closes, and it declines an Escape an input method is
+composing with (`dismiss_key_composing`). The submenu's own keys
 (an element `onkeydown`, step 3) are never offered to the hook. Pins:
 `rinch/tests/it/context_menu_escape_hook_3442.rs`, rinch-core's
 `a_dismiss_handler_reads_the_escape_press_it_answers` and

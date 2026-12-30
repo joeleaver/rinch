@@ -911,7 +911,8 @@ order, until one party takes it:
 4. The focused editor's `on_key` (or a node view's), or the focused element's
    `onkeydown` and then its ancestors'.
 5. Open popups' key entries (`push_key_handler`, and an open `DropdownMenu` or
-   `ContextMenu`), then for Escape the dismiss stack.
+   `ContextMenu`), then for Escape the dismiss stack. A surface or widget of
+   step 6 that is inside the open menu's panel comes before the menu.
 6. A focused render surface's `set_key_handler` claim, or (desktop) a
    registered widget's `on_key`.
 7. App-wide listeners (`on_app_key`).
@@ -1060,7 +1061,7 @@ __scope.on_cleanup(move || drop(handle));
   dispatches with no document marked, and the rule is deliberately permissive
   when either side is unmarked, so every handler is reached. The explicit key
   you pass at registration is what carries the distinction where one exists.
-- **Both backends, no branch.** Dispatch lives inside `dispatch_popup_key`,
+- **Both backends, no branch.** Dispatch lives inside `offer_popup_key`,
   which desktop calls after the focused element's key handlers and `rinch-web`
   calls from its document `keydown` listener.
 
@@ -1164,7 +1165,10 @@ let handle = push_popup_key_handler(&panel, move |press: PopupKeyPress| {
 });
 ```
 
-It must itself leave a focused text field its keys. It is not offered keys an
+A [registered widget](#registering-a-focus-target) or a render surface that has
+the keyboard inside `panel` is offered the key first, and the handler what it
+leaves; one outside `panel` is not. The handler must itself leave a focused text
+field or editor its keys. It is not offered keys an
 input method is composing with, and `press.held_since_open` marks the repeats of
 a shortcut that opened the popup and is still held.
 

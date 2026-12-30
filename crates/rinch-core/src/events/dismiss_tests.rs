@@ -554,7 +554,8 @@ fn a_popup_entry_answers_wherever_the_focus_is() {
             _ => PopupKeyAnswer::Pass,
         }
     });
-    let offer = |key: &str, composing| crate::events::offer_popup_key(&press(key), composing);
+    let offer =
+        |key: &str, composing| crate::events::offer_popup_key(&press(key), composing, |_| None);
 
     assert_eq!(offer("ArrowDown", false), PopupKeyAnswer::Consume);
     assert_eq!(offer("Enter", false), PopupKeyAnswer::KeepForDefault);

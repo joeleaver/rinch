@@ -302,11 +302,29 @@ impl RinchApp {
         //    A key an open menu keeps for its default action (Enter on the
         //    focused item) skips the app-wide listeners below (#3090).
         let composing = self.open_text_menu.is_some() || self.ime_composing();
+        //    The registered widget or render surface that has the keyboard is
+        //    asked here, ahead of a popup it is inside; else in step 5.
+        let mut holder_took = None;
         let popup = key_data
             .as_ref()
             .map_or(events::PopupKeyAnswer::Pass, |kd| {
-                events::offer_popup_key(kd, composing)
+                events::offer_popup_key(kd, composing, |root| {
+                    if !self.key_holder_is_inside(root) {
+                        return None;
+                    }
+                    holder_took = Some(self.offer_key_to_holder(
+                        key,
+                        key_str.as_ref(),
+                        text.as_ref(),
+                        modifiers,
+                        actions,
+                    ));
+                    holder_took
+                })
             });
+        if holder_took == Some(true) {
+            return;
+        }
         if popup == events::PopupKeyAnswer::Consume {
             // #671: the open `<select>` popup's dismiss entry can only
             // ask — closing it needs `&mut self`, which a dismiss handler
@@ -394,66 +412,6 @@ impl RinchApp {
                     self.key_down_unused = true;
                 }
             }
-            FocusTarget::Surface(surface_id) => {
-                let surface_key_data = crate::render_surface::SurfaceKeyData {
-                    key: key_str.clone().unwrap_or_default(),
-                    code: code.clone(),
-                    ctrl,
-                    shift,
-                    alt,
-                    meta: modifiers.meta,
-                };
-                // Forward KeyDown + text input to the focused surface.
-                // Always delivered, whatever the key turns out to be
-                // claimed by below — `set_event_handler` is the input
-                // path and issue #482's fix below does not touch it.
-                crate::render_surface::dispatch_surface_event(
-                    surface_id,
-                    crate::render_surface::SurfaceEvent::KeyDown(surface_key_data.clone()),
-                );
-                if let Some(ref t) = text {
-                    if !t.is_empty() && t.chars().all(|c| !c.is_control()) {
-                        crate::render_surface::dispatch_surface_event(
-                            surface_id,
-                            crate::render_surface::SurfaceEvent::TextInput(t.clone()),
-                        );
-                    }
-                }
-                // Issue #482: a focused surface used to swallow every
-                // key unconditionally, deafening a host's own
-                // window-level keybindings (undo, delete, …) and
-                // rinch's own DevTools/inspect/Tab handling the moment
-                // a user clicked the canvas — whether or not the
-                // surface did anything with the key. Now it stops
-                // here only for a key the surface's own
-                // `set_key_handler` claims (default: none); anything
-                // else falls through to exactly the global fallback an
-                // unfocused canvas already gets.
-                if crate::render_surface::dispatch_surface_key_event(surface_id, &surface_key_data)
-                {
-                    // A claimed key is the surface's, release and all
-                    // (issue #1784): the listeners did not hear this press,
-                    // so its release reaches only one that heard the key go
-                    // down before (a repeat of a key held into the surface).
-                    actions.push(AppAction::RequestRedraw);
-                } else if app_key.as_ref().is_some_and(|kd| self.offer_app_key(kd)) {
-                    self.resolve_and_repaint(vp_w, vp_h);
-                    actions.push(AppAction::RequestRedraw);
-                } else {
-                    self.handle_unclaimed_key_fallback(
-                        key,
-                        text.as_ref(),
-                        shift,
-                        ctrl,
-                        alt,
-                        modifiers,
-                        repeat,
-                        vp_w,
-                        vp_h,
-                        actions,
-                    );
-                }
-            }
             // An open native <select> popup took its keys in step 1; a key
             // it did not take, or one with no popup state left, is unused
             // (#3062, `key_down_unused`).
@@ -466,16 +424,22 @@ impl RinchApp {
             // (Enter/Space activate it below; everything else falls
             // through so Tab keeps moving). Falls through to DevTools /
             // Tab navigation / read-only text-selection caret motion.
-            FocusTarget::Input(_) | FocusTarget::None | FocusTarget::Node(_) => {
-                if self.offer_registered_node_key(
-                    key,
-                    key_str.as_ref(),
-                    ctrl,
-                    shift,
-                    alt,
-                    modifiers.meta,
-                    actions,
-                ) {
+            //
+            // A render surface that did not claim the key gets the same
+            // global fallback as an unfocused canvas (#482).
+            FocusTarget::Input(_)
+            | FocusTarget::None
+            | FocusTarget::Node(_)
+            | FocusTarget::Surface(_) => {
+                if holder_took.is_none()
+                    && self.offer_key_to_holder(
+                        key,
+                        key_str.as_ref(),
+                        text.as_ref(),
+                        modifiers,
+                        actions,
+                    )
+                {
                     return;
                 }
                 // The app-wide key listeners (issue #1784), ahead of
@@ -571,13 +535,17 @@ impl RinchApp {
             actions.push(AppAction::RequestRedraw);
         }
 
-        // 2. Then the focus arbiter's holder, again mirroring KeyDown.
+        // 2. Then the focus arbiter's holder, again mirroring KeyDown, unless
+        //    an open menu took the press before it (#3090).
         //    Delivered to whoever holds the claim **at release time**,
         //    browser-style — so a focus change mid-chord can hand a
         //    target a release it never saw pressed. That is the
         //    tradeoff a stateless router makes, and it is why a widget
         //    tracking held keys should treat `on_focus_lost` as
         //    "everything is up".
+        if events::take_popup_key(&code) {
+            return;
+        }
         match self.focus_target {
             FocusTarget::Surface(surface_id) => {
                 crate::render_surface::dispatch_surface_event(

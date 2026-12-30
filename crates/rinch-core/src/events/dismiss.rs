@@ -93,7 +93,12 @@
 //! arrows all the same. Its answer has a third value,
 //! [`PopupKeyAnswer::KeepForDefault`]: the key is the popup's, and what it does
 //! is the backend's own default (Enter on the focused item), so the app-wide
-//! listeners are passed over and the default runs.
+//! listeners are passed over and the default runs. **Whoever has the keyboard
+//! inside the popup comes before it**: a registered widget or a render surface
+//! in the popup's `root` is offered the key first, and the popup what it
+//! leaves; one outside does not keep the popup from its keys. The backend knows
+//! those holders, so the scan has it offer them the key when it reaches the
+//! popup's entry ([`offer_popup_key`](super::offer_popup_key)'s `holder`).
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -114,6 +119,7 @@ type LeaveFn = Rc<dyn Fn()>;
 
 /// What a popup that owns the keyboard says about a key press
 /// ([`push_popup_key_handler`], [`offer_popup_key`](super::offer_popup_key)).
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PopupKeyAnswer {
     /// Not the popup's: the next entry, the dismiss stack, the app-wide
@@ -155,6 +161,7 @@ enum Handler {
     },
     /// Every key press, wherever the focus is.
     Popup {
+        root: NodeHandle,
         on_key: PopupKeyFn,
         /// The newest fresh key press when it was pushed.
         opened_by: Option<(u64, String)>,
@@ -299,8 +306,10 @@ pub fn push_key_handler(
 /// (issue #3090). [`push_key_handler`]'s stage, stack and lifetime rules, with
 /// these differences:
 ///
-/// - it is offered a press whatever is focused, so it must itself leave alone
-///   the keys that belong to a focused text field;
+/// - it is offered a press whatever is focused. A registered widget or a
+///   render surface that has the keyboard inside `root` is asked first; what a
+///   text field or an editor does with a key is a default action, so the
+///   handler must itself leave a focused one its keys;
 /// - it is not offered a key an input method is composing with;
 /// - it answers a [`PopupKeyAnswer`], so it can claim a key and leave its
 ///   effect to the default action;
@@ -319,6 +328,7 @@ pub fn push_popup_key_handler(
         root.doc_key(),
         Some(root.clone()),
         Handler::Popup {
+            root: root.clone(),
             on_key: Rc::new(on_key),
             opened_by: super::app_key::last_fresh_key_press(),
         },
@@ -449,20 +459,48 @@ pub(super) fn scan_dismiss() -> bool {
 /// [`push_popup_key_handler`]), topmost first, until one claims it. Dismiss
 /// entries, and key entries whose owner does not hold the focus, are passed
 /// over; so are the focus-free entries while an input method is `composing`.
-pub(crate) fn dispatch_key_handlers(key: &super::KeyEventData, composing: bool) -> PopupKeyAnswer {
+///
+/// `holder` is [`offer_popup_key`](super::offer_popup_key)'s. It is not asked
+/// for Escape, which is the dismiss stack's.
+pub(crate) fn dispatch_key_handlers(
+    key: &super::KeyEventData,
+    composing: bool,
+    mut holder: impl FnMut(&NodeHandle) -> Option<bool>,
+) -> PopupKeyAnswer {
+    let fresh = super::app_key::first_offer_of_fresh_press(&key.code);
     let answer = Cell::new(PopupKeyAnswer::Pass);
-    scan(true, None, |handler| {
+    let holder_heard = Cell::new(false);
+    let first = |handler: &Handler| match handler {
+        Handler::Popup { root, .. } if !holder_heard.get() && !composing && key.key != "Escape" => {
+            let took = holder(root);
+            holder_heard.set(took.is_some());
+            if took == Some(true) {
+                answer.set(PopupKeyAnswer::Consume);
+            }
+            took
+        }
+        _ => None,
+    };
+    scan_with(true, None, first, |handler| {
         answer.set(match handler {
             Handler::Keys { owner, on_key, .. } if focus_within(owner) && on_key(key) => {
                 PopupKeyAnswer::Consume
             }
-            Handler::Popup { on_key, opened_by } if !composing => on_key(PopupKeyPress {
-                key,
-                held_since_open: opened_by
-                    .as_ref()
-                    .is_some_and(|(_, code)| *code == key.code)
-                    && *opened_by == super::app_key::last_fresh_key_press(),
-            }),
+            Handler::Popup {
+                on_key, opened_by, ..
+            } if !composing => {
+                let answer = on_key(PopupKeyPress {
+                    key,
+                    held_since_open: opened_by
+                        .as_ref()
+                        .is_some_and(|(_, code)| *code == key.code)
+                        && *opened_by == super::app_key::last_fresh_key_press(),
+                });
+                if answer == PopupKeyAnswer::Consume && fresh && !holder_heard.get() {
+                    super::app_key::note_popup_took(&key.code);
+                }
+                answer
+            }
             _ => PopupKeyAnswer::Pass,
         });
         answer.get() != PopupKeyAnswer::Pass
@@ -521,6 +559,18 @@ pub fn notify_window_blurred(doc_key: u64) {
 /// documents skipped, and only entries of one kind (`keys`) asked. `doc`
 /// overrides the dispatching document the entries are matched against.
 fn scan(keys: bool, doc: Option<Option<u64>>, ask: impl Fn(&Handler) -> bool) -> bool {
+    scan_with(keys, doc, |_| None, ask)
+}
+
+/// [`scan`], with `first` called before each entry is asked, outside the
+/// entry's transaction and owner. `Some(true)` consumes. After `Some(false)`
+/// it has run code of the app's, so an entry released since is not asked.
+fn scan_with(
+    keys: bool,
+    doc: Option<Option<u64>>,
+    mut first: impl FnMut(&Handler) -> Option<bool>,
+    ask: impl Fn(&Handler) -> bool,
+) -> bool {
     let caller = doc.unwrap_or_else(current_dispatching_doc);
 
     // Snapshot topmost-first. Cloning the `Rc`s is what lets user code run
@@ -561,7 +611,19 @@ fn scan(keys: bool, doc: Option<Option<u64>>, ask: impl Fn(&Handler) -> bool) ->
     };
 
     let mut consumed = false;
+    let mut recheck = false;
     for (id, owner, handler) in candidates {
+        match first(&handler) {
+            Some(true) => {
+                consumed = true;
+                break;
+            }
+            Some(false) => recheck = true,
+            None => {}
+        }
+        if recheck && !STACK.with(|s| s.iter().any(|e| e.id == id)) {
+            continue;
+        }
         // An earlier handler of this scan may have disposed this one's owner.
         if owner.as_ref().is_some_and(|o| !o.is_alive()) {
             dead.push(id);

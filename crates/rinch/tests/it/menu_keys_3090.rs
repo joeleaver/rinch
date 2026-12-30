@@ -31,7 +31,56 @@ struct Fixture {
     picked: Log,
     /// The keys the menu's `on_key` was offered.
     hook: Log,
+    /// What the widgets and the surfaces heard: "down a", "up a".
+    heard: Log,
+    /// Whether they consume it.
+    claims: Rc<Cell<bool>>,
     s: State,
+}
+
+/// A registered widget (`{id}`) and a render surface (`{id}-surface`) that
+/// answer keys themselves.
+fn key_takers(
+    scope: &mut RenderScope,
+    id: &str,
+    heard: &Log,
+    claims: &Rc<Cell<bool>>,
+) -> NodeHandle {
+    let group = scope.create_element("div");
+    let widget = scope.create_element("div");
+    widget.set_attribute("id", id);
+    widget.set_attribute("tabindex", "0");
+    let (log, c) = (heard.clone(), claims.clone());
+    register_focus_target(
+        &widget,
+        FocusEntry::new()
+            .on_ime(|_| {})
+            .on_key(move |k: &KeyEventData| {
+                let phase = if k.is_down() { "down" } else { "up" };
+                log.borrow_mut().push(format!("{phase} {}", k.key));
+                c.get()
+            }),
+    );
+    let surface = create_render_surface();
+    let log = heard.clone();
+    surface.set_event_handler(move |e| match e {
+        SurfaceEvent::KeyDown(k) => log.borrow_mut().push(format!("down {}", k.key)),
+        SurfaceEvent::KeyUp(k) => log.borrow_mut().push(format!("up {}", k.key)),
+        _ => {}
+    });
+    let c = claims.clone();
+    surface.set_key_handler(move |_| c.get());
+    let canvas = scope.create_element("div");
+    canvas.set_attribute("id", &format!("{id}-surface"));
+    canvas.set_attribute("style", "width: 60px; height: 20px;");
+    let surface = RenderSurface {
+        surface: Some(surface),
+        ..Default::default()
+    };
+    canvas.append_child(&surface.render(scope, &[]));
+    group.append_child(&widget);
+    group.append_child(&canvas);
+    group
 }
 
 fn item(scope: &mut RenderScope, label: &'static str, id: &str, picked: &Log) -> NodeHandle {
@@ -48,11 +97,13 @@ fn item(scope: &mut RenderScope, label: &'static str, id: &str, picked: &Log) ->
     node
 }
 
-/// A menu of Alpha, Beta, More ▸ (Inner, Other) and a text field, beside a
-/// dialog with a button. `m` opens the menu when it is closed (the app's
+/// A menu of Alpha, Beta, More ▸ (Inner, Other), a text field, an editor and
+/// the key takers `in`, beside the key takers `out` and a dialog with a button. `m` opens the menu when it is closed (the app's
 /// shortcut); `takes_all` is whether the app's listener consumes the rest.
 fn mount(takes_all: bool, close_on_escape: bool) -> Fixture {
-    let (app, picked, hook): (Log, Log, Log) = Default::default();
+    let (app, picked, hook, heard): (Log, Log, Log, Log) = Default::default();
+    let claims = Rc::new(Cell::new(true));
+    let (heard_in, claims_in) = (heard.clone(), claims.clone());
     let out = Rc::new(Cell::new(None::<State>));
     let (app_in, picked_in, hook_in, out_in) =
         (app.clone(), picked.clone(), hook.clone(), out.clone());
@@ -97,11 +148,16 @@ fn mount(takes_all: bool, close_on_escape: bool) -> Fixture {
         .render(scope, &inner);
         let field = scope.create_element("input");
         field.set_attribute("id", "field");
+        let handle = rinch::editor::create_editor();
+        let editor = handle.mount(scope);
+        editor.set_attribute("id", "editor");
         let rows = [
             item(scope, "Alpha", "alpha", &picked_in),
             item(scope, "Beta", "beta", &picked_in),
             more,
             field,
+            editor,
+            key_takers(scope, "in", &heard_in, &claims_in),
         ];
         let list = DropdownMenuDropdown.render(scope, &rows);
         let menu = DropdownMenu {
@@ -115,6 +171,7 @@ fn mount(takes_all: bool, close_on_escape: bool) -> Fixture {
             })),
             ..Default::default()
         };
+        root.append_child(&key_takers(scope, "out", &heard_in, &claims_in));
         root.append_child(&menu.render(scope, &[target, list]));
 
         let button = scope.create_element("button");
@@ -135,6 +192,8 @@ fn mount(takes_all: bool, close_on_escape: bool) -> Fixture {
         app,
         picked,
         hook,
+        heard,
+        claims,
         s,
     }
 }
@@ -168,31 +227,32 @@ impl Fixture {
 }
 
 /// The table: with the menu closed the app hears every key; open, only the
-/// ones the menu has no use for; and a text field in the menu keeps none from
-/// the app that it did not before.
+/// ones the menu has no use for; a text field in the menu keeps none from the app
+/// that it did not before; and a widget in it that takes every key has them all.
 #[test]
 fn which_keys_an_app_listener_that_takes_everything_hears() {
     let mut f = mount(true, true);
-    //  key, menu closed, open with the focus on: an item, the trigger, a field
+    //  key, menu closed, open with the focus on: an item, the trigger, a field, a widget
     let table = [
-        ("ArrowDown", true, false, false, true),
-        ("ArrowUp", true, false, false, true),
-        ("Home", true, false, false, true),
-        ("End", true, false, false, true),
-        ("a", true, false, false, true),
-        ("Enter", true, false, false, true),
-        ("Space", true, false, false, true),
-        ("Tab", true, false, false, true),
-        ("Escape", true, false, false, false),
-        ("ArrowLeft", true, true, true, true),
-        ("F5", true, true, true, true),
+        ("ArrowDown", true, false, false, true, false),
+        ("ArrowUp", true, false, false, true, false),
+        ("Home", true, false, false, true, false),
+        ("End", true, false, false, true, false),
+        ("a", true, false, false, true, false),
+        ("Enter", true, false, false, true, false),
+        ("Space", true, false, false, true, false),
+        ("Tab", true, false, false, true, false),
+        ("Escape", true, false, false, false, false),
+        ("ArrowLeft", true, true, true, true, false),
+        ("F5", true, true, true, true, false),
     ];
-    for (key, closed, item, trigger, field) in table {
+    for (key, closed, item, trigger, field, widget) in table {
         for (state, open, focus, want) in [
             ("closed", false, "#trigger", closed),
             ("item", true, "#beta", item),
             ("trigger", true, "#trigger", trigger),
             ("field", true, "#field", field),
+            ("widget", true, "#in", widget),
         ] {
             f.put(open, focus);
             assert_eq!(f.app_hears(key), want, "{key}, {state}");
@@ -241,6 +301,67 @@ fn a_text_field_in_the_menu_keeps_its_typing() {
     assert_eq!(f.t.value("#field").as_deref(), Some("cab"));
     assert_eq!(f.focused(), "field");
     assert!(f.picked.borrow().is_empty());
+
+    // So does a rich-text editor.
+    f.put(true, "#editor");
+    f.t.type_text("ab");
+    f.t.press_key("Home");
+    f.t.type_text("c");
+    assert!(
+        f.t.text("#editor").contains("cab"),
+        "{}",
+        f.t.text("#editor")
+    );
+    assert!(f.picked.borrow().is_empty());
+}
+
+/// Who has the keyboard inside the menu hears a key first, its release too,
+/// and the menu what it leaves; outside the menu it hears nothing of a key the
+/// menu takes, the release included.
+#[test]
+fn a_widget_or_surface_comes_first_only_inside_the_menu() {
+    for surface in [false, true] {
+        let mut f = mount(true, true);
+        let give = |f: &mut Fixture, id: &str| {
+            f.put(false, "#trigger");
+            if id == "in" {
+                f.put(true, "#trigger");
+            }
+            if surface {
+                f.t.click_on(format!("#{id}-surface").as_str());
+            } else {
+                f.t.focus(format!("#{id}").as_str());
+            }
+            f.s.open.set(true);
+            f.t.settle();
+            f.heard.borrow_mut().clear();
+            f.picked.borrow_mut().clear();
+        };
+        let heard = |f: &Fixture| f.heard.borrow_mut().split_off(0);
+
+        give(&mut f, "in");
+        for key in ["ArrowDown", "Home", "a", "Enter"] {
+            assert!(!f.app_hears(key), "{key}, surface {surface}");
+            assert_eq!(heard(&f), [format!("down {key}"), format!("up {key}")]);
+        }
+        assert!(f.picked.borrow().is_empty());
+
+        // Declined, a key is the menu's: offered to the holder once.
+        f.claims.set(false);
+        assert!(!f.app_hears("a"));
+        assert_eq!(heard(&f)[0], "down a");
+        assert!(!f.heard.borrow().contains(&"down a".to_string()));
+        assert_eq!(*f.picked.borrow(), ["Alpha"]);
+        f.claims.set(true);
+
+        give(&mut f, "out");
+        assert!(!f.app_hears("z"), "type-ahead that matches nothing");
+        assert_eq!(heard(&f), [""; 0], "surface {surface}");
+        assert!(!f.app_hears("ArrowDown"));
+        assert_eq!(f.focused(), "alpha");
+        assert_eq!(heard(&f), [""; 0], "surface {surface}");
+        assert!(f.picked.borrow().is_empty());
+    }
 }
 
 /// A dialog opened over the menu has the keyboard.
@@ -296,4 +417,16 @@ fn the_hook_hears_escape_once_before_the_app() {
         assert_eq!(*f.hook.borrow(), ["Escape"]);
         assert_eq!(f.s.open.get(), !close_on_escape);
     }
+
+    // An Escape an input method composes with is not the hook's alone.
+    let mut f = mount(true, false);
+    f.put(true, "#field");
+    let preedit = rinch::platform::PlatformEvent::Ime(rinch::platform::ImeEvent::Preedit {
+        text: "ka".into(),
+        cursor: None,
+    });
+    f.t.app().handle_event(preedit, (800, 600), 1.0);
+    f.hook.borrow_mut().clear();
+    assert!(!f.app_hears("Escape"), "the input method's");
+    assert!(f.hook.borrow().is_empty());
 }

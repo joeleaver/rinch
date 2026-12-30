@@ -236,7 +236,7 @@ pub fn dispatch_keyboard_event(data: &KeyEventData) -> bool {
     // every other handler dispatch (`crate::reactive::batch`).
     crate::reactive::batch(|| {
         dispatch_key_interceptor_unbatched(data)
-            || offer_popup_key_unbatched(data, false) == PopupKeyAnswer::Consume
+            || offer_popup_key(data, false, |_| None) == PopupKeyAnswer::Consume
     })
 }
 
@@ -270,25 +270,7 @@ pub fn dispatch_key_interceptor(data: &KeyEventData) -> bool {
 /// that offers the key to the app-wide listeners next calls
 /// [`offer_popup_key`], which tells that apart.
 pub fn dispatch_popup_key(data: &KeyEventData) -> bool {
-    offer_popup_key(data, false) == PopupKeyAnswer::Consume
-}
-
-/// [`dispatch_popup_key`] with the whole answer, and with `composing`: whether
-/// an input method is composing with the key, which a
-/// [`push_popup_key_handler`](super::push_popup_key_handler) entry is then not
-/// offered. On [`KeepForDefault`](PopupKeyAnswer::KeepForDefault) the backend
-/// skips the app-wide listeners and runs the key's default (#3090).
-///
-/// Both backends call it after the focused element's `onkeydown` chain and
-/// before `on_app_key` and rinch's defaults (the editor's keymap included), the
-/// place a `document` listener has in a browser (issue #3062). That is what
-/// lets a `[[` picker inside a `Modal` take Escape (#1678): the picker's
-/// element handler runs first, and the modal's dismiss entry only sees an
-/// Escape the picker left. Putting the dismiss scan here rather than at each
-/// call site is what lets overlays close on Escape on every backend, and keeps
-/// the question "what beats Escape?" answered in one place.
-pub fn offer_popup_key(data: &KeyEventData, composing: bool) -> PopupKeyAnswer {
-    crate::reactive::batch(|| offer_popup_key_unbatched(data, composing))
+    crate::reactive::batch(|| offer_popup_key(data, false, |_| None) == PopupKeyAnswer::Consume)
 }
 
 fn dispatch_key_interceptor_unbatched(data: &KeyEventData) -> bool {
@@ -300,17 +282,48 @@ fn dispatch_key_interceptor_unbatched(data: &KeyEventData) -> bool {
     }
 }
 
-fn offer_popup_key_unbatched(data: &KeyEventData, composing: bool) -> PopupKeyAnswer {
+/// [`dispatch_popup_key`] with the whole answer, and with what only the backend
+/// knows:
+///
+/// - `composing`: whether an input method is composing with the key, which a
+///   [`push_popup_key_handler`](super::push_popup_key_handler) entry is then
+///   not offered;
+/// - `holder`: given such an entry's root just before the entry is asked, it
+///   offers the key to the registered widget or render surface that has the
+///   keyboard, if that is inside the root, and answers whether it consumed the
+///   key (`None`: nobody inside, nobody asked). So a widget in an open menu
+///   hears its keys before the menu, and one outside does not. It is not called
+///   again once it answered `Some`, nor for Escape, and the backend does not
+///   offer the holder the key a second time.
+///
+/// Each handler runs in a transaction of its own, so what `holder` wrote is in
+/// place when the entry is asked. On
+/// [`KeepForDefault`](PopupKeyAnswer::KeepForDefault) the backend skips the
+/// app-wide listeners and runs the key's default (#3090).
+///
+/// Both backends call it after the focused element's `onkeydown` chain and
+/// before `on_app_key` and rinch's defaults (the editor's keymap included), the
+/// place a `document` listener has in a browser (issue #3062). That is what
+/// lets a `[[` picker inside a `Modal` take Escape (#1678): the picker's
+/// element handler runs first, and the modal's dismiss entry only sees an
+/// Escape the picker left. Putting the dismiss scan here rather than at each
+/// call site is what lets overlays close on Escape on every backend, and keeps
+/// the question "what beats Escape?" answered in one place.
+pub fn offer_popup_key(
+    data: &KeyEventData,
+    composing: bool,
+    holder: impl FnMut(&crate::dom::NodeHandle) -> Option<bool>,
+) -> PopupKeyAnswer {
     if !data.is_down() {
         return PopupKeyAnswer::Pass;
     }
     // An open popup that owns the keyboard (#434) — see `push_key_handler`.
-    let answer = super::dismiss::dispatch_key_handlers(data, composing);
+    let answer = super::dismiss::dispatch_key_handlers(data, composing, holder);
     if answer != PopupKeyAnswer::Pass {
         return answer;
     }
     if data.key == "Escape" {
-        let _key = DismissKeyGuard::set(Some(data.clone()));
+        let _key = DismissKeyGuard::set(Some((data.clone(), composing)));
         if super::dismiss::scan_dismiss() {
             return PopupKeyAnswer::Consume;
         }
@@ -319,17 +332,18 @@ fn offer_popup_key_unbatched(data: &KeyEventData, composing: bool) -> PopupKeyAn
 }
 
 thread_local! {
-    /// The Escape press the dismiss scan is answering ([`dismiss_key`]).
-    static DISMISS_KEY: std::cell::RefCell<Option<KeyEventData>> =
+    /// The Escape press the dismiss scan is answering ([`dismiss_key`]), and
+    /// whether an input method is composing with it.
+    static DISMISS_KEY: std::cell::RefCell<Option<(KeyEventData, bool)>> =
         const { std::cell::RefCell::new(None) };
 }
 
 /// Sets [`DISMISS_KEY`] for one dismiss scan and puts back what was there
 /// (a handler may dispatch a key, or dismiss, itself), unwinding included.
-pub(super) struct DismissKeyGuard(Option<KeyEventData>);
+pub(super) struct DismissKeyGuard(Option<(KeyEventData, bool)>);
 
 impl DismissKeyGuard {
-    pub(super) fn set(key: Option<KeyEventData>) -> Self {
+    pub(super) fn set(key: Option<(KeyEventData, bool)>) -> Self {
         Self(DISMISS_KEY.with(|k| k.replace(key)))
     }
 }
@@ -351,7 +365,14 @@ impl Drop for DismissKeyGuard {
 /// `on_key` is offered Escape this way before its dismiss entry closes it
 /// (issue #3442).
 pub fn dismiss_key() -> Option<KeyEventData> {
-    DISMISS_KEY.with(|k| k.borrow().clone())
+    DISMISS_KEY.with(|k| k.borrow().as_ref().map(|(key, _)| key.clone()))
+}
+
+/// Whether an input method is composing with the [`dismiss_key`]. Such an
+/// Escape still reaches the dismiss stack; an entry that is there only to pass
+/// the key to a hook declines it, as key handlers are not offered one (#3090).
+pub fn dismiss_key_composing() -> bool {
+    DISMISS_KEY.with(|k| k.borrow().as_ref().is_some_and(|(_, c)| *c))
 }
 
 #[cfg(test)]
