@@ -90,6 +90,7 @@ struct NodeTypeInner {
     name: Box<str>,
     spec: NodeSpec,
     content_match: ContentMatch,
+    inline_content: bool,
     is_text: bool,
 }
 
@@ -98,12 +99,20 @@ struct NodeTypeInner {
 pub struct NodeType(Rc<NodeTypeInner>);
 
 impl NodeType {
-    pub(crate) fn new(name: Box<str>, spec: NodeSpec, content_match: ContentMatch) -> Self {
+    /// `inline_content`: whether `content_match` accepts any inline type, which
+    /// only the schema's whole set of types can tell.
+    pub(crate) fn new(
+        name: Box<str>,
+        spec: NodeSpec,
+        content_match: ContentMatch,
+        inline_content: bool,
+    ) -> Self {
         let is_text = &*name == "text";
         NodeType(Rc::new(NodeTypeInner {
             name,
             spec,
             content_match,
+            inline_content,
             is_text,
         }))
     }
@@ -178,6 +187,13 @@ impl NodeType {
     /// (`isBlock && inlineContent`) via "accepts a text child".
     pub fn is_textblock(&self) -> bool {
         self.is_block() && self.0.content_match.accepts("text")
+    }
+
+    /// Whether this type holds inline content of any kind (PM's
+    /// `inlineContent`): a textblock, and also a block of pictures only
+    /// (`image*`), which takes no text.
+    pub(crate) fn has_inline_content(&self) -> bool {
+        self.0.inline_content
     }
 
     /// Whether content in a node of this type may carry `mark` (PM's

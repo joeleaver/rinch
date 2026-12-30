@@ -4,7 +4,7 @@ use crate::command::Command;
 use crate::model::{Attrs, Mark, MarkType, Node};
 use crate::state::Transaction;
 
-use super::queries::{mark_applies, ranges_have_mark, sel_ranges};
+use super::queries::{is_mark_active, mark_applies, ranges_have_mark, sel_ranges};
 use super::{command_tr, marks_at};
 
 // ===================================================================
@@ -15,34 +15,38 @@ use super::{command_tr, marks_at};
 /// subscript, superscript, highlight. For a collapsed cursor this flips the stored
 /// marks (the "click bold then type" path); for a range it adds or removes the
 /// mark across it (remove if the range already has it anywhere — PM's toggle).
-/// Refused where no textblock in the selection allows the mark (a code block);
-/// over a mix, only the blocks that allow it are marked.
+///
+/// Adding asks what the blocks allow: refused where none in the selection allows
+/// the mark (a code block), and over a mix only those that allow it are marked.
+/// Removing asks only what is there, so a mark that an older document has in a
+/// code block can be cleared. It removes every mark of the type, whatever its
+/// attributes (a coloured highlight).
 pub fn toggle_mark(mark_type: &'static str) -> Command {
     command_tr(move |state| {
         let mt = state.schema().mark_type(mark_type)?.clone();
-        if !mark_applies(state, &mt) {
+        let remove = is_mark_active(state, &mt);
+        if !remove && !mark_applies(state, &mt) {
             return None;
         }
         let sel = &state.selection;
         let mut tr = state.tr();
         if sel.is_empty() {
-            let marks = state
-                .stored_marks
-                .clone()
-                .unwrap_or_else(|| marks_at(state, sel.from().0));
-            let mark = Mark::simple(mt.clone());
-            if marks.iter().any(|m| m.typ == mt) {
-                tr.remove_stored_mark(&mark);
+            if remove {
+                let mut marks = state
+                    .stored_marks
+                    .clone()
+                    .unwrap_or_else(|| marks_at(state, sel.from().0));
+                marks.retain(|m| m.typ != mt);
+                tr.set_stored_marks(Some(marks));
             } else {
-                tr.add_stored_mark(mark);
+                tr.add_stored_mark(Mark::simple(mt));
             }
         } else {
             // Mark steps move no position, so every range stays valid.
             let mark = Mark::simple(mt.clone());
-            let remove = ranges_have_mark(state, &mt);
             for (from, to) in sel_ranges(state) {
                 if remove {
-                    tr.remove_mark(from, to, mark.clone()).ok()?;
+                    remove_marks_of_type(&mut tr, &state.doc, from, to, &mt).ok()?;
                 } else {
                     tr.add_mark(from, to, mark.clone()).ok()?;
                 }
@@ -58,11 +62,12 @@ pub fn toggle_link(href: String) -> Command {
     command_tr(move |state| {
         let mt = state.schema().mark_type("link")?.clone();
         let sel = &state.selection;
-        if sel.is_empty() || !mark_applies(state, &mt) {
+        // As in `toggle_mark`: adding asks the blocks, removing does not.
+        let remove = ranges_have_mark(state, &mt);
+        if sel.is_empty() || !(remove || mark_applies(state, &mt)) {
             return None;
         }
         let mut tr = state.tr();
-        let remove = ranges_have_mark(state, &mt);
         for (from, to) in sel_ranges(state) {
             if remove {
                 // Remove every link in the range, regardless of href.

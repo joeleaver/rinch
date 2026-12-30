@@ -3,6 +3,7 @@
 use super::*;
 use crate::command::Command;
 use crate::model::Mark;
+use crate::{MarkSpec, NodeSpec};
 
 #[test]
 fn select_all_spans_the_document() {
@@ -139,7 +140,7 @@ fn toolbar_queries_read_state() {
 }
 
 /// A code block allows no marks: every mark command asks that before it applies
-/// (#3010).
+/// (#3010). Only adding asks: a mark an older document has there can go.
 #[test]
 fn mark_commands_ask_the_parent_whether_it_allows_the_mark() {
     let s = Rc::new(Schema::starter_kit());
@@ -150,7 +151,7 @@ fn mark_commands_ask_the_parent_whether_it_allows_the_mark() {
     let doc = s
         .branch("doc", Fragment::from_children(vec![code, p_of(&s, "cd")]))
         .unwrap();
-    let in_code = state_of(doc, s, 2);
+    let in_code = state_of(doc, s.clone(), 2);
     let mut within_code = in_code.clone();
     within_code.selection = Selection::text(Pos(1), Pos(3));
     let mut mixed = in_code.clone();
@@ -195,5 +196,95 @@ fn mark_commands_ask_the_parent_whether_it_allows_the_mark() {
         assert!(!range_has_mark(&marked.doc, 1, 3, &mt), "{mark} on code");
         assert!(range_has_mark(&marked.doc, 5, 7, &mt), "{mark} on text");
         assert!(is_mark_active(&marked, &mt));
+
+        // Already in the code block: shown, and removed by the same command.
+        let old = Mark::simple(mt.clone());
+        let text = s.text_with_marks("ab", vec![old]).unwrap();
+        let code = s.branch("code_block", Fragment::from_node(text)).unwrap();
+        let doc = s.branch("doc", Fragment::from_node(code)).unwrap();
+        let mut old = state_of(doc, s.clone(), 2);
+        // At a cursor the toggle clears what would be typed, once; a link
+        // command needs a range.
+        if *mark != "link" {
+            assert!(is_mark_active(&old, &mt), "{mark} at a cursor on it");
+            let off = old.run_command(cmd).expect("a cursor on it");
+            assert!(!is_mark_active(&off, &mt), "{mark} still on");
+            assert!(!off.command_applies(cmd), "{mark} back on");
+        }
+        old.selection = Selection::text(Pos(1), Pos(3));
+        assert!(is_mark_active(&old, &mt), "{mark} in a range");
+        assert!(old.command_applies(cmd), "{mark} can go");
+        let off = old.run_command(cmd).expect("a range on it");
+        assert!(!doc_has_mark(&off.doc, mark), "{mark} left behind");
+        assert!(!off.command_applies(cmd), "{mark} added back");
+    }
+
+    // The node asked is the one that holds the inline content, whatever it is:
+    // the document, a table cell, a block that takes pictures only.
+    let node = |name: &str, content: &str| NodeSpec::builder(name).content(content).build();
+    let schema = |root: &str| {
+        Rc::new(
+            Schema::builder()
+                .node("doc", node("doc", root))
+                .node("table", node("table", "table_row+"))
+                .node("table_row", node("table_row", "table_cell+"))
+                .node(
+                    "table_cell",
+                    NodeSpec::builder("table_cell")
+                        .content("text*")
+                        .group("cell")
+                        .build(),
+                )
+                .node("pictures", node("pictures", "image*"))
+                .node("text", NodeSpec::builder("text").inline().build())
+                .node("image", NodeSpec::builder("image").inline().atom().build())
+                .mark("bold", MarkSpec::simple("bold"))
+                .build(),
+        )
+    };
+    let nest = |s: &Schema, names: &[&str], leaf: Node| {
+        names.iter().fold(leaf, |inner, name| {
+            s.branch(name, Fragment::from_node(inner)).unwrap()
+        })
+    };
+    let (text_root, table, pictures) = (schema("text*"), schema("table"), schema("pictures"));
+    let cases = [
+        (
+            "a root that holds text",
+            nest(&text_root, &["doc"], text_root.text("abcd").unwrap()),
+            text_root,
+            Selection::text(Pos(1), Pos(3)),
+        ),
+        (
+            "a cell that holds text",
+            nest(
+                &table,
+                &["table_cell", "table_row", "table", "doc"],
+                table.text("ab").unwrap(),
+            ),
+            table,
+            Selection::cell(Pos(2), Pos(2)),
+        ),
+        (
+            "a picture in a block of pictures",
+            nest(
+                &pictures,
+                &["pictures", "doc"],
+                pictures.branch("image", Fragment::empty()).unwrap(),
+            ),
+            pictures,
+            Selection::Node(crate::selection::NodeSelection {
+                anchor: Pos(1),
+                head: Pos(2),
+            }),
+        ),
+    ];
+    for (what, doc, s, selection) in cases {
+        let mut state = state_of(doc, s, 0);
+        state.selection = selection;
+        let bold = state.run_command(&toggle_mark("bold")).expect(what);
+        assert!(doc_has_mark(&bold.doc, "bold"), "{what}");
+        let plain = bold.run_command(&toggle_mark("bold")).expect(what);
+        assert!(!doc_has_mark(&plain.doc, "bold"), "{what}: off again");
     }
 }
