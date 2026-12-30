@@ -1,4 +1,4 @@
-//! [`shutdown`]: close every peer made before it, on every thread.
+//! [`shutdown()`]: close every peer made before it, on every thread.
 //!
 //! Peers and their async calls have ids from one counter ([`next_id`]), and what
 //! hangs on a peer (channels, senders, remote tracks, their callbacks) knows its
@@ -25,7 +25,7 @@ use std::task::{Poll, Waker};
 
 use crate::next_id;
 
-/// Every id below it was made before the last [`shutdown`].
+/// Every id below it was made before the last [`shutdown()`].
 static BELOW: AtomicU64 = AtomicU64::new(0);
 
 /// The calls that wait in [`or_shut`], by a ticket of their own.
@@ -36,7 +36,7 @@ fn waiting() -> MutexGuard<'static, Option<HashMap<u64, Waker>>> {
 }
 
 /// Whether the peer, or the call on one, with this id was made before a
-/// [`shutdown`].
+/// [`shutdown()`].
 pub(crate) fn is_shut(id: u64) -> bool {
     id < BELOW.load(Ordering::Acquire)
 }
@@ -100,7 +100,7 @@ fn sweep() {
     crate::media::level::sweep_shut();
 }
 
-/// `fut`, or `None` once a [`shutdown`] has ended call `id`, whatever `fut` waits
+/// `fut`, or `None` once a [`shutdown()`] has ended call `id`, whatever `fut` waits
 /// for. `id` is taken when the app makes the call, not at the first poll.
 pub(crate) async fn or_shut<T>(id: u64, fut: impl Future<Output = T>) -> Option<T> {
     /// Off the list when the call finishes or is dropped.

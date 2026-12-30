@@ -4,13 +4,13 @@
 use super::{Boxes, Brush, line_rows, selection_rects_impl};
 use crate::node::InlineLayout;
 
-/// [`selection_rects_for_layout`] over an IFC root's lines, each piece moved
+/// [`selection_rects_for_layout`](super::selection_rects_for_layout) over an IFC root's lines, each piece moved
 /// where its text is drawn by the relative inline elements around it (#1425).
 /// Of its inline boxes only an `<img>` in the range is highlighted
 /// (`Boxes::Text`, #3839):
 /// the range is cut at every relative span's edge inside it and each part is
 /// moved by the offset its first byte is drawn at. The same rects as
-/// [`selection_rects_for_layout`] when nothing in the IFC is relatively
+/// [`selection_rects_for_layout`](super::selection_rects_for_layout) when nothing in the IFC is relatively
 /// positioned.
 pub fn selection_rects_for_inline(
     inline: &InlineLayout,
@@ -23,7 +23,7 @@ pub fn selection_rects_for_inline(
 
 /// [`selection_rects_for_inline`] with its `<img>`s left out: the wash
 /// painted under the text. Each image's stretch is painted over the image,
-/// by the image ([`selected_image_stretch`], #3853), as Chrome 159 paints it.
+/// by the image ([`selected_image_stretch`](super::selected_image_stretch), #3853), as Chrome 159 paints it.
 pub(crate) fn text_selection_rects_for_inline(
     inline: &InlineLayout,
     a: usize,
@@ -71,7 +71,7 @@ fn inline_rects(
     out
 }
 
-/// [`selection_rects_with_boxes`] over an IFC root's lines, moved where the
+/// [`selection_rects_with_boxes`](super::selection_rects_with_boxes) over an IFC root's lines, moved where the
 /// text and boxes are drawn (#1425), as [`selection_rects_for_inline`] moves
 /// the text: the range is cut at each relative span's edge, and each part is
 /// asked with the selected boxes that are drawn at its offset and stand in

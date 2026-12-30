@@ -92,10 +92,10 @@
 //! - **Linux, macOS, Android:** returning from `main` and
 //!   `std::process::exit` both run it.
 //! - **Windows:** returning from `main` runs it; `std::process::exit` may not
-//!   (it ends the process through `ExitProcess`). Call [`shutdown`] first.
+//!   (it ends the process through `ExitProcess`). Call [`shutdown()`] first.
 //! - A process killed outright (SIGKILL, a crash) closes nothing.
 //!
-//! [`shutdown`] does it on demand, on every platform. Local tracks and device
+//! [`shutdown()`] does it on demand, on every platform. Local tracks and device
 //! listeners go on.
 //!
 //! # Without `App::run` (headless)

@@ -15,7 +15,7 @@ use crate::node::{Node, NodeTree, RawNodeId};
 /// Whether `node` is an inline element painted in its **own** entry of a
 /// stacking sequence rather than with its IFC root's in-flow content (#2819):
 /// a flowed (boxless) `display: inline` element that
-/// [`crate::ifc::is_inline_layer`], positioned or a stacking context, whose
+/// `crate::ifc::is_inline_layer`, positioned or a stacking context, whose
 /// entry draws it as one group, its filter applied to all its fragments at
 /// once (#2869).
 ///

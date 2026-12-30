@@ -31,6 +31,7 @@ impl RinchApp {
     /// 1000-pixel surface), which left the surface's last column unpainted
     /// or the buffer stretched by the compositor. The GPU renderer is
     /// configured at the surface's size too.
+    #[cfg(damage_frames)]
     pub(super) fn frame_pixel_size(&self, scale: f64, size: (u32, u32)) -> (u32, u32) {
         match self.surface_size {
             Some(surface) if rinch_platform::to_logical(surface, scale) == size => surface,
