@@ -53,10 +53,16 @@ breakpoints (see below). Given HTML already cleaned instead (`html` and
   `static`/`relative`, `z-index`), no `expression()` or `javascript:`, no
   `behavior`, `-moz-binding`, `cursor` or `pointer-events`, no absurd
   lengths.
-- **Cuts deep nesting**: content nested more than 512 elements deep, as the
-  HTML parser builds it, is left out (mail is a few dozen deep; tens of
-  thousands crash a recursive serializer), and `@media` blocks nested more
-  than 16 deep.
+- **Cuts deep nesting**: elements nested more than 512 deep, as the HTML
+  parser builds it, are taken away and their text kept (mail is a few dozen
+  deep; tens of thousands crash a recursive serializer). `@media` blocks
+  nested more than 16 deep are left out.
+- **Bounds the work**: past a budget that grows with the document's length,
+  formatting that was never closed ends with its paragraph, and if that is
+  not enough the document is kept in plain blocks: its words, links and
+  pictures, without formatting. A document whose style sheets would cost too
+  much is shown without them. No mail people write comes near either, unless
+  it leaves its formatting open thousands of times.
 - **Asks you about every picture.** `Policy::picture` sees each `<img src>`
   and each `url()` in a style (`image-set()` and the other ways to name a
   picture are left out, as the rule would never see them) and answers the source to load (the same, or

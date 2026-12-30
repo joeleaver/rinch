@@ -15,15 +15,23 @@
 //! Enabled in the `rinch` facade by its `html` feature, as `rinch::html`.
 
 mod allow;
-mod bound;
+mod blocks;
+mod chain;
 mod clean;
 mod depth;
+mod feed;
+mod flat;
 mod links;
+mod lookup;
+mod matcher;
 mod media;
+mod parse;
+mod seal;
 mod style;
 mod text;
 mod user_sheet;
 mod view;
+mod work;
 
 pub use clean::{AllowList, CARRIED, Cleaned, PictureRule, Policy, clean, clean_at};
 pub use links::{LinkCheck, TooltipFn, Tooltips, Warning, check as check_link, default_tooltip};
