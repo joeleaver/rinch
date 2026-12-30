@@ -7,27 +7,38 @@
 //! The press selects the word ([`select_word_for_menu`], after the caret rule)
 //! and the browser's `contextmenu` for it, which comes at the press or at the
 //! release depending on the platform, opens the menu ([`handle_contextmenu`]).
-//! Every other right press keeps the browser's menu
+//! Every other right press, one beside the word included, keeps the browser's menu
 //! ([`super::context_menu`]), and an app's `data-oncontextmenu` wins over both.
 //!
 //! The panel sits in a layer over the whole viewport, so that the page sees no
 //! pointer while the menu is open, as under a native one: a press outside
 //! closes it and does nothing else (a right one goes on to what is beneath),
-//! and so does the wheel. Keys are taken ahead of everything else on the page
+//! and so does the wheel. An overlay that holds the editor hears of no press
+//! either ([`press_beneath`]). Keys are taken ahead of everything else on the page
 //! ([`handle_key`]). Whatever ends a menu cycle closes it too: focus moving,
 //! the window losing it, a composition, the editor unmounting.
+//!
+//! **Nothing of the user's is lost or invented.** A row that acts on the word does
+//! so only while the selection is still that word's text. Cut and Copy are the
+//! browser's own commands ([`browser_command`]), so the text is on the system
+//! clipboard before Cut deletes it, on an insecure origin too; Paste inserts only
+//! text the browser really read there ([`paste`]).
 
+use super::capture::capture_target;
+use super::clipboard::copied_html_of;
 use super::context_menu::{after, point_over_editor};
+use super::pointer::text_range;
 use super::*;
 use crate::WebDocument;
+use crate::event_delegation::clipboard::{can_read_system_text, read_system_text};
 use rinch::text_menu::{self as menu, TextEditAction, TextMenuPanel, TextMenuRow, TextSpelling};
 use rinch_core::dom::{DomContent, DomTree, NodeId};
-use rinch_editor_view::Misspelling;
+use rinch_editor_core::serialize::slice_to_text;
 
 /// What the browser's next `contextmenu` is for.
 enum Awaited {
     /// The menu for the word a right press in this editor selected.
-    Word(u64, Misspelling),
+    Word(u64, String),
     /// Nothing: its press was the open menu's.
     Nothing,
 }
@@ -53,14 +64,52 @@ thread_local! {
 const LAYER_STYLE: &str = "position: fixed; inset: 0; z-index: 9999; cursor: default;";
 
 /// A right press at `pos`, after its caret rule and claimed by no app handler:
-/// select the misspelled word there, if there is one, and answer whether its
-/// menu is to be shown rather than the browser's.
-pub(super) fn select_word_for_menu(handle: &EditorHandle, container_nid: u64, pos: Pos) -> bool {
+/// select the misspelled word there, if there is one under the pointer, and
+/// answer whether its menu is to be shown rather than the browser's. `pos` is the
+/// nearest caret position, which blank space beside the word has too, so the
+/// point `at` has to be on the word itself.
+pub(super) fn select_word_for_menu(
+    handle: &EditorHandle,
+    doc: &web_sys::Document,
+    container_nid: u64,
+    pos: Pos,
+    at: (f32, f32),
+) -> bool {
+    let on_word = handle
+        .misspelling_at(pos)
+        .and_then(|m| text_range(handle, doc, m.from, m.to))
+        .is_some_and(|word| covers(&word, at));
+    if !on_word {
+        return false;
+    }
     let Some(word) = handle.select_misspelling(pos) else {
         return false;
     };
-    AWAITED.with(|a| *a.borrow_mut() = Some(Awaited::Word(container_nid, word)));
+    AWAITED.with(|a| *a.borrow_mut() = Some(Awaited::Word(container_nid, word.word)));
     true
+}
+
+/// Whether a box of `range` (a wrapped word has one per line) covers the
+/// viewport point.
+fn covers(range: &web_sys::Range, (x, y): (f32, f32)) -> bool {
+    let (x, y) = (f64::from(x), f64::from(y));
+    range.get_client_rects().is_some_and(|rects| {
+        (0..rects.length())
+            .filter_map(|i| rects.item(i))
+            .any(|r| r.left() <= x && x < r.right() && r.top() <= y && y < r.bottom())
+    })
+}
+
+/// Whether `selection` is exactly the text `word`. What a collaborator's edit
+/// under the open menu, or while the clipboard is read, may have changed; asked
+/// of the text and not of the spellchecker's mark, which an edit elsewhere in the
+/// paragraph takes away until the paragraph is checked again.
+fn is_word(handle: &EditorHandle, selection: &Selection, word: &str) -> bool {
+    matches!(selection, Selection::Text(_))
+        && handle
+            .doc()
+            .slice(selection.from().0, selection.to().0)
+            .is_ok_and(|slice| slice_to_text(&slice) == word)
 }
 
 /// The browser's `contextmenu`: the misspelled word's menu opens at it.
@@ -79,13 +128,13 @@ pub(super) fn handle_contextmenu(event: &web_sys::MouseEvent, doc: &web_sys::Doc
             let (x, y) = (event.client_x() as f32, event.client_y() as f32);
             point_over_editor(doc, x, y, container_nid)
                 && registry::editor_for(container_nid)
-                    .is_some_and(|h| h.selected_misspelling().as_ref() == Some(&word))
-                && open(doc, container_nid, word.word, (x, y)).is_some()
+                    .is_some_and(|h| is_word(&h, &h.selection(), &word))
+                && open(doc, container_nid, word, (x, y)).is_some()
         }
     }
 }
 
-fn is_open() -> bool {
+pub(crate) fn is_open() -> bool {
     OPEN.with(|o| o.borrow().is_some())
 }
 
@@ -105,8 +154,9 @@ fn open(doc: &web_sys::Document, container_nid: u64, word: String, at: (f32, f32
     let mut panel =
         TextMenuPanel::build(&mut *d, layer, rinch_editor_core::keymap::host_is_macos());
     // A marked word is in an editor that takes edits, and is selected: every
-    // edit row applies.
-    let items = panel.show(&mut *d, at, |_| true, Some(&spelling));
+    // edit row applies, but the page may have no way to read the clipboard.
+    let applies = |action| action != TextEditAction::Paste || can_read_system_text();
+    let items = panel.show(&mut *d, at, applies, Some(&spelling));
     let panel = NodeId(panel.panel_id);
     let size = node_by_nid(panel.0)?
         .dyn_into::<web_sys::Element>()
@@ -187,11 +237,37 @@ fn hit(open: &OpenMenu, event: &web_sys::Event) -> Hit {
     Hit::Outside
 }
 
-/// A `mousedown` while the menu is open: on a row it runs it, outside it closes
-/// the menu. Answers whether the press is the menu's; a right press outside is
+/// What a `pointerdown` while the menu is open lands on for the rest of the page:
+/// nothing (the press is the menu's, or only closes it), except that a right press
+/// outside the menu is one on what is beneath.
+pub(crate) fn press_beneath(event: &web_sys::PointerEvent) -> Option<web_sys::Element> {
+    let layer = OPEN.with(|o| {
+        let o = o.borrow();
+        let open = o.as_ref()?;
+        let outside = is_context_press(event) && matches!(hit(open, event), Hit::Outside);
+        outside.then_some(open.layer)
+    })?;
+    let layer = node_by_nid(layer.0)?;
+    layer
+        .owner_document()?
+        .elements_from_point(event.client_x() as f32, event.client_y() as f32)
+        .iter()
+        .filter_map(|v| v.dyn_into::<web_sys::Element>().ok())
+        .find(|el| !layer.contains(Some(el)) && !el.has_attribute("data-pm-capture"))
+}
+
+/// A `mousedown` while the menu is open: on an enabled row it runs it, outside it
+/// closes the menu. Answers whether the press is the menu's; a right press outside is
 /// not, and opens the menu of what is beneath.
 pub(super) fn handle_press(event: &web_sys::MouseEvent) -> bool {
-    let Some(hit) = OPEN.with(|o| o.borrow().as_ref().map(|open| hit(open, event))) else {
+    let Some(hit) = OPEN.with(|o| {
+        let o = o.borrow();
+        let open = o.as_ref()?;
+        Some(match hit(open, event) {
+            Hit::Item(row) if !open.items[row].enabled => Hit::Panel,
+            hit => hit,
+        })
+    }) else {
         return false;
     };
     let context = is_context_press(event);
@@ -275,25 +351,19 @@ fn run(row: usize) {
         return;
     };
     // The word may have gone, or the selection moved, under the open menu (a
-    // collaborator's edit): then there is nothing to correct.
-    let word_is_there =
-        || handle.selected_misspelling().map(|m| m.word).as_ref() == Some(&open.spelling.word);
+    // collaborator's edit): then there is nothing to act on.
+    let word = open.spelling.word;
+    let word_is_there = || is_word(&handle, &handle.selection(), &word);
     match open.items[row].action {
         TextEditAction::Suggestion(i) if word_is_there() => {
             handle.insert_text(&open.spelling.suggestions[i]);
         }
         TextEditAction::AddToDictionary => {
-            rinch::spellcheck::runtime::add_to_dictionary(&open.spelling.word);
+            rinch::spellcheck::runtime::add_to_dictionary(&word);
         }
-        TextEditAction::Cut => {
-            if copy(&handle) {
-                handle.command("deleteSelection");
-            }
-        }
-        TextEditAction::Copy => {
-            copy(&handle);
-        }
-        TextEditAction::Paste => paste(handle),
+        TextEditAction::Cut if word_is_there() => browser_command("cut", open.container_nid),
+        TextEditAction::Copy if word_is_there() => browser_command("copy", open.container_nid),
+        TextEditAction::Paste if word_is_there() => paste(handle, open.container_nid, word),
         TextEditAction::SelectAll => {
             handle.command("selectAll");
         }
@@ -302,41 +372,51 @@ fn run(row: usize) {
     refresh_caret();
 }
 
-// `rinch-clipboard` is a dependency on wasm only; the host builds this crate
-// just to check it.
-#[cfg(not(target_arch = "wasm32"))]
-fn copy(_: &EditorHandle) -> bool {
-    false
+/// Cut or copy as the browser's own menu does: `execCommand` fires the event at
+/// the capture textarea, whose listeners (`clipboard::on_cut`, `on_copy`) hand it
+/// the selection and only then delete. It needs the press or key being handled,
+/// but no secure origin; a browser that refuses fires no event, so nothing is
+/// copied and nothing deleted (measured in Chrome 159 and Firefox 162). Not the
+/// async clipboard API, whose answer comes after the text may have changed.
+fn browser_command(name: &str, container_nid: u64) {
+    let Some(ta) = capture_target() else {
+        return;
+    };
+    let Some(doc) = ta.owner_document() else {
+        return;
+    };
+    // The event goes to whatever has the focus: never cut another field's text.
+    if focused_editor() != Some(container_nid) || doc.active_element().as_deref() != Some(&*ta) {
+        return;
+    }
+    if let Some(doc) = doc.dyn_ref::<web_sys::HtmlDocument>() {
+        let _ = doc.exec_command(name);
+    }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-fn paste(_: EditorHandle) {}
-
-#[cfg(target_arch = "wasm32")]
-fn copy(handle: &EditorHandle) -> bool {
-    handle
-        .selection_clipboard()
-        .is_some_and(|(html, text)| rinch_clipboard::copy_html(html, Some(&text)).is_ok())
-}
-
-/// Paste over the selection as it is now, once the browser lets the page read
-/// the clipboard (it may ask the user). It hands over text; when that is what
-/// the page last copied or was last pasted, the html that came with it goes in.
-#[cfg(target_arch = "wasm32")]
-fn paste(handle: EditorHandle) {
-    use rinch_clipboard::{ClipboardResult, paste_html, paste_text, paste_text_async};
-    let known = paste_text().ok();
-    let html = paste_html().ok();
+/// Paste over `word`, the selection, once the browser lets the page read the
+/// clipboard (it may ask the user). Only the text really read there goes in, with
+/// the html an editor of this page copied it with. Nothing changes when the read
+/// is refused, or when by then the word is no longer there, the editor is gone or
+/// it takes no edits.
+fn paste(handle: EditorHandle, container_nid: u64, word: String) {
     let anchor = handle.anchor_selection();
-    let id = rinch_core::park_main_callback::<ClipboardResult<String>>(move |read| {
-        if let Ok(text) = read
-            && let Some(selection) = anchor.selection()
-        {
-            let html = html.filter(|_| known.as_ref() == Some(&text));
-            handle.set_selection(selection);
-            handle.paste(&PasteContent::new(Some(text), html));
-            refresh_caret();
+    read_system_text(move |read| {
+        let Some(text) = read.filter(|t| !t.is_empty()) else {
+            return;
+        };
+        let Some(selection) = anchor
+            .selection()
+            .filter(|selection| is_word(&handle, selection, &word))
+        else {
+            return;
+        };
+        if registry::editor_for(container_nid).is_none() || handle.refuses_edits() {
+            return;
         }
+        let html = copied_html_of(&text);
+        handle.set_selection(selection);
+        handle.paste(&PasteContent::new(Some(text), html));
+        refresh_caret();
     });
-    paste_text_async(move |read| rinch_core::resume_main_callback(id, read));
 }

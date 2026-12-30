@@ -9,12 +9,32 @@ use super::*;
 /// part of the workspace, where `rinch-clipboard` resolves to its native backend
 /// (a real system clipboard, no buffers) and is not even a dependency.
 #[cfg(target_arch = "wasm32")]
-pub(crate) fn fill_clipboard_buffers(text: Option<String>, html: Option<String>) {
+fn fill_clipboard_buffers(text: Option<String>, html: Option<String>) {
     rinch_clipboard::fill_buffers_from_event(text, html);
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn fill_clipboard_buffers(_text: Option<String>, _html: Option<String>) {}
+fn fill_clipboard_buffers(_text: Option<String>, _html: Option<String>) {}
+
+/// Whether the page can ask for the system clipboard's text (a secure origin).
+pub(crate) fn can_read_system_text() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    return rinch_clipboard::can_read_system_text();
+    #[cfg(not(target_arch = "wasm32"))]
+    false
+}
+
+/// The system clipboard's text, once the browser (which may ask the user) has
+/// answered; `None` when it could not be read.
+pub(crate) fn read_system_text(on_done: impl FnOnce(Option<String>) + 'static) {
+    let id = rinch_core::park_main_callback(on_done);
+    #[cfg(target_arch = "wasm32")]
+    rinch_clipboard::read_system_text_async(move |read| {
+        rinch_core::resume_main_callback(id, read.ok());
+    });
+    #[cfg(not(target_arch = "wasm32"))]
+    rinch_core::resume_main_callback(id, None::<String>);
+}
 
 /// The page selection as plain text, or `None` when nothing is selected.
 ///

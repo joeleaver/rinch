@@ -52,21 +52,31 @@ fn link_under_pointer(
         })
 }
 
-/// The client rect of `link`'s run: a DOM `Range` from its first character to past
-/// its last, measured by the browser (a wrapped link is the union of its lines).
-fn link_client_rect(
+/// The text from `from` to `to`, inside one textblock, as a DOM `Range`.
+pub(super) fn text_range(
     handle: &EditorHandle,
     doc: &web_sys::Document,
-    link: &LinkSpan,
-) -> Option<rinch_core::ElementBounds> {
-    let (from_nid, from_byte) = handle.caret_address(link.from)?;
-    let (to_nid, to_byte) = handle.caret_address(link.to)?;
+    from: Pos,
+    to: Pos,
+) -> Option<web_sys::Range> {
+    let (from_nid, from_byte) = handle.caret_address(from)?;
+    let (to_nid, to_byte) = handle.caret_address(to)?;
     let (start, start_off) = find_text_node_at_byte_offset(&node_by_nid(from_nid)?, from_byte)?;
     let (end, end_off) = find_text_node_at_byte_offset(&node_by_nid(to_nid)?, to_byte)?;
     let range = doc.create_range().ok()?;
     range.set_start(&start, start_off).ok()?;
     range.set_end(&end, end_off).ok()?;
-    let r = range.get_bounding_client_rect();
+    Some(range)
+}
+
+/// The client rect of `link`'s run, measured by the browser (a wrapped link is the
+/// union of its lines).
+fn link_client_rect(
+    handle: &EditorHandle,
+    doc: &web_sys::Document,
+    link: &LinkSpan,
+) -> Option<rinch_core::ElementBounds> {
+    let r = text_range(handle, doc, link.from, link.to)?.get_bounding_client_rect();
     Some(rinch_core::ElementBounds {
         x: r.x() as f32,
         y: r.y() as f32,
@@ -397,8 +407,9 @@ pub(super) fn handle_mousedown(event: &web_sys::MouseEvent, doc: &web_sys::Docum
         // On a word the spellchecker marked, the word is selected and rinch's
         // menu shows, with its suggestions, instead of the browser's (#3067).
         let on_misspelling = !claimed_by_app
-            && clicked
-                .is_some_and(|pos| spell_menu::select_word_for_menu(&handle, container_nid, pos));
+            && clicked.is_some_and(|pos| {
+                spell_menu::select_word_for_menu(&handle, doc, container_nid, pos, (x, y))
+            });
         refresh_caret();
         if !(on_link_or_image && !inside) && !claimed_by_app && !on_misspelling {
             start_context_menu_cycle(

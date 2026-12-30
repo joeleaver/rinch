@@ -9,6 +9,11 @@
 //! neither stops nor prevents anything: the press, its focus change and its
 //! click reach the target as they would with no overlay open.
 //!
+//! While the editor's menu over a misspelled word is open (#3067) the press is
+//! that menu's, wherever the menu's nodes are, and no overlay hears of it, as on
+//! the desktop; a right press outside the menu goes on to what is beneath it, and
+//! is judged by that.
+//!
 //! Installed once per page however many documents share it: node ids are
 //! unique across a page's documents, and each overlay's containment check
 //! is in its own document (a node of another document is outside it).
@@ -38,17 +43,23 @@ pub(super) fn install() {
             if rinch_core::events::outside_press_handler_count() == 0 {
                 return;
             }
-            rinch_core::events::dispatch_outside_press(0, press_target(&event));
+            let target = if crate::editor_input::spell_menu_is_open() {
+                match crate::editor_input::spell_menu_press_beneath(&event) {
+                    Some(beneath) => Some(beneath.into()),
+                    None => return,
+                }
+            } else {
+                event.target()
+            };
+            rinch_core::events::dispatch_outside_press(0, press_target(target));
         },
     );
 }
 
 /// The nearest node rinch created at or above the press's target: `None` for
 /// a press on the page around rinch's documents, which is outside all of them.
-fn press_target(event: &web_sys::PointerEvent) -> Option<rinch_core::dom::NodeId> {
-    let mut cur = event
-        .target()
-        .and_then(|t| t.dyn_into::<web_sys::Node>().ok());
+fn press_target(target: Option<web_sys::EventTarget>) -> Option<rinch_core::dom::NodeId> {
+    let mut cur = target.and_then(|t| t.dyn_into::<web_sys::Node>().ok());
     while let Some(node) = cur {
         if let Some(id) = crate::web_document::get_nid(&node) {
             return Some(id);

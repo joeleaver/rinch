@@ -577,18 +577,37 @@ only its input and its edits.
 
 `crates/rinch-web/src/editor_input/spell_menu.rs` is the web's. `handle_mousedown`, after
 the caret rule and when no live `data-oncontextmenu` claimed the press, calls
-`select_misspelling`; when a word was selected, no native menu cycle starts,
+`select_word_for_menu`: the point has to be on one of the word's own boxes (a
+`Range`'s client rects; the nearest caret position alone is the word's end for the
+whole blank rest of its line), and `select_misspelling` selects it. When a word was
+selected, no native menu cycle starts,
 and the `contextmenu` that follows (at the press or the release, by platform)
 is prevented and opens the panel at its point. The panel is built per open in
 the editor's root's body, in a fixed layer over the viewport that keeps the
 page from seeing the pointer, and discarded on close. Keys are taken in the
 `window` capture listener, ahead of the interceptor. `end_context_menu_cycle`
 closes it, so everything that ends a native cycle does (focus moving, a
-composition, an unmount); so do the wheel and a resize. A row acts only while
-the selection is still the word (`selected_misspelling`), so a collaborator's
-edit under the open menu is not overwritten. Copy and Cut write through
-`rinch_clipboard`; Paste reads text, and takes the html beside it only when the
-page's own buffers hold that same text.
+composition, an unmount); so do the wheel and a resize.
+
+The menu's nodes are outside an overlay that holds the editor, so
+`event_delegation/outside_press.rs` asks the menu first (`press_beneath`): no
+`Popover` hears of a press on the menu or of one that closes it, as on the desktop,
+and a right press outside the menu is judged by what is beneath it.
+
+**The user's text.** A row acts on the word only while the selection is still
+exactly the word's text (`is_word`: a collaborator's edit elsewhere in the paragraph
+takes the mark away until the next check, not the word).
+Cut and Copy are `execCommand` in the press or key that chose them, which fires the
+event at the capture textarea, so `on_cut` and `on_copy` do the work and Cut deletes
+only inside the browser's own `cut`. Measured with real presses and Enter in Chrome
+159 and Firefox 162, on `http` and `https`: the event fires and the text reaches the
+clipboard. Without a user's press the call answers `false`, no event fires and
+nothing is deleted. Paste uses `rinch_clipboard::read_system_text_async`, which
+reports a refusal, where `paste_text_async` falls back to the page's own buffer. The
+read's answer goes over the word only if it is still there, the editor is mounted and
+takes edits. The formatting is that of the last copy or cut in an editor of the page
+(`clipboard::copied_html_of`), when its text is what was read. The row is greyed when
+the page has no `readText` (an insecure origin). Pictures are not read.
 
 Not covered: the menu key on a marked word and a touch long press (both keep
 what they did).

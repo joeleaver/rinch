@@ -13,6 +13,24 @@ use super::*;
 // to `text/html`) instead of the OS clipboard crate. The model serialization
 // (`selection_clipboard` / `replace_selection_with_*`) is the shared handle API.
 
+thread_local! {
+    /// The text and html of the last copy or cut in an editor of this page.
+    static COPIED: RefCell<Option<(String, String)>> = const { RefCell::new(None) };
+}
+
+/// The html that went to the clipboard with `text`, when the last copy or cut in
+/// an editor of this page was of that text. For a paste that can read only the
+/// clipboard's text (the menu over a misspelled word, `spell_menu`). Kept apart
+/// from `rinch-clipboard`'s buffers, whose text and html may be of two copies.
+pub(super) fn copied_html_of(text: &str) -> Option<String> {
+    COPIED.with(|c| {
+        c.borrow()
+            .as_ref()
+            .filter(|(copied, _)| copied == text)
+            .map(|(_, html)| html.clone())
+    })
+}
+
 /// Copy: write the selection's `(text/html, text/plain)` to the clipboard. Always
 /// `preventDefault` so the empty hidden textarea is never copied (which would clobber
 /// the clipboard); only write data when there is a non-empty selection.
@@ -29,9 +47,7 @@ pub(super) fn on_copy(event: &web_sys::ClipboardEvent) {
     {
         let _ = dt.set_data("text/html", &html);
         let _ = dt.set_data("text/plain", &text);
-        // What a paste that is no `paste` event (the menu over a misspelled
-        // word) matches the clipboard's text with, to paste the html too.
-        crate::event_delegation::clipboard::fill_clipboard_buffers(Some(text), Some(html));
+        COPIED.with(|c| *c.borrow_mut() = Some((text, html)));
     }
 }
 
@@ -70,9 +86,7 @@ pub(super) fn on_cut(event: &web_sys::ClipboardEvent) {
     {
         let _ = dt.set_data("text/html", &html);
         let _ = dt.set_data("text/plain", &text);
-        // What a paste that is no `paste` event (the menu over a misspelled
-        // word) matches the clipboard's text with, to paste the html too.
-        crate::event_delegation::clipboard::fill_clipboard_buffers(Some(text), Some(html));
+        COPIED.with(|c| *c.borrow_mut() = Some((text, html)));
         if handle.command("deleteSelection") {
             refresh_caret();
         }

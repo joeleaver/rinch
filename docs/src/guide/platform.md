@@ -1490,7 +1490,10 @@ the document's `paste` ClipboardEvent — the only synchronous channel to conten
 copied in another app or tab — so a web app can paste from outside itself
 (issue #150). `paste_text_async` additionally tries
 `navigator.clipboard.readText()`, which needs a secure context and usually a user
-gesture, and falls back to the buffer.
+gesture, and falls back to the buffer. Where old content would be worse than none,
+use `read_system_text_async` (web only): it answers with an error when the read was
+refused or cannot be made. `can_read_system_text()` says whether the page can ask
+at all.
 
 Because the browser's `paste` event arrives *after* the keydown that caused it,
 app paste logic on the web should hang off the paste rather than off Ctrl+V:
