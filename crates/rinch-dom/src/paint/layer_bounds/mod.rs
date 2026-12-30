@@ -448,6 +448,30 @@ pub(super) fn paints_nothing_at_all(
     }
 }
 
+/// What the subtree at `node_id` paints, for a raster that has to hold it:
+/// `None` when it paints nothing, [`UNBOUNDED`] when the walk cannot tell.
+/// `x`/`y` are the node's painted origin, as in [`opacity_layer_bounds`].
+#[cfg(feature = "filter-raster")]
+pub(super) fn subtree_paints_within(
+    tree: &NodeTree,
+    node_id: RawNodeId,
+    scale: f64,
+    x: f64,
+    y: f64,
+) -> Option<Rect> {
+    // The walk takes its root as given, its transform and all.
+    let node = tree.get(node_id)?;
+    let transform = super::compose_node_transform(node, x, y, scale, Affine::IDENTITY);
+    match opacity_layer_extent(tree, node_id, scale, x, y) {
+        Extent::Nothing => None,
+        Extent::Within(r) if r.width() > 0.0 && r.height() > 0.0 => {
+            Some(transform.transform_rect_bbox(r))
+        }
+        Extent::Within(_) => None,
+        Extent::Unknown | Extent::Escapes => Some(UNBOUNDED),
+    }
+}
+
 /// What a **moved** box's subtree paints, for its damage (#2222):
 /// [`opacity_layer_bounds`] with viewport-`fixed` descendants left out, since
 /// they do not move with it.

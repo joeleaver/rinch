@@ -220,12 +220,13 @@ impl DomLayout for RinchDocument {
     ) -> Option<(f32, f32, f32)> {
         crate::text_residency::ensure_shaped(&self.tree, node_id);
         let inline = self.tree.nodes.get(node_id)?.text_layout.as_ref()?;
-        let (x, y, h) = crate::text_query::inline_box_caret(&inline.layout, box_id, after)?;
-        // Beside the box where it is drawn: moved by the relative inline
-        // elements around it (#1425).
-        let (dx, dy) = inline.inline_box_relative_offset(box_id, |id| self.tree.nodes.get(id));
+        // Beside the box where it is drawn (#1425, #3956).
+        let (x, y, h) =
+            crate::text_query::inline_box_caret_in_inline(inline, box_id, after, |id| {
+                self.tree.nodes.get(id)
+            })?;
         let (ox, oy) = self.text_layout_origin(node_id);
-        Some((ox + x + dx, oy + y + dy, h))
+        Some((ox + x, oy + y, h))
     }
 
     fn query_inline_box_caret_rect(

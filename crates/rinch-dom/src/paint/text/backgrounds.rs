@@ -6,7 +6,7 @@ use peniko::{Brush, Fill};
 
 use super::ink_reach::{lines_of_span, note_held_box_visits, note_span_line_visits};
 use super::is_hidden;
-use super::layered::{InlineScope, LayeredSpans, touches};
+use super::layered::{InlineScope, LayeredSpans, line_bytes, touches};
 use super::mask::TextMask;
 use super::paint_text::PaintText;
 use crate::node::{Node, NodeTree, RawNodeId};
@@ -605,14 +605,7 @@ impl FragmentLines {
         let mut lines = Vec::with_capacity(layout.len());
         let mut text_end = 0;
         for (i, line) in layout.lines().enumerate() {
-            let range = line.text_range();
-            let range = if range.start > range.end {
-                text_end..text_end
-            } else {
-                range
-            };
-            text_end = range.end;
-            ranges.push(range);
+            ranges.push(line_bytes(&line, &mut text_end));
             lines.push(if read.contains(&i) {
                 crate::ifc::LineContent::of(&line, inline)
             } else {

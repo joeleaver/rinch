@@ -43,6 +43,7 @@ impl NodeTree {
         let nodes = &mut self.nodes;
         let svg_inks = &mut self.damage.painted_svg_ink;
         let tints = &mut self.damage.painted_image_tints;
+        let origins = &mut self.damage.painted_content_origins;
         let effects = &mut self.damage.painted_effects;
         let mut svg_roots: Vec<RawNodeId> = Vec::new();
         // Each state is read with the slab borrowed shared (an IFC root's ink
@@ -90,6 +91,16 @@ impl NodeTree {
                     tints.remove(&id);
                 }
                 None => {}
+            }
+            // The other half of `prev_layout`, where an IFC places the box.
+            match crate::paint::ifc_content_box_offset_in(node, |i| nodes.get(i)) {
+                (0.0, 0.0) if origins.is_empty() => {}
+                (0.0, 0.0) => {
+                    origins.remove(&id);
+                }
+                origin => {
+                    origins.insert(id, origin);
+                }
             }
             state.unrounded = unrounded_rect(taffy, node);
             if (node.layout.width <= 0.0 || node.layout.height <= 0.0)

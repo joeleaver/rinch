@@ -171,11 +171,10 @@ impl SequenceWalk {
         {
             return Step::Hit(hit);
         }
-        // A `position: relative` inline element is painted here, in its
-        // place among the positioned boxes (#2819), so its text is tapped
-        // here too.
+        // An inline element that is a layer is painted here, in its place
+        // among the positioned boxes (#2819), so its text is tapped here too.
         if rinch_dom::paint::paints_in_own_entry(child) {
-            return match own_entry_hit(probe, tree, order, entry, child, level, clipped) {
+            return match own_entry_hit(probe, tree, node_id, order, entry, child, level, clipped) {
                 Some(hit) => Step::Hit(hit),
                 None => Step::Skip,
             };
@@ -287,14 +286,20 @@ fn phased_hit<P: Probe>(
     )
 }
 
-/// A `position: relative` inline element's own entry (#2819): its text is
-/// tapped here, and the hit is its IFC root's, as for any text in its lines,
-/// and the target is found from there. It has no box, so the ordinary walk
-/// would not find it.
+/// The entry of an inline element that paints in its own (#2819): what it
+/// draws over its text, then the text, whose hit is its IFC root's, as for any
+/// text in its lines, and the target is found from there. It has no box, so
+/// the ordinary walk would not find it.
+///
+/// What it draws over its text is its atomic inlines, or, of one that is a
+/// stacking context, its whole sequence: those, the layered spans and moved
+/// boxes in it and its absolute boxes.
 #[inline(never)]
+#[allow(clippy::too_many_arguments)]
 fn own_entry_hit<P: Probe>(
     probe: &P,
     tree: &rinch_dom::NodeTree,
+    root_id: u64,
     order: &PaintOrder,
     entry: &PaintEntry,
     child: &rinch_dom::Node,
@@ -320,11 +325,32 @@ fn own_entry_hit<P: Probe>(
             )
         })
         .flatten();
-    // Its atomic inlines first, drawn over its text; placed from the root's
-    // scrolled origin, as the root's own walk places them. Wherever the point
-    // is, not only over its text: an inline-block beside the span's text is
-    // off that text, and only this entry draws it (#2869).
-    if inside {
+    // The boxes first, drawn over its text; placed from the root's scrolled
+    // origin, as the root's own walk places them. Wherever the point is, not
+    // only over its text: an inline-block beside the span's text is off that
+    // text, and only this entry draws it (#2869).
+    if child.creates_stacking_context() {
+        if let Some(clipped) = entry_clip(tree, root_id, order, entry, child, level, clipped)
+            && (clipped.is_none() || !rinch_dom::paint::contains_fixed_descendants(child))
+        {
+            let span = Level {
+                frame: Frame {
+                    nx: entry.offset_x as f32,
+                    ny: entry.offset_y as f32,
+                    ..level.frame
+                },
+                hidden: false,
+                point_in_bounds: false,
+                clip_x: false,
+                clip_y: false,
+                check_children: true,
+            };
+            let hit = probe_sequence(probe, tree, child, entry.node_id, &span, clipped);
+            if hit.is_some() {
+                return hit;
+            }
+        }
+    } else if inside {
         for id in rinch_dom::text_query::layered_span_boxes(tree, child)
             .into_iter()
             .rev()

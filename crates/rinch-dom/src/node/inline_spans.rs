@@ -211,18 +211,23 @@ pub struct InlineVerticalAlignSpan {
 /// and the painted box follow them; a box it is the containing block of hangs
 /// from its moved fragments (`out_of_flow`).
 ///
+/// An **atomic inline** that is itself `position: relative` (#3956) is recorded
+/// here too, over the empty range where it stands: it moves no text, and
+/// `InlineLayout::inline_box_relative_offset` adds its offset to those around
+/// it.
+///
 /// Unlike `vertical-align`, offsets **compose**: a relative span inside
 /// another moves by both (`InlineLayout::relative_offset_at` sums every span
 /// covering a byte).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct InlineRelativeSpan {
-    /// The relatively positioned inline element.
+    /// The relatively positioned inline element, or atomic inline.
     pub owner: RawNodeId,
     /// Byte range start in the IFC `text_content`.
     pub start: usize,
     /// Byte range end (exclusive) in the IFC `text_content`; equal to `start`
     /// for an element with no text (one holding only atomic inlines), which
-    /// still moves them.
+    /// still moves them, and for an atomic inline.
     pub end: usize,
     /// The resolved horizontal offset in layout px, positive to the right:
     /// `left`, else the negated `right` (CSS 2.1 §9.4.3; `left` wins over an

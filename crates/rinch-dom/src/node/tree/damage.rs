@@ -46,6 +46,11 @@ pub struct PaintDamage {
     /// (`RinchDocument::mark_changed_image_tints`), and one that differs
     /// makes the image paint-dirty. Empty while no image is selected.
     pub(crate) painted_image_tints: HashMap<RawNodeId, (f32, f32)>,
+    /// The content origin of its IFC root that each painted atomic inline was
+    /// placed from, `(padding + border)` left and top, where it is not zero
+    /// (`paint::painted_content_box_offset`). Written with `prev_layout`,
+    /// which is relative to it.
+    pub(crate) painted_content_origins: HashMap<RawNodeId, (f32, f32)>,
     /// What composited the subtree of each painted box that has an
     /// `opacity`, a `filter` or a mask, as last painted (#1395).
     pub(crate) painted_effects: HashMap<RawNodeId, crate::node::PaintedEffects>,
@@ -96,6 +101,7 @@ impl PaintDamage {
             painted_bars: HashMap::new(),
             painted_svg_ink: HashMap::new(),
             painted_image_tints: HashMap::new(),
+            painted_content_origins: HashMap::new(),
             painted_effects: HashMap::new(),
             painted_hosts: HashMap::new(),
             whole_document_damaged: false,

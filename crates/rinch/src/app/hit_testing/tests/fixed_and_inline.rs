@@ -135,8 +135,8 @@ fn a_fixed_backdrop_and_its_panel_are_comparable_under_a_wrapper() {
 /// button included (an `absolute` truncated at a containing block above the
 /// span never carried it). `hit_test_node` rejects an
 /// entry whose chain does not contain the probe point, so the button could be
-/// painted (its IFC draws it, and paint never consults the chain for it) and
-/// never tapped. `overflow` does not apply to an inline box (css-overflow-3
+/// painted (its IFC drew it, without the chain; since #3956 its entry does,
+/// under it) and never tapped. `overflow` does not apply to an inline box (css-overflow-3
 /// §3), and `Node::clips_overflow` now says so; this is the real walk's pin
 /// for it, beside `clip_predicate_tests`' reduced model.
 #[test]

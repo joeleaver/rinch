@@ -275,7 +275,7 @@ fn paint_order(tree: &NodeTree, a: &[RawNodeId], b: &[RawNodeId]) -> Option<Orde
     if common == 0 || common == a.len() || common == b.len() {
         return None;
     }
-    // The `z-index` of the entry below the common ancestor, and whether a box
+    // The stack level of the entry below the common ancestor, and whether a box
     // on the way to it clips it.
     let entry = |chain: &[RawNodeId]| {
         let mut clipped = false;
@@ -286,9 +286,9 @@ fn paint_order(tree: &NodeTree, a: &[RawNodeId], b: &[RawNodeId]) -> Option<Orde
                 return None;
             }
             if n.creates_stacking_context() {
-                // An inline-level box is drawn with its line.
-                let z = n.computed_style.z_index.unwrap_or(0);
-                return n.ifc_root.is_none().then_some((z, clipped));
+                // One on a line may be split among lines and round blocks: its
+                // order is not asked.
+                return n.ifc_root.is_none().then_some((n.stack_level(), clipped));
             }
             let (x, y) = n.clip_axes();
             clipped |= x || y;

@@ -1,6 +1,6 @@
 //! Painting one entry of a stacking-context sequence: switching to its clip
-//! chain, lifting the clips a fixed entry escapes, culling, and a relative
-//! inline element's layered span.
+//! chain, lifting the clips a fixed entry escapes, culling, a relative inline
+//! element's layered span, and where an atomic inline is placed.
 
 use super::*;
 
@@ -22,11 +22,12 @@ pub(super) fn paint_sequence_entry(
     phase: Phase,
 ) {
     let child = tree.get(entry.node_id);
+    let (mut offset_x, mut offset_y) = (entry.offset_x, entry.offset_y);
     if let Some(child) = child
         && drawn_by_its_ifc(tree, child)
     {
-        // A `position: relative` inline element, or a static one that is a
-        // stacking context (#2869), is drawn here, in its place
+        // An inline element that is a layer, positioned or a stacking
+        // context (#2869, #3956), is drawn here, in its place
         // among the positioned boxes, not with its IFC's lines (#2819).
         if paints_in_own_entry(child) {
             switch_clip_chain(order, entry.clips, open, painter, node_transform);
@@ -41,8 +42,15 @@ pub(super) fn paint_sequence_entry(
                 layout_cx,
                 node_transform,
             );
+            return;
         }
-        return;
+        // So is an atomic inline, a box placed from its IFC root's content
+        // origin (#3956).
+        let Some((dx, dy)) = own_entry_origin(tree, child) else {
+            return;
+        };
+        offset_x += dx as f64 * scale;
+        offset_y += dy as f64 * scale;
     }
     // A highlight is drawn with the content it highlights (#2666).
     if let Some(child) = child
@@ -70,8 +78,8 @@ pub(super) fn paint_sequence_entry(
             tree,
             entry.node_id,
             scale,
-            entry.offset_x + child.layout.x as f64 * scale,
-            entry.offset_y + child.layout.y as f64 * scale,
+            offset_x + child.layout.x as f64 * scale,
+            offset_y + child.layout.y as f64 * scale,
         )
     {
         return;
@@ -143,8 +151,8 @@ pub(super) fn paint_sequence_entry(
             tree,
             entry.node_id,
             scale,
-            entry.offset_x,
-            entry.offset_y,
+            offset_x,
+            offset_y,
             entry_transform,
         )
     {
@@ -160,8 +168,8 @@ pub(super) fn paint_sequence_entry(
         entry.node_id,
         painter,
         scale,
-        entry.offset_x,
-        entry.offset_y,
+        offset_x,
+        offset_y,
         font_cx,
         layout_cx,
         entry_transform,
@@ -172,13 +180,29 @@ pub(super) fn paint_sequence_entry(
     }
 }
 
-/// Paint `span_id`, a `position: relative` inline element or a static one
-/// that is a stacking context ([`paints_in_own_entry`], #2869), as its entry
+/// Where atomic inline `child`, which its IFC draws ([`drawn_by_its_ifc`]),
+/// is placed from in its entry of the sequence, past the entry's offset: its
+/// IFC root's content origin. `None` when its entry draws nothing: its line
+/// draws it (a snapshot, [`text::atomic_paints_in_own_entry`]), or it is past
+/// a `text-overflow` cut, which hides it whole.
+#[inline(never)]
+fn own_entry_origin(tree: &NodeTree, child: &Node) -> Option<(f32, f32)> {
+    if !text::atomic_paints_in_own_entry(tree, child) {
+        return None;
+    }
+    let root = child.ifc_root.and_then(|r| tree.get_live(r))?;
+    let cut = root.text_layout.as_ref()?.ellipsis.as_deref();
+    (!cut.is_some_and(|c| c.hidden_boxes.contains(&child.id)))
+        .then(|| ifc_root_content_origin(root))
+}
+
+/// Paint `span_id`, a positioned inline element or a static one that is a
+/// stacking context ([`paints_in_own_entry`], #2869), as its entry
 /// of a stacking sequence (#2819), through its `filter` when it has one:
 /// its IFC root's backgrounds, borders, text, decorations and atomic inlines
 /// that belong to it ([`InlineScope::Span`]), then, when it is a stacking
 /// context itself (a `z-index`, an `opacity`), the entries of its own
-/// sequence — the layered spans inside it.
+/// sequence — the layered spans and layered atomic inlines inside it.
 ///
 /// `offset_x`/`offset_y` is the entry's: the span's parent's origin, which is
 /// the IFC root's scrolled border-box origin, since a flowed inline element's
@@ -222,7 +246,7 @@ fn paint_layered_span(
         && !span.computed_style.filter.iter().all(|f| f.is_identity())
         && !filter::is_filtering(span_id)
         && let Some(extent) = text::layered_span_extent(
-            |id| tree.get(id),
+            tree,
             inline_layout,
             span_id,
             span.computed_style.font_size as f64,

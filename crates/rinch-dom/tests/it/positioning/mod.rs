@@ -27,6 +27,7 @@ mod oof_percent_bases_tests;
 mod out_of_flow_in_inline_tests;
 #[cfg(feature = "software-renderer")]
 mod positioned_inline_paint_2819_tests;
+mod relative_atomic_inline_3956_tests;
 mod relative_inline_offset_2346_tests;
 mod static_position_flex_1492_tests;
 mod static_position_tests;

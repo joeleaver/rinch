@@ -90,6 +90,7 @@ pub(super) fn geometry_may_have_moved(tree: &NodeTree, node: &Node) -> bool {
         return true;
     };
     node.prev_layout != node.layout
+        || content_origin_moved(tree, node)
         || (painted.clips_x, painted.clips_y) != node.clip_axes()
         || painted.lines_past_box
         || lines_past_box(node).is_some()

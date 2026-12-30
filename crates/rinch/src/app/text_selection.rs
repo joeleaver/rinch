@@ -75,7 +75,7 @@ impl RinchApp {
 
     /// Which side of the in-flow atomic inlines standing at `offset` in
     /// `root` the window point `(x, y)` is on: after one when it is past the
-    /// box's middle toward its after edge (`inline_box_caret`: the right
+    /// drawn box's middle toward its after edge (`inline_box_caret`: the right
     /// edge left to right, the left on a right-to-left line, #2259). Never
     /// after a float (it is on no line).
     pub(super) fn side_at(
@@ -96,8 +96,10 @@ impl RinchApp {
                 .filter(|&(_, at)| at == offset)
                 .any(|(id, _)| {
                     let edge = |after| {
-                        rinch_dom::text_query::inline_box_caret(&layout.layout, id, after)
-                            .map(|c| c.0)
+                        rinch_dom::text_query::inline_box_caret_in_inline(layout, id, after, |n| {
+                            tree.get(n)
+                        })
+                        .map(|c| c.0)
                     };
                     edge(false)
                         .zip(edge(true))

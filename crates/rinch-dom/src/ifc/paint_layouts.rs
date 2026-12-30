@@ -172,6 +172,7 @@ impl RinchDocument {
                         {
                             self.refresh_relative_spans(root_id);
                         }
+                        self.mark_boxes_of_a_moved_origin(root_id);
                         continue; // Skip — text_layout is still valid
                     }
                 }
