@@ -69,6 +69,11 @@ impl Pool {
         self.size
     }
 
+    /// How many writers' blocks it has.
+    pub(super) fn writers(&self) -> usize {
+        self.clients.len()
+    }
+
     /// Whether a block here is a new value in the place of the one of a map's key which
     /// `client` wrote at `clock`.
     pub(super) fn replaces(&self, client: ClientID, clock: u32) -> bool {
@@ -490,26 +495,23 @@ impl Pool {
         }
     }
 
-    /// Drop the last blocks of whoever has most here, until all take no more than `size`.
-    /// Answers where the dropped ones ended.
-    pub(super) fn shrink_to(&mut self, size: usize) -> Vec<(ClientID, u32)> {
+    /// Drop all that is here of a writer, whoever has most first, until the rest takes no more
+    /// than `size` and is of no more than `writers`. Answers where the blocks of each ended.
+    ///
+    /// Never a part of a writer's: a cut can fall inside what one edit wrote, and the blocks
+    /// before it would go in without the others and leave a document that does not read.
+    pub(super) fn shrink_to(&mut self, size: usize, writers: usize) -> Vec<(ClientID, u32)> {
+        let sizes = self.clients.iter().map(|(&client, w)| (w.size, client));
+        let mut largest: Vec<(usize, ClientID)> = sizes.collect();
+        largest.sort_unstable_by(|a, b| b.cmp(a));
         let mut dropped = Vec::new();
-        while self.size > size {
-            let most = self.clients.iter().max_by_key(|(_, writer)| writer.size);
-            let Some((&client, writer)) = most else {
+        for (_, client) in largest {
+            if self.size <= size && self.clients.len() <= writers {
                 break;
-            };
-            dropped.extend(writer.blocks.values().last().map(|b| (client, b.links.end)));
-            let mut over = self.size - size;
-            let mut last = Vec::new();
-            for (&start, held) in writer.blocks.iter().rev() {
-                last.push(start);
-                over = over.saturating_sub(held.size());
-                if over == 0 {
-                    break;
-                }
             }
-            for start in last {
+            let blocks = &self.clients[&client].blocks;
+            dropped.extend(blocks.values().last().map(|held| (client, held.links.end)));
+            for start in blocks.keys().copied().collect::<Vec<_>>() {
                 self.remove(client, start);
             }
         }

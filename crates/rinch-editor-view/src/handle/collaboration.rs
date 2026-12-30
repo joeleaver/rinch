@@ -219,7 +219,10 @@ impl EditorHandle {
     /// Whether something peers sent waits for a delta this editor has not received (issue
     /// #3964). Everything that lacks nothing is shown already; the rest comes in by itself
     /// when the missing delta does, so for a moment this is ordinary. If it stays `true`, a
-    /// delta was lost: reconcile ([`Self::collab_state_vector`]). `false` when not
+    /// delta was lost, or dropped as too much waited: reconcile
+    /// ([`Self::collab_state_vector`]). An answer from a peer that has everything ends it.
+    /// Leave some time between two tries: a delta of a broken peer can build on something
+    /// nobody has, and then this stays `true`. `false` when not
     /// collaborating, and while the handle is borrowed, as [`Self::is_collaboration_poisoned`].
     pub fn collab_waits_for_updates(&self) -> bool {
         let Ok(core) = self.inner.try_borrow() else {

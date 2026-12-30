@@ -27,11 +27,11 @@ pub(super) struct Waiting {
     deletes: IdSet,
     /// Deletions of what it has, which wait for what replaces it.
     spared: Spared,
-    /// Where the insertions end that were dropped for want of room ([`Waiting::ROOM`]), until
-    /// the document has them.
+    /// Up to where in each writer's clocks something was dropped for want of room
+    /// ([`Waiting::ROOM`]), an insertion or the deletion of one, until the document has all
+    /// before that. The answer that brings a dropped deletion's target brings the deletion
+    /// too, if the peer that gives it has made it.
     dropped: BTreeMap<ClientID, u32>,
-    /// Deletions were dropped too. Nothing tells when all of them are made.
-    dropped_deletes: bool,
     room: usize,
     /// What was held back the last time so that the document reads, and what that was found
     /// for. It saves the reads that found it while only more comes that waits.
@@ -55,7 +55,6 @@ impl Default for Waiting {
             deletes: IdSet::new(),
             spared: Spared::default(),
             dropped: BTreeMap::new(),
-            dropped_deletes: false,
             room: Waiting::ROOM,
             held_back: None,
         }
@@ -77,10 +76,18 @@ pub(super) struct Admitted {
 }
 
 impl Waiting {
-    /// About how many bytes of memory may wait. Only a peer whose updates never become
-    /// complete gets there. What is dropped then is not in the state vector either, so an
-    /// answer to that brings it again.
+    /// About how many bytes of memory may wait: many times what small blocks take in an
+    /// update. Past it, all that waits of the writers with most is dropped. The document is
+    /// then as if that had not arrived: what builds on it waits, and as it is not in the state
+    /// vector, an answer to that brings it again.
     const ROOM: usize = 64 << 20;
+
+    /// Of how many writers something may wait, as each update looks at every one of them.
+    const WRITERS: usize = 4096;
+
+    /// The part of the room that deletions may take, as each update goes through all of them.
+    /// Past it everything that waits is dropped.
+    const DELETES: usize = 64;
 
     /// How often what a document cannot take in is looked for one by one, a copy each time.
     /// After that all that could be meant is held back.
@@ -91,7 +98,6 @@ impl Waiting {
             && self.deletes.is_empty()
             && self.spared.ids.is_empty()
             && self.dropped.is_empty()
-            && !self.dropped_deletes
     }
 
     /// What the document lacks of what is here. `atom_marks` is what [`Pool::keeps_marks`]
@@ -250,20 +256,40 @@ impl Waiting {
         self.blocks.forget(&seen, &with);
         let known = all_known(self.deletes.client_ids(), &seen, &with);
         self.deletes.diff_with(&known);
-        // Eight bytes each.
-        let ranges: usize = self.deletes.iter().map(|(_, ranges)| ranges.len()).sum();
-        if self.blocks.size() + ranges * 8 > self.room {
-            if ranges * 8 > self.room / 4 {
-                self.deletes = IdSet::new();
-                self.dropped_deletes = true;
-            }
+        // A range is eight bytes.
+        let sizes = (self.deletes.iter()).map(|(_, ranges)| 64 + ranges.len() * 8);
+        let deletes: usize = sizes.sum();
+        let ends = if deletes > self.room / Self::DELETES {
+            // A block that came without its content was in something deleted. Without that
+            // deletion the rest of it would go in and not read. So nothing waits any more.
+            let last = self.deletes.iter();
+            let last = last.map(|(&client, ranges)| (client, ranges.iter().next_back()));
+            let mut ends: Vec<_> = last.filter_map(|(c, r)| Some((c, r?.end))).collect();
+            self.deletes = IdSet::new();
+            ends.extend(self.blocks.shrink_to(0, 0));
+            ends
+        } else if self.blocks.size() + deletes > self.room || self.blocks.writers() > Self::WRITERS
+        {
             // Room for more, or the next one would have it done again.
-            for (client, end) in self.blocks.shrink_to(self.room / 2) {
-                let last = self.dropped.entry(client).or_default();
-                *last = end.max(*last);
-            }
-        }
+            (self.blocks).shrink_to(self.room / 2, Self::WRITERS / 2)
+        } else {
+            return Ok(());
+        };
+        self.note_dropped(ends);
+        self.held_back = None;
         Ok(())
+    }
+
+    /// Something was dropped, or was so before the document was saved: see [`Self::dropped`].
+    fn note_dropped(&mut self, ends: Vec<(ClientID, u32)>) {
+        for (client, end) in ends {
+            let last = self.dropped.entry(client).or_default();
+            *last = end.max(*last);
+        }
+        // That something was dropped stays known, only not all of it.
+        while self.dropped.len() > Self::WRITERS {
+            self.dropped.pop_first();
+        }
     }
 
     /// Give `doc`, which no editor shows, all it can take. Whether that was anything.
@@ -393,7 +419,12 @@ impl CollabSession {
             let atom_marks =
                 (self.waiting.blocks).keeps_marks(&Chosen::default(), &shared.state_vector());
             let spared = shared.spare(&mut deletes, &self.waiting.missing(atom_marks));
+            if !deletes.is_empty() {
+                // These wait for nothing any more, and are made with the next update.
+                deletes.diff_with(&shared.deleted());
+            }
             self.waiting.spared = spared;
+            self.waiting.deletes.merge_with(deletes);
         }
         Ok(())
     }
@@ -407,7 +438,8 @@ impl CollabSession {
     /// The whole document as bytes, and beside it what waits ([`held_bytes`]).
     pub(super) fn saved(&self) -> Vec<u8> {
         let waiting = self.waiting.updates();
-        held_bytes::join(self.shared().save(), waiting.iter().map(Vec::as_slice))
+        let dropped = &self.waiting.dropped;
+        held_bytes::join(self.shared().save(), &waiting, dropped)
     }
 
     /// The document in `bytes` and what waits beside it.
@@ -417,7 +449,7 @@ impl CollabSession {
     /// their writer's clocks, whose neighbours are there, stay: yrs takes them in, and older
     /// builds of this crate showed them.
     pub(super) fn load(bytes: &[u8], id: Option<ClientID>) -> Result<(CollabDoc, Waiting)> {
-        let (document, held) = held_bytes::split(bytes);
+        let (document, held, dropped) = held_bytes::split(bytes);
         let (mut cdoc, spared) = CollabDoc::load_sparing(document, id)?;
         let id = Some(cdoc.doc.client_id());
         let mut waiting = Waiting::default();
@@ -431,6 +463,7 @@ impl CollabSession {
             Update::decode_v1(held)?;
             waiting.add(&Parts::of(held)?);
         }
+        waiting.note_dropped(dropped);
         if !waiting.is_empty() && waiting.give(&mut cdoc)? {
             cdoc = CollabDoc::load_with_client_id(&cdoc.diff_since(&StateVector::default()), id)?;
         }
@@ -443,6 +476,8 @@ impl CollabSession {
         for held in other.waiting.updates() {
             self.waiting.add(&Parts::of(&held)?);
         }
+        let dropped = other.waiting.dropped.iter();
+        (self.waiting).note_dropped(dropped.map(|(&client, &end)| (client, end)).collect());
         let mut merged = match self.merged.take() {
             Some(merged) => merged,
             None => Merged {

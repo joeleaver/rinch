@@ -2744,9 +2744,18 @@ if the text typed in its place still waits.
 
 `collab_waits_for_updates()` tells whether something waits. For a moment that is ordinary. If it
 lasts, a delta was lost: reconcile, as after a reconnect. `collab_state_vector()` does not count
-what waits, so the answer to it brings the missing delta too. At most 64 MiB are kept; of a peer
-whose deltas never become complete, the newest are dropped past that, and a reconciliation brings
-them again.
+what waits, so the answer to it brings the missing delta too, and after an answer from a peer (or
+server) that has everything it is `false`. Leave some seconds between two tries: a broken peer can
+send a delta that builds on something nobody has, and then it stays `true` however often you ask.
+
+At most 64 MiB of memory is kept for this, and deltas of 4,096 writers. That is far less on the
+wire when a delta is all small pieces: one paste of 60,000 short paragraphs fitted, one of
+130,000 did not. Past that everything that waits of the writers with most is dropped, never a part
+of it (or all that waits, if deletions of text that is not here take over 1 MiB). The document
+stays as it is, the user goes on typing, and a reconciliation brings all of it again.
+`collab_waits_for_updates()` stays `true` until then, also after a reload from a snapshot. A dropped
+deletion comes with the answer of a peer that has made it; an answer of one that has not can end
+the wait without it, and the next reconciliation with one that has brings it.
 
 A delta that lacks nothing and still leaves the document unreadable poisons the session, also
 while something else waits.

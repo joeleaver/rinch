@@ -94,7 +94,9 @@
 //! read without one or would show something nobody wrote. [`CollabSession::waits_for_updates`]
 //! says whether something waits. It is not in the state vector, so a peer is asked for it
 //! again, and it is in [`CollabSession::snapshot`], beside the document. No more than 64 MiB
-//! wait: past that the newest of the writer with most are dropped, and asked for again.
+//! wait: past that all that waits of the writers with most is dropped, and asked for again.
+//! Never a part of a writer's, which could end inside an edit and leave a document that does
+//! not read.
 //!
 //! ## Poisoning (issue #196)
 //!
@@ -268,8 +270,10 @@ impl CollabSession {
 
     /// Whether something peers sent waits for an update this session has not got (see the
     /// [module docs](self)). It goes in by itself when that arrives, and an update that is
-    /// only late is no reason to act. If this stays `true`, one was lost: ask a peer with
-    /// [`Self::state_vector`].
+    /// only late is no reason to act. If this stays `true`, one was lost, or was dropped as too
+    /// much waited: ask a peer with [`Self::state_vector`]. Once a peer that has everything
+    /// answered it is `false`. Leave some time between two tries: an update of a broken peer
+    /// can build on something nobody has, and then this stays `true`.
     pub fn waits_for_updates(&self) -> bool {
         !self.waiting.is_empty() || self.cdoc.waits()
     }

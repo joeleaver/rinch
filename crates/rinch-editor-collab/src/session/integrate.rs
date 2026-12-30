@@ -161,7 +161,7 @@ impl CollabSession {
             return Ok(None);
         }
         // Decode failure: the CRDT is untouched, so this can neither poison nor heal.
-        let (changes, waiting) = held_bytes::split(changes);
+        let (changes, waiting, _) = held_bytes::split(changes);
         let decoded = || -> Result<_> {
             let parts = Parts::of(changes)?;
             let waiting: Vec<Parts> = (waiting.iter())
