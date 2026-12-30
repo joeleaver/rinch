@@ -47,7 +47,7 @@ use std::cell::RefCell;
 
 use selectors::Element as _;
 use selectors::matching::ElementSelectorFlags;
-use selectors::parser::Combinator;
+use selectors::parser::{Combinator, Component};
 use style::dom::{TElement, TNode};
 use style::invalidation::element::invalidation_map::{
     AdditionalRelativeSelectorInvalidationMap, Dependency, DependencyInvalidationKind,
@@ -283,16 +283,17 @@ impl RinchDocument {
     /// dependencies Stylo's shortcuts for such a change lose (#4002).
     ///
     /// - An element below `top` that can end the same argument as `top`
-    ///   itself: `.b.c` around a `.b.c`, for `.a:has(.b .c)`. Stylo folds the
-    ///   two into `top`'s (`insert_invalidation`), then judges the pair by
-    ///   `top` alone: `top` has no `.b` above it, so neither counts.
+    ///   itself: `.b.c` around a `.b.c`, for `.a:has(.b .c)`, or `.c` around
+    ///   a `.b.c`, for `.a:has(.b.c)`. Stylo folds the two into `top`'s
+    ///   (`insert_invalidation`), then judges the pair by `top` alone: `top`
+    ///   has no `.b` above it, or is none itself, so neither counts.
     /// - `top` itself, in a chain of siblings (`+ .b ~ .c`). Stylo lets the
     ///   sibling before it stand in for it if that one matches the same part,
     ///   though the anchor can be one it does not serve (`can_be_ignored`).
     ///
     /// Here each is run for itself, with no shortcut. `siblings` are `top`'s
-    /// after the change. An argument of a single compound needs neither: it
-    /// matches `top` whenever it matches what is below or before it. Run
+    /// after the change. An argument of one class, id, type or attribute name
+    /// needs neither: `top` matches it whenever it is filed under it. Run
     /// before [`Self::take_relative_anchors`].
     fn relative_without_shortcuts<'a>(
         &'a self,
@@ -309,7 +310,7 @@ impl RinchDocument {
                 }
                 each_own_dependency(top, data, quirks_mode, |dep| {
                     let argument = Argument::of(dep);
-                    if argument.compounds > 1 && dep.selector_offset == 0 {
+                    if dep.selector_offset == 0 && argument.can_end_below(dep) {
                         ends.push(dep);
                     }
                     if argument.sibling_chain {
@@ -529,6 +530,9 @@ struct Argument {
     compounds: usize,
     /// Whether two of them are joined as siblings, as in `.b + .c`.
     sibling_chain: bool,
+    /// Whether the last compound is one part that every element filed under
+    /// it matches: `.b`, `#b`, `p`, `[b]` or `*`.
+    plain_end: bool,
 }
 
 impl Argument {
@@ -542,6 +546,20 @@ impl Argument {
         ) {
             return argument;
         }
+        let mut end = dep.selector.iter();
+        argument.plain_end = matches!(
+            (end.next(), end.next()),
+            (
+                Some(
+                    Component::Class(_)
+                        | Component::ID(_)
+                        | Component::LocalName(_)
+                        | Component::AttributeInNoNamespaceExists { .. }
+                        | Component::ExplicitUniversalType
+                ),
+                None
+            )
+        );
         // From the last compound to the anchor, whose combinator is the one
         // the argument starts with.
         let mut compounds = dep.selector.iter();
@@ -555,6 +573,20 @@ impl Argument {
             argument.sibling_chain |= before.is_some_and(|c: Combinator| c.is_sibling());
             before = Some(combinator);
         }
+    }
+
+    /// Whether an element below the top of a subtree can complete this
+    /// argument, ending it as `dep` does, where the top, filed under `dep`
+    /// too, does not. Not where the argument's end is a child or a sibling of
+    /// the anchor (`> .b.c`): that is the top alone.
+    fn can_end_below(&self, dep: &Dependency) -> bool {
+        use RelativeDependencyInvalidationKind as Kind;
+        matches!(
+            dep.invalidation_kind(),
+            DependencyInvalidationKind::Relative(
+                Kind::Ancestors | Kind::AncestorPrevSibling | Kind::AncestorEarlierSibling
+            )
+        ) && !(self.compounds == 1 && self.plain_end)
     }
 }
 

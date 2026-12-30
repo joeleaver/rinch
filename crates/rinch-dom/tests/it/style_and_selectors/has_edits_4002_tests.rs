@@ -216,6 +216,33 @@ fn a_subtree_whose_top_is_all_of_what_is_inside() {
     }
 }
 
+/// The same with an argument of one compound that the top matches only in
+/// part, for a subtree that arrives and for one that leaves.
+#[test]
+fn a_subtree_whose_top_matches_a_part() {
+    for (rule, outer, inner) in [
+        (".a:has(.b:empty) { color: red }", "b", "b"),
+        (".a:has(.b.c) { color: red }", "c", "b c"),
+        (".a:has(p:not(.c)) { color: red }", "c", "b"),
+    ] {
+        let grow = |d: &mut RinchDocument| {
+            let (x, top, below) = (by_id(d, "x"), element(d, outer), element(d, inner));
+            d.append_child(top, below);
+            d.append_child(x, top);
+            top
+        };
+        // Beside another element: Stylo judges the top of an only child by
+        // nothing, and restyles the anchor.
+        let anchor = r#"<div class="a" id="x"><i></i></div>"#;
+        let mut edited = doc(rule, anchor);
+        assert_eq!(color(&mut edited), BLACK, "{rule}: before");
+        let top = grow(&mut edited);
+        assert_eq!(color(&mut edited), RED, "{rule}: inserted");
+        edited.remove_node(top);
+        assert_eq!(color(&mut edited), BLACK, "{rule}: removed");
+    }
+}
+
 /// A class changes and the tree is edited in one frame: the change is run
 /// where the element was, not where the edit left it.
 #[test]
