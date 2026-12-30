@@ -192,7 +192,7 @@ thread_local! {
 
 /// Whether the checks this module schedules will run: whether a timeout
 /// fires on this thread (`rinch_core::timers_fire`).
-fn checks_run() -> bool {
+pub(super) fn checks_run() -> bool {
     #[cfg(test)]
     if NO_TIMERS_FOR_TEST.with(Cell::get) {
         return false;
@@ -233,7 +233,7 @@ fn is_pending(serial: u64) -> bool {
 fn leave_entry(holder: &NodeHandle, serial: u64) -> DismissHandle {
     let owner = holder.clone();
     rinch_core::unowned(|| {
-        rinch_core::push_key_handler(
+        rinch_core::push_widget_key_handler(
             holder,
             |_| false,
             move || {
@@ -276,7 +276,7 @@ fn leave_entry(holder: &NodeHandle, serial: u64) -> DismissHandle {
 
 /// The element holding the focus in `node`'s document, unless the focus is
 /// on the document itself (no element, `<body>` or the root).
-fn focused_element(node: &NodeHandle) -> Option<NodeHandle> {
+pub(super) fn focused_element(node: &NodeHandle) -> Option<NodeHandle> {
     node.active_element().filter(|f| {
         !f.tag_name()
             .is_some_and(|t| t.eq_ignore_ascii_case("body") || t.eq_ignore_ascii_case("html"))
@@ -573,7 +573,7 @@ fn lend_tabindex(item: &NodeHandle) {
     item.set_attribute("tabindex", "-1");
     let owner = item.clone();
     let entry = rinch_core::unowned(|| {
-        rinch_core::push_key_handler(
+        rinch_core::push_widget_key_handler(
             item,
             |_| false,
             move || {

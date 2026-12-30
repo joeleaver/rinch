@@ -80,6 +80,11 @@ pub fn styles() -> String {
 }
 
 /* A submenu's flyout in a context menu looks like the context menu (#2214). */
+/* Focused by a press on its plain parts (`menu_nav::hold_press_focus`). */
+.rinch-context-menu__dropdown:focus {
+    outline: none;
+}
+
 .rinch-context-menu__dropdown .rinch-dropdown-menu__sub-dropdown {
     min-width: var(--rinch-context-menu-min-width, 180px);
     padding: var(--rinch-spacing-xs, 4px) 0;

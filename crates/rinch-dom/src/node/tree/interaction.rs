@@ -50,6 +50,10 @@ pub struct Interaction {
     /// it when something takes the keyboard. It is no focus: nothing matches
     /// `:focus` for it, and `DomFocus::active_element` does not answer it.
     pub tab_start: Option<RawNodeId>,
+    /// The element last pressed, while nothing has the focus because that press
+    /// was on nothing focusable (`DomFocus::unfocused_press`). Unlike
+    /// `tab_start`, never set by a press that kept the focus where it was.
+    pub unfocused_press: Option<RawNodeId>,
     /// `<select>` elements whose own `value` attribute is currently the
     /// *freshest* selection write — the one `resolve_selected_index`'s step 1
     /// should answer from (issue #757).
@@ -117,6 +121,7 @@ impl Interaction {
             active_node: None,
             press_target: None,
             tab_start: None,
+            unfocused_press: None,
             select_value_fresh: HashSet::new(),
             text_selections: HashMap::new(),
         }

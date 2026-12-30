@@ -514,6 +514,21 @@ impl DomFocus for WebDocument {
         get_nid(self.deep_active_element()?.as_ref())
     }
 
+    fn unfocused_press(&self) -> Option<NodeId> {
+        if rinch::render_surface::focused_surface_id().is_some() {
+            return None;
+        }
+        let mut at = crate::event_delegation::unfocused_press::pressed(&self.browser_doc);
+        while let Some(el) = at {
+            // An element rinch did not make (parsed markup) is in one it did.
+            if let Some(id) = get_nid(&el).filter(|id| self.owns_node(*id)) {
+                return Some(id);
+            }
+            at = el.parent_element();
+        }
+        None
+    }
+
     /// The page's active element, in whichever root it is, or the focused
     /// render surface's canvas when the browser's focus is nowhere or around
     /// it: a canvas takes no browser focus of its own (#3090).

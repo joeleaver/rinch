@@ -132,6 +132,7 @@ impl NodeTree {
                 &mut self.interaction.active_node,
                 &mut self.interaction.press_target,
                 &mut self.interaction.tab_start,
+                &mut self.interaction.unfocused_press,
             ] {
                 if *slot == Some(*node_id) {
                     *slot = None;

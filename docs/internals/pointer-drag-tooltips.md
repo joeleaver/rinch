@@ -127,9 +127,11 @@ group.
   and Enter by default). Escape is answered there, not by a dismiss-stack
   entry: element handlers run before the dismiss stack, so it still beats an
   enclosing `Modal`, and it works where only `data-*` handlers reach a guest. A
-  `push_key_handler` entry (taking no key) cancels on focus leave — when the
-  focus is on another element; a focus that went nowhere known (the lifted
-  node re-rendered away) is not a leave. Moves between lists pick the nearest
+  `push_widget_key_handler` entry (taking no key) cancels on focus leave: when
+  the focus is on another element, when a press on plain content or blank space
+  left nothing focused (`unfocused_press`, #3996), or when the window loses the
+  keyboard. A focus that fell without a press (the lifted node re-rendered away)
+  is not a leave; a card still there then gets the focus back. Moves between lists pick the nearest
   list of the group in the arrow's direction by `bounding_rect` centres
   (document order without boxes, `doc_path`). After a keyboard drop the item
   is focused once the list it was dropped in shows the drop applied

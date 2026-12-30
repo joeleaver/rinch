@@ -148,15 +148,58 @@ fn a_refused_place_is_said_and_not_dropped() {
     assert_clean(&f);
 }
 
+/// Another card, blank space, a plain part of the lifted card's own list, and
+/// the window losing the keyboard (a click in another window).
 #[test]
 fn a_click_elsewhere_cancels_a_lift() {
+    for way in ["card", "blank", "list", "window"] {
+        let mut f = fixture();
+        focus_card(&mut f, "a");
+        key(&mut f, KeyCode::Space, Some(" "));
+        key(&mut f, KeyCode::ArrowDown, None);
+        assert!(!carrying(&f, "rinch-sortable__item--lifted").is_empty());
+        match way {
+            "card" => focus_card(&mut f, "d"),
+            "blank" => {
+                let at = (VIEWPORT.0 - 2.0, VIEWPORT.1 - 2.0);
+                press_at(&mut f, at);
+                release_at(&mut f, at);
+            }
+            "list" => {
+                // Below its cards: on the list itself.
+                let list = f.app.doc.as_ref().unwrap().borrow().tree.nodes[item(&f, "a")].parent;
+                let at = point(&f, list.unwrap(), 0.5, 0.95);
+                press_at(&mut f, at);
+                release_at(&mut f, at);
+            }
+            _ => send(&mut f, PlatformEvent::WindowFocus(false)),
+        }
+        assert_clean(&f);
+        assert!(drops().is_empty(), "{way}");
+    }
+}
+
+/// A focus that falls without a press is a redraw's: the lift goes on, and the
+/// card, still there, has the keyboard again.
+#[test]
+fn a_lift_outlives_a_focus_lost_to_a_redraw() {
+    let _guard = crate::app::tests::timer_backend_lock();
+    rinch_core::set_timer_backend(manual_timers);
     let mut f = fixture();
     focus_card(&mut f, "a");
     key(&mut f, KeyCode::Space, Some(" "));
-    key(&mut f, KeyCode::ArrowDown, None);
-    focus_card(&mut f, "d");
+    SCHEDULED.with(|s| s.borrow_mut().clear());
+    f.app.set_focus_target(FocusTarget::None);
+    send(&mut f, PlatformEvent::AboutToWait);
+    for (id, _) in SCHEDULED.with(|s| std::mem::take(&mut *s.borrow_mut())) {
+        rinch_core::fire_timeout(id);
+    }
+    send(&mut f, PlatformEvent::AboutToWait);
+    send(&mut f, PlatformEvent::AboutToWait);
+    assert!(classes(&f, item(&f, "a")).contains("rinch-sortable__item--lifted"));
+    assert_eq!(f.app.focus_target, FocusTarget::Node(item(&f, "a")));
+    key(&mut f, KeyCode::Escape, None);
     assert_clean(&f);
-    assert!(drops().is_empty());
 }
 
 #[test]

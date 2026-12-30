@@ -77,6 +77,9 @@ impl RinchApp {
         // inside it, keeps the ring; a press on a prevented `<div>`
         // keeps it; a press on a focused checkbox's label drops it (the
         // press moves the focus off the input first).
+        // The popup a press before this one was in is left without a focus
+        // moving, if nothing had the focus: told below.
+        let mut left_unfocused = false;
         {
             let mut d = doc.borrow_mut();
             // :active applies while the primary button is pressed —
@@ -96,6 +99,15 @@ impl RinchApp {
             // `data-nofocus` press leaves it as it leaves the focus.
             if focus_dom_target.is_some() || bar.is_some() {
                 d.tree.interaction.tab_start = pressed;
+            }
+            if let Some(target) = focus_dom_target {
+                let now = pressed
+                    .filter(|_| target.is_none() && matches!(press_focus, PressFocus::Release));
+                let before = std::mem::replace(&mut d.tree.interaction.unfocused_press, now);
+                left_unfocused = before.is_some()
+                    && before != now
+                    && now.is_some()
+                    && self.focus_target == FocusTarget::None;
             }
         }
         // No outstanding doc borrow from here on: the arbiter's
@@ -146,6 +158,9 @@ impl RinchApp {
                 self.set_focus_target(FocusTarget::None);
             }
             PressFocus::Control(_) | PressFocus::Release => {}
+        }
+        if left_unfocused {
+            rinch_core::notify_focus_moved(self.doc_key());
         }
     }
 

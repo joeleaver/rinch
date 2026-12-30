@@ -72,7 +72,10 @@
 //! popup. An unknown focus (`None`: nothing focused, a backend that does not
 //! model focus, or, on rinch-web, an element outside the mounted root) is
 //! *not* inside any owner, so a key typed into a page `<input>` around a rinch
-//! island is never touched. And each backend calls [`notify_focus_moved`]
+//! island is never touched. One case of it is known: nothing is focused because
+//! the user pressed plain content, and [`NodeHandle::unfocused_press`] names it.
+//! Pressed inside the owner, the popup still has the keyboard (#3996); a widget
+//! that acts on its focused element does not ([`push_widget_key_handler`]). And each backend calls [`notify_focus_moved`]
 //! after focus moves, which calls an entry's `on_focus_leave` once focus is
 //! no longer inside its owner — so the popup closes when focus leaves it, as a
 //! native `<select>` does, rather than at the next key. The window losing the
@@ -108,7 +111,8 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use super::dismiss_order::{dom_order, focus_within};
+use super::dismiss_order::dom_order;
+use super::key_entries::{KeyFn, KeysKind, LeaveFn, PopupKeyAnswer, PopupKeyFn, PopupKeyPress};
 use crate::context::{current_dispatching_doc, doc_identity, doc_matches, push_dispatching_doc};
 use crate::dom::NodeHandle;
 use crate::reactive::{Owner, current_owner};
@@ -116,54 +120,15 @@ use crate::reactive::{Owner, current_owner};
 /// A registered dismiss handler: `true` means "I consumed the key".
 type DismissFn = Rc<dyn Fn() -> bool>;
 
-/// A registered key handler ([`push_key_handler`]): `true` means "I consumed
-/// the key".
-type KeyFn = Rc<dyn Fn(&super::KeyEventData) -> bool>;
-
-/// A key entry's focus-leave callback ([`push_key_handler`]).
-type LeaveFn = Rc<dyn Fn()>;
-
-/// What a popup that owns the keyboard says about a key press
-/// ([`push_popup_key_handler`], [`offer_popup_key`](super::offer_popup_key)).
-#[non_exhaustive]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum PopupKeyAnswer {
-    /// Not the popup's: the next entry, the dismiss stack, the app-wide
-    /// listeners and the defaults are offered it as if the popup were closed.
-    #[default]
-    Pass,
-    /// Used: nothing else sees it.
-    Consume,
-    /// The popup's, and its effect is the platform's default action (Enter or
-    /// Space activating the focused item, Tab leaving it): no other entry and
-    /// no app-wide listener is offered it, and the default runs.
-    KeepForDefault,
-}
-
-/// A press offered to a [`push_popup_key_handler`] entry.
-#[non_exhaustive]
-#[derive(Debug, Clone, Copy)]
-pub struct PopupKeyPress<'a> {
-    /// The key.
-    pub key: &'a super::KeyEventData,
-    /// An auto-repeat of the key that was going down when the entry was
-    /// pushed: the shortcut that opened the popup, still held. Always `false`
-    /// under a host that does not report fresh presses
-    /// ([`note_fresh_key_press`](super::note_fresh_key_press)).
-    pub held_since_open: bool,
-}
-
-/// A registered [`push_popup_key_handler`] callback.
-type PopupKeyFn = Rc<dyn Fn(PopupKeyPress<'_>) -> PopupKeyAnswer>;
-
 /// What an entry answers: Escape alone, or every key press.
 #[derive(Clone)]
-enum Handler {
+pub(super) enum Handler {
     Dismiss(DismissFn),
     Keys {
         owner: NodeHandle,
         on_key: KeyFn,
         on_focus_leave: LeaveFn,
+        kind: KeysKind,
     },
     /// Every key press, wherever the focus is.
     Popup {
@@ -267,82 +232,7 @@ pub fn push_dismiss_handler_within(
     )
 }
 
-/// Push a **key** handler onto the top of the stack, for the document `owner`
-/// belongs to: one offered every key *press* (auto-repeat included, releases
-/// never) **while the focused element is `owner` or inside it**, ahead of the
-/// dismiss scan and of the backend's own key handling. `on_key` answers `true`
-/// to consume the key — on rinch-web that also `preventDefault`s it, so a
-/// consumed ArrowDown does not scroll the page.
-///
-/// This is for a popup that owns the keyboard **while it is open** (issue
-/// #434, the `Select` option list, whose focus stays on its trigger). Push it
-/// when the popup opens and drop the handle when it closes (and on unmount); an
-/// entry is never offered a key while focus is outside `owner`, so a key typed
-/// into another field goes to that field.
-///
-/// `on_focus_leave` is called when focus moves and is no longer inside
-/// `owner` — see [`notify_focus_moved`] — and when the window loses the
-/// keyboard, wherever the focus is — see [`notify_window_blurred`] (#1171). A
-/// popup that should close when focus leaves it (a listbox) closes there; pass
-/// `|| {}` for one that should not.
-///
-/// It is offered Escape like any key; a popup whose Escape is a dismiss entry
-/// should decline it and let the dismiss scan run.
-///
-/// Document, owner-scope and liveness rules are exactly
-/// [`push_dismiss_handler`]'s; the document is `owner`'s.
-pub fn push_key_handler(
-    owner: &NodeHandle,
-    on_key: impl Fn(&super::KeyEventData) -> bool + 'static,
-    on_focus_leave: impl Fn() + 'static,
-) -> DismissHandle {
-    push(
-        owner.doc_key(),
-        Some(owner.clone()),
-        Handler::Keys {
-            owner: owner.clone(),
-            on_key: Rc::new(on_key),
-            on_focus_leave: Rc::new(on_focus_leave),
-        },
-    )
-}
-
-/// Push a key handler for an open popup that owns the keyboard **wherever the
-/// focus is**: a menu, which a right press opens with no focus inside it
-/// (issue #3090). [`push_key_handler`]'s stage, stack and lifetime rules, with
-/// these differences:
-///
-/// - it is offered a press whatever is focused, in another rinch root of the
-///   page too ([`NodeHandle::keyboard_holder`] says what). A registered widget or a
-///   render surface that has the keyboard inside `root` is asked first; what a
-///   text field or an editor does with a key is a default action, so the
-///   handler must itself leave a focused one its keys;
-/// - it is not offered a key an input method is composing with;
-/// - it answers a [`PopupKeyAnswer`], so it can claim a key and leave its
-///   effect to the default action;
-/// - it has no focus-leave callback (push a [`push_key_handler`] entry for
-///   that).
-///
-/// `root` is the popup's root: it names the document and orders the entry by
-/// the DOM, an entry inside another's root first (#803). Push it at open and
-/// drop the handle at close and on unmount. Leave Escape to a dismiss entry
-/// ([`push_dismiss_handler_within`]), as with [`push_key_handler`].
-pub fn push_popup_key_handler(
-    root: &NodeHandle,
-    on_key: impl Fn(PopupKeyPress<'_>) -> PopupKeyAnswer + 'static,
-) -> DismissHandle {
-    push(
-        root.doc_key(),
-        Some(root.clone()),
-        Handler::Popup {
-            root: root.clone(),
-            on_key: Rc::new(on_key),
-            opened_by: super::app_key::last_fresh_key_press(),
-        },
-    )
-}
-
-fn push(doc_key: u64, anchor: Option<NodeHandle>, handler: Handler) -> DismissHandle {
+pub(super) fn push(doc_key: u64, anchor: Option<NodeHandle>, handler: Handler) -> DismissHandle {
     let id = NEXT_ID.with(|n| {
         let id = n.get();
         n.set(id + 1);
@@ -429,9 +319,12 @@ pub(crate) fn dispatch_key_handlers(
     };
     scan_with(true, None, first, |handler| {
         answer.set(match handler {
-            Handler::Keys { owner, on_key, .. } if focus_within(owner) && on_key(key) => {
-                PopupKeyAnswer::Consume
-            }
+            Handler::Keys {
+                owner,
+                on_key,
+                kind,
+                ..
+            } if kind.holds(owner) && on_key(key) => PopupKeyAnswer::Consume,
             Handler::Popup {
                 on_key, opened_by, ..
             } if !composing => {
@@ -456,9 +349,12 @@ pub(crate) fn dispatch_key_handlers(
 
 /// Tell the key handlers ([`push_key_handler`]) that focus has moved in the
 /// document `doc_key` names: every live key entry of that document whose owner
-/// no longer holds the focus has its `on_focus_leave` called.
+/// no longer holds the focus has its `on_focus_leave` called. A popup whose own
+/// plain content was pressed, leaving nothing focused, still counts as holding
+/// it ([`NodeHandle::unfocused_press`]).
 ///
-/// Called by each backend after a focus transition has completed — the
+/// Called by each backend after a focus transition has completed, and after a
+/// press that focuses nothing when nothing was focused before it — the
 /// desktop runtime after the focus arbiter's transition (with its blur work),
 /// rinch-web from its document `focusin`/`focusout` listeners — so that a popup
 /// closes when focus leaves it rather than at the next key. Every entry is
@@ -469,9 +365,10 @@ pub fn notify_focus_moved(doc_key: u64) {
         if let Handler::Keys {
             owner,
             on_focus_leave,
+            kind,
             ..
         } = handler
-            && !focus_within(owner)
+            && !kind.holds(owner)
         {
             on_focus_leave();
         }

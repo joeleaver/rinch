@@ -472,9 +472,14 @@ sequential focus navigation starting point: with nothing focused Tab starts ther
 cleared when something takes the keyboard (`set_focus_target_deferred`) and when
 the element is freed: Tab then starts at the document's first stop, where Chrome
 goes on from the place the element had. A `data-nofocus` press leaves it alone.
-A press on a plain part of an overlay with a key entry is therefore the focus
-leaving it (`on_focus_leave`), unless that part is `data-nofocus` or in an element
-with a `tabindex`, as on the web. Escape entries (`Modal`) do not ask the focus.
+**What such a press was on is remembered** while nothing has the focus because of
+it: `DomFocus::unfocused_press` / `NodeHandle::unfocused_press` (desktop
+`Interaction::unfocused_press`, set in `claim_press_focus`; rinch-web
+`event_delegation/unfocused_press.rs`). It tells a press from a focus that fell
+for another reason (a redraw that took the focused element away). A popup's key
+entry counts a press inside its owner as still in the popup (below), and a
+`Sortable`'s keyboard lift is cancelled by such a press but not by a redraw.
+Escape entries (`Modal`) do not ask the focus.
 
 An open native `<select>` keeps CSS `:focus` while its list has the keyboard,
 however the list was opened (`open_select_popup`).
@@ -567,7 +572,12 @@ document — a field focused by a "/" shortcut got none, Enter there committed t
 entry is offered a key only while `owner.active_element()` is the owner or
 inside it, and an unknown focus (`None` — nothing focused, a backend that does
 not model focus, or on the web an element outside the mounted root) is inside
-nothing. `rinch_core::notify_focus_moved(doc_key)` calls `on_focus_leave` for
+nothing. One exception (#3996): when nothing is focused because of a press on
+plain content **inside the owner** (a label, padding, a disabled control), the
+entry goes on as if the focus were there, and `on_focus_leave` waits for a press
+or a focus outside. `push_widget_key_handler` (same arguments) has no such
+exception: it is for a widget that is always there and acts on its focused
+element, as `Tree` and `Sortable` do. `rinch_core::notify_focus_moved(doc_key)` calls `on_focus_leave` for
 each entry whose owner lost the focus: desktop calls it from
 `RinchApp::fire_focus_work` after every arbiter transition (callers fire that
 work after installing the new owner, so `focused_node` is already the new one),

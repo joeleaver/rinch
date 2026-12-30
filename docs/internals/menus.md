@@ -502,6 +502,11 @@ click). **The shortcut that opened the menu, still held,** repeats into it:
 the app, or a held letter would activate an item by type-ahead. The arrows,
 Home and End do walk on a repeat.
 
+Every panel, a flyout's included, has `tabindex="-1"` (`menu_nav::hold_press_focus`,
+#3996): a press on a label, a divider, a disabled row or the padding focuses the
+panel, so the menu stays open and its keys go on in the panel pressed. Without it
+the press blurs to nothing, and `DropdownMenu` closed.
+
 On close the focus returns to the element focused at open when it was
 left inside the panel. `DropdownMenu` also closes when the focus leaves its
 root or the window loses the keyboard (#799: a no-key `push_key_handler` entry
