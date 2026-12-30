@@ -756,7 +756,15 @@ key is resolved in four steps:
    no layout value at all (the debug channel, injected and embedded events):
    `Ctrl+S` is `"s"`, `Cmd+1` is `"1"`, `Ctrl+-` is `"-"`.
 
-`k.code` is always the physical key (`"KeyS"`, `"Digit1"`).
+`k.code` is always the physical key (`"KeyS"`, `"Digit1"`), by its W3C name, for
+every key the platform can identify: `"Comma"`, `"NumpadEnter"`, `"MetaLeft"`,
+`"F13"`, `"MediaPlayPause"`. A press and its release have the same `code`
+whatever a modifier does to `key`, so it is what to track a held key by: `,`
+pressed, then Shift, then released is `","` down and `"<"` up, `"Comma"` both
+times. Text no key typed (an input tool's, Android's soft keyboard) and a key
+the platform cannot identify have `""`, as in a browser. (Desktop reported
+`"Other"` for keys rinch does not act on itself, and `"Enter"` for the numpad's
+Enter, until #3876.)
 
 > Two things to know. `k.key` is **case-accurate**, browser-style —
 > `Ctrl+S` is `"s"`, `Ctrl+Shift+S` is `"S"` — and a press and its release
@@ -766,13 +774,9 @@ key is resolved in four steps:
 > the *press*: the release still arrives (the menu consumes nothing on the way
 > up), so it is one more source of a release with no visible press.
 
-The one key that still reports nothing is one rinch has no `KeyCode` for
-(`k.code == "Other"`) arriving with **no layout value and no inserted text**.
-A real keystroke carries the layout value (unless the platform itself cannot
-identify the key), so this is mostly the injected regime: the debug channel names only single characters and the named keys, so
-an injected `Ctrl+/` has no spelling to fall back to and never reaches the
-hook. From the keyboard those keys are fine: `Ctrl+/` reports `"/"` through
-step 3, and unmodified the character arrives as the inserted text.
+A key none of these steps names is `k.key == "Unidentified"`, as in a browser,
+with its place in `k.code`. The one key that reports nothing has neither: no
+name, no text and no `code`.
 
 Both focus callbacks run **after** the transition is complete: the arbiter and
 the DOM `:focus` state are already installed, so a callback may re-enter the

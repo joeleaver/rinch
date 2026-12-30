@@ -419,10 +419,11 @@ impl RinchApp {
         (!out.is_empty()).then_some(out)
     }
 
-    /// Copy the currently selected text to the clipboard.
-    pub(super) fn copy_text_selection(&mut self) {
+    /// Copy the currently selected text to the clipboard. Answers whether
+    /// there was any, and a clipboard to put it on.
+    pub(super) fn copy_text_selection(&mut self) -> bool {
         let Some(selected) = self.text_selection_text() else {
-            return;
+            return false;
         };
         #[cfg(feature = "clipboard")]
         {
@@ -430,5 +431,6 @@ impl RinchApp {
         }
         #[cfg(not(feature = "clipboard"))]
         let _ = selected;
+        cfg!(feature = "clipboard")
     }
 }

@@ -1216,9 +1216,17 @@ kept it; nothing focusable and no trap is unused), `handle_text_key` (extended
 the read-only selection, or a live field holds the keyboard and the keymap
 gives the key an action), `handle_enter` (fired change or submit, or inserted a
 line break in an editable `<textarea>`), a focused node's Enter/Space
-(`press_is_fresh`: an auto-repeat is unused), a keyboard scroll, and text typed
-into a field. The clipboard, select-all and undo chords count as used whatever
-they found. A focused `RenderSurface` uses a key only by claiming it with
+(`activate_focused_node` found a live click handler, or a `<select>`; #3075), a
+keyboard scroll, and text typed into a field. The clipboard, select-all and undo
+chords (#3075) are a focused field's whatever they find; with none, copy and
+select-all are used when they acted on a read-only selection and the rest are
+unused. Chrome 159, measured with nothing focused or selected: Ctrl+C, X and V
+fire their event and change nothing, Ctrl+Y does nothing; but Ctrl+A selects the
+page and Ctrl+Z undoes the last edit made in any field, neither of which rinch
+does. A `Repeat` of a press rinch used is used until the key's release
+(`note_key_use` in `app/key_code.rs`), so a host never gives its game the rest
+of an Enter that closed a dialog. A key a raw surface keeps for itself is used.
+A focused `RenderSurface` uses a key only by claiming it with
 `set_key_handler`; an unclaimed one goes through the fallback like any other,
 so Back can leave a game. It is reset by every `KeyDown`, and a `KeyUp` leaves
 it alone. Tests are in `app/tests/key_down_unused_3062_tests.rs` and
@@ -1230,6 +1238,28 @@ a repeat from a press: the honest field is the same three-state one, and
 home for the type first (**#797**).
 
 Guide: `docs/src/guide/focus.md`.
+
+**The physical key's name travels beside `KeyCode`** (#3876). `KeyCode` is the
+keys rinch acts on, and hosts match it exhaustively, so it stays as it is; a
+`KeyDown`/`KeyUp` is wrapped in `PlatformEvent::KeyWithCode` by
+`with_code("Comma")`. `RinchApp::handle_event` (`app/key_code.rs`) unwraps it
+before anything else, so nothing under it sees the wrapper; `code_of(key)` is
+the `code` everything reports, `KeyCode::code_name` for a bare event. Code that
+looks at events *before* `handle_event` matches on `event.without_code()`
+(`modal::drops`, Android's toolbar). Who names what:
+
+- the desktop shell: winit's `KeyCode` (`RinchRuntime::code_name`), shared by
+  the raw input path;
+- Android: `shell/android_key_codes.rs`, by `AKEYCODE_*` number, for the keys
+  the translator hands on (Back stays `"Escape"`);
+- the debug channel and the test harness: `key_name_code`, a US keyboard's
+  (`","` and `"<"` are both `"Comma"`), which the menu chords do not read;
+- an embed host: its own `with_code`.
+
+`""` means no known key, as in a browser: injected text, the soft keyboard. The
+app-wide listeners pair a press with its release by `code`, so keys with `""`
+count as one key there. A key with a `code` and no name is offered to the hooks
+as `"Unidentified"`; one with neither is not offered.
 
 **Text that no key typed is text, not a key** (#2848). On Windows, `SendInput`
 with `KEYEVENTF_UNICODE` (used by dictation tools, on-screen keyboards and

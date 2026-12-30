@@ -31,7 +31,7 @@ impl RinchApp {
             ..
         } = event
         {
-            rinch_core::note_fresh_key_press(&format!("{key:?}"));
+            rinch_core::note_fresh_key_press(&self.code_of(*key));
         }
 
         // Pointer lock (#2092). A lock whose element left the document ends

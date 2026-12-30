@@ -198,6 +198,60 @@ pub(crate) fn char_to_w3c_code(c: char) -> Option<&'static str> {
     })
 }
 
+/// The physical key a synthesized character is typed with on a US keyboard,
+/// as `KeyboardEvent.code` names it (`","` and `"<"` are `"Comma"`), and `""`
+/// for a character that keyboard does not type: what the event reports
+/// (#3876). [`char_to_w3c_code`] is the menu chords' table, and a synthesized
+/// press matches no punctuation-bound chord.
+pub(crate) fn char_code(c: char) -> &'static str {
+    char_to_w3c_code(c).unwrap_or(match c {
+        '!' => "Digit1",
+        '@' => "Digit2",
+        '#' => "Digit3",
+        '$' => "Digit4",
+        '%' => "Digit5",
+        '^' => "Digit6",
+        '&' => "Digit7",
+        '*' => "Digit8",
+        '(' => "Digit9",
+        ')' => "Digit0",
+        '-' | '_' => "Minus",
+        '=' | '+' => "Equal",
+        '[' | '{' => "BracketLeft",
+        ']' | '}' => "BracketRight",
+        '\\' | '|' => "Backslash",
+        ';' | ':' => "Semicolon",
+        '\'' | '"' => "Quote",
+        '`' | '~' => "Backquote",
+        ',' | '<' => "Comma",
+        '.' | '>' => "Period",
+        '/' | '?' => "Slash",
+        _ => "",
+    })
+}
+
+/// The `code` a press and a release of the key `key` names report.
+pub(crate) fn key_name_code(key: &str) -> &'static str {
+    let mut chars = key.chars();
+    match (chars.next(), chars.next()) {
+        (Some(c), None) => char_code(c),
+        _ => keyname_to_w3c_code(key).unwrap_or(""),
+    }
+}
+
+/// The release of the key `key` names, spelled as its press is, or `None` for
+/// a name [`keyname_to_keycode`] does not know.
+pub(crate) fn named_key_up(key: &str, modifiers: Modifiers) -> Option<PlatformEvent> {
+    Some(
+        PlatformEvent::KeyUp {
+            key: keyname_to_keycode(key)?,
+            logical_key: named_logical_key(key, modifiers.shift),
+            modifiers,
+        }
+        .with_code(key_name_code(key)),
+    )
+}
+
 /// The single lowercase ASCII letter a debug `key_press`'s `key` name spells,
 /// or `None` for anything else — the debug equivalent of winit's
 /// `key_without_modifiers` / a browser's lowercased `event.key()` that
@@ -318,7 +372,7 @@ impl RinchApp {
                     // A fresh press `handle_event` never sees: it drops a
                     // stale record of its key among the app-wide key
                     // listeners here, as the shell's chord does (#3062).
-                    rinch_core::note_fresh_key_press(&format!("{key_code:?}"));
+                    rinch_core::note_fresh_key_press(code);
                     return NamedKeyDown::MenuShortcut;
                 }
             }
@@ -333,17 +387,20 @@ impl RinchApp {
         )
         .map(str::to_string);
         let logical_key = named_logical_key(key, shift);
-        actions.extend(self.handle_event(
-            PlatformEvent::KeyDown {
-                key: key_code,
-                logical_key: logical_key.clone(),
-                text,
-                modifiers,
-                repeat: rinch_platform::KeyRepeat::Fresh,
-            },
-            window_size,
-            scale_factor,
-        ));
+        actions.extend(
+            self.handle_event(
+                PlatformEvent::KeyDown {
+                    key: key_code,
+                    logical_key: logical_key.clone(),
+                    text,
+                    modifiers,
+                    repeat: rinch_platform::KeyRepeat::Fresh,
+                }
+                .with_code(key_name_code(key)),
+                window_size,
+                scale_factor,
+            ),
+        );
         NamedKeyDown::Dispatched {
             key: key_code,
             logical_key,

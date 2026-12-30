@@ -100,21 +100,21 @@ impl RinchApp {
             // control-character test, and their named `KeyCode`s spell
             // them instead.
             let logical_key = (!ch.is_control()).then(|| ch.to_string());
-            actions.extend(self.handle_event(
-                PlatformEvent::KeyDown {
-                    key,
-                    logical_key,
-                    text: txt,
-                    modifiers: rinch_platform::Modifiers::default(),
-                    // One synthesized press per character, and the
-                    // channel sends no `KeyUp` at all — so `Unknown`
-                    // would leave the activation latch armed after the
-                    // first Enter and swallow every later one (#463).
-                    repeat: rinch_platform::KeyRepeat::Fresh,
-                },
-                window_size,
-                scale_factor,
-            ));
+            let mut press = PlatformEvent::KeyDown {
+                key,
+                logical_key,
+                text: txt,
+                modifiers: rinch_platform::Modifiers::default(),
+                // One synthesized press per character, and the
+                // channel sends no `KeyUp` at all — so `Unknown`
+                // would leave the activation latch armed after the
+                // first Enter and swallow every later one (#463).
+                repeat: rinch_platform::KeyRepeat::Fresh,
+            };
+            if !ch.is_control() {
+                press = press.with_code(char_code(ch));
+            }
+            actions.extend(self.handle_event(press, window_size, scale_factor));
         }
         actions.push(AppAction::RequestRedraw);
         DebugResult::Json { data: json!(null) }
@@ -162,19 +162,17 @@ impl RinchApp {
             Err(e) => return e,
         };
         if let Some((key_code, logical_key, resolved_modifiers)) = resolved {
+            let release = PlatformEvent::KeyUp {
+                key: key_code,
+                logical_key,
+                modifiers: resolved_modifiers,
+            }
+            .with_code(key_name_code(&key));
             // Nothing to release when a menu shortcut consumed the
             // press (`resolved` is `None`): no `PlatformEvent::KeyDown`
             // was ever dispatched, so nothing was armed either —
             // exactly like a real keystroke a menu owns outright.
-            actions.extend(self.handle_event(
-                PlatformEvent::KeyUp {
-                    key: key_code,
-                    logical_key,
-                    modifiers: resolved_modifiers,
-                },
-                window_size,
-                scale_factor,
-            ));
+            actions.extend(self.handle_event(release, window_size, scale_factor));
         }
         actions.push(AppAction::RequestRedraw);
         DebugResult::Json { data: json!(null) }
@@ -242,25 +240,18 @@ impl RinchApp {
         {
             return unknown_modifier(&name);
         }
-        let Some(key_code) = keyname_to_keycode(&key) else {
+        let modifiers = rinch_platform::Modifiers {
+            shift,
+            ctrl,
+            alt,
+            meta,
+        };
+        let Some(release) = named_key_up(&key, modifiers) else {
             return DebugResult::Error {
                 message: format!("Unknown key name: {key:?}"),
             };
         };
-        actions.extend(self.handle_event(
-            PlatformEvent::KeyUp {
-                key: key_code,
-                logical_key: named_logical_key(&key, shift),
-                modifiers: rinch_platform::Modifiers {
-                    shift,
-                    ctrl,
-                    alt,
-                    meta,
-                },
-            },
-            window_size,
-            scale_factor,
-        ));
+        actions.extend(self.handle_event(release, window_size, scale_factor));
         actions.push(AppAction::RequestRedraw);
         DebugResult::Json { data: json!(null) }
     }

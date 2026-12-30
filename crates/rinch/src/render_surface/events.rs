@@ -297,7 +297,10 @@ pub struct SurfaceKeyData {
     /// The logical key value, spelled like `KeyboardEvent.key` on both
     /// backends (e.g., "a", "Enter", "Backspace", and `" "` for the space bar).
     pub key: String,
-    /// The physical key code (e.g., "KeyA", "Enter", "Space").
+    /// The physical key code, spelled like `KeyboardEvent.code` on both
+    /// backends (e.g., "KeyA", "Comma", "NumpadEnter", "Space"), and the same
+    /// on a press and its release: track held keys by it. `""` for text no key
+    /// typed and for a key the platform cannot identify.
     pub code: String,
     /// Whether Ctrl/Cmd is pressed.
     pub ctrl: bool,

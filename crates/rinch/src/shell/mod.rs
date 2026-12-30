@@ -122,6 +122,11 @@ pub(crate) mod android_ime;
 #[cfg(any(all(feature = "android", target_os = "android"), test))]
 pub(crate) mod android_key;
 
+// Android's key codes as `KeyboardEvent.code` names (#3876): a table, so host
+// tests compile it too.
+#[cfg(any(all(feature = "android", target_os = "android"), test))]
+pub(crate) mod android_key_codes;
+
 // What the Android shell answers the system for each key event (#3062): a key
 // rinch does not map, and a Back nothing used, are handed back. Plain data, so
 // host tests compile it too.

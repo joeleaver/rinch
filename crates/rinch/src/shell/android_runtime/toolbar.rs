@@ -105,7 +105,7 @@ impl LoopState {
     pub(super) fn answer_toolbar_request(&mut self, input: &TurnInput) {
         let pressed_elsewhere = input.events.iter().any(|e| {
             matches!(
-                e,
+                e.without_code(),
                 PlatformEvent::MouseDown {
                     button: MouseButton::Left,
                     ..
