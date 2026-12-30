@@ -5608,7 +5608,6 @@ dependencies = [
  "rcgen",
  "rinch-core",
  "rustls",
- "socket2",
  "ureq",
  "url",
  "wasm-bindgen",

@@ -347,7 +347,6 @@ impl<In: Transport> Connector<In> for OwnTcp {
             connecting,
             from_pool: false,
             silent: false,
-            received: false,
             read_limit: None,
             write_limit: None,
         })))
@@ -491,8 +490,6 @@ struct OwnStream {
     /// Given up for its silence. It is not waited for again: `rustls` tries a
     /// failed write a second time and says nothing of the first.
     silent: bool,
-    /// Something was received since the last thing sent.
-    received: bool,
     /// The socket's own limits, as last set.
     read_limit: Option<Duration>,
     write_limit: Option<Duration>,
@@ -583,7 +580,6 @@ impl Transport for OwnStream {
                 Ok(0) => return Err(io::Error::from(io::ErrorKind::WriteZero).into()),
                 Ok(n) => {
                     sent += n;
-                    self.received = false;
                     moved = Instant::now();
                 }
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
@@ -605,12 +601,11 @@ impl Transport for OwnStream {
                 Duration::ZERO
             };
             let (wait, missed) = self.wait(timeout, quiet)?;
-            let mut stream = self.socket.stream();
+            let stream = self.socket.stream();
             limit(&mut self.read_limit, wait, |w| stream.set_read_timeout(w))?;
-            match stream.read(self.buffers.input_append_buf()) {
+            match self.socket.read(self.buffers.input_append_buf()) {
                 Ok(n) => {
                     self.buffers.input_appended(n);
-                    self.received |= n > 0;
                     return Ok(n > 0);
                 }
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => interrupted = true,
@@ -623,23 +618,11 @@ impl Transport for OwnStream {
     /// Asked when a request is done with the connection, and before the next
     /// takes it.
     fn is_open(&mut self) -> bool {
-        if self.apart || self.silent {
+        if self.apart || self.silent || !self.socket.release() {
             return false;
         }
-        self.socket.next_user();
         self.from_pool = true;
         is_idle(self.socket.stream()).unwrap_or(false)
-    }
-}
-
-impl Drop for OwnStream {
-    fn drop(&mut self) {
-        // What was read may have been all there was: see `reset_if_ended`.
-        // A reset also discards what was sent and not yet taken, so there is none
-        // for a request given up while it was still sending.
-        if self.received {
-            self.socket.reset_if_ended();
-        }
     }
 }
 

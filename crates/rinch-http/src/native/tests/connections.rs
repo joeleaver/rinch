@@ -1,6 +1,6 @@
 //! Connections kept for the next request, and those through a proxy.
 
-use std::io::Write;
+use std::io::{Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::sync::{Mutex, mpsc};
 
@@ -111,10 +111,9 @@ fn https_through_a_proxy() {
 }
 
 /// A stream given up while its thread is about to read, with the server waiting
-/// for room: the thread reads all that came, and then closes the connection.
-/// The server must hear of it all the same.
+/// for room: the server must hear of it.
 #[test]
-fn a_connection_read_empty_after_it_was_given_up_still_ends_the_servers_wait() {
+fn a_stream_given_up_before_a_read_ends_the_servers_wait() {
     let (tx, seen) = mpsc::channel();
     let server = Server::serving(move |_, s| {
         let head = b"HTTP/1.1 200 OK\r\nContent-Length: 1000000000000\r\n\r\n";
@@ -147,4 +146,32 @@ fn a_connection_read_empty_after_it_was_given_up_still_ends_the_servers_wait() {
 fn is_wait(kind: std::io::ErrorKind) -> bool {
     use std::io::ErrorKind::{TimedOut, WouldBlock};
     matches!(kind, TimedOut | WouldBlock)
+}
+
+/// A server that answers before it has read the request: an app that has seen
+/// enough and drops the answer must not cut off what it has sent.
+#[test]
+fn an_upload_still_on_its_way_arrives_after_the_answer_is_dropped() {
+    // More than the server's system takes unread, so a part waits in the client's.
+    const SIZE: usize = 300_000;
+    let (dropped, is_dropped) = mpsc::channel::<()>();
+    let is_dropped = Mutex::new(is_dropped);
+    let (tx, arrived) = mpsc::channel();
+    let server = Server::raw(move |mut s| {
+        s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n")
+            .unwrap();
+        // Where the systems hold less, the client gets here only as this reads.
+        let _ = is_dropped.lock().unwrap().recv_timeout(SILENCE / 2);
+        let mut all = Vec::new();
+        let end = s.read_to_end(&mut all).map_err(|e| e.kind());
+        let head = all.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+        tx.send((end.map(|_| ()), all.len() - head)).unwrap();
+    });
+    let interrupt = Interrupt::default();
+    let request = Request::post(server.url("/")).body(vec![7; SIZE]);
+    let answer = open(request, interrupt.clone()).unwrap();
+    interrupt.give_up();
+    drop(answer);
+    dropped.send(()).unwrap();
+    assert_eq!(arrived.recv_timeout(LONG).unwrap(), (Ok(()), SIZE));
 }
