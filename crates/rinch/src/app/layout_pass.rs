@@ -91,7 +91,7 @@ impl RinchApp {
                 // Force full repaint — recompute_all_styles_full() updates computed
                 // styles but doesn't populate paint_dirty_nodes, so the software
                 // renderer's dirty region optimization would skip most of the screen.
-                #[cfg(software_shell)]
+                #[cfg(damage_frames)]
                 self.invalidate_previous_frame(rinch_dom::perf::FullRepaintReason::Theme);
             }
         }

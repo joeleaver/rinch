@@ -25,7 +25,6 @@ pub(crate) use crate::gpu_device::{device_features, device_limits};
 
 mod construct;
 mod paint;
-mod partial_frame;
 mod platform_renderer;
 mod present_mode;
 pub(crate) mod threaded;
@@ -40,10 +39,10 @@ mod pacing_and_features_tests;
 mod presented_texture_tests;
 
 #[cfg(test)]
-pub(crate) use partial_frame::PARTIAL_TARGET_IDLE_FRAMES;
+pub(crate) use crate::partial_frame::PARTIAL_TARGET_IDLE_FRAMES;
 #[cfg(test)]
-pub(crate) use partial_frame::render_partial;
-pub(crate) use partial_frame::{
+pub(crate) use crate::partial_frame::render_partial;
+pub(crate) use crate::partial_frame::{
     PartialFrame, PartialTargetIdle, UiTextureState, render_partial_into,
 };
 pub(crate) use platform_renderer::{
@@ -439,11 +438,11 @@ pub struct WgpuRenderer {
     /// place only while it holds a frame over the base colour this frame needs.
     ui_state: UiTextureState,
     /// The target a partial frame is rendered into, reused while it is big
-    /// enough (sizes rounded up to [`PARTIAL_TARGET_STEP`](crate::shell::desktop::partial_frame::PARTIAL_TARGET_STEP)).
+    /// enough (sizes rounded up to [`PARTIAL_TARGET_STEP`](crate::partial_frame::PARTIAL_TARGET_STEP)).
     pub(crate) partial_target: Option<Texture>,
     /// The frames since a partial frame used [`Self::partial_target`], which
     /// is dropped once they reach
-    /// [`PARTIAL_TARGET_IDLE_FRAMES`](partial_frame::PARTIAL_TARGET_IDLE_FRAMES) (#3334).
+    /// [`PARTIAL_TARGET_IDLE_FRAMES`](crate::partial_frame::PARTIAL_TARGET_IDLE_FRAMES) (#3334).
     pub(crate) partial_target_idle: PartialTargetIdle,
     /// The instance and adapter, and the watch on the device, that a renderer
     /// built with no window made for itself (`try_new_offscreen`, #2633), not yet published: the adapter

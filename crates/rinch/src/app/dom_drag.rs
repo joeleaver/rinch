@@ -619,7 +619,7 @@ impl RinchApp {
 
         // What the ghost covers wherever it is drawn: its damage (#173), and
         // what the software pixmap holds as much of as the window can show.
-        #[cfg(software_shell)]
+        #[cfg(damage_frames)]
         let snapshot_bounds = ghost_reach.unwrap_or(ghost_clip);
 
         // The software pixmap holds everything the ghost draws, as the GPU
@@ -655,7 +655,7 @@ impl RinchApp {
             snapshot,
             #[cfg(software_shell)]
             snapshot_software,
-            #[cfg(software_shell)]
+            #[cfg(damage_frames)]
             snapshot_bounds,
             anchor,
             cursor,

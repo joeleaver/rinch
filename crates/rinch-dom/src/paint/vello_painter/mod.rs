@@ -55,6 +55,8 @@ pub struct VelloPainter {
     refused: Vec<super::painter::RefusedSplit>,
     /// See [`Self::blocked_splits`].
     blocked: Vec<super::slicing::BlockedSplit>,
+    /// See [`Self::begin_probe`].
+    probe: super::slicing::SplitProbe,
     /// This scene holds a layer that blends with its backdrop (grayscale's
     /// saturation): appended over a split surface, it taints it (D5a).
     reads_backdrop: bool,
@@ -238,6 +240,7 @@ impl VelloPainter {
             node_starts: Default::default(),
             refused: Vec::new(),
             blocked: Vec::new(),
+            probe: Default::default(),
             reads_backdrop: false,
             coarse_curves: false,
             routing: false,
@@ -384,6 +387,24 @@ impl VelloPainter {
         self.routing = false;
     }
 
+    /// Open this frame to ask what [`Self::begin_slicing`] would split and
+    /// refuse, while every surface stays in the scene, whose encoding is that
+    /// of a frame not opened at all (#3929). Each surface is then answered
+    /// [`super::painter::Refusal::Unsupported`], as on such a frame. Collect with
+    /// [`Self::take_slices`], which then answers none, and
+    /// [`Self::take_probe`].
+    pub fn begin_probe(&mut self, window: Rect) {
+        self.begin_slicing(window);
+        if let Some(slicing) = &mut self.slicing {
+            slicing.probe = true;
+        }
+    }
+
+    /// What the last probed frame found, once.
+    pub fn take_probe(&mut self) -> super::slicing::SplitProbe {
+        std::mem::take(&mut self.probe)
+    }
+
     /// Refuse to split `ids` this frame ([`super::painter::Refusal::MemoryCap`]):
     /// the runtime's memory cap (#1865 D6). Call after [`Self::begin_slicing`];
     /// a frame not opened for slicing splits nothing anyway.
@@ -398,6 +419,12 @@ impl VelloPainter {
     pub fn take_slices(&mut self) -> Vec<SurfaceSlice> {
         self.routing = false;
         match self.slicing.take() {
+            Some(slicing) if slicing.probe => {
+                self.node_starts.clear();
+                self.blocked.clear();
+                self.probe = slicing.finish_probe(&mut self.scene);
+                Vec::new()
+            }
             Some(mut slicing) => {
                 self.clip_tiles = self.clip_tiles.saturating_add(slicing.kept_tiles());
                 self.node_starts = std::mem::take(&mut slicing.starts);

@@ -144,6 +144,7 @@ impl RinchContext {
             surface_ids: Vec::new(),
             surface_passes: 0,
             sliced_stamp: 0,
+            overlay_geometry: None,
             host_textures: Default::default(),
             waker: None,
             _signal_change_sub: signal_change_sub,

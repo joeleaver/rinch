@@ -193,6 +193,19 @@ fn a_backdrop_filter_change_repaints_the_element() {
     });
 }
 
+/// A `filter` on the backdrop element itself blurs its backdrop past its box.
+#[test]
+fn a_change_behind_glass_with_a_filter_of_its_own_repaints_past_its_box() {
+    let page = GLASS.replace(
+        "backdrop-filter: blur(6.5px) brightness(1.2);",
+        "backdrop-filter: invert(1); filter: blur(4px);",
+    );
+    partial_matches_full(&page, 1.0, |doc| {
+        let m = by_id(doc, "mover");
+        doc.set_attribute(m, "style", "left: 38px; top: 6px");
+    });
+}
+
 /// A scroller scrolling under a backdrop element inside it: what is behind
 /// the glass is the scrolled content.
 #[test]
@@ -200,6 +213,26 @@ fn a_scroller_scrolling_behind_its_glass_repaints_it() {
     partial_matches_full(GLASS, 1.0, |doc| {
         let s = by_id(doc, "sc2");
         doc.set_scroll_top(s, 23.0);
+    });
+}
+
+/// A change under two overlapping blurs reaches the upper one through the
+/// lower one too, past its own reach. The upper box comes first in the
+/// document, so damage grown once for each box in document order misses that.
+/// The lower one makes the faint edge of its blur bright, for the upper to
+/// spread.
+#[test]
+fn a_change_behind_two_backdrops_spreads_through_both() {
+    let page = r#"<style>html, body { margin: 0; background: #fff; }
+body { width: 360px; height: 260px; position: relative; }
+#upper, #lower { position: absolute; left: 80px; top: 30px; width: 200px; height: 200px; }
+#upper { z-index: 2; backdrop-filter: blur(8px); }
+#lower { z-index: 1; backdrop-filter: blur(8px) invert(1) brightness(10); }
+#mover { position: absolute; left: 150px; top: 100px; width: 60px; height: 60px; }
+</style><body><div id="upper"></div><div id="mover"></div><div id="lower"></div></body>"#;
+    partial_matches_full(page, 1.0, |doc| {
+        let m = by_id(doc, "mover");
+        doc.set_attribute(m, "style", "background: #000");
     });
 }
 
@@ -336,4 +369,26 @@ body { width: 360px; height: 260px; position: relative; }
         "a change behind kept a stale backdrop"
     );
     assert_eq!(px, fresh(37.0, Some("left: 140px; background: #1e1")));
+}
+
+/// One backdrop element behind another: the upper one's own background is in
+/// neither backdrop. The lower one took the upper for its backdrop root when
+/// it was painted again behind it, and showed that background grey (found by
+/// #3933's random changes). Chrome 159: `rgb(255, 127, 127)`.
+#[test]
+fn a_backdrop_behind_another_does_not_show_what_is_over_it() {
+    let glass = "position: absolute; left: 20px; top: 20px; width: 60px; height: 60px; \
+                 backdrop-filter: grayscale(1)";
+    let page = format!(
+        "<style>body {{ margin: 0 }}</style><body><div style='{glass}'></div>\
+         <div style='{glass}; background: rgba(255, 0, 0, 0.5)'></div></body>"
+    );
+    let (w, _, px) = render(&page, 1.0);
+    let at = (50 * w as usize + 50) * 4;
+    let near = |a: u8, b: u8| a.abs_diff(b) <= 1;
+    let got = &px[at..at + 3];
+    assert!(
+        near(got[0], 255) && near(got[1], 128) && near(got[2], 128),
+        "{got:?}"
+    );
 }

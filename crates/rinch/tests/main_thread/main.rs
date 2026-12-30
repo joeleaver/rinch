@@ -61,6 +61,12 @@ mod embed_ime_state_1147;
     feature = "clipboard"
 ))]
 mod embed_input_paste;
+#[cfg(feature = "gpu-renderer")]
+mod embed_partial_3933;
+#[cfg(feature = "gpu-renderer")]
+mod embed_partial_3933_plan;
+#[cfg(feature = "gpu-renderer")]
+mod embed_partial_probe_3933;
 #[cfg(any(feature = "gpu-renderer", feature = "embed"))]
 mod embed_render_surface;
 #[cfg(any(feature = "gpu-renderer", feature = "embed"))]

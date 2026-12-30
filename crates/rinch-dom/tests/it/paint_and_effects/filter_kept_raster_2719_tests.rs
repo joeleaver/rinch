@@ -2,7 +2,7 @@
 //! stale picture. Each probe paints twice (warm), applies a change, paints
 //! again, and compares with a fresh document painted in the same state. Every
 //! frame runs in the shell's order — the change lists drained, then the paint
-//! (`build_scene_with`, the desktop `frame_damage`). Adopted from the
+//! (`repaint_scene`, the desktop `frame_damage`). Adopted from the
 //! review's probes.
 use crate::support::gated_loader::GatedLoader;
 use peniko::Brush;

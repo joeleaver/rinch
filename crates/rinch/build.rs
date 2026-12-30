@@ -33,11 +33,18 @@
 //! `surface_worker` (#3894) is the feature of that name in a build with
 //! `surface_gpu`, whose frames a surface worker draws.
 //!
+//! `damage_frames` is every build with a renderer that repaints only what
+//! changed (`app/frame_damage.rs`): `software_shell`, or `embed`, whose
+//! overlay does since #3933. `gpu_frames` is those that do so on the GPU
+//! (`app/gpu_frame.rs`): `gpu-renderer` or `embed`.
+//!
 //! `raw_host` (#3893) is every build with something that routes a surface's
 //! raw input: the app (`windowing`, `android`, `embed`) or the browser.
 
 fn main() {
     println!("cargo::rustc-check-cfg=cfg(software_shell)");
+    println!("cargo::rustc-check-cfg=cfg(damage_frames)");
+    println!("cargo::rustc-check-cfg=cfg(gpu_frames)");
     println!("cargo::rustc-check-cfg=cfg(web_gpu)");
     println!("cargo::rustc-check-cfg=cfg(surface_gpu)");
     println!("cargo::rustc-check-cfg=cfg(freedesktop)");
@@ -48,6 +55,12 @@ fn main() {
     let target = |key: &str| std::env::var(format!("CARGO_CFG_TARGET_{key}")).unwrap_or_default();
     if feature("WINDOWING") || (feature("ANDROID") && !feature("ANDROID_GPU")) {
         println!("cargo::rustc-cfg=software_shell");
+    }
+    if feature("GPU_RENDERER") || feature("EMBED") {
+        println!("cargo::rustc-cfg=gpu_frames");
+    }
+    if feature("WINDOWING") || feature("EMBED") || (feature("ANDROID") && !feature("ANDROID_GPU")) {
+        println!("cargo::rustc-cfg=damage_frames");
     }
     if matches!(
         target("OS").as_str(),

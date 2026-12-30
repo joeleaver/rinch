@@ -1235,8 +1235,30 @@ the new renderer's first `render` draws the whole UI, the HUD over a
 mark dirty (#1976). The same holds for two renderers taking turns on one
 context, and for one renderer drawing several contexts in turn: a renderer
 that does not hold the context's last painted frame has that frame painted
-again for it. Steady state (one renderer, one context) paints only when the
-document changes.
+again for it.
+
+**Only what changed is drawn** (#3933). A `render` redraws the parts of the
+interface that changed since the last one: a counter ticking over a full-window
+game costs the counter, and nothing changed costs no drawing of the interface.
+The pixels are the ones a whole redraw gives. You need do nothing for it, and
+you may skip renders or not show one: what changed waits for the next `render`.
+A resize, a scale change or a new renderer redraws everything, and so does the
+first `render` after that.
+
+From then on the overlay keeps the interface in a texture of its own and copies
+all of it to `overlay.texture()` at every `render`, so your engine may draw into
+that texture as it likes. If it only ever reads the texture, say so once and
+save the copy and the second whole redraw too:
+
+```rust
+let mut overlay = RinchOverlayRenderer::new(&device, width, height, format);
+overlay.set_texture_read_only(true);
+```
+
+A `render` then writes only the pixels that changed, and none when nothing did.
+Without a `GameViewport` the overlay also needs one texture of the surface's
+size less. If you made that promise and did write to the texture, call
+`overlay.repaint_all()` before the next `render`.
 
 **Frames in flight.** `render` waits for the GPU only to keep the overlay's
 frames in flight at `rinch::gpu_frames_in_flight()` (two by default, #2688): it
@@ -1261,7 +1283,8 @@ frame gets this from the next `render`. A host that renders only when
 `needs_update` says so does not: a lost frame is about the renderer's buffers,
 and the context cannot know of it. After each `render`, call
 `overlay.check_frames(&device)`, again at `check_again_at` until that is `None`,
-and `render` when `needs_render` is true. It never waits. (A lost device is
+and `render` when `needs_render` is true. It also says so when what is painted
+over a `GameViewport` could not be drawn, until a `render` succeeds (#3916). It never waits. (A lost device is
 different: wgpu's `Device::poll` panics on one rather than returning an error,
 so a call that polls cannot be your way of finding out. `set_device_lost_callback`
 is; stop calling into the renderer once it fires.)
@@ -2205,6 +2228,9 @@ is the same name except `SuperLeft` and `SuperRight`, which are `MetaLeft` and
 |--------|-------------|
 | `new(device, w, h, format)` | Create from game's wgpu device |
 | `render(device, queue, &mut ctx) -> TextureView` | Render the context's UI to a texture, transparent inside each `GameViewport` (straight alpha), with its host textures drawn. Call it in place of `ctx.scene()`. Before #1866 it took `ctx.scene()`. A new renderer on an existing context (after a device loss) draws the whole UI on its first call (#1976) |
+| `check_frames(device) -> OverlayCheck` | Whether another `render` is owed (a frame that did not fit, slices that failed), and when to ask again. Never waits |
+| `set_texture_read_only(bool)` | Promise that only the overlay writes `texture()`: each `render` then writes only the pixels that changed (#3933). Off by default |
+| `repaint_all()` | Draw the next `render` whole. Only for a host that made that promise and wrote into the texture |
 | `resize(device, w, h)` | Resize render target |
 | `texture()` | Get the underlying wgpu Texture |
 

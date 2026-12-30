@@ -111,7 +111,7 @@ pub(crate) struct ActiveDrag {
     /// `sticky` descendant) is drawn clipped to its box through its own
     /// transform (the bounding box of the box as drawn), and this is that
     /// box (#3065).
-    #[cfg(software_shell)]
+    #[cfg(damage_frames)]
     pub snapshot_bounds: peniko::kurbo::Rect,
     /// Offset within the element where the grab happened, relative to its
     /// top-left, in **logical** pixels: it is `mousedown_pos` minus the node's

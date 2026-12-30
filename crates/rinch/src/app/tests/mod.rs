@@ -32,6 +32,8 @@ mod background_blend_damage_2221_tests;
 #[cfg(software_shell)]
 mod background_tile_phase_tests;
 mod bare_text_field_2585_tests;
+#[cfg(feature = "gpu-renderer")]
+mod base_fallback_3929_tests;
 mod batched_handler_focus_tests;
 mod blink_and_click_focus_tests;
 #[cfg(any(feature = "gpu-renderer", feature = "android-gpu", feature = "embed"))]

@@ -180,7 +180,7 @@ impl ShellWindow {
         // the painter, the GPU textures and the CPU frames the compositor
         // reads. The layers above are gathered too, for a frame that falls
         // back to them.
-        let try_base = self.base_fallback.try_split();
+        let try_base = self.base_fallback.try_split(&self.app);
         let mut base_viewports: std::collections::HashMap<String, rinch_dom::paint::BaseViewport> =
             std::collections::HashMap::new();
         let mut base_views = std::collections::HashMap::new();
@@ -442,15 +442,16 @@ impl ShellWindow {
             &mut renderer.split,
             !has_layers,
         );
+        // Offered under layers too: the paint then splits none, and says which
+        // are in view (`RinchApp::split_refusal`), and whether one is in a
+        // `GameViewport`'s way.
+        rinch_dom::paint::set_viewport_split_ids(Some(viewport_frames.ids.clone()));
         if threaded {
             for (name, id) in &viewport_frames.ids {
                 if let Some(px) = viewport_frames.frames.get(name) {
                     renderer.place_pixels(*id, (px.width, px.height), None);
                 }
             }
-            // Offered under layers too: the paint then splits none, and says
-            // which are in view (`RinchApp::split_refusal`).
-            rinch_dom::paint::set_viewport_split_ids(Some(viewport_frames.ids.clone()));
             rinch_dom::paint::set_surface_split_ids(Some(splits_pixels));
         }
         self.app
@@ -474,7 +475,7 @@ impl ShellWindow {
             &mut self.app,
             scale,
             size,
-            use_base.then_some(base_viewports),
+            (!base_viewports.is_empty()).then_some(base_viewports),
             !has_layers,
             target,
             || fell_back = true,

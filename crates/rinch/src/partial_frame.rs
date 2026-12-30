@@ -1,19 +1,19 @@
-//! Partial frames (#1718): the partial target, its idle drop (#3334), and
+//! Partial frames (#1718), of the desktop GPU window and the embed overlay
+//! (#3933): the partial target, its idle drop (#3334), and
 //! the UI texture's state.
 
 use peniko::Color;
 use rinch_platform::RenderError;
 use vello::{RenderParams, Renderer as VelloRenderer, Scene};
-#[cfg(test)]
+#[cfg(all(test, feature = "gpu-renderer"))]
 use wgpu::CommandEncoderDescriptor;
-use wgpu::{Device, Extent3d, Queue, Texture, TextureFormat};
+use wgpu::{Device, Extent3d, Queue, Texture, TextureDimension, TextureFormat, TextureUsages};
 
-use super::WgpuRenderer;
 use crate::device_life::DeviceLife;
 
 /// A partial frame's target grows in steps of this many device pixels, so a
 /// hover that moves a few pixels reuses it (#1718).
-pub(super) const PARTIAL_TARGET_STEP: u32 = 128;
+pub(crate) const PARTIAL_TARGET_STEP: u32 = 128;
 
 /// A partial frame's target is dropped after this many frames in a row that
 /// did not use it (#3334), and made again by the next partial frame that needs one.
@@ -88,7 +88,7 @@ impl UiTextureState {
     }
 
     /// The texture was replaced at a new size.
-    pub(super) fn resized(&mut self) {
+    pub(crate) fn resized(&mut self) {
         self.base = None;
         self.lost = rinch_dom::perf::FullRepaintReason::Resize;
     }
@@ -102,6 +102,34 @@ impl UiTextureState {
     }
 }
 
+/// A texture Vello renders the UI into, a window's or an overlay's, or a
+/// partial frame's target.
+pub(crate) fn create_render_texture(
+    device: &Device,
+    format: TextureFormat,
+    width: u32,
+    height: u32,
+) -> Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("rinch-dom render texture"),
+        size: Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: TextureDimension::D2,
+        format,
+        // COPY_DST: a partial frame's rects are copied in (#1718).
+        usage: TextureUsages::STORAGE_BINDING
+            | TextureUsages::TEXTURE_BINDING
+            | TextureUsages::COPY_SRC
+            | TextureUsages::COPY_DST,
+        view_formats: &[],
+    })
+}
+
 /// A partial frame for [`render_partial_into`].
 pub(crate) struct PartialFrame<'a> {
     pub scene: &'a Scene,
@@ -111,7 +139,7 @@ pub(crate) struct PartialFrame<'a> {
 }
 
 /// [`render_partial_into`] with an encoder of its own, submitted (tests).
-#[cfg(test)]
+#[cfg(all(test, feature = "gpu-renderer"))]
 pub(crate) fn render_partial(
     device: &Device,
     queue: &Queue,
@@ -168,11 +196,12 @@ pub(crate) fn render_partial_into(
     let (want_w, want_h) = (step(size.0, uw), step(size.1, uh));
     let (have_w, have_h) = partial_target
         .as_ref()
+        .filter(|t| t.format() == ui.format())
         .map_or((0, 0), |t| (t.width(), t.height()));
     if have_w < want_w || have_h < want_h {
-        *partial_target = Some(WgpuRenderer::create_render_texture(
+        *partial_target = Some(create_render_texture(
             device,
-            TextureFormat::Rgba8Unorm,
+            ui.format(),
             want_w.max(have_w),
             want_h.max(have_h),
         ));

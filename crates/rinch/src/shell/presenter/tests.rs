@@ -87,6 +87,7 @@ fn split(above: Option<Scene>) -> SplitChange {
             ink: Rect::new(0.0, 0.0, 8.0, 8.0),
             base: None,
         }],
+        ..Default::default()
     }
 }
 
