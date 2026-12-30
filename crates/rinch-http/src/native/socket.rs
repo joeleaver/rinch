@@ -183,9 +183,11 @@ fn nothing_there(stream: &TcpStream) -> bool {
     failed == 0 && there == 0
 }
 
-/// End a send or a read that waits, which no shutdown does on Windows. What would
-/// wait has to be shut down before: whatever begins after that fails, and what
-/// began earlier is found here, so nothing slips through between.
+/// End a send or a read that waits, which no shutdown does on Windows. The
+/// socket has to be ended before: a send that begins after that fails, by the
+/// shutdown of its half, and a read is refused by [`User::ended`] even where the
+/// receiving half stays open. What began earlier is found here, so nothing slips
+/// through between.
 #[cfg(windows)]
 fn end_wait(stream: &TcpStream) {
     use std::os::windows::io::AsRawSocket;
