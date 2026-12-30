@@ -157,3 +157,45 @@ fn an_update_does_the_same_in_a_loop_a_timer_a_task_and_a_batch() {
         assert!(own.ctx.needs_update());
     });
 }
+
+/// A UI that widens its viewport's box after it has built it, and the signal
+/// that says how wide.
+fn widened() -> (RinchContext, Signal<u32>) {
+    let width = Signal::new(10u32);
+    let config = RinchContextConfig {
+        width: 200,
+        height: 100,
+        scale_factor: 1.0,
+        theme: None,
+        fonts: Vec::new(),
+    };
+    let ctx = RinchContext::new(config, move |__scope: &mut RenderScope| {
+        let root = rsx! {
+            div {
+                style: {move || format!("width: {}px; height: 50px", width.get())},
+                GameViewport { name: "shown" }
+            }
+        };
+        width.set(60);
+        root
+    });
+    (ctx, width)
+}
+
+fn shown(ctx: &RinchContext) -> f32 {
+    ctx.viewport_rect("shown").unwrap().width
+}
+
+/// `new` and `resize` lay out, so they too end the batch so far (#3987).
+#[test]
+fn a_context_made_or_resized_in_a_batch_lays_out_what_was_written() {
+    on_ui_thread(|| {
+        batch(|| {
+            let (mut ctx, width) = widened();
+            assert_eq!(shown(&ctx), 60.0, "written while mounting");
+            width.set(80);
+            ctx.resize(300, 100);
+            assert_eq!(shown(&ctx), 80.0, "written before the resize");
+        });
+    });
+}

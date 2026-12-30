@@ -21,7 +21,22 @@ impl RinchContext {
     /// scheduler (issue #1956), so `set_timeout`, `sleep` and `spawn_local`
     /// work with no `rinch-web` root on the page. A timer armed *before* the
     /// first context is created needs `rinch::install_web_runtime()` first.
+    ///
+    /// It may be called from a timer, a task, an event handler or inside a
+    /// [`batch`](rinch_core::batch) of your own (#3987): as with
+    /// [`update`](Self::update), the batch so far ends, so the first layout
+    /// sees every write made while mounting, the effects of your own earlier
+    /// writes run inside this call (they must not borrow what you hold across
+    /// it), and what the batch writes afterwards is batched again.
     pub fn new<F>(config: RinchContextConfig, component: F) -> Self
+    where
+        F: FnOnce(&mut RenderScope) -> NodeHandle + 'static,
+    {
+        rinch_core::reactive::outside_batch(|| Self::create(config, component))
+    }
+
+    /// [`Self::new`], with no batch open.
+    fn create<F>(config: RinchContextConfig, component: F) -> Self
     where
         F: FnOnce(&mut RenderScope) -> NodeHandle + 'static,
     {
