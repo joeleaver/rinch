@@ -1357,7 +1357,7 @@ passed with the defaults, 6,412 with all features, `tests/deep_nesting_stack.rs`
 
 **Carried since the parley 0.12 upgrade.** The workspace depends on `parley` from
 https://github.com/joeleaver/parley-fork, pinned by rev
-(`23a2e917015fa907de9f5fa8cd9392ffe90f9ef0`, fork branch `rinch-3870`, item 35, on
+(`1d49df6892bbe1370999bad233e474925e29cf03`, fork branch `rinch-3870`, item 35, on
 `rinch-patch` at `350b78f6`).
 `rinch-patch` has fork PRs joeleaver/parley-fork#6 and #8 (items 7 and 8), #7 (item 9), #9 (item
 10), #10 (items 11 and 12), #12 (`BreakLines::line_indent`, #2628), #13 (items 14 and 15), #14
@@ -2051,7 +2051,7 @@ commit here; a parley bump rebases these commits onto the new tag. Nothing is fi
       and 16px `0.525` are now 1/64 px under, and 16px `0.49375` under `none` is exact.
     Pinned by the fork's `unadjusted_text_is_shaped_at_chromes_drawn_size` and
     `metrics_are_read_at_the_effective_size`, and rinch's `font_sizes_chrome_3860_tests.rs`.
-35. **An inline element's edge boxes stand at its physical sides** (`005bf263` to `23a2e917`,
+35. **An inline element's edge boxes stand at its physical sides** (`005bf263` to `1d49df68`,
     `parley/src/inline_edges.rs`, `layout/line_break.rs`; fork branch `rinch-3870`, rinch #3870).
     rinch pushes an inline element's margin, border and padding as inline boxes, and item 7 made
     each a neutral: in a right-to-left paragraph the end edge of `a<span padded>b</span>` went to
@@ -2078,13 +2078,20 @@ commit here; a parley bump rebases these commits onto the new tag. Nothing is fi
       end, but the break itself is outside every edge, at that end (`split_break`): an edge after a
       break is on the break's line only.
 
-    **The caret beside an edge** stands against the text it belongs to, on that text's line,
-    whatever item ends a line (`Cursor::geometry` and `Cursor::line_index`, from one private
-    `anchor`): it is left of the edges between two characters only where its position is the left
-    one's right side. `Cluster::from_line_x` and `position_at_cluster` are the way back, for a point
-    and for up and down alike: past the text at a line's end, the line's logical end is chosen from
-    half way across the edges there, and where two characters meet, the one whose position is drawn
-    there. rinch's rule for all carets is the module doc of `text_query/edge_caret.rs`.
+    **The caret beside an edge** (`Cursor::geometry` and `Cursor::line_index`, from one private
+    `anchor`; measured with a real selection in Chrome 159) is against the text beside it:
+    - between letters that run on in one direction, after the first, before the edge;
+    - at a change of direction the affinity says which letter. Downstream after text of a higher
+      level, with an element's edge there or only the line's last space after it, is against that
+      text and not past the edge;
+    - at a line's start or end, beside text against the paragraph, at that end of the line's
+      outermost *content* (`Line::content_edge`), inside the edges there. After digits that end a
+      line with a hard break it is against the break (`is_against_break`).
+
+    `Cluster::from_line_x` and `position_at_cluster` are the way back, for a point and for up and
+    down alike: the outer half of the line's outermost letter is the line's end, and at a letter's
+    side the position drawn there. rinch's rule for all carets is the module doc of
+    `text_query/edge_caret.rs`.
 
     An edge's `bidi_level` says which way the line runs at that end of its element (the lower of
     the levels on the two sides), for the caret. A run is split at an element's end only where the

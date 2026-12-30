@@ -80,9 +80,10 @@ fn the_upstream_caret_before_an_image_alone_on_its_line_ends_the_line_above_issu
 
 /// A padded link in Hebrew text: its edge boxes sit on the logical side of
 /// its text, so the caret past its end edge (where a character typed after
-/// the link goes) is at the box's left edge, which is where the byte caret
-/// after the link is; the caret inside the link at its end is at the box's
-/// right edge (#1835). The start edge is the mirror. Before the fix every
+/// the link goes) is at the box's left edge, which is where the space after
+/// the link starts; the caret inside the link at its end is at the box's
+/// right edge, and so is the byte caret there, before the edge as in
+/// left-to-right text and in Chrome 159 (#1835, #3870). The start edge is the mirror. Before the fix every
 /// trailing side was the box's right edge, so the caret after the link was
 /// 5px into it. The link's `direction` is left to right, so its end in Hebrew
 /// is at its *left* padding, 9px, and its start at the right one, 5px (#3870;
@@ -99,7 +100,14 @@ fn edge_carets_of_a_padded_link_in_right_to_left_text_issue_1835() {
     let a = d.query_selector_all("a")[0];
     let edge = |end: bool, after: bool| d.query_inline_edge_caret(p.0, a.0, end, after).unwrap().0;
     // "שלום " is 9 bytes and "אבג" 6: the link is bytes 9..15.
-    let (after_link, _) = caret(&d, p, 15, CaretAffinity::Downstream);
+    let space = d.query_selection_rects(p.0, 15, 16)[0];
+    let after_link = space.0 + space.2;
+    let (byte, _) = caret(&d, p, 15, CaretAffinity::Downstream);
+    assert!(
+        (edge(true, false) - byte).abs() < 0.01,
+        "{} vs {byte}",
+        edge(true, false)
+    );
     assert!(
         (edge(true, true) - after_link).abs() < 0.01,
         "{} vs {after_link}",
@@ -109,11 +117,18 @@ fn edge_carets_of_a_padded_link_in_right_to_left_text_issue_1835() {
         (edge(true, false) - edge(true, true) - 9.0).abs() < 0.01,
         "inside: 9px to its right"
     );
-    // The start edge sits right of the link's text: the byte caret at the
-    // link's first character is inside it, at the box's left edge; the caret
-    // before the link (where a character typed before it goes, joining
-    // "שלום ") is past the box, 5px to the right.
-    let (first, _) = caret(&d, p, 9, CaretAffinity::Downstream);
+    // The start edge sits right of the link's text: the caret inside it is
+    // where the first letter starts, at the box's left edge; the caret before
+    // the link (where a character typed before it goes, joining "שלום ") is
+    // before the box, 5px to the right, and so is the byte caret.
+    let letter = d.query_selection_rects(p.0, 9, 11)[0];
+    let first = letter.0 + letter.2;
+    let (byte, _) = caret(&d, p, 9, CaretAffinity::Downstream);
+    assert!(
+        (edge(false, false) - byte).abs() < 0.01,
+        "{} vs {byte}",
+        edge(false, false)
+    );
     assert!(
         (edge(false, true) - first).abs() < 0.01,
         "{} vs {first}",
@@ -249,29 +264,67 @@ fn an_edge_beside_a_forced_break_does_not_claim_the_next_line_issue_3870() {
     }
 }
 
-/// The caret at the end of a padded element that ends in text against the
-/// paragraph is after its last character, inside the end edge and past it
-/// (#3870): not at the element's start, whose side of the line the end edge is
-/// nearer to. That is where the next letter begins, which is drawn against it
-/// (Chrome 159); the Hebrew letters' widths are the machine's fallback font's.
+/// The caret at the start or end of a padded element where the text changes
+/// direction (#3870), against the letter Chrome 159 draws it against: in the
+/// line, where the next letter begins; at the line's start or end, the line's
+/// outermost letter there, not the far side of the element's own word. The
+/// Hebrew letters' widths are the machine's fallback font's.
 #[test]
-fn the_end_of_an_element_of_two_directions_is_after_its_last_letter_issue_3870() {
-    let padded = "<span style='padding:0 13px 0 9px'>";
-    for (dir, html, next) in [
-        ("ltr", format!("a{padded}m \u{5d1}</span>\u{5d2}"), 5..7),
-        ("rtl", format!("\u{5d0}{padded}\u{5d1} m</span>d"), 6..7),
+fn the_edge_of_an_element_of_two_directions_is_beside_the_right_letter_issue_3870() {
+    let b = "<span style='padding:0 13px 0 9px'>";
+    let (shalom, olam) = (
+        "\u{5e9}\u{5dc}\u{5d5}\u{5dd}",
+        "\u{5e2}\u{5d5}\u{5dc}\u{5dd}",
+    );
+    // The letter's bytes, and whether the caret is at its right.
+    for (dir, html, end, letter, right) in [
+        (
+            "ltr",
+            format!("a{b}m \u{5d1}</span>\u{5d2}"),
+            true,
+            5..7,
+            true,
+        ),
+        (
+            "rtl",
+            format!("\u{5d0}{b}\u{5d1} m</span>d"),
+            true,
+            6..7,
+            false,
+        ),
+        ("rtl", format!("use foo {b}bar</span>"), true, 0..1, false),
+        (
+            "ltr",
+            format!("hello {shalom} {b}{olam}</span>"),
+            true,
+            6..8,
+            true,
+        ),
+        (
+            "rtl",
+            format!("{b}def</span> ghi {shalom}"),
+            false,
+            6..7,
+            true,
+        ),
+        (
+            "ltr",
+            format!("{b}{olam}</span> {shalom} hello"),
+            false,
+            15..17,
+            false,
+        ),
     ] {
         let (d, c) = twenty(dir, &html);
         let span = d.query_selector_all("span")[0];
-        let letter = d.query_selection_rects(c.0, next.start, next.end);
-        let &[(left, _, width, _)] = &letter[..] else {
-            panic!("one letter, one box: {letter:?}")
+        let rects = d.query_selection_rects(c.0, letter.start, letter.end);
+        let &[(left, _, width, _)] = &rects[..] else {
+            panic!("one letter, one box: {html}: {rects:?}")
         };
-        // It runs against the paragraph: it begins at its right in `ltr`.
-        let begins = if dir == "ltr" { left + width } else { left };
+        let beside = if right { left + width } else { left };
         for after in [false, true] {
-            let (x, y, _) = d.query_inline_edge_caret(c.0, span.0, true, after).unwrap();
-            near(x, begins);
+            let (x, y, _) = d.query_inline_edge_caret(c.0, span.0, end, after).unwrap();
+            assert!((x - beside).abs() < 0.3, "{dir} {html}: {x}, not {beside}");
             assert_eq!(y, 0.0);
         }
     }
