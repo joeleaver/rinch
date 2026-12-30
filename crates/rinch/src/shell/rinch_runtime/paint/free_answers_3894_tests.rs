@@ -8,7 +8,7 @@ use crate::render_surface::compositor_routing_tests::{presenting_lock, test_gpu}
 use crate::render_surface::free_answers_3894_tests::texture;
 use crate::render_surface::read_probe::{self, Point};
 use crate::render_surface::{
-    REDRAW_CALLBACK_TEST_LOCK, SurfaceTexture, clear_redraw_callback,
+    REDRAW_CALLBACK_TEST_LOCK, SurfaceTexture, TEST_WINDOW, clear_redraw_callback,
     create_render_surface_with_name, forget_window_surfaces, set_redraw_callback,
     unregister_render_surface,
 };
@@ -23,6 +23,7 @@ fn window(size: (u32, u32)) -> RinchRuntime {
         root
     }
     let mut rt = RinchRuntime::new("t", size.0, size.1, component, &[]);
+    rt.main.facts_key = TEST_WINDOW;
     rt.main.app.mount_component(size.0 as f32, size.1 as f32);
     rt.main
         .app
@@ -127,7 +128,7 @@ fn gpu_a_published_texture_is_free_after_the_submit_that_reads_it_3894() {
     let surface = create_render_surface_with_name("free-answers-3894");
     let mut rt = window(SIZE);
     show(&mut rt, gpu, SIZE);
-    set_redraw_callback(None, Arc::new(|| {}));
+    set_redraw_callback(TEST_WINDOW, Arc::new(|| {}));
 
     let registrar = surface.gpu_registrar();
     let freed: Arc<Mutex<Vec<u64>>> = Arc::default();
@@ -196,10 +197,10 @@ fn gpu_a_published_texture_is_free_after_the_submit_that_reads_it_3894() {
     // drawn again by the next window's first paint.
     rt.main.paint_gpu_at(1.0, SIZE).unwrap();
     assert_eq!(renderer(&mut rt).texture_holds.len(), 1, "a held frame");
-    clear_redraw_callback(None);
+    clear_redraw_callback(TEST_WINDOW);
     renderer(&mut rt).detach_surface();
     assert!(renderer(&mut rt).texture_holds.is_empty());
-    set_redraw_callback(None, Arc::new(|| {}));
+    set_redraw_callback(TEST_WINDOW, Arc::new(|| {}));
     show(&mut rt, gpu, SIZE);
     rt.main.paint_gpu_at(1.0, SIZE).unwrap();
     assert_eq!(presented(gpu, renderer(&mut rt)), BLUE, "4 again");
@@ -210,7 +211,7 @@ fn gpu_a_published_texture_is_free_after_the_submit_that_reads_it_3894() {
     rt.main.paint_gpu_at(1.0, SIZE).unwrap();
     assert!(renderer(&mut rt).texture_holds.is_empty(), "no surface");
 
-    forget_window_surfaces(None);
+    forget_window_surfaces(TEST_WINDOW);
     unregister_render_surface(surface.id());
     crate::shell::renderer::set_gpu_presenting(false);
 }

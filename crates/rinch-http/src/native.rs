@@ -8,8 +8,8 @@
 //!
 //! The asynchronous [`fetch`] layers UI-thread delivery on top: it runs
 //! `fetch_blocking` on a spawned thread and resumes the callback on the main (UI)
-//! thread via rinch-core's main-thread callback parking
-//! ([`park_main_callback`]). The callback is parked
+//! thread, or in a `rinch::worker` on the worker's (#3908), via rinch-core's
+//! callback parking ([`rinch_core::park_main_callback`]). The callback is parked
 //! main-thread-side and only the (`Send`) id + result cross the thread boundary, so
 //! it need not be `Send` and can capture `!Send` UI state (an `Rc`-based editor
 //! handle, a `Signal`).
@@ -27,7 +27,6 @@ mod times;
 
 use std::sync::{Arc, OnceLock};
 
-use rinch_core::{HostThread, park_main_callback, resume_main_callback};
 use rustls::crypto::CryptoProvider;
 
 use crate::{Credentials, HttpCallback, HttpError, Method, Request, Response};
@@ -36,23 +35,20 @@ pub(crate) use exchange::open;
 pub(crate) use interrupt::Interrupt;
 
 /// Issue `request` off the calling thread and deliver the result to `on_done` on
-/// the main (UI) thread.
+/// the calling one: the main (UI) thread, or a `rinch::worker`'s.
 ///
-/// Call from the main thread (the one the rinch runtime registered via
-/// `register_main_thread`): `on_done` is parked main-thread-side and resumed there,
-/// so it is invoked on the main thread and need not be `Send`. The result is hopped
-/// back to the thread that called `fetch` ([`HostThread`]: the main thread in an
-/// app, the test's own thread under `rinch::testing::TestApp`, #3201), through
-/// the runtime's cross-thread dispatcher where one is registered.
+/// `on_done` is parked on the calling thread and resumed there, so it need not be
+/// `Send`. The result is hopped back to that thread: the main thread in an app, the
+/// test's own under `rinch::testing::TestApp` (#3201), through the runtime's
+/// cross-thread dispatcher where one is registered. In a `rinch::worker`'s handler,
+/// task or timer it runs on the worker, between messages, and is dropped unrun when
+/// the worker has ended (#3908). A surface worker's thread runs no callback: use
+/// [`fetch_blocking`] there.
 pub fn fetch(request: Request, on_done: impl HttpCallback) {
-    // Park the (!Send) callback on the main thread; only the id + Send result
-    // travel to the worker and back, to the thread whose registry holds it.
-    let id = park_main_callback::<Result<Response, HttpError>>(on_done);
-    let home = HostThread::current();
-    std::thread::spawn(move || {
-        let result = fetch_blocking(request);
-        home.run(move || resume_main_callback(id, result));
-    });
+    // Park the (!Send) callback here; only its id and the Send result travel
+    // to the request's thread and back, to the thread whose registry holds it.
+    let answer = rinch_core::park_answer::<Result<Response, HttpError>>(on_done);
+    std::thread::spawn(move || answer.send(fetch_blocking(request)));
 }
 
 /// Issue `request` **synchronously on the calling thread** and return the result.

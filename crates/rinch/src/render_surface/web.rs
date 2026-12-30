@@ -80,7 +80,12 @@ pub(super) fn teardown_web_surface(surface: &RenderSurfaceHandle) {
     *surface.canvas.borrow_mut() = None;
     *surface.canvas_ctx.borrow_mut() = None;
     #[cfg(web_gpu)]
-    surface.web_gpu_canvas.borrow_mut().take();
+    {
+        surface.web_gpu_canvas.borrow_mut().take();
+        if gpu_surfaces().is_empty() {
+            crate::web_gpu::surfaces_gone();
+        }
+    }
     #[cfg(all(surface_worker, web_gpu))]
     if let Some(taker) = canvas_taker(surface) {
         taker.unmounted();
@@ -293,12 +298,10 @@ pub(super) fn renew_canvas(surface: &RenderSurfaceHandle) -> bool {
     true
 }
 
-/// Every mounted surface with a GPU render callback draws a frame (web,
-/// #1768): the page's device arrived, changed, or will not come (the render
-/// callback then draws).
+/// The mounted surfaces with a GPU render callback.
 #[cfg(web_gpu)]
-pub(crate) fn wake_gpu_surfaces() {
-    let woken: Vec<RenderSurfaceHandle> = SURFACE_REGISTRY.with(|reg| {
+fn gpu_surfaces() -> Vec<RenderSurfaceHandle> {
+    SURFACE_REGISTRY.with(|reg| {
         reg.borrow()
             .iter()
             .filter(|s| {
@@ -308,8 +311,15 @@ pub(crate) fn wake_gpu_surfaces() {
             })
             .cloned()
             .collect()
-    });
-    for surface in woken {
+    })
+}
+
+/// Every mounted surface with a GPU render callback draws a frame (web,
+/// #1768): the page's device arrived, changed, or will not come (the render
+/// callback then draws).
+#[cfg(web_gpu)]
+pub(crate) fn wake_gpu_surfaces() {
+    for surface in gpu_surfaces() {
         surface.frame_requested.set(true);
         start_raf_loop(surface.id, surface.raf_running.clone());
     }

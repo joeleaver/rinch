@@ -11,8 +11,9 @@ use super::*;
 use crate::render_surface::compositor_routing_tests::{presenting_lock, test_gpu};
 use crate::render_surface::{
     GpuTextureRegistrar, REDRAW_CALLBACK_TEST_LOCK, RenderSurface, RenderSurfaceHandle,
-    SurfaceTexture, clear_redraw_callback, create_render_surface, create_render_surface_with_name,
-    forget_window_surfaces, set_presenter, set_redraw_callback, unregister_render_surface,
+    SurfaceTexture, TEST_WINDOW, clear_redraw_callback, create_render_surface,
+    create_render_surface_with_name, forget_window_surfaces, set_presenter, set_redraw_callback,
+    unregister_render_surface,
 };
 use crate::shell::desktop::gpu_generation;
 use rinch_core::Component;
@@ -156,10 +157,11 @@ fn gpu_a_presenter_thread_shows_what_in_line_shows_3894() {
     );
     INLINE.with(|s| *s.borrow_mut() = Some(inline.clone()));
     let mut rt = RinchRuntime::new("t", SIZE.0, SIZE.1, component, &[]);
+    rt.main.facts_key = TEST_WINDOW;
     let (w, h) = (SIZE.0 as f32, SIZE.1 as f32);
     rt.main.app.mount_component(w, h);
     rt.main.app.resolve_and_repaint(w, h);
-    set_redraw_callback(None, Arc::new(|| {}));
+    set_redraw_callback(TEST_WINDOW, Arc::new(|| {}));
     let (left, right) = (viewport.gpu_registrar(), inline.gpu_registrar());
     const RED: [u8; 4] = [200, 0, 0, 255];
     /// Half there: its colour is not multiplied by its alpha.
@@ -187,7 +189,7 @@ fn gpu_a_presenter_thread_shows_what_in_line_shows_3894() {
     r.presenter.shown_to = Some(to);
     r.start_presenter(None, None, Box::new(|| {}));
     let mailbox = r.thread.as_ref().unwrap().mailbox().clone();
-    set_presenter(None, Some(mailbox));
+    set_presenter(TEST_WINDOW, Some(mailbox));
     rt.main.app.request_repaint();
     rt.main.paint_gpu_at(1.0, SIZE).unwrap();
     let threaded = next(&shown, |_| true);
@@ -294,8 +296,8 @@ fn gpu_a_presenter_thread_shows_what_in_line_shows_3894() {
 
     drop(shown);
     rt.main.stop_presenting();
-    clear_redraw_callback(None);
-    forget_window_surfaces(None);
+    clear_redraw_callback(TEST_WINDOW);
+    forget_window_surfaces(TEST_WINDOW);
     INLINE.with(|s| s.borrow_mut().take());
     for surface in [viewport, inline] {
         unregister_render_surface(surface.id());

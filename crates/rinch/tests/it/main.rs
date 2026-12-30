@@ -121,6 +121,8 @@ mod gpu_rounded_corners_2321;
 #[cfg(feature = "gpu-renderer")]
 mod gpu_selected_image_3853;
 #[cfg(feature = "gpu-renderer")]
+mod gpu_selection_paint_3866;
+#[cfg(feature = "gpu-renderer")]
 mod gpu_soft_hyphen_2614;
 #[cfg(feature = "gpu-renderer")]
 mod gpu_subpixel_text_2286;
@@ -256,5 +258,18 @@ fn the_release_tier_counts_match() {
         ".",
         "../../.github/workflows/release.yml",
         "-p rinch --features gpu,video --test it",
+    );
+}
+
+/// Every GPU test of this program is run by one of the job's lines (#3899).
+#[cfg(all(feature = "gpu-renderer", target_os = "linux"))]
+#[test]
+fn the_release_tier_runs_every_gpu_test() {
+    rinch_core::test_program::assert_release_tier_runs_gpu_tests(
+        ".",
+        "../../.github/workflows/release.yml",
+        &["-p rinch --features gpu,video --test it"],
+        // It needs an X server as well.
+        &["hide_show_geometry::gpu_a_show_after_a_hide_keeps_the_renderer"],
     );
 }

@@ -211,6 +211,7 @@ impl RinchDocument {
 
         // The restyles the last tick asked for have run (#783).
         self.tree.animations.ended_animations.clear();
+        self.tree.animations.before_change.clear();
 
         if !resync_cells.is_empty() {
             self.tree.invalidation.layout_dirty = true;

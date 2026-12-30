@@ -44,7 +44,7 @@
 //! not push the item's content down.
 
 use crate::RinchDocument;
-use crate::computed_style::{DisplayValue, TablePart};
+use crate::computed_style::{DisplayValue, EffectiveFontSize, TablePart};
 use crate::node::{NodeContext, NodeTree, RawNodeId};
 
 /// What [`RinchDocument::place_list_markers`] needs to know about an outside
@@ -67,12 +67,11 @@ struct Line {
 }
 
 /// The marker's own font, which a flex or grid item's text is placed by (see
-/// [`first_line`]): its ascent and descent at `font_size`.
+/// [`first_line`]): its ascent and descent per em of its effective size.
 #[derive(Debug, Clone, Copy)]
 struct Strut {
-    ascent: f32,
-    descent: f32,
-    font_size: f32,
+    ascent_em: f32,
+    descent_em: f32,
 }
 
 /// Whether `text` has anything but collapsible white space (a no-break space
@@ -157,8 +156,8 @@ fn first_line(
                 .and_then(|n| n.parent)
                 .and_then(|p| tree.nodes.get(p))
                 .map(|p| &p.computed_style)?;
-            let scale = style.font_size / strut.font_size.max(1.0);
-            let (ascent, descent) = (strut.ascent * scale, strut.descent * scale);
+            let size = EffectiveFontSize::of(style.font_size);
+            let (ascent, descent) = (size.px(strut.ascent_em), size.px(strut.descent_em));
             let leading = style.line_height_px() - (ascent + descent);
             return Some(Line {
                 baseline: top + leading / 2.0 + ascent,
@@ -318,10 +317,10 @@ impl RinchDocument {
         };
         let (width, height) = (marker.layout.width, marker.layout.height);
         let own = first_line(tree, marker_taffy, None, None, 0);
+        let size = EffectiveFontSize::of(marker.computed_style.font_size);
         let strut = own.map(|l| Strut {
-            ascent: l.ascent,
-            descent: l.descent,
-            font_size: marker.computed_style.font_size,
+            ascent_em: size.em(l.ascent).unwrap_or(0.0),
+            descent_em: size.em(l.descent).unwrap_or(0.0),
         });
         let content = first_line(tree, li_taffy, Some(marker_taffy), strut, 0);
         let content_top = li_layout.padding.top + li_layout.border.top;

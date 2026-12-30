@@ -55,7 +55,9 @@ impl Transform<'_> {
     }
 
     /// Add `mark` across the inline range `from..to`, first removing any marks the
-    /// new mark excludes. Port of `Transform.addMark`.
+    /// new mark excludes ([`MarkType::excludes`](crate::MarkType::excludes)): a link
+    /// replaces a link, and a mark that may repeat stays beside the others of its type.
+    /// Port of `Transform.addMark`.
     pub fn add_mark(&mut self, from: usize, to: usize, mark: Mark) -> Result<&mut Self, StepError> {
         self.check_mark_schema(&mark)?;
         let mut removed: Vec<RemoveMarkStep> = Vec::new();

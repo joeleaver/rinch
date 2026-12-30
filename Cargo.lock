@@ -2013,7 +2013,7 @@ dependencies = [
 [[package]]
 name = "fontique"
 version = "0.12.0"
-source = "git+https://github.com/joeleaver/parley-fork?rev=22d7775986507fd5857693b0d5b2510af3fa774e#22d7775986507fd5857693b0d5b2510af3fa774e"
+source = "git+https://github.com/joeleaver/parley-fork?rev=350b78f6db6d117142b6add5abbac30805f5dc1d#350b78f6db6d117142b6add5abbac30805f5dc1d"
 dependencies = [
  "hashbrown 0.17.1",
  "libc",
@@ -4293,7 +4293,7 @@ dependencies = [
 [[package]]
 name = "parlance"
 version = "0.1.1"
-source = "git+https://github.com/joeleaver/parley-fork?rev=22d7775986507fd5857693b0d5b2510af3fa774e#22d7775986507fd5857693b0d5b2510af3fa774e"
+source = "git+https://github.com/joeleaver/parley-fork?rev=350b78f6db6d117142b6add5abbac30805f5dc1d#350b78f6db6d117142b6add5abbac30805f5dc1d"
 dependencies = [
  "bytemuck",
 ]
@@ -4301,7 +4301,7 @@ dependencies = [
 [[package]]
 name = "parley"
 version = "0.12.0"
-source = "git+https://github.com/joeleaver/parley-fork?rev=22d7775986507fd5857693b0d5b2510af3fa774e#22d7775986507fd5857693b0d5b2510af3fa774e"
+source = "git+https://github.com/joeleaver/parley-fork?rev=350b78f6db6d117142b6add5abbac30805f5dc1d#350b78f6db6d117142b6add5abbac30805f5dc1d"
 dependencies = [
  "fontique",
  "hashbrown 0.17.1",
@@ -4314,7 +4314,7 @@ dependencies = [
 [[package]]
 name = "parley_data"
 version = "0.12.0"
-source = "git+https://github.com/joeleaver/parley-fork?rev=22d7775986507fd5857693b0d5b2510af3fa774e#22d7775986507fd5857693b0d5b2510af3fa774e"
+source = "git+https://github.com/joeleaver/parley-fork?rev=350b78f6db6d117142b6add5abbac30805f5dc1d#350b78f6db6d117142b6add5abbac30805f5dc1d"
 dependencies = [
  "icu_collections",
  "icu_properties",
@@ -4323,12 +4323,12 @@ dependencies = [
 [[package]]
 name = "parley_emoji"
 version = "0.12.0"
-source = "git+https://github.com/joeleaver/parley-fork?rev=22d7775986507fd5857693b0d5b2510af3fa774e#22d7775986507fd5857693b0d5b2510af3fa774e"
+source = "git+https://github.com/joeleaver/parley-fork?rev=350b78f6db6d117142b6add5abbac30805f5dc1d#350b78f6db6d117142b6add5abbac30805f5dc1d"
 
 [[package]]
 name = "parley_engine"
 version = "0.12.0"
-source = "git+https://github.com/joeleaver/parley-fork?rev=22d7775986507fd5857693b0d5b2510af3fa774e#22d7775986507fd5857693b0d5b2510af3fa774e"
+source = "git+https://github.com/joeleaver/parley-fork?rev=350b78f6db6d117142b6add5abbac30805f5dc1d#350b78f6db6d117142b6add5abbac30805f5dc1d"
 dependencies = [
  "fontique",
  "harfrust",
@@ -5350,6 +5350,7 @@ dependencies = [
  "wayland-protocols-plasma",
  "wayland-protocols-wlr",
  "web-sys",
+ "web-time",
  "wgpu",
  "windows",
  "windows-core",
@@ -6424,7 +6425,7 @@ dependencies = [
 [[package]]
 name = "selectors"
 version = "0.41.0"
-source = "git+https://github.com/joeleaver/stylo-fork?rev=7456f6cbb3141d8c5c0e019a765eb800c1f23a77#7456f6cbb3141d8c5c0e019a765eb800c1f23a77"
+source = "git+https://github.com/joeleaver/stylo-fork?rev=c3b58809d90405690b014169dbecfd930699be19#c3b58809d90405690b014169dbecfd930699be19"
 dependencies = [
  "bitflags 2.10.0",
  "cssparser",
@@ -6531,7 +6532,7 @@ dependencies = [
 [[package]]
 name = "servo_arc"
 version = "0.5.0"
-source = "git+https://github.com/joeleaver/stylo-fork?rev=7456f6cbb3141d8c5c0e019a765eb800c1f23a77#7456f6cbb3141d8c5c0e019a765eb800c1f23a77"
+source = "git+https://github.com/joeleaver/stylo-fork?rev=c3b58809d90405690b014169dbecfd930699be19#c3b58809d90405690b014169dbecfd930699be19"
 dependencies = [
  "serde",
  "stable_deref_trait",
@@ -6990,7 +6991,7 @@ dependencies = [
 [[package]]
 name = "stylo"
 version = "0.22.0"
-source = "git+https://github.com/joeleaver/stylo-fork?rev=7456f6cbb3141d8c5c0e019a765eb800c1f23a77#7456f6cbb3141d8c5c0e019a765eb800c1f23a77"
+source = "git+https://github.com/joeleaver/stylo-fork?rev=c3b58809d90405690b014169dbecfd930699be19#c3b58809d90405690b014169dbecfd930699be19"
 dependencies = [
  "app_units",
  "arrayvec",
@@ -7046,7 +7047,7 @@ dependencies = [
 [[package]]
 name = "stylo_atoms"
 version = "0.22.0"
-source = "git+https://github.com/joeleaver/stylo-fork?rev=7456f6cbb3141d8c5c0e019a765eb800c1f23a77#7456f6cbb3141d8c5c0e019a765eb800c1f23a77"
+source = "git+https://github.com/joeleaver/stylo-fork?rev=c3b58809d90405690b014169dbecfd930699be19#c3b58809d90405690b014169dbecfd930699be19"
 dependencies = [
  "string_cache",
  "string_cache_codegen",
@@ -7055,7 +7056,7 @@ dependencies = [
 [[package]]
 name = "stylo_derive"
 version = "0.22.0"
-source = "git+https://github.com/joeleaver/stylo-fork?rev=7456f6cbb3141d8c5c0e019a765eb800c1f23a77#7456f6cbb3141d8c5c0e019a765eb800c1f23a77"
+source = "git+https://github.com/joeleaver/stylo-fork?rev=c3b58809d90405690b014169dbecfd930699be19#c3b58809d90405690b014169dbecfd930699be19"
 dependencies = [
  "darling 0.20.11",
  "proc-macro2",
@@ -7067,7 +7068,7 @@ dependencies = [
 [[package]]
 name = "stylo_dom"
 version = "0.22.0"
-source = "git+https://github.com/joeleaver/stylo-fork?rev=7456f6cbb3141d8c5c0e019a765eb800c1f23a77#7456f6cbb3141d8c5c0e019a765eb800c1f23a77"
+source = "git+https://github.com/joeleaver/stylo-fork?rev=c3b58809d90405690b014169dbecfd930699be19#c3b58809d90405690b014169dbecfd930699be19"
 dependencies = [
  "bitflags 2.10.0",
  "stylo_malloc_size_of",
@@ -7076,7 +7077,7 @@ dependencies = [
 [[package]]
 name = "stylo_malloc_size_of"
 version = "0.22.0"
-source = "git+https://github.com/joeleaver/stylo-fork?rev=7456f6cbb3141d8c5c0e019a765eb800c1f23a77#7456f6cbb3141d8c5c0e019a765eb800c1f23a77"
+source = "git+https://github.com/joeleaver/stylo-fork?rev=c3b58809d90405690b014169dbecfd930699be19#c3b58809d90405690b014169dbecfd930699be19"
 dependencies = [
  "app_units",
  "cssparser",
@@ -7094,7 +7095,7 @@ dependencies = [
 [[package]]
 name = "stylo_static_prefs"
 version = "0.22.0"
-source = "git+https://github.com/joeleaver/stylo-fork?rev=7456f6cbb3141d8c5c0e019a765eb800c1f23a77#7456f6cbb3141d8c5c0e019a765eb800c1f23a77"
+source = "git+https://github.com/joeleaver/stylo-fork?rev=c3b58809d90405690b014169dbecfd930699be19#c3b58809d90405690b014169dbecfd930699be19"
 dependencies = [
  "toml",
 ]
@@ -7102,7 +7103,7 @@ dependencies = [
 [[package]]
 name = "stylo_traits"
 version = "0.22.0"
-source = "git+https://github.com/joeleaver/stylo-fork?rev=7456f6cbb3141d8c5c0e019a765eb800c1f23a77#7456f6cbb3141d8c5c0e019a765eb800c1f23a77"
+source = "git+https://github.com/joeleaver/stylo-fork?rev=c3b58809d90405690b014169dbecfd930699be19#c3b58809d90405690b014169dbecfd930699be19"
 dependencies = [
  "app_units",
  "bitflags 2.10.0",
@@ -7233,7 +7234,7 @@ dependencies = [
 [[package]]
 name = "taffy"
 version = "0.14.0"
-source = "git+https://github.com/joeleaver/taffy-fork?rev=f3398f7a1df16fc1a03c17a57d4effd026111cb2#f3398f7a1df16fc1a03c17a57d4effd026111cb2"
+source = "git+https://github.com/joeleaver/taffy-fork?rev=5adfc77b390c33c418706ac6b59b9fb6efee559d#5adfc77b390c33c418706ac6b59b9fb6efee559d"
 dependencies = [
  "arrayvec",
  "serde",
@@ -7469,7 +7470,7 @@ checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 [[package]]
 name = "to_shmem"
 version = "0.6.0"
-source = "git+https://github.com/joeleaver/stylo-fork?rev=7456f6cbb3141d8c5c0e019a765eb800c1f23a77#7456f6cbb3141d8c5c0e019a765eb800c1f23a77"
+source = "git+https://github.com/joeleaver/stylo-fork?rev=c3b58809d90405690b014169dbecfd930699be19#c3b58809d90405690b014169dbecfd930699be19"
 dependencies = [
  "cssparser",
  "servo_arc",
@@ -7482,7 +7483,7 @@ dependencies = [
 [[package]]
 name = "to_shmem_derive"
 version = "0.2.0"
-source = "git+https://github.com/joeleaver/stylo-fork?rev=7456f6cbb3141d8c5c0e019a765eb800c1f23a77#7456f6cbb3141d8c5c0e019a765eb800c1f23a77"
+source = "git+https://github.com/joeleaver/stylo-fork?rev=c3b58809d90405690b014169dbecfd930699be19#c3b58809d90405690b014169dbecfd930699be19"
 dependencies = [
  "darling 0.20.11",
  "proc-macro2",

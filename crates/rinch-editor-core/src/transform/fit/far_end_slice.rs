@@ -106,6 +106,13 @@ pub(super) fn end_text(fragment: &Fragment) -> Option<usize> {
     Some(before + 1 + end_text(last.content())?)
 }
 
+/// Whether `slice` is open at its end in a textblock that holds something.
+pub(super) fn ends_in_text(slice: &Slice) -> bool {
+    end_path(slice)
+        .and_then(|path| path.last().copied())
+        .is_some_and(|last| last.is_textblock() && last.content_size() > 0)
+}
+
 /// `fragment` with `node` appended `levels` children down along its end,
 /// and the position in the result `inner` tokens into `node`.
 pub(super) fn append_at(
@@ -124,6 +131,69 @@ pub(super) fn append_at(
     let before = fragment.size() - last.node_size();
     children.push(last.copy_with_content(content));
     Some((Fragment::from_children(children), before + 1 + slot))
+}
+
+/// `fragment`, which ends in a node that holds no text (a rule), with the
+/// textblock `block` right after that node: in the innermost container it
+/// ends that takes `block` there (the item or quote a pasted rule is last
+/// in, #3726). And the position in the result inside `block`.
+pub(super) fn after_rule(fragment: &Fragment, block: Node) -> Option<(Fragment, usize)> {
+    let mut levels = 0;
+    let mut deepest = 0;
+    let mut content = fragment;
+    while let Some(last) = content.children().last() {
+        if last.is_leaf() || last.is_atom() || last.is_textblock() {
+            break;
+        }
+        levels += 1;
+        content = last.content();
+        let with = content.append(&Fragment::from_node(block.clone()));
+        if content_valid(&last.copy_with_content(with)) {
+            deepest = levels;
+        }
+    }
+    append_at(fragment, deepest, block, 1)
+}
+
+/// `slice` with the textblock open at its start, whose content continues
+/// `block`, made one of `block`'s type and attributes: without the marks
+/// `block` does not take, and in code with its hard breaks as line ends, as
+/// other pastes into a code block leave it (#3726). `None` when `block` does
+/// not take that content even so (a picture in code).
+pub(super) fn continuing(
+    schema: &crate::schema::Schema,
+    block: &Node,
+    slice: &Slice,
+) -> Option<Slice> {
+    fn retyped(
+        schema: &crate::schema::Schema,
+        block: &Node,
+        fragment: &Fragment,
+        levels: usize,
+    ) -> Option<Fragment> {
+        let first = fragment.children().first()?;
+        let node = if levels > 1 {
+            first.copy_with_content(retyped(schema, block, first.content(), levels - 1)?)
+        } else {
+            let mut inline = Vec::with_capacity(first.content().child_count());
+            for child in first.content().children() {
+                let child = if block.node_type().spec().code && child.type_name() == "hard_break" {
+                    schema.text("\n").ok()?
+                } else {
+                    child.with_marks(allowed_marks(block.node_type(), child.marks()))
+                };
+                inline.push(child);
+            }
+            let node = block.copy_with_content(Fragment::from_array(inline));
+            if !content_valid(&node) {
+                return None;
+            }
+            node
+        };
+        Some(fragment.replace_child(0, node))
+    }
+    let content = retyped(schema, block, &slice.content, slice.open_start)?;
+    Some(Slice::new(content, slice.open_start, slice.open_end))
 }
 
 /// The nodes open at `slice`'s end, outermost first.
@@ -228,6 +298,26 @@ pub(super) fn start_alone(slice: &Slice) -> Option<Slice> {
     // end is open as deep as it was.
     let content = Fragment::from_node(first.clone()).append(&rest);
     Some(Slice::new(content, 1, slice.open_end))
+}
+
+/// `slice`, which is one textblock's content, without the wrappers around
+/// that textblock: what [`start_alone`] is for a longer slice. `None` for
+/// any other slice.
+pub(super) fn textblock_alone(slice: &Slice) -> Option<Slice> {
+    if slice.open_start == 0 || !one_textblock(slice) || !open_start_is_textblock(slice) {
+        return None;
+    }
+    let content = content_at(&slice.content, slice.open_start - 1);
+    Some(Slice::new(content, 1, 1))
+}
+
+/// `slice` as blocks after the textblock `block`, whose text before the
+/// range none of them continues: a rule, or a picture where `block` is
+/// code. It starts with an empty `block`, open, to close that text.
+pub(super) fn apart_from(block: &Node, slice: &Slice) -> Slice {
+    let content =
+        Fragment::from_node(block.copy_with_content(Fragment::empty())).append(&slice.content);
+    Slice::new(content, 1, slice.open_end)
 }
 
 /// The slice's content with `remainder`, the text after the range in its

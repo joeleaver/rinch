@@ -25,7 +25,7 @@ log = "0.4"
 # named here directly so `rinch::font` builds without the desktop text stack —
 # on wasm32 too. Already in Cargo.lock through parley; no dependencies of its own.
 # From parley's fork at parley's rev (the workspace Cargo.toml), or it is a second copy.
-parlance = { version = "0.1", git = "https://github.com/joeleaver/parley-fork", rev = "22d7775986507fd5857693b0d5b2510af3fa774e", default-features = false }
+parlance = { version = "0.1", git = "https://github.com/joeleaver/parley-fork", rev = "350b78f6db6d117142b6add5abbac30805f5dc1d", default-features = false }
 
 # Spellchecking (#2862): the configuration `App::spellcheck` takes on every
 # target, and on the desktop the engine that marks text fields. Pure Rust; a
@@ -289,6 +289,9 @@ web-sys = { version = "0.3", features = [
 # `web-gpu` (#1768) and `notifications` (#3372): promises awaited in tasks of
 # their own. Already in Cargo.lock (the dev-dependency below, and wgpu's `webgpu`).
 wasm-bindgen-futures = { version = "0.4", optional = true }
+# `web-gpu`: how long a WebGPU device ran before it was lost (#3886), on a page
+# and in a worker. Already in Cargo.lock.
+web-time = { version = "1", optional = true }
 
 # Test-only: the browser tests under `tests/` that need `rinch` alone (no
 # `rinch-web`), e.g. `embed_web_runtime_1956.rs` (`--features embed`).
@@ -586,7 +589,7 @@ global-hotkeys = [
 # the canvas's current texture. WebGPU only, no WebGL (without WebGPU the surface
 # reports no GPU frames and the CPU render callback runs). Off by default, so a
 # web build that does not ask links no wgpu. It does nothing off the browser.
-web-gpu = ["dep:wgpu", "dep:wasm-bindgen-futures"]
+web-gpu = ["dep:wgpu", "dep:wasm-bindgen-futures", "dep:web-time"]
 
 # Background workers that reply on the UI thread (`rinch::worker`, issue
 # #1772): a thread on the desktop, a Web Worker running the app's own wasm
@@ -719,6 +722,7 @@ required-features = ["windowing"]
 "tests/it/first_frame_scale_2652.rs" = ["target/"]
 "tests/it/focus_race_2731/mod.rs" = ["target/"]
 "tests/it/gpu_selected_image_3853.rs" = ["crates/rinch-dom/tests/support/selected_image_3853.rs"]
+"tests/it/gpu_selection_paint_3866.rs" = ["crates/rinch-dom/tests/support/selection_paint_3866.rs", "crates/rinch-dom/assets/fonts/Inter-Regular.ttf"]
 "tests/it/hide_show_geometry/driver.rs" = ["target/"]
 "tests/it/input_region_2741/mod.rs" = ["target/"]
 "tests/it/support/layer_probe.rs" = ["target/"]

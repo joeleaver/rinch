@@ -5,7 +5,7 @@
 
 use super::span_fragments::measure_span_fragments;
 use crate::RinchDocument;
-use crate::computed_style::ComputedStyle;
+use crate::computed_style::{ComputedStyle, EffectiveFontSize};
 use crate::node::NodeTree;
 use crate::node::RawNodeId;
 use std::collections::HashMap;
@@ -125,13 +125,16 @@ pub(crate) fn inline_element_painted_host_rect(
         tree.out_of_flow
             .inline_font_boxes
             .get(tree.font_generation, style)
-            .unwrap_or((style.font_size * 0.95, style.font_size * 0.25))
+            .unwrap_or_else(|| {
+                let size = EffectiveFontSize::of(style.font_size);
+                (size.px(0.95), size.px(0.25))
+            })
     };
     inline_element_host_rect(tree, span_id, scale, &mut font)
 }
 
 /// The ascent and descent of each font an inline element is set in
-/// (`font_box`), per em, keyed by what decides its primary face: the
+/// (`font_box`), at the size it was measured at ([`FontBox`]), keyed by what decides its primary face: the
 /// computed `font-family`, `font-weight` and `font-style`
 /// (#2257). Filled where lines are shaped
 /// (`RinchDocument::note_inline_font_boxes`), where the font context is at
@@ -148,8 +151,41 @@ pub(crate) struct InlineFontBoxes {
 type FontBoxKey = (u32, crate::computed_style::FontStyleValue, u32, u64);
 
 /// One family's recorded fonts: `(weight, style, width, adjustment)` and its
-/// box per em.
-type FamilyFontBoxes = Vec<(FontBoxKey, (f32, f32))>;
+/// box.
+type FamilyFontBoxes = Vec<(FontBoxKey, FontBox)>;
+
+/// A font's ascent and descent in px, as [`font_box`] measured them.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct FontBox {
+    ascent: f32,
+    descent: f32,
+    /// The size they were measured at, which for an adjusted font is not
+    /// the size the font is used at.
+    at: EffectiveFontSize,
+    units_per_em: f32,
+}
+
+impl FontBox {
+    pub(super) fn px(self) -> (f32, f32) {
+        (self.ascent, self.descent)
+    }
+
+    /// The box at another size. The two are whole font units (skrifa rounds
+    /// a variable face's), and go through them: the caller rounds the box,
+    /// and Inter's ascent at 16px, 15.5, scaled from 8.26px in `f32` comes
+    /// out just under it.
+    fn px_at(self, size: EffectiveFontSize) -> (f32, f32) {
+        if size == self.at {
+            return self.px();
+        }
+        let upem = self.units_per_em;
+        let scaled = |px: f32| {
+            let em = self.at.em(px).unwrap_or(0.0);
+            (em * upem).round() * (size.get() / upem)
+        };
+        (scaled(self.ascent), scaled(self.descent))
+    }
+}
 
 #[derive(Debug, Default)]
 struct InlineFontBoxesState {
@@ -185,7 +221,7 @@ impl InlineFontBoxes {
     }
 
     /// The font box of `style`'s font, if recorded in `generation`: the
-    /// recorded box per em at its size, since a face's metrics scale with
+    /// recorded box at its size, since a face's metrics scale with
     /// the size (so an animated `font-size` reads one entry).
     fn get(&self, generation: u64, style: &ComputedStyle) -> Option<(f32, f32)> {
         let state = self.state.borrow();
@@ -198,25 +234,27 @@ impl InlineFontBoxes {
             .get(style.font_family.as_str())?
             .iter()
             .find(|(k, _)| *k == key)
-            .map(|&(_, (a, d))| (a * style.font_size, d * style.font_size))
+            .map(|(_, font_box)| font_box.px_at(EffectiveFontSize::of(style.font_size)))
     }
 
     /// The font box of `style`'s font, measured with `measure` and recorded
-    /// (per em) when it is not recorded in `generation`. At most one entry
-    /// per family, weight, style and width.
+    /// when it is not recorded in `generation`. At most one entry per family,
+    /// weight, style and width (and size, under a `font-size-adjust`). One
+    /// measured at a size of 0 is not kept: it says nothing of the font.
     fn get_or_measure(
         &self,
         generation: u64,
         style: &ComputedStyle,
-        measure: impl FnOnce() -> (f32, f32),
+        measure: impl FnOnce() -> Option<FontBox>,
     ) -> (f32, f32) {
         if let Some(m) = self.get(generation, style) {
             return m;
         }
-        let m = measure();
-        let size = style.font_size;
-        if !(size.is_finite() && size > 0.0) {
-            return m;
+        let Some(font_box) = measure() else {
+            return (0.0, 0.0);
+        };
+        if !font_box.at.has_metrics() {
+            return font_box.px();
         }
         let mut state = self.state.borrow_mut();
         if state.generation != generation {
@@ -227,20 +265,21 @@ impl InlineFontBoxes {
             .by_family
             .entry(style.font_family.clone())
             .or_default()
-            .push((Self::key(style), (m.0 / size, m.1 / size)));
-        m
+            .push((Self::key(style), font_box));
+        font_box.px()
     }
 }
 
 /// The ascent and descent of `style`'s **primary font** at its size (the
 /// size its `font-size-adjust` gives it, #3700): the
 /// face its stack resolves a Latin `x` to (as a text control's metrics are
-/// read, `form_control::char_metrics`). `(0, 0)` when no face answers.
+/// read, `form_control::char_metrics`). `None` when no face answers.
 pub(super) fn font_box(
     font_cx: &mut parley::FontContext,
     layout_cx: &mut parley::LayoutContext<peniko::Brush>,
     style: &ComputedStyle,
-) -> (f32, f32) {
+) -> Option<FontBox> {
+    use skrifa::raw::TableProvider;
     const PROBE: &str = "x";
     let family = crate::fonts::parley_text_family(font_cx, &style.font_family, PROBE);
     let mut builder = layout_cx.ranged_builder(font_cx, PROBE, 1.0, true);
@@ -273,19 +312,24 @@ pub(super) fn font_box(
     }
     let mut layout = builder.build(PROBE);
     layout.break_all_lines(None);
-    layout
-        .lines()
-        .next()
-        .and_then(|line| {
-            line.items().find_map(|item| match item {
-                parley::layout::PositionedLayoutItem::GlyphRun(run) => {
-                    let m = run.run().font_metrics();
-                    Some((m.ascent, m.descent))
-                }
-                _ => None,
-            })
+    layout.lines().next().and_then(|line| {
+        line.items().find_map(|item| match item {
+            parley::layout::PositionedLayoutItem::GlyphRun(run) => {
+                let run = run.run();
+                let font = run.font();
+                let face = skrifa::FontRef::from_index(font.data.as_ref(), font.index).ok()?;
+                let units_per_em = face.head().ok()?.units_per_em();
+                let m = run.font_metrics();
+                (units_per_em > 0).then(|| FontBox {
+                    ascent: m.ascent,
+                    descent: m.descent,
+                    at: EffectiveFontSize::of(style.font_size),
+                    units_per_em: f32::from(units_per_em),
+                })
+            }
+            _ => None,
         })
-        .unwrap_or((0.0, 0.0))
+    })
 }
 
 impl RinchDocument {

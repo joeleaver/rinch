@@ -547,6 +547,7 @@ impl RinchDocument {
                 width_keep,
                 lines_x_reach,
                 image_boxes,
+                image_rows: Default::default(),
                 bidi_control_ranges,
             },
             font_family_resolves.get(),

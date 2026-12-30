@@ -406,12 +406,29 @@ the new size, so no frame may be acquired until a configure succeeds. Everything
   its loop retries anyway. Opening a window does not fail for it either.
 - A failed configure drops, uncalled, the callbacks of work that finished in its wait, Vello's
   counter readbacks among them. `call_finished` has them called first, by submitting nothing until
-  the queue's earlier work is done (`Device::poll` would panic on a loss). It waits
-  250 ms at most: a destroyed device whose loss rinch has not heard of yet calls nothing back.
+  the queue's earlier work is done (`Device::poll` would panic on a loss), however long that takes:
+  wgpu's configure waits for the same work, so the thread is held for about as long (it looks every
+  2 ms or more often, and can miss a shorter gap between unguarded submissions). (Until #3901 it gave up
+  after 250 ms, and a GPU further behind than that lost the callbacks.) A destroyed device whose loss
+  rinch has not heard of calls nothing back: every 5 ms `device_is_gone` asks, by mapping a buffer,
+  which wgpu refuses at once on such a device. When the wait took over 250 ms and unguarded threads
+  submitted meanwhile, `configure` answers `false` instead of waiting for their work too.
+  The wait's own callback can be taken by another thread. A failing configure there drops it: the
+  wait notices (`Ask`'s `Drop`) and asks again, and answers `false` when no answer has come 250 ms
+  after the first drop. A
+  poll there may be stuck in an earlier callback, so the wait asks anew every 5 ms: any later answer
+  shows that wgpu has handed out the earlier callbacks. As a last resort it logs an error and
+  answers `false` after 30 s (`GIVE_UP`): nothing is lost by that, but the window's thread was held
+  so long and its next frame tries again.
+  What can still be lost is the callbacks of unguarded work submitted during wgpu's own wait.
+  Tested against a model of the queue (`gpu_submit/backlog_tests.rs`): lavapipe blocks a submitter
+  while an earlier submission is pending, so it is never behind.
 - *No deadlock:* a thread's own holds never keep it waiting (a guard in a guard, a configure under
   a guard, a guard in a callback wgpu runs while configuring); a thread waiting to configure does
   not hold up another configure with its guards; a waiting configure goes before new guards; and
-  each wait is bounded (250 ms for a configure, 1 s for a guard).
+  each wait at the gate is bounded (250 ms for a configure, 1 s for a guard). The wait for the GPU
+  that follows lasts as long as its work does: up to 30 s in `call_finished`, and without a limit
+  inside wgpu's own configure.
 - *rinch's own submits* use `gpu_submit::submit`, and Vello's (`DeviceLife::render`), the app's GPU
   render callback and `on_frame_composited` handlers run under a guard, so nothing assumes that
   configuring and submitting share a thread. `queue.present` is not under it. A test
@@ -554,11 +571,12 @@ rule at 5 s).
 
 *A device lost again and again:* `GpuRebuild`'s backoff and limit are for a renderer that will not
 start. One that starts and loses its device at once used to begin a new rebuild, tried at once,
-every time, several times a second without end. `device_loss/recovery.rs`'s `QuickLosses` counts
+every time, several times a second without end. `QuickLosses` (`device_recovery.rs`, which the
+Android shell and the web's device share: #3886, #3887) counts
 the losses in a row that each came within `GPU_SETTLED_AFTER` (10 s) of the device's publish
 (`GpuSlot::uptime`): the first is replaced at once, the next after 500 ms, 1 s and 2 s, and the
 fifth (`GPU_QUICK_LOSS_LIMIT`; Windows stops the machine at the sixth TDR in a minute) gives up
-(`give_up_on_gpu`): the startup rule's panic, or `gpu_given_up()`, set for the session, which
+(`give_up_on_gpu`, `device_loss/recovery.rs`): the startup rule's panic, or `gpu_given_up()`, set for the session, which
 `try_start_gpu_renderer`, `prepare_gpu` and `rebuild_window` ask first, so a popup opened later makes
 no device either (`open_devtools` need not ask: it tries the GPU only when the main window has it). A
 longer-lived device clears the count at its loss. `GpuSlot::take_due` says which it is, `Due::Loss`
@@ -589,11 +607,22 @@ host's device, so the host must stop calling it.
 `DeviceLife`, marked by the device-lost callback, and their polls go through it too: the wait in
 `GpuSurface::drop` (pressing Home on a lost device used to be able to panic there), the frame
 (`present_scene`) and `check_vello_frames`. Since the shell does not build for the host, the source
-scan is what pins this; `retry_owed_frame`'s `can_present` is host-tested. What is left there: the
-device is replaced only at an `InitWindow` (`GpuContext::attach`, which also replaces, once, one
-whose loss only setting up that window's swapchain brings out), so an app that loses it in the
-foreground keeps running with its last frame on the glass, and retries nothing, until its window is
-made again (Home and back). There is no limit on repeated losses across windows either.
+scan is what pins this; `retry_owed_frame`'s `can_present` is host-tested.
+*Its replacement there* (#3887): a new window replaces a lost device at once (`GpuContext::attach`,
+which also replaces, once, one whose loss only setting up that window's swapchain brings out). A
+device lost under a window on screen is replaced from the loop body
+(`LoopState::replace_lost_gpu_device`: drop the `GpuSurface`, then the `GpuContext`, then
+`attach_once` on the same `ANativeWindow`), when `GpuRecovery` (`shell/android_gpu_recovery.rs`)
+says so: the desktop's quick-loss waits and limit, and its tries for one device (100 ms, doubling
+to 1 s, for 5 s). `poll_timeout` wakes the loop for each. A loss is noticed by the frame that meets
+it, as on an idle desktop window. After giving up, by either limit, there are no frames until the
+next window, which starts the count again: a GPU build of the Android shell has no software
+renderer to fall back to. If that window's own first try fails too, nothing is retried until the
+window after (#3959). While a device is being replaced the window may have no surface, and the
+loop runs for it all the same (`has_window`), so its input is still read. No app has to be told: this
+shell publishes no `gpu_handle`, and `RenderSurface` has no GPU callback on Android. Pins:
+`android_gpu_recovery.rs`'s tests, on the host; the wiring is compiled only, and has not run on a
+phone.
 
 *Which external device was lost* (`shell/gpu_device/external.rs`). `ExternalGpu::loss_reporter()`
 gives an `ExternalGpuLossReporter`, a `Weak` of the stack's `Arc<Device>`, so the device's own lost
@@ -637,6 +666,18 @@ desktop, the CPU callback's rAF loop unchanged (D6).
   callback runs (a fallback frame would claim the canvas for 2D first); when the phase
   settles, `render_surface::wake_gpu_surfaces` requests a frame of every surface with a GPU
   callback and starts its loop.
+- **A lost device** (`web_gpu/device_loss.rs`): the lost callback of a device rinch made requests
+  another. A device lost right after every request used to be requested again without end (#3886,
+  shown with a stand-in `navigator.gpu`); now `QuickLosses` decides, as on the desktop: at once
+  after the first loss or a device that ran 10 s, then after 500 ms, 1 s and 2 s, and at the fifth
+  quick loss `Unavailable`, with one error in the log. During a wait the phase is `Waiting(until)`,
+  which surfaces see as pending; the first to ask after it starts the request, and a surface's
+  asking sets the one timer (`WaitTimer`), so a page whose last GPU surface was unmounted
+  (`surfaces_gone`) has no timer and requests nothing, and a later mount goes on with the rest of
+  the wait. That holds on the page; a surface worker without a canvas still asks, up to the limit
+  (#3959). A request that fails is still final, with no retries as on the desktop. An app's
+  device is not watched or counted. Pin: `rinch-web/tests/it/render_surface_gpu_lost_again_3886.rs`,
+  which needs no adapter.
 - **The frame** (`web_gpu::draw_frame`, from `run_web_frame`, the rAF loop's body): the
   surface's `web_gpu_canvas` (`CanvasGpu::Ready { surface, config, generation }`, or
   `Refused` when `create_surface` fails because another context owns the canvas — warned
@@ -703,8 +744,8 @@ desktop, the CPU callback's rAF loop unchanged (D6).
   GPU runner) exists. (Chrome 159 over a software GL keeps its device while it is
   drawn with: the options are in `surface_worker_3894.rs`, tried by hand only. After about a
   second without a frame its GPU process goes, in plain JavaScript too.) The renewal's GPU-free half is covered without one (above). The
-  "request a new device" loss path is untested: SwiftShader's loss and `destroy()` both
-  report `Destroyed`.
+  "request a new device" loss path is tested with stand-in devices only (#3886): SwiftShader's
+  loss and `destroy()` both report `Destroyed`.
 
 **Split-layer fast path (#1865, in progress).** Design record:
 `docs/design/split-layer-gpu-surfaces.md`. PR 1 adds the compositor,

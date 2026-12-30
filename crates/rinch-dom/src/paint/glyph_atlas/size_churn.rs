@@ -8,9 +8,19 @@ use super::RunSpec;
 /// A run's **family** is its font file; its **size** is the device size, the
 /// emboldening, the hinting and the variation coordinates. A size is **new**
 /// when the painter has not drawn it in its family in the last
-/// [`SIZE_MEMORY_FRAMES`] frames. A new size in a family that also drew a new
-/// size in the previous frame is animating, and is drawn as outlines. When the
-/// size stops changing it is no longer new, and goes back to the atlas.
+/// [`SIZE_MEMORY_FRAMES`] frames. A size that is new while its family is
+/// animating (each of the two frames before drew a new size there too) is drawn
+/// as outlines the first `OUTLINE_DRAWS` frames that draw it, and from the
+/// atlas after that. Only being new again gives it more, so text whose size has
+/// stopped changing is back on the atlas after that many repaints, however far
+/// apart they are and whatever else they draw.
+///
+/// It is not back at once because a slow animation repeats sizes: text is drawn
+/// in whole 1/64 px (#3860), which a `font-size` growing by a pixel a second
+/// does not always reach by the next frame, and one that turns round passes the
+/// sizes it just drew. Outlines and masks look different, so going back and
+/// forth between them would flicker. A frame that draws such a size as outlines
+/// keeps the animation going, as a new size does.
 ///
 /// Remembering sizes for several frames, not one, matters for partial frames,
 /// which draw only their damage: a caret line and a clock in one face
@@ -21,16 +31,37 @@ use super::RunSpec;
 #[derive(Default)]
 pub struct SizeChurn {
     frame: u64,
-    /// `(family, size)` -> the frame it was last drawn in, and the decision
-    /// made for it then.
-    seen: rustc_hash::FxHashMap<((u64, u32), u64), (u64, bool)>,
-    /// family -> the last frame it drew a new size in, and how many frames
-    /// running (ending there) did.
-    last_new: rustc_hash::FxHashMap<(u64, u32), (u64, u32)>,
+    /// By `(family, size)`.
+    seen: rustc_hash::FxHashMap<((u64, u32), u64), Seen>,
+    /// family -> the last frame it drew a new size or an animation's outlines
+    /// in, and how many frames running (ending there) did.
+    active: rustc_hash::FxHashMap<(u64, u32), (u64, u32)>,
+}
+
+/// What [`SizeChurn`] keeps of a size.
+#[derive(Clone, Copy)]
+struct Seen {
+    /// The frame it was last drawn in.
+    last: u64,
+    /// Whether it was drawn as outlines in `last`.
+    outline: bool,
+    /// How many more frames may draw it as outlines.
+    outlines_left: u8,
 }
 
 /// How many frames [`SizeChurn`] remembers a size for.
 pub const SIZE_MEMORY_FRAMES: u64 = 8;
+
+/// How many frames draw a size of an animation as outlines. For one size
+/// animating alone: it is found by new sizes in three frames running, so it
+/// moves at least two steps of 1/64 px in three frames and draws a size in at
+/// most two frames running, two on the way out and two on the way back.
+///
+/// Known limit (#3960): new sizes are counted per font file, so other sizes of
+/// the file keep it animating while a slow one holds each step. A size that
+/// holds a step for more than 4 frames (under about 0.23 px/s at 60 Hz) then
+/// switches between outlines and masks at every step.
+const OUTLINE_DRAWS: u8 = 4;
 
 impl SizeChurn {
     /// Start a frame.
@@ -38,8 +69,8 @@ impl SizeChurn {
         self.frame += 1;
         if self.frame.is_multiple_of(SIZE_MEMORY_FRAMES) {
             let horizon = self.frame.saturating_sub(SIZE_MEMORY_FRAMES);
-            self.seen.retain(|_, (f, _)| *f >= horizon);
-            self.last_new.retain(|_, (f, _)| *f >= horizon);
+            self.seen.retain(|_, s| s.last >= horizon);
+            self.active.retain(|_, (f, _)| *f >= horizon);
         }
     }
 
@@ -57,41 +88,39 @@ impl SizeChurn {
         spec.coords.hash(&mut h);
         let size = h.finish();
         let frame = self.frame;
-        let slot = self.seen.entry((family, size));
-        let last = match &slot {
-            std::collections::hash_map::Entry::Occupied(o) => Some(*o.get()),
-            std::collections::hash_map::Entry::Vacant(_) => None,
-        };
-        if let Some((f, outline)) = last
-            && f == frame
+        let seen = self.seen.get(&(family, size)).copied();
+        if let Some(s) = seen
+            && s.last == frame
         {
-            return outline;
+            return s.outline;
         }
-        let new = last.is_none_or(|(f, _)| frame - f > SIZE_MEMORY_FRAMES);
-        // Animating: new now, and new sizes in each of the two frames before.
-        // Two first sizes in a row (a page drawn over two partial frames)
-        // are not yet an animation.
-        let streak = match self.last_new.get(&family) {
-            Some(&(f, n)) if f + 1 == frame => n,
+        // How many frames running, up to the one before this, were active.
+        let streak = match self.active.get(&family) {
+            // Another size of the family was active in this frame.
+            Some(&(last, run)) if last == frame => run - 1,
+            Some(&(last, run)) if last + 1 == frame => run,
             _ => 0,
         };
-        let outline = new && streak >= 2;
-        match slot {
-            std::collections::hash_map::Entry::Occupied(mut o) => {
-                *o.get_mut() = (frame, outline);
-            }
-            std::collections::hash_map::Entry::Vacant(v) => {
-                v.insert((frame, outline));
-            }
+        let known = seen.filter(|s| frame - s.last <= SIZE_MEMORY_FRAMES);
+        let outlines_left = match known {
+            Some(s) => s.outlines_left,
+            // Two first sizes in a row (a page drawn over two partial frames)
+            // are not yet an animation.
+            None if streak >= 2 => OUTLINE_DRAWS,
+            None => 0,
+        };
+        let outline = outlines_left > 0;
+        if known.is_none() || outline {
+            self.active.insert(family, (frame, streak + 1));
         }
-        if new {
-            let e = self.last_new.entry(family).or_insert((frame, 0));
-            *e = match *e {
-                (f, n) if f == frame => (f, n),
-                (f, n) if f + 1 == frame => (frame, n + 1),
-                _ => (frame, 1),
-            };
-        }
+        self.seen.insert(
+            (family, size),
+            Seen {
+                last: frame,
+                outline,
+                outlines_left: outlines_left.saturating_sub(1),
+            },
+        );
         outline
     }
 }

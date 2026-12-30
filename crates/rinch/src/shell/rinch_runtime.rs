@@ -175,7 +175,7 @@ pub struct RinchRuntime {
     /// The device losses that each came soon after the device was made: what
     /// bounds the replacements of a device that keeps getting lost.
     #[cfg(feature = "gpu-renderer")]
-    gpu_losses: device_loss::QuickLosses,
+    gpu_losses: crate::device_recovery::QuickLosses,
     // ── DevTools ─────────────────────────────────────────────────
     /// Shared DevTools store (persists across open/close cycles).
     devtools_store: Option<super::devtools_store::DevToolsStore>,

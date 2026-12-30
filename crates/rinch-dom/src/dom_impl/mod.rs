@@ -30,6 +30,7 @@ mod images;
 mod inline_style;
 mod layout;
 mod longhands;
+mod property_value;
 mod query;
 mod scroll;
 mod style_no_op;
@@ -37,6 +38,8 @@ mod transitions;
 mod tree;
 mod ua_stylesheet;
 mod window_rects;
+
+pub use property_value::{PropertyValue, PropertyValueSource};
 
 /// Parameters baked into the Stylo [`Device`] that must survive its rebuild.
 ///

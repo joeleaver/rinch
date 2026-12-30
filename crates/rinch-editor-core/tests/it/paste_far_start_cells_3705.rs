@@ -223,6 +223,7 @@ fn the_text_after_the_range_stays_in_the_containers_it_shares() {
         "<table><tr><td><p>ad</p></td><td><p></p></td></tr></table>\
          <ul><li><ul><li><p>e</p></li></ul></li></ul>"
     );
+    // The caret is after the paste's last text. chrome: the same.
     assert_eq!(
         caret(&paste(
             &selected(
@@ -231,7 +232,7 @@ fn the_text_after_the_range_stays_in_the_containers_it_shares() {
             ),
             "<ul><li>1</li><li>2</li></ul>"
         )),
-        "<table><tr><td><ul><li><p>1</p></li><li><p>2</p></li><li><p>^d</p></li></ul></td>\
+        "<table><tr><td><ul><li><p>1</p></li><li><p>2^</p></li><li><p>d</p></li></ul></td>\
          <td><p></p></td></tr></table>"
     );
 }

@@ -195,6 +195,31 @@ impl RinchDocument {
 
             self.shape_ifc_root_paint_layout(root_id, max_width, paint_layout_cx);
         }
+        self.mark_changed_image_tints();
+    }
+
+    /// Mark paint-dirty each `<img>` painted with a selection tint that has
+    /// another now, or none: its lines were built again or dropped, or it left
+    /// them. An image that gains one is marked where its new lines are stored
+    /// (`shape_ifc_root_paint_layout`).
+    fn mark_changed_image_tints(&mut self) {
+        let tree = &mut self.tree;
+        if tree.damage.painted_image_tints.is_empty() {
+            return;
+        }
+        let mut changed: Vec<RawNodeId> = tree
+            .damage
+            .painted_image_tints
+            .iter()
+            .filter(|&(&id, &painted)| {
+                tree.get_live(id)
+                    .and_then(|n| crate::paint::selected_image_tint(n, |i| tree.get_live(i)))
+                    != Some(painted)
+            })
+            .map(|(&id, _)| id)
+            .collect();
+        changed.sort_unstable();
+        tree.damage.paint_dirty_nodes.extend(changed);
     }
 
     /// An IFC root's content-box width, never below 0.
@@ -391,6 +416,12 @@ impl RinchDocument {
         // its text reaches the screen only through this root. Paint-only:
         // the layout that asked for this rebuild has already run.
         self.tree.damage.paint_dirty_nodes.push(root_id);
+        // A selected image's tint is as tall as its line, wherever the image
+        // is drawn.
+        if self.tree.nodes[root_id].carries_text_selection() {
+            let changed = crate::paint::changed_image_tints(&self.tree, root_id);
+            self.tree.damage.paint_dirty_nodes.extend(changed);
+        }
         // New lines can move an outside list marker that sits on them.
         self.tree.note_marker_move(root_id, true);
     }

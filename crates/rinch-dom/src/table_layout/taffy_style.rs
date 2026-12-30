@@ -131,6 +131,21 @@ impl RinchDocument {
                 // A block standing for an anonymous table keeps its own
                 // height: the table in it is as tall as its rows.
                 sized: !host,
+                // A `stretch` height fills the room as the table's wrapper,
+                // its captions included, where a length or percentage is its
+                // table box's (#3857). It is often a length by the time Taffy
+                // reads it (an out-of-flow box's, `out_of_flow::size`; an
+                // `inline-table`'s, `ifc::percentages`), so it is said here.
+                wrapper_heights: {
+                    use crate::computed_style::IntrinsicSize::Stretch;
+                    let cs = &node.computed_style;
+                    let stretch = |v| v == DimensionValue::Intrinsic(Stretch);
+                    taffy::WrapperHeights {
+                        size: stretch(cs.height),
+                        min: stretch(cs.min_height),
+                        max: stretch(cs.max_height),
+                    }
+                },
             });
             style.gap = taffy::Size {
                 width: length(b.spacing.0),
@@ -217,7 +232,18 @@ impl RinchDocument {
                     style.padding.top =
                         length((node.computed_style.padding_top.to_px() - c.shift).max(0.0));
                 }
-            } else if c.outside != [0.0; 4] {
+            } else if c.outside == [0.0; 4] {
+                // Its own margins, written also where nothing is added to
+                // them: a table that loses its padding, border or spacing
+                // rebuilds over the style that still has them (#3857).
+                let cs = &node.computed_style;
+                style.margin = taffy::Rect {
+                    top: cs.margin_top.to_taffy(),
+                    right: cs.margin_right.to_taffy(),
+                    bottom: cs.margin_bottom.to_taffy(),
+                    left: cs.margin_left.to_taffy(),
+                };
+            } else {
                 // A caption, out of the table's padding (#2350). A margin
                 // that needs the table's width (a percentage, a `calc()`, an
                 // `auto` beside a `width`) is seeded here and resolved after

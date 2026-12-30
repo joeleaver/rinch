@@ -48,8 +48,9 @@ impl RinchApp {
             self.perf_add(Counter::PaintCachedFrames, 1);
             return GpuFrameKind::Unchanged;
         }
-        let w = (size.0 as f64 * scale).round() as u32;
-        let h = (size.1 as f64 * scale).round() as u32;
+        // The surface's own size (#2786): the product can be a pixel short of
+        // it, and damage cut there leaves the last column or row stale.
+        let (w, h) = self.frame_pixel_size(scale, size);
         let paint_start = Instant::now();
         // Attributed (S4) only while something is kept split: a change
         // inside a kept region painted after its surface re-renders the

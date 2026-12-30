@@ -22,6 +22,8 @@ use super::GpuContext;
 use super::{DEFAULT_FRAME_INTERVAL, REDRAW_PENDING, WindowSurface, earliest_due, process_actions};
 use crate::app::RinchApp;
 use crate::shell::android_frame;
+#[cfg(feature = "android-gpu")]
+use crate::shell::android_gpu_recovery::GpuRecovery;
 use crate::shell::android_ime::ImeComposition;
 use crate::shell::android_key::KeyTranslator;
 use crate::shell::android_key_status::KeyAnswers;
@@ -42,6 +44,9 @@ pub(super) struct LoopState {
     pub(super) surface: Option<WindowSurface>,
     #[cfg(feature = "android-gpu")]
     pub(super) gpu: Option<GpuContext>,
+    /// The replacement of a device lost under the window on screen (#3887).
+    #[cfg(feature = "android-gpu")]
+    pub(super) gpu_recovery: GpuRecovery,
     pub(super) mounted: bool,
     pub(super) physical_size: (u32, u32),
     pub(super) scale_factor: f64,
@@ -112,6 +117,8 @@ impl LoopState {
             surface: None,
             #[cfg(feature = "android-gpu")]
             gpu: None,
+            #[cfg(feature = "android-gpu")]
+            gpu_recovery: GpuRecovery::default(),
             mounted: false,
             physical_size: (0, 0),
             scale_factor: 1.0,
@@ -165,13 +172,16 @@ impl LoopState {
 
         self.dispatch_window_focus();
 
-        // No surface — wait for InitWindow. The composition is flushed first:
+        #[cfg(feature = "android-gpu")]
+        self.replace_lost_gpu_device(android_app);
+
+        // No window — wait for InitWindow. The composition is flushed first:
         // `MainEvent::Pause` and the `TerminateWindow` that drops the surface
         // can arrive in one `poll_events`, and skipping the flush here would
         // throw away the very half-typed word it exists to save — and leave
         // `backgrounded` latched until the next frame that has a surface,
         // which is after the resume.
-        if self.surface.is_none() {
+        if !self.has_window() {
             self.flush_composition_if_backgrounded();
             return;
         }
@@ -226,18 +236,41 @@ impl LoopState {
         });
     }
 
+    /// Whether there is a window to run for: one with a surface, or one whose
+    /// GPU device is gone and not replaced (yet). That one draws nothing, but
+    /// its input must be read all the same: Android ends an app that leaves it.
+    fn has_window(&self) -> bool {
+        #[cfg(feature = "android-gpu")]
+        if self.gpu_recovery.active() {
+            return true;
+        }
+        self.surface.is_some()
+    }
+
+    /// How soon a lost GPU device must be looked at: a loss found out during
+    /// this turn's paint has no producer to ring the waker either.
+    fn gpu_recovery_due(&self) -> Option<Duration> {
+        #[cfg(feature = "android-gpu")]
+        {
+            let lost = self.surface.as_ref().is_some_and(|s| s.life.is_lost());
+            self.gpu_recovery.due_in(lost, Instant::now())
+        }
+        #[cfg(not(feature = "android-gpu"))]
+        None
+    }
+
     fn poll_timeout(&self) -> Option<Duration> {
         // Read `REDRAW_PENDING` here, at the last possible instant before the
         // block, rather than reusing the swap in `paint`: anything that set it
         // after that swap — a cross-thread callback, an effect that ran during
         // the paint — would otherwise wait for an unrelated event.
         android_frame::poll_timeout(
-            // Without one the bail in `turn` returns past every drain and past
+            // Without a window the bail in `turn` returns past every drain and past
             // the frame clock, so this iteration will do nothing — and the
             // `REDRAW_PENDING` swap that would clear the flag read on the next
             // line is itself below that bail, so a redraw requested while the
             // surface is gone can never clear. See `poll_timeout`.
-            self.surface.is_some(),
+            self.has_window(),
             self.presented,
             REDRAW_PENDING.load(Ordering::Acquire),
             self.frame_start.elapsed(),
@@ -255,7 +288,7 @@ impl LoopState {
                         rinch_core::reactive::next_poll_due(),
                         self.gesture.long_press_due(Instant::now()),
                     ),
-                    self.vello_check_in,
+                    earliest_due(self.vello_check_in, self.gpu_recovery_due()),
                 ),
                 // A CSS animation whose next frames would draw nothing new
                 // (#3318): the loop presents nothing for it and sleeps until

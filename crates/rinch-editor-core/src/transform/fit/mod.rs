@@ -215,8 +215,10 @@ pub(crate) fn prepare(
 /// `<p>1</p><p>2</p><h2>3d</h2>` and `<p>1</p>` is `<h2>1d</h2>`. The fit
 /// is still one step: the deletion and the paste's fit are found one after
 /// the other, and the step replaces what the two changed, from before the
-/// nodes it changed to after them, with what they made of it. `None` when
-/// either does not apply.
+/// nodes it changed to after them, with what they made of it. Out of a table
+/// cell it takes any textblock ([`deletes_first`] says when), and the
+/// deletion is the one that keeps the row's cells. `None` when
+/// either does not apply, or the deletion joins nothing to the heading.
 pub(crate) fn fit_after_delete(
     schema: &crate::schema::Schema,
     doc: &Node,
@@ -228,27 +230,44 @@ pub(crate) fn fit_after_delete(
     let (depth, block) = (r_from.depth(), r_from.parent());
     if depth == 0
         || !block.is_textblock()
-        || !block.node_type().spec().defining
         || r_from.parent_offset() != 0
         || r_to.depth() == 0
         || !r_to.parent().is_textblock()
         || r_to.start(r_to.depth()) == r_from.start(depth)
-        || r_to.parent_offset() >= r_to.parent().content_size()
     {
+        return None;
+    }
+    let text_after = r_to.parent_offset() < r_to.parent().content_size();
+    let cell = out_of_cell(&r_from, to);
+    if !cell && !(block.node_type().spec().defining && text_after) {
         return None;
     }
     let plain: Box<dyn Step> = Box::new(ReplaceStep::new(from, to, Slice::empty()));
     let delete = match plain.apply(doc) {
         Ok(_) => plain,
+        // Out of a cell, the deletion that keeps the row's cells.
+        Err(_) if cell => delete_far_end(schema, doc, from, to)?.step,
         Err(_) => fit_step(doc, from, to, &Slice::empty())?.step,
     };
     let deleted = applied(doc, delete.as_ref())?;
-    // The heading is still there, holding what followed the range.
+    // The heading is still there, holding what followed the range, or empty
+    // before it (marked text a code block cannot take keeps its paragraph).
     let r = deleted.resolve(Pos(from)).ok()?;
     if r.depth() != depth || r.parent_offset() != 0 || !same_markup_but_data(r.parent(), block) {
         return None;
     }
-    let slice = prepare(schema, &deleted, from, from, slice.clone());
+    // Whether code is lines of text is the range's to say, not the caret's
+    // (which may be in a textblock the deletion left empty).
+    let lines = cell.then(|| code_lines_as_blocks(schema, doc, from, to, slice));
+    let slice = lines.flatten().unwrap_or_else(|| slice.clone());
+    let mut slice = prepare(schema, &deleted, from, from, slice);
+    // After a last rule the caret has no place in the cell, unless the text
+    // after the range follows: an empty paragraph holds it (#3725).
+    if cell && !text_after && far_end_slice::end_text(&slice.content).is_none() {
+        let paragraph = schema.branch("paragraph", Fragment::empty()).ok()?;
+        let (content, _) = far_end_slice::after_rule(&slice.content, paragraph)?;
+        slice = Slice::new(content, slice.open_start, slice.open_end);
+    }
     let found = range_candidates(&deleted, from, from, &slice)
         .into_iter()
         .find_map(|(a, b, candidate)| {
@@ -256,16 +275,78 @@ pub(crate) fn fit_after_delete(
             applied(&deleted, found.step.as_ref()).map(|done| (found, done))
         })?;
     let (found, done) = found;
-    one_step(doc, &done, delete.as_ref(), found.step.as_ref(), from, to).map(|step| Fit {
-        step,
-        end: found.end,
-    })
+    let end = if cell {
+        caret_in_cell(&done, found.end, &slice, text_after)?
+    } else {
+        found.end
+    };
+    let step = one_step(doc, &done, delete.as_ref(), found.step.as_ref(), from, to)?;
+    Some(Fit { step, end })
+}
+
+/// Where the caret goes after `slice` pasted at the start of a textblock in a
+/// table cell, `end` being where its fit ends in `done`: the end of its last
+/// text. The fit ends after the paste's last block where nothing follows it
+/// (the next text there is another cell's), and at the start of the text
+/// after the range where that did not join the paste (`<h3>1</h3>` before
+/// `<h2>d</h2>`), so typing would go on in that text's block. After a paste
+/// that ends closed (a rule, a table) the text after it is the place.
+fn caret_in_cell(done: &Node, end: usize, slice: &Slice, text_after: bool) -> Option<usize> {
+    let r = done.resolve(Pos(end)).ok()?;
+    let after_last = if !r.parent().is_textblock() {
+        end
+    } else if r.parent_offset() == 0 && far_end_slice::ends_in_text(slice) {
+        r.before(r.depth())?
+    } else {
+        return Some(end);
+    };
+    if text_after && slice.open_end == 0 {
+        return Some(end);
+    }
+    let before = done.resolve(Pos(after_last)).ok()?.node_before();
+    let text = before.and_then(|last| {
+        let start = after_last - last.node_size();
+        Some(start + far_end_slice::end_text(&Fragment::from_node(last))?)
+    });
+    Some(text.unwrap_or(end))
+}
+
+/// Whether [`fit_after_delete`] comes before [`fit_far_end`] for `slice`
+/// over `from..to`: the range starts at the start of a textblock in a table
+/// cell and ends outside that cell, and the far-end fit, which continues
+/// that textblock with the paste's first block, would not give what the
+/// paste gives outside a table. So for a heading or code block
+/// (`<td><h2>[ab</h2></td>` … `<p>c]d</p>` + `<p>1</p><p>2</p>` is
+/// `<p>1</p><h2>2d</h2>`, #3726), for a range that leaves the textblock empty
+/// (a heading pasted there is that heading), and for a slice closed at its
+/// start (a rule).
+pub(crate) fn deletes_first(doc: &Node, from: usize, to: usize, slice: &Slice) -> bool {
+    if from >= to {
+        return false;
+    }
+    let (Ok(r_from), Ok(r_to)) = (doc.resolve(Pos(from)), doc.resolve(Pos(to))) else {
+        return false;
+    };
+    let block = r_from.parent();
+    r_from.parent_offset() == 0
+        && block.is_textblock()
+        && (block.node_type().spec().defining
+            || slice.open_start == 0
+            || r_to.parent_offset() == r_to.parent().content_size())
+        && out_of_cell(&r_from, to)
+}
+
+/// Whether `from` is in a table cell that `to` is not in.
+fn out_of_cell(from: &ResolvedPos, to: usize) -> bool {
+    (from.shared_depth(Pos(to)) + 1..from.depth()).any(|d| from.node(d).node_type().is_isolating())
 }
 
 /// The one step that takes `doc` to `done`, which `first` then `second` took
 /// it to, `first` having changed `from..to`: a replacement of the children
 /// of the deepest node holding all they changed, from the first changed to
-/// the last. `None` when that step does not make `done` exactly.
+/// the last. Out of a table cell it starts inside the cell, so that the
+/// rest of the table keeps its positions. `None` when that step does not
+/// make `done` exactly.
 fn one_step(
     doc: &Node,
     done: &Node,
@@ -284,8 +365,12 @@ fn one_step(
     let hi = first.get_map().invert().map(hi, 1).max(to);
     let (r_lo, r_hi) = (doc.resolve(Pos(lo)).ok()?, doc.resolve(Pos(hi)).ok()?);
     let depth = r_lo.shared_depth(Pos(hi));
-    let a = if r_lo.depth() > depth {
-        r_lo.before(depth + 1)?
+    let start = (depth + 1..=r_lo.depth())
+        .rev()
+        .find(|&d| r_lo.node(d).node_type().is_isolating())
+        .unwrap_or(depth);
+    let a = if r_lo.depth() > start {
+        r_lo.before(start + 1)?
     } else {
         lo
     };

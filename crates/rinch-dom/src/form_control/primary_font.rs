@@ -7,7 +7,8 @@
 use super::*;
 use width::MAX_TRUSTED_AVG_PER_ZERO;
 
-/// A font's text-control metrics, in em: the OS/2 `xAvgCharWidth` (`avg_em`)
+/// A font's text-control metrics, in em of the computed font size's effective
+/// size ([`EffectiveFontSize`], #3860): the OS/2 `xAvgCharWidth` (`avg_em`)
 /// and the `head` table's `xMax - xMin` (`max_em`), or — for a face whose
 /// average Chrome does not trust — the advance of its `0` and no extent. What
 /// Chrome sizes a control from (`SimpleFontData::AvgCharWidth` /
@@ -32,8 +33,8 @@ pub(crate) struct CharMetrics {
     /// axis under `font-optical-sizing: auto`, whose MVAR moves the ascent
     /// and descent with the size. A `font-size-adjust` alone does
     /// not: the size it gives is the computed one times a ratio of the
-    /// font's (#3700). [`cached_char_metrics`] reads them again at
-    /// another size only then.
+    /// font's (#3700), to within its rounding to a hundredth of a px.
+    /// [`cached_char_metrics`] reads them again at another size only then.
     pub(crate) read_at: Option<f32>,
 }
 
@@ -91,7 +92,8 @@ pub(super) fn cached_char_metrics(
 /// table) and so where an `<input>`'s baseline stands. The optical size is
 /// the font size, so then the metrics hold at that size only
 /// ([`CharMetrics::read_at`]); otherwise they scale with it, under an
-/// adjustment too (its used size is proportional to the computed one).
+/// adjustment too (its used size is proportional to the computed one, to
+/// within a hundredth of a px).
 ///
 /// An `x`, not the `0` a control's width is about: parley sends a digit (it
 /// has the Unicode `Emoji` property) to the `emoji` generic whenever nothing
@@ -115,15 +117,16 @@ pub(crate) fn char_metrics(
         descent_em: 0.0,
         read_at: None,
     };
-    let adjust = style
-        .font_settings
-        .size_adjust()
-        .filter(|_| style.font_size.is_finite() && style.font_size > 0.0);
-    let probe_size = if style.font_size.is_finite() && style.font_size > 0.0 {
-        style.font_size
-    } else {
-        16.0
+    let adjust = style.font_settings.size_adjust();
+    // The run's metrics are read at the effective size (Parley Fork item 34).
+    // Where that is 0 (a computed size under 0.01px) a font has no metrics to
+    // read, and those of any other size serve: they are kept per em, and the
+    // control may grow.
+    let (probe_size, probe_at) = match EffectiveFontSize::of(style.font_size) {
+        at if at.has_metrics() => (style.font_size, at),
+        _ => (16.0, EffectiveFontSize::of(16.0)),
     };
+    let per_em = |px: f32| probe_at.em(px).unwrap_or(0.0);
     let family = crate::fonts::parley_text_family(font_cx, &style.font_family, PROBE);
     let mut builder = layout_cx.ranged_builder(font_cx, PROBE, 1.0, true);
     builder.push_default(parley::style::StyleProperty::FontSize(probe_size));
@@ -167,11 +170,25 @@ pub(crate) fn char_metrics(
     };
     let (ascent_em, descent_em) = {
         let m = run.run().font_metrics();
-        (m.ascent / probe_size, m.descent / probe_size)
+        (per_em(m.ascent), per_em(m.descent))
     };
-    // The font's em over the computed size's: 1 without an adjustment.
-    let used_per_em = run.run().font_size() / probe_size;
     let font = run.run().font();
+    // The font's em over the computed size's, both effective sizes: 1 without
+    // an adjustment.
+    let used_per_em = adjust.map_or(1.0, |adjust| {
+        let used = adjust.used_size(
+            font,
+            run.run().synthesis(),
+            style.font_settings.variations(),
+            probe_size,
+            1.0,
+            matches!(
+                style.font_settings.optical_sizing(),
+                parley::style::FontOpticalSizing::Auto
+            ),
+        );
+        per_em(used.effective)
+    });
     let Ok(face) = skrifa::FontRef::from_index(font.data.as_ref(), font.index) else {
         return UNKNOWN;
     };

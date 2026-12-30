@@ -125,6 +125,11 @@ pub struct InlineLayout {
     /// 159 paints its selection over a selected image, and over no other
     /// atomic inline, `text_query::selection_rects_for_inline`).
     pub(crate) image_boxes: Vec<RawNodeId>,
+    /// Where each of [`Self::image_boxes`] stands in these lines, sorted by
+    /// id: measured in one walk when a selected image first asks
+    /// (`text_query::selected_image_stretch`), so lines with no selected
+    /// image never are.
+    pub(crate) image_rows: std::cell::OnceCell<Box<[crate::text_query::ImageRows]>>,
 }
 
 impl InlineLayout {
@@ -152,6 +157,7 @@ impl InlineLayout {
     /// The height of the lines: parley's layout height, which sums the
     /// lines' heights, and the gaps left above lines moved down below a
     /// float.
+    #[inline]
     pub(crate) fn content_height(&self) -> f32 {
         if let Some(line) = self.clamped_line() {
             return line.metrics().block_max_coord + self.float_drop;
@@ -161,8 +167,13 @@ impl InlineLayout {
 
     /// The last line [`Self::line_clamp`] keeps, when there are lines past
     /// it.
+    #[inline]
     pub(crate) fn clamped_line(&self) -> Option<parley::layout::Line<'_, Brush>> {
-        let n = self.line_clamp?;
+        self.line_clamp.and_then(|n| self.last_line_of(n))
+    }
+
+    /// [`Self::clamped_line`] for a clamp of `n` lines.
+    fn last_line_of(&self, n: usize) -> Option<parley::layout::Line<'_, Brush>> {
         if n == 0 || self.layout.len() < n || (self.layout.len() == n && !self.clamp_continues) {
             return None;
         }
@@ -260,16 +271,28 @@ impl InlineLayout {
     /// layout with no lines.
     pub(crate) fn glyph_reach_of(layout: &parley::layout::Layout<Brush>) -> Option<[f32; 4]> {
         let mut reach: Option<[f32; 4]> = None;
+        // An inline element's negative margin is a box of negative width: the
+        // text after it starts before where the line does, or what is before
+        // it ends past where the line ends.
+        let steps_back = layout.inline_boxes().any(|b| b.width < 0.0);
         for line in layout.lines() {
             let m = line.metrics();
             let start = m.inline_min_coord + m.offset;
             // The content only: a line box holds no ink of its own.
-            let r = [
+            let mut r = [
                 start,
                 m.content_block_min_coord,
                 start + m.advance,
                 m.content_block_max_coord,
             ];
+            if steps_back {
+                for item in line.items() {
+                    if let parley::layout::PositionedLayoutItem::GlyphRun(run) = item {
+                        r[0] = r[0].min(run.offset());
+                        r[2] = r[2].max(run.offset() + run.advance());
+                    }
+                }
+            }
             reach = Some(reach.map_or(r, |a| {
                 [
                     a[0].min(r[0]),
@@ -296,6 +319,7 @@ impl InlineLayout {
     /// layout's width, or no wider than the box for lines cut by
     /// `text-overflow: ellipsis` (#1100), whose glyphs past the box are not
     /// drawn.
+    #[inline]
     pub(crate) fn painted_width(&self) -> f32 {
         let w = self.layout.width();
         if self.ellipsis.is_some() {

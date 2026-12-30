@@ -82,10 +82,11 @@ impl LineHeightValue {
 
 /// The primary font's vertical metrics that `line-height: normal` is made
 /// of (#3731): its ascent, descent and line gap, **per em of the computed
-/// `font-size`**. Under a `font-size-adjust` they are the font's at the
-/// size the adjustment gives, so they are per em of the computed size, not
-/// of the size the font is drawn at; for a variable face, at the optical
-/// size and variations its text is read at (`crate::font_metrics`).
+/// `font-size`'s effective size** (`EffectiveFontSize`, where Chrome
+/// reads them, #3860). Under a `font-size-adjust` they are the font's at the
+/// size the adjustment gives, still per em of that size, not of the size the
+/// font is used at; for a variable face, at the optical size and variations
+/// its text is read at (`crate::font_metrics`).
 ///
 /// Per em rather than in px so a `font-size` written after the cascade (a
 /// transition sample) still reads the font's line at that size.
@@ -98,17 +99,58 @@ pub struct NormalLine {
 }
 
 impl NormalLine {
-    /// The used `line-height: normal` at `font_size` px: the ascent,
-    /// descent and line gap, each rounded to whole pixels, then summed.
+    /// The used `line-height: normal` at a computed `font_size` px: the
+    /// ascent, descent and line gap at its effective size
+    /// (`EffectiveFontSize`), each rounded to whole pixels, then summed.
     /// Chrome 159's `SimpleFontData::LineSpacing`, and the line parley gives
     /// a line of the font in rinch's quantized layout (`LineHeight::
     /// MetricsRelative`): Inter's 1984 and 494 units of 2048 are 24px at
     /// 20px and 16px at 13px, Space Grotesk 26px at 20px, the axis face's
     /// `opsz`-moved metrics 40px at 37.5px.
     pub fn line_px(&self, font_size: f32) -> f32 {
-        (self.ascent * font_size).round()
-            + (self.descent * font_size).round()
-            + (self.line_gap * font_size).round()
+        let at = EffectiveFontSize::of(font_size);
+        at.px(self.ascent).round() + at.px(self.descent).round() + at.px(self.line_gap).round()
+    }
+}
+
+/// Chrome's **effective** font size for a computed `font-size` (#3860): whole
+/// hundredths of a px, rounded down (`parley::style::UsedSize::made_at`). Chrome
+/// 159 reads a font's ascent, descent and text-control widths there: Inter's
+/// line and `<input size=20>` agree with it at all of 433 sizes measured
+/// around the ones they round over at, and miss by a pixel at 95 and 17 of
+/// them at the computed size, 103 and 32 at the 1/64 px size its glyphs are
+/// drawn at.
+///
+/// A type of its own because a font metric is per em of **this** size: divided
+/// by the computed one and multiplied by it again at another size, Inter's
+/// 15.5px ascent at 16px rounded to 15.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct EffectiveFontSize(f32);
+
+impl EffectiveFontSize {
+    pub(crate) fn of(computed_font_size: f32) -> Self {
+        Self(parley::style::UsedSize::made_at(computed_font_size).effective)
+    }
+
+    /// The size in px. `0` for a computed size under 0.01px too.
+    pub(crate) fn get(self) -> f32 {
+        self.0
+    }
+
+    /// Whether a font has metrics at this size: it is above 0.
+    pub(crate) fn has_metrics(self) -> bool {
+        self.0.is_finite() && self.0 > 0.0
+    }
+
+    /// A metric of `em` ems, in px at this size.
+    pub(crate) fn px(self, em: f32) -> f32 {
+        em * self.0
+    }
+
+    /// A metric read as `px` at this size, in ems; `None` where a font
+    /// has none ([`Self::has_metrics`]).
+    pub(crate) fn em(self, px: f32) -> Option<f32> {
+        self.has_metrics().then(|| px / self.0)
     }
 }
 

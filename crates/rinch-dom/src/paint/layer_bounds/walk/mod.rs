@@ -4,9 +4,9 @@
 
 use peniko::kurbo::{Affine, Rect, Vec2};
 
-use super::{Extent, MAX_VISITS};
-use crate::node::{Node, NodeTree};
-use crate::paint::compose_node_transform;
+use super::{Extent, MAX_DEPTH, MAX_VISITS};
+use crate::node::{Node, NodeTree, RawNodeId, ReachApart};
+use crate::paint::{compose_node_transform, holds_escaping_absolute, holds_escaping_fixed};
 
 mod node;
 
@@ -17,6 +17,8 @@ pub(super) struct Walk<'a> {
     /// walk, not per level, so the cost of one call is bounded whatever shape
     /// the subtree has.
     pub(super) budget: u32,
+    /// How deep the walk goes before it gives up.
+    pub(super) max_depth: u32,
     /// Do not narrow the **root's** children by the root's own clip.
     ///
     /// Only [`clip_cuts_nothing`](super::clip_cuts_nothing) sets this, and it is the difference between
@@ -28,6 +30,23 @@ pub(super) struct Walk<'a> {
     /// descendants stay where they are (#2222). A fixed box that changed is
     /// paint-dirty itself.
     pub(super) skip_fixed: bool,
+    /// The answer is for a damage rect, where a clip a box holds its whole
+    /// content in ends the descent ([`Self::confines`]) and cuts the box's own
+    /// lines too. A layer's bounds and the cull keep the plain descent, whose
+    /// cost each frame is what [`MAX_VISITS`] is set for.
+    pub(super) for_damage: bool,
+    /// Collect the boxes drawn apart from the subtree (`fixed`, and absolute
+    /// ones a clip in it or around it may not cut) instead of answering for
+    /// them, and place a `sticky` one: the caller places each on its own
+    /// ([`group_reach`](super::group_reach)).
+    pub(super) collected: Option<Vec<RawNodeId>>,
+    /// While [`Self::measuring`]: what the reach will not say
+    /// (`PaintedState::reach_apart`).
+    pub(super) apart: ReachApart,
+    /// Measure the root as though its `opacity` were above 0, for the damage
+    /// of a box that has just faded out, or in: what it covers is on screen
+    /// in one of the two frames (#1395). Descendants at 0 draw nothing.
+    pub(super) unfade_root: bool,
     /// Measure a subtree reach (`PaintedState::subtree_reach`): only
     /// [`measure_subtree_reach`](super::measure_subtree_reach) sets it, right after the paint, when every
     /// recorded reach describes the tree as it is. The walk then answers a
@@ -69,6 +88,13 @@ pub(super) struct Walk<'a> {
     /// establishes a containing block for fixed boxes, not by a merely
     /// positioned one.
     pub(super) clipper_below_fixed_cb: bool,
+    /// Whether the containing block of an absolute box found here is above
+    /// the root of the walk, and of a contained `fixed` one.
+    pub(super) uncontained: bool,
+    pub(super) uncontained_fixed: bool,
+    /// Whether the root contains absolute and `fixed` boxes in the frame on
+    /// screen as well: a box it has only just begun to contain is drawn apart.
+    pub(super) root_contained: (bool, bool),
 }
 
 impl<'a> Walk<'a> {
@@ -83,14 +109,67 @@ impl<'a> Walk<'a> {
             tree,
             scale,
             budget: MAX_VISITS,
+            max_depth: MAX_DEPTH,
             skip_root_clip,
             absolutes_escape_clips: false,
             skip_fixed,
+            for_damage: false,
+            collected: None,
+            apart: ReachApart::Nothing,
+            unfade_root: false,
             measuring: false,
             snap_gain: [0.0, 0.0],
             clipper_below_cb: false,
             clipper_below_fixed_cb: false,
+            uncontained: false,
+            uncontained_fixed: false,
+            root_contained: (true, true),
         }
+    }
+
+    /// Whether everything under `node` is drawn inside its box: it clips both
+    /// axes and nothing in it escapes the clip. Its content then adds nothing
+    /// to its reach, however much there is. Both questions are kept per node
+    /// until the document changes.
+    fn confines(&self, node: &Node) -> bool {
+        self.for_damage
+            && node.clip_axes() == (true, true)
+            && !holds_escaping_absolute(self.tree, node.id)
+            && !holds_escaping_fixed(self.tree, node.id)
+    }
+
+    /// Whether the root of the walk contains boxes now that it did not when
+    /// it was painted: they were drawn past its clip then.
+    pub(super) fn newly_contains(&self, root: &Node) -> bool {
+        (root.establishes_abs_containing_block() && !self.root_contained.0)
+            || (root.establishes_fixed_containing_block() && !self.root_contained.1)
+    }
+
+    /// How an absolute box found here is drawn apart from the subtree;
+    /// `contained_fixed` for one with `position: fixed` in a box that
+    /// contains it.
+    fn absolute_apart(&self, contained_fixed: bool) -> ReachApart {
+        let (clipper, uncontained) = if contained_fixed {
+            (self.clipper_below_fixed_cb, self.uncontained_fixed)
+        } else {
+            (self.clipper_below_cb, self.uncontained)
+        };
+        if clipper {
+            ReachApart::Omitted
+        } else if uncontained {
+            ReachApart::Uncontained
+        } else {
+            ReachApart::Nothing
+        }
+    }
+
+    /// While measuring: fold in what a descendant's own reach does not say.
+    fn note_apart_below(&mut self, below: ReachApart) {
+        let here = match below {
+            ReachApart::Uncontained => self.absolute_apart(false).max(self.absolute_apart(true)),
+            other => other,
+        };
+        self.apart = self.apart.max(here);
     }
 
     /// While measuring: fold in a box whose own space reaches the root's

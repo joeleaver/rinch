@@ -20,6 +20,7 @@ mod display_none_animation_tests;
 mod display_none_transition_tests;
 #[cfg(feature = "software-renderer")]
 mod easing_steps_linear_1564_tests;
+mod em_transition_beside_font_size_3919_tests;
 #[cfg(feature = "software-renderer")]
 mod filled_animation_frame_tests;
 #[cfg(feature = "software-renderer")]
@@ -30,9 +31,11 @@ mod fractional_iteration_fill_tests;
 mod full_restyle_animation_refresh_tests;
 mod keyframe_implicit_base_767_tests;
 mod keyframe_stop_basis_tests;
+mod nested_relative_stops_3914_tests;
 #[cfg(feature = "software-renderer")]
 mod paused_animation_frame_tests;
 mod percent_spacing_inheritance_and_transition_tests;
+mod property_value_3921_tests;
 #[cfg(feature = "software-renderer")]
 mod pseudo_animation_keep_1023_tests;
 mod pseudo_full_restyle_3433_tests;

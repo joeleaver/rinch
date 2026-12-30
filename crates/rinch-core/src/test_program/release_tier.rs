@@ -1,9 +1,10 @@
-//! The counts in the release tier's `test-gpu (lavapipe)` job
-//! (`.github/workflows/release.yml`), checked without a GPU.
+//! The counts in the release tier's `test-gpu (lavapipe)` and `vp8-bindings`
+//! jobs (`.github/workflows/release.yml`), checked without a GPU.
 //!
-//! That job runs the `#[ignore]`d GPU tests through lines of the form
-//! `run <count> -p <package> … --test it -- --ignored <filter>`, and fails when
-//! a line passes any other number of tests. It runs only after a promotion, so
+//! Those jobs run the `#[ignore]`d GPU tests, and rinch-rtc's VP8 tests,
+//! through lines of the form
+//! `run <count> -p <package> … --test it -- --ignored <filter>`, and fail when
+//! a line passes any other number of tests. They run only after a promotion, so
 //! until this check a pull request that added a GPU test without changing the
 //! count merged green and broke the next release run.
 //!
@@ -11,7 +12,11 @@
 //! by libtest's own filters, and `--list` prints that selection without running
 //! it. So each test program named by a `run` line lists itself with that line's
 //! arguments ([`assert_release_tier_counts`]).
+//!
+//! A GPU test that no line selects changes no count, and would run nowhere:
+//! [`assert_release_tier_runs_gpu_tests`] finds those (#3899).
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -28,20 +33,21 @@ struct RunLine {
 /// The build each checked test program has in the job. A `run` line for any
 /// other build has no test that checks its count, so it fails every check
 /// until the program makes one and is added here.
-const BUILDS: [&str; 5] = [
+const BUILDS: [&str; 6] = [
     "-p rinch --features gpu,video --lib",
     "-p rinch --features gpu,video,surface-worker --lib",
     "-p rinch --features gpu,video --test main_thread",
     "-p rinch --features gpu,video --test it",
     "-p rinch-dom --no-default-features --test it",
+    "-p rinch-rtc --features media-cisco-openh264,media-vp8 --lib",
 ];
 
 /// Every `run` line of the release workflow for the calling test program
 /// states the number of tests this program selects for it.
 ///
 /// `build` is the line's cargo arguments (`"-p rinch --features gpu,video
-/// --lib"`). The caller must be that program, compiled with the same GPU tests
-/// as that build: put it under the `cfg` the tests themselves have.
+/// --lib"`). The caller must be that program, compiled with the same tests
+/// for the line's filters as that build: put it under the `cfg` the tests themselves have.
 ///
 /// `workflow` is the workflow file, relative to the package's directory. Pass
 /// `"."` for `manifest_dir`; the variable `cargo test` sets is preferred to
@@ -54,12 +60,8 @@ const BUILDS: [&str; 5] = [
 /// `build`, or a `run` line this check cannot read or that names a build
 /// nothing checks.
 pub fn assert_release_tier_counts(manifest_dir: &str, workflow: &str, build: &str) {
-    let path = std::env::var_os("CARGO_MANIFEST_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(manifest_dir))
-        .join(workflow);
-    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    let problems = check(&text, build, list_self);
+    let (path, text) = read_workflow(manifest_dir, workflow);
+    let problems = check(&text, build, |args| list_self(args).len());
     assert!(
         problems.is_empty(),
         "{} does not match this test program ({build}):\n{}",
@@ -68,25 +70,162 @@ pub fn assert_release_tier_counts(manifest_dir: &str, workflow: &str, build: &st
     );
 }
 
-/// How many tests this very program selects for `args`.
-fn list_self(args: &[String]) -> usize {
+/// Every GPU test of the calling test program is run by a `run` line of the
+/// release workflow, or is named in `left_out`.
+///
+/// Nothing but those lines runs an `#[ignore]`d test, so one they all miss is
+/// never run anywhere, and changes no count that
+/// [`assert_release_tier_counts`] would see. A GPU test is an `#[ignore]`d one
+/// with `gpu` in its path or `GPU` in its reason (`#[ignore = "needs a GPU
+/// adapter"]`).
+///
+/// `builds` are the cargo arguments of all the lines that run this program,
+/// `manifest_dir` and `workflow` are as for [`assert_release_tier_counts`].
+/// `left_out` has the full names of the tests the job is not to run: probes
+/// that only print, and tests that need more than an adapter.
+///
+/// # Panics
+///
+/// On a GPU test no line runs, a name in `left_out` that is no such test
+/// (gone, or run by a line after all), or a program without any GPU test.
+pub fn assert_release_tier_runs_gpu_tests(
+    manifest_dir: &str,
+    workflow: &str,
+    builds: &[&str],
+    left_out: &[&str],
+) {
+    let (path, text) = read_workflow(manifest_dir, workflow);
+    let problems = check_gpu_tests(&text, builds, &ignored_tests(), left_out, list_self);
+    assert!(
+        problems.is_empty(),
+        "{} does not run every GPU test of this program:\n{}",
+        path.display(),
+        problems.join("\n")
+    );
+}
+
+/// The workflow's path and text.
+fn read_workflow(manifest_dir: &str, workflow: &str) -> (PathBuf, String) {
+    let path = std::env::var_os("CARGO_MANIFEST_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(manifest_dir))
+        .join(workflow);
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    (path, text)
+}
+
+/// What this very program prints for `args`.
+fn run_self(args: &[String]) -> String {
     let exe = std::env::current_exe().expect("this test program's path");
     let out = Command::new(exe)
         .args(args)
-        .arg("--list")
         .output()
-        .expect("run this test program with --list");
+        .expect("run this test program");
     assert!(
         out.status.success(),
-        "`--list` failed for {args:?}:\n{}",
+        "this test program failed for {args:?}:\n{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    count_listed(&String::from_utf8_lossy(&out.stdout))
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+/// The tests this very program selects for `args`.
+fn list_self(args: &[String]) -> Vec<String> {
+    let mut args = args.to_vec();
+    args.push("--list".into());
+    listed(&run_self(&args))
 }
 
 /// The tests in libtest's `--list` output, one `<name>: test` line each.
-fn count_listed(listing: &str) -> usize {
-    listing.lines().filter(|l| l.ends_with(": test")).count()
+fn listed(listing: &str) -> Vec<String> {
+    listing
+        .lines()
+        .filter_map(|l| l.strip_suffix(": test"))
+        .map(str::to_string)
+        .collect()
+}
+
+/// This program's `#[ignore]`d tests, each with its reason (empty for none).
+///
+/// `--list` leaves the reasons out. A run without `--ignored` prints them, and
+/// one asked for ignored tests alone runs nothing.
+fn ignored_tests() -> Vec<(String, String)> {
+    let names = list_self(&["--ignored".into()]);
+    if names.is_empty() {
+        // No names would ask for every test of the program.
+        return Vec::new();
+    }
+    let mut args = vec!["--exact".into(), "--color=never".into()];
+    args.extend(names.iter().cloned());
+    let tests = ignore_reasons(&run_self(&args));
+    assert_eq!(
+        tests.len(),
+        names.len(),
+        "libtest no longer prints `test <name> ... ignored, <reason>` for each ignored test"
+    );
+    tests
+}
+
+/// The `test <name> ... ignored, <reason>` lines of a run.
+fn ignore_reasons(output: &str) -> Vec<(String, String)> {
+    output
+        .lines()
+        .filter_map(|l| l.strip_prefix("test ")?.split_once(" ... ignored"))
+        .map(|(name, reason)| {
+            let name = name.strip_suffix(" - should panic").unwrap_or(name);
+            let reason = reason.strip_prefix(", ").unwrap_or(reason);
+            (name.to_string(), reason.to_string())
+        })
+        .collect()
+}
+
+/// The check of [`assert_release_tier_runs_gpu_tests`]: one line per problem.
+fn check_gpu_tests(
+    text: &str,
+    builds: &[&str],
+    ignored: &[(String, String)],
+    left_out: &[&str],
+    select: impl Fn(&[String]) -> Vec<String>,
+) -> Vec<String> {
+    // A line that cannot be read is `check`'s to report.
+    let run: BTreeSet<String> = run_lines(text)
+        .into_iter()
+        .flatten()
+        .filter(|line| builds.contains(&line.cargo.join(" ").as_str()))
+        .flat_map(|line| select(&line.program))
+        .collect();
+    let gpu: BTreeSet<&str> = ignored
+        .iter()
+        .filter(|(name, reason)| name.contains("gpu") || reason.contains("GPU"))
+        .map(|(name, _)| name.as_str())
+        .collect();
+    let mut problems = Vec::new();
+    if gpu.is_empty() {
+        problems.push("this program has no `#[ignore]`d GPU test: is it the right build?".into());
+    }
+    for name in &gpu {
+        if !run.contains(*name) && !left_out.contains(name) {
+            let filter = name.rsplit_once("::").map_or(*name, |(module, _)| module);
+            problems.push(format!(
+                "`{name}` runs nowhere: add `run <count> {} -- --ignored {filter} \
+                 --test-threads=1` to the test-gpu job, or, if it is a probe or needs more \
+                 than a GPU adapter, name it in the `left_out` of this check",
+                builds.first().unwrap_or(&"<cargo args>")
+            ));
+        }
+    }
+    for name in left_out {
+        if run.contains(*name) {
+            problems.push(format!(
+                "`{name}` is run by a line: take it out of `left_out`, or `--skip` it there"
+            ));
+        } else if !gpu.contains(name) {
+            problems.push(format!(
+                "`{name}` is no `#[ignore]`d GPU test of this program: take it out of `left_out`"
+            ));
+        }
+    }
+    problems
 }
 
 /// The check itself: one line per problem in the workflow `text`.
@@ -115,8 +254,12 @@ fn check(text: &str, build: &str, select: impl Fn(&[String]) -> usize) -> Vec<St
         own += 1;
         let selected = select(&line.program);
         if selected != line.count {
+            let change = match selected {
+                0 => "correct its filter, or remove the line".to_string(),
+                n => format!("write `run {n}`"),
+            };
             problems.push(format!(
-                "`run {} {cargo} -- {}` runs {selected} tests: write `run {selected}`",
+                "`run {} {cargo} -- {}` runs {selected} tests: {change}",
                 line.count,
                 line.program.join(" ")
             ));
@@ -259,17 +402,69 @@ mod tests {
         }
     }
 
+    /// A GPU test is known by its path or its reason; each one that no line of
+    /// the program's builds runs is named, unless it is left out by name.
+    #[test]
+    fn a_gpu_test_no_line_runs_is_reported() {
+        let ignored = ignore_reasons(
+            "\nrunning 5 tests\n\
+             test gpu_a::one ... ignored, needs a GPU adapter\n\
+             test plain::gpu_two ... ignored\n\
+             test plain::three - should panic ... ignored, needs a GPU adapter\n\
+             test plain::cost ... ignored, a measurement; needs a GPU adapter\n\
+             test plain::timing ... ignored, a timing\n\n\
+             test result: ok. 0 passed; 0 failed; 5 ignored; 0 measured\n",
+        );
+        assert_eq!(ignored.len(), 5, "{ignored:?}");
+        let select = |args: &[String]| match args[1].as_str() {
+            "gpu_a::" => vec!["gpu_a::one".to_string()],
+            _ => Vec::new(),
+        };
+        let check =
+            |left_out: &[&str]| check_gpu_tests(WORKFLOW, &[IT], &ignored, left_out, select);
+
+        let problems = check(&["plain::cost"]);
+        assert_eq!(problems.len(), 2, "{problems:?}");
+        assert!(problems[0].contains("`plain::gpu_two` runs nowhere"));
+        assert!(problems[0].contains(&format!("run <count> {IT} -- --ignored plain ")));
+        assert!(problems[1].contains("`plain::three` runs nowhere"));
+
+        let all = ["plain::cost", "plain::gpu_two", "plain::three"];
+        assert_eq!(check(&all), Vec::<String>::new());
+        // Another build's lines do not count.
+        assert_eq!(
+            check_gpu_tests(WORKFLOW, &[LIB], &ignored, &all, |_| Vec::new()).len(),
+            1
+        );
+    }
+
+    #[test]
+    fn a_stale_left_out_name_is_reported() {
+        let ignored = [("gpu_a::one".to_string(), String::new())];
+        let select = |_: &[String]| vec!["gpu_a::one".to_string()];
+        let problems = check_gpu_tests(
+            WORKFLOW,
+            &[IT],
+            &ignored,
+            &["gpu_a::one", "gpu_a::gone"],
+            select,
+        );
+        assert_eq!(problems.len(), 2, "{problems:?}");
+        assert!(problems[0].contains("is run by a line"));
+        assert!(problems[1].contains("`gpu_a::gone` is no"));
+        let problems = check_gpu_tests(WORKFLOW, &[IT], &[], &[], select);
+        assert!(problems[0].contains("no `#[ignore]`d GPU test"));
+    }
+
     /// This program's own listing: the filter, `--skip` and `--ignored` are
     /// libtest's, so what is listed is what the same arguments run.
     #[test]
     fn a_program_lists_what_its_filters_select() {
         let args = |s: &str| s.split(' ').map(str::to_string).collect::<Vec<_>>();
         let here = "test_program::release_tier::tests::";
-        assert_eq!(list_self(&args(here)), 7);
-        assert_eq!(
-            list_self(&args(&format!("{here} --skip right_counts_pass"))),
-            6
-        );
-        assert_eq!(list_self(&args(&format!("--ignored {here}"))), 0);
+        let count = |s: &str| list_self(&args(s)).len();
+        assert_eq!(count(here), 9);
+        assert_eq!(count(&format!("{here} --skip right_counts_pass")), 8);
+        assert_eq!(count(&format!("--ignored {here}")), 0);
     }
 }

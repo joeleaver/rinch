@@ -447,11 +447,9 @@ Likewise an IFC's measure is `InlineLayout::measured_width`, not
     parses and matches them (the fork's one change, #3604, is to the `:has()` invalidation
     dependencies, **Stylo Fork** below); the restyles need the host's half of Gecko's
     invalidation (`docs/internals/layout-and-style-invalidation.md`, "Style invalidation").
-  - **Every computed `font-size` is rounded to 11 significant bits**
-    (`specified::FontSize::quantize_font_size`, Gecko's rule, no pref): the form controls' and
-    `smaller`'s 13.3333px is 13.328125, 16.6667 is 16.65625, 19.2 is 19.1875 (at most 2⁻¹¹ of the
-    size; an integer size up to 2048px is exact). Chrome does not round. The four
-    `ua_*_defaults` pins assert the rounded values and name Chrome's.
+  - **Upstream rounds every computed `font-size` to 10 or 11 significant bits**
+    (`specified::FontSize::quantize_font_size`, Gecko's rule, no pref): 13.3333px was 13.328125.
+    Chrome does not, and since #3861 neither does the fork's servo build (Stylo Fork item 13).
   - **`attr()` is a substitution function** (css-values-5), in any property, resolved in the
     cascade through `TElement::get_attr`; `ContentItem::Attr` is gone, and the value reaches
     `content` as a string. `get_attr` sets `Node::content_reads_attrs`, which
@@ -488,12 +486,12 @@ Likewise an IFC's measure is `InlineLayout::measured_width`, not
 
 **Carried since #2080** (floats). rinch-dom depends on `taffy` from
 https://github.com/joeleaver/taffy-fork, pinned by rev
-(`f3398f7a1df16fc1a03c17a57d4effd026111cb2`, the head of fork PR joeleaver/taffy-fork#42 (item 45) on branch `rinch-patch`, with fork PRs #41 (item 44), #40 (item 43), #39 (items 41 and 42), #38 (item 41), #37 (item 40), #36 (item 40's gentest fix), #35 (item 39), #33 (item 38), #31 (item 37), #30 (item 36), #29 (item 35), #27 (item 34), joeleaver/taffy-fork#14 (#2541's two, `a319a29e` and `37899060`), #15 (`99d66827`, #2403 #2395 #2328), #16 (`f85df4be`, #2333), #17 (`4a6a6e73` and `20e46064`, #2392, item 29) and #18 (`1a9fe737`, `f1a3c1a1`, `31be5276`, `b76ecd84` and `4fe4d315`, #2596 #2598, item 30), #19 (`d93e6685`, #2377, item 31), #21 (`bab141f8`, `1553ab1c` and `6e4523b9`, #2700 #1280, item 32) and #22 (`6b6efe5d` and `c1b43f9a`, #2717, item 33) merged): eighty-seven commits on the taffy `v0.14.0` tag (two of them aspect-ratio's, `77ed3108` and `85244a41`, #1561 #1562 #1570 #1571 #2536)
+(`5adfc77b390c33c418706ac6b59b9fb6efee559d`, the head of fork PR joeleaver/taffy-fork#48 (item 46) on branch `rinch-patch`, with fork PRs #43 (item 46), #42 (item 45), #41 (item 44), #40 (item 43), #39 (items 41 and 42), #38 (item 41), #37 (item 40), #36 (item 40's gentest fix), #35 (item 39), #33 (item 38), #31 (item 37), #30 (item 36), #29 (item 35), #27 (item 34), joeleaver/taffy-fork#14 (#2541's two, `a319a29e` and `37899060`), #15 (`99d66827`, #2403 #2395 #2328), #16 (`f85df4be`, #2333), #17 (`4a6a6e73` and `20e46064`, #2392, item 29) and #18 (`1a9fe737`, `f1a3c1a1`, `31be5276`, `b76ecd84` and `4fe4d315`, #2596 #2598, item 30), #19 (`d93e6685`, #2377, item 31), #21 (`bab141f8`, `1553ab1c` and `6e4523b9`, #2700 #1280, item 32) and #22 (`6b6efe5d` and `c1b43f9a`, #2717, item 33) merged): ninety-six commits on the taffy `v0.14.0` tag (two of them aspect-ratio's, `77ed3108` and `85244a41`, #1561 #1562 #1570 #1571 #2536)
 (item 10 is two of them, item 15 three, item 18 four, item 19 three: two and a comment, `5fd0f954`, #2403). It is a dependency, not a
 `[patch.crates-io]` entry, so an app on rinch gets it with nothing to copy, and
 Taffy's types never reach an app (nothing re-exports them). The rev is pinned
 so a push to the fork's branch never changes rinch; moving it is a commit here,
-and a Taffy bump rebases the eighty-seven commits onto the new tag. All are upstream
+and a Taffy bump rebases the ninety-six commits onto the new tag. All are upstream
 candidates.
 
 Since stage 4 of `docs/design/taffy-own-storage.md`, rinch-dom builds Taffy
@@ -958,7 +956,7 @@ describe `TaffyTree`, which only the test oracle builds now.
    (in the cache key; `perform_child_layout_with_outer_height`), set for a table only, by the flex final layout
    (`FlexItem::cross_is_outer` for a stretched or measured cross size, `main_is_outer` for a
    measured or flexed main size, false only when the item's own min height raised it or it is its
-   own basis), grid item placement (a stretch) and the block, flex and grid absolute paths (a
+   own basis; since item 46 a column's main size is always the wrapper's, and `main_is_outer` is gone), grid item placement (a stretch) and the block, flex and grid absolute paths (a
    measured height). A stretched or measured height reaches the table unclamped, since the table
    applies its own limits to its box; in the flex main axis Chrome clamps the wrapper by the max
    first (a column of 200 with `flex-grow: 1; max-height: 80px`: 80). `compute_grid_layout` then shares the
@@ -1277,12 +1275,67 @@ describe `TaffyTree`, which only the test oracle builds now.
    never shorter than their content and its own min height still holds its table box. Laying
    it out at a height of 1 instead changed none of 26 shapes (max and min heights, caption
    sides, percentage rows and captions, borders, wrapping cells, `min-height: stretch`), in a
-   grid as in a block. Its `stretch` heights are wrong in another way, #3857. **#3845 needed no change:** an absolute flex child's
+   grid as in a block. Its `stretch` heights were wrong in another way (#3857, item 46). **#3845 needed no change:** an absolute flex child's
    `stretch`/`fit-content` room is the bare keyword's, `safe` or not
    (`flexbox/static_edge.rs`), which is Chrome 159's: under `align-self: safe center` it sizes
    the child in the centred room and only then starts one that overflows at the start edge.
    Pinned by `tests/abspos_stretch_room.rs` (4 tests, the 3 grid ones failing without the
    change) and rinch's `abspos_stretch_room_3844_3845_tests.rs`.
+46. **Whose a table's height is** (fork PRs #43 and #48, rinch #3857 and #3869). In Chrome 159:
+   - A length or percentage `height`, `min-height` or `max-height` is the table box's; the captions
+     come on top. A `stretch` one is the room the *wrapper* fills, captions included. A content
+     keyword is the content's. The min wins over the max.
+   - **Except in a column flex container** (in flow), where the item is the wrapper: its flex base
+     size is the table box at its `height` or `flex-basis` (a `stretch` one too) plus the
+     captions, and every min and max holds the wrapper.
+   - In a grid, a table with a definite `height` contributes its outer size to its row, whatever
+     the row's fixed limit. One with only a `min-height` contributes that length as it stands to a
+     flexible row, captions left out.
+
+   Taffy gave them all to the table box, so a 300px box held a 335px `height: stretch` table under
+   35px of captions, and a block ignored the keyword. The fix, in three parts:
+   - **The table applies its own heights, and is told whose each is.** `size_table_rows` takes a
+     `TableHeight`: the height, min and max, each marked with whether it holds the captions
+     (`table_box_height`, `compute/grid/table_rows.rs`). A height from the parent holds them when
+     `LayoutInput::known_height_is_outer` says so. A `stretch` min or max holds them, and so does
+     one the embedder resolved to a length itself, which `TableRows::wrapper_heights` says: rinch
+     bakes an out-of-flow box's and an `inline-table`'s `stretch` whose containing block is not
+     its Taffy parent, and the length alone looked like the table box's.
+   - **A column flex container applies them instead**, to the wrapper, and says so with
+     `LayoutInput::parent_applies_height_styles`, on its measures and its final layout. The table
+     then ignores its own min and max. A definite base size is measured (the table at that height,
+     captions added), and the table's rows and captions are a floor under its main size.
+   - **A measure that read the parent's height is keyed on it.** A measure entry is found by the
+     parent's *width* (upstream #911): most parents resolve a child's percentage heights and hand
+     them over as known ones. A table resolves its own, and so does any container its min and max
+     height, so a `max-height: 50%` one kept the size it had under the parent's old height.
+     `Cache::store` now takes `reads_parent_height` (`compute::reads_parent_height`, from the
+     style: a percentage or `stretch` min or max height, or `height` where the node applies it),
+     a bit in the entry's key that makes a lookup compare the parent's height too. Any other
+     node's entries are found as before.
+
+   Four smaller things in Chrome 159 go with it (fork PR #48 again):
+   - **A table's first baseline is its first row's bottom**, captions passed over
+     (`table_first_baseline`, `compute/grid/item_layout.rs`), or its wrapper's bottom with no row.
+     The line of a baseline-aligned cell is not taken yet, where Chrome takes it.
+   - **A percentage or `stretch` min size is zero, not `auto`, while a grid's tracks are sized**, so
+     a `min-height: 100%` item does not grow a `1fr` row to its content. Any item, both axes.
+   - **A content keyword min or max height is measured without the parent's height**, so the box's
+     own `max-height: 40%` does not hold the content that `min-height: min-content` stands for.
+   - **An in-flow grid item with an auto margin is not aligned in that axis**, with room left for the
+     margin or not: larger than its area, it starts at the area's start, where `center` or `end` put
+     it before a scroll container's reach (`align_item_within_area`, `compute/grid/alignment.rs`).
+
+   A parent does not clamp a table's own `height` by its min and max; the table does, and is
+   measured at it to get its wrapper's height. One with no cell and no caption is a leaf, and `compute_leaf_layout`
+   applies its min and max heights in every sizing mode, its height known or not
+   (`CoreStyle::applies_own_height_limits`): a row measures it with none, and a `min-height` only
+   its final layout applied made it overflow the row. A row flex container also measures a `height:
+   stretch` table it does not align with `stretch`, to place it at the height its own max leaves.
+   Pinned by `tests/table_stretch_captions.rs`, `tests/table_height_provenance.rs`,
+   `tests/grid_auto_margin_overflow.rs`, a `tree::cache` test, and rinch's `forms_and_tables/table_stretch_captions_3857_tests.rs` (349 Chrome cases)
+   and `table_height_provenance_3869_tests.rs` (Chrome's answers before and after a relayout,
+   each relayout equal to a fresh layout).
 
 The fork's own tests (`tests/block_measure.rs`) cover 1–5; `tree::cache` tests cover 6; rinch's
 fixtures named in 7 and 8 cover those; Taffy's suite (6,021 generated tests) passes unchanged with 7
@@ -1292,22 +1345,23 @@ with 13 and 14, (6,021 generated, plus `tests/table_rows.rs`) with 15, (6,021 ge
 `5a8b656a`; `tree::stored_style` unit tests and `tests/style_sharing_allocations.rs` pin 35), and with 36 (6,021 generated; `tests/hand_written/rounding_on_read.rs` pins 36 against a
 frozen copy of the old rounding arithmetic), and with 37 (19,204 tests across the default,
 all-features and `taffy_tree`-only runs; `tests/float_cache.rs` pins 37), and with 38 and 39 (6,408
-passed with the defaults, 6,412 with all features, `tests/deep_nesting_stack.rs` among them), and with 40 (`cargo test --tests`: 6,403 passed with the defaults, 6,407 with all features, the same as on item 39's rev counted this way; regenerating the 6,021 generated tests in Chrome changes none), and with 41 and 42 (6,403 with the defaults, unchanged), and with 43 (`cargo test --tests`: 6,419 with the defaults, 6,423 with all features, 16 of them new), and with 44 (6,426 with the defaults, 7 of them new), and with 45 (6,430 with the defaults, 6,434 with all features, 4 of them new).
+passed with the defaults, 6,412 with all features, `tests/deep_nesting_stack.rs` among them), and with 40 (`cargo test --tests`: 6,403 passed with the defaults, 6,407 with all features, the same as on item 39's rev counted this way; regenerating the 6,021 generated tests in Chrome changes none), and with 41 and 42 (6,403 with the defaults, unchanged), and with 43 (`cargo test --tests`: 6,419 with the defaults, 6,423 with all features, 16 of them new), and with 44 (6,426 with the defaults, 7 of them new), and with 45 (6,430 with the defaults, 6,434 with all features, 4 of them new), and with 46 (6,450 with the defaults, 6,454 with all features, 20 of them new).
 
 
 ## Parley Fork
 
 **Carried since the parley 0.12 upgrade.** The workspace depends on `parley` from
 https://github.com/joeleaver/parley-fork, pinned by rev
-(`22d7775986507fd5857693b0d5b2510af3fa774e`, on `rinch-patch`, its merge of fork PR
-joeleaver/parley-fork#29, item 33).
+(`350b78f6db6d117142b6add5abbac30805f5dc1d`, fork PR joeleaver/parley-fork#30, item 34, into
+`rinch-patch`).
 `rinch-patch` has fork PRs joeleaver/parley-fork#6 and #8 (items 7 and 8), #7 (item 9), #9 (item
 10), #10 (items 11 and 12), #12 (`BreakLines::line_indent`, #2628), #13 (items 14 and 15), #14
 (items 16 and 17), #15 (item 18), #16 (items 19 and 20, rinch #2940 and #2950), #17 (item 22,
 rinch #2962), #18 (item 21, rinch #2944), #19 (item 23), #20 (item 24, rinch #3249), #21
 (item 25, rinch #3380), #22 (item 26, rinch #3450), #23 (item 27, rinch #3157), #24 (item
 28, rinch #3700), #25 (item 29, rinch #3717), #26 (item 30, rinch #3782 and #3781), #27 (item 31,
-rinch #3831), #28 (item 32, rinch #3833 and #3834) and #29 (item 33, rinch #3847) merged. All
+rinch #3831), #28 (item 32, rinch #3833 and #3834), #29 (item 33, rinch #3847) and #30 (item 34,
+rinch #3860). All
 of them are commits on parley's `v0.12.0` tag. Like the Taffy and Vello forks it is a
 dependency, not a `[patch]` entry. The git dependency brings the fork's whole workspace (`parley_engine`, `parley_data`, `parley_emoji`,
 `fontique`, `parlance`), so `rinch`'s own `parlance` line names the same repository and rev:
@@ -1952,7 +2006,8 @@ commit here; a parley bump rebases these commits onto the new tag. Nothing is fi
     `ch`/`ic` through `freetype_advance` (#3833). Measured in Chrome 159 on the axis face with
     one `FontFace` per case (item 30's 1764 cases): the drawn size is exact in 441, 441, 441 and
     440 (was 423, 441, 266 and 440; the miss is 16px `ex-height 0.49375` under `none`, 1/64 px
-    over), and 5289 of the 5292 `10ch`/`10ex`/`10cap` widths (was 1960). Chrome's caches also
+    over; since item 34 441, 439, 441 and 441), and 5289 of the 5292 `10ch`/`10ex`/`10cap` widths
+    (was 1960; 5286 since item 34). Chrome's caches also
     outlive the element, so a page's history can move a case (7 of 1764 measured differently
     on one page); a search here starts with no fonts. Pinned by the fork's
     `an_advance_is_freetypes_linear_advance`, `a_font_found_again_is_the_one_made_first` and
@@ -1966,8 +2021,31 @@ commit here; a parley bump rebases these commits onto the new tag. Nothing is fi
     so, adjusted or not, and reads every font-relative unit there: a hundred `x`s of the axis
     face at 10.11px are 50 times 10.09375px, at 13.3333px 50 times 13.328125px. rinch's provider
     reads `ex`/`cap`/`ch`/`ic` at these sizes with no adjustment (`font_metrics::scale`); text is
-    still shaped at the computed size (#3860). Pinned by the fork's
+    shaped there since item 34. Pinned by the fork's
     `an_unadjusted_font_is_made_at_chromes_sizes` and rinch's `font_units_chrome_3847_tests.rs`.
+34. **Unadjusted text is drawn at Chrome's sizes, and lines are read at the effective size**
+    (`728f65cb`, `9400fe5b` and the docs-only `350b78f6`; fork PR joeleaver/parley-fork#30, rinch #3860). Text with no `font-size-adjust` is
+    shaped at `UsedSize::made_at` of its font size: 16.8px (1679.9999 hundredths in `f32`) is
+    16.79px, drawn at 16.78125. A run's metrics (its line, decorations and caret) are read at the
+    **effective** size, adjusted or not: Chrome 159's Inter line agrees with that at 433 of 433
+    sizes picked around the ones it rounds over at, with the computed size at 338 and the drawn
+    size at 330. `ResolvedStyle::css_font_size` keeps the size before the layout's scale, since
+    scaling and unscaling it can lose an ulp and with it a hundredth (74 of 560 sizes at 1.5).
+    - **The 1/64 px step is FreeType's**, so Linux's and Android's; the hundredths are Blink's on
+      every platform. rinch takes both everywhere, as item 32 does for adjusted text, so a layout
+      is the same on each. The fork's line-breaking data was upstream's (Chrome 149, a system
+      without the step); it is recorded again in Chrome 159 on Linux, and all 2048 cases agree
+      within 1/64 px of line width.
+    - **At a real device scale** (`--force-device-scale-factor=1.5`) Chrome takes both steps in
+      device pixels, so 392 of 477 text widths differ slightly from scale 1. rinch takes them in
+      CSS px at every scale: its layout does not depend on the scale.
+    - **A height's aspect is `units * (size / upem)` over the size**, the arithmetic rinch's
+      provider reads `ex` and `cap` with, and so `from-font`'s factor (#3864). As `units / upem *
+      size` it could differ by an ulp and take a hundredth off the size: 48 of 636 `from-font`
+      sizes on the axis face. No one form gives Chrome's answer everywhere: 12px `ex-height 0.7`
+      and 16px `0.525` are now 1/64 px under, and 16px `0.49375` under `none` is exact.
+    Pinned by the fork's `unadjusted_text_is_shaped_at_chromes_drawn_size` and
+    `metrics_are_read_at_the_effective_size`, and rinch's `font_sizes_chrome_3860_tests.rs`.
 
 **Hebrew and hyphens** (#2622): the UAX #14 data and rules ICU4X carries allow no break after a
 hyphen or a soft hyphen between Hebrew letters (the old LB21a, `HL (HY | BA) ×`); Unicode 15.1 has
@@ -2017,8 +2095,8 @@ Three more such breaks, all Chrome 156's (`tests/it/line_breaking/nowrap_seam_br
 ## Stylo Fork
 
 **Carried since 2026-12-15** (for #3604). rinch depends on Stylo from
-https://github.com/joeleaver/stylo-fork, pinned by rev (`7456f6cbb3141d8c5c0e019a765eb800c1f23a77`,
-the merge of fork PR joeleaver/stylo-fork#12 into `rinch-patch`, after #11's `d30c31a7`) in the root `Cargo.toml`'s
+https://github.com/joeleaver/stylo-fork, pinned by rev (`c3b58809d90405690b014169dbecfd930699be19`,
+fork PR joeleaver/stylo-fork#13 into `rinch-patch`, item 13, after #12's `7456f6cb`) in the root `Cargo.toml`'s
 `[workspace.dependencies]`: `stylo`, `stylo_traits`, `stylo_dom`, `stylo_atoms`,
 `stylo_static_prefs`, `servo_arc` and `selectors` all name the same repository and rev, so every
 Stylo-family crate (with `stylo_derive`, `stylo_malloc_size_of`, `to_shmem` and
@@ -2215,6 +2293,15 @@ The fork's commits on top of the tag:
     size alone though its `ex` is half an em; gecko keeps `0.5`. Tests in
     `style_resolution/media_font_tests.rs` and `font_size_adjust_fallbacks_3717_tests.rs`; they
     fail on `01f42cb3`.
+13. **Computed font sizes are not rounded, and `from-font` leaves every size alone** (`c3b58809`,
+    fork PR #13, rinch #3861 and #3864; not upstream). `FontSize::quantize_font_size` only limits
+    the size in the servo build. Chrome 159's computed value is the specified size at all 9531
+    cases of a sweep from 10 to 64px; rounded, `20em` at 16.8px was 336.25px, not 336, and `40em`
+    at 19.2px 767.5px, not 768. An animated size (`from_animated_value`) never was rounded, so no
+    cache sees sizes it did not before. `font-size-adjust: from-font` divides the metric by the
+    **effective** size the provider reads it at (`UsedSize::effective`); divided by the computed size, the aspect was short and the used size a
+    hundredth or more under Chrome's, which is the unadjusted size in all 9531 cases. Tests in
+    `font_sizes_chrome_3860_tests.rs`.
 
 ## tiny-skia Fork
 
