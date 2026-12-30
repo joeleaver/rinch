@@ -337,12 +337,14 @@ impl RinchApp {
 
     /// Whether a press holds the pointer: a pointer-capture `Drag`, a
     /// pending or active element drag, a scrollbar-thumb drag, a text or
-    /// editor drag-select, or a render surface's press. The browser's
+    /// editor drag-select, or a render surface's press of any button, one
+    /// that joined or outlived the left one included (#3981). The browser's
     /// pointer capture: while it holds, the pointer leaving the viewport
     /// fires no `mouseleave` (Chrome and Firefox).
     pub(crate) fn pointer_captured(&self) -> bool {
         rinch_core::Drag::is_active()
             || !self.surface_captures.is_empty()
+            || !self.surface_chords.is_empty()
             || self.press_gesture_held()
     }
 

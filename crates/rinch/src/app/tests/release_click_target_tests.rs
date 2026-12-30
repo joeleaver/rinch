@@ -276,6 +276,35 @@ fn a_label_replaced_by_the_presss_own_handler_clicks_nothing() {
     assert!(log.borrow().is_empty(), "{log:?}");
 }
 
+/// The press's own `onmousedown` replaces the draggable it is on: a move drags
+/// the new one, a release without one clicks nothing, and a press left with no
+/// draggable drags nothing, as in Chrome 159 (#3980).
+#[test]
+fn a_draggable_replaced_by_the_presss_own_handler_is_dragged() {
+    for (fresh_drags, moves) in [(true, true), (true, false), (false, true)] {
+        let (mut app, card, log) = mount(false);
+        card.one.set_attribute("draggable", "true");
+        if fresh_drags {
+            card.fresh.set_attribute("draggable", "true");
+        }
+        let c = card.clone();
+        let id = rinch_core::events::register_handler(Rc::new(move || {
+            c.one.replace_with(&c.fresh);
+        }));
+        card.one.set_attribute("data-onmousedown", &id.to_string());
+        app.resolve_and_repaint(VP.0 as f32, VP.1 as f32);
+        let (x, y) = from_card(&app, &card, (10.0, 10.0));
+        press(&mut app, (x, y));
+        let x = if moves { x + 20.0 } else { x };
+        send(&mut app, PlatformEvent::MouseMove { x, y });
+        let dragged = app.active_dnd.as_ref().map(|d| d.node_id);
+        let want = (fresh_drags && moves).then_some(card.fresh.node_id().0);
+        assert_eq!(dragged, want, "draggable {fresh_drags}, moved {moves}");
+        release(&mut app, (x, y));
+        assert!(log.borrow().is_empty(), "{log:?}");
+    }
+}
+
 /// A cancelled press clicks nothing, even if a release comes after it.
 #[test]
 fn a_cancel_drops_the_click() {

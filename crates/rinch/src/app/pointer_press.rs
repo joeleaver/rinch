@@ -24,6 +24,7 @@ impl RinchApp {
         // What a click held for the release is on, before any handler of
         // this press can remove it.
         self.arm_press_target(x, y);
+        let was_on_draggable = self.draggable_at(x, y).is_some();
 
         // Additive: fire data-onmousedown before the resize/drag/scroll/
         // click logic below (which can early-return).
@@ -138,8 +139,15 @@ impl RinchApp {
         // the pointer. (Chrome starts the draggable's drag as well once
         // the pointer moves, so a slider in a draggable card both slides
         // and drags; rinch gives the press to the slider alone.)
-        let on_draggable = !on_scrollbar && !range_held && self.draggable_at(x, y).is_some();
-        let focus_waits = touch && on_draggable;
+        //
+        // Or the press's own `onmousedown` rebuilt the draggable it was on:
+        // the new one has no box yet, and is found once the pointer moves, as
+        // in Chrome (#3980).
+        let draggable_there = self.draggable_at(x, y).is_some();
+        let on_draggable = !on_scrollbar
+            && !range_held
+            && (draggable_there || (was_on_draggable && self.press_target_is_gone()));
+        let focus_waits = touch && on_draggable && draggable_there;
         if focus_waits {
             self.press_active(x, y);
         } else if !self.is_select_open() {

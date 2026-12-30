@@ -341,7 +341,7 @@ impl RinchApp {
         // resolution from the same tree, not a possibly-stale id.
         // From the element pressed, as the claim walked (#2648).
         let pressed = self.shared_target(&d, x, y).unwrap_or(hit_id);
-        let press_keeps_claim = match Self::resolve_click_focus(&d.tree, Some(pressed)) {
+        let press_keeps_claim = match self.press_focus_at(&d, x, y, Some(pressed)) {
             PressFocus::Preserve => true,
             PressFocus::Node(nid) => self.focus_target == FocusTarget::Node(nid),
             PressFocus::Release => false,

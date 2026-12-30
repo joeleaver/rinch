@@ -200,10 +200,11 @@ keeps a `HeldPress` per `pointerId`, since the browser sends one down and one up
 many buttons are pressed; its release names the button that went down. A press whose
 release went missing is ended through the missed-release heal (`release_press_gestures` →
 `release_surface_captures`): a window blur and a platform `PointerCancel` end every
-press (a `PointerCancel` that names its finger, desktop's for a touch taken away, only
-that finger's), a left press only the pressing pointer's (another finger's press proves nothing,
+press (a `PointerCancel` that names its pointer, desktop's for a touch or a pen taken away,
+only that pointer's), a left press only the pressing pointer's (another finger's press proves nothing,
 and two fingers holding a surface is a pinch), and the OS's confirmed "no mouse button
-held" (#381, see `pointer-drag-tooltips.md`) only the mouse's;
+held" (#381, see `pointer-drag-tooltips.md`) only the mouse's, a chord that outlived its
+capture included (#3981);
 the surface hears one `PointerCancel` or, without
 pointer events, a `MouseUp` per button, where that pointer was last (`SurfaceCapture::at`).
 A surface whose node leaves the document while it is registered hears the same; an

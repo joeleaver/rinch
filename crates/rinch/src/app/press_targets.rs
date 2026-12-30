@@ -31,7 +31,7 @@ impl RinchApp {
             // The element pressed, an inline one in a paragraph's text
             // included (#2648): `:active` and the focus walk start there.
             let hit = self.shared_target(&d, x, y);
-            let press_focus = Self::resolve_click_focus(&d.tree, hit);
+            let press_focus = self.press_focus_at(&d, x, y, hit);
             // Where the DOM `:focus` state goes. The outer
             // `Option` is *whether to touch it at all*: a
             // `data-nofocus` press moves no focus, so it must not
@@ -41,8 +41,11 @@ impl RinchApp {
             // focus ring on it would be the style lying about who
             // owns the keyboard. `PressFocus::Node` is already
             // disabled-filtered by `resolve_click_focus`.
+            // An editor has the keyboard without `:focus`, as after a press in
+            // its text.
             let dom_target = match press_focus {
                 PressFocus::Preserve => None,
+                PressFocus::Node(nid) if Self::editor_at_node(&d, nid) => Some(None),
                 PressFocus::Node(nid) => Some(Some(nid)),
                 PressFocus::Release => {
                     Some(hit.filter(|&nid| !Self::node_is_disabled_in_tree(&d.tree, nid)))
@@ -101,6 +104,17 @@ impl RinchApp {
             // Re-press inside the already-focused node: nothing to
             // do, the claim and its state stay put.
             PressFocus::Node(nid) if node_claim == Some(nid) => {}
+            // What the press is on in a node view focuses nothing itself: the
+            // editor takes the keyboard, its selection where it was (#3980).
+            #[cfg(feature = "windowing")]
+            PressFocus::Node(nid) if Self::editor_at_node(&doc.borrow(), nid) => {
+                if self.focus_target != FocusTarget::Editor(nid) {
+                    self.try_focus_input(nid);
+                    if let Some(handle) = crate::editor::editor_for_doc(self.doc_key(), nid) {
+                        handle.spell_user_focus();
+                    }
+                }
+            }
             PressFocus::Node(nid) => {
                 let (_, work) = self.set_focus_target_deferred(FocusTarget::Node(nid));
                 Self::fire_focus_work(work);
@@ -111,6 +125,38 @@ impl RinchApp {
             }
             PressFocus::Release => {}
         }
+    }
+
+    /// What the press at `(x, y)`, on `pressed`, focuses. A press on a scrollbar
+    /// is on its scroller, whatever content the bar is painted over: Chrome 159
+    /// focuses nothing in that content (#3980).
+    pub(super) fn press_focus_at(
+        &self,
+        d: &RinchDocument,
+        x: f32,
+        y: f32,
+        pressed: Option<u64>,
+    ) -> PressFocus {
+        let on_content = Self::resolve_click_focus(&d.tree, pressed);
+        // Looked for only when it can change the answer: it is a walk.
+        if let PressFocus::Node(_) = on_content
+            && let Some(bar) = find_scrollbar_hit(&d.tree, x, y)
+        {
+            return Self::resolve_click_focus(&d.tree, Some(bar.node_id));
+        }
+        on_content
+    }
+
+    /// Whether `nid` is the container of an editor of this document.
+    #[cfg(feature = "windowing")]
+    fn editor_at_node(doc: &RinchDocument, nid: u64) -> bool {
+        crate::editor::editor_for_doc(doc.doc_key(), nid).is_some()
+    }
+
+    /// Without windowing there is no rich-text editor on desktop.
+    #[cfg(not(feature = "windowing"))]
+    fn editor_at_node(_doc: &RinchDocument, _nid: u64) -> bool {
+        false
     }
 
     /// The `:active` half alone, for a primary press whose focus waits.

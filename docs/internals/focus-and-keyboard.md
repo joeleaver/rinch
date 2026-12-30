@@ -440,7 +440,10 @@ while a `<select>` popup is open reaches the claim only once it has closed the
 popup (below). A press on a draggable moves the focus the same way and at the
 same moment, and its release moves none; only a finger's waits for the lift
 (`docs/internals/pointer-drag-tooltips.md`, "The press settles the focus"; also
-a press on a disabled `<select>` and one inside an editor's node view).
+a press on a disabled `<select>` or text field, which goes on to a focusable
+around it, and one inside an editor's node view, which is the editor's).
+A press on a scrollbar focuses what a press on the scroller itself does, never
+content the bar is painted over (Chrome 159; `press_focus_at`).
 An open native `<select>` keeps CSS `:focus` while its list has the keyboard,
 however the list was opened (`open_select_popup`).
 The right/middle path

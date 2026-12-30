@@ -331,12 +331,17 @@ fn the_keyboard_after_a_press_on_a_draggable_is_where_chrome_leaves_it() {
     }
 
     // A disabled `<select>` is an element that takes no focus: in a draggable,
-    // in a plain box, in a focusable one and in a `data-nofocus` one.
+    // in a plain box, in a focusable one and in a `data-nofocus` one. So is a
+    // disabled text field (#3980).
+    fn disabled_field(p: &Page) {
+        p.field.set_attribute("disabled", "");
+        p.label.replace_with(&p.field);
+    }
     fn disabled_select(p: &Page) {
         p.select.set_attribute("disabled", "");
         p.label.replace_with(&p.select);
     }
-    let disabled: [(&str, Change, (Owner, Owner)); 4] = [
+    let disabled: [(&str, Change, (Owner, Owner)); 6] = [
         ("on a disabled select", disabled_select, blurred),
         (
             "on a disabled select, not draggable",
@@ -361,6 +366,15 @@ fn the_keyboard_after_a_press_on_a_draggable_is_where_chrome_leaves_it() {
                 p.row.set_attribute("data-nofocus", "");
             },
             (Search, Search),
+        ),
+        ("on a disabled field", disabled_field, blurred),
+        (
+            "on a disabled field, focusable row",
+            |p| {
+                disabled_field(p);
+                p.row.set_attribute("tabindex", "0");
+            },
+            (Row, Row),
         ),
     ];
     for (name, setup, want) in disabled {
