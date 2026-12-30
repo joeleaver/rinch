@@ -6,6 +6,7 @@ use style::values::specified::Color as SpecifiedColor;
 
 use crate::computed_style::{
     DimensionValue, LengthPercentageAutoValue, LengthPercentageValue, color_from_specified,
+    visibility_from_stylo,
 };
 use crate::transition::transform::{Affine, TransformOp};
 use crate::transition::types::{AnimatableTransform, AnimatableValue, TransitionProperty};
@@ -63,6 +64,11 @@ pub(super) fn convert_declaration(
                 AnimatableValue::Float(v.clamp(0.0, 1.0)),
             ))
         }
+
+        PropertyDeclaration::Visibility(v) => Some((
+            TransitionProperty::Visibility,
+            AnimatableValue::Visibility(visibility_from_stylo(v)),
+        )),
 
         PropertyDeclaration::Width(w) => Some((
             TransitionProperty::Width,

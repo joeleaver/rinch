@@ -270,6 +270,7 @@ impl RinchDocument {
         // reference — and **only** that one: the class route re-cascades the
         // span itself and never needed this loop.
         let mut remeasure = Vec::new();
+        let mut restarted = Vec::new();
 
         while let Some(id) = stack.pop() {
             let Some(node) = self.tree.nodes.get_live(id) else {
@@ -307,6 +308,7 @@ impl RinchDocument {
             // the frame that shows the box shows it at the animation's t=0
             // rather than at its base style for one tick.
             if let Some(animations) = active_animations.get(&id) {
+                restarted.push(id);
                 if animations
                     .iter()
                     .any(|a| a.applies_any(|p| p.changes_text_measure()))
@@ -331,6 +333,9 @@ impl RinchDocument {
 
         self.tree.animations.active_animations = active_animations;
         self.tree.animations.finished_animations = finished_animations;
+        for id in restarted {
+            self.tree.animations.note_visibility_animation(id);
+        }
         for id in remeasure {
             self.invalidate_text_measure_for_node(id);
             self.tree.invalidation.layout_dirty = true;

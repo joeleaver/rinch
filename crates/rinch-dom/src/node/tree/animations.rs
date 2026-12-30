@@ -5,7 +5,7 @@ use crate::node::RawNodeId;
 use crate::transition::ActiveTransition;
 use crate::transition::TransitionProperty;
 use servo_arc::Arc as ServoArc;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use style::properties::ComputedValues;
 
 /// Running CSS transitions and animations, and the nodes they restyle.
@@ -39,6 +39,10 @@ pub struct Animations {
     /// ~5 ms per tick, debug). Nothing here writes a sample, so nothing reads
     /// it but the cascade.
     pub finished_animations: HashMap<RawNodeId, Vec<ActiveAnimation>>,
+    /// The nodes with an active animation that sets `visibility`, and until
+    /// the next cascade those that had one: each hands its value down to what
+    /// inherits it (#3971). Empty when nothing animates `visibility`.
+    pub(crate) visibility_animated: HashSet<RawNodeId>,
     /// Nodes on which a tick has just **finished** an animation that does not
     /// fill forwards (`animation-fill-mode: none` / `backwards`, #783).
     ///
@@ -97,7 +101,8 @@ pub struct Animations {
     /// The transition twin of [`Self::next_tick_due_ms`] (#3344): when the
     /// running transitions next change what is drawn, or one of them begins
     /// or ends, as the last `tick_transitions` found it. `None` when none
-    /// runs.
+    /// runs. One that an animation hides (#3971) counts with its end alone,
+    /// and a cascade that uncovers one makes this the time it does.
     pub transitions_due_ms: Option<f64>,
     /// How far an animated position may drift, in device pixels, before the
     /// change is drawn ([`crate::animation::visible::DEFAULT_TOLERANCE_PX`]);
@@ -112,6 +117,7 @@ impl Animations {
             active_transitions: HashMap::new(),
             active_animations: HashMap::new(),
             finished_animations: HashMap::new(),
+            visibility_animated: HashSet::new(),
             ended_animations: Vec::new(),
             transitions_enabled: false,
             animated_recascade: Vec::new(),

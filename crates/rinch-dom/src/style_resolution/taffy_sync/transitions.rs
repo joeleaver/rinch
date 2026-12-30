@@ -129,15 +129,20 @@ impl RinchDocument {
         // inheriting it (`animated_inherited_visibility`), not from the
         // parent: a parent that declares no visibility transition has not
         // been handed the held value yet on this pass.
-        if !self.tree.animations.active_transitions.is_empty()
+        // An ancestor's animated one is read the same way (#3971).
+        if (!self.tree.animations.active_transitions.is_empty()
+            || !self.tree.animations.visibility_animated.is_empty())
             && crate::transition::find_matching_spec(
                 self.tree.nodes[node_id].transition_specs(),
                 TransitionProperty::Visibility,
             )
             .is_some()
             && crate::transition::visibility_is_inherited(&self.tree, node_id)
-            && let Some(held) =
-                crate::transition::animated_inherited_visibility(&self.tree, node_id)
+            && let Some(held) = crate::transition::animated_inherited_visibility(
+                &self.tree,
+                node_id,
+                current_time_ms,
+            )
             && held != new_style.visibility
         {
             new_style.visibility = held;
@@ -180,11 +185,19 @@ impl RinchDocument {
                 // reopened during its own hide; a two-way `transition:
                 // visibility` root reopened mid-close). A continuous
                 // property can meet the same condition only by landing on
-                // the exact value, which the retarget arm handles.
+                // the exact value, which the retarget arm handles. Where an
+                // animation gives the node its `visibility`, that is not
+                // the transition's current value, and `retarget_uncovered`
+                // decides once the transition shows.
                 let current = self.tree.nodes[node_id].computed_style.visibility;
+                let animations = &self.tree.animations;
+                let animated = animations
+                    .animated_visibility(node_id, current_time_ms)
+                    .is_some();
                 if let Some(map) = self.tree.animations.active_transitions.get_mut(&node_id)
                     && let Some(t) = map.get(&TransitionProperty::Visibility)
                     && current == new_style.visibility
+                    && !animated
                     && !t
                         .to
                         .same_computed_value(&AnimatableValue::Visibility(new_style.visibility))
@@ -362,15 +375,18 @@ impl RinchDocument {
     }
 
     /// Send `node_id`'s running transitions that no animation hides any more
-    /// to its own values in `new_style`. Answers whether one cancelled here
-    /// changes how text is measured.
+    /// to its own values in `new_style`, and show where that puts them.
+    /// Answers whether one changes how text is measured.
     ///
     /// A change of the own value under an animation retargets nothing: the
     /// animation decides the value before and after it (#2059). Once this
     /// cascade has taken the animation away, or back into its delay, the
     /// transition shows, still on its way to the value given up, and it
-    /// would end there for good (#3958). css-transitions-1 §3 item 4 asks
-    /// about its end value now; Chrome 159 at the element's next style change.
+    /// would end there for good (#3958). Turning it on this frame is rinch's
+    /// choice. css-transitions-1 §3 compares the end value with an
+    /// after-change style that still has the animations of before the change,
+    /// so it does not ask here; Chrome 159 turns the transition at the
+    /// element's next style change.
     pub(super) fn retarget_uncovered(
         &mut self,
         node_id: RawNodeId,
@@ -399,6 +415,12 @@ impl RinchDocument {
         }
         let specs = self.tree.nodes[node_id].transition_specs();
         let goes_on = start_transitions(running, specs, &changes, current_time_ms);
+        // Its value now is not the one shown where the new `transition-delay`
+        // is negative: it starts part of the way along.
+        let turned: Vec<(TransitionProperty, AnimatableValue)> = goes_on
+            .iter()
+            .filter_map(|p| Some((*p, running.get(p)?.value_at(current_time_ms)?)))
+            .collect();
         if running.is_empty() {
             animations.active_transitions.remove(&node_id);
         }
@@ -410,7 +432,11 @@ impl RinchDocument {
         if !cancelled.is_empty() {
             self.show_own_values(node_id, &cancelled);
         }
-        cancelled.iter().any(|p| p.changes_text_measure())
+        for (p, value) in &turned {
+            let style = self.tree.nodes[node_id].computed_style.make_mut();
+            apply_value_to_style(style, *p, value);
+        }
+        changes.iter().any(|c| c.property.changes_text_measure())
     }
 
     /// The before-change style (css-transitions-1 §3) of a node cascaded with

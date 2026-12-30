@@ -277,7 +277,9 @@ drawn on any change.
 CSS transitions follow the same rules: a transition draws a frame only when it
 moves what is on screen, and its last frame, at its end value, is always
 drawn on time. A dial whose dash eases a few pixels draws those few pixels'
-worth of frames, not one per display refresh. The internals are in
+worth of frames, not one per display refresh. A transition of a property that
+an animation holds (a paused one, or one that fills) is not on screen and draws
+none. The internals are in
 `docs/internals/reactive-rendering.md`, "An animation draws only what
 changes" and "Transitions are paced the same way".
 

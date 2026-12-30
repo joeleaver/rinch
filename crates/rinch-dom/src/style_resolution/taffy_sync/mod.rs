@@ -192,6 +192,9 @@ impl RinchDocument {
                     .map(|(id, _)| *id),
             );
         }
+        // And every animated one's, or the own value where the animation is
+        // gone (#3971).
+        visibility_roots.extend(&self.tree.animations.visibility_animated);
         if !visibility_roots.is_empty() {
             visibility_roots.sort_unstable();
             visibility_roots.dedup();
@@ -207,6 +210,7 @@ impl RinchDocument {
             for id in visibility_roots {
                 propagate_inherited_visibility(&mut self.tree, id, current_time_ms);
             }
+            self.tree.animations.prune_visibility_animated();
         }
 
         // The restyles the last tick asked for have run (#783).

@@ -1305,11 +1305,41 @@ restyles a node where that is no longer so
 (`Animations::transition_sources_changed`). Until #3958's review the tick only
 stopped writing, and the box kept the transition's last sample for good.
 
+**A hidden transition draws no frame** (#3971).
+`Animations::hidden_transitions` names those an animation has a value for,
+`!important` or not. A transition tick does not write, judge or record them,
+and what a tick owes for the properties it moves (text measure, cascade, inline
+margins) leaves them out too (`HiddenTransitions::shown`). A hidden one asks for
+a tick at its end only: that tick removes it and draws nothing. So a paused or
+filling animation over a long transition lets the window sleep. What uncovers it
+wakes the loop:
+- the animation ends or its delay does: a boundary of its own schedule
+  (`animation::schedule::next_change_ms`), and that very tick writes the
+  transition's sample again;
+- a cascade takes the animation away, replaces it or puts it back in its delay:
+  the cascade writes the sample and `wake_for_shown_transitions` makes the next
+  tick due now, since the last one looked no further than the transition's end.
+
 An own value that changes under an animation retargets no transition, since the
 animation decides the property before and after. `retarget_uncovered` does it
-on the cascade that uncovers the transition; without it the transition ran to
-the value given up and stayed there. Chrome 159 waits for the element's next
+on the cascade that uncovers the transition, and writes the value the turned one
+has then (a negative `transition-delay` starts it part of the way along);
+without it the transition ran to the value given up and stayed there. That it
+turns on this frame is rinch's choice: Chrome 159 waits for the element's next
 style change, so for that while it still moves to the old value.
+
+**`visibility` in `@keyframes`** (#3971) is `visible` strictly between two stops
+of which one is `visible`, and any other pair flips half way, as in a
+transition. Its sample is written past the cascade, so the hand-down of a
+`visibility` transition (`propagate_inherited_visibility`, #759) serves it as
+well: from the tick that changes it, and after each cascade from every node in
+`Animations::visibility_animated` (`animation/visibility.rs`), which keeps a node
+until the cascade after its animation went, so its own value is handed down too.
+Hit testing, paint, focus and the Tab order read the resulting
+`ComputedStyle::visibility`. As in Chrome 159, a sample handed to a descendant
+that declares a `visibility` transition starts none; the end or removal of the
+animation does. A descendant with a `visibility` animation of its own keeps its
+sample, and its implicit stops take the inherited, animated value.
 
 A change taken back while its transition waits out its delay moves nothing the
 node shows, so the diff that starts and cancels transitions does not see it.

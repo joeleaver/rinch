@@ -400,16 +400,18 @@ impl NodeTree {
     /// the tick, so the frame that finishes one is among them — its restyle
     /// drops the samples from the cascade. The tick puts them on
     /// [`Animations::animated_recascade`](crate::Animations::animated_recascade), which the next `resolve_layout`
-    /// cascades, whoever called the tick.
-    pub(crate) fn transition_cascade_nodes(&self) -> Vec<RawNodeId> {
+    /// cascades, whoever called the tick. One that an animation hides is not
+    /// moved.
+    pub(crate) fn transition_cascade_nodes(&self, now_ms: f64) -> Vec<RawNodeId> {
+        let hidden = self.animations.all_hidden_transitions(now_ms);
         self.animations
             .active_transitions
             .iter()
             .filter(|(id, props)| {
                 self.nodes.contains(**id)
-                    && props
-                        .keys()
-                        .any(|&p| cascades(p, || self.colour_reaches_children(**id)))
+                    && hidden
+                        .shown(**id, props)
+                        .any(|p| cascades(p, || self.colour_reaches_children(**id)))
             })
             .map(|(id, _)| *id)
             .collect()

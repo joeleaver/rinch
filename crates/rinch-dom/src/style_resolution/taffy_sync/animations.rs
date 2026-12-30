@@ -99,6 +99,7 @@ impl RinchDocument {
                     self.tree.animations.active_animations = active_animations;
                     self.tree.animations.finished_animations = finished_animations;
                     drop(guard);
+                    self.tree.animations.note_visibility_animation(node_id);
 
                     // Apply current animation values on top of computed_style.
                     // A finished animation without a fill is not in this
@@ -127,6 +128,9 @@ impl RinchDocument {
                     animated_text_measure |=
                         self.retarget_uncovered(node_id, new_style, current_time_ms);
                     animated_text_measure |= self.show_important_values(node_id, current_time_ms);
+                    self.tree
+                        .animations
+                        .wake_for_shown_transitions(node_id, current_time_ms);
                 } else {
                     // Not rendered: nothing starts, and anything this node
                     // was already running stops. The subtree walk below

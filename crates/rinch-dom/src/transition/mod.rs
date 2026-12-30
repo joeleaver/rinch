@@ -303,16 +303,18 @@ pub(crate) fn visibility_is_inherited(tree: &NodeTree, node_id: RawNodeId) -> bo
 
 /// The `visibility` an inheriting `node_id` inherits right now, **animated**:
 /// that of its nearest ancestor that either runs a `visibility` transition or
-/// declares a `visibility` of its own — the ancestor the value actually comes
+/// animation or declares a `visibility` of its own — the ancestor the value actually comes
 /// from. `None` when no such ancestor exists (the value is Stylo's).
 ///
 /// Walks past inheriting ancestors because their `computed_style` may still
 /// hold Stylo's after-change value on the pass that is being cascaded: the
 /// hand-down that corrects them runs after the cascade loop. Asked only for a
-/// node that declares its own `visibility` transition, while one runs.
+/// node that declares its own `visibility` transition, while one runs, and by
+/// `RinchDocument::property_value`.
 pub(crate) fn animated_inherited_visibility(
     tree: &NodeTree,
     node_id: RawNodeId,
+    now: f64,
 ) -> Option<crate::computed_style::VisibilityValue> {
     let mut cur = tree.nodes.get(node_id)?.parent;
     while let Some(id) = cur {
@@ -325,7 +327,10 @@ pub(crate) fn animated_inherited_visibility(
             .active_transitions
             .get(&id)
             .is_some_and(|m| m.contains_key(&TransitionProperty::Visibility));
-        if transitioning || !visibility_is_inherited(tree, id) {
+        if transitioning
+            || tree.animations.animated_visibility(id, now).is_some()
+            || !visibility_is_inherited(tree, id)
+        {
             return Some(node.computed_style.visibility);
         }
         cur = node.parent;
@@ -366,6 +371,12 @@ pub(crate) fn animated_inherited_visibility(
 /// drawer's value flips (review of #991, F1). The cascade keeps it from starting
 /// one any earlier — see `apply_stylo_styles_to_taffy`, which gives an
 /// inheriting node its parent's *animated* visibility, not Stylo's.
+///
+/// **From an animated `visibility`** (`@keyframes`, #3971) no such transition
+/// starts while the animation gives the value: Chrome 159 hands the sample
+/// down as it is, and starts one only when the animation is gone. A
+/// descendant that animates its own `visibility` keeps its sample, worked out
+/// again where the value under the animation is the inherited one.
 pub fn propagate_inherited_visibility(tree: &mut NodeTree, from: RawNodeId, now: f64) {
     use crate::computed_style::VisibilityValue;
 
@@ -373,6 +384,7 @@ pub fn propagate_inherited_visibility(tree: &mut NodeTree, from: RawNodeId, now:
         return;
     }
     let value = tree.nodes[from].computed_style.visibility;
+    let from_animation = tree.animations.animated_visibility(from, now).is_some();
     let mut stack: Vec<(RawNodeId, VisibilityValue)> = tree.nodes[from]
         .children
         .iter()
@@ -387,6 +399,20 @@ pub fn propagate_inherited_visibility(tree: &mut NodeTree, from: RawNodeId, now:
         if !node.is_element() {
             continue;
         }
+        if tree.animations.visibility_animated.contains(&id) {
+            let inherits = visibility_is_inherited(tree, id);
+            if inherits {
+                tree.animations.rebase_inherited_visibility(id, inherited);
+            }
+            if let Some(value) = tree.animations.animated_visibility(id, now) {
+                if inherits && set_visibility(tree, id, value) {
+                    changed = true;
+                    stack.extend(tree.nodes[id].children.iter().map(|&c| (c, value)));
+                }
+                continue;
+            }
+        }
+        let node = &tree.nodes[id];
         // Already at the handed-down value: whether it inherits or declared
         // that same value, what its children inherit is the same, so it needs
         // neither the rule read nor a write. (The common case on an open.)
@@ -433,6 +459,7 @@ pub fn propagate_inherited_visibility(tree: &mut NodeTree, from: RawNodeId, now:
             let mut value = inherited;
             let node = &tree.nodes[id];
             if tree.animations.transitions_enabled
+                && !from_animation
                 && node.computed_style.display != crate::computed_style::DisplayValue::None
                 && find_matching_spec(node.transition_specs(), TransitionProperty::Visibility)
                     .is_some()
@@ -455,13 +482,7 @@ pub fn propagate_inherited_visibility(tree: &mut NodeTree, from: RawNodeId, now:
                     tree.animations.active_transitions.remove(&id);
                 }
             }
-            let node = &mut tree.nodes[id];
-            if node.computed_style.visibility != value {
-                node.computed_style.make_mut().visibility = value;
-                node.dirty.insert(DirtyFlags::PAINT);
-                tree.damage.paint_dirty_nodes.push(id);
-                changed = true;
-            }
+            changed |= set_visibility(tree, id, value);
             let value = tree.nodes[id].computed_style.visibility;
             stack.extend(tree.nodes[id].children.iter().map(|&c| (c, value)));
             continue;
@@ -474,4 +495,20 @@ pub fn propagate_inherited_visibility(tree: &mut NodeTree, from: RawNodeId, now:
     if changed {
         tree.hit_cache.invalidate();
     }
+}
+
+/// Write a handed-down `visibility`. Answers whether it was another one.
+fn set_visibility(
+    tree: &mut NodeTree,
+    id: RawNodeId,
+    value: crate::computed_style::VisibilityValue,
+) -> bool {
+    let node = &mut tree.nodes[id];
+    if node.computed_style.visibility == value {
+        return false;
+    }
+    node.computed_style.make_mut().visibility = value;
+    node.dirty.insert(DirtyFlags::PAINT);
+    tree.damage.paint_dirty_nodes.push(id);
+    true
 }

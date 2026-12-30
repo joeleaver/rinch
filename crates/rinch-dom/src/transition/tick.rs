@@ -34,17 +34,19 @@ use super::{
 /// 4. Remove completed transitions, and look ahead to when what is left next
 ///    changes the frame or reaches a boundary.
 ///
-/// A transition that an animation hides behind the node's own `!important`
-/// value (#3958) is not written. The tick on which that begins is owed a
-/// restyle of the node, which puts the own value there:
-/// `RinchDocument::tick_transitions` asks for it, and a caller of this
-/// function alone owns it.
+/// A transition that an animation hides (it has a value for the property)
+/// keeps its clock and is removed at its end, but is not written, judged or
+/// recorded: it draws no frame (#3971). It shows again on the tick that ends
+/// the animation, or after the cascade that takes the animation away. Where
+/// the node's own `!important` value then shows (#3958), the tick on which
+/// that begins owes the node a restyle: `RinchDocument::tick_transitions` asks
+/// for it, and a caller of this function alone owns it.
 pub fn tick_transitions(tree: &mut NodeTree, current_time_ms: f64) -> bool {
     // A `color` / `font-size` sample goes through the cascade (#777, #787):
     // its node is cascaded again by the next `resolve_layout`. Read before
     // the tick, which removes a transition the moment it completes; owed only
     // where the tick wrote.
-    let cascade_candidates = tree.transition_cascade_nodes();
+    let cascade_candidates = tree.transition_cascade_nodes(current_time_ms);
     tree.animations.transitions_ticked.clear();
     tree.animations.transitions_due_ms = None;
     let node_ids: Vec<RawNodeId> = tree.animations.active_transitions.keys().copied().collect();
@@ -56,20 +58,12 @@ pub fn tick_transitions(tree: &mut NodeTree, current_time_ms: f64) -> bool {
             tree.animations.active_transitions.remove(&node_id);
             continue;
         }
-        // How many it runs; none if an ancestor ticked before it took its
-        // `visibility` one away.
-        let running = |tree: &NodeTree| {
-            let of_node = tree.animations.active_transitions.get(&node_id);
-            of_node.map_or(0, |m| m.len())
-        };
-        let before = running(tree);
-        if tick_node(tree, node_id, current_time_ms) {
-            any_active = true;
-        }
+        let ticked = tick_node(tree, node_id, current_time_ms);
+        any_active |= ticked.active;
         // A transition ends at the value the rules give, and an `em` length
         // beside an animated `font-size` is another one: only the cascade
         // knows it (#3919).
-        if running(tree) < before && tree.nodes[node_id].base_style.is_some() {
+        if ticked.ended && tree.nodes[node_id].base_style.is_some() {
             ended_beside_samples.push(node_id);
         }
     }
@@ -89,41 +83,45 @@ pub fn tick_transitions(tree: &mut NodeTree, current_time_ms: f64) -> bool {
     any_active
 }
 
-/// One node's tick: [`tick_transitions`] for `node_id`. Answers whether a
-/// transition of it is still active.
-fn tick_node(tree: &mut NodeTree, node_id: RawNodeId, now_ms: f64) -> bool {
+/// What [`tick_node`] found.
+#[derive(Default)]
+struct NodeTick {
+    /// A transition of the node is still active, a hidden one included.
+    active: bool,
+    /// One that showed ended.
+    ended: bool,
+}
+
+/// One node's tick: [`tick_transitions`] for `node_id`. An ancestor ticked
+/// before it may have taken its one transition, of `visibility`, away.
+fn tick_node(tree: &mut NodeTree, node_id: RawNodeId, now_ms: f64) -> NodeTick {
     let Some(transitions) = tree.animations.active_transitions.get(&node_id) else {
-        return false;
+        return NodeTick::default();
     };
     let transitions = transitions.clone();
 
     let visibility_before = transitions
         .contains_key(&TransitionProperty::Visibility)
         .then(|| tree.nodes[node_id].computed_style.visibility);
+    let hidden = tree.animations.hidden_transitions(node_id, now_ms);
     let mut any_active = false;
     let mut completed = Vec::new();
+    let mut hidden_completed = Vec::new();
     let mut writes: Vec<(TransitionProperty, AnimatableValue)> = Vec::new();
-    // Hidden by an animation, and it by the node's own `!important` value
-    // (#3958). Where the last cascade did not know that yet, the node still
-    // shows a sample and `RinchDocument::tick_transitions` restyles it; one
-    // that ends on this very tick writes its end value, which is that own
-    // value, so what inherits it follows.
-    let held = tree.animations.held_by_important(node_id, now_ms);
-    let shows_own = tree.animations.held_at_last_cascade(node_id);
     for (prop, transition) in &transitions {
-        if transition.is_complete(now_ms) {
+        let complete = transition.is_complete(now_ms);
+        any_active |= !complete;
+        if hidden.contains(prop) {
+            if complete {
+                hidden_completed.push(*prop);
+            }
+        } else if complete {
             completed.push(*prop);
             writes.push((*prop, transition.to.clone()));
-        } else {
-            if let Some(value) = transition.value_at(now_ms) {
-                writes.push((*prop, value));
-            }
-            any_active = true;
+        } else if let Some(value) = transition.value_at(now_ms) {
+            writes.push((*prop, value));
         }
     }
-    writes.retain(|(prop, _)| {
-        !held.contains(prop) || (completed.contains(prop) && !shows_own.contains(prop))
-    });
 
     let judge = Judge::of(tree, node_id);
     // A transition that ends writes its end value whatever the judge says:
@@ -143,7 +141,7 @@ fn tick_node(tree: &mut NodeTree, node_id: RawNodeId, now_ms: f64) -> bool {
 
     // Remove completed
     if let Some(map) = tree.animations.active_transitions.get_mut(&node_id) {
-        for prop in &completed {
+        for prop in completed.iter().chain(&hidden_completed) {
             map.remove(prop);
         }
         if map.is_empty() {
@@ -153,7 +151,7 @@ fn tick_node(tree: &mut NodeTree, node_id: RawNodeId, now_ms: f64) -> bool {
 
     // When this node next needs a tick, judged against what it now shows.
     if let Some(left) = tree.animations.active_transitions.get(&node_id) {
-        let due = next_change_ms(left.values(), &judge, tree, node_id, now_ms);
+        let due = next_change_ms(left.values(), &hidden, &judge, tree, node_id, now_ms);
         let next = &mut tree.animations.transitions_due_ms;
         *next = Some(next.map_or(due, |n: f64| n.min(due)));
     }
@@ -167,7 +165,10 @@ fn tick_node(tree: &mut NodeTree, node_id: RawNodeId, now_ms: f64) -> bool {
         propagate_inherited_visibility(tree, node_id, now_ms);
     }
 
-    any_active
+    NodeTick {
+        active: any_active,
+        ended: !completed.is_empty(),
+    }
 }
 
 /// Write `node_id`'s samples `writes` (the end values of `completed`
@@ -235,33 +236,40 @@ fn write_samples(
 /// need a tick: their samples are drawn differently from what the node
 /// shows now, or one of them begins (the end of its delay) or ends. The end
 /// is a tick of its own whatever the samples do: it writes the end value.
+///
+/// A `hidden` one needs the tick at its end alone, which draws nothing and
+/// removes it. When its animation ends is that animation's to say.
 fn next_change_ms<'a>(
     transitions: impl Iterator<Item = &'a ActiveTransition> + Clone,
+    hidden: &[TransitionProperty],
     judge: &Judge,
     tree: &NodeTree,
     node_id: RawNodeId,
     now_ms: f64,
 ) -> f64 {
-    let mut due = now_ms + SCAN_HORIZON_MS;
+    let mut due = f64::INFINITY;
     for t in transitions.clone() {
-        let begin = t.start_time_ms + t.delay_ms;
-        if begin > now_ms {
-            due = due.min(begin);
-        }
-        due = due.min(begin + t.duration_ms.max(0.0));
+        due = due.min(t.start_time_ms + t.delay_ms + t.duration_ms.max(0.0));
     }
     if let Some(hides) = tree.animations.next_hiding_ms(node_id, now_ms) {
         due = due.min(hides);
     }
+    let shown = transitions.filter(|t| !hidden.contains(&t.property));
+    if shown.clone().next().is_none() {
+        return due;
+    }
+    due = due.min(now_ms + SCAN_HORIZON_MS);
+    for t in shown.clone() {
+        let begin = t.start_time_ms + t.delay_ms;
+        if begin > now_ms {
+            due = due.min(begin);
+        }
+    }
     let style = &tree.nodes[node_id].computed_style;
-    // One the node does not show changes nothing; when its animation ends is
-    // that animation's to say.
-    let held = tree.animations.held_by_important(node_id, now_ms);
     first_change_ms(now_ms, due, |at| {
-        transitions.clone().any(|t| {
-            !held.contains(&t.property)
-                && t.value_at(at)
-                    .is_some_and(|v| judge.differs(style, t.property, &v))
+        shown.clone().any(|t| {
+            t.value_at(at)
+                .is_some_and(|v| judge.differs(style, t.property, &v))
         })
     })
 }
