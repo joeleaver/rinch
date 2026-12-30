@@ -42,6 +42,20 @@ pub(crate) fn shade_value(color: &str, shade: u8) -> String {
     }
 }
 
+/// The background a `color` prop gives inherited text (Mark, Highlight): a raw
+/// CSS colour as it is, a name as its `{family}-light-active` token, which the
+/// theme declares as shade 2 in the light scheme and as the colour at 25% in
+/// the dark one, where shade 2 would leave the light text unreadable. A family
+/// an app defines with shades only falls back to its shade 2.
+pub(crate) fn mark_value(color: &str) -> String {
+    if is_raw_css_color(color) {
+        color.to_string()
+    } else {
+        let shade = shade_value(color, 2);
+        format!("var({}-light-active, {shade})", color_family(color))
+    }
+}
+
 /// The text colour that reads on a component's `color` prop when it fills
 /// (#2208): for a palette name, its theme token
 /// `var(--rinch-color-{name}-contrast)`, and for `"primary"`

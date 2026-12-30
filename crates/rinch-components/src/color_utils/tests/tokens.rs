@@ -54,7 +54,7 @@ fn primary_tokens_read_the_primary_family() {
 /// `"primary"`, is one the theme CSS declares.
 #[test]
 fn every_helper_names_only_variables_the_theme_declares() {
-    use crate::color_utils::{fill_value, shade_value};
+    use crate::color_utils::{fill_value, mark_value, shade_value};
 
     let css = rinch_theme::generate_css_variables(&rinch_theme::Theme::default());
     let names = rinch_theme::ColorName::all()
@@ -77,6 +77,7 @@ fn every_helper_names_only_variables_the_theme_declares() {
             tokens.light_text,
             tokens.contrast,
             fill_value(name),
+            mark_value(name),
             button.style_string().expect("a colour writes a style"),
             crate::text::custom_color_value(&format!(" {name} ")),
             crate::text::custom_color_value(&format!("{name}.5")),
