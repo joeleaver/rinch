@@ -473,7 +473,7 @@ fn block_children_of(doc: &RinchDocument, ce_node_id: u64, filter_blocks: bool) 
     };
     let children = &ce.children;
     if !filter_blocks {
-        return children.clone();
+        return children.to_vec();
     }
     children
         .iter()

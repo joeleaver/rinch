@@ -19,7 +19,8 @@ use rinch_core::dom::{NodeHandle, RenderScope};
 /// ```
 #[derive(Debug, Default)]
 pub struct Mark {
-    /// Background color.
+    /// Background color: a raw CSS colour, or a theme colour name or
+    /// `"primary"` (its shade 2 in the light scheme, a 25% tint in the dark).
     pub color: String,
 }
 
@@ -29,11 +30,7 @@ impl Component for Mark {
 
         if !self.color.is_empty() {
             let c = &self.color;
-            let style = if c.starts_with('#') || c.starts_with("rgb") || c.starts_with("hsl") {
-                format!("--rinch-mark-color: {}", c)
-            } else {
-                format!("--rinch-mark-color: var(--rinch-color-{}-2)", c)
-            };
+            let style = format!("--rinch-mark-color: {}", crate::color_utils::mark_value(c));
             container.set_attribute("style", &style);
         }
 

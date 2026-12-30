@@ -557,6 +557,29 @@ impl DomLayout for RinchDocument {
             .then_some(node.computed_style.direction_rtl)
     }
 
+    /// `flex-direction` of a `flex` or `inline-flex` element, or of the one a
+    /// `display: contents` element's children are laid out by, as of the last
+    /// style pass.
+    fn computed_flex_direction(&self, node_id: u64) -> Option<String> {
+        use crate::computed_style::values::{DisplayValue, FlexDirectionValue};
+        let mut node = self.tree.nodes.get(node_id)?;
+        while node.has_been_styled && node.computed_style.display == DisplayValue::Contents {
+            node = self.tree.nodes.get(node.parent?)?;
+        }
+        let style = &node.computed_style;
+        let flex = matches!(style.display, DisplayValue::Flex | DisplayValue::InlineFlex);
+        if !(node.is_element() && node.has_been_styled && flex) {
+            return None;
+        }
+        let direction = match style.flex_direction {
+            FlexDirectionValue::Row => "row",
+            FlexDirectionValue::Column => "column",
+            FlexDirectionValue::RowReverse => "row-reverse",
+            FlexDirectionValue::ColumnReverse => "column-reverse",
+        };
+        Some(direction.to_string())
+    }
+
     /// The computed `line-height` against the node's `font-size`; `normal`
     /// is its primary font's normal line (`ComputedStyle::line_height_px`,
     /// #3731), the height of an empty line in Chrome 159.

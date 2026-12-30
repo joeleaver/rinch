@@ -5436,10 +5436,12 @@ dependencies = [
 name = "rinch-components"
 version = "0.1.0"
 dependencies = [
+ "quote",
  "rinch-core",
  "rinch-macros",
  "rinch-tabler-icons",
  "rinch-theme",
+ "syn 2.0.114",
  "web-time",
 ]
 

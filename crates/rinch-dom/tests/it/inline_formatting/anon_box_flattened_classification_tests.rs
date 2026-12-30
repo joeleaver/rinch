@@ -172,7 +172,7 @@ fn run_box(doc: &RinchDocument, id: NodeId) -> Option<u64> {
 
 /// A box's run, in the order the box recorded it.
 fn run_members(doc: &RinchDocument, bx: u64) -> Vec<u64> {
-    doc.tree.get(bx).unwrap().run_members.clone()
+    doc.tree.get(bx).unwrap().run_members.to_vec()
 }
 
 /// The boxes a container records — invariant A's downward half, and what
@@ -1182,8 +1182,8 @@ fn two_adjacent_members_behind_a_wrapper_keep_their_slots() {
         .expect("`two` is in a run");
     assert_eq!(b1, b2, "adjacent inline siblings share one box");
     assert_eq!(
-        doc.tree.get(b1).unwrap().run_members,
-        vec![one.0, two.0],
+        *doc.tree.get(b1).unwrap().run_members,
+        [one.0, two.0],
         "and the box records them in document order"
     );
 

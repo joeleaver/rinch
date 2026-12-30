@@ -900,7 +900,9 @@ height, rgba }`.
 - **Shown in the frame that names it.** An element given a registered name
   (a new `src`, a new `background-image`) draws the picture in the frame that
   applies the change: the registry answers at once, not from a load thread.
-  An unknown or unregistered name fails in that frame too. An app that
+  An unknown or unregistered name fails in that frame too, and is logged at
+  `debug` level only: a mistyped name shows as an `<img>`'s broken-image state
+  and `onerror`, and as nothing at all for a background. An app that
   registers its own loader for the `rinch-image` scheme takes this over, and
   its loader is asked on the load thread like any other.
 - **It is checked, never decoded.** A buffer of the wrong length, a width or
@@ -1490,7 +1492,10 @@ the document's `paste` ClipboardEvent — the only synchronous channel to conten
 copied in another app or tab — so a web app can paste from outside itself
 (issue #150). `paste_text_async` additionally tries
 `navigator.clipboard.readText()`, which needs a secure context and usually a user
-gesture, and falls back to the buffer.
+gesture, and falls back to the buffer. Where old content would be worse than none,
+use `read_system_text_async` (web only): it answers with an error when the read was
+refused or cannot be made. `can_read_system_text()` says whether the page can ask
+at all.
 
 Because the browser's `paste` event arrives *after* the keydown that caused it,
 app paste logic on the web should hang off the paste rather than off Ctrl+V:

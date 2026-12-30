@@ -144,6 +144,19 @@ fn store_text(text: &str) {
     });
 }
 
+/// `clipboard[method]`, when it is a function.
+fn clipboard_method(
+    clipboard: &web_sys::Clipboard,
+    method: &str,
+) -> ClipboardResult<js_sys::Function> {
+    use wasm_bindgen::JsCast;
+    js_sys::Reflect::get(clipboard, &method.into())
+        .ok()
+        .filter(|f| f.is_function())
+        .map(|f| f.unchecked_into())
+        .ok_or(ClipboardError::NotSupported)
+}
+
 /// Call `clipboard[method](arg)`: the promise it returned, or an error when the
 /// method is missing or not a function, or threw. Function-ness is asked with
 /// `typeof`, and the result adopted with `Promise.resolve`, rather than with
@@ -153,12 +166,7 @@ fn start_write(
     method: &str,
     arg: &wasm_bindgen::JsValue,
 ) -> ClipboardResult<js_sys::Promise> {
-    use wasm_bindgen::JsCast;
-    let function = js_sys::Reflect::get(clipboard, &method.into())
-        .ok()
-        .filter(|f| f.is_function())
-        .ok_or(ClipboardError::NotSupported)?
-        .unchecked_into::<js_sys::Function>();
+    let function = clipboard_method(clipboard, method)?;
     let returned = function.call1(clipboard, arg).map_err(rejection)?;
     Ok(js_sys::Promise::resolve(&returned))
 }
@@ -189,7 +197,7 @@ fn rejection(reason: wasm_bindgen::JsValue) -> ClipboardError {
         (Some(only), None) | (None, Some(only)) => only,
         (None, None) => reason
             .as_string()
-            .unwrap_or_else(|| "the browser refused the clipboard write".to_string()),
+            .unwrap_or_else(|| "the browser refused the clipboard access".to_string()),
     };
     ClipboardError::AccessFailed(message)
 }
@@ -219,28 +227,54 @@ pub fn paste_text_timeout(_timeout: Duration) -> ClipboardResult<String> {
 /// back to the buffer when it is unavailable or rejects. A successful read also
 /// refreshes the buffer, so a later synchronous [`paste_text`] sees it.
 ///
-/// `on_done` runs on the browser's single thread, i.e. the UI thread.
+/// `on_done` runs on the browser's single thread, i.e. the UI thread. Use
+/// [`read_system_text_async`] where stale content would be worse than none.
 pub fn paste_text_async(on_done: impl FnOnce(ClipboardResult<String>) + Send + 'static) {
+    // Denied permission, an insecure origin, no user gesture: the buffer is
+    // still the app's best answer.
+    read_system_text_async(move |read| on_done(read.or_else(|_| paste_text())));
+}
+
+/// Whether this context can ask for the system clipboard's text at all
+/// (`navigator.clipboard.readText` is there: a secure origin and a browser that
+/// has it). The browser may still refuse the read itself. Web only.
+pub fn can_read_system_text() -> bool {
+    navigator_clipboard().is_some_and(|c| clipboard_method(&c, "readText").is_ok())
+}
+
+/// Read the text the **system clipboard** holds now, or the reason it could not
+/// be read; never the in-app buffer, which [`paste_text_async`] falls back to and
+/// which may hold something the user copied long ago. Web only.
+///
+/// [`ClipboardError::NotAvailable`] (synchronously, before this returns) when the
+/// context has no `navigator.clipboard`, [`ClipboardError::NotSupported`] when it
+/// has no `readText`, [`ClipboardError::AccessFailed`] when the browser or the
+/// user refused. A successful read refreshes the buffer.
+///
+/// `on_done` runs on the browser's single thread, i.e. the UI thread.
+pub fn read_system_text_async(on_done: impl FnOnce(ClipboardResult<String>) + Send + 'static) {
     let Some(clipboard) = navigator_clipboard() else {
-        on_done(paste_text());
+        on_done(Err(ClipboardError::NotAvailable));
         return;
     };
-    let promise = clipboard.read_text();
+    // `readText` is called before this returns, inside the caller's user
+    // activation; only its answer is awaited.
+    let read = clipboard_method(&clipboard, "readText")
+        .and_then(|f| f.call0(&clipboard).map_err(rejection))
+        .map(|returned| js_sys::Promise::resolve(&returned));
     wasm_bindgen_futures::spawn_local(async move {
-        match wasm_bindgen_futures::JsFuture::from(promise).await {
-            Ok(value) => match value.as_string() {
-                Some(text) => {
-                    fill_buffers_from_event(Some(text.clone()), None);
-                    on_done(Ok(text));
-                }
-                // A resolved read that isn't a string shouldn't happen; treat it
-                // as "nothing readable" rather than inventing content.
-                None => on_done(paste_text()),
-            },
-            // Denied permission, an insecure origin, no user gesture: the buffer
-            // is still the app's best answer.
-            Err(_) => on_done(paste_text()),
+        let text = async {
+            let value = wasm_bindgen_futures::JsFuture::from(read?)
+                .await
+                .map_err(rejection)?;
+            // A resolved read that isn't a string shouldn't happen.
+            value.as_string().ok_or(ClipboardError::ContentTypeMismatch)
         }
+        .await;
+        if let Ok(text) = &text {
+            fill_buffers_from_event(Some(text.clone()), None);
+        }
+        on_done(text);
     });
 }
 

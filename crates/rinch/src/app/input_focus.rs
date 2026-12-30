@@ -79,7 +79,26 @@ impl RinchApp {
     /// clicking it. For a generic `tabindex >= 0` node, takes Node focus
     /// through the arbiter (issue #228). Programmatic focus is not
     /// keyboard-driven, so it does not set the `:focus-visible` ring.
+    ///
+    /// A text field scrolls its caret into view, as a browser's `focus()` and
+    /// Tab do. A press that gives it the keyboard uses
+    /// [`Self::focus_from_press`], which does not.
     pub(crate) fn try_focus_input(&mut self, node_id: u64) {
+        self.focus_node_with(node_id, true);
+    }
+
+    /// [`Self::try_focus_input`] for a pointer press that places no caret: a
+    /// text field takes the keyboard with its selection and its scroll offset
+    /// as they are. The press aims at what is on screen, so the text must not
+    /// move under it: scrolled to its caret, a `<textarea>` pressed on its own
+    /// scrollbar had its thumb gone from under the pointer (#3980). The next
+    /// key that edits or moves the caret reveals it. (Chrome 159 scrolls
+    /// nothing at the press either.)
+    pub(super) fn focus_from_press(&mut self, node_id: u64) {
+        self.focus_node_with(node_id, false);
+    }
+
+    fn focus_node_with(&mut self, node_id: u64, reveal_caret: bool) {
         let Some(doc) = &self.doc else { return };
         let d = doc.borrow();
         let Some(node) = d.tree.get(node_id) else {
@@ -206,7 +225,11 @@ impl RinchApp {
             None => Selection::cursor(value.len()),
         };
         self.focused_input_state = Some(state);
-        self.sync_input_cursor_to_dom();
+        if reveal_caret {
+            self.sync_input_cursor_to_dom();
+        } else {
+            self.write_input_cursor_to_dom();
+        }
         self.scene_dirty = true;
 
         // Installation complete: fire the blurred input's commit, then adopt

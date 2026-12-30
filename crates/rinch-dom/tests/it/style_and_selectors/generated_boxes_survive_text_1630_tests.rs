@@ -72,7 +72,7 @@ fn shape(doc: &RinchDocument, p: NodeId) -> String {
 }
 
 fn children(doc: &RinchDocument, p: NodeId) -> Vec<u64> {
-    doc.tree.get(p.0).unwrap().children.clone()
+    doc.tree.get(p.0).unwrap().children.to_vec()
 }
 
 // ── set_text_content ────────────────────────────────────────────────────────

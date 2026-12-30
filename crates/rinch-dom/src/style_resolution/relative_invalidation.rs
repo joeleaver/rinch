@@ -268,11 +268,13 @@ impl RinchDocument {
 
     /// `child` is about to leave its parent: restyle the anchors whose
     /// `:has()` it, or anything under it, can be completing, and those the
-    /// siblings it separated can change. Runs while `child` is still in the
-    /// list, so the walk up starts from its parent; the traversal map gives
+    /// siblings it separated can change. `at` is its index in its parent's
+    /// child list, which the caller has: looked up here, taking out every row
+    /// of a list searched it for each (#3995). Runs while `child` is still in
+    /// the list, so the walk up starts from its parent; the traversal map gives
     /// the invalidator the sibling links as they will be. Gecko's
     /// `MaybeInvalidateRelativeSelectorForRemoval`.
-    pub(crate) fn note_relative_removal(&mut self, child: RawNodeId) {
+    pub(crate) fn note_relative_removal(&mut self, child: RawNodeId, at: usize) {
         if !self.tree.nodes.get(child).is_some_and(|n| n.is_element()) {
             return;
         }
@@ -282,8 +284,8 @@ impl RinchDocument {
         if element.relative_selector_search_direction().is_empty() {
             return;
         }
-        let prev = selectors::Element::prev_sibling_element(&element);
-        let next = selectors::Element::next_sibling_element(&element);
+        let prev = element.prev_sibling_element_at(at);
+        let next = element.next_sibling_element_at(at);
         self.sibling_side_effects(element, prev, next);
         self.relative_invalidator(
             element,

@@ -274,8 +274,9 @@ impl RinchDocument {
 
     /// Take `child` out of `parent`'s child list and answer the index it
     /// held (the list's length if it was not there), for
-    /// [`Self::note_child_list_changed`]. One scan, where finding the index
-    /// and then `retain`ing the rest was two.
+    /// [`Self::note_child_list_changed`]. Looked for from where the last
+    /// child left the list ([`LastRemoved`](crate::node::LastRemoved)), so
+    /// taking many out in order does not search the list for each (#3045).
     ///
     /// The `:has()` anchors `child` can be completing are restyled first,
     /// while it is still in the list (`relative_invalidation.rs`): every
@@ -283,19 +284,19 @@ impl RinchDocument {
     /// `set_inner_html` and `set_text_content` and `replace_node`'s swap,
     /// which note it themselves.
     pub(crate) fn remove_from_children(&mut self, parent: RawNodeId, child: RawNodeId) -> usize {
-        if self.tree.nodes[child].parent == Some(parent) {
-            self.note_relative_removal(child);
-        }
-        self.tree.note_a11y_children(parent);
-        self.tree.forget_press_in(child);
-        let children = &mut self.tree.nodes[parent].children;
-        match children.iter().position(|&c| c == child) {
-            Some(i) => {
-                children.remove(i);
-                i
-            }
-            None => children.len(),
-        }
+        let tree = &mut self.tree;
+        let children = &tree.nodes[parent].children;
+        let last = &mut tree.invalidation.last_removed;
+        let Some(at) = last.find(parent, children, child) else {
+            return children.len();
+        };
+        self.note_relative_removal(child, at);
+        let tree = &mut self.tree;
+        tree.note_a11y_children(parent);
+        tree.forget_press_in(child);
+        let children = &mut tree.nodes[parent].children;
+        tree.invalidation.last_removed.take(parent, children, at);
+        at
     }
 
     /// [`Self::note_child_list_changed_with`] for `child`, just inserted into

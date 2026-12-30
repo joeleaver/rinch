@@ -143,7 +143,7 @@ impl RinchDocument {
     /// structure, so the list is the same at every step.
     fn read_children_layout_results(&mut self, node_id: RawNodeId) {
         let mut index = 0;
-        while let Some(&child_id) = self.tree.nodes[node_id].children.get(index) {
+        while let Some(child_id) = self.tree.nodes[node_id].children.at(index) {
             self.read_layout_results(child_id);
             index += 1;
         }

@@ -168,7 +168,8 @@ runs:
         # `#[cfg(feature = "collaboration")]`, which the bare run above does not
         # turn on — it would have run nowhere, and a test that never runs reads
         # exactly like a passing one. rv6_frozen_keys is all of it behind that
-        # feature, and editor_scroll_into_view has one such test. Only those
+        # feature, editor_scroll_into_view has one such test, and
+        # editor_spellcheck_2862's menu test has its peer behind it. Only those
         # modules, each by its name (the runner takes one filter), so the
         # rest of the suite is not re-run a second time.
         # crates/rinch-web-test-macro/tests/rinch_web_programs fails for a
@@ -180,6 +181,8 @@ runs:
           --features collaboration --test it -- rv6_frozen_keys::
         cargo test -p rinch-web --target wasm32-unknown-unknown \
           --features collaboration --test it -- editor::editor_scroll_into_view::
+        cargo test -p rinch-web --target wasm32-unknown-unknown \
+          --features collaboration --test it -- editor::editor_spellcheck_2862::
         # Likewise the opt-in ICU word dictionary (#939): the bare run above
         # runs this module's no-dictionary half, this its dictionary half (here
         # and in the Firefox step, the only places CI compiles rinch-web with
@@ -368,6 +371,8 @@ runs:
           --features collaboration --test it -- rv6_frozen_keys::
         cargo test -p rinch-web --target wasm32-unknown-unknown \
           --features collaboration --test it -- editor::editor_scroll_into_view::
+        cargo test -p rinch-web --target wasm32-unknown-unknown \
+          --features collaboration --test it -- editor::editor_spellcheck_2862::
         cargo test -p rinch-web --target wasm32-unknown-unknown \
           --features word-dictionary --test it -- editor_word_dictionary::
         cargo test -p rinch --no-default-features --features embed \

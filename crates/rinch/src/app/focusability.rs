@@ -186,8 +186,8 @@ impl RinchApp {
     ///    focusable test on the same node, so a `tabindex` toolbar button can
     ///    carry it, and it is checked all the way to the root, so a whole
     ///    toolbar can carry it once instead of every button in it.
-    /// 2. **A text field or an enabled `<select>`** ([`Self::node_takes_text_focus`])
-    ///    ⇒ [`PressFocus::Release`]. A text `<input>` inside a focusable
+    /// 2. **An enabled text field or `<select>`** ([`Self::node_takes_text_focus`])
+    ///    ⇒ [`PressFocus::Control`]. A text `<input>` inside a focusable
     ///    wrapper belongs to the text engine, which claims it on the click
     ///    path; announcing a gain-then-loss on the wrapper for a press that
     ///    was never the wrapper's would be wrong. An `<input>` that takes no
@@ -204,6 +204,9 @@ impl RinchApp {
     ///    so a click-focused custom control has live Enter/Space and `on_key`
     ///    immediately rather than only after being reached by Tab. The walk
     ///    keeps going after this, to give rule 1 its chance at an ancestor.
+    ///    A rich-text editor's container is one while it is editable, as a
+    ///    `contenteditable` is: a press on what focuses nothing of its own in
+    ///    a node view focuses the editor, not a wrapper around it (#3980).
     ///
     /// Nothing matched ⇒ [`PressFocus::Release`].
     pub(crate) fn resolve_click_focus(tree: &rinch_dom::NodeTree, hit: Option<u64>) -> PressFocus {
@@ -224,12 +227,12 @@ impl RinchApp {
             // carries (`node_takes_text_focus`, #3714), so nothing on the
             // click path claims it: it is a generic focusable, and a press
             // focuses it as Chrome's does (#3730).
-            // A disabled `<select>` opens no popup and claims nothing, so the
-            // walk goes on past it, as past a disabled `<button>`.
-            if (node.tag() == Some("select") && !Self::node_is_disabled_in_tree(tree, nid))
-                || Self::node_takes_text_focus(node)
+            // A disabled `<select>` or text field claims nothing, so the walk
+            // goes on past it, as past a disabled `<button>` (#3980).
+            if (node.tag() == Some("select") || Self::node_takes_text_focus(node))
+                && !Self::node_is_disabled_in_tree(tree, nid)
             {
-                return PressFocus::Release;
+                return PressFocus::Control(nid);
             }
             // `node_is_disabled_in_tree`, **not** `node_is_disabled`: a control
             // inside a `<fieldset disabled>` takes no claim from a press either
@@ -244,7 +247,7 @@ impl RinchApp {
             // `<fieldset>` is the one shape where they disagree.
             if focusable.is_none()
                 && !Self::node_is_disabled_in_tree(tree, nid)
-                && Self::effective_tabindex(node).is_some()
+                && (Self::effective_tabindex(node).is_some() || Self::node_is_editable_editor(node))
             {
                 focusable = Some(nid);
             }
@@ -254,6 +257,13 @@ impl RinchApp {
             Some(nid) => PressFocus::Node(nid),
             None => PressFocus::Release,
         }
+    }
+
+    /// Whether a node is the container of a rich-text editor that is not
+    /// read-only.
+    fn node_is_editable_editor(node: &rinch_dom::Node) -> bool {
+        let attrs = node.attributes();
+        attrs.get("data-pm-editor") == Some("true") && !attrs.contains_key("data-pm-readonly")
     }
 
     /// Whether a node declines to take focus from a pointer press

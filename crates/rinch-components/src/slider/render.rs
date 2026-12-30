@@ -117,11 +117,7 @@ impl Component for Slider {
         container.set_attribute("class", &self.class_string());
         if !self.color.is_empty() {
             let c = &self.color;
-            let color = if c.starts_with('#') || c.starts_with("rgb") || c.starts_with("hsl") {
-                c.clone()
-            } else {
-                format!("var(--rinch-color-{c}-6)")
-            };
+            let color = crate::color_utils::fill_value(c);
             container.set_attribute("style", &format!("--rinch-slider-color: {color}"));
         }
         self.write_aria(&container, &range);

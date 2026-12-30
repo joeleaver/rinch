@@ -77,6 +77,12 @@
 //! answers from a buffer filled by [`copy_text`] and by the host page's `paste`
 //! ClipboardEvent (rinch-web wires that up — issue #150), while
 //! [`paste_text_async`] additionally tries `navigator.clipboard.readText()`.
+//!
+//! Two functions exist on WASM only, so shared code needs a `cfg` around them:
+//! `read_system_text_async` reads the system clipboard and reports a refusal,
+//! where [`paste_text_async`] falls back to the buffer, and
+//! `can_read_system_text` says whether the page can ask for that at all (it
+//! cannot on an insecure origin).
 
 #[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
 mod native;

@@ -116,7 +116,8 @@ impl ImageCache {
         }
     }
 
-    /// How many load answers this cache has taken in ([`Self::drain_pending`]).
+    /// How many load answers this cache has taken in ([`Self::drain_pending`]),
+    /// a shown picture taken away by `unregister_rgba` counted as one.
     pub fn answers_taken(&self) -> u64 {
         self.answers_taken
     }
@@ -335,6 +336,39 @@ impl ImageCache {
         self.put(src, ImageState::Failed(error));
     }
 
+    /// Whether a load's answer for `src` is still on its way: a first load, or
+    /// a reload or regrow of a failed or decoded source.
+    pub(crate) fn load_out(&self, src: &str) -> bool {
+        self.reloading.contains_key(src)
+            || matches!(
+                self.entries.get(src).map(|e| &e.state),
+                Some(ImageState::Loading { .. })
+            )
+    }
+
+    /// The `register_rgba` name `src` was unregistered, and no load for it is
+    /// out: let go of its picture with no load to find that out (#3026).
+    /// While `named` (a node shows `src`) it is recorded as an unknown name
+    /// is, failed and newly so, so its `<img>`s get their placeholder and a
+    /// later registration reloads it; otherwise its entry goes.
+    pub(crate) fn take_away(&mut self, src: &str, named: bool) {
+        self.reloading.remove(src);
+        self.retrying_failed.remove(src);
+        self.regrowing.remove(src);
+        if named {
+            // What was painted with the picture is stale, as after an answer.
+            self.answers_taken += 1;
+            self.newly_failed.push(src.to_string());
+            let error = "the image was unregistered".to_string();
+            self.put(src.to_string(), ImageState::Failed(error));
+        } else if let Some(entry) = self.entries.remove(src) {
+            self.retention.note_dropped(&entry.state);
+            let released = [src.to_string()];
+            forget_held(self.doc_key, &released);
+            bury_released(&released);
+        }
+    }
+
     /// Take in an answer resolved in place ([`resolve_registered`]), as
     /// [`Self::drain_pending`] takes a load's: a picture is in the cache now; a
     /// failure is recorded and listed among the newly failed, so an `<img>`
@@ -344,7 +378,7 @@ impl ImageCache {
         match answer {
             Ok(image) => self.insert_reloadable(src.to_string(), image),
             Err(error) => {
-                tracing::warn!("Image load failed for {src}: {error}");
+                log_failure(src, &error);
                 self.newly_failed.push(src.to_string());
                 self.put(src.to_string(), ImageState::Failed(error));
             }
@@ -400,7 +434,7 @@ impl ImageCache {
                     self.put(item.src, ImageState::Decoded(img));
                 }
                 Err(e) => {
-                    tracing::warn!("Image load failed for {}: {}", item.src, e);
+                    log_failure(&item.src, &e);
                     if regrow {
                         self.note_regrow_failed(&item.src);
                     }
@@ -419,5 +453,16 @@ impl ImageCache {
             }
         }
         newly_decoded
+    }
+}
+
+/// Log a load that failed: a warning, except for a `register_rgba` name that
+/// is not registered. That is a removal the app asked for, or a name it has
+/// not registered yet, and both are supported (#3026).
+fn log_failure(src: &str, error: &str) {
+    if rinch_core::image::is_unregistered_rgba(src) {
+        tracing::debug!("no picture for {src}: {error}");
+    } else {
+        tracing::warn!("Image load failed for {src}: {error}");
     }
 }

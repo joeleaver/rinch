@@ -98,7 +98,8 @@ fn on_drop(board: Signal<Vec<Col>>, m: SortMove) {
     board.update(|b| apply(b, &m));
 }
 
-fn mount() -> Signal<Vec<Col>> {
+/// The last test's app and host taken down, and an empty host in their place.
+fn fresh_host() -> web_sys::Element {
     PREVIOUS.with(|p| {
         if let Some(h) = p.borrow_mut().take() {
             h.unmount();
@@ -117,6 +118,11 @@ fn mount() -> Signal<Vec<Col>> {
     )
     .unwrap();
     document().body().unwrap().append_child(&host).unwrap();
+    host
+}
+
+fn mount() -> Signal<Vec<Col>> {
+    let host = fresh_host();
     let handle = rinch_web::mount_into(
         &host,
         ThemeProviderProps::default(),
@@ -483,4 +489,68 @@ async fn a_page_that_hides_sideways_overflow_does_not_slide_during_a_drag() {
         0.0,
         "overflow-x: hidden holds"
     );
+}
+
+/// Lists that run backward, each holding one card, so only the computed style
+/// says which way (#3084): before it is its far side.
+#[page_test]
+fn before_and_after_follow_a_backward_lists_flow() {
+    // The list's style, its axis, and a point in the half of the card before it.
+    for (style, axis, before) in [
+        (
+            "flex-direction: row-reverse",
+            SortAxis::Horizontal,
+            (0.75, 0.5),
+        ),
+        ("direction: rtl", SortAxis::Horizontal, (0.75, 0.5)),
+        (
+            "flex-direction: column-reverse",
+            SortAxis::Vertical,
+            (0.5, 0.75),
+        ),
+    ] {
+        let host = fresh_host();
+        let handle = rinch_web::mount_into(
+            &host,
+            ThemeProviderProps::default(),
+            move |__scope: &mut RenderScope| {
+                rsx! {
+                    div {
+                        SortableList {
+                            group: "back", id: "one", axis: axis, style: style,
+                            ondrop: move |m: SortMove| DROPS.with(|d| d.borrow_mut().push(m)),
+                            SortableItem { value: "g", style: "width: 100px; height: 40px" }
+                        }
+                        SortableList {
+                            group: "back", id: "two",
+                            // The source list is the one told of the offer.
+                            ondropchange: move |o: Offer| OFFERS.with(|v| v.borrow_mut().push(o)),
+                            SortableItem { value: "n", style: "height: 40px" }
+                        }
+                    }
+                }
+            },
+        );
+        start(point(&item("n"), 0.5, 0.5));
+        move_to(point(&item("g"), before.0, before.1));
+        assert_eq!(
+            last_offer().map(|o| o.0.place),
+            Some(place(None, Some("g"), 0)),
+            "{style}"
+        );
+        assert!(
+            item("g")
+                .class_name()
+                .contains("rinch-sortable__item--drop-reversed"),
+            "{style}"
+        );
+        move_to(point(&item("g"), 1.0 - before.0, 1.0 - before.1));
+        assert_eq!(
+            last_offer().map(|o| o.0.place),
+            Some(place(Some("g"), None, 1)),
+            "{style}"
+        );
+        release(point(&item("g"), 1.0 - before.0, 1.0 - before.1));
+        PREVIOUS.with(|p| *p.borrow_mut() = Some(handle));
+    }
 }

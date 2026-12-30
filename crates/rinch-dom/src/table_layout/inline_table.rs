@@ -86,7 +86,7 @@ pub(crate) fn follows_inline_cell_in(nodes: &crate::node_slab::NodeSlab, id: Raw
         .get(id)
         .and_then(|n| n.parent)
         .and_then(|p| nodes.get(p))
-        .map(|p| p.children.as_slice())
+        .map(|p| &p.children[..])
     else {
         return false;
     };

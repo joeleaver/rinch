@@ -255,21 +255,26 @@ pub(super) fn reconcile_text(
     }
     // The changed places: each place the transaction's steps changed, when they changed
     // this block at two or more (#1885, `crate::steps`); else the one middle between a
-    // common prefix and suffix.
-    let hunks = match model.and_then(|(before, after)| step_hunks_fitting(before, after, &o, &n)) {
-        Some(hunks) => hunks,
-        None => {
-            let (prefix, suffix) = text_splice_bounds(&o, &old_marks, &n, &target_marks, model);
-            if prefix + suffix < o.len() || prefix + suffix < n.len() {
-                vec![Hunk {
-                    old: prefix..o.len() - suffix,
-                    new: prefix..n.len() - suffix,
-                }]
-            } else {
-                Vec::new()
-            }
-        }
+    // common prefix and suffix, at the place the steps name where it could as well be
+    // further left (#3965).
+    let by_steps = |at_least| {
+        let (before, after) = model?;
+        step_hunks_fitting(before, after, &o, &n, at_least)
     };
+    let hunks = by_steps(2).unwrap_or_else(|| {
+        let (prefix, suffix) = text_splice_bounds(&o, &old_marks, &n, &target_marks, model);
+        let (o_end, n_end) = (o.len() - suffix, n.len() - suffix);
+        if prefix == o_end && prefix == n_end {
+            return Vec::new();
+        }
+        let slides = prefix > 0 && o[o_end - 1] == n[n_end - 1];
+        slides.then(|| by_steps(1)).flatten().unwrap_or_else(|| {
+            vec![Hunk {
+                old: prefix..o_end,
+                new: prefix..n_end,
+            }]
+        })
+    });
     let spliced = !hunks.is_empty();
     // Last to first, so each hunk's old offsets are still the stored text's.
     for hunk in hunks.iter().rev() {
@@ -352,8 +357,14 @@ fn inserts_an_atom(target: &[SpanMark], inserted: &[std::ops::Range<usize>]) -> 
 /// `n`, when the text it leaves between the hunks is the same on both sides, each hunk
 /// trimmed to what it changes. A hunk's chars are compared as text only: an atom's
 /// placeholder in one is never kept, since the step replaced the node it stood for.
-fn step_hunks_fitting(before: &Node, after: &Node, o: &[char], n: &[char]) -> Option<Vec<Hunk>> {
-    let hunks = crate::steps::step_hunks(before, after, o.len(), n.len())?;
+fn step_hunks_fitting(
+    before: &Node,
+    after: &Node,
+    o: &[char],
+    n: &[char],
+    at_least: usize,
+) -> Option<Vec<Hunk>> {
+    let hunks = crate::steps::step_hunks(before, after, o.len(), n.len(), at_least)?;
     let (mut po, mut pn) = (0, 0);
     let mut out = Vec::with_capacity(hunks.len());
     for h in hunks.iter().chain(std::iter::once(&Hunk {

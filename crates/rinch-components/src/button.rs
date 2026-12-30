@@ -208,13 +208,16 @@ impl Button {
                 crate::color_utils::contrast_for(c)
             ))
         } else {
+            let family = crate::color_utils::color_family(c);
             Some(format!(
-                "--rinch-button-color: var(--rinch-color-{c}-6); \
-                 --rinch-button-color-hover: var(--rinch-color-{c}-7); \
-                 --rinch-button-color-light: var(--rinch-color-{c}-light); \
-                 --rinch-button-color-light-hover: var(--rinch-color-{c}-light-hover); \
-                 --rinch-button-color-light-color: var(--rinch-color-{c}-light-color); \
-                 --rinch-button-color-contrast: var(--rinch-color-{c}-contrast);"
+                "--rinch-button-color: {}; \
+                 --rinch-button-color-hover: var({family}-7); \
+                 --rinch-button-color-light: var({family}-light); \
+                 --rinch-button-color-light-hover: var({family}-light-hover); \
+                 --rinch-button-color-light-color: var({family}-light-color); \
+                 --rinch-button-color-contrast: {};",
+                crate::color_utils::fill_value(c),
+                crate::color_utils::contrast_for(c)
             ))
         }
     }

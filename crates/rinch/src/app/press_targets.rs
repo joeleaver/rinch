@@ -8,6 +8,8 @@ impl RinchApp {
     /// `:focus` (and with it the keyboard focus ring), and move or release the arbiter's
     /// generic-node claim — the answer [`Self::resolve_click_focus`] gives.
     /// `primary` also sets `:active`, which is the primary button's alone.
+    /// `bar` is the scroller whose scrollbar the press is on, if it is on one:
+    /// see [`Self::press_focus_at`].
     ///
     /// A browser's mousedown focuses the nearest focusable ancestor of the hit
     /// node whatever the button (Chrome 153, measured: a right or middle press
@@ -17,7 +19,7 @@ impl RinchApp {
     /// and nothing took the keyboard (issue #452). Running the one claim on
     /// both paths is what makes that check agree with the press by
     /// construction.
-    pub(super) fn claim_press_focus(&mut self, x: f32, y: f32, primary: bool) {
+    pub(super) fn claim_press_focus(&mut self, x: f32, y: f32, primary: bool, bar: Option<u64>) {
         let Some(doc) = self.doc.clone() else {
             return;
         };
@@ -26,12 +28,9 @@ impl RinchApp {
         // re-borrowing between them buys nothing. The policy is
         // `resolve_click_focus`, which `handle_click`'s release
         // check also asks — one press, one answer (issue #316).
-        let (hit, press_focus, focus_dom_target) = {
+        let (pressed, press_focus, focus_dom_target) = {
             let d = doc.borrow();
-            // The element pressed, an inline one in a paragraph's text
-            // included (#2648): `:active` and the focus walk start there.
-            let hit = self.shared_target(&d, x, y);
-            let press_focus = Self::resolve_click_focus(&d.tree, hit);
+            let (press_focus, pressed) = self.press_focus_at(&d, x, y, bar);
             // Where the DOM `:focus` state goes. The outer
             // `Option` is *whether to touch it at all*: a
             // `data-nofocus` press moves no focus, so it must not
@@ -41,20 +40,23 @@ impl RinchApp {
             // focus ring on it would be the style lying about who
             // owns the keyboard. `PressFocus::Node` is already
             // disabled-filtered by `resolve_click_focus`.
+            // An editor has the keyboard without `:focus`, as after a press in
+            // its text.
             let dom_target = match press_focus {
                 PressFocus::Preserve => None,
-                PressFocus::Node(nid) => Some(Some(nid)),
+                PressFocus::Node(nid) if Self::editor_at_node(&d, nid) => Some(None),
+                PressFocus::Node(nid) | PressFocus::Control(nid) => Some(Some(nid)),
                 PressFocus::Release => {
-                    Some(hit.filter(|&nid| !Self::node_is_disabled_in_tree(&d.tree, nid)))
+                    Some(pressed.filter(|&nid| !Self::node_is_disabled_in_tree(&d.tree, nid)))
                 }
             };
-            (hit, press_focus, dom_target)
+            (pressed, press_focus, dom_target)
         };
         // The arbiter-held generic node (issue #228). A press that
         // resolves anywhere other than it moves or releases the
         // claim right here, so paths that return before
-        // `handle_click` (pending drag, scrollbar, no hit) can't
-        // strand an invisible, still-Enter-activatable claim.
+        // `handle_click` (pending drag, no hit) can't strand an
+        // invisible, still-Enter-activatable claim.
         let node_claim = match self.focus_target {
             FocusTarget::Node(fid) => Some(fid),
             _ => None,
@@ -74,9 +76,10 @@ impl RinchApp {
         {
             let mut d = doc.borrow_mut();
             // :active applies while the primary button is pressed —
-            // and only that button, as in a browser.
+            // and only that button, as in a browser. Nothing is for a
+            // press on a scrollbar (Chrome 159).
             if primary {
-                d.update_active(hit);
+                d.update_active(pressed.filter(|_| bar.is_none()));
             }
             // :focus applies to the clicked element (persists after
             // release); anchored on the focusable ancestor for a
@@ -101,16 +104,79 @@ impl RinchApp {
             // Re-press inside the already-focused node: nothing to
             // do, the claim and its state stay put.
             PressFocus::Node(nid) if node_claim == Some(nid) => {}
+            // What the press is on in a node view focuses nothing itself: the
+            // editor takes the keyboard, its selection where it was (#3980).
+            #[cfg(feature = "windowing")]
+            PressFocus::Node(nid) if Self::editor_at_node(&doc.borrow(), nid) => {
+                if self.focus_target != FocusTarget::Editor(nid) {
+                    self.focus_from_press(nid);
+                    if let Some(handle) = crate::editor::editor_for_doc(self.doc_key(), nid) {
+                        handle.spell_user_focus();
+                    }
+                }
+            }
             PressFocus::Node(nid) => {
                 let (_, work) = self.set_focus_target_deferred(FocusTarget::Node(nid));
                 Self::fire_focus_work(work);
                 self.notify_node_focus_gained(nid);
             }
-            PressFocus::Release if node_claim.is_some() => {
+            // The control whose own scrollbar is pressed (a `<textarea>`): no
+            // click follows to claim it, so it takes the keyboard here, its
+            // selection and its scroll offset where they were.
+            PressFocus::Control(nid) if bar.is_some() => {
+                if !matches!(
+                    self.focus_target,
+                    FocusTarget::Input(id) | FocusTarget::Node(id) if id == nid
+                ) {
+                    self.focus_from_press(nid);
+                    if self.focused_input_node_id == Some(nid) {
+                        self.spell_user_focus(nid);
+                    }
+                }
+            }
+            PressFocus::Control(_) | PressFocus::Release if node_claim.is_some() => {
                 self.set_focus_target(FocusTarget::None);
             }
-            PressFocus::Release => {}
+            PressFocus::Control(_) | PressFocus::Release => {}
         }
+    }
+
+    /// What the press at `(x, y)` focuses, and the element that answer is about:
+    /// the one pressed, an inline one in a paragraph's text included (#2648).
+    ///
+    /// A press on a scrollbar is on `bar`, its scroller, whatever content the bar
+    /// is painted over. It focuses the scroller or the nearest focusable around
+    /// it; where there is none it moves no focus, unlike a press on content that
+    /// focuses nothing: the field, button or editor that has the keyboard keeps
+    /// it (Chrome 159, any button, overlay scrollbars or not; #3980).
+    ///
+    /// The caller passes `bar` rather than this looking for it: a press asks
+    /// `find_scrollbar_hit` once for all it decides, and that is a walk.
+    fn press_focus_at(
+        &self,
+        d: &RinchDocument,
+        x: f32,
+        y: f32,
+        bar: Option<u64>,
+    ) -> (PressFocus, Option<u64>) {
+        let pressed = bar.or_else(|| self.shared_target(d, x, y));
+        let focus = match Self::resolve_click_focus(&d.tree, pressed) {
+            PressFocus::Release if bar.is_some() => PressFocus::Preserve,
+            focus => focus,
+        };
+        (focus, pressed)
+    }
+
+    /// Whether `nid` is the container of an editor of this document.
+    #[cfg(feature = "windowing")]
+    fn editor_at_node(doc: &RinchDocument, nid: u64) -> bool {
+        crate::editor::editor_for_doc(doc.doc_key(), nid).is_some()
+    }
+
+    /// Without windowing there is no rich-text editor on desktop.
+    #[cfg(not(feature = "windowing"))]
+    fn editor_at_node(_doc: &RinchDocument, _nid: u64) -> bool {
+        false
     }
 
     /// The `:active` half alone, for a primary press whose focus waits.

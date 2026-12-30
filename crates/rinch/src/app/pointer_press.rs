@@ -24,6 +24,7 @@ impl RinchApp {
         // What a click held for the release is on, before any handler of
         // this press can remove it.
         self.arm_press_target(x, y);
+        let was_on_draggable = self.draggable_at(x, y).is_some();
 
         // Additive: fire data-onmousedown before the resize/drag/scroll/
         // click logic below (which can early-return).
@@ -138,12 +139,20 @@ impl RinchApp {
         // the pointer. (Chrome starts the draggable's drag as well once
         // the pointer moves, so a slider in a draggable card both slides
         // and drags; rinch gives the press to the slider alone.)
-        let on_draggable = !on_scrollbar && !range_held && self.draggable_at(x, y).is_some();
-        let focus_waits = touch && on_draggable;
+        //
+        // Or the press's own `onmousedown` rebuilt the draggable it was on:
+        // the new one has no box yet, and is found once the pointer moves, as
+        // in Chrome (#3980).
+        let draggable_there = self.draggable_at(x, y).is_some();
+        let on_draggable = !on_scrollbar
+            && !range_held
+            && (draggable_there || (was_on_draggable && self.press_target_is_gone()));
+        let focus_waits = touch && on_draggable && draggable_there;
         if focus_waits {
             self.press_active(x, y);
         } else if !self.is_select_open() {
-            self.claim_press_focus(x, y, true);
+            let bar = scrollbar_hit.as_ref().map(|hit| hit.node_id);
+            self.claim_press_focus(x, y, true, bar);
         }
 
         // On a draggable the click waits for the release, and what to drag is
@@ -302,6 +311,30 @@ impl RinchApp {
             vp_h,
         );
 
+        // A press on a scrollbar is the scroller's for every button: it moves
+        // the focus as one on the scroller does, a right one offers the
+        // scroller's `data-oncontextmenu`, and the content under the bar hears
+        // no click and gets no text menu, as in Chrome 159.
+        let bar = self
+            .doc
+            .as_ref()
+            .and_then(|doc| find_scrollbar_hit(&doc.borrow().tree, x, y));
+        if let Some(ScrollbarHit { node_id, .. }) = bar {
+            // Looked up before the focus moves: its handlers are user code
+            // that may rebuild the scroller, and node ids are recycled.
+            let claim = self
+                .doc
+                .as_ref()
+                .filter(|_| button == MouseButton::Right)
+                .and_then(|doc| Self::oncontextmenu_handler_at(doc, node_id));
+            self.claim_press_focus(x, y, false, Some(node_id));
+            if let Some(claim) = claim {
+                Self::fire_oncontextmenu(claim, x, y, vp_w, vp_h, self.modifier_state());
+            }
+            actions.push(AppAction::RequestRedraw);
+            return;
+        }
+
         let mut handled = false;
         // An editor press is resolved on the tree as it was pressed, and
         // the app's `data-oncontextmenu` claim is looked up on it too —
@@ -342,7 +375,7 @@ impl RinchApp {
         #[cfg(not(feature = "windowing"))]
         let editor_owns_press = false;
         if !editor_owns_press {
-            self.claim_press_focus(x, y, false);
+            self.claim_press_focus(x, y, false, None);
         }
         if button == MouseButton::Right {
             let mods = self.modifier_state();

@@ -173,7 +173,7 @@ fn new_doc() -> RinchDocument {
 fn fresh_twin(src: &RinchDocument) -> RinchDocument {
     let mut doc = new_doc();
     let body = doc.body();
-    let kids: Vec<u64> = src.tree.get(src.tree.body_id).unwrap().children.clone();
+    let kids: Vec<u64> = src.tree.get(src.tree.body_id).unwrap().children.to_vec();
     for c in kids {
         if let Some(n) = copy_node(src, c, &mut doc) {
             doc.append_child(body, n);

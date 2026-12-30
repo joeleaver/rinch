@@ -101,7 +101,7 @@ fn serialize_node(
     if let Some(max) = max_depth {
         if depth >= max && !node.children.is_empty() {
             obj["children_count"] = json!(node.children.len());
-            obj["children_ids"] = json!(node.children);
+            obj["children_ids"] = json!(node.children[..]);
             return obj;
         }
     }
@@ -193,7 +193,7 @@ fn query_walk(tree: &NodeTree, id: RawNodeId, matcher: &Matcher, results: &mut V
         results.push(id);
     }
 
-    let children: Vec<_> = node.children.clone();
+    let children: Vec<_> = node.children.to_vec();
     for child_id in children {
         query_walk(tree, child_id, matcher, results);
     }
@@ -211,7 +211,7 @@ fn collect_text(tree: &NodeTree, id: RawNodeId, buf: &mut String) {
     if let NodeKind::Text(t) = &node.kind {
         buf.push_str(&t.content);
     }
-    let children: Vec<_> = node.children.clone();
+    let children: Vec<_> = node.children.to_vec();
     for child_id in children {
         collect_text(tree, child_id, buf);
     }
@@ -235,7 +235,7 @@ pub fn get_node_summary(tree: &NodeTree, id: RawNodeId) -> Option<Value> {
         "type": node_type,
         "layout": layout,
         "absolute": absolute,
-        "children": node.children,
+        "children": node.children[..],
         "parent": node.parent,
         "text_content": get_text_content(tree, id),
     });
@@ -271,7 +271,7 @@ pub fn get_node_detail(tree: &NodeTree, id: RawNodeId) -> Option<Value> {
         "layout": layout,
         "absolute": absolute,
         "attributes": node.attributes(),
-        "children": node.children,
+        "children": node.children[..],
         "parent": node.parent,
         "text_content": get_text_content(tree, id),
     });
@@ -362,11 +362,23 @@ pub fn deep_overflow_measured(tree: &NodeTree) -> u64 {
 }
 
 /// How many nodes the scroll ranges' kept walks have looked at to drop walks
-/// and records (#2054): a subtree taken out walks its own nodes, and each
-/// purge the records it drops, so a test reads it to see a removal cost its
-/// subtree, not the number of walks kept elsewhere.
+/// and records (#2054): a subtree taken out walks its own nodes once, so a
+/// test reads it to see a removal cost its subtree, not the number of walks
+/// kept elsewhere.
 pub fn deep_overflow_forget_steps(tree: &NodeTree) -> u64 {
     tree.out_of_flow.deep_overflow.forget_steps()
+}
+
+/// How many children removals have compared to find the one to take out of
+/// its node's child list and of its layout parent's, out of its anonymous
+/// block box's run and of a kept scroll walk's transformed boxes, and moved to
+/// close the lists behind it (#3045, #3995): a test reads it to see that taking
+/// out every row of a list costs each row the same, however many there are.
+pub fn child_removal_steps(tree: &NodeTree) -> u64 {
+    tree.invalidation.last_removed.steps
+        + tree.invalidation.last_run_member.steps
+        + tree.taffy.child_removal_steps()
+        + tree.out_of_flow.deep_overflow.live_removal_steps()
 }
 
 /// How many walks, and records of the boxes they met, the scroll ranges'

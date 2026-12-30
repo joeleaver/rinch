@@ -261,7 +261,7 @@ impl RinchDocument {
                 // *through*. Every ancestor walk in the engine is unaffected by
                 // construction rather than by enumeration.
                 anon_node.parent = Some(parent_id);
-                anon_node.run_members = run.clone();
+                anon_node.run_members = run.clone().into();
                 anon_node.set_rare_layout(|r| &mut r.run_out_of_flow, run_out_of_flow);
                 // Inherited properties only (CSS 2.1 §9.2.1.1). Cloning the
                 // parent's whole style gave the anonymous box a box model its

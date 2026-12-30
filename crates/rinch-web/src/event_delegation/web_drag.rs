@@ -387,7 +387,28 @@ pub(super) fn pointer_hit_element(event: &web_sys::PointerEvent) -> Option<web_s
 /// process the drop target under the current cursor. No-op if there is no pending
 /// drag or it is already active. Called from the movement-threshold path (mouse)
 /// and from the long-press timer (touch/pen).
+///
+/// A source rebuilt since the press is replaced by the draggable now at the
+/// press point, as in Chrome and on desktop; with none there, no drag starts.
 pub(super) fn activate_web_drag() {
+    let gone = WEB_DRAG.with(|d| {
+        let b = d.borrow();
+        let s = b.as_ref().filter(|s| !s.active)?;
+        (!s.source.is_connected()).then_some((s.start_x, s.start_y))
+    });
+    if let Some((x, y)) = gone {
+        let now = element_from_point(x, y)
+            .and_then(|el| el.closest("[draggable=\"true\"]").ok().flatten());
+        let Some(now) = now else {
+            cancel_web_drag();
+            return;
+        };
+        WEB_DRAG.with(|d| {
+            if let Some(s) = d.borrow_mut().as_mut() {
+                s.source = now;
+            }
+        });
+    }
     let Some((source, kind, pointer_id, cursor, press)) = WEB_DRAG.with(|d| {
         let mut b = d.borrow_mut();
         let s = b.as_mut()?;

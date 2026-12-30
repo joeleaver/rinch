@@ -169,7 +169,7 @@ fn a_runs_members_keep_their_parent_and_their_slot() {
         "and so must the second run's"
     );
     assert_eq!(
-        doc.tree.get(c.0).unwrap().children,
+        doc.tree.get(c.0).unwrap().children[..],
         vec![lead.0, blk.0, tail.0],
         "the container's children must be exactly what the author wrote"
     );
@@ -708,7 +708,7 @@ fn the_dom_tree_invariants_all_fail_on_a_corrupt_box() {
     );
     doc.tree.nodes[member].run_box = Some(box_id);
 
-    doc.tree.nodes[box_id].run_members.clear();
+    doc.tree.nodes[box_id].run_members.retain(|_| false);
     let v = doc.dom_tree_violations();
     assert!(
         v.iter()

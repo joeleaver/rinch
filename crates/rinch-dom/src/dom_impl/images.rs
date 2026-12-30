@@ -257,12 +257,34 @@ impl RinchDocument {
     /// forgot in the shared store: every document it reaches shares one new
     /// load.
     fn reload_image_here(&mut self, src: &str) {
+        // An unregistered name has nothing to load (#3026). One with a load
+        // out is marked as any reload is, and handled when that answer lands.
+        if rinch_core::image::is_unregistered_rgba(src) && !self.tree.image_cache.load_out(src) {
+            self.take_picture_away(src);
+            return;
+        }
         let Some(loader) = self.tree.image_loader.clone() else {
             return;
         };
         if self.tree.image_cache.begin_reload(src) {
             crate::image_cache::request_image_load(self.doc_key, src.to_string(), loader);
         }
+    }
+
+    /// Let go of the picture of `src`, an unregistered `register_rgba` name
+    /// ([`ImageCache::take_away`](crate::image_cache::ImageCache::take_away)).
+    /// The drain that follows repaints what names it.
+    fn take_picture_away(&mut self, src: &str) {
+        let cache = &self.tree.image_cache;
+        if !cache.contains(src) || cache.is_failed(src) {
+            return;
+        }
+        let named = self
+            .tree
+            .nodes
+            .iter()
+            .any(|(_, node)| crate::image_cache::sources_used_by(node).any(|used| used == src));
+        self.tree.image_cache.take_away(src, named);
     }
 
     /// Decode a `data:` URL's picture into the cache now, on this thread: no
@@ -376,9 +398,11 @@ impl RinchDocument {
         // An answer that was in flight when its source was reloaded has been
         // dropped by the drain; ask for the source again.
         let retries = self.tree.image_cache.take_retries();
-        if let Some(loader) = self.tree.image_loader.clone() {
-            for src in retries {
-                crate::image_cache::request_image_load(self.doc_key, src, loader.clone());
+        for src in retries {
+            if rinch_core::image::is_unregistered_rgba(&src) {
+                self.take_picture_away(&src);
+            } else if let Some(loader) = self.tree.image_loader.clone() {
+                crate::image_cache::request_image_load(self.doc_key, src, loader);
             }
         }
         // A picture decoded again at a larger size (#3234) changes no box.

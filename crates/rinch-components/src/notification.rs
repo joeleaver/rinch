@@ -204,14 +204,10 @@ impl Component for Notification {
         let mut style_parts: Vec<String> = Vec::new();
         if !self.color.is_empty() {
             let c = &self.color;
-            if c.starts_with('#') || c.starts_with("rgb") || c.starts_with("hsl") {
-                style_parts.push(format!("--rinch-notification-color: {}", c));
-            } else {
-                style_parts.push(format!(
-                    "--rinch-notification-color: var(--rinch-color-{}-6)",
-                    c
-                ));
-            }
+            style_parts.push(format!(
+                "--rinch-notification-color: {}",
+                crate::color_utils::fill_value(c)
+            ));
         }
         if let Some(z) = self.z_index {
             style_parts.push(format!("--rinch-notification-z-index: {}", z));

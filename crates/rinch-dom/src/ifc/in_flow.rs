@@ -128,7 +128,7 @@ impl RinchDocument {
                     (Some(id), false)
                 };
                 ctx.insert(id, child_ctx);
-                let children: Vec<RawNodeId> = node.children.clone();
+                let children: Vec<RawNodeId> = node.children.to_vec();
                 self.tree.nodes[id].set_rare_layout(|r| &mut r.hoisted_out_of_flow_to, hoisted_to);
                 for &child_id in children.iter() {
                     stack.push((child_id, false));

@@ -9,7 +9,19 @@ impl RinchContext {
     ///
     /// Call this when the game window size changes. Dimensions are in
     /// physical pixels.
+    ///
+    /// It lays the document out, so inside a batch (a timer callback is one)
+    /// it ends the batch so far, as [`update`](Self::update) does, and the
+    /// effects of your own earlier writes run inside this call (#3987). So
+    /// those effects must not borrow what you hold across it, this context
+    /// first of all; call [`flush_pending_effects()`](rinch_core::flush_pending_effects)
+    /// before you borrow it if they do.
     pub fn resize(&mut self, width: u32, height: u32) {
+        rinch_core::reactive::outside_batch(|| self.run_resize(width, height));
+    }
+
+    /// [`Self::resize`], with no batch open.
+    fn run_resize(&mut self, width: u32, height: u32) {
         let width = width.max(1);
         let height = height.max(1);
         self.size = (width, height);
