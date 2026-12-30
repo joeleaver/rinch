@@ -17,14 +17,15 @@ pub(crate) fn word_around(text: &str, caret: usize) -> Option<(usize, usize)> {
 
 impl RinchApp {
     /// Select all, in the focused field or, with none, of the read-only text a
-    /// selection is in.
+    /// selection is in; with no selection either, of the page's if `page` says
+    /// so (`text_selection_all`).
     ///
     /// This and the commands below answer whether the chord was used
     /// (`RinchApp::key_down_unused`, #3075): a focused field owns it, whatever
     /// it finds to do; with none it is used only when it acted.
-    pub(super) fn handle_select_all(&mut self) -> bool {
+    pub(super) fn handle_select_all(&mut self, page: bool) -> bool {
         if self.live_focused_input_handler().is_none() {
-            return self.select_all_text();
+            return self.select_all_text(page);
         }
         self.handle_input_edit_command(EditCommand::SelectAll);
         true

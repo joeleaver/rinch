@@ -3,14 +3,16 @@
 
 mod handler;
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
 
 use wgpu::util::DeviceExt;
+use winit::keyboard::PhysicalKey;
 use winit::window::Window;
 
 use rinch::prelude::*;
-use rinch_platform::PlatformEvent;
+use rinch_platform::{KeyCode, PlatformEvent};
 
 use crate::gpu::{BLIT_WGSL, CUBE_WGSL, Uniforms, Vertex, cube_vertices};
 use crate::matrix::{mat4_mul, perspective, rotate_x, rotate_y, translate};
@@ -51,6 +53,9 @@ pub(crate) struct App {
     mouse_phys: (f32, f32),
     prev_mouse: (f32, f32),
     modifiers: winit::keyboard::ModifiersState,
+    /// The keys held down whose press went to the interface: rinch's key and
+    /// `code` for each, for its release.
+    ui_keys: HashMap<PhysicalKey, (KeyCode, String)>,
     last_frame: Instant,
 
     // collected per-frame events for rinch
@@ -83,6 +88,7 @@ impl App {
             mouse_phys: (0.0, 0.0),
             prev_mouse: (0.0, 0.0),
             modifiers: winit::keyboard::ModifiersState::empty(),
+            ui_keys: HashMap::new(),
             last_frame: Instant::now(),
             pending_events: Vec::new(),
         }

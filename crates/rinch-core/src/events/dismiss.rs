@@ -406,6 +406,22 @@ fn shares_keyboard(handler: &Handler, caller: Option<u64>) -> bool {
         .is_some_and(|h| doc_matches(doc_identity(h.doc_key()), caller)))
 }
 
+/// Whether a popup that takes the keyboard wherever the focus is
+/// ([`push_popup_key_handler`](super::push_popup_key_handler): an open menu)
+/// is open in the document `doc_key` names. For a backend's own default action
+/// on a key the popup had no use for, which a native menu would have kept from
+/// the page (#3985). Runs no code of the app's.
+pub fn popup_is_open(doc_key: u64) -> bool {
+    let doc = doc_identity(doc_key);
+    STACK.with(|s| {
+        s.iter().any(|e| {
+            matches!(e.handler, Handler::Popup { .. })
+                && e.owner.as_ref().is_none_or(|o| o.is_alive())
+                && doc_matches(e.doc, doc)
+        })
+    })
+}
+
 /// The scan both dispatches share: topmost first, dead owners pruned, other
 /// documents skipped, and only entries of one kind (`keys`) asked. `doc`
 /// overrides the dispatching document the entries are matched against.

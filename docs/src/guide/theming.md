@@ -739,7 +739,10 @@ next one (so its copy ends with the paragraph's line breaks; a `<br>` or a
 float ends a paragraph, and a triple click in an `inline-block` selects the
 paragraph the box stands in), Shift+click extends the selection (by words
 or paragraphs after a double or triple click), and Ctrl+A (Cmd+A) with no
-field focused selects all the text the selection is in. A `user-select: all`
+field focused selects all the text the selection is in, or with nothing
+selected all the page's selectable text, as Chrome does (only the dialog's while
+one traps the focus, and none while a menu is open; an app key handler that
+takes the key comes first). A `user-select: all`
 element is selected whole. Text inside that is `user-select: none` or
 `visibility: hidden` is neither highlighted nor copied. A press on an
 `<img>` starts no selection. With no field focused, Shift+Arrow extends

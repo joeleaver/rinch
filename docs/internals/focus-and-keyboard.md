@@ -1248,6 +1248,11 @@ unit-tested):
   `RinchApp::key_down_unused` says nothing used it, and the release follows
   its press: the system goes back on the release, and only for a press it saw
   unhandled.
+- A function or media key (#3985) is answered as Back is: `Unhandled` when
+  unused, so the media session still gets its keys. `android_key_codes` holds
+  the tables: `key_code`, `code_name`, and `media_key` for the keys that reach
+  the app as `KeyCode::Other` under their W3C name. The volume keys and the
+  headset's button are in none, as Chrome on Android keeps them from a page.
 - Every other delivered key stays `Handled`, used or not. That includes a
   hardware Escape, because Android's generic key map turns an unhandled
   Escape into a Back.
@@ -1418,6 +1423,15 @@ fallback for a drag over no text) is not drawn to them.
   (`outermost_root`), not inside an inline-block in the last paragraph.
   `side_at` takes a box's after edge from `inline_box_caret`: its right
   edge left to right, its left on a right-to-left line (#2259).
+- **Select All with nothing selected takes the page** (#3985,
+  `text_selection_all.rs`; Chrome 159 measured): every selectable root with
+  text under the document, or under the `trap_focus` overlay in force, and
+  nothing while a popup menu is open (`events::popup_is_open`). Not
+  Ctrl+Shift+A. With a selection it keeps to the element that selection is in,
+  where Chrome takes the page. `TextSelection::page` remembers a page-wide
+  one: a second Ctrl+A takes the page again, and when a layout removes an end's
+  root (a virtual list's row) the page is selected again
+  (`renew_page_selection`). Text added while both ends stand is not taken in.
 - A double click (`word_unit`) selects the word around the press in its
   root's text (an atomic inline adds no character there, so `foo<ib>word`
   is one word already) and runs on into a box touching the word's start or
@@ -1622,7 +1636,7 @@ offered in this order, and the first party that consumes it ends the walk:
 | 1 | Escape ending an element drag (a pending one too), then an open text context menu (#813), then an open `<select>` list. Each of the popups takes every key while open. | `cancel_active_dnd`, `handle_text_menu_key`, `handle_select_key` |
 | 2 | The keyboard interceptor (`set_keyboard_interceptor`). | `events::dispatch_key_interceptor` |
 | 3 | The target phase: the focused editor's `EditorHandle::on_key`, a node view's `on_key`, or the focused element's `onkeydown` and then its ancestors'. | `offer_key`, `offer_node_view_key`, `offer_element_key` |
-| 4 | The open popups' key entries (`push_key_handler`; an open `DropdownMenu` or `ContextMenu`, `push_popup_key_handler`, #3090), then for Escape the dismiss stack. A key a menu keeps for its default (`PopupKeyAnswer::KeepForDefault`: Enter on its focused item) skips the app-wide listeners of step 5 only. **A registered widget or render surface that has the keyboard inside the menu's panel is asked here, before the menu, instead of in step 5** (`key_holder_is_inside`; not for Escape). Who has the keyboard is `NodeHandle::keyboard_holder`: the active element, a focused surface's element, or on the web a node of another root. | `events::offer_popup_key` |
+| 4 | The open popups' key entries (`push_key_handler`; an open `DropdownMenu` or `ContextMenu`, `push_popup_key_handler`, #3090), then for Escape the dismiss stack. A key a menu keeps for its default (`PopupKeyAnswer::KeepForDefault`: Enter on its focused item) skips the app-wide listeners of step 5 only. **A registered widget or render surface that has the keyboard inside the menu's panel is asked here, before the menu, instead of in step 5** (`key_holder_is_inside`; not for Escape). Who has the keyboard is `NodeHandle::keyboard_holder`: the active element, a focused surface's element, or on the web a node of another root. A text field of the web page around rinch is none of these, so the menu asks `NodeHandle::foreign_text_field_focused` too and leaves it its keys (#3985). | `events::offer_popup_key` |
 | 5 | By the focus arbiter. Editor: the app-wide listeners (`on_app_key`), then its Tab handling and keymap (only while the editor still holds the keyboard). Surface: its `set_key_handler` claim, then the app-wide listeners. Input / Node / nothing: a registered widget's `FocusEntry::on_key` (#147), then the app-wide listeners. | `offer_app_key` |
 | 6 | Rinch's defaults: the field's editing, Tab, activation, `onsubmit`, the DevTools keys, the context-menu keys (#3342; for the editor, in its step-5 arm, after the app-wide listeners and before its keymap, which binds neither key). | `handle_unclaimed_key_fallback`, `keyboard_context_menu` |
 

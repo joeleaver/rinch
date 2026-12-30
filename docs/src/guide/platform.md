@@ -1596,8 +1596,13 @@ system, so they do what they do in any app:
   or on Android 12 and later a root Activity moves to the background. A focused
   `RenderSurface` uses Escape only by claiming it with `set_key_handler`
   (see the game-engine guide's Surface Events).
-- **Volume, media and the other keys rinch has no `KeyCode` for** never reach
-  the app, so the volume changes and the media session gets its keys.
+- **Function and media keys** reach the app by the names a browser gives them
+  (#3985): `F1` to `F12`, `MediaPlayPause`, `MediaTrackNext`, `Eject` and so on
+  in `on_app_key` and `onkeydown`. A media key has no `KeyCode`, so match on
+  `key`. One that nothing used goes back to the system, and the media session
+  gets it as before.
+- **The volume keys, a headset's button and the other keys rinch has no name
+  for** never reach the app, so the volume changes.
 - **Every other key the app receives stays the app's**, used or not, Escape
   from a hardware keyboard included (Android would otherwise turn an unused
   Escape into Back). Enter in a text field and D-pad focus moves stay in the

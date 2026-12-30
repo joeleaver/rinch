@@ -162,9 +162,20 @@ impl NodeHandle {
     /// from one over it or elsewhere (#3090).
     ///
     /// `None` as for `active_element`: nobody, or an element rinch did not
-    /// create. Runs no pending effects.
+    /// create ([`foreign_text_field_focused`](Self::foreign_text_field_focused)
+    /// tells a text field among those). Runs no pending effects.
     pub fn keyboard_holder(&self) -> Option<NodeHandle> {
         self.doc.upgrade()?.borrow().keyboard_holder(self)
+    }
+
+    /// Whether the keyboard is with a text field that rinch did not make, so
+    /// [`keyboard_holder`](Self::keyboard_holder) is `None`: an `<input>` of
+    /// the page around a web root. Always `false` on desktop. See
+    /// [`DomFocus::foreign_text_field_focused`]. Runs no pending effects.
+    pub fn foreign_text_field_focused(&self) -> bool {
+        self.doc
+            .upgrade()
+            .is_some_and(|doc| doc.borrow().foreign_text_field_focused())
     }
 
     /// The node `id` of this node's document.

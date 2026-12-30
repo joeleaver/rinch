@@ -258,8 +258,9 @@ impl RinchApp {
             //
             // A focused field owns them, whether or not there was anything to
             // copy or undo; with none, only copy and select-all can act, on
-            // selected read-only text (#3075).
-            KeyCode::KeyA if ctrl && !alt => self.handle_select_all(),
+            // read-only text (#3075). Ctrl+Shift+A does not take the page, as
+            // in Chrome (#3985).
+            KeyCode::KeyA if ctrl && !alt => self.handle_select_all(!shift),
             KeyCode::KeyC if ctrl && !alt => self.handle_copy(),
             KeyCode::KeyV if ctrl && !alt => {
                 let field = self.live_focused_input_handler().is_some();

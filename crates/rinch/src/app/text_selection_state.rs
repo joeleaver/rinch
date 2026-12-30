@@ -40,6 +40,11 @@ pub(crate) struct TextSelection {
     /// The window x a Shift+Up / Shift+Down aims at, kept across a run of
     /// them (`text_selection_keys`); any other change drops it.
     pub(crate) goal_x: Option<f32>,
+    /// What a Select All of the page was over: the document, or the overlay
+    /// that traps the focus (`text_selection_all`). `None` for any other
+    /// selection. Moving its focus with Shift leaves it, so Select All again
+    /// takes the page again.
+    pub(crate) page: Option<u64>,
 }
 
 /// One end of a read-only selection: a root, a byte offset in its text,

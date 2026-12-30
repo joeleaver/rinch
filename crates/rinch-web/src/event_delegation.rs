@@ -94,7 +94,9 @@ use targets::{
     closest_composed, contains_composed, deep_target, in_content_editable, nearest_drop_zone,
     nearest_live_rid,
 };
-pub(crate) use targets::{editor_owning, in_text_control, nearest_handler, node_view_around};
+pub(crate) use targets::{
+    editor_owning, in_text_control, nearest_handler, node_view_around, takes_typing,
+};
 use text_hit::resolve_text_hit;
 pub(crate) use text_hit::{caret_point_from_point, utf16_offset_to_utf8_bytes};
 use web_drag::{

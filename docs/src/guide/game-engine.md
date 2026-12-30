@@ -1492,8 +1492,9 @@ to click (no `onclick` on it or around it), Tab with nothing focusable, and a
 character with no field to type into. An arrow in a focused text field, a
 scroll, a Tab that moves the focus and Enter that submits are used. A focused
 field owns the clipboard, select-all and undo chords; with no field focused,
-copy and select-all are used when there is selected text for them, and the
-others are unused.
+copy is used when there is selected text, select-all when it selected some
+(with nothing selected it takes the page's `user-select: text`), and the others
+are unused.
 
 The auto-repeats of a press rinch used are used too, until the key's release,
 even after the press closed the dialog it was for: a held Enter never reaches

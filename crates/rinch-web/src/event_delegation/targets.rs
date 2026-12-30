@@ -184,6 +184,15 @@ pub(crate) fn in_text_control(el: &web_sys::Element) -> bool {
         || in_content_editable(el)
 }
 
+/// Whether what is typed with the focus on `el` goes into it: an `<input>` with
+/// text to type into, a `<textarea>` or editable content.
+pub(crate) fn takes_typing(el: &web_sys::Element) -> bool {
+    if let Some(input) = el.dyn_ref::<web_sys::HtmlInputElement>() {
+        return rinch::menu::input_type_takes_text(&input.type_());
+    }
+    el.is_instance_of::<web_sys::HtmlTextAreaElement>() || in_content_editable(el)
+}
+
 /// Whether `el` is editable content. Read from `isContentEditable` — the
 /// *effective* state, so a `contenteditable="false"` island opts out, which a
 /// `[contenteditable]` attribute selector would not — on the nearest HTML

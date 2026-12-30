@@ -279,13 +279,18 @@ fn answer_press(
         return PopupKeyAnswer::Pass;
     }
     // Typing is the default action of a text field and an editor, so the menu
-    // leaves them their keys. (A widget or surface in the panel that answers
+    // leaves them their keys, also a field of the web page around rinch (#3985). (A widget or surface in the panel that answers
     // keys itself has been asked before this entry.) Of the editors only one in
     // the panel: a context menu opened over an editor keeps its arrows.
     let focused = root_panel.keyboard_holder();
-    if focused.as_ref().is_some_and(|f| {
-        takes_text(f) || (f.get_attribute("data-pm-editor").is_some() && contains(root_panel, f))
-    }) {
+    let typed_into = match &focused {
+        Some(f) => {
+            takes_text(f)
+                || (f.get_attribute("data-pm-editor").is_some() && contains(root_panel, f))
+        }
+        None => root_panel.foreign_text_field_focused(),
+    };
+    if typed_into {
         return PopupKeyAnswer::Pass;
     }
     let walks = matches!(k.key.as_str(), "ArrowDown" | "ArrowUp" | "Home" | "End");

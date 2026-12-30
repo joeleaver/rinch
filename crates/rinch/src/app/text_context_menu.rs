@@ -364,7 +364,7 @@ impl RinchApp {
                         self.handle_paste();
                     }
                     TextEditAction::SelectAll => {
-                        self.handle_select_all();
+                        self.handle_select_all(true);
                     }
                     TextEditAction::Suggestion(_) | TextEditAction::AddToDictionary => {}
                 }

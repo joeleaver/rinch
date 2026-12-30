@@ -544,6 +544,12 @@ impl DomFocus for WebDocument {
         crate::roots::handle_of(id)
     }
 
+    fn foreign_text_field_focused(&self) -> bool {
+        self.deep_active_element().is_some_and(|el| {
+            get_nid(el.as_ref()).is_none() && crate::event_delegation::takes_typing(&el)
+        })
+    }
+
     /// `showModal()`'s focusing steps (issue #695), answered on the spot —
     /// unlike desktop, which must wait for a layout, the browser lays out on
     /// demand for `getBoundingClientRect` inside the filter below.
