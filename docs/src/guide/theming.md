@@ -745,7 +745,9 @@ one traps the focus, and none while a menu is open; an app key handler that
 takes the key comes first). The page then stays selected whole while its content
 changes, until something else is selected or pressed. There is one selection: a text
 field or an editor that gets the keyboard, however it does, ends the page's, and
-Ctrl+C copies its own; a focused button or `RenderSurface` leaves the page's. A `user-select: all`
+Ctrl+C copies its own; a focused button or `RenderSurface` leaves the page's.
+Selecting text elsewhere takes the keyboard from the field or editor; selecting the text of a
+focused widget (`FocusEntry::on_ime`), or of a component in the editor, does not. A `user-select: all`
 element is selected whole. Text inside that is `user-select: none` or
 `visibility: hidden` is neither highlighted nor copied. A press on an
 `<img>` starts no selection. With no field focused, Shift+Arrow extends

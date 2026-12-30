@@ -21,7 +21,8 @@ pub(crate) struct TextSelection {
     /// The document's selectable roots, for this layout
     /// (`text_selection_text::RootsCache`).
     pub(crate) cache: Option<Box<text_selection_text::RootsCache>>,
-    /// The hit-cache generation the highlight was last written at.
+    /// The hit cache's `shape_generation` the highlight was last written at: a
+    /// layout moves it, a scroll does not.
     pub(crate) painted_generation: u64,
     /// Where the press that started it was, and whether the pointer has moved
     /// far enough from there to drag: a double- or triple-click's word or

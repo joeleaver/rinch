@@ -22,7 +22,7 @@ impl RinchApp {
     /// Select all the read-only text the current selection is in: every
     /// selectable root under the element that makes it selectable. With no
     /// selection, or after a Select All of the page, all the page's, if `page`
-    /// says so.
+    /// says so. With a widget that has an input method focused, its own text.
     ///
     /// An open `trap_focus` overlay is the page: nothing behind it is
     /// selected. An open menu has the keyboard, and nothing is selected; one
@@ -30,10 +30,13 @@ impl RinchApp {
     ///
     /// `false` when there is nothing to select.
     pub(super) fn select_all_text(&mut self, page: bool) -> bool {
-        // Text with a selection of its own answers for itself.
-        if self.selection_is_the_holders() {
-            return false;
-        }
+        // A field or an editor answers for itself. A widget with an input
+        // method has its own text selected, as Chrome's `EditContext` has.
+        let widget = match self.focus_target {
+            FocusTarget::Node(id) if self.selection_is_the_holders() => Some(id),
+            _ if self.selection_is_the_holders() => return false,
+            _ => None,
+        };
         let Some(doc) = self.doc.clone() else {
             return false;
         };
@@ -65,6 +68,9 @@ impl RinchApp {
                     _ => host,
                 })
         };
+        if let Some(widget) = widget {
+            return (page || held.is_some()) && self.select_all_under(widget, false);
+        }
         match held {
             Some(host) => self.select_all_under(host, false),
             None if page => {
@@ -110,7 +116,7 @@ impl RinchApp {
             empty.page = true;
             empty.anchor_side.takes_floats = true;
             empty.focus_side.takes_floats = true;
-            empty.painted_generation = doc.borrow().tree.hit_cache.generation();
+            empty.painted_generation = doc.borrow().tree.hit_cache.shape_generation();
             self.text_selection = Some(empty);
         }
         true
@@ -167,7 +173,7 @@ impl RinchApp {
 }
 
 /// Whether `node` is `top` or inside it.
-fn is_within(tree: &rinch_dom::NodeTree, node: u64, top: u64) -> bool {
+pub(super) fn is_within(tree: &rinch_dom::NodeTree, node: u64, top: u64) -> bool {
     let mut at = Some(node);
     while let Some(id) = at {
         if id == top {

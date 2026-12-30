@@ -67,7 +67,7 @@ impl RinchApp {
         true
     }
     /// Copy the focused field's selection or, with no field, the page's: only
-    /// one of them exists (`selection_owner`).
+    /// one of them exists (`selection_owner`). An editor's is `editor_copy`.
     pub(super) fn handle_copy(&mut self) -> bool {
         if self.live_focused_input_handler().is_none() {
             return self.copy_text_selection();

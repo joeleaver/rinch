@@ -1437,19 +1437,8 @@ fallback for a drag over no text) is not drawn to them.
   pixels and the copy; `getSelection()`'s offsets do not show it. A drag's
   selection, or a page-wide one whose end Shift moved, is not renewed: with its
   text replaced nothing is selected, in Chrome too.
-- **One selection: the page's, or that of the text with the keyboard**
-  (`app/selection_owner.rs`; Chrome 159 measured for Tab, a press and
-  `focus()`). The arbiter clears the page's when an `<input>`, a `<textarea>`,
-  an editor or a widget with `FocusEntry::on_ime` claims the keyboard, whatever
-  route moved it. A button, a link, a `<select>`, a surface or any other node
-  has no selection of its own and leaves the page's, which Ctrl+C then copies.
-  The other way, an editor that kept the keyboard through a press on something
-  clickable loses it once that press or drag selects page text, and with a
-  field or editor focused a press in a `data-nofocus` region selects nothing
-  (on the web its `mousedown` is prevented). A press on a `<button>` keeps the
-  page's selection, unless the button is itself `user-select: text`. The web
-  needs none of this: the browser has one selection. Unlike Chrome, a press on
-  any other unselectable content clears the page's selection.
+- **One selection, and whose it is:** "The selection and the keyboard" below
+  (`app/selection_owner.rs`).
 - A double click (`word_unit`) selects the word around the press in its
   root's text (an atomic inline adds no character there, so `foo<ib>word`
   is one word already) and runs on into a box touching the word's start or
@@ -1589,6 +1578,87 @@ fallback for a drag over no text) is not drawn to them.
   press keeps the text context menu's caret rule above.
 - Pins: `app/tests/field_select_3255_tests.rs`, each gesture through the desktop
   event path.
+
+## The selection and the keyboard
+
+(#3985, `app/selection_owner.rs`.) The user sees one selection, and Ctrl+C
+copies it. It is a text field's or an editor's own, or read-only text of the
+page (`TextSelection`), which belongs to what it **starts in**.
+
+**The rule: a text holder (a field, an editor, a widget with
+`FocusEntry::on_ime`) has the keyboard while page text is selected only when
+that selection starts inside it.** Both moves follow from it:
+
+- `yield_page_selection_to`, asked by the arbiter for every route the focus
+  moves by: a holder that gets the keyboard ends a selection that is not in it.
+  One in it stays, so a focus that went to a menu and came back keeps it.
+- `settle_selection_owner`, after a press or drag selected something: a holder
+  the selection is not in loses the keyboard; one it is in keeps it. Text that
+  went away under a drag (a terminal drawing its lines again) says nothing.
+
+Nothing else (a button, a link, a `<select>`, a surface, a plain `tabindex`)
+has a selection to compete, so neither moves the other.
+
+An editor has a selection of its own beside the text its node views draw. There
+the later wins: selecting text in a view collapses the editor's range to its
+caret without scrolling (`EditorHandle::collapse_selection`), and the text's
+selection goes when the editor is pressed or its selection is a range again
+(`yield_node_view_selection`). A node selection of the very node whose view
+draws the text stands beside it. `editor_copy` copies the view's text first.
+
+What Chrome 159 does (headless, trusted input, copy read from the clipboard).
+"Own text" is the text the focused thing holds. For the widget, an element with
+an `EditContext`; an element with only `tabindex` differs where noted. "Page
+text" is selectable text outside it. Each cell is the focus after, then what is
+selected and copied. rinch does the same but for the numbered notes.
+
+| Focus | Press page text | Drag or double click page text | Drag or double click own text | Ctrl+A | Drag in a prevented `mousedown` (`data-nofocus`) | Right press on own text |
+|---|---|---|---|---|---|---|
+| nothing | none; nothing | none; that text | | none; the page | none; nothing (1) | |
+| a button | none; nothing | none; that text | | button; the page | button; nothing (1) | |
+| a field | none; nothing | none; that text | field; its text | field; its text | field; as it was | field; as it was (2) |
+| an `on_ime` widget | none; nothing | none; that text | widget; its text | widget; its text (3) | widget; as it was | widget; the word (2) |
+| the editor | none; nothing | none; that text | editor; its text | editor; its text | editor; as it was | editor; as it was (2) |
+| the editor, a selection in a node view | none; nothing | none; that text | editor; the view's text (4) | editor; the page (5) | editor; as it was | editor; as it was (2) |
+| a `RenderSurface` (`<canvas tabindex>`) | none; nothing | none; that text | | surface; the page | surface; nothing (1) | |
+
+| With page text selected | Tab to it | `focus()` | Press it |
+|---|---|---|---|
+| a button | button; stays (6) | button; stays | button; stays |
+| a field | field; all its text | field; its caret | field; its caret |
+| an `on_ime` widget | widget; its caret | widget; its caret | widget; its caret |
+| the editor | editor; its caret | editor; its caret | editor; its caret |
+| a `RenderSurface` | surface; stays (6) | surface; stays | surface; stays |
+
+| A popup with a field opens | It closes again |
+|---|---|
+| its field; its caret, the selection before it is gone | what had the focus; a field's own selection is back, the page's is not (7) |
+
+A menu with no field moves the focus to an item, which is a button: the
+selection stays while it is open and when the focus comes back. (Chrome puts a
+caret in the editor when it comes back to one with a selection in a view; rinch
+keeps the selection.) A context menu
+moves nothing by itself.
+
+1. rinch selects there while no text holder has the keyboard.
+2. The right press itself: Chrome on Linux selects the word under it in some of
+   these. rinch leaves a selection it is in.
+3. The page for a plain `tabindex` element, in rinch too. A widget whose text is
+   not selectable selects nothing, as one typing into a hidden `<textarea>` does.
+4. Typing goes on at the editor's caret in rinch. Chrome keeps the editor as
+   the active element, but its caret is in the view, and typing does nothing.
+5. rinch: the editor's own text, as its keymap has it.
+6. By Tab from the start of the page Chrome passes the fields before it, which
+   end the page's selection.
+7. An editor's own selection is back in rinch; Chrome leaves a caret.
+
+Three more differences: a press on `user-select: none` content other than a
+`<button>` ends the page's selection in rinch (Chrome keeps it); a press on
+something clickable leaves an editor focused, for its toolbar, until text is
+selected from there (Chrome blurs at the press); and a drag out of an `on_ime`
+widget goes on into the page's text (Chrome stops at the widget's edge, but not
+at a plain `tabindex` element's). The web backend needs none of this: the
+browser has the one selection.
 
 ## An editor's Tab stop on the web (#3474)
 

@@ -190,16 +190,17 @@ impl RinchApp {
             }
         }
         sel.painted = now;
-        sel.painted_generation = d.tree.hit_cache.generation();
+        sel.painted_generation = d.tree.hit_cache.shape_generation();
         self.scene_dirty = true;
     }
 
     /// After a layout: a selection whose text changed under it is painted
-    /// again (its parts clamped to the text there is now).
+    /// again (its parts clamped to the text there is now). A scroll alone
+    /// changes no text, and walks nothing.
     pub(super) fn refresh_text_selection(&mut self) {
         let stale = match (&self.doc, &self.text_selection) {
             (Some(doc), Some(sel)) => {
-                sel.painted_generation != doc.borrow().tree.hit_cache.generation()
+                sel.painted_generation != doc.borrow().tree.hit_cache.shape_generation()
             }
             _ => false,
         };
@@ -256,7 +257,7 @@ impl RinchApp {
             sel.goal_x = None;
         }
         self.paint_text_selection();
-        self.claim_selection_for_page();
+        self.settle_selection_owner();
     }
 
     /// Start a selection at `offset` in `root` for a press `click_count`

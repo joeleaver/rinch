@@ -491,7 +491,7 @@ impl RinchApp {
         }
         if started_selection {
             // A double click or Shift+click has selected something already.
-            self.claim_selection_for_page();
+            self.settle_selection_owner();
         }
 
         if at == ClickAt::HeldPress {
