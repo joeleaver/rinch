@@ -287,6 +287,31 @@ fn media_and_device_events_come_to_every_thread_that_listens() {
         });
         assert_eq!(*lost.borrow(), ["spk-b"]);
         assert_eq!(testing::playing_on(), Some(None));
+
+        // `shutdown()` closes the pair and its remote track. The local track it
+        // was sending goes on, as do the device listeners.
+        let own = Rc::new(Cell::new(0));
+        let n = own.clone();
+        audio.on_level(move |l| {
+            if l.speaking {
+                n.set(n.get() + 1);
+            }
+        });
+        pair.until("the local track's level", || own.get() > 0);
+        rinch_rtc::shutdown();
+        assert_eq!(pair.a.state(), PeerState::Closed);
+        assert!(pair.remotes.borrow()[0].ended());
+        assert_eq!(audio.status(), media::LocalStatus::Live);
+        let (heard, own_before, changes_before) = (levels.get(), own.get(), changes.get());
+        devices.add_audio_output("spk-c");
+        assert!(
+            pump_until(
+                || own.get() > own_before + 5 && changes.get() > changes_before,
+                T
+            ),
+            "the local track and the device listener go on"
+        );
+        assert_eq!(levels.get(), heard, "no level of the closed peer's track");
         run.store(false, Ordering::Relaxed);
     });
     thread.join().unwrap();

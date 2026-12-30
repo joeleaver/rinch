@@ -116,7 +116,6 @@ impl<T> Listeners<T> {
     }
 
     fn add(&mut self, slot: Slot<T>) {
-        made_here(slot.made());
         let home = Home::current();
         let here = (self.thread, home.clone());
         let mut homes = lock(self.homes);
@@ -200,26 +199,6 @@ fn run_all<T: Clone + 'static>(
     // Both ways: a handler that cleared the output may have stopped the
     // watcher, and this may have been the last listener.
     watch_if_needed();
-}
-
-/// Drop this thread's callbacks that are shut.
-pub(super) fn sweep_shut() {
-    fn sweep<T>(list: &'static std::thread::LocalKey<RefCell<Listeners<T>>>) -> usize {
-        let gone: Vec<_> = list
-            .try_with(|l| {
-                let mut l = l.borrow_mut();
-                let gone: Vec<_> = l.slots.extract_if(.., |(_, s)| s.is_shut()).collect();
-                for (home, _) in &gone {
-                    l.forget_if_idle(home);
-                }
-                gone
-            })
-            .unwrap_or_default();
-        gone.len()
-    }
-    if sweep(&CHANGED) + sweep(&OUTPUT_LOST) > 0 {
-        watch_if_needed();
-    }
 }
 
 /// Send `f` to every place in `homes`: on the web, the one thread there is, it

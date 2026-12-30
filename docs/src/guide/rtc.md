@@ -258,18 +258,19 @@ a second.
   before `std::process::exit`.
 - A process killed outright closes nothing.
 
-**`shutdown()`** ends everything made before it on demand, on both backends and
-on every thread: peers and channels, local tracks, `on_devices_changed` and
-`on_audio_output_lost`.
+**`shutdown()`** closes every peer on demand, on both backends and on every
+thread, with its channels, senders and remote tracks.
 
 - No callback of theirs starts any more, one already queued included. One that
   another thread is running, or about to enter, at that moment may finish.
-- Every handle reads as closed or ended at once, and a pending call finishes with
-  an error (`RtcError::Closed`, or a `MediaError` for a device being opened).
+- Every handle of theirs reads as closed or ended at once, and a pending call
+  finishes with `RtcError::Closed`.
+- Local tracks go on, also those a closed peer was sending: a camera's preview
+  stays open until `stop()` or its last clone drops. So do a camera, microphone or
+  screen being opened, `on_devices_changed` and `on_audio_output_lost`.
 - It waits up to about half a second for the far ends to be told, never for
-  another interface thread, and may be called inside a callback. Another thread
-  releases its devices when it next runs its queue.
-- What is made after it works as usual.
+  another interface thread, and may be called inside a callback.
+- A peer made after it works as usual.
 
 ## Threads
 

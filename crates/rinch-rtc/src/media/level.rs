@@ -62,6 +62,17 @@ pub(crate) enum Target {
     Remote { peer: u64, key: u64 },
 }
 
+impl Target {
+    /// Whether a `shutdown()` closed the peer it hangs on. A local track hangs on
+    /// none.
+    fn is_shut(self) -> bool {
+        match self {
+            Target::Local(_) => false,
+            Target::Remote { peer, .. } => is_shut(peer),
+        }
+    }
+}
+
 /// The dBov of a mean square (`SILENCE_DBOV` for silence).
 pub(crate) fn dbov(mean_square: f64) -> f32 {
     if mean_square <= 0.0 {
@@ -148,14 +159,10 @@ pub(crate) fn forget(target: Target) {
     }
 }
 
-/// Drop this thread's listeners of the tracks that are shut.
-pub(super) fn sweep_shut() {
-    let shut = |t: &Target| match *t {
-        Target::Local(key) => is_shut(key),
-        Target::Remote { peer, .. } => is_shut(peer),
-    };
+/// Drop this thread's listeners of the remote tracks whose peers are shut.
+pub(crate) fn sweep_shut() {
     let targets: Vec<Target> = LEVELS
-        .try_with(|l| l.borrow().keys().copied().filter(shut).collect())
+        .try_with(|l| l.borrow().keys().copied().filter(|t| t.is_shut()).collect())
         .unwrap_or_default();
     for target in targets {
         forget(target);
@@ -185,7 +192,14 @@ pub(crate) fn deliver(target: Target, dbov: f32) {
     let Some((slots, level)) = taken else { return };
     let kept: Vec<Slot<AudioLevel>> = slots
         .into_iter()
-        .filter_map(|s| registry::run_slot(s, level))
+        // Asked before each: a listener may call `shutdown()`.
+        .filter_map(|s| {
+            if target.is_shut() {
+                None
+            } else {
+                registry::run_slot(s, level)
+            }
+        })
         .collect();
     let left = LEVELS.with(|l| {
         let mut l = l.borrow_mut();

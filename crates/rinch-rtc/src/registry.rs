@@ -85,8 +85,6 @@ pub(crate) enum Event {
 
 /// One registered callback and the scope that registered it.
 pub(crate) struct Slot<T> {
-    /// Its id, by which a `shutdown()` after it tells it from later ones.
-    made: u64,
     owner: Option<Owner>,
     frame: rinch_core::CallbackFrame,
     cb: Box<dyn FnMut(T)>,
@@ -95,22 +93,10 @@ pub(crate) struct Slot<T> {
 impl<T> Slot<T> {
     pub(crate) fn new(cb: Box<dyn FnMut(T)>) -> Self {
         Self {
-            made: crate::next_id(),
             owner: current_owner(),
             frame: rinch_core::CallbackFrame::current(),
             cb,
         }
-    }
-
-    #[cfg(feature = "media-core")]
-    pub(crate) fn made(&self) -> u64 {
-        self.made
-    }
-
-    /// Registered before a `shutdown()`: it never runs again.
-    #[cfg(feature = "media-core")]
-    pub(crate) fn is_shut(&self) -> bool {
-        is_shut(self.made)
     }
 
     fn is_dead(&self) -> bool {
@@ -587,7 +573,6 @@ pub(crate) fn invoke<T: 'static>(
 ) {
     let taken = with_peer(id, |e| select(e).and_then(Option::take)).flatten();
     let Some(Slot {
-        made,
         owner,
         frame,
         mut cb,
@@ -612,12 +597,7 @@ pub(crate) fn invoke<T: 'static>(
     }
     let leftover = with_peer(id, |e| match select(e) {
         Some(slot) if slot.is_none() => {
-            *slot = Some(Slot {
-                made,
-                owner,
-                frame,
-                cb,
-            });
+            *slot = Some(Slot { owner, frame, cb });
             None
         }
         _ => Some(cb),
@@ -626,16 +606,15 @@ pub(crate) fn invoke<T: 'static>(
 }
 
 /// Run a slot that lives outside a peer (a local track's `on_ended`) the way
-/// [`invoke`] runs one: dropped, not run, once its owner is gone or it is shut;
-/// otherwise run in a batch under its owner and frame and handed back, unless a
-/// `shutdown()` came meanwhile.
+/// [`invoke`] runs one: dropped, not run, once its owner is gone; otherwise
+/// run in a batch under its owner and frame and handed back. A `shutdown()` does
+/// not stop it: the caller asks, for a slot that hangs on a peer.
 #[cfg(feature = "media-core")]
 pub(crate) fn run_slot<T: 'static>(slot: Slot<T>, arg: T) -> Option<Slot<T>> {
-    if slot.is_dead() || slot.is_shut() {
+    if slot.is_dead() {
         return None;
     }
     let Slot {
-        made,
         owner,
         frame,
         mut cb,
@@ -647,12 +626,7 @@ pub(crate) fn run_slot<T: 'static>(slot: Slot<T>, arg: T) -> Option<Slot<T>> {
             None => rinch_core::batch(|| unowned(|| cb(arg))),
         }
     }
-    (!is_shut(made)).then_some(Slot {
-        made,
-        owner,
-        frame,
-        cb,
-    })
+    Some(Slot { owner, frame, cb })
 }
 
 /// Take a slot out if its owner is gone, into `dead` (dropped by the caller

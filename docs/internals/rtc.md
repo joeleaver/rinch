@@ -61,17 +61,22 @@ run there, its futures are woken there, and it is used there.
   lives in process-wide maps works from any thread: a remote track's volume,
   `set_playing`, `on_frame` and a `MediaView` of it, and a transceiver's `mid`,
   directions and `stop`.
-- **`shutdown()`** (`src/shutdown.rs`) is one number, a watermark. Peers, local
-  tracks, callback `Slot`s and async calls take their ids from one counter
-  (`next_id`), and `raise` makes every id so far *shut*. `is_shut` is asked where a
-  handle is read (`with_peer`, `local_live`, `remote`, `with_mirror`), where an
-  event is sent (`emit`), and before a callback runs (`run_slot`,
-  `RemoteSink::deliver`). So nothing queued needs recalling, and a peer being made
-  needs no case of its own. New state an app can read, or a new callback path,
-  must ask it too.
+- **`shutdown()`** (`src/shutdown.rs`) closes the peers of every thread, with what
+  hangs on one: channels, senders, transceivers, remote tracks, their callbacks and
+  pending calls. It is one number, a watermark. Peers and their async calls take
+  their ids from one counter (`next_id`), and `raise` makes every id so far *shut*.
+  `is_shut` is asked where a handle is read (`with_peer`, `remote`, `with_mirror`),
+  where an event is sent (`emit`), and before a callback runs (`with_peer` in
+  `invoke`, `level::deliver`, `RemoteSink::deliver`). So nothing queued needs
+  recalling, and a peer being made needs no case of its own. New state of a peer
+  that an app can read, or a new callback path of one, must ask it too.
+  - Not closed, because they hang on no peer: local tracks (also those a closed
+    peer was sending) with their `on_level` and `on_ended`, a camera, microphone or
+    screen being opened, and the device listeners. Never ask `is_shut` for them: an
+    app may hang up with `shutdown()` and keep its preview.
   - The rest only lets go, in this order: calls waiting in `or_shut` are woken,
     `sweep` is queued on every interface thread (`HostThread::run_on_all`, also for
-    a main thread to come) and every worker loop that made something
+    a main thread to come) and every worker loop that made a peer
     (`shutdown::workers`), the worker closes the peers that are shut, and the
     caller sweeps. It waits only for the worker.
   - Made while it runs: a loop or a waiting call is listed first and asks
@@ -131,7 +136,7 @@ Pins: `tests/it/interface_threads_3903.rs`.
     Every forwarded `Close` carries a completion signal. Without that,
     `close(); exit()` died before the close was sent.
   - `rinch_rtc::shutdown()` does the same on demand, and has every thread drop
-    what it holds (above, "Which thread answers").
+    its closed peers (above, "Which thread answers").
   - The `atexit` handler touches only the watermark, the worker channel and the audio
     output's thread (its device is closed, waiting at most 200 ms), never the
     (thread-local) registry.

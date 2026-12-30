@@ -1,18 +1,21 @@
-//! [`shutdown`]: end everything made before it, on every thread.
+//! [`shutdown`]: close every peer made before it, on every thread.
 //!
-//! Everything it ends has an id from one counter ([`next_id`]): peers, local
-//! tracks, callbacks ([`Slot`](crate::registry::Slot)) and async calls. So
-//! "made before the call" is one number, [`BELOW`]. Raising it is the shutdown:
-//! from then on, on every thread, whatever is below it reads as closed and no
-//! callback of it starts ([`is_shut`], asked where a handle is read and where a
-//! callback is about to run). What was queued before finds the same answer, so
+//! Peers and their async calls have ids from one counter ([`next_id`]), and what
+//! hangs on a peer (channels, senders, remote tracks, their callbacks) knows its
+//! peer's. So "made before the call" is one number, [`BELOW`]. Raising it is the
+//! shutdown: from then on, on every thread, a peer below it reads as closed and
+//! no callback of it starts ([`is_shut`], asked where a handle is read and where
+//! a callback is about to run). What was queued before finds the same answer, so
 //! nothing has to be recalled, and a peer that is just being made needs no case
 //! of its own.
 //!
+//! Local tracks and device listeners hang on no peer, and are never asked for: a
+//! camera's preview outlives the calls it was sent in.
+//!
 //! The rest lets go of what is held, and nothing about the promise waits for
 //! it: pending calls are woken ([`or_shut`]), the worker closes the peers and
-//! tells the far ends, and each thread drops its own entries, callbacks and
-//! devices ([`sweep`]), which are `!Send`.
+//! tells the far ends, and each thread drops its own entries and callbacks
+//! ([`sweep`]), which are `!Send`.
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -32,12 +35,13 @@ fn waiting() -> MutexGuard<'static, Option<HashMap<u64, Waker>>> {
     WAITING.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Whether what has this id was made before a [`shutdown`].
+/// Whether the peer, or the call on one, with this id was made before a
+/// [`shutdown`].
 pub(crate) fn is_shut(id: u64) -> bool {
     id < BELOW.load(Ordering::Acquire)
 }
 
-/// From here on everything made so far is shut. All that process exit does of
+/// From here on every peer made so far is shut. All that process exit does of
 /// this module: it touches no lock, no queue and no thread-local.
 pub(crate) fn raise() {
     BELOW.fetch_max(next_id(), Ordering::AcqRel);
@@ -51,24 +55,27 @@ pub(crate) fn raise() {
 /// `std::process::exit` on Windows, or whenever the program is about to stop
 /// without returning from `main`.
 ///
-/// It ends everything made before the call, on whatever thread and in whatever
-/// state, silently:
+/// It closes the peers made before the call, on whatever thread and in whatever
+/// state, silently, with everything that hangs on one: data channels, senders,
+/// transceivers and remote tracks.
 ///
-/// - **No callback starts any more:** not of a peer, a channel or a track, nor
-///   an `on_devices_changed` or `on_audio_output_lost`, those already queued on
-///   their thread included. One that another thread is running, or just about to
+/// - **No callback of theirs starts any more**, those already queued on their
+///   thread included. One that another thread is running, or just about to
 ///   enter, as this is called may finish, also after it has returned.
-/// - **Every handle reads as closed or ended** at once, local tracks included,
-///   and does nothing.
+/// - **Every handle reads as closed or ended** at once.
 /// - **Every pending call of theirs finishes**, with
-///   [`RtcError::Closed`](crate::RtcError::Closed) or, for a camera, microphone or
-///   screen being opened, a `MediaError`.
+///   [`RtcError::Closed`](crate::RtcError::Closed).
+///
+/// What hangs on no peer goes on: local tracks, also those a closed peer was
+/// sending (a camera's preview stays open; `LocalTrack::stop` ends it), their
+/// callbacks, a camera, microphone or screen being opened, and the listeners for
+/// device changes and a lost audio output.
 ///
 /// It waits for no other interface thread, and may be called inside a callback.
-/// So another thread lets go of its callbacks and devices (a camera stays on)
-/// only when it next runs its queued callbacks.
+/// So another thread lets go of its callbacks only when it next runs its queued
+/// ones.
 ///
-/// What is made after the call works as usual.
+/// A peer made after the call works as usual.
 pub fn shutdown() {
     raise();
     // After the raise: a call that is not in here yet looks again once it is.
@@ -90,7 +97,7 @@ pub fn shutdown() {
 fn sweep() {
     crate::registry::sweep_shut();
     #[cfg(feature = "media-core")]
-    crate::media::sweep_shut();
+    crate::media::level::sweep_shut();
 }
 
 /// `fut`, or `None` once a [`shutdown`] has ended call `id`, whatever `fut` waits
@@ -126,14 +133,13 @@ pub(crate) async fn or_shut<T>(id: u64, fut: impl Future<Output = T>) -> Option<
     .await
 }
 
-/// Something with this id is being made on this thread, which must sweep when it
-/// is shut.
+/// Peer `id` is being made on this thread, which must sweep when it is shut.
 pub(crate) fn made_here(#[cfg_attr(target_arch = "wasm32", allow(unused_variables))] id: u64) {
     #[cfg(not(target_arch = "wasm32"))]
     workers::made_here(id);
 }
 
-/// The `rinch::worker` loops that have made something. The interface threads
+/// The `rinch::worker` loops that have made a peer. The interface threads
 /// rinch-core knows itself.
 #[cfg(not(target_arch = "wasm32"))]
 mod workers {
