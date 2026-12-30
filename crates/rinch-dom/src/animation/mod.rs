@@ -11,6 +11,7 @@ mod stop_values;
 mod svg_stop_values;
 mod tick;
 pub mod types;
+mod visibility;
 pub mod visible;
 
 pub use tick::tick_animations;

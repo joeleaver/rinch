@@ -965,6 +965,12 @@ the animation runs on, and its other properties still move. A transition wins
 over both, unless an animation has a value for the property: that hides the
 transition, and the `!important` value then shows.
 
+`visibility` has no values in between. In a transition and between two
+keyframes, if either end is `visible` the element is `visible` until the very
+end (or from the very start): `to { visibility: hidden }` hides it when the
+animation finishes, not half way. Children that do not declare their own
+`visibility` follow, and a hidden element takes no clicks and no focus.
+
 A length and a percentage interpolate with each other (as a `calc()`). A
 keyword against a length does not: `auto`, `max-width: none`, a gap's `normal`
 or a sizing keyword such as `min-content` changes at once, with no transition,

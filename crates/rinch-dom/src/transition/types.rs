@@ -343,6 +343,13 @@ pub struct ActiveTransition {
     /// The declared **delay** is not scaled by it unless the delay is negative;
     /// see [`ActiveTransition::reversing`].
     pub reversing_shortening_factor: f64,
+    /// The value the element shows once this is over, where that is not
+    /// [`Self::to`]: what it inherits from an animation above it. A sample
+    /// neither starts nor turns a transition (css-transitions-1 §3), so the
+    /// two can part (#3971). Written by each cascade and hand-down that
+    /// brings the element a sample, and cleared by one that brings it a
+    /// value of the rules.
+    pub ends_at: Option<AnimatableValue>,
 }
 
 impl ActiveTransition {
@@ -369,6 +376,7 @@ impl ActiveTransition {
             duration_ms: spec.duration_ms,
             delay_ms: spec.delay_ms,
             reversing_shortening_factor: 1.0,
+            ends_at: None,
         }
     }
 
@@ -416,6 +424,7 @@ impl ActiveTransition {
                 spec.delay_ms
             },
             reversing_shortening_factor: factor,
+            ends_at: None,
         }
     }
 
@@ -439,8 +448,19 @@ impl ActiveTransition {
         self.timing.apply(raw_t)
     }
 
-    /// Compute the current interpolated value.
+    /// What the element shows once this is over.
+    pub fn end_value(&self) -> &AnimatableValue {
+        self.ends_at.as_ref().unwrap_or(&self.to)
+    }
+
+    /// Compute the current interpolated value, or [`Self::end_value`] once
+    /// it is over.
     pub fn value_at(&self, current_time_ms: f64) -> Option<AnimatableValue> {
+        if let Some(end) = &self.ends_at
+            && self.is_complete(current_time_ms)
+        {
+            return Some(end.clone());
+        }
         let elapsed = current_time_ms - self.start_time_ms;
 
         // Still in delay period: a transition fills backwards, sampling its

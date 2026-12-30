@@ -444,23 +444,24 @@ fn an_important_hidden_beats_a_more_specific_normal_inherit() {
     );
 }
 
-/// The walk leaves a descendant running its own `visibility` transition alone:
-/// that node's value is its transition's. Constructed — a transition on an
-/// inheriting node running under a live ancestor transition is otherwise
-/// reached only through a reopen race — so this fixture is the sole witness of
-/// the `own_transition` clause.
+/// The walk leaves a descendant whose own `visibility` transition is already
+/// heading for the value handed down alone: that node's value is its
+/// transition's, here a show that waits out its delay. Constructed, so this
+/// fixture is the sole witness of it. (One heading elsewhere turns, #3971.)
 #[test]
 fn the_walk_does_not_overwrite_a_descendants_own_transition() {
     let (mut doc, root, child, ..) = mounted("root delayed");
+    doc.set_attribute(child, "style", "transition: visibility 0s linear 300ms");
     doc.set_attribute(root, "class", "root delayed shut");
     doc.resolve_layout(801.0, 600.0);
     let start = start_of(&doc, root, TransitionProperty::Visibility);
 
-    // Give the child a running hide of its own, currently reading `hidden`.
+    // Give the child a show of its own, still in its delay: `hidden`.
     let mut own =
         doc.tree.animations.active_transitions[&root.0][&TransitionProperty::Visibility].clone();
     own.from = AnimatableValue::Visibility(VisibilityValue::Hidden);
-    own.to = AnimatableValue::Visibility(VisibilityValue::Hidden);
+    own.to = AnimatableValue::Visibility(VisibilityValue::Visible);
+    own.start_time_ms = start + 100.0;
     own.reversing_adjusted_start_value = own.from.clone();
     doc.tree
         .animations

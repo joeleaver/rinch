@@ -9,7 +9,7 @@ use style::computed_value_flags::ComputedValueFlags;
 use style::properties::ComputedValues;
 use style::rule_tree::StrongRuleNode;
 
-use super::animated_cascade::BaseStyle;
+use super::animated_cascade::{BaseStyle, BeforeChange};
 use super::cascade_sharing::{CascadeKey, shareable};
 
 use crate::RinchDocument;
@@ -52,6 +52,7 @@ impl RinchDocument {
 
         // The rule node: the one the last match built (`reuse`, above),
         // or a fresh match.
+        let recascaded = reuse.is_some();
         let (rule_node, cascade_input_flags) = match reuse {
             Some(kept) => {
                 self.tree
@@ -266,7 +267,23 @@ impl RinchDocument {
                 .animations
                 .before_change
                 .entry(node_id)
-                .or_insert_with(|| before.map(|b| b.style));
+                .or_insert_with(|| before.as_deref().map(BeforeChange::from));
+        }
+        if !self.tree.animations.before_change.is_empty() {
+            // A match that found the rules there were changes nothing.
+            let by_the_same_rules = recascaded || {
+                let node = &self.tree.nodes[node_id];
+                let data = node.stylo_element_data.borrow();
+                let old = match &before {
+                    Some(b) => Some(&b.style),
+                    None => data.as_ref().and_then(|d| d.styles.get_primary()),
+                };
+                let new = node.base_style.as_ref().map_or(&computed, |b| &b.style);
+                old.is_some_and(|old| old.rules == new.rules)
+            };
+            if by_the_same_rules {
+                self.tree.animations.recascaded.insert(node_id);
+            }
         }
 
         // Store the computed style in the node's ElementData

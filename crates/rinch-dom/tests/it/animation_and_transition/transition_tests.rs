@@ -158,6 +158,7 @@ fn test_active_transition_value_at() {
         delay_ms: 0.0,
         reversing_adjusted_start_value: AnimatableValue::Float(0.0),
         reversing_shortening_factor: 1.0,
+        ends_at: None,
     };
 
     // Before start (during delay or before)
@@ -191,6 +192,7 @@ fn test_active_transition_with_delay() {
         delay_ms: 200.0,
         reversing_adjusted_start_value: AnimatableValue::Float(0.0),
         reversing_shortening_factor: 1.0,
+        ends_at: None,
     };
 
     // During delay — should be at from value
@@ -228,6 +230,7 @@ fn test_active_transition_is_complete() {
         delay_ms: 0.0,
         reversing_adjusted_start_value: AnimatableValue::Float(0.0),
         reversing_shortening_factor: 1.0,
+        ends_at: None,
     };
 
     assert!(!t.is_complete(1000.0));
