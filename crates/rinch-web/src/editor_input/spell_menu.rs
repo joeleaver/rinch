@@ -32,6 +32,7 @@ use super::*;
 use crate::WebDocument;
 use crate::event_delegation::clipboard::{can_read_system_text, read_system_text};
 use rinch::text_menu::{self as menu, TextEditAction, TextMenuPanel, TextMenuRow, TextSpelling};
+use rinch_core::dom::{CaretAffinity, DomLayout};
 use rinch_core::dom::{DomContent, DomTree, NodeId};
 use rinch_editor_core::serialize::slice_to_text;
 
@@ -77,8 +78,7 @@ pub(super) fn select_word_for_menu(
 ) -> bool {
     let on_word = handle
         .misspelling_at(pos)
-        .and_then(|m| text_range(handle, doc, m.from, m.to))
-        .is_some_and(|word| covers(&word, at));
+        .is_some_and(|m| covers(handle, doc, container_nid, (m.from, m.to), at));
     if !on_word {
         return false;
     }
@@ -89,15 +89,70 @@ pub(super) fn select_word_for_menu(
     true
 }
 
-/// Whether a box of `range` (a wrapped word has one per line) covers the
-/// viewport point.
-fn covers(range: &web_sys::Range, (x, y): (f32, f32)) -> bool {
+/// Whether the text from `from` to `to` covers the viewport point: across, a box
+/// of its own (a wrapped word has one per line); up and down, the whole line box
+/// that box is on, leading included, as on the desktop. A `Range`'s rects alone
+/// are the glyphs' content area.
+fn covers(
+    handle: &EditorHandle,
+    doc: &web_sys::Document,
+    container_nid: u64,
+    (from, to): (Pos, Pos),
+    (x, y): (f32, f32),
+) -> bool {
     let (x, y) = (f64::from(x), f64::from(y));
-    range.get_client_rects().is_some_and(|rects| {
-        (0..rects.length())
-            .filter_map(|i| rects.item(i))
-            .any(|r| r.left() <= x && x < r.right() && r.top() <= y && y < r.bottom())
-    })
+    let Some(rects) = text_range(handle, doc, from, to).and_then(|r| r.get_client_rects()) else {
+        return false;
+    };
+    let mut lines = None;
+    (0..rects.length())
+        .filter_map(|i| rects.item(i))
+        .filter(|r| r.left() <= x && x < r.right())
+        .any(|r| {
+            let middle = r.top() + r.height() / 2.0;
+            let (top, bottom) = lines
+                .get_or_insert_with(|| line_boxes(handle, container_nid, from, to))
+                .iter()
+                .filter(|(top, bottom)| *top <= middle && middle < *bottom)
+                .fold((r.top(), r.bottom()), |(t, b), (top, bottom)| {
+                    (t.min(*top), b.max(*bottom))
+                });
+            top <= y && y < bottom
+        })
+}
+
+/// The line boxes `(top, bottom)`, in viewport coordinates, of the lines the
+/// characters from `from` to `to`, inside one textblock, are on
+/// ([`DomLayout::query_line_boxes`]).
+fn line_boxes(handle: &EditorHandle, container_nid: u64, from: Pos, to: Pos) -> Vec<(f64, f64)> {
+    let carets: Vec<(u64, usize)> = (from.0..to.0)
+        .filter_map(|p| handle.caret_address(Pos(p)))
+        .collect();
+    let Some(&(block, _)) = carets.first() else {
+        return Vec::new();
+    };
+    let asked: Vec<(usize, CaretAffinity)> = carets
+        .iter()
+        .map(|&(_, byte)| (byte, CaretAffinity::Downstream))
+        .collect();
+    let measured = (|| {
+        let container = node_by_nid(container_nid)?;
+        let web_doc = crate::roots::web_doc(crate::root_doc_of(Some(&container))?)?;
+        let el = node_by_nid(block)?.dyn_into::<web_sys::Element>().ok()?;
+        let block_top = el.get_bounding_client_rect().top();
+        let boxes = web_doc.try_borrow().ok()?.query_line_boxes(block, &asked);
+        Some(
+            boxes
+                .into_iter()
+                .flatten()
+                .map(|(top, height)| {
+                    let top = block_top + f64::from(top);
+                    (top, top + f64::from(height))
+                })
+                .collect(),
+        )
+    })();
+    measured.unwrap_or_default()
 }
 
 /// Whether `selection` is exactly the text `word`. What a collaborator's edit
