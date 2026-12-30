@@ -26,7 +26,7 @@ impl Transaction {
             .doc
             .resolve(Pos(from))
             .map_err(|e| StepError::new(e.to_string()))?;
-        let marks = match &self.stored_marks {
+        let mut marks = match &self.stored_marks {
             Some(stored) => stored.clone(),
             None if from == to => r.marks(),
             None => {
@@ -46,6 +46,12 @@ impl Transaction {
                 across.unwrap_or_else(|| r.marks())
             }
         };
+        // Marks stored elsewhere, or set by hand, stay out of a block that
+        // takes none of them.
+        let parent = r.parent();
+        if parent.is_textblock() {
+            marks.retain(|m| parent.node_type().allows_mark_type(&m.typ));
+        }
         self.with_table_repair(from, to, false, Some(r), |tr, spot| {
             tr.insert_text_inner(from, to, text, marks, spot)
         })?;

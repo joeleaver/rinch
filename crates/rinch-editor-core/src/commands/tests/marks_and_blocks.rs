@@ -1,6 +1,8 @@
 //! Marks, block types, wrapping, links and the toolbar queries.
 
 use super::*;
+use crate::command::Command;
+use crate::model::Mark;
 
 #[test]
 fn select_all_spans_the_document() {
@@ -134,4 +136,64 @@ fn toolbar_queries_read_state() {
         current_block_type(&listed).map(|t| t.name().to_string()),
         Some("paragraph".to_string())
     );
+}
+
+/// A code block allows no marks: every mark command asks that before it applies
+/// (#3010).
+#[test]
+fn mark_commands_ask_the_parent_whether_it_allows_the_mark() {
+    let s = Rc::new(Schema::starter_kit());
+    let code = s
+        .branch("code_block", Fragment::from_node(s.text("ab").unwrap()))
+        .unwrap();
+    // code_block "ab" at 0..4, paragraph "cd" at 4..8.
+    let doc = s
+        .branch("doc", Fragment::from_children(vec![code, p_of(&s, "cd")]))
+        .unwrap();
+    let in_code = state_of(doc, s, 2);
+    let mut within_code = in_code.clone();
+    within_code.selection = Selection::text(Pos(1), Pos(3));
+    let mut mixed = in_code.clone();
+    mixed.selection = Selection::text(Pos(1), Pos(7));
+
+    let toggles = [
+        ("toggleBold", "bold"),
+        ("toggleItalic", "italic"),
+        ("toggleUnderline", "underline"),
+        ("toggleStrike", "strike"),
+        ("toggleCode", "code"),
+        ("toggleSubscript", "subscript"),
+        ("toggleSuperscript", "superscript"),
+        ("toggleHighlight", "highlight"),
+    ];
+    let mut commands: Vec<(Command, &str)> = toggles
+        .iter()
+        .map(|&(name, mark)| (in_code.command(name).unwrap(), mark))
+        .collect();
+    commands.push((toggle_link("https://x.test".into()), "link"));
+
+    for (cmd, mark) in &commands {
+        let mt = in_code.schema().mark_type(mark).unwrap().clone();
+        for state in [&in_code, &within_code] {
+            assert!(!state.command_applies(cmd), "{mark} in a code block");
+            assert!(state.run_command(cmd).is_none(), "{mark} dispatched");
+        }
+        // Stored by hand or through the transaction, it neither shows as active
+        // nor reaches the text typed there.
+        let mut tr = in_code.tr();
+        tr.add_stored_mark(Mark::simple(mt.clone()));
+        assert!(!tr.stored_marks_set(), "{mark} stored");
+        tr.set_stored_marks(Some(vec![Mark::simple(mt.clone())]));
+        let stored = in_code.apply(tr);
+        assert!(!is_mark_active(&stored, &mt), "{mark} active");
+        let mut tr = stored.tr();
+        tr.insert_text("X").unwrap();
+        assert!(!doc_has_mark(&stored.apply(tr).doc, mark), "{mark} typed");
+
+        // A link needs a range; the rest mark only the paragraph of a mix.
+        let marked = mixed.run_command(cmd).expect("the paragraph allows it");
+        assert!(!range_has_mark(&marked.doc, 1, 3, &mt), "{mark} on code");
+        assert!(range_has_mark(&marked.doc, 5, 7, &mt), "{mark} on text");
+        assert!(is_mark_active(&marked, &mt));
+    }
 }

@@ -125,6 +125,11 @@ Command names are case-sensitive. The full catalogue:
 | **Deleting** | `deleteSelection`, `deleteCharBackward`, `deleteCharForward`, `deleteWordBackward`, `deleteWordForward` |
 | **History** | `undo`, `redo` |
 
+A mark command (and `toggle_link`) refuses where no block in the selection allows
+the mark, as in a code block: it returns `false`, `can_run` says so, and
+`is_mark_active` is `false` at a caret there. Over a code block and a paragraph
+together, only the paragraph is marked.
+
 `addRowBefore` and `addRowAfter` shape the new row like the row beside it (the row
 below for `addRowBefore`, the row above for `addRowAfter`): under a cell two columns
 wide the new row has a cell two columns wide, and a cell that spans across the new

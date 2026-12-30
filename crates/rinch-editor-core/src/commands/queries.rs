@@ -35,9 +35,41 @@ pub fn range_has_mark(doc: &Node, from: usize, to: usize, mark_type: &MarkType) 
     found
 }
 
+/// Whether `mark_type` can be applied to the selection (PM's `markApplies`):
+/// some textblock a range touches, or the cursor's own, allows it. A mark
+/// command refuses where this is false.
+pub(super) fn mark_applies(state: &EditorState, mark_type: &MarkType) -> bool {
+    let allows = |n: &Node| n.is_textblock() && n.node_type().allows_mark_type(mark_type);
+    if state.selection.is_empty() {
+        return state
+            .doc
+            .resolve(state.selection.head())
+            .is_ok_and(|r| allows(r.parent()));
+    }
+    let any_in = |node: &Node, from: usize, to: usize| {
+        let mut found = false;
+        node.nodes_between(from, to, &mut |n, _pos, _parent| {
+            found |= allows(n);
+            !found
+        });
+        found
+    };
+    // A cell selection reads each cell as its own node, as `ranges_have_mark`
+    // does.
+    if let crate::selection::Selection::Cell(c) = &state.selection {
+        return crate::tables::selected_cells(&state.doc, c.anchor_cell.0, c.head_cell.0)
+            .iter()
+            .any(|(_, cell)| any_in(cell, 0, cell.content_size()));
+    }
+    sel_ranges(state)
+        .into_iter()
+        .any(|(from, to)| any_in(&state.doc, from, to))
+}
+
 /// Whether `mark_type` is active for the current selection — for a collapsed cursor,
 /// whether it is in the stored/inherited marks; for a range, whether the range has
-/// the mark. Drives a toolbar button's "on" state.
+/// the mark. Drives a toolbar button's "on" state. A cursor where the mark cannot
+/// apply (a code block) has none active, whatever is stored.
 pub fn is_mark_active(state: &EditorState, mark_type: &MarkType) -> bool {
     let sel = &state.selection;
     if sel.is_empty() {
@@ -45,7 +77,7 @@ pub fn is_mark_active(state: &EditorState, mark_type: &MarkType) -> bool {
             .stored_marks
             .clone()
             .unwrap_or_else(|| marks_at(state, sel.from().0));
-        marks.iter().any(|m| &m.typ == mark_type)
+        marks.iter().any(|m| &m.typ == mark_type) && mark_applies(state, mark_type)
     } else {
         ranges_have_mark(state, mark_type)
     }

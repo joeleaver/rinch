@@ -4,7 +4,7 @@ use crate::command::Command;
 use crate::model::{Attrs, Mark, MarkType, Node};
 use crate::state::Transaction;
 
-use super::queries::{ranges_have_mark, sel_ranges};
+use super::queries::{mark_applies, ranges_have_mark, sel_ranges};
 use super::{command_tr, marks_at};
 
 // ===================================================================
@@ -15,9 +15,14 @@ use super::{command_tr, marks_at};
 /// subscript, superscript, highlight. For a collapsed cursor this flips the stored
 /// marks (the "click bold then type" path); for a range it adds or removes the
 /// mark across it (remove if the range already has it anywhere — PM's toggle).
+/// Refused where no textblock in the selection allows the mark (a code block);
+/// over a mix, only the blocks that allow it are marked.
 pub fn toggle_mark(mark_type: &'static str) -> Command {
     command_tr(move |state| {
         let mt = state.schema().mark_type(mark_type)?.clone();
+        if !mark_applies(state, &mt) {
+            return None;
+        }
         let sel = &state.selection;
         let mut tr = state.tr();
         if sel.is_empty() {
@@ -53,7 +58,7 @@ pub fn toggle_link(href: String) -> Command {
     command_tr(move |state| {
         let mt = state.schema().mark_type("link")?.clone();
         let sel = &state.selection;
-        if sel.is_empty() {
+        if sel.is_empty() || !mark_applies(state, &mt) {
             return None;
         }
         let mut tr = state.tr();

@@ -180,6 +180,13 @@ impl NodeType {
         self.is_block() && self.0.content_match.accepts("text")
     }
 
+    /// Whether content in a node of this type may carry `mark` (PM's
+    /// `allowsMarkType`): the one question every place that offers, stores or
+    /// types a mark asks of the parent.
+    pub(crate) fn allows_mark_type(&self, mark: &MarkType) -> bool {
+        self.spec().marks.allows(mark.name())
+    }
+
     /// Fill defaults and validate required attributes for this node type, given a
     /// (possibly partial) `provided` attribute set. See `compute_attrs`. Used by
     /// serialization (M3) and, in M4, by `Step::apply`.
