@@ -20,17 +20,16 @@ use rinch_core::Signal;
 use rinch_core::worker_loop::WorkerLoop;
 use rinch_rtc::{
     Channel, ChannelOptions, ChannelState, Description, Gathering, Peer, PeerState, Reliability,
-    RtcConfig, SendError,
+    RtcConfig, RtcError, SendError,
 };
 
-/// Run `f` on a new interface thread, to its end and the thread's.
-fn on_an_interface_thread<R: Send + 'static>(f: impl FnOnce() -> R + Send + 'static) -> R {
+fn interface_thread<R: Send + 'static>(
+    f: impl FnOnce() -> R + Send + 'static,
+) -> std::thread::JoinHandle<R> {
     std::thread::spawn(|| {
         rinch_core::mark_host_thread();
         f()
     })
-    .join()
-    .unwrap()
 }
 
 /// Every candidate inside the descriptions.
@@ -54,10 +53,14 @@ async fn negotiate(a: &Peer, b: &Peer) {
     a.set_remote_description(answer).await.unwrap();
 }
 
+/// And `shutdown()` from the main thread ends what the second one has, without
+/// a callback.
 #[test]
 fn a_loopback_pair_on_a_second_interface_thread() {
     let _main = init();
-    on_an_interface_thread(|| {
+    let (ready, is_ready) = mpsc::channel::<()>();
+    let (shut, is_shut) = mpsc::channel::<()>();
+    let thread = interface_thread(move || {
         let here = std::thread::current().id();
         let (a, b) = (peer(), peer());
         let (to, from) = (chat(&a), chat(&b));
@@ -80,8 +83,54 @@ fn a_loopback_pair_on_a_second_interface_thread() {
         assert!(pump_until(|| a.state() == PeerState::Closed, T));
         assert!(ran_on.borrow().len() >= 3, "states and a message");
         assert!(ran_on.borrow().iter().all(|id| *id == here));
+
+        // An open pair, and a peer with an offer asked for and not awaited yet.
+        let (a, b, waiting) = (peer(), peer(), peer());
+        let (to, from) = (chat(&a), chat(&b));
+        let _chat = chat(&waiting);
+        drive(negotiate(&a, &b), T);
+        assert!(pump_until(
+            || to.state() == ChannelState::Open && from.state() == ChannelState::Open,
+            T
+        ));
+        let ran = Rc::new(Cell::new(0));
+        for p in [&a, &b, &waiting] {
+            let n = ran.clone();
+            p.on_connection_state(move |_| n.set(n.get() + 1));
+        }
+        for c in [&to, &from] {
+            let n = ran.clone();
+            c.on_close(move || n.set(n.get() + 1));
+            let n = ran.clone();
+            c.on_message(move |_| n.set(n.get() + 1));
+        }
+        to.send("queued, and never read").unwrap();
+        let offer = waiting.create_offer();
+        ready.send(()).unwrap();
+        is_shut.recv_timeout(T).unwrap();
+
+        // Before this thread has run anything of its queue.
+        for p in [&a, &b, &waiting] {
+            assert_eq!(p.state(), PeerState::Closed);
+        }
+        assert_eq!(to.state(), ChannelState::Closed);
+        assert_eq!(from.send("x"), Err(SendError::NotOpen));
+        assert_eq!(drive(offer, T).unwrap_err(), RtcError::Closed);
+        let _ = pump_until(|| false, Duration::from_millis(200));
+        assert_eq!(ran.get(), 0, "no callback after shutdown()");
+        // One made after it is a new peer.
+        let after = peer();
+        assert_eq!(after.state(), PeerState::New);
+        let _chat = chat(&after);
+        drive(after.create_offer(), T).unwrap();
     });
-    assert_eq!(main_queue_len(), 0, "nothing went to the main thread");
+    let was_ready = is_ready.recv_timeout(T);
+    if was_ready.is_ok() {
+        assert_eq!(main_queue_len(), 0, "nothing went to the main thread");
+        rinch_rtc::shutdown();
+        shut.send(()).unwrap();
+    }
+    thread.join().unwrap();
 }
 
 #[test]
@@ -201,7 +250,7 @@ fn media_and_device_events_come_to_every_thread_that_listens() {
     media::on_audio_output_lost(move |id| l.borrow_mut().push(id));
 
     let devices = fake.clone();
-    on_an_interface_thread(move || {
+    let thread = interface_thread(move || {
         let (audio, writer) = media::LocalTrack::audio_source(media::AudioSourceOptions {
             sample_rate: 48_000,
             channels: 1,
@@ -240,6 +289,7 @@ fn media_and_device_events_come_to_every_thread_that_listens() {
         assert_eq!(testing::playing_on(), Some(None));
         run.store(false, Ordering::Relaxed);
     });
+    thread.join().unwrap();
 
     // The main thread's listener heard of it too, on the main thread.
     assert!(pump_until(|| !main_lost.borrow().is_empty(), T));

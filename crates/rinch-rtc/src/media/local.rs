@@ -104,9 +104,27 @@ fn new_local(kind: MediaKind) -> LocalTrack {
             },
         )
     });
+    made_here(key);
     LocalTrack {
         inner: Rc::new(LocalInner { key }),
     }
+}
+
+/// What a device's call answers when a `shutdown()` ended it.
+fn shut_error() -> MediaError {
+    MediaError::Backend("rinch_rtc::shutdown() ended it".into())
+}
+
+/// `track` once its device has opened. Dropped with the track when a `shutdown()`
+/// comes first: a device that opens after that is closed again.
+async fn opened_unless_shut(
+    track: LocalTrack,
+    opened: impl Future<Output = Result<(), MediaError>>,
+) -> Result<LocalTrack, MediaError> {
+    or_shut(track.key(), opened)
+        .await
+        .unwrap_or_else(|| Err(shut_error()))?;
+    Ok(track)
 }
 
 impl LocalTrack {
@@ -119,10 +137,7 @@ impl LocalTrack {
     pub fn camera(options: CameraOptions) -> impl Future<Output = Result<LocalTrack, MediaError>> {
         let track = new_local(MediaKind::Video);
         let opened = backend::open_camera(track.key(), options);
-        async move {
-            opened.await?;
-            Ok(track)
-        }
+        opened_unless_shut(track, opened)
     }
 
     /// Share a screen or a window: the system's picker opens, and the track
@@ -150,10 +165,7 @@ impl LocalTrack {
     pub fn screen(options: ScreenOptions) -> impl Future<Output = Result<LocalTrack, MediaError>> {
         let track = new_local(MediaKind::Video);
         let opened = backend::open_screen(track.key(), options);
-        async move {
-            opened.await?;
-            Ok(track)
-        }
+        opened_unless_shut(track, opened)
     }
 
     /// Whether [`screen`](Self::screen) can open a picker here, asked
@@ -177,10 +189,7 @@ impl LocalTrack {
     ) -> impl Future<Output = Result<LocalTrack, MediaError>> {
         let track = new_local(MediaKind::Audio);
         let opened = backend::open_microphone(track.key(), options);
-        async move {
-            opened.await?;
-            Ok(track)
-        }
+        opened_unless_shut(track, opened)
     }
 
     /// A video track the app feeds: a game view, a test pattern, a
@@ -254,9 +263,7 @@ impl LocalTrack {
 
     /// Whether the track has ended (stopped, or its device went away).
     pub fn ended(&self) -> bool {
-        LOCALS
-            .with(|l| l.borrow().get(&self.key()).map(|e| e.ended))
-            .unwrap_or(true)
+        !local_live(self.key())
     }
 
     /// End the track: the device is released, and every sender carrying it
@@ -287,7 +294,11 @@ impl LocalTrack {
         &self,
         processing: AudioProcessing,
     ) -> impl Future<Output = Result<(), MediaError>> + 'static {
-        backend::set_audio_processing(self.key(), processing)
+        let set = or_shut(
+            next_id(),
+            backend::set_audio_processing(self.key(), processing),
+        );
+        async move { set.await.unwrap_or_else(|| Err(shut_error())) }
     }
 
     /// A microphone's processing as last asked for; `None` for any other
@@ -325,21 +336,32 @@ pub(crate) fn local_id(key: u64) -> String {
         .unwrap_or_else(|| format!("rinch-{key}"))
 }
 
-/// Whether local track `key` has a handle and has not ended.
+/// Whether local track `key` has a handle, has not ended and is not shut (a
+/// device that opens for one that is not live is closed again).
 pub(crate) fn local_live(key: u64) -> bool {
-    LOCALS
-        .try_with(|l| l.borrow().get(&key).is_some_and(|e| !e.ended))
-        .unwrap_or(false)
+    !is_shut(key)
+        && LOCALS
+            .try_with(|l| l.borrow().get(&key).is_some_and(|e| !e.ended))
+            .unwrap_or(false)
 }
 
-/// Whether local track `key` still has a handle (a device that opened
-/// after its track was dropped is closed again).
-#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
-pub(crate) fn local_alive(key: u64) -> bool {
-    LOCALS.with(|l| l.borrow().contains_key(&key))
+/// End this thread's tracks that are shut: their devices close.
+pub(super) fn sweep_shut() {
+    let keys: Vec<u64> = LOCALS
+        .try_with(|l| {
+            let l = l.borrow();
+            let open = l.iter().filter(|(key, e)| !e.ended && is_shut(**key));
+            open.map(|(key, _)| *key).collect()
+        })
+        .unwrap_or_default();
+    for key in keys {
+        backend::stop_local(key);
+        local_ended(key);
+    }
 }
 
-/// Mark a local track ended and fire its `on_ended`, once.
+/// Mark a local track ended and fire its `on_ended`, once; not that of one that
+/// is shut.
 pub(crate) fn local_ended(key: u64) {
     level::forget(level::Target::Local(key));
     let slot = LOCALS.with(|l| {
@@ -355,7 +377,9 @@ pub(crate) fn local_ended(key: u64) {
             }
         })
     });
-    if let Some(slot) = slot {
+    if let Some(slot) = slot
+        && !is_shut(key)
+    {
         let back = registry::run_slot(slot, ());
         drop(back);
     }

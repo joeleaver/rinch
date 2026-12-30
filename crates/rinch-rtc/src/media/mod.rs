@@ -49,12 +49,20 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::registry::{self, Slot, with_peer};
+use crate::shutdown::{is_shut, made_here, or_shut};
 use crate::{Peer, RtcError, next_id};
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use crate::native_media as backend;
 #[cfg(target_arch = "wasm32")]
 pub(crate) use crate::wasm_media as backend;
+
+/// End this thread's tracks and listeners that are shut, silently.
+pub(crate) fn sweep_shut() {
+    local::sweep_shut();
+    level::sweep_shut();
+    devices::sweep_shut();
+}
 
 // ------------------------------------------------------------------ types
 
@@ -268,6 +276,8 @@ pub(crate) struct VideoSlot {
     pub(crate) seq: AtomicU64,
     /// Set when the track ends (stopped or dropped).
     pub(crate) ended: Arc<AtomicBool>,
+    /// Its id, for `shutdown()`.
+    made: u64,
     /// Frames the backend took into the track (test hook).
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub(crate) taken: AtomicU64,
@@ -287,6 +297,7 @@ impl VideoSourceWriter {
                 latest: Mutex::new(None),
                 seq: AtomicU64::new(0),
                 ended: Arc::new(AtomicBool::new(false)),
+                made: next_id(),
                 taken: AtomicU64::new(0),
             }),
         }
@@ -314,7 +325,7 @@ impl VideoSourceWriter {
     /// The track ended (stopped, dropped, or its peer's sender let go of
     /// nothing: the *track* is what counts). Stop producing frames.
     pub fn is_ended(&self) -> bool {
-        self.slot.ended.load(Ordering::Acquire)
+        self.slot.ended.load(Ordering::Acquire) || is_shut(self.slot.made)
     }
 }
 
@@ -326,6 +337,8 @@ pub(crate) struct AudioQueue {
     pub(crate) channels: u16,
     /// Set when the track ends (stopped or dropped).
     pub(crate) ended: Arc<AtomicBool>,
+    /// Its id, for `shutdown()`.
+    made: u64,
     /// Samples the backend took off the queue (test hook).
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub(crate) taken: AtomicU64,
@@ -345,6 +358,7 @@ impl AudioSourceWriter {
                 sample_rate: options.sample_rate.max(1),
                 channels: options.channels.max(1),
                 ended: Arc::new(AtomicBool::new(false)),
+                made: next_id(),
                 taken: AtomicU64::new(0),
             }),
         }
@@ -364,6 +378,6 @@ impl AudioSourceWriter {
 
     /// The track ended: stop producing samples.
     pub fn is_ended(&self) -> bool {
-        self.queue.ended.load(Ordering::Acquire)
+        self.queue.ended.load(Ordering::Acquire) || is_shut(self.queue.made)
     }
 }

@@ -18,9 +18,13 @@ impl Sender {
     ) -> impl Future<Output = Result<(), RtcError>> + 'static {
         let (peer, key) = (self.peer, self.key);
         let weak = track.map(|t| Rc::downgrade(&t.inner));
-        let replaced = backend::replace_track(peer, key, track.map(LocalTrack::key));
+        // The browser may leave the promise of a closed connection's sender open.
+        let replaced = or_shut(
+            next_id(),
+            backend::replace_track(peer, key, track.map(LocalTrack::key)),
+        );
         async move {
-            replaced.await?;
+            replaced.await.unwrap_or(Err(RtcError::Closed))?;
             with_peer(peer, |e| match weak {
                 Some(w) => e.media.sending.insert(key, w),
                 None => e.media.sending.remove(&key),

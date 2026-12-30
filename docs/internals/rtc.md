@@ -11,7 +11,7 @@ guide is `docs/src/guide/rtc.md`.
 - The public types, re-exported from `src/lib.rs`: `src/config.rs`
   (`RtcConfig`, `IceServer`, and the URL check `Peer::new` makes),
   `src/signalling.rs` (`Description`, `IceCandidate`, the peer and channel
-  states), `src/peer.rs` (`Peer`, `WeakPeer`, `shutdown`) and
+  states), `src/peer.rs` (`Peer`, `WeakPeer`), `src/shutdown.rs` and
   `src/channel.rs` (`Channel`, `ChannelOptions`). Every method works on the
   registry of the thread it is called on, then posts to the backend.
 - `src/registry.rs`: the app's half, which both backends share, thread-local to
@@ -61,9 +61,22 @@ run there, its futures are woken there, and it is used there.
   lives in process-wide maps works from any thread: a remote track's volume,
   `set_playing`, `on_frame` and a `MediaView` of it, and a transceiver's `mid`,
   directions and `stop`.
-- **`shutdown()`** closes every peer of the process. The caller's read `Closed`
-  when it returns; another thread's entries are removed by that thread
-  (`route::remove`).
+- **`shutdown()`** (`src/shutdown.rs`) is one number, a watermark. Peers, local
+  tracks, callback `Slot`s and async calls take their ids from one counter
+  (`next_id`), and `raise` makes every id so far *shut*. `is_shut` is asked where a
+  handle is read (`with_peer`, `local_live`, `remote`, `with_mirror`), where an
+  event is sent (`emit`), and before a callback runs (`run_slot`,
+  `RemoteSink::deliver`). So nothing queued needs recalling, and a peer being made
+  needs no case of its own. New state an app can read, or a new callback path,
+  must ask it too.
+  - The rest only lets go, in this order: calls waiting in `or_shut` are woken,
+    `sweep` is queued on every interface thread (`HostThread::run_on_all`, also for
+    a main thread to come) and every worker loop that made something
+    (`shutdown::workers`), the worker closes the peers that are shut, and the
+    caller sweeps. It waits only for the worker.
+  - Made while it runs: a loop or a waiting call is listed first and asks
+    `is_shut` after, so one of the two sides sees the other. The worker ignores a
+    `New` that is shut, and leaves a peer above the watermark open.
 - **Views, levels, tracks** carry their own `Home`: `Views` one per view,
   `LevelTap` its listeners', a microphone's `lost` and a screen's `on_ended`
   the track's.
@@ -113,13 +126,13 @@ Pins: `tests/it/interface_threads_3903.rs`.
   offer starts a new round itself.
 - **Process exit.**
   - `atexit(shut_down_at_exit)` is registered when the worker starts. It
-    sends `Shutdown` and waits up to about 600 ms. The router closes every
-    peer still in its map, **and** waits for the closes already forwarded.
+    raises the watermark, sends `Shutdown` and waits up to about 600 ms. The
+    router closes every shut peer in its map, **and** waits for the closes already forwarded.
     Every forwarded `Close` carries a completion signal. Without that,
     `close(); exit()` died before the close was sent.
-  - `rinch_rtc::shutdown()` does the same on demand, and then removes every
-    registry entry, so each peer reads `Closed` (above, "Which thread answers").
-  - The `atexit` handler touches only the worker channel and the audio
+  - `rinch_rtc::shutdown()` does the same on demand, and has every thread drop
+    what it holds (above, "Which thread answers").
+  - The `atexit` handler touches only the watermark, the worker channel and the audio
     output's thread (its device is closed, waiting at most 200 ms), never the
     (thread-local) registry.
   - On Windows, `std::process::exit` ends the process through `ExitProcess`,

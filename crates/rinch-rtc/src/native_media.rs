@@ -38,6 +38,7 @@ use crate::media::{
     VideoSourceWriter,
 };
 use crate::native_codec::{I420, VideoCodec, VideoEncoder};
+use crate::shutdown::is_shut;
 
 mod apm;
 mod fake;
@@ -378,6 +379,7 @@ impl LocalSource {
 /// A remote track's outputs, shared by the worker, its decoder and the
 /// app's threads.
 pub(crate) struct RemoteSink {
+    peer: u64,
     frame_cb: Mutex<Option<media::FrameCallback>>,
     views: Views,
     /// f32 bits.
@@ -398,8 +400,9 @@ pub(crate) struct RemoteSink {
 }
 
 impl RemoteSink {
-    pub(crate) fn new() -> Arc<Self> {
+    pub(crate) fn new(peer: u64) -> Arc<Self> {
         Arc::new(Self {
+            peer,
             frame_cb: Mutex::new(None),
             views: Views::default(),
             volume: AtomicU32::new(1.0f32.to_bits()),
@@ -412,6 +415,9 @@ impl RemoteSink {
     }
 
     pub(crate) fn deliver(&self, rgba: &[u8], w: u32, h: u32) {
+        if is_shut(self.peer) {
+            return;
+        }
         self.views.deliver(rgba, w, h);
         if let Ok(mut cb) = self.frame_cb.lock()
             && let Some(cb) = cb.as_mut()

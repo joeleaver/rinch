@@ -95,7 +95,8 @@
 //!   (it ends the process through `ExitProcess`). Call [`shutdown`] first.
 //! - A process killed outright (SIGKILL, a crash) closes nothing.
 //!
-//! [`shutdown`] does the same on demand, on every platform.
+//! [`shutdown`] does it on demand, on every platform, and ends every track,
+//! callback and pending call with the peers.
 //!
 //! # Without `App::run` (headless)
 //!
@@ -157,11 +158,13 @@ pub use error::{RtcError, SendError};
 mod channel;
 mod config;
 mod peer;
+mod shutdown;
 mod signalling;
 
 pub use channel::{Channel, ChannelOptions, Reliability};
 pub use config::{Gathering, IceServer, IceTransportPolicy, RtcConfig};
-pub use peer::{Peer, WeakPeer, shutdown};
+pub use peer::{Peer, WeakPeer};
+pub use shutdown::shutdown;
 pub use signalling::{ChannelState, Description, IceCandidate, PeerState, SdpKind, SignalingState};
 
 use std::sync::atomic::{AtomicU64, Ordering};

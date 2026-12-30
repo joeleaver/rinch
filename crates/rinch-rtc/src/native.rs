@@ -31,6 +31,7 @@ use peer::peer_task;
 pub(crate) use route::{Route, emit, misplaced};
 
 use crate::registry::Event;
+use crate::shutdown::is_shut;
 use crate::{ChannelOptions, Description, IceCandidate, RtcConfig, RtcError};
 
 /// Commands from the threads that have peers.
@@ -43,9 +44,10 @@ enum Cmd {
         id: u64,
         cmd: PeerCmd,
     },
-    /// The process is exiting (an `atexit` handler): close every peer, so
-    /// the far ends see the association end rather than waiting for ICE to
-    /// time out, and TURN allocations are released. `ack` once done.
+    /// `shutdown()`, or the process is exiting (an `atexit` handler): close
+    /// every peer that is shut, so the far ends see the association end rather
+    /// than waiting for ICE to time out, and TURN allocations are released.
+    /// `ack` once done.
     Shutdown {
         ack: std::sync::mpsc::Sender<()>,
     },
@@ -173,31 +175,23 @@ const EXIT_GRACE: Duration = Duration::from_millis(500);
 /// its ICE consent checks time out. A process killed outright (SIGKILL, a
 /// crash) still closes nothing.
 extern "C" fn shut_down_at_exit() {
-    shutdown();
+    crate::shutdown::raise();
+    close_shut_peers();
     #[cfg(feature = "media-core")]
     crate::native_media::close_output_at_exit();
 }
 
-/// Close every peer, including closes already on their way, and wait for
-/// the worker to have sent them (at most [`EXIT_GRACE`] plus a little). A
-/// no-op when no peer was ever made.
-pub(crate) fn shutdown() {
+/// Have the worker close every peer that is shut, and wait until it has sent
+/// the closes, those already on their way included (at most [`EXIT_GRACE`] plus
+/// a little). The worker waits for none of the app's threads. A no-op when no
+/// peer was ever made.
+pub(crate) fn close_shut_peers() {
     if let Some(tx) = WORKER.get() {
         let (ack, done) = std::sync::mpsc::channel();
         if tx.send(Cmd::Shutdown { ack }).is_ok() {
             let _ = done.recv_timeout(EXIT_GRACE + Duration::from_millis(100));
         }
     }
-}
-
-/// [`crate::shutdown`]: every peer of the process, whatever thread has it. This
-/// thread's read as closed when it returns, another's once that thread next
-/// runs what is queued for it.
-pub(crate) fn shutdown_all() {
-    let peers = route::open_peers();
-    shutdown();
-    crate::registry::remove_all_peers();
-    route::remove(peers);
 }
 
 // --------------------------------------------- what the peers' threads call
@@ -357,6 +351,8 @@ fn run(mut rx: mpsc::UnboundedReceiver<Cmd>) {
         let mut closing: Vec<tokio::sync::oneshot::Receiver<()>> = Vec::new();
         while let Some(cmd) = rx.recv().await {
             match cmd {
+                // Its thread was still making it as `shutdown()` was called.
+                Cmd::New { id, .. } if is_shut(id) => {}
                 Cmd::New { id, config } => {
                     let (tx, prx) = mpsc::unbounded_channel();
                     let task = tokio::spawn(peer_task(id, config, prx, tx.clone()));
@@ -378,7 +374,7 @@ fn run(mut rx: mpsc::UnboundedReceiver<Cmd>) {
                 }
                 Cmd::Shutdown { ack } => {
                     let mut waits = std::mem::take(&mut closing);
-                    for (_, tx) in peers.drain() {
+                    for (_, tx) in peers.extract_if(|id, _| is_shut(*id)) {
                         let (done, wait) = tokio::sync::oneshot::channel();
                         if tx
                             .send(PeerCmd::Close {

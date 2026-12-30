@@ -13,6 +13,7 @@ use std::thread::ThreadId;
 use rinch_core::worker_loop::Home;
 
 use crate::registry::{self, Event};
+use crate::shutdown::is_shut;
 
 struct Destination {
     home: Home,
@@ -57,12 +58,15 @@ impl Drop for Route {
 }
 
 /// Report `event` for peer `id` on the thread that made it; dropped when the
-/// peer is gone. Always queued, never run inside this call.
+/// peer is gone or shut. Always queued, never run inside this call.
 ///
 /// Not `run_on_main_thread`: a peer made before the host has installed its
 /// dispatcher (before `App::run`) has its events queued until the host drains
 /// them, where `run_on_main_thread` would panic the worker.
 pub(crate) fn emit(id: u64, event: Event) {
+    if is_shut(id) {
+        return;
+    }
     let home = routes()
         .as_ref()
         .and_then(|r| r.get(&id))
@@ -87,26 +91,5 @@ pub(crate) fn misplaced(id: u64) {
             "rinch-rtc: peer {id} belongs to the thread that made it, and reads as closed on this \
              one. Make and use a peer on one interface thread, or in one `rinch::worker` handler"
         );
-    }
-}
-
-/// Every open peer, for [`remove`].
-pub(crate) fn open_peers() -> Vec<u64> {
-    routes()
-        .as_ref()
-        .map(|r| r.keys().copied().collect())
-        .unwrap_or_default()
-}
-
-/// Have each of `peers` that is still open removed by its own thread, silently.
-pub(crate) fn remove(peers: Vec<u64>) {
-    for id in peers {
-        let home = routes()
-            .as_ref()
-            .and_then(|r| r.get(&id))
-            .map(|to| to.home.clone());
-        if let Some(home) = home {
-            home.run(move || registry::remove_peer(id));
-        }
     }
 }

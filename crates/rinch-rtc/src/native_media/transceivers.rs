@@ -19,7 +19,11 @@ pub(crate) struct TxMirror {
 
 static MIRRORS: Mutex<Option<HashMap<u64, Vec<TxMirror>>>> = Mutex::new(None);
 
+/// Read or change `peer`'s mirror: an empty one for a peer that is shut.
 pub(crate) fn with_mirror<R>(peer: u64, f: impl FnOnce(&mut Vec<TxMirror>) -> R) -> R {
+    if is_shut(peer) {
+        return f(&mut Vec::new());
+    }
     let mut m = MIRRORS.lock().unwrap_or_else(|e| e.into_inner());
     let map = m.get_or_insert_with(HashMap::new);
     f(map.entry(peer).or_default())

@@ -32,7 +32,11 @@ thread_local! {
     pub(super) static CAPTURES: RefCell<HashMap<u64, Capture>> = RefCell::new(HashMap::new());
 }
 
+/// `None` too for a track that is shut.
 pub(crate) fn local_source(key: u64) -> Option<Arc<LocalSource>> {
+    if is_shut(key) {
+        return None;
+    }
     // `try_with`: reached from a `LocalTrack` dropped during thread exit
     // (`level::forget`), when the table may be gone.
     LOCALS

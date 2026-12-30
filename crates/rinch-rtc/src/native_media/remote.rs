@@ -12,7 +12,11 @@ pub(crate) fn insert_remote(peer: u64, key: u64, sink: Arc<RemoteSink>) {
     r.get_or_insert_with(HashMap::new).insert((peer, key), sink);
 }
 
+/// `None` too for a peer that is shut.
 pub(crate) fn remote(peer: u64, key: u64) -> Option<Arc<RemoteSink>> {
+    if is_shut(peer) {
+        return None;
+    }
     let r = REMOTES.lock().unwrap_or_else(|e| e.into_inner());
     r.as_ref().and_then(|m| m.get(&(peer, key)).cloned())
 }

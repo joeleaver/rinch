@@ -524,7 +524,7 @@ impl PeerWorker {
                         self.remote_state.insert(key, (t.id(), Arc::default()));
                     }
                 }
-                let sink = RemoteSink::new();
+                let sink = RemoteSink::new(peer);
                 insert_remote(peer, key, sink);
                 emit(
                     peer,

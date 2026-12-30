@@ -21,6 +21,7 @@ use std::task::{Poll, Waker};
 
 use rinch_core::reactive::{Owner, current_owner, unowned};
 
+use crate::shutdown::{self, is_shut, or_shut};
 use crate::{
     Channel, ChannelState, Description, IceCandidate, PeerState, RtcError, SdpKind, SignalingState,
 };
@@ -84,6 +85,8 @@ pub(crate) enum Event {
 
 /// One registered callback and the scope that registered it.
 pub(crate) struct Slot<T> {
+    /// Its id, by which a `shutdown()` after it tells it from later ones.
+    made: u64,
     owner: Option<Owner>,
     frame: rinch_core::CallbackFrame,
     cb: Box<dyn FnMut(T)>,
@@ -92,10 +95,22 @@ pub(crate) struct Slot<T> {
 impl<T> Slot<T> {
     pub(crate) fn new(cb: Box<dyn FnMut(T)>) -> Self {
         Self {
+            made: crate::next_id(),
             owner: current_owner(),
             frame: rinch_core::CallbackFrame::current(),
             cb,
         }
+    }
+
+    #[cfg(feature = "media-core")]
+    pub(crate) fn made(&self) -> u64 {
+        self.made
+    }
+
+    /// Registered before a `shutdown()`: it never runs again.
+    #[cfg(feature = "media-core")]
+    pub(crate) fn is_shut(&self) -> bool {
+        is_shut(self.made)
     }
 
     fn is_dead(&self) -> bool {
@@ -257,12 +272,23 @@ thread_local! {
     static PEERS: RefCell<HashMap<u64, PeerEntry>> = RefCell::new(HashMap::new());
 }
 
-/// Read or change peer `id`'s entry; `None` once it is gone, and on a thread
-/// that did not make it.
+/// Read or change peer `id`'s entry; `None` once it is gone or shut, and on a
+/// thread that did not make it.
 pub(crate) fn with_peer<R>(id: u64, f: impl FnOnce(&mut PeerEntry) -> R) -> Option<R> {
+    // The entry may still be there: its thread drops it when it next can.
+    if is_shut(id) {
+        return None;
+    }
+    // Unused, `f` is dropped here, outside the borrow: a callback it holds may
+    // be the last to hold a peer.
+    let mut f = Some(f);
     // `try_with`: a handle used by a destructor as the thread ends finds the
     // table gone, and the peer with it.
-    let found = PEERS.try_with(|p| p.borrow_mut().get_mut(&id).map(f));
+    let found = PEERS.try_with(|p| {
+        let mut peers = p.borrow_mut();
+        let entry = peers.get_mut(&id)?;
+        f.take().map(|f| f(entry))
+    });
     #[cfg(not(target_arch = "wasm32"))]
     if let Ok(None) = found {
         crate::native::misplaced(id);
@@ -273,6 +299,7 @@ pub(crate) fn with_peer<R>(id: u64, f: impl FnOnce(&mut PeerEntry) -> R) -> Opti
 pub(crate) fn insert_peer(id: u64) {
     let entry = PeerEntry::new(id);
     PEERS.with(|p| p.borrow_mut().insert(id, entry));
+    shutdown::made_here(id);
 }
 
 /// Remove peer `id`: its callbacks are dropped (outside the borrow: they are
@@ -295,12 +322,19 @@ pub(crate) fn remove_peer(id: u64) {
     }
 }
 
-/// Remove every peer of this thread, as [`remove_peer`] does one.
-pub(crate) fn remove_all_peers() {
+/// Close and remove this thread's peers that are shut, silently.
+pub(crate) fn sweep_shut() {
     let ids: Vec<u64> = PEERS
-        .try_with(|p| p.borrow().keys().copied().collect())
+        .try_with(|p| {
+            p.borrow()
+                .keys()
+                .copied()
+                .filter(|id| is_shut(*id))
+                .collect()
+        })
         .unwrap_or_default();
     for id in ids {
+        crate::backend::close(id, false);
         remove_peer(id);
     }
 }
@@ -322,9 +356,9 @@ pub(crate) fn new_request(id: u64) -> u64 {
 }
 
 /// Wait for request `req`'s reply. A peer that is closed or dropped first
-/// answers [`RtcError::Closed`].
+/// answers [`RtcError::Closed`], as does a `shutdown()`.
 pub(crate) async fn reply(id: u64, req: u64) -> Result<Option<Description>, RtcError> {
-    poll_fn(|cx| {
+    let replied = poll_fn(|cx| {
         let polled = with_peer(id, |e| match e.replies.get_mut(&req) {
             Some(r) => match r.result.take() {
                 Some(result) => {
@@ -339,8 +373,8 @@ pub(crate) async fn reply(id: u64, req: u64) -> Result<Option<Description>, RtcE
             None => Poll::Ready(Err(RtcError::Closed)),
         });
         polled.unwrap_or(Poll::Ready(Err(RtcError::Closed)))
-    })
-    .await
+    });
+    or_shut(req, replied).await.unwrap_or(Err(RtcError::Closed))
 }
 
 /// Deliver `event` to peer `id`, on its thread.
@@ -553,6 +587,7 @@ pub(crate) fn invoke<T: 'static>(
 ) {
     let taken = with_peer(id, |e| select(e).and_then(Option::take)).flatten();
     let Some(Slot {
+        made,
         owner,
         frame,
         mut cb,
@@ -577,27 +612,34 @@ pub(crate) fn invoke<T: 'static>(
     }
     let leftover = with_peer(id, |e| match select(e) {
         Some(slot) if slot.is_none() => {
-            *slot = Some(Slot { owner, frame, cb });
+            *slot = Some(Slot {
+                made,
+                owner,
+                frame,
+                cb,
+            });
             None
         }
-        _ => Some(Slot { owner, frame, cb }),
+        _ => Some(cb),
     });
     drop(leftover);
 }
 
 /// Run a slot that lives outside a peer (a local track's `on_ended`) the way
-/// [`invoke`] runs one: dropped, not run, once its owner is gone; otherwise
-/// run in a batch under its owner and frame and handed back.
+/// [`invoke`] runs one: dropped, not run, once its owner is gone or it is shut;
+/// otherwise run in a batch under its owner and frame and handed back, unless a
+/// `shutdown()` came meanwhile.
 #[cfg(feature = "media-core")]
 pub(crate) fn run_slot<T: 'static>(slot: Slot<T>, arg: T) -> Option<Slot<T>> {
+    if slot.is_dead() || slot.is_shut() {
+        return None;
+    }
     let Slot {
+        made,
         owner,
         frame,
         mut cb,
     } = slot;
-    if owner.as_ref().is_some_and(|o| !o.is_alive()) {
-        return None;
-    }
     {
         let _frame = frame.enter();
         match &owner {
@@ -605,7 +647,12 @@ pub(crate) fn run_slot<T: 'static>(slot: Slot<T>, arg: T) -> Option<Slot<T>> {
             None => rinch_core::batch(|| unowned(|| cb(arg))),
         }
     }
-    Some(Slot { owner, frame, cb })
+    (!is_shut(made)).then_some(Slot {
+        made,
+        owner,
+        frame,
+        cb,
+    })
 }
 
 /// Take a slot out if its owner is gone, into `dead` (dropped by the caller

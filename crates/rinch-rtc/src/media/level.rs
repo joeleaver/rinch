@@ -148,6 +148,20 @@ pub(crate) fn forget(target: Target) {
     }
 }
 
+/// Drop this thread's listeners of the tracks that are shut.
+pub(super) fn sweep_shut() {
+    let shut = |t: &Target| match *t {
+        Target::Local(key) => is_shut(key),
+        Target::Remote { peer, .. } => is_shut(peer),
+    };
+    let targets: Vec<Target> = LEVELS
+        .try_with(|l| l.borrow().keys().copied().filter(shut).collect())
+        .unwrap_or_default();
+    for target in targets {
+        forget(target);
+    }
+}
+
 /// One window's level for `target`, from the backend, on the listeners' thread.
 pub(crate) fn deliver(target: Target, dbov: f32) {
     let taken = LEVELS.with(|l| {

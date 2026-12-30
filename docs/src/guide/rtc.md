@@ -2,8 +2,8 @@
 
 `rinch-rtc` gives an app peer-to-peer (or client-to-server) links over UDP:
 WebRTC **data channels**, with the same shape as `rinch-ws`. Callbacks run on
-the UI thread, bytes go in and out, and the API is the same on the desktop
-and in the browser.
+the thread that made the peer ([Threads](#threads)), bytes go in and out, and the
+API is the same on the desktop and in the browser.
 
 - **Desktop:** webrtc-rs 0.21. All peers share one worker thread, and STUN
   and TURN (UDP) gathering are built in.
@@ -258,7 +258,18 @@ a second.
   before `std::process::exit`.
 - A process killed outright closes nothing.
 
-`shutdown()` closes every peer on demand, on both backends and on every thread.
+**`shutdown()`** ends everything made before it on demand, on both backends and
+on every thread: peers and channels, local tracks, `on_devices_changed` and
+`on_audio_output_lost`.
+
+- No callback of theirs starts any more, one already queued included. One that
+  another thread is running, or about to enter, at that moment may finish.
+- Every handle reads as closed or ended at once, and a pending call finishes with
+  an error (`RtcError::Closed`, or a `MediaError` for a device being opened).
+- It waits up to about half a second for the far ends to be told, never for
+  another interface thread, and may be called inside a callback. Another thread
+  releases its devices when it next runs its queue.
+- What is made after it works as usual.
 
 ## Threads
 

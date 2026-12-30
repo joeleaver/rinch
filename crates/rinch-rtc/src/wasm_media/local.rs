@@ -60,9 +60,10 @@ pub(super) fn local_track(key: u64) -> Option<MediaStreamTrack> {
     LOCAL_WEB.with(|l| l.borrow().get(&key).map(|w| Clone::clone(&w.track)))
 }
 
-/// Keep `track` for local track `key`, or stop it if the handle is gone.
+/// Keep `track` for local track `key`, or stop it if the handle is gone or a
+/// `shutdown()` ended it.
 pub(super) fn keep_local(key: u64, track: MediaStreamTrack, source: Option<Source>) {
-    if !media::local_alive(key) {
+    if !media::local_live(key) {
         track.stop();
         if let Some(s) = source {
             stop_source(s);

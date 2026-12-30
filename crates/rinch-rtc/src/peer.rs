@@ -299,21 +299,6 @@ impl Peer {
     }
 }
 
-/// Close every peer now, on every thread, and wait (at most about half a second) until the
-/// far ends have been told, closes already under way included. On the web
-/// it closes every peer at once (the browser sends the closes; there is
-/// nothing to wait for). Done
-/// automatically at normal process exit on native (see the [crate
-/// docs](crate#process-exit)); call it before `std::process::exit` on
-/// Windows, or whenever the program is about to stop without returning
-/// from `main`. Every peer then reads as `Closed`, silently (no callbacks
-/// run for these closes), and a peer used after it does nothing. Another
-/// thread's peers read so once that thread next runs its queued callbacks.
-pub fn shutdown() {
-    // Every peer reads as Closed from here, as after a drop: no callbacks.
-    backend::shutdown_all();
-}
-
 fn expect_description(r: Result<Option<Description>, RtcError>) -> Result<Description, RtcError> {
     r?.ok_or_else(|| RtcError::Internal("the backend answered no description".into()))
 }
