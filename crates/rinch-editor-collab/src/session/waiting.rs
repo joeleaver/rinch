@@ -131,7 +131,7 @@ impl Waiting {
     /// update was a document's of this crate: what would leave a map's key without a value is
     /// not in the answer.
     fn choose(&mut self, doc: &CollabDoc) -> Result<Ready> {
-        let (seen, with) = (doc.state_vector(), doc.past_a_hole()?);
+        let (seen, with) = doc.holds()?;
         self.blocks.forget(&seen, &with);
         let blocks = self.blocks.choose(&seen, &with, &IdSet::new());
         // A value that was replaced can come without its content, which a document that had it
@@ -181,7 +181,7 @@ impl Waiting {
     /// is anything.
     fn bars_once(&self, doc: &CollabDoc) -> Result<(IdSet, Option<CollabDoc>)> {
         let mut bars = IdSet::new();
-        let (seen, with) = (doc.state_vector(), doc.past_a_hole()?);
+        let (seen, with) = doc.holds()?;
         // Each time round, something more is held back, and with it what builds on that, which
         // can be the newer values of others.
         for round in 0.. {
@@ -248,7 +248,7 @@ impl Waiting {
         if self.blocks.is_empty() && self.deletes.is_empty() && self.dropped.is_empty() {
             return Ok(());
         }
-        let (seen, with) = (doc.state_vector(), doc.past_a_hole()?);
+        let (seen, with) = doc.holds()?;
         self.dropped.forget(doc, &seen);
         self.blocks.forget(&seen, &with);
         let known = all_known(self.deletes.client_ids(), &seen, &with);
@@ -327,8 +327,9 @@ impl CollabSession {
     ) -> Result<Option<Admitted>> {
         if held.is_empty() && self.waiting.is_empty() && self.merged.is_none() {
             let cdoc = &self.cdoc;
-            let is_complete = parts.lacks_nothing(&cdoc.state_vector(), &cdoc.past_a_hole()?);
-            if is_complete && !parts.may_lack_a_value(|id| cdoc.is_entry(id)) {
+            let (seen, with) = cdoc.holds()?;
+            if parts.lacks_nothing(&seen, &with) && !parts.may_lack_a_value(|id| cdoc.is_entry(id))
+            {
                 return Ok(Some(Admitted {
                     update,
                     atom_marks: false,

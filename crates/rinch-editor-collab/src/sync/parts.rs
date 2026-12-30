@@ -3,6 +3,8 @@
 //! yrs shows no caller what a decoded update builds on, and takes back nothing it applied. So
 //! this reads the bytes, as `yrs::Update::decode` does.
 
+use std::cell::LazyCell;
+
 use yrs::block::{
     BLOCK_GC_REF_NUMBER, BLOCK_ITEM_DELETED_REF_NUMBER, BLOCK_SKIP_REF_NUMBER, HAS_ORIGIN,
     HAS_PARENT_SUB, HAS_RIGHT_ORIGIN, ItemContent,
@@ -130,26 +132,31 @@ impl Parts<'_> {
     /// all of `with`: each item it is written beside, or in, or deletes is there or in the
     /// update itself, and so is all its writers wrote before.
     pub(crate) fn lacks_nothing(&self, seen: &StateVector, with: &IdSet) -> bool {
-        let mut known = with.clone();
-        known.merge_with(self.insertions());
-        let mut there = |id: ID| id.clock < seen.get(&id.client) || known.contains(&id);
+        // `seen` alone answers for a peer's next keystroke: this is made only when asked.
+        let known = LazyCell::new(|| {
+            let mut known = with.clone();
+            known.merge_with(self.insertions());
+            known
+        });
+        let there = |id: ID| id.clock < seen.get(&id.client) || known.contains(&id);
         let complete = self.blocks.iter().all(|block| {
             let before = block.links.clock.checked_sub(1);
-            block.links.needs().all(&mut there)
+            block.links.needs().all(there)
                 && before.is_none_or(|clock| there(ID::new(block.client, clock)))
         });
+        let deletes = &self.deletes;
         complete
-            && self
-                .deletes
-                .diff(&all_known(self.deletes.client_ids(), seen, &known))
-                .is_empty()
+            && (deletes.is_empty()
+                || deletes
+                    .diff(&all_known(deletes.client_ids(), seen, &known))
+                    .is_empty())
     }
 
     /// Whether a value of a map's key may be in it that is deleted already, going by what each
     /// block says and `is_entry` says of the item in the document that it comes after. The
     /// value in its place can then be missing, though no block names it.
     pub(crate) fn may_lack_a_value(&self, is_entry: impl Fn(&ID) -> bool) -> bool {
-        let own = self.insertions();
+        let own = LazyCell::new(|| self.insertions());
         let mut gone = self.blocks.iter().filter(|block| block.links.gone);
         gone.any(|Block { links, .. }| {
             links.entry || (links.origin).is_some_and(|id| own.contains(&id) || is_entry(&id))
