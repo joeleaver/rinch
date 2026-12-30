@@ -197,12 +197,16 @@ fn mark_commands_ask_the_parent_whether_it_allows_the_mark() {
         assert!(range_has_mark(&marked.doc, 5, 7, &mt), "{mark} on text");
         assert!(is_mark_active(&marked, &mt));
 
-        // Already in the code block: shown, and removed by the same command.
+        // Already in the code block, as only a transaction can bring it (a load
+        // clears it, below): shown, and removed by the same command.
         let old = Mark::simple(mt.clone());
         let text = s.text_with_marks("ab", vec![old]).unwrap();
         let code = s.branch("code_block", Fragment::from_node(text)).unwrap();
         let doc = s.branch("doc", Fragment::from_node(code)).unwrap();
-        let mut old = state_of(doc, s.clone(), 2);
+        let mut old = state_of(doc.clone(), s.clone(), 2);
+        assert!(!doc_has_mark(&old.doc, mark), "{mark} loaded");
+        assert_eq!(all_text(&old.doc), "ab");
+        old.doc = doc;
         // At a cursor the toggle clears what would be typed, once; a link
         // command needs a range.
         if *mark != "link" {
@@ -218,6 +222,39 @@ fn mark_commands_ask_the_parent_whether_it_allows_the_mark() {
         assert!(!doc_has_mark(&off.doc, mark), "{mark} left behind");
         assert!(!off.command_applies(cmd), "{mark} added back");
     }
+
+    // An older document's code block with a marked word and a hard break (#3973):
+    // both are gone once loaded, so typing and undo work there.
+    let bold = || vec![Mark::simple(s.mark_type("bold").unwrap().clone())];
+    let content = vec![
+        s.text("a").unwrap(),
+        s.text_with_marks("b", bold()).unwrap(),
+        s.branch("hard_break", Fragment::empty())
+            .unwrap()
+            .with_marks(bold()),
+        s.text("c").unwrap(),
+    ];
+    let code = s
+        .branch("code_block", Fragment::from_children(content))
+        .unwrap();
+    let stored = s.branch("doc", Fragment::from_node(code)).unwrap();
+    let loaded = EditorState::create(s.clone(), stored.clone(), default_plugins());
+    let clean = s
+        .branch("code_block", Fragment::from_node(s.text("ab\nc").unwrap()))
+        .unwrap();
+    assert_eq!(*loaded.doc.child(0), clean);
+    assert!(loaded.run("undo").is_none(), "a load is no undo step");
+    #[cfg(feature = "serde")]
+    assert_eq!(
+        s.node_from_doc(&stored.to_doc().unwrap()).unwrap(),
+        loaded.doc
+    );
+    let mut tr = loaded.tr();
+    tr.set_selection(Selection::cursor(Pos(3)));
+    tr.insert_text("X").unwrap();
+    let typed = loaded.apply(tr);
+    assert_eq!(all_text(&typed.doc), "abX\nc");
+    assert_eq!(typed.run("undo").expect("undo").doc, loaded.doc);
 
     // The node asked is the one that holds the inline content, whatever it is:
     // the document, a table cell, a block that takes pictures only.

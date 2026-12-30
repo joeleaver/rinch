@@ -474,6 +474,10 @@ at the slot budget's 2,097,152. `addRowBefore` / `addRowAfter` copy the spans of
 row beside the new one (see the guide to using the editor), so a row added there is
 about 2,100 cells, not 2 million.
 
+`node_from_doc` and `EditorState::create` also leave out a mark its parent does not allow
+and read a hard break in a code block as `"\n"` (#3973), which older versions could store.
+Other content the schema forbids, such as an image in a code block, loads as it is.
+
 A loaded document is held to the readers' depth too (#3475). `Schema::node_from_doc`
 refuses, with `EditorError::SchemaValidation`, a `DocNode` with a node more than
 `serialize::MAX_DEPTH` (192) levels below the root. In a valid document a level is a

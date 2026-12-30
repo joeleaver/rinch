@@ -104,7 +104,7 @@ pub fn apply_input_rules(
     let r = state.doc.resolve(Pos(pos)).ok()?;
     let parent = r.parent();
     // No input rules inside code blocks (raw text — PM checks `spec.code`).
-    if parent.type_name() == "code_block" {
+    if parent.node_type().spec().code {
         return None;
     }
     let parent_offset = r.parent_offset();

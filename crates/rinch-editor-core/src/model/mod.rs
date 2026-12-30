@@ -15,6 +15,7 @@ pub mod attrs;
 pub mod fragment;
 pub mod mark;
 pub mod node;
+mod on_load;
 pub mod slice;
 pub mod types;
 
@@ -22,5 +23,6 @@ pub use attrs::{AttrValue, Attrs};
 pub use fragment::Fragment;
 pub use mark::Mark;
 pub use node::Node;
+pub(crate) use on_load::clear_forbidden;
 pub use slice::Slice;
 pub use types::{MarkType, NodeType};
