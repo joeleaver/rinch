@@ -140,7 +140,7 @@ impl RinchDocument {
             && n.stylo_element_data.borrow().is_some()
             && visibility_is_inherited(&self.tree, n.id)
             && let Some(held) =
-                animated_inherited_visibility(&self.tree, n.id, self.animation_now_ms())
+                animated_inherited_visibility(&self.tree, n.id, self.animation_now_ms(), &[])
         {
             return Some(AnimatableValue::Visibility(held));
         }

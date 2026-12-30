@@ -9,7 +9,8 @@
 //!    style converted and adjusted as CSS adjusts it after the cascade, and
 //!    what its style was before ([`PriorStyle`]); then
 //!    the background image it names is noted (`NodeTree::note_background_image`);
-//! 2. `transitions` — its transitions, and the assignment of its new style;
+//! 2. `transitions` — its transitions, and the assignment of its new style
+//!    (`sample_hold` says which changes come from an animation above);
 //! 3. `document_notes` — the paint and damage features that style turns on;
 //! 4. `animations` — its `@keyframes` animations, and its subtree's when it
 //!    stops or starts being rendered;
@@ -40,6 +41,7 @@ mod cascade;
 mod document_notes;
 mod layout_effects;
 mod root_element;
+mod sample_hold;
 mod taffy_write;
 mod transitions;
 
@@ -74,6 +76,11 @@ pub(super) struct TaffySyncPass {
     /// pass: each hands its value down to the descendants that inherit it
     /// once the loop is done (#759). Empty unless one is involved.
     visibility_roots: Vec<RawNodeId>,
+    /// Nodes whose animations this pass gave another `visibility` sample:
+    /// started, replaced or moved to another time (#3971).
+    visibility_sampled: Vec<RawNodeId>,
+    /// Nodes this pass cascaded with animation samples in their style.
+    sampled: Vec<sample_hold::Sampled>,
     /// What `<html>`'s restyle owes `<body>` (`store_root_element_style`):
     /// a sync after this pass when it changed what `<body>` takes from it,
     /// and a layout too when that was the viewport's overflow or what the
@@ -147,6 +154,8 @@ impl RinchDocument {
             resync_absolutes: Vec::new(),
             resync_cells: Vec::new(),
             visibility_roots: Vec::new(),
+            visibility_sampled: Vec::new(),
+            sampled: Vec::new(),
             resync_body: root_element::BodyResync::None,
         };
 
@@ -216,6 +225,7 @@ impl RinchDocument {
         // The restyles the last tick asked for have run (#783).
         self.tree.animations.ended_animations.clear();
         self.tree.animations.before_change.clear();
+        self.tree.animations.recascaded.clear();
 
         if !resync_cells.is_empty() {
             self.tree.invalidation.layout_dirty = true;
@@ -303,7 +313,7 @@ impl RinchDocument {
         self.note_style_features(node_id, prior.old_table_part, prior.old_height);
 
         let animated_text_measure =
-            self.sync_animations(node_id, &computed_values, &new_style, pass.current_time_ms);
+            self.sync_animations(node_id, &computed_values, &new_style, pass);
         self.sync_rendered_crossing(node_id, prior.old_display, &new_style, pass.current_time_ms);
 
         self.note_restyled_boxes(node_id, &prior);

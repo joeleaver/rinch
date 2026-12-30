@@ -85,6 +85,24 @@ pub struct BaseStyle {
     pub(crate) sampled_at_ms: f64,
 }
 
+/// What a node cascaded with samples had before the cascade a sync is about
+/// to apply (`Animations::before_change`).
+pub(crate) struct BeforeChange {
+    /// Its style by the rules alone.
+    pub(crate) style: ServoArc<ComputedValues>,
+    /// The properties its own transitions had samples of.
+    pub(crate) transitions: Vec<TransitionProperty>,
+}
+
+impl From<&BaseStyle> for BeforeChange {
+    fn from(base: &BaseStyle) -> Self {
+        Self {
+            style: base.style.clone(),
+            transitions: base.samples.transitions.iter().map(|(p, _)| *p).collect(),
+        }
+    }
+}
+
 fn set(
     list: &mut Vec<(TransitionProperty, AnimatableValue)>,
     p: TransitionProperty,

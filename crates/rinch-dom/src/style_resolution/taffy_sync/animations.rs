@@ -9,8 +9,10 @@ use style::properties::ComputedValues;
 use crate::RinchDocument;
 use crate::computed_style::ComputedStyle;
 use crate::computed_style::DisplayValue;
-use crate::node::RawNodeId;
+use crate::node::{Animations, RawNodeId};
 use crate::transition::{TransitionProperty, apply_value_to_style};
+
+use super::TaffySyncPass;
 
 impl RinchDocument {
     /// Start, keep or drop `node_id`'s `@keyframes` animations and write their
@@ -22,8 +24,9 @@ impl RinchDocument {
         node_id: RawNodeId,
         computed_values: &ServoArc<ComputedValues>,
         new_style: &ComputedStyle,
-        current_time_ms: f64,
+        pass: &mut TaffySyncPass,
     ) -> bool {
+        let current_time_ms = pass.current_time_ms;
         // --- Animation logic ---
         //
         // Whether a sample this cascade writes can change how the node's
@@ -72,6 +75,9 @@ impl RinchDocument {
                     .contains_key(&node_id);
             if !self.tree.nodes[node_id].animation_specs().is_empty() || has_active {
                 if Self::animation_is_rendered(&self.tree, node_id, new_style.display) {
+                    let sampled_visibility =
+                        |a: &Animations| a.animated_visibility(node_id, current_time_ms);
+                    let visibility_before = sampled_visibility(&self.tree.animations);
                     let anim_specs = self.tree.nodes[node_id].animation_specs().to_vec();
                     // The cascaded style, not `computed_style`: that one
                     // holds a running transition's sample, and an
@@ -100,6 +106,10 @@ impl RinchDocument {
                     self.tree.animations.finished_animations = finished_animations;
                     drop(guard);
                     self.tree.animations.note_visibility_animation(node_id);
+                    let visibility = sampled_visibility(&self.tree.animations);
+                    if visibility.is_some() && visibility != visibility_before {
+                        pass.visibility_sampled.push(node_id);
+                    }
 
                     // Apply current animation values on top of computed_style.
                     // A finished animation without a fill is not in this

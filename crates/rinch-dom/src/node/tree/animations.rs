@@ -2,11 +2,10 @@
 
 use crate::animation::types::ActiveAnimation;
 use crate::node::RawNodeId;
+use crate::style_resolution::BeforeChange;
 use crate::transition::ActiveTransition;
 use crate::transition::TransitionProperty;
-use servo_arc::Arc as ServoArc;
 use std::collections::{HashMap, HashSet};
-use style::properties::ComputedValues;
 
 /// Running CSS transitions and animations, and the nodes they restyle.
 ///
@@ -80,7 +79,13 @@ pub struct Animations {
     /// now: the style its transitions compare against (#3919). `None` for one
     /// that had no samples before, whose `computed_style` is that style. Empty
     /// between frames, and for a node without samples.
-    pub(crate) before_change: HashMap<RawNodeId, Option<ServoArc<ComputedValues>>>,
+    pub(crate) before_change: HashMap<RawNodeId, Option<BeforeChange>>,
+    /// The nodes this cascade gave a style again by the rules they had, once
+    /// one above them was cascaded with samples: all that reached them is
+    /// what they inherit, so a sample can be the whole of the change
+    /// (`taffy_sync::sample_hold`, #3971). Empty between frames, and in a
+    /// document whose animations stay out of the cascade.
+    pub(crate) recascaded: HashSet<RawNodeId>,
     /// The nodes whose samples the last tick wrote (or whose animation it
     /// ended): those it judged would be drawn differently (#3318). The rest
     /// kept the frame on screen, so what follows a tick — the text-measure
@@ -122,6 +127,7 @@ impl Animations {
             transitions_enabled: false,
             animated_recascade: Vec::new(),
             before_change: HashMap::new(),
+            recascaded: HashSet::new(),
             ticked: Vec::new(),
             next_tick_due_ms: None,
             transitions_ticked: Vec::new(),

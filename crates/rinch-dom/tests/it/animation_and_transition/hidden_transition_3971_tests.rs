@@ -298,3 +298,47 @@ fn descendants_of_a_keyframed_visibility() {
     doc.resolve_layout(800.0, 600.0);
     assert_eq!(all(&doc), [Hidden, Visible, Visible]);
 }
+
+/// A child's own transition of what it inherits, 1 s to `visible` or to
+/// `rgb(100, 0, 0)`, under a panel whose animation is over before it, holding
+/// another value: it goes on, and leaves the child at the panel's.
+#[test]
+fn a_transition_ends_at_what_an_animation_above_it_holds() {
+    #[rustfmt::skip]
+    let rows = [
+        (P::Visibility, "visibility: hidden", "visibility: visible", "visibility: hidden", ["Hidden", "Visible", "Hidden"]),
+        (P::Color, "color: rgb(0, 0, 0)", "color: rgb(100, 0, 0)", "color: rgb(200, 0, 0)", ["200", "50", "200"]),
+    ];
+    for (property, from, to, out, [held, half_way, end]) in rows {
+        let (mut doc, id, child) = page(&format!(
+            "@keyframes out {{ to {{ {out} }} }}
+             i {{ transition: all 1s linear }}",
+        ));
+        let shown = |doc: &RinchDocument, id: NodeId| {
+            let style = &doc.tree.nodes[id.0].computed_style;
+            match property {
+                P::Visibility => format!("{:?}", style.visibility),
+                _ => style.color.unwrap().to_rgba8().r.to_string(),
+            }
+        };
+        set(&mut doc, id, from);
+        frame(&mut doc, 2_000.0);
+        set(&mut doc, id, to);
+        frame(&mut doc, 2_200.0);
+        set(
+            &mut doc,
+            id,
+            &format!("{to}; animation: out 100ms linear forwards"),
+        );
+        for at in [2_250.0, 2_300.0, 2_500.0] {
+            frame(&mut doc, at);
+        }
+        let both = |doc: &RinchDocument| [shown(doc, id), shown(doc, child)];
+        assert_eq!(both(&doc), [held, half_way], "{property:?}, on its way");
+        for at in [3_000.0, 5_000.0] {
+            frame(&mut doc, at);
+            assert_eq!(both(&doc), [held, end], "{property:?} at {at}");
+            assert!(doc.tree.animations.active_transitions.is_empty());
+        }
+    }
+}

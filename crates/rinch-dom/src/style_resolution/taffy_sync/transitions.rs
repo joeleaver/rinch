@@ -11,6 +11,7 @@ use crate::RinchDocument;
 use crate::computed_style::ComputedStyle;
 use crate::computed_style::DisplayValue;
 use crate::node::RawNodeId;
+use crate::style_resolution::BeforeChange;
 use crate::style_resolution::child_cascade::{ChildCascade, child_cascade};
 use crate::transition::{
     ActiveTransition, AnimatableValue, PropertyChange, TransitionProperty, TransitionSpec,
@@ -34,8 +35,11 @@ fn add_retargeted(
     diffs: &mut Vec<PropertyChange>,
 ) {
     let unchanged = |p: &TransitionProperty| !diffs.iter().any(|d| d.property == *p);
+    // `new_style` has a sample from above for one with an `ends_at`, and a
+    // sample turns no transition.
+    let turns = |p: &TransitionProperty, t: &ActiveTransition| unchanged(p) && t.ends_at.is_none();
     let mut ends: Option<ComputedStyle> = None;
-    for (prop, transition) in running.iter().filter(|(p, _)| unchanged(p)) {
+    for (prop, transition) in running.iter().filter(|(p, t)| turns(p, t)) {
         let ends = ends.get_or_insert_with(|| new_style.clone());
         apply_value_to_style(ends, *prop, &transition.to);
     }
@@ -88,8 +92,9 @@ impl RinchDocument {
         }
         .unwrap_or_else(|| {
             let base = self.tree.nodes[node_id].base_style.as_ref()?;
-            Some(base.style.clone())
+            Some(BeforeChange::from(&**base))
         });
+        self.note_sampled(node_id, before_change.as_ref(), pass);
         let sampled = before_change.is_some() || animated_style.is_some();
         // The node's `transition` list. One that can start nothing is still
         // read in full while the node has a transition running: its items
@@ -129,7 +134,8 @@ impl RinchDocument {
         // inheriting it (`animated_inherited_visibility`), not from the
         // parent: a parent that declares no visibility transition has not
         // been handed the held value yet on this pass.
-        // An ancestor's animated one is read the same way (#3971).
+        // An ancestor's animated one is read the same way (#3971), but for a
+        // sample of this pass, which only the hand-down brings.
         if (!self.tree.animations.active_transitions.is_empty()
             || !self.tree.animations.visibility_animated.is_empty())
             && crate::transition::find_matching_spec(
@@ -142,6 +148,7 @@ impl RinchDocument {
                 &self.tree,
                 node_id,
                 current_time_ms,
+                &pass.visibility_sampled,
             )
             && held != new_style.visibility
         {
@@ -150,6 +157,10 @@ impl RinchDocument {
         if let Some(a) = animated_style.as_mut() {
             a.visibility = new_style.visibility;
         }
+
+        // What comes from an animation above starts and turns nothing.
+        let hold = self.sample_hold(node_id, pass);
+        self.set_transition_ends(node_id, new_style, &hold);
 
         // css-transitions-1 §3 item 3 (#693): a running transition whose
         // property the new specs no longer match is cancelled — before the
@@ -198,6 +209,7 @@ impl RinchDocument {
                     && let Some(t) = map.get(&TransitionProperty::Visibility)
                     && current == new_style.visibility
                     && !animated
+                    && t.ends_at.is_none()
                     && !t
                         .to
                         .same_computed_value(&AnimatableValue::Visibility(new_style.visibility))
@@ -217,9 +229,13 @@ impl RinchDocument {
             && node_has_been_styled
             && !self.tree.nodes[node_id].transition_specs().is_empty();
         let before = match before_change {
-            Some(base) if compares => {
-                Some(self.before_change_style(node_id, &base, computed_values, new_style, pass))
-            }
+            Some(base) if compares => Some(self.before_change_style(
+                node_id,
+                &base.style,
+                computed_values,
+                new_style,
+                pass,
+            )),
             _ => None,
         };
         let specs = self.tree.nodes[node_id].transition_specs();
@@ -234,6 +250,7 @@ impl RinchDocument {
             if let Some(running) = self.tree.animations.active_transitions.get(&node_id) {
                 add_retargeted(running, new_style, &mut diffs);
             }
+            diffs.retain(|d| !hold.holds(d.property));
 
             // The restyle a finished no-fill animation asked for (#783):
             // `old_style` still holds its last sample, but the
@@ -359,8 +376,9 @@ impl RinchDocument {
         // is one that an animation hid until this cascade, behind its own
         // samples or an `!important` value (#3958): the style compared says
         // nothing of it. `sync_animations` hides it again if one still does.
+        // Nor is one held above.
         if let Some(running) = self.tree.animations.active_transitions.get(&node_id)
-            && (sampled || self.tree.animations.has_animation(node_id))
+            && (sampled || hold.any() || self.tree.animations.has_animation(node_id))
             && Self::is_rendered_for_transition(
                 &self.tree,
                 node_id,

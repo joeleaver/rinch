@@ -1336,10 +1336,37 @@ well: from the tick that changes it, and after each cascade from every node in
 `Animations::visibility_animated` (`animation/visibility.rs`), which keeps a node
 until the cascade after its animation went, so its own value is handed down too.
 Hit testing, paint, focus and the Tab order read the resulting
-`ComputedStyle::visibility`. As in Chrome 159, a sample handed to a descendant
-that declares a `visibility` transition starts none; the end or removal of the
-animation does. A descendant with a `visibility` animation of its own keeps its
-sample, and its implicit stops take the inherited, animated value.
+`ComputedStyle::visibility`. A descendant with a `visibility` animation of its
+own keeps its sample, and its implicit stops take the inherited, animated value.
+
+**What a transition does when the value it inherits changes** (#3971). One rule
+for every inherited property, css-transitions-1 §3's: a transition compares its
+end value with the after-change style, and an animation's progress is no change.
+- *A value of the rules* (an ordinary restyle, the animation's end or removal, an
+  ancestor's own `visibility` transition that flips) starts one, turns a running
+  one, shortened if it goes back, or cancels it where it is already there.
+- *A sample from an animation above*, its fill included, starts none and leaves
+  a running one its target and its clock. `ActiveTransition::ends_at` keeps the
+  newest sample; when the transition is over the node shows that, not `to`.
+  Without it a `Checkbox` (`transition: all 150ms`) in a panel closed by a
+  `visibility: hidden` animation shorter than that stayed visible and clickable
+  in the hidden panel.
+- *The pass that starts the animation* compares with the value under it.
+- *A node restyled by itself under a sample that rests* (a fill, a pause) takes
+  that sample as its new target.
+
+`visibility` applies this in `propagate_inherited_visibility`, and in the cascade
+by leaving this pass's new samples out (`TaffySyncPass::visibility_sampled`). For
+`color`, `font-size` and SVG's paint properties, whose samples arrive through the
+cascade, `taffy_sync/sample_hold.rs` tells a sample from a value of the rules. A
+node that only inherited (`Animations::recascaded`) is held whole, so a
+`currentcolor` border or an `em` width does not start a transition on each frame
+either; one also restyled for itself is held for the sampled properties only.
+A node's own transition is a value of the rules for the nodes below it.
+All of it is Chrome 159's, but for one thing: when a sample *moves*, Chrome may
+start a transition from the sample before back to the value under the animation.
+So a child of a panel whose rules say `hidden` while it plays out from `visible`
+hides its own 150 ms after the panel. Rinch follows the animation.
 
 A change taken back while its transition waits out its delay moves nothing the
 node shows, so the diff that starts and cancels transitions does not see it.

@@ -24,7 +24,8 @@ use super::{
 /// active.
 ///
 /// For each node with active transitions:
-/// 1. Sample each transition (its end value when it is complete);
+/// 1. Sample each transition ([`ActiveTransition::end_value`] when it is
+///    complete);
 /// 2. Judge the samples against what `computed_style` holds (`Judge::differs`).
 ///    When none would be drawn differently and no transition ended, the node
 ///    is left alone: nothing is written, nothing is dirtied;
@@ -117,7 +118,7 @@ fn tick_node(tree: &mut NodeTree, node_id: RawNodeId, now_ms: f64) -> NodeTick {
             }
         } else if complete {
             completed.push(*prop);
-            writes.push((*prop, transition.to.clone()));
+            writes.push((*prop, transition.end_value().clone()));
         } else if let Some(value) = transition.value_at(now_ms) {
             writes.push((*prop, value));
         }
