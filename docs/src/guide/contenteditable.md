@@ -473,7 +473,7 @@ top-level blocks once beside the decorations sorted by position and descends
 only into a block a decoration reaches (or one that still shows a segment to
 take off), and a run whose decorations did not change is not rewritten (#848).
 
-#### Node decorations: a class on a whole block
+#### Node decorations: a class or attributes on a whole block
 
 `Decoration::node(from, to, class)` adds the words of `class` to the
 host element of **one node**: the block the caret is in, a heading whose
@@ -500,16 +500,36 @@ fn decorations(&self, state: &EditorState) -> DecorationSet {
 [data-pm-editor] h2.folded + p { display: none; }
 ```
 
-- **A class is all it carries** — no `style`, `data-*` or tag name, unlike
-  ProseMirror's node decoration. Style the node through the class in your
-  stylesheet. An attribute that belongs to the content is set on the node.
 - **`class` is a class list**: one word or several separated by spaces
-  (`"marked folded"`). `Decoration::inline` takes `Attrs`, whose `class` its
-  view reads; `Decoration::node` takes the class string itself, so there is no
-  other attribute to pass that would be silently ignored.
+  (`"marked folded"`).
+- **Other attributes.** `Decoration::node_with_attrs(from, to, attrs)` takes
+  `Attrs` with `class` (the same list), `style`, `title`, `role`, any `aria-*`
+  and your own `data-*`, by their lowercase names:
+
+  ```rust
+  Decoration::node_with_attrs(
+      Pos(pos),
+      Pos(end),
+      Attrs::new()
+          .with("class", "comment")
+          .with("style", format!("border-left: 3px solid {}", author.color))
+          .with("data-thread", thread.id.as_str())
+          .with("title", "2 replies"),
+  )
+  ```
+
+  Any other name is **left out, with a warning in the log** the first time, and
+  the rest of the decoration is drawn: `id`, `contenteditable`, `draggable`,
+  `href`, `src`, event attributes, and the `data-*` names rinch itself uses
+  (`data-rid`, `data-pm-*`, `data-checked`, …).
+  `rinch_editor_core::is_node_decoration_attr(name)` answers for a name. The
+  tag cannot be changed (ProseMirror's `nodeName`). An attribute that belongs to
+  the content, and is to be saved with it, is set on the node
+  (`set_block_data_attr`): a decoration's is never in the document, its HTML,
+  the clipboard or what collaborators receive.
 - **Matching.** The `Node` variant is `#[non_exhaustive]`: outside
   `rinch-editor-core` a pattern on it needs `..`
-  (`Decoration::Node { from, to, class, .. }`), beside the `_` arm the enum
+  (`Decoration::Node { from, to, class, attrs, .. }`), beside the `_` arm the enum
   needs.
 - **Naming the node.** `from` is the position immediately before the node and
   `to` the position immediately after it (`from + node.node_size()`), as in
@@ -520,11 +540,18 @@ fn decorations(&self, state: &EditorState) -> DecorationSet {
 - **Which nodes.** Every node but the document and a text run: textblocks,
   containers (lists, items, quotes, tables, rows, cells), block and inline
   leaves (a rule, an image, a hard break), and a node a node view draws, whose
-  class is on the view's host element, around your component.
+  class and attributes are on the view's host element, around your component.
 - **Merging.** The element gets the union of the words of every decoration on
   the node, beside any class it already has. Only the words decorations added
   are ever removed. The order of the words in the attribute is not specified.
-- **Changes.** The classes follow the node when its element is rebuilt (a
+  `style` declarations are written after the element's own (an indent, an
+  alignment, a table's columns) and after those of earlier decorations, so per
+  property the later one wins, by CSS's rule (an earlier `!important` still
+  beats a later plain one); a declaration with an unclosed quote or bracket is
+  left out. For any other attribute the decoration's value replaces the
+  element's own, and the last decoration's wins. When the decoration goes, the
+  element has its own value back, the one the node has by then.
+- **Changes.** Classes and attributes follow the node when its element is rebuilt (a
   paragraph made a heading), and change with no document change when a
   transaction changes only what the plugin answers.
 - **Sibling selectors** (`p.folded + p`, `~`) work on the desktop and on the

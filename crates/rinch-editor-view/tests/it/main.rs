@@ -30,6 +30,7 @@ mod incremental_fresh_handles_1833;
 #[cfg(feature = "collaboration")]
 mod inline_decoration_848_collab;
 mod inline_decoration_bench;
+mod node_decoration_attrs;
 mod node_decorations;
 mod node_decorations_alloc;
 mod node_view_paste;
