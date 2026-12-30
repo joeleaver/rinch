@@ -1,6 +1,5 @@
-//! Updates that arrive before the ones they build on. One can leave the document unreadable:
-//! it waits then, outside the document the editor writes to, until the missing one comes and
-//! brings it all. What both did is what a selection is judged by. What is typed meanwhile:
+//! Updates that arrive before the ones they build on. What lacks something waits, outside the
+//! document the editor writes to, until the missing one comes and brings it all. What both did is what a selection is judged by. What is typed meanwhile:
 //! `super::typed_meanwhile`.
 
 use super::differential::{peers, roller};
@@ -45,9 +44,17 @@ pub(super) struct Waiting {
 }
 
 /// I have the selection from `on` to `thr`. One peer makes `last` a heading; another has that,
-/// does `edit`, and makes `last` a code block. I got the second update only, and could not
-/// read it.
+/// makes `last` a code block, and does `edit`. I got the second update only: nothing of it is
+/// here yet, as all of it comes after the code block.
 pub(super) fn all_waiting(edit: impl FnOnce(&mut Peer)) -> Waiting {
+    let (all, before) = all_but_deletions_waiting(edit);
+    assert_eq!(all.me.state.doc, before);
+    all
+}
+
+/// As [`all_waiting`], with an `edit` that also deletes: what it deletes is here, so that is
+/// done at once. And what my document was before it.
+fn all_but_deletions_waiting(edit: impl FnOnce(&mut Peer)) -> (Waiting, Node) {
     let mut all = peers(TEXTS, 3).into_iter();
     let mut next = || all.next().unwrap();
     let (mut me, mut first, mut second) = (next(), next(), next());
@@ -57,22 +64,28 @@ pub(super) fn all_waiting(edit: impl FnOnce(&mut Peer)) -> Waiting {
     run(&mut first, "setHeading1");
     let missing = first.session.save_incremental().unwrap();
     assert!(deliver(&mut second, &missing));
-    edit(&mut second);
     second.put_caret_after("last");
     run(&mut second, "setCodeBlock");
+    edit(&mut second);
     // An answer to the first peer's state vector, sent to everyone.
     let sv = first.session.state_vector();
     let early = second.session.sync_diff(&sv).unwrap();
-    assert!(!deliver(&mut me, &early), "it waits for the heading");
+    let done = deliver(&mut me, &early);
+    assert_eq!(
+        done,
+        me.state.doc != before,
+        "it says that it lacks something"
+    );
+    assert!(me.session.waits_for_updates(), "for the heading");
     assert!(!me.session.is_poisoned());
-    assert_eq!(me.state.doc, before);
-    Waiting {
+    let all = Waiting {
         me,
         first,
         second,
         missing,
         early,
-    }
+    };
+    (all, before)
 }
 
 fn waiting(edit: impl FnOnce(&mut Peer)) -> (Peer, Vec<u8>) {
@@ -123,7 +136,12 @@ fn anything_an_unreadable_update_did_in_a_selection_makes_it_a_caret() {
         }),
     ];
     for (what, edit) in edits {
-        let (mut me, missing) = waiting(edit);
+        let (
+            Waiting {
+                mut me, missing, ..
+            },
+            _,
+        ) = all_but_deletions_waiting(edit);
         assert!(deliver(&mut me, &missing));
         let at = me.after("thr");
         assert_eq!(selected(&me), (at, at), "{what}");
@@ -140,7 +158,7 @@ fn a_selection_an_unreadable_update_left_alone_is_kept() {
         },
         |p| p.type_after("three", " more"),
         |p| {
-            p.put_caret_after("last");
+            p.put_caret_after("three");
             p.enter();
             p.type_text("new");
         },

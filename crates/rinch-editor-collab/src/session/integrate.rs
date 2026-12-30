@@ -16,7 +16,8 @@ use crate::remote::{
 };
 
 use super::CollabSession;
-use crate::sync::held_bytes;
+use super::waiting::Admitted;
+use crate::sync::{Parts, held_bytes};
 
 /// An update that carries nothing, in the lib0 v1 encoding: zero blocks followed by a
 /// zero-length delete set. A peer can legitimately send one (a reconciliation diff for a
@@ -106,12 +107,12 @@ impl CollabSession {
     ///   [`Engine`](CollabError::Engine) error; the next valid delta integrates fine.
     /// * Bytes that were **applied** but leave the document failing its converged
     ///   rebuild ([`CollabDoc::to_doc`]) cannot be un-applied (yrs has no rollback).
-    ///   So bytes that lack an update they build on are not applied: they are kept
-    ///   until it arrives, and come in with it (see [`crate::session`], "Updates that
-    ///   wait"). Meanwhile this answers `Ok(None)`, or a transient error when the
-    ///   document could not be read with them: then it lacks more than a peer's latest,
-    ///   and asking a peer for what is missing ([`Self::state_vector`]) is worth it.
-    /// * Bytes that lack nothing are applied, and if the document then does not read,
+    ///   So whatever in them lacks something it builds on is not applied: it is kept
+    ///   until that arrives, and comes in with it (see [`crate::session`], "Updates that
+    ///   wait"); [`Self::waits_for_updates`] says so. If nothing else is in them this
+    ///   answers `Ok(None)`, or a transient error when they take out a part of a node
+    ///   and what replaces it is missing.
+    /// * What lacks nothing is applied, and if the document then does not read,
     ///   the session **poisons itself**: this call — and every subsequent convergence-relevant call,
     ///   outbound included — fails with the sticky
     ///   [`SessionPoisoned`](CollabError::SessionPoisoned). The read that decides
@@ -161,14 +162,20 @@ impl CollabSession {
         }
         // Decode failure: the CRDT is untouched, so this can neither poison nor heal.
         let (changes, waiting) = held_bytes::split(changes);
-        let update = match Update::decode_v1(changes) {
-            Ok(update) => update,
-            Err(e) => return Err(self.sticky_or(e.into())),
+        let decoded = || -> Result<_> {
+            let parts = Parts::of(changes)?;
+            let waiting: Vec<Parts> = (waiting.iter())
+                .map(|bytes| Parts::of(bytes))
+                .collect::<Result<_>>()?;
+            Ok((parts, waiting, Update::decode_v1(changes)?))
         };
+        let (parts, waiting, update) = decoded().map_err(|e| self.sticky_or(e))?;
         self.adopt_merged(state.schema(), &state.doc)?;
         // Only what lacks nothing goes on from here.
-        let admitted = self.admit(state.schema(), changes, update, &waiting);
-        let Some(update) = admitted.map_err(|e| self.sticky_or(e))? else {
+        let admitted = self.admit(&parts, update, &waiting);
+        let Some(Admitted { update, atom_marks }) = admitted.map_err(|e| self.sticky_or(e))? else {
+            self.guard()?;
+            self.lacks_a_replacement(&parts.deletes)?;
             return Ok(None);
         };
         // The CRDT blocks of the old document's leaf block atoms (`remote::AtomIds`):
@@ -223,7 +230,8 @@ impl CollabSession {
         let held = (self.model_matches_crdt())
             .then(|| HeldEnds::hold(&self.cdoc, state))
             .flatten();
-        if let Err(apply_err) = self.cdoc.apply_decoded(update) {
+        let applied = (self.cdoc).apply_sparing(update, &self.waiting.missing(atom_marks));
+        if let Err(apply_err) = applied.and_then(|spared| self.admitted(spared)) {
             // yrs commits on drop with no rollback, so a failed apply may have
             // partially integrated. Projectability decides how loud to be: if the
             // document still rebuilds, the session is still convergent (transient);
@@ -235,7 +243,6 @@ impl CollabSession {
                 Err(_) => Err(self.classify_unprojectable(apply_err)),
             };
         }
-        self.admitted();
         // Which char each inline atom of the model is, from what the last read
         // left (`atom_cache::inline_lookup`): a picture the model made since is
         // unknown, and a peer's attribute change of it is a replace.
@@ -388,6 +395,9 @@ impl CollabSession {
         // The model is the CRDT's read now: note it for the next operation.
         if self.model_matches_crdt() && self.frozen().is_none() {
             atom_cache::set_synced(self.uid, next, written, next_no_atoms);
+        }
+        if tr.is_none() {
+            self.lacks_a_replacement(&parts.deletes)?;
         }
         Ok(tr)
     }

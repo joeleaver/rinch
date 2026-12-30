@@ -8,6 +8,7 @@
 
 mod added;
 mod differential;
+mod in_parts;
 mod left_alone;
 mod nothing_added;
 mod out_of_order;

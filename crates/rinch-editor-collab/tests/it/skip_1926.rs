@@ -68,7 +68,7 @@ fn merge(batch: &[&Vec<u8>]) -> Vec<u8> {
     yrs::merge_updates_v1(batch.iter().map(|d| d.as_slice())).unwrap()
 }
 
-/// R as `gap` says, with `base` and what of `holed` it can take.
+/// R as `gap` says, with `base` and, of `holed`, what comes before the hole.
 fn r_with(s: &Rc<Schema>, base: &Vec<u8>, holed: &Vec<u8>, gap: Gap) -> Peer {
     let bytes = match gap {
         Gap::Loaded => merge(&[base, holed]),
@@ -76,10 +76,11 @@ fn r_with(s: &Rc<Schema>, base: &Vec<u8>, holed: &Vec<u8>, gap: Gap) -> Peer {
     };
     let mut session = session_from_bytes_with_client_id(&bytes, 2).unwrap();
     let doc = session.projected_doc(s).unwrap();
-    let state = EditorState::create(s.clone(), doc, default_plugins());
+    let mut state = EditorState::create(s.clone(), doc, default_plugins());
     if gap == Gap::Received {
         let shown = session.integrate_incremental(&state, holed).unwrap();
-        assert!(shown.is_none(), "it waits");
+        state = shown.expect("what comes before the hole");
+        assert!(session.waits_for_updates(), "the rest");
         assert_eq!(session.projected_doc(s).unwrap(), state.doc);
     }
     Peer {

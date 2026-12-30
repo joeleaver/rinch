@@ -81,14 +81,20 @@
 //! Merged into the session's CRDT, that put it ahead of the model, and the next local edit
 //! was written at the model's offsets into another text, over what a peer wrote.
 //!
-//! So **an update reaches the session's CRDT only once it lacks nothing**: every item it
-//! names, and all its writers wrote before, is in the document or comes with it. The CRDT
-//! of a session that is not poisoned therefore always reads as the document the editor was
-//! last given. Any other update is kept as it came (`waiting`), and goes in with the update
-//! that brings what it lacked. The integrate meanwhile answers that nothing changed, or
-//! fails if the document could not be read with it. What waits is not in the state vector,
-//! so a peer is asked for it again, and it is in [`CollabSession::snapshot`], beside the
-//! document. Nothing else waits for it.
+//! So **every part of an update that lacks nothing goes into the session's CRDT at once,
+//! and no other part does**: an insertion once its neighbours, its parent and all its writer
+//! wrote before are there or come with it, a deletion once what it deletes is there. One
+//! update can carry what several peers did (a server's answer, merged updates); what one of
+//! them lacks holds back nothing of the others. The CRDT of a session that is not poisoned
+//! therefore always reads as the document the editor was last given.
+//!
+//! The rest is kept beside it (`waiting`) and goes in with the update that brings what it
+//! lacked, however much waits and in whatever pieces it came. A deletion waits too while
+//! only the new value that replaces what it deletes is missing, if the document would not
+//! read without one or would show something nobody wrote. [`CollabSession::waits_for_updates`]
+//! says whether something waits. It is not in the state vector, so a peer is asked for it
+//! again, and it is in [`CollabSession::snapshot`], beside the document. No more than 64 MiB
+//! wait: past that the newest of the writer with most are dropped, and asked for again.
 //!
 //! ## Poisoning (issue #196)
 //!
@@ -127,7 +133,6 @@ use crate::error::{CollabError, Result};
 use crate::projection::CollabDoc;
 use crate::remote::{block_atoms, build_remote_transaction, inline_atoms};
 use crate::sticky::{StickyAssoc, StickyLocation};
-use crate::sync::held_bytes;
 use crate::table::OversizedTable;
 
 mod integrate;
@@ -240,22 +245,18 @@ impl CollabSession {
     /// [`CollabSession::from_bytes`] as `client_id` when one is given (a resumed
     /// [`crate::Parked`] session, or the `testing` seam behind `test-util`), a random id otherwise.
     pub(crate) fn join(bytes: &[u8], client_id: Option<ClientID>) -> Result<CollabSession> {
-        let (document, waiting) = held_bytes::split(bytes);
-        let cdoc = CollabDoc::load_with_client_id(document, client_id)?;
-        let id = cdoc.doc.client_id();
-        let (cdoc, parked) = CollabSession::part_from_waiting(cdoc, id);
-        CollabSession {
+        let (cdoc, waiting) = CollabSession::load(bytes, client_id)?;
+        Ok(CollabSession {
             cdoc,
             poisoned: None,
             stalled: None,
             model_ahead: false,
-            waiting: waiting::Waiting::default(),
+            waiting,
             merged: None,
             uid: atom_cache::next_uid(),
             generation: 0,
         }
-        .with_freeze()
-        .with_waiting(parked.as_deref().into_iter().chain(waiting))
+        .with_freeze())
     }
 
     /// This replica's yrs client id, and how many clock ticks it has written: what
@@ -265,9 +266,11 @@ impl CollabSession {
         (id, self.cdoc.state_vector().get(&id))
     }
 
-    /// Whether the session holds updates waiting on edits it has not seen, which its
-    /// state vector leaves out (see [`Self::identity`]'s use in [`crate::Parked::resume`]).
-    pub(crate) fn has_waiting_updates(&self) -> bool {
+    /// Whether something peers sent waits for an update this session has not got (see the
+    /// [module docs](self)). It goes in by itself when that arrives, and an update that is
+    /// only late is no reason to act. If this stays `true`, one was lost: ask a peer with
+    /// [`Self::state_vector`].
+    pub fn waits_for_updates(&self) -> bool {
         !self.waiting.is_empty() || self.cdoc.waits()
     }
 
@@ -425,7 +428,7 @@ impl CollabSession {
     ///
     /// * Already poisoned → the sticky error, unchanged.
     /// * Something still missing → **transient** (`cause` as-is): the missing delta
-    ///   can cure the read-back (#196 review, F1). Such an update is held back before it
+    ///   can cure the read-back (#196 review, F1). What lacks something is held back before it
     ///   gets here ([`waiting`]); this is for one yrs failed to apply halfway.
     /// * Otherwise → poison: mark the session and return the sticky error every
     ///   affected operation will keep failing with until an inbound integration

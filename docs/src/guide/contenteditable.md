@@ -2716,7 +2716,7 @@ This is not `SessionPoisoned` and needs no rejoin — see the next paragraph for
 undecodable blob from the transport (including an update whose values nest arrays
 or maps more than 256 deep, which yrs refuses to decode so that nothing overflows
 the stack, #3640), a local edit outside the staged scope, or an early delta that
-leaves the document unreadable until the one it builds on arrives — the session
+takes out a part of a block whose replacement has not arrived — the session
 keeps collaborating, and `collab_take_error()` tells you what was refused. One
 class is not: inbound bytes that, once integrated, leave the shared CRDT document
 **unprojectable with nothing pending that could cure it** (e.g. bytes from a
@@ -2736,15 +2736,24 @@ semantics as stopping and rejoining.
 `stop_collaboration()` followed by rejoining from a healthy peer's snapshot
 (`collab_snapshot()` → `start_collaboration_guest`).
 
-**A delta that arrives too early waits.** One that builds on a delta not received yet is
-kept aside: the editor stays as it is, the user goes on typing, those edits are sent as
-usual, and both deltas come in when the missing one does (#3964). Nothing has to be sent
-again. `collab_state_vector()` does not count what waits, so a reconciliation brings the
-missing delta too; do one after a reconnect, and if `collab_take_error()` keeps reporting.
-`collab_snapshot()` includes what waits, behind the document's own bytes: store the
-snapshot as it is. A server that decodes it with yrs or yjs and encodes it again keeps the
-document and drops what waited, which peers are
-then asked for again.
+**What arrives too early waits.** A delta can build on one not received yet. Everything in it
+that lacks nothing shows at once, whoever wrote it; only the rest is kept aside, and it comes
+in by itself when the missing delta does (#3964). The user goes on typing, those edits are sent
+as usual, and nothing has to be sent again. A deletion of text that is here shows at once, even
+if the text typed in its place still waits.
+
+`collab_waits_for_updates()` tells whether something waits. For a moment that is ordinary. If it
+lasts, a delta was lost: reconcile, as after a reconnect. `collab_state_vector()` does not count
+what waits, so the answer to it brings the missing delta too. At most 64 MiB are kept; of a peer
+whose deltas never become complete, the newest are dropped past that, and a reconciliation brings
+them again.
+
+A delta that lacks nothing and still leaves the document unreadable poisons the session, also
+while something else waits.
+
+`collab_snapshot()` includes what waits, behind the document's own bytes: store the snapshot as
+it is. A server that decodes it with yrs or yjs and encodes it again keeps the document and drops
+what waited, which peers are then asked for again.
 
 **A read-only collaborator.** [`set_read_only(true)`](#read-only) on a collaborating
 editor makes it a live view of a document other people are writing: `collab_receive`

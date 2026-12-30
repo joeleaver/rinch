@@ -197,8 +197,7 @@ impl EditorHandle {
     /// nothing, it refuses to send as well. Every affected call keeps failing with
     /// the sticky [`CollabError::SessionPoisoned`] (also visible via
     /// [`Self::collab_take_error`], which distinguishes it from a transient error
-    /// such as an undecodable blob or a rebuild still waiting on a missing
-    /// dependency). Inbound deltas are still *attempted*: one that makes the shared
+    /// such as an undecodable blob or a delta whose other half has not arrived). Inbound deltas are still *attempted*: one that makes the shared
     /// document rebuildable again clears the poison. `false` when not collaborating.
     ///
     /// Recovery in practice: [`Self::stop_collaboration`], then rejoin from a
@@ -215,6 +214,20 @@ impl EditorHandle {
         core.collab
             .as_ref()
             .is_some_and(|b| b.session.is_poisoned())
+    }
+
+    /// Whether something peers sent waits for a delta this editor has not received (issue
+    /// #3964). Everything that lacks nothing is shown already; the rest comes in by itself
+    /// when the missing delta does, so for a moment this is ordinary. If it stays `true`, a
+    /// delta was lost: reconcile ([`Self::collab_state_vector`]). `false` when not
+    /// collaborating, and while the handle is borrowed, as [`Self::is_collaboration_poisoned`].
+    pub fn collab_waits_for_updates(&self) -> bool {
+        let Ok(core) = self.inner.try_borrow() else {
+            return false;
+        };
+        core.collab
+            .as_ref()
+            .is_some_and(|b| b.session.waits_for_updates())
     }
 
     /// A snapshot of the shared document **as it stands now**, for a *late-joining*

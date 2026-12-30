@@ -33,8 +33,8 @@ use std::sync::{Arc, Mutex};
 use yrs::types::{Path, PathSegment};
 use yrs::updates::decoder::Decode;
 use yrs::{
-    ArrayRef, DeepObservable, IdSet, MapRef, Observable, Origin, ReadTxn, StateVector, Transact,
-    Update, merge_updates_v1,
+    ArrayRef, ClientID, DeepObservable, ID, IdSet, MapRef, Observable, Origin, ReadTxn,
+    StateVector, Transact, TransactionMut, Update, merge_updates_v1,
 };
 
 use crate::error::Result;
@@ -42,9 +42,11 @@ use crate::projection::{CollabDoc, ENGINE_APPLY_ORIGIN, lock_outbox};
 
 mod edits;
 pub(crate) mod held_bytes;
-mod needs;
+mod parts;
+mod spared;
 pub(crate) use edits::{Edited, TypeEdit, UpdateEdits};
-pub(crate) use needs::Contents;
+pub(crate) use parts::{Block, Links, Parts, all_known, write_update};
+pub(crate) use spared::{Missing, Spared};
 
 /// What the last update [`CollabDoc::apply_decoded`] applied changed: what an
 /// integrate needs to read back only that (#1241).
@@ -133,10 +135,59 @@ impl CollabDoc {
     /// the broadcast outbox — these bytes are already shared, and re-broadcasting them
     /// would echo. Forwarding them to *other* peers is the transport's job.
     pub fn apply_update(&mut self, bytes: &[u8]) -> Result<()> {
-        self.apply_decoded(Update::decode_v1(bytes)?)
+        self.apply_decoded(Update::decode_v1(bytes)?, |_, _| ())
     }
 
-    /// Apply an already-decoded update. Split from [`Self::apply_update`] for the
+    /// Apply an update, but for the deletions of a value of a map's key that is still to be
+    /// replaced ([`Spared::take_from`]), which are the answer.
+    pub(crate) fn apply_sparing<R: Fn(ClientID, u32) -> bool>(
+        &mut self,
+        update: Update,
+        missing: &Missing<R>,
+    ) -> Result<Spared> {
+        let mut spared = Spared::default();
+        self.apply_decoded(update, |txn, deletes| {
+            spared = Spared::take_from(txn, deletes, missing);
+        })?;
+        Ok(spared)
+    }
+
+    /// What [`Self::apply_sparing`] would not make of `deletes` now, taken out of it.
+    pub(crate) fn spare<R: Fn(ClientID, u32) -> bool>(
+        &self,
+        deletes: &mut IdSet,
+        missing: &Missing<R>,
+    ) -> Spared {
+        Spared::take_from(&self.doc.transact(), deletes, missing)
+    }
+
+    /// Whether the item `id` is, or was, the value of a key of a map.
+    pub(crate) fn is_entry(&self, id: &ID) -> bool {
+        self.doc.transact().map_value(id).is_some()
+    }
+
+    /// All that is deleted here.
+    pub(crate) fn deleted(&self) -> IdSet {
+        self.doc.transact().snapshot().delete_set
+    }
+
+    /// Whether the value `id` of a map's key is deleted, no other took its place, and the map
+    /// is there. With `needed`, only of a key a node does not read without.
+    pub(crate) fn lacks_value(&self, id: &ID, needed: bool) -> bool {
+        self.doc.transact().map_value(id).is_some_and(|value| {
+            let is_needed = || spared::is_needed(value.map_key.as_deref(), &value.key);
+            value.is_last && value.is_deleted && !value.in_deleted && (!needed || is_needed())
+        })
+    }
+
+    /// Whether the character `id` is formatted as an atom: `None` if it is not, and else
+    /// whether that was written for it.
+    pub(crate) fn own_atom(&self, id: &ID) -> Option<bool> {
+        spared::own_atom(&self.doc.transact(), id)
+    }
+
+    /// Apply an already-decoded update, whose deletions `choose` can take some out of once
+    /// its insertions are in. Split from [`Self::apply_update`] for the
     /// session's integrate path, which must tell a *decode* failure (the CRDT is
     /// untouched — transient) from an *apply* failure (the update may be partially
     /// integrated — yrs commits on drop and has no rollback), because only the latter
@@ -154,7 +205,11 @@ impl CollabDoc {
     /// reports changed (`Event::path`), from a deep observer on the `content` root that
     /// lives for this one transaction, so a local edit pays nothing for it. So is what it
     /// did there ([`UpdateEdits`]).
-    pub(crate) fn apply_decoded(&mut self, update: Update) -> Result<()> {
+    fn apply_decoded(
+        &mut self,
+        update: Update,
+        choose: impl FnOnce(&TransactionMut, &mut IdSet),
+    ) -> Result<()> {
         let before = self.epoch.load(Ordering::Relaxed);
         let changes = Arc::new(Mutex::new(AppliedChanges {
             epoch: before,
@@ -215,7 +270,7 @@ impl CollabDoc {
             let mut txn = self
                 .doc
                 .transact_mut_with(Origin::from(ENGINE_APPLY_ORIGIN));
-            txn.apply_update(update)
+            txn.apply_update_with(update, choose)
         };
         let mut changes = std::mem::replace(
             &mut *lock_changes(&changes),
@@ -260,7 +315,7 @@ impl CollabDoc {
     pub(crate) fn past_a_hole(&self) -> Result<IdSet> {
         let mut ids = IdSet::new();
         if self.waits() {
-            Contents::of(&self.diff_since(&StateVector::default()))?.add_to(&mut ids);
+            ids = Parts::of(&self.diff_since(&StateVector::default()))?.insertions();
         }
         Ok(ids)
     }

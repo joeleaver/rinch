@@ -5,14 +5,15 @@ use std::sync::{Arc, Mutex};
 
 use yrs::updates::decoder::Decode;
 use yrs::{
-    Any, Array, ClientID, Doc, Map, OffsetKind, Options, Origin, Out, ReadTxn, StateVector,
-    Transact, Update,
+    Any, Array, ClientID, Doc, IdSet, Map, OffsetKind, Options, Origin, Out, ReadTxn, StateVector,
+    Transact, TransactionMut, Update,
 };
 
 use rinch_editor_core::{Fragment, Node, Schema};
 
 use crate::atoms::{ATOMS, OverlayCache, invalidate, overlay_scope};
 use crate::error::{CollabError, Result};
+use crate::sync::{Missing, Spared};
 use crate::table::{lock_oversized, placeholder_reads};
 
 use super::*;
@@ -205,12 +206,38 @@ impl CollabDoc {
         bytes: &[u8],
         client_id: Option<ClientID>,
     ) -> Result<CollabDoc> {
+        CollabDoc::load_choosing(bytes, client_id, |_, _| ())
+    }
+
+    /// [`CollabDoc::load_with_client_id`] of bytes that can have something parked: without
+    /// the deletions that wait for it ([`Spared`]), which come with the answer.
+    pub(crate) fn load_sparing(
+        bytes: &[u8],
+        client_id: Option<ClientID>,
+    ) -> Result<(CollabDoc, Spared)> {
+        // What is parked is not known here, so any of it could be.
+        let missing = Missing {
+            replaces: |_, _| false,
+            atom_marks: true,
+        };
+        let mut spared = Spared::default();
+        let cdoc = CollabDoc::load_choosing(bytes, client_id, |txn, deletes| {
+            spared = Spared::take_from(txn, deletes, &missing);
+        })?;
+        Ok((cdoc, spared))
+    }
+
+    fn load_choosing(
+        bytes: &[u8],
+        client_id: Option<ClientID>,
+        choose: impl FnOnce(&TransactionMut, &mut IdSet),
+    ) -> Result<CollabDoc> {
         let update = Update::decode_v1(bytes)?;
         let clocks_seen = crate::sync::clocks_inserted(&update);
         let (ydoc, outbox, overlay, epoch) = CollabDoc::blank(client_id);
         {
             let mut txn = ydoc.transact_mut_with(Origin::from(ENGINE_APPLY_ORIGIN));
-            txn.apply_update(update)?;
+            txn.apply_update_with(update, choose)?;
         }
         // Root handles first (each takes exclusive store access), then one read
         // transaction for both gates.
@@ -239,6 +266,13 @@ impl CollabDoc {
         let mut cdoc = CollabDoc::with(blank, content, (top_void, oversized));
         cdoc.clocks_seen = clocks_seen;
         Ok(cdoc)
+    }
+
+    /// Whether the content can be read, as [`CollabDoc::load`] judges it.
+    pub(crate) fn reads(&self) -> bool {
+        let txn = self.doc.transact();
+        let _placeholders = placeholder_reads();
+        (self.content.iter(&txn)).all(|child| read_out_data(&txn, child).is_ok())
     }
 
     /// How many transactions have changed the CRDT so far ([`CollabDoc::epoch`]).

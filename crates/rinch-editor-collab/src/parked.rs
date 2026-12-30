@@ -116,7 +116,7 @@ impl Parked {
     /// The session `bytes` resume as, or why they do not.
     fn check(&self, bytes: &[u8]) -> Result<CollabSession> {
         let session = CollabSession::join(bytes, Some(self.client_id))?;
-        if session.has_waiting_updates() {
+        if session.waits_for_updates() {
             // The state vector leaves pending updates out, so one written as this client
             // at or past its clock would go unseen by the check below.
             return Err(CollabError::NotResumable(format!(

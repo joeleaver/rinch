@@ -352,9 +352,9 @@ fn a_table_too_large_to_read_freezes_and_thaws_while_an_update_waits() {
     run(&mut first, "setHeading1");
     let missing = first.session.save_incremental().unwrap();
     assert!(deliver(&mut second, &missing));
-    second.type_after("one", " two");
     second.put_caret_after("last");
     run(&mut second, "setCodeBlock");
+    second.type_after("one", " two");
     let sv = first.session.state_vector();
     assert!(!deliver(&mut me, &second.session.sync_diff(&sv).unwrap()));
 
