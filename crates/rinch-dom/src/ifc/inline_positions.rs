@@ -255,6 +255,11 @@ impl RinchDocument {
     /// painted: a new padding moves them and changes no `layout` (#3956).
     /// Built lines are asked by [`Self::write_inline_positions`].
     ///
+    /// Asked only of a root whose left or top padding or border was written
+    /// since the last build (`LayoutTree::take_moved_origins`), so a layout
+    /// that changes none pays nothing. Once is enough: a box found moved stays
+    /// paint-dirty until a paint records the origin.
+    ///
     /// One origin places them all, so the first painted one answers for them.
     pub(super) fn mark_boxes_of_a_moved_origin(&mut self, root_id: RawNodeId) {
         let tree = &mut self.tree;

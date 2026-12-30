@@ -45,13 +45,22 @@ enum Side {
 
 #[derive(Debug)]
 struct HeldEnd {
-    /// An anchor on the block's text as a whole that outlives the block
-    /// ([`anchor_bytes`]).
-    block: Vec<u8>,
+    /// The start of the block's text, and the block's entry and those of the containers
+    /// around it, outermost first: what [`Self::block`] is made of. Kept as they are,
+    /// as few updates ask for it.
+    text: (StickyIndex, Vec<StickyIndex>),
     /// The characters before and after the end.
     beside: [Option<ID>; 2],
     /// The first and the last character of the block.
     edges: [Option<ID>; 2],
+}
+
+impl HeldEnd {
+    /// An anchor on the block's text as a whole that outlives the block
+    /// ([`anchor_bytes`]).
+    fn block(&self) -> Vec<u8> {
+        anchor_bytes(&self.text.0, &self.text.1)
+    }
 }
 
 impl HeldEnds {
@@ -104,7 +113,7 @@ impl HeldEnds {
         let held = self.head.as_ref()?;
         let was = old.resolve(Pos(pos)).ok()?;
         let units = flat_units(was.parent())?;
-        let (at, stood) = cdoc.locate_with_place(target, &held.block)?;
+        let (at, stood) = cdoc.locate_with_place(target, &held.block())?;
         let end = HeldAt {
             held,
             units: &units,
@@ -376,7 +385,7 @@ fn end_of_range(
 ) -> Option<usize> {
     let was = old.resolve(Pos(pos)).ok()?;
     let units = flat_units(was.parent())?;
-    let (at, None) = cdoc.locate_with_place(target, &held.block)? else {
+    let (at, None) = cdoc.locate_with_place(target, &held.block())? else {
         return None;
     };
     let txn = cdoc.doc.transact();
@@ -440,7 +449,7 @@ fn hold_at(cdoc: &CollabDoc, doc: &Node, pos: Pos) -> Option<HeldEnd> {
     };
     let offset = at.parent_offset();
     Some(HeldEnd {
-        block: anchor_bytes(&text.sticky_index(&txn, 0, Assoc::Before)?, &entries),
+        text: (text.sticky_index(&txn, 0, Assoc::Before)?, entries),
         beside: [offset.checked_sub(1).and_then(id), id(offset)],
         edges: [id(0), units.len().checked_sub(1).and_then(id)],
     })

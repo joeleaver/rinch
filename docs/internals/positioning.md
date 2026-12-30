@@ -457,7 +457,9 @@ border: the box may be on no line now, or the paragraph hidden, a flex
 container or padded otherwise. An origin that moved is a move of the box
 (`content_origin_moved`): the box is pushed paint-dirty though its `layout`
 is the same, on built lines and kept ones
-(`mark_boxes_of_a_moved_origin`). A press in the editor is
+(`mark_boxes_of_a_moved_origin`, asked only of the roots whose left or top
+padding or border was written, or whose box was made or removed, since the
+last build: `LayoutTree::take_moved_origins`). A press in the editor is
 on a moved box on the box's own rows, and on the rest of its line's rows only
 if nothing moved it sideways; past the right end of a line it ends, a press is
 after it, as beside an unmoved one (`inline_box_in_inline`, #1599).

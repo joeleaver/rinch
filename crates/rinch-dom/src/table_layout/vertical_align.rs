@@ -42,6 +42,7 @@ impl RinchDocument {
             } else {
                 LengthPercentageValue::Length(top)
             };
+            self.tree.taffy.note_moved_origin(id);
         }
         true
     }
@@ -535,6 +536,7 @@ impl RinchDocument {
             } else {
                 LengthPercentageValue::Length(top)
             };
+            self.tree.taffy.note_moved_origin(id);
         }
         let delta = shift - kids_old;
         // A box below the cell, placed against one above it, was placed with
