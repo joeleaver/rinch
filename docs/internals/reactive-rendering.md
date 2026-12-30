@@ -1288,9 +1288,28 @@ property an animation has a value for starts no transition, and a running one
 stays hidden under it, though what shows is then the `!important` value and
 not the animation's (`Animations::held_by_important`). So "transitions win over
 `!important`" holds only where no animation has a value for the property. A
-transition hidden that way shows again on the frame the animation ends or goes;
-the style diff sees no change there, so `assign_cascaded_style` applies the
-running ones of such a node (`any_overridden`).
+transition hidden that way, or behind the animation's own samples, shows again
+on the frame the animation ends or goes; the style diff sees no change there, so
+`assign_cascaded_style` applies the running transitions of a node that has an
+animation (`has_animation`).
+
+**A change of source needs a cascade when no sample is written for it.** A tick
+writes samples; the own value is only in the cascade. Most changes of source
+come with a cascade (a class, a pause, a new `animation-name`) or with a sample
+to write (a plain animation's delay ends). An animation that ends without a fill
+asks for one (`ended_animations`). The one left is a delay that ends over a
+running transition of an `!important` property: from then on nothing writes the
+property. So each cascade notes whether the animation hid transitions
+(`ActiveAnimation::hid_transitions`), and `RinchDocument::tick_transitions`
+restyles a node where that is no longer so
+(`Animations::transition_sources_changed`). Until #3958's review the tick only
+stopped writing, and the box kept the transition's last sample for good.
+
+An own value that changes under an animation retargets no transition, since the
+animation decides the property before and after. `retarget_uncovered` does it
+on the cascade that uncovers the transition; without it the transition ran to
+the value given up and stayed there. Chrome 159 waits for the element's next
+style change, so for that while it still moves to the old value.
 
 A change taken back while its transition waits out its delay moves nothing the
 node shows, so the diff that starts and cancels transitions does not see it.

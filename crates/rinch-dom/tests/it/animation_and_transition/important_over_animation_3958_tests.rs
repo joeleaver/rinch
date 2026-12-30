@@ -287,3 +287,190 @@ fn an_overridden_animation_draws_no_frames() {
         assert_eq!(shown(&doc, id, P::Opacity), (0.7, Own));
     }
 }
+
+/// A step of a [`SCENARIOS`] row, in seconds: a frame at that time, or a new
+/// style (own value, `!important` or not, animation) in the frame just drawn.
+enum Step {
+    At(f64),
+    Set(f32, &'static str, &'static str),
+}
+
+/// A step, and the value and source it leaves.
+type Shown = (Step, f32, PropertyValueSource);
+
+/// What gives a property its value changes in every way it can, over a
+/// `100s linear` transition from 90 to 10 that starts with the first style.
+/// The animation goes from 0 to 100. Every value is Chrome 159's, the same
+/// for each property of `the_shown_value_follows_its_source`.
+#[rustfmt::skip]
+const SCENARIOS: &[(&str, &[Shown])] = {
+    use Step::{At, Set};
+    const IMP: &str = " !important";
+    const D: &str = "P 100s linear 50s infinite";
+    const PAUSED: &str = "P 100s linear 50s infinite paused";
+    const X: &str = "P-x 100s linear 20s infinite";
+    const ONCE: &str = "P 10s linear 20s";
+    &[
+        ("a delay ends", &[(Set(10.0, IMP, D), 90.0, Transition), (At(45.0), 54.0, Transition), (At(55.0), 10.0, Own), (At(120.0), 10.0, Own), (At(170.0), 10.0, Own)]),
+        ("a delay and the transition end in one frame", &[(Set(10.0, IMP, D), 90.0, Transition), (At(120.0), 10.0, Own)]),
+        ("it ends", &[(Set(10.0, IMP, ONCE), 90.0, Transition), (At(15.0), 78.0, Transition), (At(25.0), 10.0, Own), (At(35.0), 62.0, Transition), (At(110.0), 10.0, Own)]),
+        ("it fills", &[(Set(10.0, IMP, "P 10s linear 20s forwards"), 90.0, Transition), (At(15.0), 78.0, Transition), (At(25.0), 10.0, Own), (At(35.0), 10.0, Own), (At(110.0), 10.0, Own)]),
+        ("paused in its delay", &[(Set(10.0, IMP, D), 90.0, Transition), (At(40.0), 58.0, Transition), (Set(10.0, IMP, PAUSED), 58.0, Transition), (At(60.0), 42.0, Transition), (Set(10.0, IMP, D), 42.0, Transition), (At(65.0), 38.0, Transition), (At(75.0), 10.0, Own)]),
+        ("paused, then removed", &[(Set(10.0, IMP, D), 90.0, Transition), (At(55.0), 10.0, Own), (Set(10.0, IMP, PAUSED), 10.0, Own), (At(60.0), 10.0, Own), (Set(10.0, IMP, D), 10.0, Own), (At(65.0), 10.0, Own), (Set(10.0, IMP, "none"), 38.0, Transition), (At(70.0), 34.0, Transition)]),
+        ("replaced", &[(Set(10.0, IMP, D), 90.0, Transition), (At(55.0), 10.0, Own), (Set(10.0, IMP, X), 46.0, Transition), (At(60.0), 42.0, Transition), (At(80.0), 10.0, Own)]),
+        ("!important goes and comes", &[(Set(10.0, IMP, D), 90.0, Transition), (At(55.0), 10.0, Own), (Set(10.0, "", D), 5.0, Animation), (At(60.0), 10.0, Animation), (Set(10.0, IMP, D), 10.0, Own), (At(65.0), 10.0, Own), (Set(10.0, "", "none"), 38.0, Transition), (At(70.0), 34.0, Transition)]),
+        ("!important goes in the delay", &[(Set(10.0, IMP, D), 90.0, Transition), (At(40.0), 58.0, Transition), (Set(10.0, "", D), 58.0, Transition), (At(45.0), 54.0, Transition), (At(55.0), 5.0, Animation), (Set(10.0, IMP, D), 10.0, Own), (At(60.0), 10.0, Own)]),
+        ("two in a row", &[(Set(10.0, IMP, "P 10s linear 20s, P 10s linear 25s"), 90.0, Transition), (At(15.0), 78.0, Transition), (At(22.0), 10.0, Own), (At(27.0), 10.0, Own), (At(32.0), 10.0, Own), (At(40.0), 58.0, Transition)]),
+        // The transition turns to the new own value as it shows again. Chrome
+        // turns it at the next change of the element's style.
+        ("the own value changes under it", &[(Set(10.0, IMP, D), 90.0, Transition), (At(55.0), 10.0, Own), (Set(70.0, IMP, D), 70.0, Own), (At(60.0), 70.0, Own), (Set(70.0, IMP, "none"), 42.0, Transition), (At(65.0), 43.0, Transition), (At(130.0), 62.0, Transition), (At(170.0), 70.0, Own)]),
+        ("the own value changes as it goes", &[(Set(10.0, IMP, D), 90.0, Transition), (At(55.0), 10.0, Own), (Set(70.0, IMP, "none"), 46.0, Transition), (At(130.0), 64.0, Transition), (At(170.0), 70.0, Own)]),
+        ("the own value changes, then its delay is longer", &[(Set(10.0, IMP, D), 90.0, Transition), (At(55.0), 10.0, Own), (Set(70.0, IMP, "P 100s linear 80s infinite"), 46.0, Transition), (At(65.0), 48.0, Transition), (At(85.0), 70.0, Own)]),
+        ("the own value turns back to what shows", &[(Set(10.0, IMP, D), 90.0, Transition), (At(55.0), 10.0, Own), (Set(46.0, IMP, "none"), 46.0, Own), (At(60.0), 46.0, Own)]),
+        // Without `!important`.
+        ("plain, removed", &[(Set(10.0, "", D), 90.0, Transition), (At(45.0), 54.0, Transition), (At(55.0), 5.0, Animation), (Set(10.0, "", "none"), 46.0, Transition), (At(60.0), 42.0, Transition)]),
+        ("plain, replaced", &[(Set(10.0, "", D), 90.0, Transition), (At(55.0), 5.0, Animation), (Set(10.0, "", X), 46.0, Transition), (At(60.0), 42.0, Transition), (At(80.0), 5.0, Animation)]),
+        ("plain, it ends", &[(Set(10.0, "", ONCE), 90.0, Transition), (At(15.0), 78.0, Transition), (At(25.0), 50.0, Animation), (At(35.0), 62.0, Transition)]),
+        ("plain, the own value changes under it", &[(Set(10.0, "", D), 90.0, Transition), (At(55.0), 5.0, Animation), (Set(70.0, "", D), 5.0, Animation), (At(60.0), 10.0, Animation), (Set(70.0, "", "none"), 42.0, Transition), (At(65.0), 43.0, Transition), (At(130.0), 62.0, Transition), (At(170.0), 70.0, Own)]),
+    ]
+};
+
+/// Whatever changes the source of a shown value, the new source's value is on
+/// the very next frame: on the element, in its layout and on a child that
+/// inherits it.
+#[test]
+fn the_shown_value_follows_its_source() {
+    let mut wrong = Vec::new();
+    for (property, name) in [
+        (P::Opacity, "opacity"),
+        (P::MarginLeft, "margin-left"),
+        (P::Color, "color"),
+        (P::FontSize, "font-size"),
+    ] {
+        let css = |n: f32| match property {
+            P::Opacity => format!("{}", n / 100.0),
+            P::Color => format!("rgb({n},{n},{n})"),
+            _ => format!("{n}px"),
+        };
+        for (scenario, steps) in SCENARIOS {
+            let (mut doc, id, child) = page("", &format!("{name}: {} !important", css(90.0)));
+            for x in ["", "-x"] {
+                let (from, to) = (css(0.0), css(100.0));
+                doc.load_css(&format!(
+                    "@keyframes {name}{x} {{ from {{ {name}: {from} }} to {{ {name}: {to} }} }}"
+                ));
+            }
+            doc.resolve_layout(800.0, 600.0);
+            let mut trail = String::new();
+            for (step, value, source) in *steps {
+                match step {
+                    Step::At(s) => {
+                        frame(&mut doc, s * 1000.0);
+                        trail += &format!(" {s}s");
+                    }
+                    Step::Set(own, important, animation) => {
+                        let animation = animation.replace('P', name);
+                        let own = css(*own);
+                        doc.set_attribute(id, "style", &format!(
+                            "transition: {name} 100s linear; animation: {animation}; {name}: {own}{important}"
+                        ));
+                        doc.resolve_layout(800.0, 600.0);
+                        trail += " set";
+                    }
+                }
+                let mut check = |what: &str, got: String, want: String| {
+                    if got != want {
+                        wrong.push(format!(
+                            "{name}, {scenario},{trail}: {what} {got}, not {want}"
+                        ));
+                    }
+                };
+                let (got, by) = shown(&doc, id, property);
+                let got = if property == P::Opacity {
+                    got * 100.0
+                } else {
+                    got
+                };
+                check(
+                    "element",
+                    format!("{} {by:?}", got.round()),
+                    format!("{value} {source:?}"),
+                );
+                match property {
+                    P::MarginLeft => {
+                        let x = doc.tree.nodes[id.0].layout.x.round();
+                        check("laid out at", x.to_string(), value.to_string());
+                    }
+                    P::Color | P::FontSize => {
+                        let got = shown(&doc, child, property).0.round();
+                        check("child", got.to_string(), value.to_string());
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// The frame that hides the transition is drawn, moves what the box contains,
+/// and is the last one asked for; a generated box gets it too.
+#[test]
+fn a_delay_that_ends_hides_the_transition_in_one_frame() {
+    let mut doc = RinchDocument::new();
+    doc.set_animation_clock_ms(Some(T0));
+    doc.load_css(
+        "html, body { margin: 0 }
+         @keyframes k { from { transform: none; opacity: 0 } to { transform: none; opacity: 1 } }
+         .a, .b { margin-left: 50px }
+         .a, .g::before { transform: translateX(80px) !important; opacity: 0.9 !important }
+         .b, .g.on::before {
+             transform: none !important; opacity: 1 !important;
+             transition: all 100s linear; animation: k 100s linear 50s infinite;
+         }
+         .g::before { content: 'x'; display: inline-block; }
+         i { position: absolute; left: 0; width: 5px; height: 5px }",
+    );
+    let id = doc.create_element("div");
+    doc.set_attribute(id, "class", "a");
+    let child = doc.create_element("i");
+    doc.append_child(id, child);
+    let generated = doc.create_element("div");
+    doc.set_attribute(generated, "class", "g");
+    let body = doc.body();
+    doc.append_child(body, id);
+    doc.append_child(body, generated);
+    doc.resolve_layout(800.0, 600.0);
+    frame(&mut doc, 0.0);
+    doc.set_attribute(id, "class", "b");
+    doc.set_attribute(generated, "class", "g on");
+    doc.resolve_layout(800.0, 600.0);
+    frame(&mut doc, 45_000.0);
+    let before = NodeId(doc.tree.nodes[generated.0].children[0]);
+    assert!(doc.tree.nodes[before.0].is_pseudo_element);
+    assert_eq!(shown(&doc, id, P::Opacity), (0.95, Transition));
+    assert_eq!(shown(&doc, before, P::Opacity), (0.95, Transition));
+    // The transformed box is the containing block of its child.
+    assert_eq!(doc.tree.nodes[child.0].layout.x, 0.0);
+
+    doc.set_animation_clock_ms(Some(T0 + 49_990.0));
+    doc.tick_transitions();
+    let due = doc.tree.animations.transitions_due_ms.unwrap();
+    assert!(due <= T0 + 50_000.0, "due at {}", due - T0);
+    doc.set_animation_clock_ms(Some(T0 + 50_000.0));
+    doc.tick_transitions();
+    doc.tick_animations();
+    assert!(doc.animation_tick_drew());
+    doc.resolve_layout(800.0, 600.0);
+    for node in [id, before] {
+        assert_eq!(shown(&doc, node, P::Opacity), (1.0, Own));
+        assert!(doc.tree.nodes[node.0].computed_style.transform.is_none);
+    }
+    assert_eq!(doc.tree.nodes[child.0].layout.x, -50.0);
+
+    doc.set_animation_clock_ms(Some(T0 + 51_000.0));
+    doc.tick_transitions();
+    doc.tick_animations();
+    assert!(!doc.animation_tick_drew());
+    assert!(!doc.tree.invalidation.styles_dirty);
+}

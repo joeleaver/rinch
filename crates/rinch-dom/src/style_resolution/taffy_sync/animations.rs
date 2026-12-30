@@ -124,6 +124,8 @@ impl RinchDocument {
                             }
                         }
                     }
+                    animated_text_measure |=
+                        self.retarget_uncovered(node_id, new_style, current_time_ms);
                     animated_text_measure |= self.show_important_values(node_id, current_time_ms);
                 } else {
                     // Not rendered: nothing starts, and anything this node
@@ -163,6 +165,16 @@ impl RinchDocument {
         if held.is_empty() {
             return false;
         }
+        self.show_own_values(node_id, &held);
+        held.iter().any(|p| p.changes_text_measure())
+    }
+
+    /// Write `node_id`'s own values of `properties` over its transitions'.
+    pub(super) fn show_own_values(
+        &mut self,
+        node_id: RawNodeId,
+        properties: &[TransitionProperty],
+    ) {
         // The style it was cascaded to, where an `em` is the animated
         // `font-size`. A transition sample still in it is taken out by the
         // cascade that `animated_cascade_stale` asks for next.
@@ -171,11 +183,11 @@ impl RinchDocument {
             data.as_ref().and_then(|d| d.styles.get_primary()).cloned()
         };
         let Some(shown) = shown else {
-            return false;
+            return;
         };
         let own = self.animated_style(node_id, &shown);
         let style = self.tree.nodes[node_id].computed_style.make_mut();
-        for &p in &held {
+        for &p in properties {
             if p == TransitionProperty::Transform {
                 // `none` has no animated form (`write_samples`).
                 style.transform = own.transform.clone();
@@ -183,7 +195,6 @@ impl RinchDocument {
                 apply_value_to_style(style, p, &value);
             }
         }
-        held.iter().any(|p| p.changes_text_measure())
     }
 
     /// Cancel or restart the transitions and animations of `node_id`'s

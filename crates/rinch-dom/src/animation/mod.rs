@@ -210,6 +210,7 @@ pub fn start_animations(
                 keyframe_stops: stops,
                 stop_inputs,
                 overridden: Vec::new(),
+                hid_transitions: false,
                 position,
             });
         }
@@ -230,6 +231,9 @@ pub fn start_animations(
         .partition(|a| a.settled && !a.fills_forwards());
     // The caller samples these next: bring their stops to this sample.
     rebase_node_stops(&mut running, tree, node_id, guard, current_time_ms);
+    for anim in &mut running {
+        anim.hid_transitions = anim.hides_transitions(current_time_ms);
+    }
     if !running.is_empty() {
         active_animations.insert(node_id, running);
     }

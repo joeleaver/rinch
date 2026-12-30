@@ -12,12 +12,18 @@
 //!
 //! A transition of such a property stays hidden while the animation has a
 //! value for it, as under any animation, and the element shows its own value
-//! (Chrome 159). [`Animations::held_by_important`] names those properties.
+//! (Chrome 159). [`Animations::held_by_important`] names those properties, and
+//! is the one place that decides between a transition and the element's own
+//! value. Only a cascade can write the own value back, so a tick on which the
+//! answer is no longer the last cascade's (a delay ended) restyles the node:
+//! [`Animations::transition_sources_changed`].
+
+use std::collections::HashMap;
 
 use style::shared_lock::{SharedRwLockReadGuard, StylesheetGuards};
 
 use crate::node::{Animations, NodeTree, RawNodeId};
-use crate::transition::TransitionProperty;
+use crate::transition::{ActiveTransition, TransitionProperty};
 
 use super::types::{ActiveAnimation, AnimationResult};
 
@@ -83,6 +89,12 @@ impl ActiveAnimation {
         }
     }
 
+    /// Whether it has a value at `now_ms` for a property that an `!important`
+    /// declaration holds, and so hides a transition of it.
+    pub(crate) fn hides_transitions(&self, now_ms: f64) -> bool {
+        !self.overridden.is_empty() && matches!(self.values_at(now_ms), AnimationResult::Values(_))
+    }
+
     /// Whether this animation changes, on its element, a property `pred`
     /// holds for: [`Self::animates_any`] of the ones not overridden.
     pub(crate) fn applies_any(&self, mut pred: impl FnMut(TransitionProperty) -> bool) -> bool {
@@ -104,23 +116,63 @@ impl Animations {
         node_id: RawNodeId,
         now_ms: f64,
     ) -> Vec<TransitionProperty> {
-        let mut held = Vec::new();
-        for a in self.active_animations.get(&node_id).into_iter().flatten() {
-            if !a.overridden.is_empty() && matches!(a.values_at(now_ms), AnimationResult::Values(_))
-            {
-                held.extend(&a.overridden);
-            }
-        }
-        held
+        self.overriding(node_id)
+            .filter(|a| a.hides_transitions(now_ms))
+            .flat_map(|a| a.overridden.iter().copied())
+            .collect()
     }
 
-    /// Whether an animation of `node_id`, one that is over included, sets a
-    /// property that an `!important` declaration held at its last cascade.
-    pub(crate) fn any_overridden(&self, node_id: RawNodeId) -> bool {
-        [&self.active_animations, &self.finished_animations]
-            .into_iter()
-            .filter_map(|of| of.get(&node_id))
-            .flatten()
-            .any(|a| !a.overridden.is_empty())
+    /// The properties of [`Self::held_by_important`] at `node_id`'s last
+    /// cascade: those whose own value it shows already.
+    pub(crate) fn held_at_last_cascade(&self, node_id: RawNodeId) -> Vec<TransitionProperty> {
+        self.overriding(node_id)
+            .filter(|a| a.hid_transitions)
+            .flat_map(|a| a.overridden.iter().copied())
+            .collect()
+    }
+
+    /// The nodes with a running transition that an animation hides at
+    /// `now_ms` and did not at the node's last cascade, or the other way
+    /// round. Each is owed a cascade, which writes the value now shown to all
+    /// that reads it.
+    pub(crate) fn transition_sources_changed(&self, now_ms: f64) -> Vec<RawNodeId> {
+        if self.active_animations.is_empty() {
+            return Vec::new();
+        }
+        let changed = |id: RawNodeId, running: &HashMap<TransitionProperty, ActiveTransition>| {
+            self.overriding(id).any(|a| {
+                a.hides_transitions(now_ms) != a.hid_transitions
+                    && a.overridden.iter().any(|p| running.contains_key(p))
+            })
+        };
+        self.active_transitions
+            .iter()
+            .filter(|&(&id, running)| changed(id, running))
+            .map(|(&id, _)| id)
+            .collect()
+    }
+
+    /// When, after `now_ms`, an animation of `node_id` that hides none of its
+    /// transitions yet has its first value and does: the end of its delay.
+    pub(crate) fn next_hiding_ms(&self, node_id: RawNodeId, now_ms: f64) -> Option<f64> {
+        self.overriding(node_id)
+            .filter(|a| !a.is_paused() && !a.pending)
+            .map(|a| a.start_time_ms + a.delay_ms)
+            .filter(|&begin| begin > now_ms)
+            .reduce(f64::min)
+    }
+
+    /// `node_id`'s animations that set a property an `!important` declaration
+    /// holds.
+    fn overriding(&self, node_id: RawNodeId) -> impl Iterator<Item = &ActiveAnimation> {
+        let of_node = self.active_animations.get(&node_id);
+        let all = of_node.into_iter().flatten();
+        all.filter(|a| !a.overridden.is_empty())
+    }
+
+    /// Whether `node_id` has an animation, one that is over included.
+    pub(crate) fn has_animation(&self, node_id: RawNodeId) -> bool {
+        self.active_animations.contains_key(&node_id)
+            || self.finished_animations.contains_key(&node_id)
     }
 }

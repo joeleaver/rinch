@@ -33,6 +33,12 @@ use super::{
 ///    [`Animations::transitions_ticked`](crate::Animations::transitions_ticked);
 /// 4. Remove completed transitions, and look ahead to when what is left next
 ///    changes the frame or reaches a boundary.
+///
+/// A transition that an animation hides behind the node's own `!important`
+/// value (#3958) is not written. The tick on which that begins is owed a
+/// restyle of the node, which puts the own value there:
+/// `RinchDocument::tick_transitions` asks for it, and a caller of this
+/// function alone owns it.
 pub fn tick_transitions(tree: &mut NodeTree, current_time_ms: f64) -> bool {
     // A `color` / `font-size` sample goes through the cascade (#777, #787):
     // its node is cascaded again by the next `resolve_layout`. Read before
@@ -97,9 +103,13 @@ fn tick_node(tree: &mut NodeTree, node_id: RawNodeId, now_ms: f64) -> bool {
     let mut any_active = false;
     let mut completed = Vec::new();
     let mut writes: Vec<(TransitionProperty, AnimatableValue)> = Vec::new();
-    // Hidden by an animation, and it by the node's own `!important` value,
-    // which the node already shows (#3958).
+    // Hidden by an animation, and it by the node's own `!important` value
+    // (#3958). Where the last cascade did not know that yet, the node still
+    // shows a sample and `RinchDocument::tick_transitions` restyles it; one
+    // that ends on this very tick writes its end value, which is that own
+    // value, so what inherits it follows.
     let held = tree.animations.held_by_important(node_id, now_ms);
+    let shows_own = tree.animations.held_at_last_cascade(node_id);
     for (prop, transition) in &transitions {
         if transition.is_complete(now_ms) {
             completed.push(*prop);
@@ -111,7 +121,9 @@ fn tick_node(tree: &mut NodeTree, node_id: RawNodeId, now_ms: f64) -> bool {
             any_active = true;
         }
     }
-    writes.retain(|(prop, _)| !held.contains(prop));
+    writes.retain(|(prop, _)| {
+        !held.contains(prop) || (completed.contains(prop) && !shows_own.contains(prop))
+    });
 
     let judge = Judge::of(tree, node_id);
     // A transition that ends writes its end value whatever the judge says:
@@ -237,6 +249,9 @@ fn next_change_ms<'a>(
             due = due.min(begin);
         }
         due = due.min(begin + t.duration_ms.max(0.0));
+    }
+    if let Some(hides) = tree.animations.next_hiding_ms(node_id, now_ms) {
+        due = due.min(hides);
     }
     let style = &tree.nodes[node_id].computed_style;
     // One the node does not show changes nothing; when its animation ends is

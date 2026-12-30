@@ -216,22 +216,10 @@ impl RinchDocument {
 
         // An animation without a forwards fill that finished on this tick left
         // its last sample in `computed_style` (#783): restyle its node, so the
-        // cascaded values come back in the frame that shows the end. A
-        // generated `::before`/`::after` box is styled by its originator's
-        // cascade, so that is the one marked. The cascade clears the list.
+        // cascaded values come back in the frame that shows the end. The
+        // cascade clears the list.
         for i in 0..self.tree.animations.ended_animations.len() {
-            let id = self.tree.animations.ended_animations[i];
-            let Some(node) = self.tree.nodes.get(id) else {
-                continue;
-            };
-            let target = if node.is_pseudo_element {
-                node.parent
-            } else {
-                Some(id)
-            };
-            if let Some(target) = target {
-                self.mark_restyle(target, false);
-            }
+            self.restyle_animated(self.tree.animations.ended_animations[i]);
         }
 
         let colour_done: Vec<RawNodeId> = colour_nodes
