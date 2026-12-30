@@ -153,7 +153,7 @@ pub(super) struct Walker<'a> {
     pub(super) recs: &'a mut Records,
     /// The transformed boxes met below a top box, not entered: measured on
     /// each read, where they are drawn.
-    pub(super) live: &'a mut Vec<RawNodeId>,
+    pub(super) live: &'a mut crate::node::ChildList,
     /// Boxes measured ([`WalkSnap::of`]), for the tests that pin the cost.
     pub(super) measured: u64,
     /// The records cannot follow what changed (a box's kind, a box met

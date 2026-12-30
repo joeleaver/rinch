@@ -120,6 +120,26 @@ fn test_remove_child() {
     assert_eq!(doc.parent_node(div), None);
 }
 
+/// `remove_child` on a node that is another's child changes nothing, as a
+/// browser's throws `NotFoundError`. The node forgot its parent while that
+/// parent still listed it, and the next insertion listed it twice (#3995).
+#[test]
+fn removing_a_child_from_a_node_that_is_not_its_parent_changes_nothing() {
+    let mut doc = RinchDocument::new();
+    let body = doc.body();
+    let [parent, other, child] = [(); 3].map(|()| doc.create_element("div"));
+    doc.append_child(body, parent);
+    doc.append_child(body, other);
+    doc.append_child(parent, child);
+    doc.resolve_layout(800.0, 600.0);
+
+    doc.remove_child(other, child);
+    assert_eq!(doc.parent_node(child), Some(parent));
+    doc.append_child(parent, child);
+    assert_eq!(doc.get_children(parent), vec![child]);
+    doc.resolve_layout(800.0, 600.0);
+}
+
 #[test]
 fn test_insert_before() {
     let mut doc = RinchDocument::new();

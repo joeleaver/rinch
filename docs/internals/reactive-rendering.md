@@ -129,6 +129,11 @@ no-op (a read answers `None`/empty), as it is on `rinch-web` and
 Ids the tree hands itself (a node's `parent`/`children`, a layout walk) are
 indexed directly: they are live by construction.
 
+`remove_child(p, c)` where `c` is not `p`'s child changes nothing on any
+backend, as a browser's `removeChild` does (#3995). `rinch-dom` used to clear
+`c`'s parent while the real one still listed it, and the next insertion listed
+`c` twice.
+
 **Freeing (PR 2 of #723).** `RinchDocument::discard_node` detaches the node
 as `remove_node` does and then frees it and its subtree through
 `NodeTree::remove_subtree`, the one route that frees nodes (`set_inner_html`
@@ -180,7 +185,10 @@ order, or its reverse, are not searched for. Whether a layout list holds a
 child is asked of the child (`taffy.parent`), never by copying the list. What
 stays proportional to the list is a child leaving its middle, which moves the
 ids on its shorter side, and rows dropped in no order, which are searched
-for. `testing::child_removal_steps` counts both.
+for. An anonymous block box's `run_members` and a kept scroll walk's list of
+transformed boxes work the same way (#3995), and a removal hands the index it
+found to the `:has()` hook, which used to look the child up again
+(`note_relative_removal`). `testing::child_removal_steps` counts all four lists.
 
 **Wire ids stay below 2^53.** The debug protocol and the MCP server carry ids
 as JSON integers, and a JavaScript client (the MCP host among them) parses

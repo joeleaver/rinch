@@ -9,7 +9,7 @@ use super::*;
 pub(crate) struct RetiredAnonBox {
     pub(super) id: RawNodeId,
     parent: RawNodeId,
-    run_members: Vec<RawNodeId>,
+    run_members: crate::node::ChildList,
 }
 
 /// The boxes one pass retired, found by the first member of their run — a
@@ -39,7 +39,7 @@ impl RetiredAnonBoxes {
     pub(super) fn take(&mut self, parent: RawNodeId, run: &[RawNodeId]) -> Option<RetiredAnonBox> {
         let first = *run.first()?;
         let r = self.by_first_member.get(&first)?;
-        if r.parent != parent || r.run_members != run {
+        if r.parent != parent || *r.run_members != *run {
             return None;
         }
         self.by_first_member.remove(&first)

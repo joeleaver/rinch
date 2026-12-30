@@ -89,6 +89,30 @@ fn a_removed_child_is_accepted_by_every_insertion_path() {
     }
 }
 
+/// No verb leaves a node in two child lists (#3995): a child is not taken from
+/// a node that is not its parent, and one that is moved leaves where it was.
+#[test]
+fn a_node_is_never_listed_twice() {
+    let mut doc = MockDomDocument::new();
+    let body = doc.body();
+    let [a, b, x] = [(); 3].map(|()| doc.create_element("div"));
+    doc.append_child(body, a);
+    doc.append_child(body, b);
+    doc.append_child(a, x);
+
+    doc.remove_child(b, x);
+    assert_eq!(doc.parent_node(x), Some(a));
+    doc.append_child(a, x);
+    assert_eq!(doc.get_children(a), vec![x], "remove_child, then append");
+
+    doc.insert_child(b, x, 0);
+    assert_eq!(doc.get_children(a), vec![], "insert_child");
+
+    doc.replace_node(a, x);
+    assert_eq!(doc.get_children(b), vec![], "replace_node");
+    assert_eq!(doc.get_children(body), vec![x, b]);
+}
+
 /// `replace_node` **detaches** the node it displaced, like both real backends
 /// (issue #719): it keeps its identity and its subtree, and can be inserted
 /// again.
