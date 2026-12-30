@@ -1,11 +1,12 @@
 //! Connections kept for the next request, and those through a proxy.
 
-use std::io::Write;
-use std::net::{Shutdown, TcpStream};
-use std::sync::{Mutex, mpsc};
+use std::io::{Read, Write};
+use std::net::{Shutdown, TcpListener, TcpStream};
+use std::sync::{Arc, Mutex, mpsc};
 
 use super::defaults::{FAR, LONG, SILENCE, not_connected};
 use super::*;
+use crate::native::socket::Socket;
 use crate::native::test_net::set_patience;
 use crate::native::test_tls;
 
@@ -108,4 +109,103 @@ fn https_through_a_proxy() {
         &proxy.url(""),
     );
     assert_eq!(proxy.connections(), 2);
+}
+
+/// A stream given up while its thread is about to read, with the server waiting
+/// for room: the server must hear of it.
+#[test]
+fn a_stream_given_up_before_a_read_ends_the_servers_wait() {
+    let (tx, seen) = mpsc::channel();
+    let server = Server::serving(move |_, s| {
+        let head = b"HTTP/1.1 200 OK\r\nContent-Length: 1000000000000\r\n\r\n";
+        s.write_all(head).unwrap();
+        let block = [0; 64 * 1024];
+        for wait in [Duration::from_millis(300), LONG] {
+            s.set_write_timeout(Some(wait)).unwrap();
+            let e = loop {
+                if let Err(e) = s.write(&block) {
+                    break e.kind();
+                }
+            };
+            tx.send(e).unwrap();
+        }
+    });
+    let interrupt = Interrupt::default();
+    let mut answer = open(Request::get(server.url("/")), interrupt.clone()).unwrap();
+    let full = seen.recv_timeout(LONG).unwrap();
+    assert!(is_wait(full), "{full:?}: the server was to run out of room");
+
+    interrupt.give_up();
+    let mut buffer = vec![0; 64 * 1024];
+    while answer.body.read(&mut buffer).is_ok_and(|read| read > 0) {}
+    drop(answer);
+    let end = seen.recv_timeout(LONG).expect("the server still waits");
+    assert!(!is_wait(end), "{end:?}: the server was told nothing");
+}
+
+/// Whether a write failed for its time limit only.
+fn is_wait(kind: std::io::ErrorKind) -> bool {
+    use std::io::ErrorKind::{TimedOut, WouldBlock};
+    matches!(kind, TimedOut | WouldBlock)
+}
+
+/// A server that answers before it has read the request: an app that has seen
+/// enough and drops the answer must not cut off what it has sent.
+#[test]
+fn an_upload_still_on_its_way_arrives_after_the_answer_is_dropped() {
+    // More than the server's system takes unread, so a part waits in the client's.
+    const SIZE: usize = 300_000;
+    let (dropped, is_dropped) = mpsc::channel::<()>();
+    let is_dropped = Mutex::new(is_dropped);
+    let (tx, arrived) = mpsc::channel();
+    let server = Server::raw(move |mut s| {
+        s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n")
+            .unwrap();
+        // Where the systems hold less, the client gets here only as this reads.
+        let _ = is_dropped.lock().unwrap().recv_timeout(SILENCE / 2);
+        let mut all = Vec::new();
+        let end = s.read_to_end(&mut all).map_err(|e| e.kind());
+        let head = all.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+        tx.send((end.map(|_| ()), all.len() - head)).unwrap();
+    });
+    let interrupt = Interrupt::default();
+    let request = Request::post(server.url("/")).body(vec![7; SIZE]);
+    let answer = open(request, interrupt.clone()).unwrap();
+    interrupt.give_up();
+    drop(answer);
+    dropped.send(()).unwrap();
+    assert_eq!(arrived.recv_timeout(LONG).unwrap(), (Ok(()), SIZE));
+}
+
+/// The same with the thread between two reads and the rest of the answer already
+/// there: left unread, it would make the close a reset. Windows resets at once.
+#[test]
+fn an_upload_arrives_with_the_rest_of_the_answer_unread_at_the_drop() {
+    if cfg!(windows) {
+        return;
+    }
+    const SIZE: usize = 300_000;
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let (mut server, _) = listener.accept().unwrap();
+    let (dropped, is_dropped) = mpsc::channel::<()>();
+    let server = std::thread::spawn(move || {
+        server.write_all(b"the rest").unwrap();
+        // Where the systems hold less, the client gets here only as this reads.
+        let _ = is_dropped.recv_timeout(SILENCE / 2);
+        let mut all = Vec::new();
+        let end = server.read_to_end(&mut all).map_err(|e| e.kind());
+        (end, all.len())
+    });
+    let interrupt = Interrupt::default();
+    let socket = Arc::new(Socket::new(client));
+    socket.used_by(&interrupt).unwrap();
+    socket.stream().write_all(&vec![7; SIZE]).unwrap();
+    // Waits until the rest is there, and takes nothing.
+    assert_eq!(socket.stream().peek(&mut [0]).unwrap(), 1);
+    interrupt.give_up();
+    assert!(socket.read(&mut [0; 64]).is_err(), "it is given up");
+    drop(socket);
+    let _ = dropped.send(());
+    assert_eq!(server.join().unwrap(), (Ok(SIZE), SIZE));
 }
