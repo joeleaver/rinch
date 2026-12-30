@@ -15,11 +15,12 @@
 //!   cell holding a float and then text is as wide as both (#2326).
 //! - A cell's `vertical-align` counts its floats as content: a float beside
 //!   or above the cell's text stays at the cell's top (#2326).
+//! - A `text-indent` takes room on the line a float shares (#3943, Chrome 159).
 //!
 //! The content is sized boxes (inline-blocks for text), so no width here
 //! depends on the host's fonts; a `y` is read only for a box at the top of
 //! its line.
-use rinch_core::dom::DomTree;
+use rinch_core::dom::{DomLayout, DomTree};
 use rinch_dom::RinchDocument;
 
 const CSS: &str =
@@ -367,5 +368,49 @@ fn a_fixed_zero_percent_table_fills_too() {
             "{outer}<table id=f style='table-layout:fixed;width:0%'><tr><td>{BOX37}</td></tr></table></div>"
         ));
         near(width(&d, "o"), 560.0);
+    }
+}
+
+// --- #3943: `text-indent` on a line that holds a float ---------------------
+
+/// A max-content box around a 50px float and an 80px line indented by
+/// `text-indent`: (indent, box width, line's x per float side and direction),
+/// Chrome 159's. The indent takes room on the float's line, a positive one too:
+/// the box was 130 wide under `30px` and the line dropped below the float.
+#[test]
+fn a_text_indent_counts_beside_a_float() {
+    // The line's x for: ltr with a left float, ltr right, rtl left, rtl right.
+    for (indent, chrome_width, xs) in [
+        ("30px", 160.0, [80.0, 30.0, 50.0, 0.0]),
+        ("-30px", 100.0, [20.0, -30.0, 50.0, 0.0]),
+        ("30px hanging", 130.0, [50.0, 0.0, 50.0, 0.0]),
+        ("0px", 130.0, [50.0, 0.0, 50.0, 0.0]),
+    ] {
+        for outer in ["width:max-content", "float:left", "display:inline-block"] {
+            for (i, x) in xs.into_iter().enumerate() {
+                let side = ["left", "right"][i % 2];
+                let dir = ["ltr", "rtl"][i / 2];
+                let mut d = doc(&format!(
+                    "<div id=o style='{outer};direction:{dir};text-indent:{indent}'>\
+                     <div id=f style='float:{side};width:50px;height:12px'></div>\
+                     <span id=x style='display:inline-block;width:80px;height:20px;\
+                     text-indent:0;vertical-align:top'></span></div>"
+                ));
+                let case = format!("{indent}, {outer}, {dir}, float {side}");
+                let (o, f) = (abs(&d, "o"), abs(&d, "f"));
+                let line = d.query_selector("#x").expect("x");
+                let line = d.bounding_rect(line).expect("x");
+                let float_x = [0.0, chrome_width - 50.0][i % 2];
+                let got = [o.2, o.3, f.0, f.1, line.x, line.y];
+                let chrome = [chrome_width, 20.0, float_x, 0.0, x, 0.0];
+                // Within the line breaker's slack of a thousandth of a pixel.
+                assert!(
+                    got.iter()
+                        .zip(chrome)
+                        .all(|(got, chrome)| (got - chrome).abs() < 0.01),
+                    "box, float and line are {got:?}, not {chrome:?}: {case}"
+                );
+            }
+        }
     }
 }

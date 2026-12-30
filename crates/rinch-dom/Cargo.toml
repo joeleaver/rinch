@@ -9,7 +9,7 @@ license.workspace = true
 rinch-words.workspace = true
 rinch-core = { workspace = true }
 slab = "0.4"
-# Taffy 0.14 from joeleaver/taffy-fork, branch `rinch-patch`: v0.14.0 plus ninety-four commits (eight for floats, one
+# Taffy 0.14 from joeleaver/taffy-fork, branch `rinch-patch`: v0.14.0 plus one hundred commits (eight for floats, one
 # laying a float out in its container's run mode, review of #2313, the last
 # keeping the tail of a float that reaches below the others, #2362; the measure
 # cache's sixteen entries, an auto-height grid's rows sized to their content,
@@ -85,9 +85,11 @@ slab = "0.4"
 # included, and so are all of them in a column flex container; a measure of a node that resolves
 # its own height from its parent's is cached under that height (#3857, #3869). A table's
 # baseline is its first row's, and a percentage min size does not grow a flexible track.
+# And (fork branch `sizing-3944`, item 47) `flex-basis: content`, items over a flexible track, and
+# which height a grid's rows are sized against (#3944).
 # A dependency, not a [patch], so an app on rinch gets it with
 # nothing to copy. Pinned by rev so a push to the fork's branch never changes
-# rinch; moving it is a rinch PR, and a Taffy bump rebases the ninety-four commits.
+# rinch; moving it is a rinch PR, and a Taffy bump rebases the one hundred commits.
 #
 # Taffy's default features minus the four rinch never reads (#1260), which
 # cost instructions in every compute whether read or not:
@@ -108,7 +110,7 @@ slab = "0.4"
 # dev-dependency below must carry the same list plus `taffy_tree`, or `cargo
 # test` unifies the defaults back in and the suite runs a different Taffy than
 # the build; `taffy_tree` gates only the `TaffyTree` type, not the algorithms.
-taffy = { version = "0.14", git = "https://github.com/joeleaver/taffy-fork", rev = "5adfc77b390c33c418706ac6b59b9fb6efee559d", default-features = false, features = ["std", "flexbox", "grid", "block_layout", "float_layout"] }
+taffy = { version = "0.14", git = "https://github.com/joeleaver/taffy-fork", rev = "38e7ce47b785766db01958436836ff68aeb6d428", default-features = false, features = ["std", "flexbox", "grid", "block_layout", "float_layout"] }
 bitflags = "2"
 # Monotonic/wall clock usable on wasm32-unknown-unknown (layout perf timers + CSS
 # transition/animation clocks). Re-exports std::time on native — zero cost off web.
@@ -230,7 +232,7 @@ pollster = "0.4"
 # check the layout tree's edits and layouts against a `TaffyTree` built beside
 # it (`node/layout_tree/oracle.rs`), and two intrinsic-sizing tests lay out a
 # `TaffyTree` of their own.
-taffy = { version = "0.14", git = "https://github.com/joeleaver/taffy-fork", rev = "5adfc77b390c33c418706ac6b59b9fb6efee559d", default-features = false, features = ["std", "taffy_tree", "flexbox", "grid", "block_layout", "float_layout"] }
+taffy = { version = "0.14", git = "https://github.com/joeleaver/taffy-fork", rev = "38e7ce47b785766db01958436836ff68aeb6d428", default-features = false, features = ["std", "taffy_tree", "flexbox", "grid", "block_layout", "float_layout"] }
 
 # What this package's sources read beyond its own directory, so that a pull
 # request changing those files runs this package's tests (`test-changed`,
