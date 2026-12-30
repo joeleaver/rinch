@@ -112,6 +112,9 @@ pub(crate) struct Kept {
     pub(super) x: i32,
     pub(super) y: i32,
     pub(super) texts: Box<[DrawnText]>,
+    /// A viewport was cleared in it (`viewport_frames::ViewportInRaster`).
+    /// Always `false` for a backdrop: the frame paints that viewport itself.
+    pub(super) has_viewport: bool,
 }
 
 /// One kept raster.
@@ -174,6 +177,16 @@ pub(super) fn lookup(
     }
     e.used.set(tree.damage.raster_serial.get());
     super::drawn_text::drawn_again(tree, &e.kept.texts);
+    if e.kept.has_viewport {
+        let (x, y) = (e.kept.x as f64, e.kept.y as f64);
+        let (w, h) = (e.kept.image.width as f64, e.kept.image.height as f64);
+        super::viewport_frames::raster_with_viewport_drawn(peniko::kurbo::Rect::new(
+            x,
+            y,
+            x + w,
+            y + h,
+        ));
+    }
     Some((e.kept.image.clone(), e.kept.x, e.kept.y))
 }
 

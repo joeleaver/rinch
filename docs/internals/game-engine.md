@@ -796,10 +796,36 @@ padding shows it; `viewport_rect` reports that box), where a `RenderSurface` fra
 content box. On the GPU window and the embed overlay the viewport is not erased in the scene: it
 is split out as a **base** slice and the split compositor replaces what is beneath it inside its
 box (#1865's compositor with one term changed); a refused split falls back to the layered path
-with an in-scene erase, through the clips open around it (#3927). `RinchContext::scene()` erases in the
+with an in-scene erase, through the clips open around it (#3927), for as long as its reason lasts
+(next paragraph). `RinchContext::scene()` erases in the
 scene too. Mechanism and pins:
 `paint-and-damage.md`, "Viewport holes". `RenderSurface` frames are drawn in the scene and erase
 nothing.
+
+**The fallback lasts as long as its reason (#3929).** A refused base split builds that frame twice,
+the second time in full, so it must not be tried again while it would be refused again
+(`shell/base_fallback.rs`). Until #3929 it was, every 120 frames.
+- *Asking.* Every paint of a layered window asks in the paint it makes anyway:
+  `set_bases_probed` and `VelloPainter::begin_probe` run the split's own checks (stack, transform,
+  overlap, taint, slice cost) while every surface stays in the scene, whose encoding does not
+  change; a viewport nothing refuses answers `Refusal::Probed`.
+- *Remembering.* `app/base_reasons.rs` keeps each reason with its place
+  (`take_base_refusals`, `SplitProbe::tainted`) until a paint reaches that place and does not find
+  it: whatever ends a reason damages where it was seen. The memory cap depends on all of the
+  window, so only a full paint judges it, and a cap that would fit again after a partial paint is
+  noticed at the next full one (a resize is one).
+- *Coming back.* `BASE_SETTLE_FRAMES` (10) frames after nothing refuses, the split is tried. If it
+  is refused again within `BASE_FALLBACK_FRAMES` (120) frames, the next wait is twice as long, up to
+  120, and the log does not repeat it.
+- *Not a refusal:* a viewport cleared in a copy the frame draws something from
+  (`viewport_frames::SecondPaint`: what is behind a `backdrop-filter`, the shadow raster of a
+  `drop-shadow`). The frame paints and splits that viewport itself. Glass over a game used to
+  refuse every split whose frame repainted its backdrop.
+- *Still a refusal:* a kept `filter` raster with a viewport cleared in it, drawn again without
+  painting the viewport (`viewport_frames::ViewportInRaster`).
+
+Pins: `app/tests/base_fallback_3929_tests.rs` (which frames are layered, no GPU) and
+`gpu_game_under_glass_or_in_a_filter_shows_on_every_frame_3929` (the pictures).
 
 **Web (canvas viewport, issue #91):** the **same** `RenderSurface` + `create_render_surface()` API works on `rinch-web`, but the model is inverted — the **browser** composites, so rinch only creates and manages a `<canvas>` "viewport hole". With the `web-gpu` feature the GPU render callback draws it on rinch's WebGPU device (above, #1768); without it the **app owns the GPU context** and rinch links **no wgpu** on web.
 

@@ -182,12 +182,12 @@ impl Case {
     }
 }
 
-fn near(a: [u8; 4], b: [u8; 4]) -> bool {
+pub(super) fn near(a: [u8; 4], b: [u8; 4]) -> bool {
     a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 2)
 }
 
 /// Publish an 8x8 texture of `color`, which the window stretches.
-fn publish(registrar: &GpuTextureRegistrar, color: [u8; 4]) {
+pub(super) fn publish(registrar: &GpuTextureRegistrar, color: [u8; 4]) {
     let gpu = test_gpu();
     let size = (8, 8);
     let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
@@ -226,7 +226,7 @@ fn publish(registrar: &GpuTextureRegistrar, color: [u8; 4]) {
     let _ = registrar.take_free();
 }
 
-fn read(texture: &wgpu::Texture, (w, h): (u32, u32)) -> Vec<[u8; 4]> {
+pub(super) fn read(texture: &wgpu::Texture, (w, h): (u32, u32)) -> Vec<[u8; 4]> {
     let gpu = test_gpu();
     crate::shell::screenshot::capture_live_texture_rgba(
         &crate::device_life::DeviceLife::default(),

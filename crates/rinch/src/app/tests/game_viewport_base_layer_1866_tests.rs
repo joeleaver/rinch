@@ -20,14 +20,14 @@
 
 use super::*;
 
-const W: u32 = 400;
-const H: u32 = 300;
+pub(super) const W: u32 = 400;
+pub(super) const H: u32 = 300;
 
 /// The issue's cases on one page, inside a green ancestor that does not
 /// clip: a red earlier sibling under the viewport's top-left, the viewport
 /// (`border-radius: 40px`), a blue later sibling over its bottom edge, and a
 /// yellow popup (`z-index: 5`, earlier in the DOM) over its top-right.
-fn page(name: &str) -> String {
+pub(super) fn page(name: &str) -> String {
     format!(
         "<div style=\"position: absolute; left: 0; top: 0; width: 400px; height: 300px; \
          background: rgb(0,128,0)\">\
@@ -202,183 +202,6 @@ fn an_opacity_ancestor_warns_on_the_desktop_scene_and_a_plain_one_does_not() {
         "{}",
         warnings[0]
     );
-}
-
-/// #1883 review, D1: the runtime's R1 sequence, through the
-/// `BaseFallback::build` that `ShellWindow::paint_gpu` builds every frame
-/// with. A refused base split (the viewport in an `opacity: 0.5` group) falls
-/// back, and the frame is built again **in full**: the first build consumed
-/// its damage, and a second build left to it was `Unchanged`, so a UI change
-/// landing on the frame the fallback retries the split was never rendered.
-/// The window stays layered for exactly `BASE_FALLBACK_FRAMES` frames, and
-/// the frame after them tries the split again. Every frame after the first is
-/// driven as a transparent window's is (#1883 verification): its UI texture's
-/// base is transparent with layers and without, so the renderer never says
-/// the texture is stale (`target` `None`), and only `BaseFallback` can make
-/// the retry frame full.
-#[test]
-fn a_refused_base_split_rebuilds_the_frame_in_full_and_retries_after_the_fallback() {
-    use crate::shell::base_fallback::{BASE_FALLBACK_FRAMES, BaseFallback};
-    use rinch_dom::paint::BaseViewport;
-    use rinch_dom::perf::FullRepaintReason;
-    let name = "r1-retry";
-    let html = format!(
-        "<div style=\"opacity: 0.5\">{}</div>\
-         <div id=\"t\" style=\"position: absolute; left: 0; top: 280px; width: 20px; \
-         height: 20px; background: rgb(0,0,255)\"></div>",
-        page(name)
-    );
-    let handle: Rc<RefCell<Option<NodeHandle>>> = Rc::new(RefCell::new(None));
-    let keep = handle.clone();
-    let mut app = RinchApp::new(move |scope: &mut RenderScope| {
-        let root = scope.create_element("div");
-        root.set_inner_html(&html);
-        *keep.borrow_mut() = root.query_selector("#t");
-        root
-    });
-    app.mount_component(W as f32, H as f32);
-    let names: std::collections::HashSet<String> = [name.to_string()].into_iter().collect();
-    let bases = || {
-        Some(
-            [(
-                name.to_string(),
-                BaseViewport {
-                    surface_id: 4242,
-                    extents: (W, H),
-                    letterbox: false,
-                },
-            )]
-            .into_iter()
-            .collect(),
-        )
-    };
-    let kind = |app: &mut RinchApp| match app.last_gpu_frame() {
-        GpuFrame::Full(_) => "full",
-        GpuFrame::Partial { .. } => "partial",
-        GpuFrame::Unchanged => "unchanged",
-    };
-    let mut fallback = BaseFallback::default();
-    // One frame as paint_gpu builds it: `retry` is whether it tried the
-    // split; `target` the renderer's reason the UI texture is stale.
-    let mut frame = |app: &mut RinchApp, target: Option<FullRepaintReason>| {
-        let retry = fallback.try_split();
-        let mut fell_back = false;
-        app.install_viewport_holes(Some(names.clone()));
-        let _ = fallback.build(
-            app,
-            1.0,
-            (W, H),
-            if retry { bases() } else { None },
-            true,
-            target,
-            || fell_back = true,
-        );
-        rinch_dom::paint::set_active_viewports(None);
-        (retry, fell_back, kind(app))
-    };
-    // The first frame tries, is refused (positive control), and is full.
-    assert_eq!(
-        frame(&mut app, Some(FullRepaintReason::Invalidated)),
-        (true, true, "full")
-    );
-    // Layered for exactly BASE_FALLBACK_FRAMES frames, nothing to paint.
-    for i in 0..BASE_FALLBACK_FRAMES {
-        assert_eq!(
-            frame(&mut app, None),
-            (false, false, "unchanged"),
-            "frame {i}"
-        );
-    }
-    // A UI change lands on the retry frame. Its first build (the UI texture's
-    // base becomes the window's: stale) consumes the damage and is refused;
-    // the frame presented must still draw the change.
-    handle.borrow().as_ref().expect("#t").set_attribute(
-        "style",
-        "position: absolute; left: 0; top: 280px; width: 20px; height: 20px; \
-         background: rgb(255,0,0)",
-    );
-    app.resolve_and_repaint(W as f32, H as f32);
-    assert_eq!(
-        frame(&mut app, None),
-        (true, true, "full"),
-        "the retry frame's change must be rendered"
-    );
-    // And back to the fallback.
-    assert_eq!(frame(&mut app, None), (false, false, "unchanged"));
-}
-
-/// #1883 verification, D2: on a transparent window the renderer never asks
-/// for a full frame when the fallback ends (its UI base is transparent with
-/// layers and without). The viewport's group effect goes away during the
-/// fallback; the retry frame must paint the viewport and split it. Before,
-/// it was a partial (or no) frame that did not reach the viewport: nothing
-/// split, nothing refused, the layers dropped, and the viewport a hole with
-/// no game until something repainted it.
-#[test]
-fn the_frame_that_ends_a_fallback_splits_the_viewport_on_a_transparent_window() {
-    use crate::shell::base_fallback::{BASE_FALLBACK_FRAMES, BaseFallback};
-    use rinch_dom::paint::BaseViewport;
-    let name = "r1-transparent";
-    let handle: Rc<RefCell<Option<NodeHandle>>> = Rc::new(RefCell::new(None));
-    let keep = handle.clone();
-    let html = format!("<div id=\"g\" style=\"opacity: 0.5\">{}</div>", page(name));
-    let mut app = RinchApp::new(move |scope: &mut RenderScope| {
-        let root = scope.create_element("div");
-        root.set_inner_html(&html);
-        *keep.borrow_mut() = root.query_selector("#g");
-        root
-    });
-    app.mount_component(W as f32, H as f32);
-    let names: std::collections::HashSet<String> = [name.to_string()].into_iter().collect();
-    let mut fallback = BaseFallback::default();
-    let mut frame = |app: &mut RinchApp, target| {
-        let retry = fallback.try_split();
-        let mut fell_back = false;
-        app.install_viewport_holes(Some(names.clone()));
-        let bases = retry.then(|| {
-            [(
-                name.to_string(),
-                BaseViewport {
-                    surface_id: 4242,
-                    extents: (W, H),
-                    letterbox: false,
-                },
-            )]
-            .into_iter()
-            .collect()
-        });
-        let change = fallback.build(app, 1.0, (W, H), bases, true, target, || fell_back = true);
-        rinch_dom::paint::set_active_viewports(None);
-        let added: Vec<usize> = change
-            .map(|c| c.add.iter().map(|s| s.surface_id).collect())
-            .unwrap_or_default();
-        (retry, fell_back, added)
-    };
-    let (_, fell_back, _) = frame(
-        &mut app,
-        Some(rinch_dom::perf::FullRepaintReason::Invalidated),
-    );
-    assert!(fell_back, "positive control: refused under opacity");
-    for i in 0..BASE_FALLBACK_FRAMES {
-        if i == 10 {
-            handle
-                .borrow()
-                .as_ref()
-                .expect("#g")
-                .set_attribute("style", "opacity: 1");
-            app.resolve_and_repaint(W as f32, H as f32);
-        }
-        let (retry, ..) = frame(&mut app, None);
-        assert!(!retry, "frame {i} is in the fallback");
-    }
-    assert_eq!(
-        frame(&mut app, None),
-        (true, false, vec![4242]),
-        "the retry frame splits the viewport"
-    );
-    // And keeps it: the next frame has nothing to paint, and splits nothing
-    // new (the slice is kept).
-    assert_eq!(frame(&mut app, None), (true, false, vec![]));
 }
 
 mod gpu {
@@ -761,20 +584,14 @@ mod gpu {
             } else {
                 vello::peniko::Color::WHITE
             };
-            let try_base = fallback.try_split();
+            let try_base = fallback.try_split(app);
             app.install_viewport_holes(Some([name.to_string()].into_iter().collect()));
-            let bases = try_base.then(|| {
-                [(
-                    name.to_string(),
-                    BaseViewport {
-                        surface_id: GAME,
-                        extents: self.extents,
-                        letterbox: self.letterbox,
-                    },
-                )]
-                .into_iter()
-                .collect()
-            });
+            let base = BaseViewport {
+                surface_id: GAME,
+                extents: self.extents,
+                letterbox: self.letterbox,
+            };
+            let bases = Some([(name.to_string(), base)].into_iter().collect());
             let mut layered = !try_base;
             let base = crate::shell::desktop::ui_base_color(window_base, false, layered);
             let target = match self.ui_base {
@@ -891,7 +708,7 @@ mod gpu {
     #[test]
     #[ignore = "needs a GPU adapter"]
     fn gpu_game_viewport_base_layer_survives_the_end_of_a_fallback_on_a_transparent_window() {
-        use crate::shell::base_fallback::{BASE_FALLBACK_FRAMES, BaseFallback};
+        use crate::shell::base_fallback::{BASE_SETTLE_FRAMES, BaseFallback};
         let name = "desk-transparent-retry";
         let handle: Rc<RefCell<Option<NodeHandle>>> = Rc::new(RefCell::new(None));
         let keep = handle.clone();
@@ -913,7 +730,7 @@ mod gpu {
             "{:?}",
             mid(&first)
         );
-        for i in 0..BASE_FALLBACK_FRAMES {
+        for i in 0..=10 + BASE_SETTLE_FRAMES {
             if i == 10 {
                 handle
                     .borrow()

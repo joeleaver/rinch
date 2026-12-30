@@ -21,6 +21,10 @@ pub(super) struct SplitPaint {
     pub(super) seen: split_seen::SeenSurfaces,
     /// The surfaces the paints left in the scene, and why.
     pub(super) refused: split_seen::RefusedSurfaces,
+    /// The frame's paints ask whether its `GameViewport`s could be split
+    /// ([`RinchApp::set_base_probe`]), and what they found.
+    pub(super) base_probe: bool,
+    pub(super) base_reasons: base_reasons::BaseReasons,
     /// Paint passes, for the tests (#1899 review: the fallback must stay a
     /// safety net).
     #[cfg(test)]
@@ -211,6 +215,13 @@ impl RinchApp {
         if let Some(window) = slicing {
             self.painter.begin_slicing(window);
             self.painter.refuse_split(&self.split.capped);
+        } else if self.split.base_probe {
+            self.painter.begin_probe(peniko::kurbo::Rect::new(
+                0.0,
+                0.0,
+                (size.0 as f64 * scale).round(),
+                (size.1 as f64 * scale).round(),
+            ));
         }
         // The target a partial frame is rendered to reaches the damage's far
         // corner (`build_gpu_frame_split`); `S4` can shrink it after this paint.
@@ -269,6 +280,14 @@ impl RinchApp {
         }
         Self::paint_title_tooltip(self.title_tooltip.shown.as_ref(), &mut self.painter, scale);
         let slices = self.painter.take_slices();
+        if slicing.is_none() && self.split.base_probe {
+            self.split.base_reasons.note_pass(
+                rects,
+                &rinch_dom::paint::take_base_refusals(),
+                &self.painter.take_probe(),
+                crate::split_frame::split_memory_cap((w as u32, h as u32)),
+            );
+        }
         self.split.refused.note_pass(
             rects,
             peniko::kurbo::Rect::new(0.0, 0.0, w, h),
@@ -324,6 +343,28 @@ impl RinchApp {
                 self.scene_dirty = true;
             }
         }
+    }
+
+    /// While `on`, this window's `GameViewport`s are layers under the UI, and
+    /// each paint asks whether they could be split again
+    /// ([`Self::base_split_blocked`]). What suspended a split for some frames
+    /// is asked then too, and ends (#3929).
+    #[cfg(all(feature = "gpu-renderer", software_shell))]
+    pub(crate) fn set_base_probe(&mut self, on: bool) {
+        self.split.base_probe = on;
+        if on {
+            self.split.suspended = 0;
+            self.split.capped.clear();
+        } else {
+            self.split.base_reasons = Default::default();
+        }
+    }
+
+    /// Why the paints under [`Self::set_base_probe`] found that a
+    /// `GameViewport` cannot be split now; `None` when it could.
+    #[cfg(all(feature = "gpu-renderer", software_shell))]
+    pub(crate) fn base_split_blocked(&self) -> Option<&'static str> {
+        self.split.base_reasons.standing()
     }
 
     /// The desktop GPU renderer's frame (#1718): like [`Self::build_scene`],

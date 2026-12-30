@@ -532,7 +532,10 @@ pub(super) fn paint_filtered(
     // Not for shadows alone: the box itself is painted again over them.
     let recording = (keep && !shadows_only).then(super::drawn_text::Recording::start);
     let cut_short = super::backdrop::CutShort::watch();
+    let viewports = super::viewport_frames::ViewportInRaster::watch();
     {
+        // For shadows alone the frame paints the box itself as well.
+        let _copy = shadows_only.then(super::viewport_frames::SecondPaint::enter);
         let _cull = CullScope::enter(m, canvas, scale);
         let mut shifted = Shifted {
             inner: &mut raster,
@@ -547,6 +550,7 @@ pub(super) fn paint_filtered(
     }
     // Not kept with a backdrop inside it left out (`backdrop::MAX_DEPTH`).
     let keep = !cut_short.finish() && keep;
+    let has_viewport = viewports.finish();
     let texts = recording.map(super::drawn_text::Recording::finish);
     let mut pixels = raster.take_pixels();
 
@@ -576,6 +580,7 @@ pub(super) fn paint_filtered(
             x: cx0,
             y: cy0,
             texts: texts.unwrap_or_default(),
+            has_viewport,
         };
         super::raster_cache::store(tree, node_id, node, Kind::Filter, key, kept);
     }

@@ -68,7 +68,7 @@ impl From<rinch_dom::paint::painter::Refusal> for InSceneReason {
     fn from(refusal: rinch_dom::paint::painter::Refusal) -> Self {
         use rinch_dom::paint::painter::Refusal;
         match refusal {
-            Refusal::Unsupported => Self::Suspended,
+            Refusal::Unsupported | Refusal::Probed => Self::Suspended,
             Refusal::GroupEffect => Self::GroupEffect,
             Refusal::Transform => Self::Transform,
             Refusal::Overlap => Self::Overlap,

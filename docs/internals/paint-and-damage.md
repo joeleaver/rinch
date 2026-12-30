@@ -1402,21 +1402,20 @@ its border), one of two things happens:
   group effect around it, a rotation or skew, an overlap with an earlier split, the memory cap,
   a taint). A refusal is reported (`take_base_refused`) and the runtime paints that frame again
   with nothing split and the games composited as layers under the UI (`LayerCompositor`, the
-  pre-#1865 path), for `BASE_FALLBACK_FRAMES` (120) frames before it tries the split again (R1,
-  Joe 2026-10-27; `shell/base_fallback.rs`, which `paint_gpu` builds every frame through). The
+  pre-#1865 path) for as long as the reason lasts (R1; `shell/base_fallback.rs`, which `paint_gpu`
+  builds every frame through; how it knows: `game-engine.md`, "The fallback lasts as long as its
+  reason"). The
   second build is forced **full**: the first consumed the frame's damage, and left to it the
   second was `Unchanged`, so a change on the retry frame was never rendered (#1883 review, D1;
-  `a_refused_base_split_rebuilds_the_frame_in_full_and_retries_after_the_fallback`). The first frame that names base viewports after one that did not (the fallback's end, the
+  `a_flickering_reason_is_retried_less_and_less`). The first frame that splits base viewports after one that did not (the fallback's end, the
   window's first) is built in full as well: on a transparent window the UI texture's base is
   transparent with layers and without, so the renderer asks no full frame there, and a partial
   frame that missed the viewport neither split nor refused it while the layers were dropped, a
   hole with no game (#1883 verification, D2;
-  `the_frame_that_ends_a_fallback_splits_the_viewport_on_a_transparent_window`,
+  `a_lasting_reason_refuses_the_base_split_once`,
   `gpu_game_viewport_base_layer_survives_the_end_of_a_fallback_on_a_transparent_window`). A CPU
   frame is uploaded only when it is new (`collect_surface_frames_shared`'s flag,
-  `gpu_game_viewport_base_layer_uploads_a_cpu_frame_only_when_new`). The retry is
-  on a fixed count, not on the refusal's cause: when a transient cause ends (an opacity animation
-  settles), the window stays layered until the count runs out, and the next frame splits again. A refusal that persists (two overlapping
+  `gpu_game_viewport_base_layer_uploads_a_cpu_frame_only_when_new`). A refusal that persists (two overlapping
   `GameViewport`s, D7a) keeps the window layered for good, video and `RenderSurface` splitting
   included. A GPU `GameViewport` punches only once its texture source exists (before, it was
   cleared with nothing behind it). On Vello the erase is a `BlendMode::DestinationOut` layer, drawn
@@ -1850,7 +1849,7 @@ and `a_child_moving_a_fill_box_group_damages_the_group`.
 - **The kept backdrop** (#2719 review). The filtered, cropped backdrop is kept in `Node::raster_cache` (`raster_cache::Kind::Backdrop`), keyed on the part of the box that shows, the root and its origin, the element's transform, size, list and the scale (`backdrop_cache_hits`). `backdrop::invalidate`, run by `raster_cache::invalidate` where the change lists are drained, measures each change as damage does (`compute_damage_attributed`, at the scale the backdrops were drawn at, on an unbounded surface: the box grown by its own ink — shadows, outlines, text past the box — and by the reach of the filters above it, now and as painted, and removed nodes' rects) and clears a backdrop that a change **behind** it reaches, by the rule below. One last drawn at another scale goes too, and the kept `filter` raster of a box with both goes with its backdrop, which is in it. A damage that cannot be bounded clears them all, and so does a whole-document restyle; a backdrop element with no box drops its backdrop (`raster_cache::invalidate`). A modal panel scrolling over its blurred overlay keeps the overlay's backdrop. Any restyle currently marks every text node paint-dirty (#2734), so a backdrop over text is repainted on every restyle anywhere. Pins: `tests/it/paint_and_effects/backdrop_kept_raster_2719_tests.rs`.
 - **What a change reaches** (`paint/backdrop/spread.rs`, #3933) is one rule for the frame's damage (`grow_damage`, at the end of `compute_damage_impl`) and for the kept backdrops. The filter reads nothing past the element's box, so a change counts only where it is **inside the box**; from there it spreads by the filter's reach, inside the box. What it makes of the element is a change behind the backdrop elements over that one (grown by the filters above the element), and goes on through them. Elements that do not overlap pass nothing on, however close they are. A change is not behind an element when it is the element's own or inside it, or certainly painted after it (`paint_order`: by `z-index`, then tree order, of the outermost stacking contexts below the common ancestor; no order is certain for a box in no stacking context there, drawn with its line, hoisted elsewhere, or under other clips than the element). An uncertain order counts as behind: a repaint too many, never a stale pixel. An element takes at most `MAX_SPREADS` rects before all of it counts, so the cost is bounded by the number of elements squared, and a change that meets no box costs one rect test an element.
 - **Nesting:** a backdrop element painted inside another's second paint paints its own (`DEPTH`, at most `MAX_DEPTH` = 4 deep; past that it draws the one it has kept, or none). A raster, of a backdrop or of a `filter`, painted with one left out is not kept (`CutShort`). A partial repaint too small to keep whole backdrops can still leave out the lowest of five or more stacked ones itself, until the next repaint there. The cost of `n` backdrop elements in one root is up to `n` second paints each.
-- **Not in a backdrop:** `draw_gpu_image` content, and what the embed host draws under the overlay. Counters: `backdrop_rasters`, `backdrop_raster_pixels`.
+- **Not in a backdrop:** `draw_gpu_image` content, a `GameViewport`'s game (its box is cleared in the raster, as a raster splits nothing; the frame's own paint splits it, so the game shows through the glass unblurred), and what the embed host draws under the overlay. That clear is not a refused split (`viewport_frames::SecondPaint`, #3929). Counters: `backdrop_rasters`, `backdrop_raster_pixels`.
 - **Measured against Chrome 157** (`tests/it/paint_and_effects/backdrop_filter_2719_tests.rs`): within 4 levels inside the box; along the edges of a box in an `opacity` group Chrome reads one pixel past the box (the 1px row directly above it bleeds in, up to 18 levels at 1x); the exact rule is still open.
 
 ### Glyph-mask atlas (#2286)

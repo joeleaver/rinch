@@ -210,6 +210,35 @@ pub(crate) struct Slicing {
     /// Tiles of the inverse clip each time it opened, and of the mask scenes:
     /// see [`Self::kept_tiles`].
     tiles: u64,
+    /// Nothing leaves the scene: the frame only asks what a split would
+    /// refuse ([`SplitProbe`]).
+    pub(crate) probe: bool,
+    /// Where a slice was tainted, on a probe ([`SplitProbe::tainted`]).
+    pub(crate) tainted_at: Vec<Rect>,
+}
+
+/// What a frame that split nothing would have done if it had
+/// (`VelloPainter::begin_probe`, #3929).
+#[derive(Default)]
+pub struct SplitProbe {
+    /// The surfaces it would have split. Their above scenes are empty: only
+    /// whether there would be one is known.
+    pub slices: Vec<SurfaceSlice>,
+    /// Where something over one of them reads its backdrop
+    /// ([`SurfaceSlice::tainted`]), in device pixels; an empty rect where
+    /// that is not known.
+    pub tainted: Vec<Rect>,
+}
+
+/// Tainted places past this many are kept as one that holds them.
+const MAX_TAINTED: usize = 16;
+
+fn note_taint(places: &mut Vec<Rect>, at: Rect) {
+    let full = places.len() >= MAX_TAINTED;
+    match places.last_mut() {
+        Some(last) if full => *last = last.union(at),
+        _ => places.push(at),
+    }
 }
 
 impl Slicing {
@@ -224,6 +253,8 @@ impl Slicing {
             starts: Default::default(),
             tile_target: window,
             tiles: 0,
+            probe: false,
+            tainted_at: Vec::new(),
         }
     }
 
@@ -296,6 +327,7 @@ impl Slicing {
         op: &dyn Fn(&mut Scene),
     ) {
         let bounds = bounds.map(spill);
+        let probe = self.probe;
         let mut to_below = true;
         let mut across = false;
         for s in &mut self.slices {
@@ -314,10 +346,17 @@ impl Slicing {
                     // A ring still open over R: its coverage would be applied
                     // to this draw separately from the surface's.
                     s.out.tainted = true;
+                    if probe {
+                        let at = bounds.map_or(s.r, |b| b.intersect(s.r));
+                        note_taint(&mut self.tainted_at, at);
+                    }
                 }
                 s.above_out_draws += 1;
             } else {
                 s.above_in_draws += 1;
+            }
+            if probe {
+                continue;
             }
             op(s.current());
             match bounds {
@@ -362,11 +401,16 @@ impl Slicing {
                     .any(|o| matches!(o, Open::Isolated { .. }));
                 if !isolated && !s.r.is_zero_area() && overlaps(b, s.r) {
                     s.out.tainted = true;
+                    if self.probe {
+                        note_taint(&mut self.tainted_at, b.intersect(s.r));
+                    }
                 }
             }
         }
-        for s in &mut self.slices {
-            s.push(&entry);
+        if !self.probe {
+            for s in &mut self.slices {
+                s.push(&entry);
+            }
         }
         self.open.push(entry);
     }
@@ -378,6 +422,14 @@ impl Slicing {
         }
         let index = self.open.len().saturating_sub(1);
         for s in &mut self.slices {
+            if self.probe {
+                // As below, with nothing mirrored.
+                if index < s.remaining {
+                    s.remaining = index;
+                    s.above_out.get_or_insert_with(Scene::new);
+                }
+                continue;
+            }
             if index >= s.remaining {
                 // Pushed after the split (or after the last close): mirrored.
                 s.current().pop_layer();
@@ -591,6 +643,9 @@ impl Slicing {
             above_in_tiles: 0,
             above_out_tiles: 0,
         });
+        if self.probe {
+            return SplitVerdict::InScene(Refusal::Probed);
+        }
         SplitVerdict::Split
     }
 
@@ -599,6 +654,9 @@ impl Slicing {
     pub(crate) fn taint_all(&mut self) {
         for s in &mut self.slices {
             s.out.tainted = true;
+        }
+        if self.probe && !self.slices.is_empty() {
+            note_taint(&mut self.tainted_at, Rect::ZERO);
         }
     }
 

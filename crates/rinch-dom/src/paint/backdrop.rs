@@ -339,6 +339,7 @@ pub(super) fn draw(
             x: kx0,
             y: ky0,
             texts: Box::default(),
+            has_viewport: false,
         };
         super::raster_cache::store(
             tree,
@@ -361,6 +362,7 @@ struct Repaint {
     dirty: Option<Vec<Rect>>,
     clips: Vec<Option<Rect>>,
     roots: usize,
+    _copy: super::viewport_frames::SecondPaint,
 }
 
 impl Repaint {
@@ -373,6 +375,7 @@ impl Repaint {
             dirty: super::DIRTY_REGION.with(|d| d.replace(Some(vec![region]))),
             clips: super::CLIP_CULL.with(|c| std::mem::take(&mut *c.borrow_mut())),
             roots: ROOTS.with(|r| r.borrow().len()),
+            _copy: super::viewport_frames::SecondPaint::enter(),
         };
         // `element` is on the stack above its root. Without the root on top, a
         // backdrop element painted again behind it took `element` for its own

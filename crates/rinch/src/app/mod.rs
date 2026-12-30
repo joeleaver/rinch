@@ -91,6 +91,8 @@ mod repeat_press;
 mod scroll_by;
 mod surface_capture;
 // A window's input region (#2741): the desktop shell's alone.
+#[cfg(gpu_frames)]
+mod base_reasons;
 #[cfg(feature = "windowing")]
 pub(crate) mod input_region;
 mod keyboard_scroll;
