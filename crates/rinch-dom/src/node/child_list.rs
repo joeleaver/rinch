@@ -280,10 +280,11 @@ impl<T: Copy + PartialEq> LastRemoved<T> {
         (self.list, self.at) = (Some(list), index);
     }
 
-    /// The index of `child` in `children`, the list of `list`. Out of another list than the last one's, a search from the front. Out
-    /// of the same one, outwards from the last place, with the search from
-    /// the front beside it: a lone removal far from the last costs at most
-    /// three times its distance from the front, whatever the list's length.
+    /// The index of `child` in `children`, the list of `list`. In another
+    /// list than the last one's, a search from the front. In the same one,
+    /// outwards from the last place, with the search from the front beside
+    /// it: a lone removal far from the last costs at most three times its
+    /// distance from the front, whatever the list's length.
     pub(crate) fn find(&mut self, list: T, children: &[T], child: T) -> Option<usize> {
         if self.list != Some(list) {
             let found = children.iter().position(|&c| c == child);
