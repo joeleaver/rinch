@@ -17,7 +17,7 @@
 
 #[cfg(doc)]
 use super::walk::hit_test_node;
-use super::{find_scrollbar_hit, hit_test};
+use super::{find_scrollbar_hit, hit_test, surface_map};
 use rinch_core::dom::{DomContent, DomTree, NodeId};
 use rinch_dom::RinchDocument;
 
@@ -117,6 +117,8 @@ fn hit_test_nested(style: &'static str, phased: bool, answer: Answer) {
                 find_scrollbar_hit(&doc.tree, x, y).is_none(),
                 "no bar is under ({x}, {y}) in {style:?}"
             );
+            // The raw input map walks the same tree forwards, a level at a time.
+            surface_map(&doc.tree, &[]);
         })
         .expect("spawn")
         .join()
@@ -150,6 +152,29 @@ fn nested_clipping_flex_boxes_hit_test_on_a_2_mib_stack() {
         false,
         Answer::Text,
     );
+}
+
+/// Every level transformed, by too little to move the probe off the text.
+const TRANSFORMED: &str = "transform: translate(0.001px, 0)";
+/// Every level a scroll container whose content overflows nothing.
+const SCROLLER: &str = "overflow: auto; padding-left: 1px";
+
+/// Every level transformed: a stacking context whose inverse the walk takes
+/// on the way in.
+#[test]
+fn nested_transforms_hit_test_on_a_2_mib_stack() {
+    hit_test_nested(TRANSFORMED, false, Answer::Innermost);
+}
+
+#[test]
+fn nested_scrollers_hit_test_on_a_2_mib_stack() {
+    hit_test_nested(SCROLLER, false, Answer::Innermost);
+}
+
+/// Every level an atomic inline on its parent's one line.
+#[test]
+fn nested_inline_blocks_hit_test_on_a_2_mib_stack() {
+    hit_test_nested("display: inline-block", false, Answer::Innermost);
 }
 
 /// Every level `display: contents`: no box of its own, so nothing in the chain
@@ -270,6 +295,10 @@ fn probe_hit_test_stack_per_level() {
         ),
         ("contents", "display: contents", false),
         ("block in a phased run", "display: block", true),
+        ("transforms", TRANSFORMED, false),
+        ("scrollers", SCROLLER, false),
+        ("inline blocks", "display: inline-block", false),
+        ("inline boxes", "display: inline", false),
     ] {
         let [lo, hi] = PROBE_DEPTHS.map(|depth| {
             std::thread::Builder::new()
@@ -290,7 +319,11 @@ fn probe_hit_test_stack_per_level() {
                     let bars = peak_stack(|| {
                         std::hint::black_box(find_scrollbar_hit(&doc.tree, x, y).is_some());
                     });
-                    [cold, warm, bars]
+                    // The raw input map: the same walk run forwards.
+                    let map = peak_stack(|| {
+                        std::hint::black_box(surface_map(&doc.tree, &[]));
+                    });
+                    [cold, warm, bars, map]
                 })
                 .expect("spawn")
                 .join()
@@ -299,11 +332,12 @@ fn probe_hit_test_stack_per_level() {
         let levels = PROBE_DEPTHS[1] - PROBE_DEPTHS[0];
         let per_level = |i: usize| hi[i].saturating_sub(lo[i]) / levels;
         println!(
-            "{name}: hit test {} bytes/level cold, {} warm; scrollbar search {} \
+            "{name}: hit test {} bytes/level cold, {} warm; scrollbar search {}; surface map {} \
              (peaks at {}: {lo:?}, at {}: {hi:?})",
             per_level(0),
             per_level(1),
             per_level(2),
+            per_level(3),
             PROBE_DEPTHS[0],
             PROBE_DEPTHS[1],
         );
