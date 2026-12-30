@@ -2831,6 +2831,27 @@ first: layout reads its results back down the element tree
 (`read_layout_results`), about 1,200 bytes a level in debug, which is the
 next bound on such a chain.
 
+**Every shape, and the raw input map (develop, 2026-12-30).** The probe also
+measures transforms, scrollers, inline-blocks and inline boxes, and
+`hit_testing::surface_map` (#3893), the same walk run forwards for raw
+input, which recurses through its own `visit` → `sequence`/`flow`:
+
+| bytes per level, debug / release | hit test, cold | hit test, warm | scrollbar search | surface map |
+|---|---|---|---|---|
+| plain blocks, flex | 736 / 288 | 736 / 208 | 928 / 496 | 1,792 / 624 |
+| scrollers, clipping flex | 736 / 208 | 736 / 208 | 736 / 192 | 1,792 / 624 |
+| stacking contexts | 912 / 368 | 912 / 368 | 928 / 496 | 3,296 / 1,328 |
+| transforms | 912 / 368 | 912 / 368 | 912 / 368 | 3,296 / 1,328 |
+| blocks in a phased run | 672 / 224 | 448 / 144 | 927 / 495 | 1,792 / 624 |
+| inline-blocks | 736 / 288 | 736 / 208 | 928 / 496 | 1,792 / 624 |
+| inline boxes | 416 / 288 | no recursion | 928 / 496 | 1,792 / 624 |
+| `display: contents` | 415 / 287 | no recursion | 1,488 / 496 | 1,792 / 624 |
+
+The surface map is the deepest of them and still below paint on the same
+trees (2,960 / 1,232 for plain boxes, 5,024 / 1,904 for stacking contexts, the
+same day), so it was left as it is: 256 stacking contexts take about 850 KB
+of a 2 MiB thread in debug, and the 256-level tests run it too.
+
 ### Where the paint walk's code lives (#3555)
 
 `crates/rinch-dom/src/paint/mod.rs` declares the modules, re-exports the
