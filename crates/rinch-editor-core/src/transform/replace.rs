@@ -46,6 +46,17 @@ pub(crate) fn remark_doc(
     gate.pass(doc, new, &Faults::default())
 }
 
+/// [`replace_doc`] whatever the schema says of the result: for what a shared
+/// document holds already.
+pub(crate) fn replace_unchecked(
+    doc: &Node,
+    from: usize,
+    to: usize,
+    slice: &Slice,
+) -> Result<Node, StepError> {
+    replace_in(doc, from, to, slice, &mut Gate::default())
+}
+
 /// The replaced document, its rebuilt nodes noted in `gate`, which decides.
 pub(crate) fn replace_in(
     doc: &Node,

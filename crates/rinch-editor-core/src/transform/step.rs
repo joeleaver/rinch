@@ -39,7 +39,7 @@ pub trait Step: std::fmt::Debug {
     /// inside what it inserts, however deep. Where `doc` already holds a node its
     /// parent does not take (a stored document can), a step applies if it leaves no
     /// more of that than there was, and its inverse may put back what it took
-    /// (#3988).
+    /// (#3988). What a peer did to a shared document goes in unchecked.
     fn apply(&self, doc: &Node) -> Result<Node, StepError>;
 
     /// The position map this step induces (for mapping later steps and selections).

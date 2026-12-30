@@ -458,3 +458,115 @@ fn a_transaction_cannot_insert_a_node_with_forbidden_content_in_it() {
         assert_eq!(all_text(&state.apply(tr).doc), "Xab");
     }
 }
+
+/// The same rule for markup (#3988): a picture in a `<pre>` moves out of the code
+/// block as it does on a load, wherever the block is, on a load and on a paste. The
+/// text reads as it does with no picture there.
+#[test]
+fn a_picture_in_a_pre_moves_out_of_the_code_block() {
+    let s = Rc::new(Schema::starter_kit());
+    let read = |html: &str| {
+        let slice = serialize::slice_from_html(&s, html).unwrap();
+        let pasted = serialize::slice_from_pasted_html(&s, html).unwrap();
+        assert_eq!(pasted, slice, "{html}");
+        let doc = s.branch("doc", slice.content).unwrap();
+        let state = EditorState::create(s.clone(), doc.clone(), default_plugins());
+        assert_eq!(state.doc, doc, "nothing left to clear: {html}");
+        shape(&doc)
+    };
+    let split = r#"code_block("a") paragraph([1]) code_block("b")"#;
+    for (html, blocks) in [
+        ("<pre>a<img src=1>b</pre>", split.to_string()),
+        (
+            "<pre><code><b>a</b><i><img src=1></i>b</code></pre>",
+            split.to_string(),
+        ),
+        (
+            "<pre><div>a</div><div><img src=1></div><div>b</div></pre>",
+            split.to_string(),
+        ),
+        (
+            r#"<div style="white-space: pre"><div>a</div><img src=1><div>b</div></div>"#,
+            split.to_string(),
+        ),
+        ("<pre><img src=1></pre>", "paragraph([1])".to_string()),
+        (
+            "<ul><li><p>z</p><pre>a<img src=1>b</pre></li></ul>",
+            format!(r#"bullet_list(list_item(paragraph("z") {split}))"#),
+        ),
+        // As before: one text, whatever elements it is in; no picture without a source.
+        (
+            "<pre><span style='color:red'>fn</span> <b>x</b>()<br>{<div>}</div></pre>",
+            r#"code_block("fn x()\n{\n}")"#.to_string(),
+        ),
+        ("<pre>a<img>b</pre>", r#"code_block("ab")"#.to_string()),
+    ] {
+        assert_eq!(read(html), format!("doc({blocks})"), "{html}");
+    }
+    // Its link goes with it, from inside the block and from around it.
+    for html in [
+        "<pre>a<a href='https://x.io'><img src=1></a></pre>",
+        "<a href='https://x.io'><pre>a<img src=1></pre></a>",
+    ] {
+        let slice = serialize::slice_from_html(&s, html).unwrap();
+        assert_eq!(slice.content.child(1).child(0).marks().len(), 1, "{html}");
+    }
+    // What the editor wrote of an old document reads as that document loads.
+    let inside = vec![s.text("a").unwrap(), picture(&s, "1"), s.text("b").unwrap()];
+    let old = node(&s, "doc", vec![node(&s, "code_block", inside)]);
+    assert_eq!(
+        read(&serialize::node_to_html(&old)),
+        format!("doc({split})")
+    );
+}
+
+/// The middle one of three loose items can be lifted: the two left are fewer, though
+/// no longer side by side.
+#[test]
+fn a_loose_item_is_lifted_from_between_two_others() {
+    let s = Rc::new(Schema::starter_kit());
+    let item = |x: &str| node(&s, "list_item", vec![text_in(&s, "paragraph", x)]);
+    let state = load(&s, vec![item("a"), item("b"), item("c")]);
+    let mut tr = state.tr();
+    tr.set_selection(Selection::cursor(Pos(7)));
+    let lifted = state.apply(tr).run("liftListItem").expect("lifts");
+    assert_eq!(
+        shape(&lifted.doc),
+        r#"doc(list_item(paragraph("a")) paragraph("b") list_item(paragraph("c")))"#
+    );
+    assert_eq!(lifted.run("undo").unwrap().doc, state.doc);
+}
+
+/// A split can put right what is wrong further out than its own range (here a document
+/// one block short); its undo may bring that back, as one step and in a batch.
+#[test]
+fn a_split_that_completes_the_document_is_undone() {
+    let s = Schema::builder()
+        .node(
+            "doc",
+            NodeSpec::builder("doc")
+                .content("paragraph paragraph+")
+                .build(),
+        )
+        .node(
+            "paragraph",
+            NodeSpec::builder("paragraph").content("text*").build(),
+        )
+        .node("text", NodeSpec::builder("text").inline().build())
+        .build();
+    let doc = node(&s, "doc", vec![text_in(&s, "paragraph", "ab")]);
+    let empty = || node(&s, "paragraph", Vec::new());
+    let halves = Slice::new(Fragment::from_children(vec![empty(), empty()]), 1, 1);
+    let one = ReplaceStep::structural(2, 2, halves.clone());
+    let batch = BatchStep::new(vec![BatchEdit::Replace {
+        from: 2,
+        to: 2,
+        slice: halves,
+    }])
+    .unwrap();
+    for step in [Box::new(one) as Box<dyn Step>, Box::new(batch)] {
+        let split = step.apply(&doc).unwrap();
+        assert_eq!(shape(&split), r#"doc(paragraph("a") paragraph("b"))"#);
+        assert_eq!(step.invert(&doc).apply(&split).unwrap(), doc);
+    }
+}

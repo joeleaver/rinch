@@ -32,7 +32,7 @@ use crate::selection::Selection;
 use crate::tables::{self, TableProblem};
 use crate::transform::Transform;
 use crate::transform::data_attrs::Spot;
-use crate::transform::faults::{Faults, PermittedStep};
+use crate::transform::faults::PeerStep;
 use crate::transform::node_range::NodeRange;
 use crate::transform::step::{Step, StepError};
 use crate::transform::step_map::{Mapping, StepMap};
@@ -206,9 +206,9 @@ impl Transaction {
     }
 
     /// [`replace`](Self::replace) with content of a shared document, for
-    /// `rinch-editor-collab`: what the schema forbids in `slice` is taken as it
-    /// is. Every peer holds it already, so refusing it here would only leave this
-    /// one behind (#3988).
+    /// `rinch-editor-collab`. The schema is not asked: every peer holds the result
+    /// already, so refusing it here would leave this one behind for good (#3988).
+    /// It fails only for a range that is not in the document.
     #[doc(hidden)]
     pub fn replace_from_peer(
         &mut self,
@@ -216,12 +216,7 @@ impl Transaction {
         to: usize,
         slice: Slice,
     ) -> Result<&mut Self, StepError> {
-        let owed = match self.doc.resolve(Pos(from)) {
-            Ok(at) => Faults::of_content(at.parent().node_type(), &slice),
-            Err(e) => return Err(StepError::new(e.to_string())),
-        };
-        let step = Box::new(ReplaceStep::new(from, to, slice));
-        self.step(PermittedStep::wrap(step, owed))
+        self.step(Box::new(PeerStep(ReplaceStep::new(from, to, slice))))
     }
 
     /// Replace `from..to` with `slice`, fitted to the range

@@ -269,7 +269,8 @@ pub(super) fn originals(
         let slice = node
             .slice(rep.from - offset, rep.to - offset)
             .map_err(|e| StepError::new(e.to_string()))?;
-        owed.add_removed(node, rep.from - offset, rep.to - offset, &slice);
+        let (from, to) = (rep.from - offset, rep.to - offset);
+        owed.add_touched_below(node, from, to, &slice, rep.slice.open_start);
         slices[k] = Some(slice);
     }
     for &(i, k) in &parts.level_attrs {

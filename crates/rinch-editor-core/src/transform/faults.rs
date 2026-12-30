@@ -16,6 +16,11 @@
 //! Undo has to put a forbidden node back where a step took it from, so the
 //! inverse of a step that touched one is a [`PermittedStep`], which carries what
 //! was wrong there.
+//!
+//! **All of this is for local steps.** What another peer did to a shared document
+//! has happened: a [`PeerStep`] takes the shared document as it is and asks
+//! nothing of the schema, since a refusal here would leave this peer with another
+//! document than all the others, for good.
 
 use std::any::Any;
 use std::collections::BTreeMap;
@@ -23,6 +28,7 @@ use std::collections::BTreeMap;
 use crate::Slice;
 use crate::model::{Fragment, Node, NodeType};
 use crate::pos::Pos;
+use crate::transform::replace::replace_unchecked;
 use crate::transform::step::{Step, StepError};
 use crate::transform::step_map::{Mapping, StepMap};
 use crate::transform::steps::{BatchStep, ReplaceAroundStep, ReplaceStep};
@@ -30,19 +36,33 @@ use crate::transform::steps::{BatchStep, ReplaceAroundStep, ReplaceStep};
 /// One kind of thing wrong with a node's content.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Fault {
-    /// A run of children of this type, which the node takes nowhere. One run is
-    /// one fault: Enter in a paragraph that stands in a list makes two of it, and
-    /// a mark cuts a text.
+    /// Children of this type, which the node takes nowhere, counted in runs and
+    /// one by one ([`Count`]).
     Child(Box<str>),
     /// A mark of this type on a child.
     Mark(Box<str>),
     /// The children it does take are too few, too many or in the wrong order.
     Order,
+    /// There are no children, and the node needs one. Apart from `Order`, which a
+    /// list of nothing but forbidden children has already: taking the last of
+    /// them away is worse. An empty list has no place for a caret, and a shared
+    /// document cannot hold one.
+    Empty,
+}
+
+/// How often a [`Fault`] occurs. Forbidden children are counted both ways, and
+/// are more only if both numbers are: Enter in a paragraph that stands in a list
+/// makes two of it in one run (a mark cuts a text), and lifting the middle one of
+/// three out makes two runs of the two that are left.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Count {
+    runs: usize,
+    nodes: usize,
 }
 
 /// How often each [`Fault`] occurs, by the type of the node it is in.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Faults(BTreeMap<(Box<str>, Fault), usize>);
+pub(crate) struct Faults(BTreeMap<(Box<str>, Fault), Count>);
 
 /// The first thing wrong with `children` as the content of a `typ`.
 fn check(typ: &NodeType, children: &[Node]) -> Result<(), StepError> {
@@ -96,7 +116,15 @@ impl Faults {
     }
 
     fn add(&mut self, parent: &NodeType, fault: Fault) {
-        *self.0.entry((parent.name().into(), fault)).or_default() += 1;
+        self.add_child(parent, fault, true);
+    }
+
+    /// [`add`](Self::add), for a child that starts a run of its kind or goes on
+    /// with one.
+    fn add_child(&mut self, parent: &NodeType, fault: Fault, starts: bool) {
+        let count = self.0.entry((parent.name().into(), fault)).or_default();
+        count.runs += usize::from(starts);
+        count.nodes += 1;
     }
 
     /// Count what is wrong with `node`'s own child list.
@@ -109,8 +137,8 @@ impl Faults {
         let mut last = None;
         for child in children {
             let name = child.type_name();
-            if !content.accepts(name) && last != Some(name) {
-                self.add(typ, Fault::Child(name.into()));
+            if !content.accepts(name) {
+                self.add_child(typ, Fault::Child(name.into()), last != Some(name));
             }
             last = Some(name);
             for mark in child.marks() {
@@ -125,6 +153,9 @@ impl Faults {
             .filter(|name| content.accepts(name));
         if !content.matches_iter(taken) {
             self.add(typ, Fault::Order);
+            if children.is_empty() {
+                self.add(typ, Fault::Empty);
+            }
         }
     }
 
@@ -139,17 +170,47 @@ impl Faults {
     }
 
     /// Count what is wrong with the nodes a replace of `from..to` in `doc`
-    /// takes away or rebuilds; `removed` is what is there.
-    pub(crate) fn add_touched(&mut self, doc: &Node, from: usize, to: usize, removed: &Slice) {
-        if let Ok(start) = doc.resolve(Pos(from)) {
-            self.add_node(start.node(start.shared_depth(Pos(to))));
-        }
-        self.add_removed(doc, from, to, removed);
+    /// takes away or rebuilds; `removed` is what is there, and `open_start` how far
+    /// the slice that replaces it is open: it splits that many nodes around `from`.
+    pub(crate) fn add_touched(
+        &mut self,
+        doc: &Node,
+        from: usize,
+        to: usize,
+        removed: &Slice,
+        open_start: usize,
+    ) {
+        self.add_from_depth(0, doc, from, to, removed, open_start);
     }
 
-    /// [`add_touched`](Self::add_touched) without the innermost node that holds
-    /// the whole range: the nodes the range cuts, and those whole in it.
-    pub(crate) fn add_removed(&mut self, doc: &Node, from: usize, to: usize, removed: &Slice) {
+    /// [`add_touched`](Self::add_touched) without `doc` itself.
+    pub(crate) fn add_touched_below(
+        &mut self,
+        doc: &Node,
+        from: usize,
+        to: usize,
+        removed: &Slice,
+        open_start: usize,
+    ) {
+        self.add_from_depth(1, doc, from, to, removed, open_start);
+    }
+
+    fn add_from_depth(
+        &mut self,
+        top: usize,
+        doc: &Node,
+        from: usize,
+        to: usize,
+        removed: &Slice,
+        open_start: usize,
+    ) {
+        if let Ok(start) = doc.resolve(Pos(from)) {
+            let shared = start.shared_depth(Pos(to));
+            let split = start.depth().saturating_sub(open_start);
+            for depth in split.min(shared).max(top)..=shared {
+                self.add_node(start.node(depth));
+            }
+        }
         self.add_inside(removed);
         if removed.open_start == 0 && removed.open_end == 0 {
             return;
@@ -161,19 +222,6 @@ impl Faults {
                 }
             }
         }
-    }
-
-    /// What is wrong with `slice` as content of a `parent`: what a document
-    /// that other peers hold already may bring with it.
-    pub(crate) fn of_content(parent: &NodeType, slice: &Slice) -> Faults {
-        let mut faults = Faults::default();
-        faults.add_inside(slice);
-        for child in slice.content.children() {
-            if !parent.content_match().accepts(child.type_name()) {
-                faults.add(parent, Fault::Child(child.type_name().into()));
-            }
-        }
-        faults
     }
 
     /// The faults of `old` and of `new`, without those of the parts they share.
@@ -208,8 +256,9 @@ impl Faults {
     /// Whether some fault occurs more often here than in `before` and `owed`.
     fn exceed(&self, before: &Faults, owed: &Faults) -> bool {
         self.0.iter().any(|(key, count)| {
-            let of = |faults: &Faults| faults.0.get(key).copied().unwrap_or(0);
-            *count > of(before) + of(owed)
+            let of = |faults: &Faults| faults.0.get(key).copied().unwrap_or_default();
+            let (before, owed) = (of(before), of(owed));
+            count.runs > before.runs + owed.runs && count.nodes > before.nodes + owed.nodes
         })
     }
 }
@@ -254,9 +303,8 @@ impl Gate {
 }
 
 /// A replace that may leave the faults it carries, on top of what is wrong
-/// where it applies: the inverse of a step that took them away, or a peer's
-/// change to a shared document. It reads as the step inside it
-/// ([`Step::as_any`]).
+/// where it applies: the inverse of a step that took them away. It reads as the
+/// step inside it ([`Step::as_any`]).
 #[derive(Clone, Debug)]
 pub(crate) struct PermittedStep {
     step: Box<dyn Step>,
@@ -306,5 +354,39 @@ impl Step for PermittedStep {
 
     fn as_any(&self) -> &dyn Any {
         self.step.as_any()
+    }
+}
+
+/// A peer's change to a shared document: the replace it carries, applied without a
+/// look at the schema (the module's last rule). Only a range that is not in the
+/// document can fail. It reads as that replace ([`Step::as_any`]).
+#[derive(Clone, Debug)]
+pub(crate) struct PeerStep(pub(crate) ReplaceStep);
+
+impl Step for PeerStep {
+    fn apply(&self, doc: &Node) -> Result<Node, StepError> {
+        replace_unchecked(doc, self.0.from, self.0.to, &self.0.slice)
+    }
+
+    fn get_map(&self) -> StepMap {
+        self.0.get_map()
+    }
+
+    fn invert(&self, doc: &Node) -> Box<dyn Step> {
+        self.0.invert(doc)
+    }
+
+    fn map(&self, mapping: &Mapping) -> Option<Box<dyn Step>> {
+        let step = self.0.map(mapping)?;
+        let step = step.as_any().downcast_ref::<ReplaceStep>()?.clone();
+        Some(Box::new(PeerStep(step)))
+    }
+
+    fn clone_box(&self) -> Box<dyn Step> {
+        Box::new(self.clone())
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        &self.0
     }
 }

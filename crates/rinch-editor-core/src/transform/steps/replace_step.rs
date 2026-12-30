@@ -75,7 +75,7 @@ impl Step for ReplaceStep {
             .slice(self.from, self.to)
             .expect("invert: original range must be valid in the pre-step document");
         let mut owed = Faults::default();
-        owed.add_touched(doc, self.from, self.to, &recovered);
+        owed.add_touched(doc, self.from, self.to, &recovered, self.slice.open_start);
         let end = self.from + self.slice.size();
         PermittedStep::wrap(Box::new(ReplaceStep::new(self.from, end, recovered)), owed)
     }

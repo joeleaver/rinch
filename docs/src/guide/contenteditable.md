@@ -134,7 +134,11 @@ An older document may still hold a mark where its block does not allow one, such
 bold in a code block. Loading it (`load_doc`, `load_html`, `Schema::node_from_doc`,
 `EditorState::create`) leaves that mark out, and turns a hard break in a code block into
 a line break; no text is lost. An image in a code block moves into a paragraph of its
-own, and the block is split around it. It is not an edit: there is no undo step and `on_change`
+own, and the block is split around it; a code block that held nothing else is gone, and
+its language with it. Pasted HTML with a picture in a `<pre>` is read the same way. An
+image that moves shifts every position after it, so a position your app keeps outside
+the document (a comment's anchor, a saved caret) no longer fits after such a load: find
+it again by its text. The load is not an edit: there is no undo step and `on_change`
 does not fire, so the stored copy stays as it was until the app next saves. A link's
 address goes with its mark.
 

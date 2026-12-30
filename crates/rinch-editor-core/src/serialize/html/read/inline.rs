@@ -1,6 +1,7 @@
 //! Inline content: text, marks, and inline leaves and atoms.
 
 use super::*;
+use crate::model::is_stray;
 
 /// How [`HtmlParser::parse_inline_node`] reads an element.
 enum InlineRead {
@@ -79,6 +80,8 @@ pub(in crate::serialize::html) fn inline_fragment(nodes: Vec<Node>) -> Fragment 
 /// block: text and images, where the parent allows the mark and the node
 /// carries no mark of that type already (an inner link keeps its own href),
 /// unless the type may repeat ([`with_mark`]).
+/// A picture on its way out of a code block takes what the block does not allow:
+/// the block it goes to may.
 /// A hard break carries no mark, there as here (#1401), so
 /// `<strong><p>a<br>b</p></strong>` and `<p><strong>a<br>b</strong></p>` are
 /// one document.
@@ -98,7 +101,7 @@ pub(in crate::serialize::html) fn with_mark_inside(node: &Node, mark: &Mark) -> 
         .map(|child| {
             if !child.is_inline() {
                 with_mark_inside(child, mark)
-            } else if allowed
+            } else if (allowed || is_stray(node.node_type(), child))
                 && child.type_name() != "hard_break"
                 && (repeats || !child.marks().iter().any(|m| m.same_type(mark)))
             {
@@ -236,7 +239,7 @@ impl<'a> HtmlParser<'a> {
     /// The marks on the content of an inline `tag` element, when they are
     /// not `active`. A leaf (br, img) is added to `out` here: it has no
     /// content.
-    fn inline_marks(
+    pub(in crate::serialize::html) fn inline_marks(
         &self,
         tag: &str,
         attributes: &[(String, String)],
@@ -270,7 +273,7 @@ impl<'a> HtmlParser<'a> {
         Ok(None)
     }
 
-    fn build_inline_leaf(
+    pub(in crate::serialize::html) fn build_inline_leaf(
         &self,
         nt: &NodeType,
         attributes: &[(String, String)],

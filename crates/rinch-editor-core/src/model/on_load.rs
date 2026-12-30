@@ -12,6 +12,9 @@
 //! - A **picture**, or any other inline atom, moves out of the block, which is
 //!   split around it ([`Mover`]).
 //!
+//! The HTML reader puts what it reads through the same move ([`move_out`]), so a
+//! `<pre>` with a picture in it is the same document from HTML as from JSON.
+//!
 //! Any other forbidden node (a paragraph right in a list, a list item in no
 //! list) stays where it is: peers read it as it is too, and a step beside it
 //! applies (`transform/faults.rs`).
@@ -30,6 +33,32 @@ pub(crate) fn clear_forbidden(schema: &Schema, doc: &Node) -> Node {
         behind: Vec::new(),
     };
     mover.content(&doc).unwrap_or(doc)
+}
+
+/// `blocks` read from markup, as they would stand in a document, with every inline
+/// atom out of the textblocks that do not take it ([`Mover`]). One with no place to
+/// go is dropped: what is read is valid content.
+pub(crate) fn move_out(schema: &Schema, blocks: Vec<Node>) -> Vec<Node> {
+    fn dropped(node: &Node) -> Node {
+        if node.is_leaf() {
+            return node.clone();
+        }
+        let children = node.content().children().iter();
+        let kept = children.filter(|c| !is_stray(node.node_type(), c));
+        node.copy_with_content(Fragment::from_array(kept.map(dropped).collect()))
+    }
+    let content = Fragment::from_children(blocks);
+    let moved = schema.node_type("doc").and_then(|typ| {
+        let doc = Node::new_branch(typ.clone(), Attrs::new(), content.clone());
+        let mut mover = Mover {
+            schema,
+            above: Vec::new(),
+            behind: Vec::new(),
+        };
+        mover.content(&doc)
+    });
+    let content = moved.map_or(content, |doc| doc.content().clone());
+    content.children().iter().map(dropped).collect()
 }
 
 /// `content` of a pasted slice, what is inside each of its nodes [`cleared`].
@@ -94,7 +123,7 @@ fn allowed_marks(typ: &NodeType, child: &Node) -> Option<Vec<super::Mark>> {
 }
 
 /// Whether `child` is an inline atom that a textblock of type `typ` does not take.
-fn is_stray(typ: &NodeType, child: &Node) -> bool {
+pub(crate) fn is_stray(typ: &NodeType, child: &Node) -> bool {
     !child.is_text()
         && child.is_inline()
         && child.is_leaf()
@@ -232,14 +261,13 @@ impl Mover<'_> {
 fn takes(parent: &Node, index: usize, pieces: &[Node]) -> bool {
     let content = parent.node_type().content_match();
     let children = parent.content().children();
-    let names = |nodes: &[Node]| nodes.iter().map(|n| n.type_name().to_string()).collect();
-    let mut all: Vec<String> = names(children);
-    let valid = content.matches_iter(all.iter().map(String::as_str));
-    let new: Vec<String> = names(pieces);
-    let each = new.iter().all(|name| content.accepts(name));
-    all.splice(index..=index, new);
-    match valid {
-        true => content.matches_iter(all.iter().map(String::as_str)),
-        false => each,
+    if content.matches_iter(children.iter().map(Node::type_name)) {
+        let (before, after) = (&children[..index], &children[index + 1..]);
+        let new = before.iter().chain(pieces).chain(after);
+        content.matches_iter(new.map(Node::type_name))
+    } else {
+        pieces
+            .iter()
+            .all(|piece| content.accepts(piece.type_name()))
     }
 }

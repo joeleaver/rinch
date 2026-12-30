@@ -14,34 +14,10 @@
 //! CRDT keeps the stray formatting until a local edit of that block writes the block
 //! back as the model holds it.
 
-use std::rc::Rc;
+use rinch_editor_collab::testing::session_with_client_id;
+use rinch_editor_core::{AttrValue, Attrs, Fragment, Node, Pos, Schema, Selection, Slice};
 
-use rinch_editor_collab::testing::{session_from_bytes_with_client_id, session_with_client_id};
-use rinch_editor_collab::{CollabPlugin, CollabSession};
-use rinch_editor_core::schema::AttrSpec;
-use rinch_editor_core::{
-    AttrValue, Attrs, EditorState, Fragment, Node, NodeSpec, Plugin, Pos, Schema, Selection, Slice,
-    Transaction, default_plugins,
-};
-
-fn plugins() -> Vec<Rc<dyn Plugin>> {
-    let mut p = default_plugins();
-    p.push(Rc::new(CollabPlugin));
-    p
-}
-
-fn schema() -> Rc<Schema> {
-    Rc::new(Schema::starter_kit())
-}
-
-fn para(s: &Schema, text: &str) -> Node {
-    s.branch("paragraph", Fragment::from_node(s.text(text).unwrap()))
-        .unwrap()
-}
-
-fn doc_of(s: &Schema, blocks: Vec<Node>) -> Node {
-    s.branch("doc", Fragment::from_children(blocks)).unwrap()
-}
+use crate::support::peer::{Peer, Rng, doc_of, para, schema, text_pos};
 
 /// Every node's children satisfy its content expression **and** every mark is one its
 /// parent allows: the document is one a model can hold.
@@ -68,98 +44,6 @@ fn assert_valid(schema: &Schema, node: &Node) {
             );
         }
         assert_valid(schema, child);
-    }
-}
-
-struct Peer {
-    schema: Rc<Schema>,
-    state: EditorState,
-    session: CollabSession,
-}
-
-impl Peer {
-    fn host(schema: &Rc<Schema>, blocks: Vec<Node>, client_id: u64) -> Peer {
-        let state = EditorState::create(schema.clone(), doc_of(schema, blocks), plugins());
-        let session = session_with_client_id(&state, client_id).unwrap();
-        Peer {
-            schema: schema.clone(),
-            state,
-            session,
-        }
-    }
-
-    fn join(&self, client_id: u64) -> Peer {
-        let session =
-            session_from_bytes_with_client_id(&self.session.snapshot(), client_id).unwrap();
-        let doc = session.projected_doc(&self.schema).unwrap();
-        Peer {
-            schema: self.schema.clone(),
-            state: EditorState::create(self.schema.clone(), doc, plugins()),
-            session,
-        }
-    }
-
-    fn commit(&mut self, next: EditorState) {
-        self.session
-            .record_local(&self.schema, &self.state.doc, &next.doc)
-            .expect("the edit projects");
-        self.state = next;
-        self.assert_model_is_projection("after a local edit");
-    }
-
-    fn local(&mut self, f: impl FnOnce(&mut Transaction)) {
-        let mut tr = self.state.tr();
-        f(&mut tr);
-        let next = self.state.apply(tr);
-        self.commit(next);
-    }
-
-    fn run_at(&mut self, sel: Selection, name: &str) {
-        let mut tr = self.state.tr();
-        tr.set_selection(sel);
-        let placed = self.state.apply(tr);
-        let next = placed
-            .run(name)
-            .unwrap_or_else(|| panic!("`{name}` applies"));
-        self.commit(next);
-    }
-
-    fn run(&mut self, pos: usize, name: &str) {
-        self.run_at(Selection::cursor(Pos(pos)), name);
-    }
-
-    fn insert_node(&mut self, pos: usize, node: Node) {
-        self.local(|tr| {
-            tr.replace(pos, pos, Slice::new(Fragment::from_node(node), 0, 0))
-                .unwrap();
-        });
-    }
-
-    fn type_at(&mut self, pos: usize, text: &str) {
-        self.local(|tr| {
-            tr.set_selection(Selection::cursor(Pos(pos)));
-            tr.insert_text(text).unwrap();
-        });
-    }
-
-    fn send(&mut self) -> Vec<u8> {
-        self.session.save_incremental().unwrap()
-    }
-
-    fn receive(&mut self, delta: &[u8]) {
-        if let Some(next) = self
-            .session
-            .integrate_incremental(&self.state, delta)
-            .unwrap()
-        {
-            self.state = next;
-        }
-        self.assert_model_is_projection("after a remote change");
-    }
-
-    fn assert_model_is_projection(&self, what: &str) {
-        let projected = self.session.projected_doc(&self.schema).unwrap();
-        assert_eq!(self.state.doc, projected, "{what}: model ≡ project(model)");
     }
 }
 
@@ -348,96 +232,6 @@ fn an_old_code_block_with_marks_is_shared_without_a_fight() {
     }
 }
 
-/// #3988: a stored picture in a code block has moved out before the host shares it, so
-/// every peer has it at one place. (A shared document that holds one there, from an older
-/// host, reads without it on every peer, as a merged one does above.) A schema with no
-/// place for it is not shared: the peers would not see it, and the host would lose it.
-#[test]
-fn a_picture_in_an_old_code_block_is_shared_beside_it() {
-    let s = schema();
-    let image = |s: &Schema| {
-        let attrs = Attrs::new().with("src", AttrValue::from("a.png"));
-        s.create_node("image", attrs, Fragment::empty()).unwrap()
-    };
-    let code = |s: &Schema| {
-        let inside = vec![s.text("a").unwrap(), image(s), s.text("b").unwrap()];
-        s.branch("code_block", Fragment::from_children(inside))
-            .unwrap()
-    };
-    let mut host = Peer::host(&s, vec![code(&s)], 11);
-    host.assert_model_is_projection("once loaded");
-    let mut guest = host.join(22);
-    let _ = host.send();
-    assert_eq!(host.state.doc, guest.state.doc);
-    assert_eq!(block_text(host.state.doc.child(1)), "[image]");
-    assert!(guest.send().is_empty(), "a join writes nothing");
-    guest.type_at(2, "X");
-    host.receive(&guest.send());
-    host.type_at(2, "Y");
-    guest.receive(&host.send());
-    assert_eq!(host.state.doc, guest.state.doc);
-    assert_eq!(host.state.doc.child_count(), 3);
-
-    let node = |name: &str, content: &str| NodeSpec::builder(name).content(content);
-    let only_code = Schema::builder()
-        .node("doc", node("doc", "code_block+").build())
-        .node("code_block", node("code_block", "text*").code(true).build())
-        .node("text", NodeSpec::builder("text").inline().build())
-        .node(
-            "image",
-            NodeSpec::builder("image")
-                .inline()
-                .attr("src", AttrSpec::required())
-                .build(),
-        )
-        .build();
-    let only_code = Rc::new(only_code);
-    let doc = doc_of(&only_code, vec![code(&only_code)]);
-    let state = EditorState::create(only_code, doc.clone(), plugins());
-    assert_eq!(state.doc, doc);
-    assert!(session_with_client_id(&state, 11).is_err());
-}
-
-/// #3988: a block its parent does not take is shared as it is. Edits beside it, its
-/// removal and the undo of that reach the other peer, whichever side makes them.
-#[test]
-fn a_block_in_the_wrong_parent_is_shared_and_edited_as_it_is() {
-    let s = schema();
-    let branch = |name: &str, inside| s.branch(name, Fragment::from_children(inside)).unwrap();
-    let heading = branch("heading", vec![s.text("hd").unwrap()]);
-    let stray = branch("list_item", vec![heading]);
-    let quote = branch("blockquote", vec![stray.clone(), para(&s, "q")]);
-    let mut host = Peer::host(&s, vec![para(&s, "a"), stray.clone(), quote], 11);
-    let mut guest = host.join(22);
-    let _ = host.send();
-    assert_eq!(host.state.doc.child(1), &stray);
-    assert_eq!(host.state.doc, guest.state.doc);
-    let start = host.state.doc.clone();
-    for turn in 0..2 {
-        let (me, peer) = match turn {
-            0 => (&mut host, &mut guest),
-            _ => (&mut guest, &mut host),
-        };
-        for (from, to) in [(3, 9), (10, 16), (3, 20)] {
-            me.local(|tr| {
-                tr.replace(from, to, Slice::empty()).unwrap();
-            });
-            peer.receive(&me.send());
-            assert_eq!(me.state.doc, peer.state.doc, "{from}..{to} cut");
-            me.run(1, "undo");
-            peer.receive(&me.send());
-            assert_eq!(me.state.doc, start, "{from}..{to} back");
-            assert_eq!(peer.state.doc, start, "{from}..{to} back at the peer");
-        }
-        me.type_at(6, "X");
-        peer.receive(&me.send());
-        assert_eq!(me.state.doc, peer.state.doc);
-        me.run(1, "undo");
-        peer.receive(&me.send());
-        assert_eq!(peer.state.doc, start);
-    }
-}
-
 // --- edits in a normalised block, made concurrently (review of #1846) -----------------
 //
 // The CRDT still holds `abc` + a hard-break atom where the model reads `abc\n`. The
@@ -536,31 +330,6 @@ fn a_sticky_index_after_a_dropped_image_resolves_where_the_model_has_it() {
 }
 
 // --- randomized: typed text survives exactly once -------------------------------------
-
-struct Rng(u64);
-
-impl Rng {
-    fn next(&mut self) -> u64 {
-        let mut x = self.0;
-        x ^= x << 13;
-        x ^= x >> 7;
-        x ^= x << 17;
-        self.0 = x;
-        x
-    }
-    fn below(&mut self, n: usize) -> usize {
-        (self.next() % n as u64) as usize
-    }
-}
-
-/// A random position whose parent is a textblock.
-fn text_pos(rng: &mut Rng, doc: &Node) -> Option<usize> {
-    let p = rng.below(doc.content_size() + 1);
-    doc.resolve(Pos(p))
-        .ok()
-        .filter(|r| r.parent().is_textblock())
-        .map(|_| p)
-}
 
 /// One random edit by `peer`: type a char no one else ever types, retype a block to
 /// code or back, bold a range, insert a hard break or an image. Never deletes text.

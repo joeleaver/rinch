@@ -480,6 +480,9 @@ and read a hard break in a code block as `"\n"` (#3973), which older versions co
 An image in a code block, which peers of a shared document would not see, moves into a
 paragraph of its own, and the block is split around it (#3988). Where the block's parent
 takes no paragraph, the image goes behind the nearest node around it whose parent does.
+Positions after an image that moved are higher than in the stored document, which matters
+to an app that keeps positions beside it. The HTML reader does the same with an image in
+a `<pre>`.
 Any other node the schema forbids where it is, such as a paragraph right in a list,
 loads as it is and can be edited around.
 
@@ -810,7 +813,9 @@ every node it rebuilds must be valid, and so must every node inside the slice, h
 deep (`Step::apply` returns a `StepError`, and the transaction is as it was before the
 call). ProseMirror checks only the rebuilt nodes and leaves the inserted ones to
 `Node.check()`. In a document that holds a forbidden node already, a step applies if it
-leaves no more of that kind than there was, and undo can put such a node back. Content that comes from somewhere else rarely
+leaves no more of that kind than there was, and undo can put such a node back. A change
+from another peer of a shared document is not checked at all, so that every peer has the
+same document. Content that comes from somewhere else rarely
 lines up — a list has no place inside the paragraph the caret is in — so paste goes
 through `Transform::replace_range(from, to, slice)` (`Transaction::replace_range`, and
 `Transaction::replace_selection(slice)`, which also places the caret). It is

@@ -105,7 +105,7 @@ impl Step for ReplaceAroundStep {
             .slice(self.from, self.to)
             .expect("invert: outer range must be valid in the pre-step document");
         let mut owed = Faults::default();
-        owed.add_touched(doc, self.from, self.to, &whole);
+        owed.add_touched(doc, self.from, self.to, &whole, self.slice.open_start);
         let recovered = whole.remove_between(self.gap_from - self.from, self.gap_to - self.from);
         let inverse = ReplaceAroundStep {
             from: self.from,
