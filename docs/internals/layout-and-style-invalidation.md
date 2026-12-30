@@ -533,8 +533,10 @@ went stale on class toggles, insertions and removals. Now:
     - *An anchor moved within its parent* keeps its style (#914), so one that
       reads its siblings is marked by `note_relative_insertion`.
     - *A subtree whose top matches what is inside it too* (`.b.c` around a
-      `.b.c`, for `:has(.b .c)`): Stylo folds the two and looks only above the
-      top. `relative_without_shortcuts` runs those inside for themselves, and
+      `.b.c`, for `:has(.b .c)`), or a part of it (`.c` around a `.b.c`, for
+      `:has(.b.c)`): Stylo folds the two and judges by the top alone.
+      `relative_without_shortcuts` runs those inside for themselves, but for
+      an argument that is one class, id, type or attribute name, and
       the top itself when the argument has a sibling chain (`+ .b ~ .c`), which
       `can_be_ignored` would leave to the sibling before it.
     - *An `of S` index a class change moves* (`:has(+ :nth-child(2 of .b))`)
