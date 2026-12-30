@@ -10,21 +10,20 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::hash::Hash;
+use std::ops::Range;
 use std::rc::Weak;
 
-use crate::dom::ScopeId;
 use crate::dom::{NodeHandle, RenderScope};
+use crate::dom::{NodeId, ScopeId};
 use crate::for_loop::{ParkedRow, release_parked};
 
 /// The list's nodes and fixed parameters, which the pass reads.
 pub(super) struct Nodes {
     pub doc: Weak<std::cell::RefCell<dyn crate::dom::DomDocument>>,
     pub creator_scope: ScopeId,
-    pub container: NodeHandle,
     pub spacer: NodeHandle,
     pub window: NodeHandle,
     pub item_height: f64,
-    pub overscan: usize,
 }
 
 /// State for a single rendered item in the virtual list.
@@ -97,32 +96,22 @@ where
         }
     }
 
-    /// Plan the pass over `all` while it is borrowed: the range, its keys,
+    /// Plan the pass over `all` while it is borrowed: `rows` held to it, their keys,
     /// and a copy of each item whose row is new. Runs the caller's `key` and
     /// `T::clone`, nothing else of theirs.
     pub(super) fn plan(
         &mut self,
-        nodes: &Nodes,
         all: &[T],
-        scroll_top: f64,
-        viewport_h: f64,
+        rows: Range<usize>,
         key: &impl Fn(&T) -> KV,
     ) -> Pending {
         let total = all.len();
-        let item_height = nodes.item_height;
-        let (start, end) = if viewport_h <= 0.0 {
-            // Viewport not yet laid out — render a reasonable default
-            (0, 20.min(total))
-        } else {
-            let raw_start = (scroll_top / item_height).floor() as usize;
-            let raw_end = ((scroll_top + viewport_h) / item_height).ceil() as usize;
-            let end = (raw_end + nodes.overscan).min(total);
-            // Clamp against `end`, not just against `overscan`: `scroll_top`
-            // is a signal that survives the item list shrinking under it, so a
-            // scrolled list that is replaced by a shorter one arrives here with
-            // `raw_start` far past `total` and `all[start..end]` would panic.
-            (raw_start.saturating_sub(nodes.overscan).min(end), end)
-        };
+        // Clamp the start against `end` too: the range survives the item list
+        // shrinking under it, so a scrolled list that is replaced by a shorter
+        // one arrives here with a start far past `total`, and
+        // `all[start..end]` would panic.
+        let end = rows.end.min(total);
+        let start = rows.start.min(end);
 
         // One key, one row (issue #185): a repeat of a key already in this
         // range is dropped, keeping the first — the same rule `for_each_dom`
@@ -192,9 +181,8 @@ where
         // #141) — and any of it that writes a signal flushes effects
         // synchronously, re-entering the windowing effect. The node goes
         // *after* its scope is disposed, so a row's cleanups still see a live
-        // row (issue #356). Until then it stays in the window; the re-append
-        // below moves every live row behind it, so it changes none of their
-        // placements.
+        // row (issue #356). Until then it stays in the window, where the
+        // placing below passes over it.
         let mut doomed = Vec::new();
         for k in &self.keys {
             if !self.index.contains_key(k)
@@ -236,7 +224,7 @@ where
             );
         }
 
-        self.reappend(nodes);
+        self.place(nodes);
 
         let (start, total) = (pending.start, pending.total);
         if self.drawn.is_none_or(|(_, t)| t != total) {
@@ -260,7 +248,9 @@ where
         doomed
     }
 
-    /// Re-append every row in order.
+    /// Put the window's children in order, moving only those out of place: a
+    /// row put back where it already is would lose its focus and its scroll
+    /// offsets in a browser (issue #4009).
     ///
     /// Rows flow contiguously inside a window positioned at
     /// `start * item_height`, so slot N of the range must be the Nth
@@ -269,7 +259,8 @@ where
     /// restores it, so the surviving rows stay at the y the scrollbar
     /// promises and the range still covers the viewport. Spacers are pooled
     /// and reused across passes — a healthy list never allocates one.
-    fn reappend(&mut self, nodes: &Nodes) {
+    fn place(&mut self, nodes: &Nodes) {
+        let mut order: Vec<NodeHandle> = Vec::with_capacity(self.next_keys.len());
         let mut gaps_used = 0usize;
         let mut next_slot = 0usize;
         for (k, &slot) in self.next_keys.iter().zip(self.next_slots.iter()) {
@@ -291,15 +282,39 @@ where
                     let height = (slot - next_slot) as f64 * nodes.item_height;
                     let _ = write!(self.style, "height:{height}px");
                     gap.set_attribute("style", &self.style);
-                    nodes.window.append_child(gap);
+                    order.push(gap.clone());
                     gaps_used += 1;
                 }
             }
             if let Some(row) = self.rendered.get(k) {
-                nodes.window.append_child(&row.node);
+                order.push(row.node.clone());
             }
             next_slot = slot + 1;
         }
+
+        // `next` is the first wanted child not yet passed or moved. All that
+        // is placed is before it, so a node that is not `next` goes right
+        // before it, and with none left, at the end. Children nobody wants (a
+        // parked row, a leftover filler) are passed over.
+        let wanted: HashSet<NodeId> = order.iter().map(|n| n.node_id()).collect();
+        let mut placed: HashSet<NodeId> = HashSet::with_capacity(order.len());
+        let present = nodes.window.children();
+        let mut rest = present
+            .iter()
+            .filter(|n| wanted.contains(&n.node_id()))
+            .peekable();
+        for node in &order {
+            while rest.next_if(|n| placed.contains(&n.node_id())).is_some() {}
+            match rest.peek() {
+                Some(next) if next.node_id() == node.node_id() => {
+                    rest.next();
+                }
+                Some(next) => nodes.window.insert_before(node, next),
+                None => nodes.window.append_child(node),
+            }
+            placed.insert(node.node_id());
+        }
+
         // A hole at the *end* of the range displaces nothing (the window is
         // absolutely positioned and the spacer div, not the window, drives the
         // scroll height), so it needs no filler. Spacers left over from a

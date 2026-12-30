@@ -2327,6 +2327,27 @@ for_each_dom_typed(
 )
 ```
 
+### Long lists (virtual_list)
+
+`virtual_list` keeps only the rows in view in the DOM, for lists of any length whose rows all have one height:
+
+```rust
+div { style: "height: 400px",
+    {virtual_list(
+        __scope,
+        36.0,                     // every row's height in pixels
+        items,                    // a Signal<Vec<T>>, or a closure returning a Vec
+        |item: &Item| item.id,    // a unique key
+        5,                        // extra rows built above and below the view
+        |item: Item, __scope: &mut RenderScope| rsx! {
+            div { style: "height: 36px", {item.name} }
+        },
+    )}
+}
+```
+
+The list fills its parent's height and scrolls inside it. It follows that height by itself: when the window is resized, a splitter dragged or a hidden panel shown again, the rows now in view are built and the others are left as they are. While hidden it keeps the rows it had. In a parent with no height of its own the list is as tall as all its rows, and builds those inside the window as whatever is around it scrolls.
+
 ### How Keyed Reconciliation Works
 
 When the list changes, `for` uses the LIS (Longest Increasing Subsequence) algorithm to find the minimum DOM operations:
