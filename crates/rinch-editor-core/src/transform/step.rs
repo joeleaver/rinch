@@ -17,7 +17,7 @@ use std::any::Any;
 use thiserror::Error;
 
 /// Why a [`Step::apply`] failed: the position was invalid, or the result would
-/// violate the schema. A failed step rejects its entire transaction — invalid
+/// violate the schema more than the document did. A failed step rejects its entire transaction — invalid
 /// content is never written.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[error("{0}")]
@@ -34,7 +34,12 @@ impl StepError {
 pub trait Step: std::fmt::Debug {
     /// Apply this step to `doc`, returning the new document or a failure. **Schema
     /// enforcement lives here**: a step whose result would violate a parent's
-    /// content expression returns `Err`, leaving the original document untouched.
+    /// content expression or allowed marks returns `Err`, leaving the original
+    /// document untouched. That holds for the nodes it rebuilds and for every node
+    /// inside what it inserts, however deep. Where `doc` already holds a node its
+    /// parent does not take (a stored document can), a step applies if it leaves no
+    /// more of that than there was, and its inverse may put back what it took
+    /// (#3988).
     fn apply(&self, doc: &Node) -> Result<Node, StepError>;
 
     /// The position map this step induces (for mapping later steps and selections).

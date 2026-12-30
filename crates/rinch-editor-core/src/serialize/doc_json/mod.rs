@@ -187,7 +187,9 @@ impl Schema {
     /// Nor is it for a mark the schema knows but does not allow where it is, or a
     /// `hard_break` in a code block, both of which older versions could write
     /// (#3973): the text loads without the mark, the break as `"\n"`, as
-    /// [`EditorState::create`](crate::EditorState::create) has them.
+    /// [`EditorState::create`](crate::EditorState::create) has them. A picture in a
+    /// code block loads in a paragraph beside it, the block split around it
+    /// (#3988).
     ///
     /// A node nested more than [`MAX_DEPTH`](crate::serialize::MAX_DEPTH)
     /// containers below `doc` (lists, items, quotes, tables, rows, cells: any

@@ -127,6 +127,6 @@ pub(super) fn replace_changed_blocks(
         .collect();
     let slice = Slice::new(Fragment::from_children(mid), 0, 0);
     let mut tr = state.tr();
-    tr.replace(diff.start, diff.end, slice)?;
+    tr.replace_from_peer(diff.start, diff.end, slice)?;
     Ok(tr)
 }

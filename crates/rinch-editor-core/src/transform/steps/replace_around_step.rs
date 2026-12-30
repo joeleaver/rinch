@@ -8,6 +8,7 @@
 
 use crate::Slice;
 use crate::model::Node;
+use crate::transform::faults::{Faults, PermittedStep};
 use crate::transform::replace::replace_doc;
 use crate::transform::step::{Step, StepError};
 use crate::transform::step_map::{Mapping, StepMap};
@@ -54,10 +55,9 @@ impl ReplaceAroundStep {
             structure,
         }
     }
-}
 
-impl Step for ReplaceAroundStep {
-    fn apply(&self, doc: &Node) -> Result<Node, StepError> {
+    /// [`Step::apply`], the result allowed to have `owed` wrong with it.
+    pub(crate) fn apply_owing(&self, doc: &Node, owed: &Faults) -> Result<Node, StepError> {
         // Its map, its inverse and the slicing below all take the positions in
         // order; a step whose aren't is not a step (#1941).
         if !(self.from <= self.gap_from
@@ -77,9 +77,15 @@ impl Step for ReplaceAroundStep {
         }
         let inserted = self
             .slice
-            .insert_at(self.insert, &gap.content)
+            .insert_unchecked(self.insert, &gap.content)
             .ok_or_else(|| StepError::new("content does not fit in gap"))?;
-        replace_doc(doc, self.from, self.to, &inserted)
+        replace_doc(doc, self.from, self.to, &inserted, owed)
+    }
+}
+
+impl Step for ReplaceAroundStep {
+    fn apply(&self, doc: &Node) -> Result<Node, StepError> {
+        self.apply_owing(doc, &Faults::default())
     }
 
     fn get_map(&self) -> StepMap {
@@ -95,11 +101,13 @@ impl Step for ReplaceAroundStep {
 
     fn invert(&self, doc: &Node) -> Box<dyn Step> {
         let gap = self.gap_to - self.gap_from;
-        let recovered = doc
+        let whole = doc
             .slice(self.from, self.to)
-            .expect("invert: outer range must be valid in the pre-step document")
-            .remove_between(self.gap_from - self.from, self.gap_to - self.from);
-        Box::new(ReplaceAroundStep {
+            .expect("invert: outer range must be valid in the pre-step document");
+        let mut owed = Faults::default();
+        owed.add_touched(doc, self.from, self.to, &whole);
+        let recovered = whole.remove_between(self.gap_from - self.from, self.gap_to - self.from);
+        let inverse = ReplaceAroundStep {
             from: self.from,
             to: self.from + self.slice.size() + gap,
             gap_from: self.from + self.insert,
@@ -107,7 +115,8 @@ impl Step for ReplaceAroundStep {
             slice: recovered,
             insert: self.gap_from - self.from,
             structure: self.structure,
-        })
+        };
+        PermittedStep::wrap(Box::new(inverse), owed)
     }
 
     fn map(&self, mapping: &Mapping) -> Option<Box<dyn Step>> {

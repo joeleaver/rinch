@@ -18,8 +18,9 @@ use std::rc::Rc;
 
 use rinch_editor_collab::testing::{session_from_bytes_with_client_id, session_with_client_id};
 use rinch_editor_collab::{CollabPlugin, CollabSession};
+use rinch_editor_core::schema::AttrSpec;
 use rinch_editor_core::{
-    AttrValue, Attrs, EditorState, Fragment, Node, Plugin, Pos, Schema, Selection, Slice,
+    AttrValue, Attrs, EditorState, Fragment, Node, NodeSpec, Plugin, Pos, Schema, Selection, Slice,
     Transaction, default_plugins,
 };
 
@@ -344,6 +345,96 @@ fn an_old_code_block_with_marks_is_shared_without_a_fight() {
         for peer in [&host, &guest] {
             assert_eq!(html(&peer.state.doc), "<pre>aYb\nc</pre>", "{old_host}");
         }
+    }
+}
+
+/// #3988: a stored picture in a code block has moved out before the host shares it, so
+/// every peer has it at one place. (A shared document that holds one there, from an older
+/// host, reads without it on every peer, as a merged one does above.) A schema with no
+/// place for it is not shared: the peers would not see it, and the host would lose it.
+#[test]
+fn a_picture_in_an_old_code_block_is_shared_beside_it() {
+    let s = schema();
+    let image = |s: &Schema| {
+        let attrs = Attrs::new().with("src", AttrValue::from("a.png"));
+        s.create_node("image", attrs, Fragment::empty()).unwrap()
+    };
+    let code = |s: &Schema| {
+        let inside = vec![s.text("a").unwrap(), image(s), s.text("b").unwrap()];
+        s.branch("code_block", Fragment::from_children(inside))
+            .unwrap()
+    };
+    let mut host = Peer::host(&s, vec![code(&s)], 11);
+    host.assert_model_is_projection("once loaded");
+    let mut guest = host.join(22);
+    let _ = host.send();
+    assert_eq!(host.state.doc, guest.state.doc);
+    assert_eq!(block_text(host.state.doc.child(1)), "[image]");
+    assert!(guest.send().is_empty(), "a join writes nothing");
+    guest.type_at(2, "X");
+    host.receive(&guest.send());
+    host.type_at(2, "Y");
+    guest.receive(&host.send());
+    assert_eq!(host.state.doc, guest.state.doc);
+    assert_eq!(host.state.doc.child_count(), 3);
+
+    let node = |name: &str, content: &str| NodeSpec::builder(name).content(content);
+    let only_code = Schema::builder()
+        .node("doc", node("doc", "code_block+").build())
+        .node("code_block", node("code_block", "text*").code(true).build())
+        .node("text", NodeSpec::builder("text").inline().build())
+        .node(
+            "image",
+            NodeSpec::builder("image")
+                .inline()
+                .attr("src", AttrSpec::required())
+                .build(),
+        )
+        .build();
+    let only_code = Rc::new(only_code);
+    let doc = doc_of(&only_code, vec![code(&only_code)]);
+    let state = EditorState::create(only_code, doc.clone(), plugins());
+    assert_eq!(state.doc, doc);
+    assert!(session_with_client_id(&state, 11).is_err());
+}
+
+/// #3988: a block its parent does not take is shared as it is. Edits beside it, its
+/// removal and the undo of that reach the other peer, whichever side makes them.
+#[test]
+fn a_block_in_the_wrong_parent_is_shared_and_edited_as_it_is() {
+    let s = schema();
+    let branch = |name: &str, inside| s.branch(name, Fragment::from_children(inside)).unwrap();
+    let heading = branch("heading", vec![s.text("hd").unwrap()]);
+    let stray = branch("list_item", vec![heading]);
+    let quote = branch("blockquote", vec![stray.clone(), para(&s, "q")]);
+    let mut host = Peer::host(&s, vec![para(&s, "a"), stray.clone(), quote], 11);
+    let mut guest = host.join(22);
+    let _ = host.send();
+    assert_eq!(host.state.doc.child(1), &stray);
+    assert_eq!(host.state.doc, guest.state.doc);
+    let start = host.state.doc.clone();
+    for turn in 0..2 {
+        let (me, peer) = match turn {
+            0 => (&mut host, &mut guest),
+            _ => (&mut guest, &mut host),
+        };
+        for (from, to) in [(3, 9), (10, 16), (3, 20)] {
+            me.local(|tr| {
+                tr.replace(from, to, Slice::empty()).unwrap();
+            });
+            peer.receive(&me.send());
+            assert_eq!(me.state.doc, peer.state.doc, "{from}..{to} cut");
+            me.run(1, "undo");
+            peer.receive(&me.send());
+            assert_eq!(me.state.doc, start, "{from}..{to} back");
+            assert_eq!(peer.state.doc, start, "{from}..{to} back at the peer");
+        }
+        me.type_at(6, "X");
+        peer.receive(&me.send());
+        assert_eq!(me.state.doc, peer.state.doc);
+        me.run(1, "undo");
+        peer.receive(&me.send());
+        assert_eq!(peer.state.doc, start);
     }
 }
 

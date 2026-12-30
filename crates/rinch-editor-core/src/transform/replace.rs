@@ -7,22 +7,52 @@
 //! must be re-joined to the slice's open-start, the slice's open-end re-joined to
 //! the content on the right of `to`, and any ancestors that the cut passes
 //! through reconstructed. This is a faithful port of ProseMirror's
-//! `transform/src/replace.ts`; **schema enforcement** (decision G) lives in
-//! `close`, which rejects any reconstructed node whose children violate its
-//! content expression — so an invalid step never produces a document.
+//! `transform/src/replace.ts`; **schema enforcement** (decision G) lives in the
+//! `Gate` every reconstructed node goes through: a step whose result would be
+//! worse than the document it applies to never produces one.
 
 use crate::Slice;
 use crate::model::{Fragment, Node};
 use crate::pos::{Pos, ResolvedPos};
+use crate::transform::faults::{Faults, Gate};
 use crate::transform::step::StepError;
 
 /// Resolve `from`/`to` against `doc` and replace that range with `slice`
-/// (ProseMirror's `Node.replace` / `StepResult.fromReplace`).
+/// (ProseMirror's `Node.replace` / `StepResult.fromReplace`). `owed` is what the
+/// result may have wrong beyond what `doc` has.
 pub(crate) fn replace_doc(
     doc: &Node,
     from: usize,
     to: usize,
     slice: &Slice,
+    owed: &Faults,
+) -> Result<Node, StepError> {
+    let mut gate = Gate::default();
+    let new = replace_in(doc, from, to, slice, &mut gate)?;
+    gate.insert(slice);
+    gate.pass(doc, new, owed)
+}
+
+/// [`replace_doc`] for a `slice` that is `doc`'s own `from..to` with other
+/// marks, each allowed where it is: only the rebuilt nodes are looked at.
+pub(crate) fn remark_doc(
+    doc: &Node,
+    from: usize,
+    to: usize,
+    slice: &Slice,
+) -> Result<Node, StepError> {
+    let mut gate = Gate::default();
+    let new = replace_in(doc, from, to, slice, &mut gate)?;
+    gate.pass(doc, new, &Faults::default())
+}
+
+/// The replaced document, its rebuilt nodes noted in `gate`, which decides.
+pub(crate) fn replace_in(
+    doc: &Node,
+    from: usize,
+    to: usize,
+    slice: &Slice,
+    gate: &mut Gate,
 ) -> Result<Node, StepError> {
     let r_from = doc
         .resolve(Pos(from))
@@ -30,11 +60,16 @@ pub(crate) fn replace_doc(
     let r_to = doc
         .resolve(Pos(to))
         .map_err(|e| StepError::new(e.to_string()))?;
-    replace(&r_from, &r_to, slice)
+    replace(&r_from, &r_to, slice, gate)
 }
 
 /// Replace the range between two resolved positions with `slice`.
-fn replace(from: &ResolvedPos, to: &ResolvedPos, slice: &Slice) -> Result<Node, StepError> {
+fn replace(
+    from: &ResolvedPos,
+    to: &ResolvedPos,
+    slice: &Slice,
+    gate: &mut Gate,
+) -> Result<Node, StepError> {
     if slice.open_start > from.depth() {
         return Err(StepError::new(
             "inserted content deeper than insertion position",
@@ -45,7 +80,7 @@ fn replace(from: &ResolvedPos, to: &ResolvedPos, slice: &Slice) -> Result<Node, 
     {
         return Err(StepError::new("inconsistent open depths"));
     }
-    replace_outer(from, to, slice, 0)
+    replace_outer(from, to, slice, 0, gate)
 }
 
 fn replace_outer(
@@ -53,18 +88,19 @@ fn replace_outer(
     to: &ResolvedPos,
     slice: &Slice,
     depth: usize,
+    gate: &mut Gate,
 ) -> Result<Node, StepError> {
     let index = from.index(depth);
     let node = from.node(depth).clone();
     if index == to.index(depth) && depth < from.depth() - slice.open_start {
         // The cut stays inside one child here — recurse, then splice the rebuilt
         // child back in (sharing every sibling).
-        let inner = replace_outer(from, to, slice, depth + 1)?;
+        let inner = replace_outer(from, to, slice, depth + 1, gate)?;
         Ok(node.copy_with_content(node.content().replace_child(index, inner)))
     } else if slice.is_empty() {
         // Pure deletion: stitch the left and right remainders together.
-        let frag = replace_two_way(from, to, depth)?;
-        close(&node, frag)
+        let frag = replace_two_way(from, to, depth, gate)?;
+        Ok(gate.close(&node, frag))
     } else if slice.open_start == 0
         && slice.open_end == 0
         && from.depth() == depth
@@ -77,40 +113,13 @@ fn replace_outer(
             .cut(0, from.parent_offset())
             .append(&slice.content)
             .append(&content.cut(to.parent_offset(), content.size()));
-        close(parent, merged)
+        Ok(gate.close(parent, merged))
     } else {
         // The general three-way case: left remainder + open slice + right remainder.
         let (start, end) = prepare_slice_for_replace(slice, from)?;
-        let frag = replace_three_way(from, &start, &end, to, depth)?;
-        close(&node, frag)
+        let frag = replace_three_way(from, &start, &end, to, depth, gate)?;
+        Ok(gate.close(&node, frag))
     }
-}
-
-/// Reconstruct `node`'s content as `content`, **enforcing the schema**: the child
-/// sequence must satisfy `node`'s content expression and each child's marks must
-/// be allowed. Returns `Err` otherwise — the schema gate for every replace.
-pub(crate) fn close(node: &Node, content: Fragment) -> Result<Node, StepError> {
-    let names: Vec<&str> = content.children().iter().map(Node::type_name).collect();
-    if !node.node_type().content_match().matches(&names) {
-        return Err(StepError::new(format!(
-            "invalid content for <{}>: {:?}",
-            node.type_name(),
-            names
-        )));
-    }
-    let mark_set = &node.node_type().spec().marks;
-    for child in content.children() {
-        for m in child.marks() {
-            if !mark_set.allows(m.type_name()) {
-                return Err(StepError::new(format!(
-                    "mark <{}> not allowed in <{}>",
-                    m.type_name(),
-                    node.type_name()
-                )));
-            }
-        }
-    }
-    Ok(node.copy_with_content(content))
 }
 
 /// Append a child to `target`, merging into the previous node if both are text
@@ -199,13 +208,14 @@ fn replace_two_way(
     from: &ResolvedPos,
     to: &ResolvedPos,
     depth: usize,
+    gate: &mut Gate,
 ) -> Result<Fragment, StepError> {
     let mut content: Vec<Node> = Vec::new();
     add_range(None, Some(from), depth, &mut content);
     if from.depth() > depth {
         let typ = joinable(from, to, depth + 1)?;
-        let inner = replace_two_way(from, to, depth + 1)?;
-        add_node(close(&typ, inner)?, &mut content);
+        let inner = replace_two_way(from, to, depth + 1, gate)?;
+        add_node(gate.close(&typ, inner), &mut content);
     }
     add_range(Some(to), None, depth, &mut content);
     Ok(Fragment::from_children(content))
@@ -220,6 +230,7 @@ fn replace_three_way(
     end: &ResolvedPos,
     to: &ResolvedPos,
     depth: usize,
+    gate: &mut Gate,
 ) -> Result<Fragment, StepError> {
     let open_start = if from.depth() > depth {
         Some(joinable(from, start, depth + 1)?)
@@ -237,18 +248,18 @@ fn replace_three_way(
     match (&open_start, &open_end) {
         (Some(os), Some(oe)) if start.index(depth) == end.index(depth) => {
             check_join(os, oe)?;
-            let inner = replace_three_way(from, start, end, to, depth + 1)?;
-            add_node(close(os, inner)?, &mut content);
+            let inner = replace_three_way(from, start, end, to, depth + 1, gate)?;
+            add_node(gate.close(os, inner), &mut content);
         }
         _ => {
             if let Some(os) = &open_start {
-                let inner = replace_two_way(from, start, depth + 1)?;
-                add_node(close(os, inner)?, &mut content);
+                let inner = replace_two_way(from, start, depth + 1, gate)?;
+                add_node(gate.close(os, inner), &mut content);
             }
             add_range(Some(start), Some(end), depth, &mut content);
             if let Some(oe) = &open_end {
-                let inner = replace_two_way(end, to, depth + 1)?;
-                add_node(close(oe, inner)?, &mut content);
+                let inner = replace_two_way(end, to, depth + 1, gate)?;
+                add_node(gate.close(oe, inner), &mut content);
             }
         }
     }

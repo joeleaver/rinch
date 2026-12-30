@@ -65,11 +65,14 @@ impl EditorState {
     /// rules into the shared config.
     ///
     /// A mark that `doc` holds where the schema does not allow it (an older
-    /// document's bold in a code block) is not taken over, and a `hard_break` in a
-    /// code block becomes the line break `"\n"` (#3973): nothing could be typed
-    /// beside either, nor an undo put it back. No text is lost, no position moves,
-    /// and there is no transaction, so no undo step and nothing a plugin sees as a
-    /// change.
+    /// document's bold in a code block) is not taken over, a `hard_break` in a
+    /// code block becomes the line break `"\n"` (#3973), and a picture in one moves
+    /// out into a paragraph of its own, the block split around it (#3988). Peers of
+    /// a shared document read none of the three there. No text and no picture is
+    /// lost, and there is no transaction, so no undo step and nothing a plugin sees
+    /// as a change; only a picture that moves shifts the positions after it. Any
+    /// other node the schema forbids where it is stays, and can be edited around
+    /// (see [`Step::apply`](crate::Step::apply)).
     pub fn create(schema: Rc<Schema>, doc: Node, plugins: Vec<Rc<dyn Plugin>>) -> EditorState {
         let doc = clear_forbidden(&schema, &doc);
         let mut commands: HashMap<String, Command> = HashMap::new();

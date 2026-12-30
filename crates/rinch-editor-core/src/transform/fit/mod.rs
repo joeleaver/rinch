@@ -76,7 +76,7 @@
 //!
 //! Nothing here can produce an invalid document: the result is a step, and
 //! applying it validates every node it rebuilds
-//! ([`replace::close`](super::replace)).
+//! ([`replace`](super::replace)).
 
 use crate::model::{Fragment, Mark, Node, NodeType, Slice};
 use crate::pos::{Pos, ResolvedPos};

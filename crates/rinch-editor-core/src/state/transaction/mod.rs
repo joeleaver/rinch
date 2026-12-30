@@ -32,9 +32,11 @@ use crate::selection::Selection;
 use crate::tables::{self, TableProblem};
 use crate::transform::Transform;
 use crate::transform::data_attrs::Spot;
+use crate::transform::faults::{Faults, PermittedStep};
 use crate::transform::node_range::NodeRange;
 use crate::transform::step::{Step, StepError};
 use crate::transform::step_map::{Mapping, StepMap};
+use crate::transform::steps::ReplaceStep;
 
 /// Meta key: when set to `false`, the history plugin will not record this
 /// transaction (used by undo/redo themselves).
@@ -201,6 +203,25 @@ impl Transaction {
     ) -> Result<&mut Self, StepError> {
         self.with_transform(|tf| tf.replace(from, to, slice).map(|_| ()))?;
         Ok(self)
+    }
+
+    /// [`replace`](Self::replace) with content of a shared document, for
+    /// `rinch-editor-collab`: what the schema forbids in `slice` is taken as it
+    /// is. Every peer holds it already, so refusing it here would only leave this
+    /// one behind (#3988).
+    #[doc(hidden)]
+    pub fn replace_from_peer(
+        &mut self,
+        from: usize,
+        to: usize,
+        slice: Slice,
+    ) -> Result<&mut Self, StepError> {
+        let owed = match self.doc.resolve(Pos(from)) {
+            Ok(at) => Faults::of_content(at.parent().node_type(), &slice),
+            Err(e) => return Err(StepError::new(e.to_string())),
+        };
+        let step = Box::new(ReplaceStep::new(from, to, slice));
+        self.step(PermittedStep::wrap(step, owed))
     }
 
     /// Replace `from..to` with `slice`, fitted to the range

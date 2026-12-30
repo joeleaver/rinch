@@ -70,7 +70,14 @@ impl Slice {
     /// Used by `ReplaceAroundStep` to drop the preserved gap content into the
     /// wrapping slice. Port of `Slice.insertAt`.
     pub fn insert_at(&self, pos: usize, fragment: &Fragment) -> Option<Slice> {
-        let content = insert_into(&self.content, pos + self.open_start, fragment, None)?;
+        let content = insert_into(&self.content, pos + self.open_start, fragment, None, true)?;
+        Some(Slice::new(content, self.open_start, self.open_end))
+    }
+
+    /// [`insert_at`](Self::insert_at) for a step that looks at its whole result
+    /// (`transform::faults`): whether the node takes the content is decided there.
+    pub(crate) fn insert_unchecked(&self, pos: usize, fragment: &Fragment) -> Option<Slice> {
+        let content = insert_into(&self.content, pos + self.open_start, fragment, None, false)?;
         Some(Slice::new(content, self.open_start, self.open_end))
     }
 
@@ -88,17 +95,18 @@ impl Slice {
 }
 
 /// Recursive helper for [`Slice::insert_at`]. Port of `insertInto`, with its
-/// `parent.canReplace` check: content inserted into a node of the slice must be
-/// content that node takes (its content expression, and marks it allows), or
-/// there is no result. The replace's `close` checks only the nodes it rebuilds
-/// around the slice, not the nodes inside it, so without this a mapped undo of
-/// `setParagraph` wrapped a paragraph a peer had made bold back into a code block
-/// with the bold inside (#1856), or a paragraph in a paragraph (#1249).
+/// `parent.canReplace` check when `check` is set: content inserted into a node of
+/// the slice must be content that node takes (its content expression, and marks it
+/// allows), or there is no result. `ReplaceAroundStep` leaves that to the gate of
+/// the replace, which looks inside the slice too: a mapped undo of `setParagraph`
+/// must not wrap a paragraph a peer had made bold back into a code block with the
+/// bold inside (#1856), nor a paragraph in a paragraph (#1249).
 fn insert_into(
     content: &Fragment,
     dist: usize,
     insert: &Fragment,
     parent: Option<&Node>,
+    check: bool,
 ) -> Option<Fragment> {
     let (index, offset) = content.find_index(dist);
     let child = content.maybe_child(index);
@@ -107,7 +115,8 @@ fn insert_into(
             .cut(0, dist)
             .append(insert)
             .append(&content.cut(dist, content.size()));
-        if let Some(parent) = parent
+        if check
+            && let Some(parent) = parent
             && !holds(parent, &merged)
         {
             return None;
@@ -115,7 +124,13 @@ fn insert_into(
         Some(merged)
     } else {
         let child = child?;
-        let inner = insert_into(child.content(), dist - offset - 1, insert, Some(child))?;
+        let inner = insert_into(
+            child.content(),
+            dist - offset - 1,
+            insert,
+            Some(child),
+            check,
+        )?;
         Some(content.replace_child(index, child.copy_with_content(inner)))
     }
 }

@@ -2,10 +2,11 @@
 //! edits into its children, rebuilding the nodes on the way to an edit, and
 //! reading what each edit finds before the step (for its inverse).
 
-use super::{Attr, Rep, ReplaceStep, SetNodeAttrStep, closed};
+use super::{Attr, Rep, SetNodeAttrStep, closed};
 use crate::Slice;
 use crate::model::{AttrValue, Fragment, Node};
-use crate::transform::replace::close;
+use crate::transform::faults::{Faults, Gate};
+use crate::transform::replace::replace_in;
 use crate::transform::step::{Step, StepError};
 
 /// Where each edit of one node's content goes: into one of its children, or
@@ -146,7 +147,9 @@ fn with_attr(node: &Node, attr: &Attr) -> Node {
     node.with_attrs(attrs)
 }
 
-/// `node` (content at `offset`) with the edits `rep_ix`/`attr_ix` applied.
+/// `node` (content at `offset`) with the edits `rep_ix`/`attr_ix` applied, each
+/// node rebuilt on the way noted in `gate`, which decides.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn rebuild(
     node: &Node,
     offset: usize,
@@ -154,13 +157,14 @@ pub(super) fn rebuild(
     rep_ix: &[usize],
     attrs: &[Attr],
     attr_ix: &[usize],
+    gate: &mut Gate,
 ) -> Result<Node, StepError> {
     if rep_ix.is_empty() && attr_ix.is_empty() {
         return Ok(node.clone());
     }
     let parts = partition(node, offset, reps, rep_ix, attrs, attr_ix)?;
     if !parts.splice {
-        return one_by_one(node, offset, reps, rep_ix, attrs, attr_ix);
+        return one_by_one(node, offset, reps, rep_ix, attrs, attr_ix, gate);
     }
     let children = node.content().children();
     let n = children.len();
@@ -183,7 +187,7 @@ pub(super) fn rebuild(
         let mut child = children[i].clone();
         if gi < parts.groups.len() && parts.groups[gi].0 == i {
             let (_, child_offset, g_reps, g_attrs) = &parts.groups[gi];
-            child = rebuild(&child, *child_offset, reps, g_reps, attrs, g_attrs)?;
+            child = rebuild(&child, *child_offset, reps, g_reps, attrs, g_attrs, gate)?;
             gi += 1;
         }
         while ai < parts.level_attrs.len() && parts.level_attrs[ai].0 == i {
@@ -194,13 +198,14 @@ pub(super) fn rebuild(
         pos += children[i].node_size();
         i += 1;
     }
-    close(node, Fragment::from_children(out))
+    Ok(gate.close(node, Fragment::from_children(out)))
 }
 
 /// The edits applied to `node` one at a time, from the last position to the
-/// first, as the equivalent [`ReplaceStep`]s and [`SetNodeAttrStep`]s would be
+/// first, as the equivalent [`ReplaceStep`](super::ReplaceStep)s and [`SetNodeAttrStep`]s would be
 /// (an attribute change before an insert at its own position, so it names the
-/// original node). For a node whose children cannot simply be spliced: a
+/// original node). `gate` looks at each node rebuilt on the way, as those steps
+/// do. For a node whose children cannot simply be spliced: a
 /// textblock, or a replace that cuts into a child or carries an open slice.
 fn one_by_one(
     node: &Node,
@@ -209,6 +214,7 @@ fn one_by_one(
     rep_ix: &[usize],
     attrs: &[Attr],
     attr_ix: &[usize],
+    gate: &mut Gate,
 ) -> Result<Node, StepError> {
     // `rep_ix`/`attr_ix` hold every edit inside `node`, deepest ones
     // included, in position order.
@@ -230,15 +236,15 @@ fn one_by_one(
         } else {
             r -= 1;
             let rep = &reps[all_reps[r]];
-            let step = ReplaceStep::new(rep.from - offset, rep.to - offset, rep.slice.clone());
-            doc = step.apply(&doc)?;
+            doc = replace_in(&doc, rep.from - offset, rep.to - offset, &rep.slice, gate)?;
         }
     }
     Ok(doc)
 }
 
 /// What each edit finds in the document before the step: the content each
-/// replace removes, and each attribute's prior value.
+/// replace removes, and each attribute's prior value. What is wrong with the
+/// nodes the replaces rebuild or take away goes to `owed`, for the inverse.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn originals(
     node: &Node,
@@ -249,16 +255,21 @@ pub(super) fn originals(
     attr_ix: &[usize],
     slices: &mut [Option<Slice>],
     priors: &mut [Option<AttrValue>],
+    owed: &mut Faults,
 ) -> Result<(), StepError> {
     if rep_ix.is_empty() && attr_ix.is_empty() {
         return Ok(());
     }
     let parts = partition(node, offset, reps, rep_ix, attrs, attr_ix)?;
+    if !parts.level.is_empty() {
+        owed.add_node(node);
+    }
     for &k in &parts.level {
         let rep = &reps[k];
         let slice = node
             .slice(rep.from - offset, rep.to - offset)
             .map_err(|e| StepError::new(e.to_string()))?;
+        owed.add_removed(node, rep.from - offset, rep.to - offset, &slice);
         slices[k] = Some(slice);
     }
     for &(i, k) in &parts.level_attrs {
@@ -274,6 +285,7 @@ pub(super) fn originals(
             g_attrs,
             slices,
             priors,
+            owed,
         )?;
     }
     Ok(())

@@ -1,30 +1,54 @@
-//! What a stored document loses on its way into an editor (#3973).
+//! What a stored document's forbidden content becomes on its way into an editor
+//! (#3973, #3988).
 //!
-//! An older document can hold inline content its schema forbids: a bold word or
-//! a `hard_break` in a code block, which commands used to leave there, or a mark
-//! an app has since stopped allowing in a block. The replace engine refuses to
-//! rebuild a node with such content (`transform/replace.rs`, `close`; ProseMirror
-//! does too), so nothing could be typed beside it, and an undo could not put it
-//! back. It is therefore cleared where a document becomes a model.
+//! An older document can hold inline content its schema forbids: a bold word, a
+//! `hard_break` or a picture in a code block, which commands used to leave
+//! there, or what an app has since stopped allowing in a block. Peers of a shared
+//! document read none of it in such a block (#1227), so an editor that kept it
+//! would show what no peer does and lose it with the first update.
+//!
+//! - A **mark** is cleared and a `hard_break` in code becomes `"\n"`
+//!   ([`cleared`]): no text is lost and no position moves.
+//! - A **picture**, or any other inline atom, moves out of the block, which is
+//!   split around it ([`Mover`]).
+//!
+//! Any other forbidden node (a paragraph right in a list, a list item in no
+//! list) stays where it is: peers read it as it is too, and a step beside it
+//! applies (`transform/faults.rs`).
 
-use super::{Fragment, Node};
+use super::{Attrs, Fragment, Node, NodeType};
 use crate::schema::Schema;
 
-/// `doc` without the marks its nodes' parents do not allow, and with each
-/// `hard_break` in a [`code`](crate::NodeSpec::code) block that takes none as the
-/// line break `"\n"`: what `Transform::clear_incompatible` does on a retype and
-/// the collaboration read does with a shared document (#1227), so a loaded
-/// document and a joined one read alike.
-///
-/// No text is lost and no position moves (a hard break and `"\n"` are both one
-/// position). Any other content the schema forbids, such as an image in a code
-/// block, stays: taking it out would lose it. A document with nothing to clear is
-/// returned as it is ([`Node::same_ref`]).
+/// `doc` with nothing inline where its block does not take it, as far as the
+/// schema has another place for it. A document with nothing to change is returned
+/// as it is ([`Node::same_ref`]).
 pub(crate) fn clear_forbidden(schema: &Schema, doc: &Node) -> Node {
-    cleared(schema, doc).unwrap_or_else(|| doc.clone())
+    let doc = cleared(schema, doc).unwrap_or_else(|| doc.clone());
+    let mut mover = Mover {
+        schema,
+        above: Vec::new(),
+        behind: Vec::new(),
+    };
+    mover.content(&doc).unwrap_or(doc)
 }
 
-/// `parent` with its content cleared, or `None` when nothing in it needed it.
+/// `content` of a pasted slice, what is inside each of its nodes [`cleared`].
+/// Nothing moves: the slice may be open in the block that holds a picture.
+pub(crate) fn clear_inside(schema: &Schema, content: &Fragment) -> Fragment {
+    let mut out = content.clone();
+    for (i, node) in content.children().iter().enumerate() {
+        if let Some(new) = cleared(schema, node) {
+            out = out.replace_child(i, new);
+        }
+    }
+    out
+}
+
+/// `parent` with its content cleared, or `None` when nothing in it needed it:
+/// without the marks its nodes' parents do not allow, and with each `hard_break`
+/// in a [`code`](crate::NodeSpec::code) block that takes none as the line break
+/// `"\n"`. That is what `Transform::clear_incompatible` does on a retype and the
+/// collaboration read does with a shared document (#1227).
 fn cleared(schema: &Schema, parent: &Node) -> Option<Node> {
     let children = parent.content().children();
     let mut out: Option<Vec<Node>> = None;
@@ -48,17 +72,174 @@ fn cleared_child(schema: &Schema, parent: &Node, child: &Node) -> Option<Node> {
         && content.accepts("text"))
     .then(|| schema.text("\n").ok())
     .flatten();
-    let marks = &typ.spec().marks;
-    let forbidden = child.marks().iter().any(|m| !marks.allows(m.type_name()));
     let new = line_break.or_else(|| cleared(schema, child));
-    if new.is_none() && !forbidden {
-        return None;
+    // The marks of an atom that moves are asked of the block it moves to.
+    let marks = match is_stray(typ, child) && new.is_none() {
+        true => None,
+        false => allowed_marks(typ, child),
+    };
+    match (new, marks) {
+        (None, None) => None,
+        (new, Some(marks)) => Some(new.as_ref().unwrap_or(child).with_marks(marks)),
+        (new, None) => new,
     }
-    let allowed = child
-        .marks()
-        .iter()
-        .filter(|m| marks.allows(m.type_name()))
-        .cloned()
-        .collect();
-    Some(new.as_ref().unwrap_or(child).with_marks(allowed))
+}
+
+/// The marks of `child` that `typ` allows, or `None` when it allows them all.
+fn allowed_marks(typ: &NodeType, child: &Node) -> Option<Vec<super::Mark>> {
+    let allowed = &typ.spec().marks;
+    let ok = |m: &&super::Mark| allowed.allows(m.type_name());
+    (!child.marks().iter().all(|m| ok(&m)))
+        .then(|| child.marks().iter().filter(ok).cloned().collect())
+}
+
+/// Whether `child` is an inline atom that a textblock of type `typ` does not take.
+fn is_stray(typ: &NodeType, child: &Node) -> bool {
+    !child.is_text()
+        && child.is_inline()
+        && child.is_leaf()
+        && typ.is_textblock()
+        && !typ.content_match().accepts(child.type_name())
+}
+
+/// Moves the inline atoms out of the textblocks that do not take them, each into
+/// a textblock that does (a paragraph where there is one), in reading order: the
+/// block is split around them. Where the block's parent takes no such textblock
+/// there, they go right behind the nearest node around the block whose own parent
+/// does. Where nothing around it does, they stay.
+struct Mover<'a> {
+    schema: &'a Schema,
+    /// The nodes around the one looked at, outermost first, each with the index of
+    /// the child the walk is in.
+    above: Vec<(Node, usize)>,
+    /// Blocks on their way out, each with the depth of the node it goes into.
+    behind: Vec<(usize, Node)>,
+}
+
+impl Mover<'_> {
+    /// `node` with everything in it moved, or `None` when nothing was.
+    fn content(&mut self, node: &Node) -> Option<Node> {
+        let depth = self.above.len();
+        let mut out: Option<Vec<Node>> = None;
+        for (i, child) in node.content().children().iter().enumerate() {
+            if child.is_leaf() {
+                if let Some(out) = out.as_mut() {
+                    out.push(child.clone());
+                }
+                continue;
+            }
+            self.above.push((node.clone(), i));
+            let new = match child.is_textblock() {
+                true => self.split(child),
+                false => self.content(child).map(|new| vec![new]),
+            };
+            self.above.pop();
+            let landing = self.behind.iter().any(|(at, _)| *at == depth);
+            if out.is_none() && new.is_none() && !landing {
+                continue;
+            }
+            let out = out.get_or_insert_with(|| node.content().children()[..i].to_vec());
+            out.extend(new.unwrap_or_else(|| vec![child.clone()]));
+            if landing {
+                let (here, further): (Vec<_>, Vec<_>) =
+                    self.behind.drain(..).partition(|(at, _)| *at == depth);
+                self.behind = further;
+                out.extend(here.into_iter().map(|(_, block)| block));
+            }
+        }
+        out.map(|children| node.copy_with_content(Fragment::from_children(children)))
+    }
+
+    /// What stands in the place of the textblock `block`, or `None` for itself.
+    fn split(&mut self, block: &Node) -> Option<Vec<Node>> {
+        let typ = block.node_type();
+        let children = block.content().children();
+        let strays: Vec<&Node> = children.iter().filter(|c| is_stray(typ, c)).collect();
+        if strays.is_empty() {
+            return None;
+        }
+        for depth in (0..self.above.len()).rev() {
+            let (parent, index) = self.above[depth].clone();
+            for home in self.homes(&parent, &strays) {
+                let wrap = |atoms: &[Node]| {
+                    let atoms = atoms
+                        .iter()
+                        .map(|a| match allowed_marks(&home, a) {
+                            Some(marks) => a.with_marks(marks),
+                            None => a.clone(),
+                        })
+                        .collect();
+                    self.schema
+                        .create_node(home.name(), Attrs::new(), Fragment::from_children(atoms))
+                        .ok()
+                };
+                if depth + 1 == self.above.len() {
+                    // Runs of text and of atoms by turns.
+                    let pieces: Option<Vec<Node>> = children
+                        .chunk_by(|a, b| is_stray(typ, a) == is_stray(typ, b))
+                        .map(|run| match is_stray(typ, &run[0]) {
+                            true => wrap(run),
+                            false => {
+                                let run = Fragment::from_children(run.to_vec());
+                                Some(block.copy_with_content(run))
+                            }
+                        })
+                        .collect();
+                    if let Some(pieces) = pieces
+                        && takes(&parent, index, &pieces)
+                    {
+                        return Some(pieces);
+                    }
+                }
+                let atoms: Vec<Node> = strays.iter().map(|a| (*a).clone()).collect();
+                let Some(moved) = wrap(&atoms) else { continue };
+                let stays = parent.child(index).clone();
+                if takes(&parent, index, &[stays, moved.clone()]) {
+                    self.behind.push((depth, moved));
+                    let rest = children.iter().filter(|c| !is_stray(typ, c)).cloned();
+                    let rest = Fragment::from_array(rest.collect());
+                    return Some(vec![block.copy_with_content(rest)]);
+                }
+            }
+        }
+        None
+    }
+
+    /// The textblock types that `parent` and all of `strays` can go together in: a
+    /// paragraph first, then by name, code never.
+    fn homes(&self, parent: &Node, strays: &[&Node]) -> Vec<NodeType> {
+        let mut homes: Vec<NodeType> = self
+            .schema
+            .nodes
+            .keys()
+            .filter_map(|name| self.schema.node_type(name))
+            .filter(|typ| {
+                let content = typ.content_match();
+                typ.is_textblock()
+                    && !typ.spec().code
+                    && parent.node_type().content_match().accepts(typ.name())
+                    && strays.iter().all(|s| content.accepts(s.type_name()))
+            })
+            .cloned()
+            .collect();
+        homes.sort_by_key(|typ| (typ.name() != "paragraph", typ.name().to_string()));
+        homes
+    }
+}
+
+/// Whether `parent` can have `pieces` for its child `index`. One whose children
+/// are not valid as they are takes each piece it takes anywhere.
+fn takes(parent: &Node, index: usize, pieces: &[Node]) -> bool {
+    let content = parent.node_type().content_match();
+    let children = parent.content().children();
+    let names = |nodes: &[Node]| nodes.iter().map(|n| n.type_name().to_string()).collect();
+    let mut all: Vec<String> = names(children);
+    let valid = content.matches_iter(all.iter().map(String::as_str));
+    let new: Vec<String> = names(pieces);
+    let each = new.iter().all(|name| content.accepts(name));
+    all.splice(index..=index, new);
+    match valid {
+        true => content.matches_iter(all.iter().map(String::as_str)),
+        false => each,
+    }
 }
