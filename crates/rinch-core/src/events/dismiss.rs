@@ -86,11 +86,30 @@
 //! Key handlers are asked **before** the dismiss scan, for presses only, and a
 //! key one declines goes on to the dismiss scan (for Escape) and then to the
 //! backend exactly as before.
+//!
+//! **An open menu's keys do not depend on the focus** (#3090).
+//! [`push_popup_key_handler`] is the same entry without the owner rule: a
+//! context menu opened by a right press has no focus inside it, and takes the
+//! arrows all the same. Its answer has a third value,
+//! [`PopupKeyAnswer::KeepForDefault`]: the key is the popup's, and what it does
+//! is the backend's own default (Enter on the focused item), so the app-wide
+//! listeners are passed over and the default runs. **Whoever has the keyboard
+//! inside the popup comes before it**: a registered widget or a render surface
+//! in the popup's `root` is offered the key first, and the popup what it
+//! leaves; one outside does not keep the popup from its keys. The backend knows
+//! those holders, so the scan has it offer them the key when it reaches the
+//! popup's entry ([`offer_popup_key`](super::offer_popup_key)'s `holder`).
+//!
+//! **Nor on the document**, where documents share one keyboard (several rinch
+//! roots on a page): a popup is also offered the keys of the document that
+//! [`NodeHandle::keyboard_holder`] names, and runs as its own document's code.
+//! Desktop windows each have their own keyboard, so there it never is.
 
 use std::cell::Cell;
 use std::rc::Rc;
 
-use crate::context::{current_dispatching_doc, doc_identity, doc_matches};
+use super::dismiss_order::{dom_order, focus_within};
+use crate::context::{current_dispatching_doc, doc_identity, doc_matches, push_dispatching_doc};
 use crate::dom::NodeHandle;
 use crate::reactive::{Owner, current_owner};
 
@@ -104,6 +123,39 @@ type KeyFn = Rc<dyn Fn(&super::KeyEventData) -> bool>;
 /// A key entry's focus-leave callback ([`push_key_handler`]).
 type LeaveFn = Rc<dyn Fn()>;
 
+/// What a popup that owns the keyboard says about a key press
+/// ([`push_popup_key_handler`], [`offer_popup_key`](super::offer_popup_key)).
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PopupKeyAnswer {
+    /// Not the popup's: the next entry, the dismiss stack, the app-wide
+    /// listeners and the defaults are offered it as if the popup were closed.
+    #[default]
+    Pass,
+    /// Used: nothing else sees it.
+    Consume,
+    /// The popup's, and its effect is the platform's default action (Enter or
+    /// Space activating the focused item, Tab leaving it): no other entry and
+    /// no app-wide listener is offered it, and the default runs.
+    KeepForDefault,
+}
+
+/// A press offered to a [`push_popup_key_handler`] entry.
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy)]
+pub struct PopupKeyPress<'a> {
+    /// The key.
+    pub key: &'a super::KeyEventData,
+    /// An auto-repeat of the key that was going down when the entry was
+    /// pushed: the shortcut that opened the popup, still held. Always `false`
+    /// under a host that does not report fresh presses
+    /// ([`note_fresh_key_press`](super::note_fresh_key_press)).
+    pub held_since_open: bool,
+}
+
+/// A registered [`push_popup_key_handler`] callback.
+type PopupKeyFn = Rc<dyn Fn(PopupKeyPress<'_>) -> PopupKeyAnswer>;
+
 /// What an entry answers: Escape alone, or every key press.
 #[derive(Clone)]
 enum Handler {
@@ -112,6 +164,13 @@ enum Handler {
         owner: NodeHandle,
         on_key: KeyFn,
         on_focus_leave: LeaveFn,
+    },
+    /// Every key press, wherever the focus is.
+    Popup {
+        root: NodeHandle,
+        on_key: PopupKeyFn,
+        /// The newest fresh key press when it was pushed.
+        opened_by: Option<(u64, String)>,
     },
 }
 
@@ -248,65 +307,39 @@ pub fn push_key_handler(
     )
 }
 
-/// Whether the focused element of `owner`'s document is `owner` or inside it.
-/// An unknown focus (`None`) is inside nothing.
-fn focus_within(owner: &NodeHandle) -> bool {
-    let Some(mut node) = owner.active_element() else {
-        return false;
-    };
-    loop {
-        if node.node_id() == owner.node_id() {
-            return true;
-        }
-        match node.parent_node() {
-            Some(parent) => node = parent,
-            None => return false,
-        }
-    }
-}
-
-/// Whether `node` is a strict descendant of `ancestor` (same document).
-fn strictly_inside(node: &NodeHandle, ancestor: &NodeHandle) -> bool {
-    if node.doc_key() != ancestor.doc_key() || node.node_id() == ancestor.node_id() {
-        return false;
-    }
-    let mut cur = node.parent_node();
-    while let Some(n) = cur {
-        if n.node_id() == ancestor.node_id() {
-            return true;
-        }
-        cur = n.parent_node();
-    }
-    false
-}
-
-/// Reorder a topmost-first list of anchors so that every entry comes after
-/// the entries whose anchors lie inside its own (#803), keeping the LIFO order
-/// otherwise. Returns indices into `anchors`.
-fn dom_order(anchors: &[Option<NodeHandle>]) -> Vec<usize> {
-    fn visit(i: usize, anchors: &[Option<NodeHandle>], seen: &mut [bool], out: &mut Vec<usize>) {
-        seen[i] = true;
-        if let Some(outer) = &anchors[i] {
-            for j in 0..anchors.len() {
-                if !seen[j]
-                    && anchors[j]
-                        .as_ref()
-                        .is_some_and(|a| strictly_inside(a, outer))
-                {
-                    visit(j, anchors, seen, out);
-                }
-            }
-        }
-        out.push(i);
-    }
-    let mut seen = vec![false; anchors.len()];
-    let mut out = Vec::with_capacity(anchors.len());
-    for i in 0..anchors.len() {
-        if !seen[i] {
-            visit(i, anchors, &mut seen, &mut out);
-        }
-    }
-    out
+/// Push a key handler for an open popup that owns the keyboard **wherever the
+/// focus is**: a menu, which a right press opens with no focus inside it
+/// (issue #3090). [`push_key_handler`]'s stage, stack and lifetime rules, with
+/// these differences:
+///
+/// - it is offered a press whatever is focused, in another rinch root of the
+///   page too ([`NodeHandle::keyboard_holder`] says what). A registered widget or a
+///   render surface that has the keyboard inside `root` is asked first; what a
+///   text field or an editor does with a key is a default action, so the
+///   handler must itself leave a focused one its keys;
+/// - it is not offered a key an input method is composing with;
+/// - it answers a [`PopupKeyAnswer`], so it can claim a key and leave its
+///   effect to the default action;
+/// - it has no focus-leave callback (push a [`push_key_handler`] entry for
+///   that).
+///
+/// `root` is the popup's root: it names the document and orders the entry by
+/// the DOM, an entry inside another's root first (#803). Push it at open and
+/// drop the handle at close and on unmount. Leave Escape to a dismiss entry
+/// ([`push_dismiss_handler_within`]), as with [`push_key_handler`].
+pub fn push_popup_key_handler(
+    root: &NodeHandle,
+    on_key: impl Fn(PopupKeyPress<'_>) -> PopupKeyAnswer + 'static,
+) -> DismissHandle {
+    push(
+        root.doc_key(),
+        Some(root.clone()),
+        Handler::Popup {
+            root: root.clone(),
+            on_key: Rc::new(on_key),
+            opened_by: super::app_key::last_fresh_key_press(),
+        },
+    )
 }
 
 fn push(doc_key: u64, anchor: Option<NodeHandle>, handler: Handler) -> DismissHandle {
@@ -364,18 +397,61 @@ pub fn dispatch_dismiss() -> bool {
 pub(super) fn scan_dismiss() -> bool {
     scan(false, None, |handler| match handler {
         Handler::Dismiss(f) => f(),
-        Handler::Keys { .. } => false,
+        Handler::Keys { .. } | Handler::Popup { .. } => false,
     })
 }
 
-/// Offer a key press to the key handlers ([`push_key_handler`]), topmost first.
-/// Returns whether one consumed it. Dismiss entries, and key entries whose
-/// owner does not hold the focus, are passed over.
-pub(crate) fn dispatch_key_handlers(key: &super::KeyEventData) -> bool {
-    scan(true, None, |handler| match handler {
-        Handler::Keys { owner, on_key, .. } => focus_within(owner) && on_key(key),
-        Handler::Dismiss(_) => false,
-    })
+/// Offer a key press to the key handlers ([`push_key_handler`],
+/// [`push_popup_key_handler`]), topmost first, until one claims it. Dismiss
+/// entries, and key entries whose owner does not hold the focus, are passed
+/// over; so are the focus-free entries while an input method is `composing`.
+///
+/// `holder` is [`offer_popup_key`](super::offer_popup_key)'s. It is not asked
+/// for Escape, which is the dismiss stack's.
+pub(crate) fn dispatch_key_handlers(
+    key: &super::KeyEventData,
+    composing: bool,
+    mut holder: impl FnMut(&NodeHandle) -> Option<bool>,
+) -> PopupKeyAnswer {
+    let fresh = super::app_key::first_offer_of_fresh_press(&key.code);
+    let answer = Cell::new(PopupKeyAnswer::Pass);
+    let holder_heard = Cell::new(false);
+    let first = |handler: &Handler| match handler {
+        Handler::Popup { root, .. } if !holder_heard.get() && !composing && key.key != "Escape" => {
+            let took = holder(root);
+            holder_heard.set(took.is_some());
+            if took == Some(true) {
+                answer.set(PopupKeyAnswer::Consume);
+            }
+            took
+        }
+        _ => None,
+    };
+    scan_with(true, None, first, |handler| {
+        answer.set(match handler {
+            Handler::Keys { owner, on_key, .. } if focus_within(owner) && on_key(key) => {
+                PopupKeyAnswer::Consume
+            }
+            Handler::Popup {
+                on_key, opened_by, ..
+            } if !composing => {
+                let answer = on_key(PopupKeyPress {
+                    key,
+                    held_since_open: opened_by
+                        .as_ref()
+                        .is_some_and(|(_, code)| *code == key.code)
+                        && *opened_by == super::app_key::last_fresh_key_press(),
+                });
+                if answer == PopupKeyAnswer::Consume && fresh && !holder_heard.get() {
+                    super::app_key::note_popup_took(&key.code);
+                }
+                answer
+            }
+            _ => PopupKeyAnswer::Pass,
+        });
+        answer.get() != PopupKeyAnswer::Pass
+    });
+    answer.get()
 }
 
 /// Tell the key handlers ([`push_key_handler`]) that focus has moved in the
@@ -425,10 +501,30 @@ pub fn notify_window_blurred(doc_key: u64) {
     });
 }
 
+/// Whether `handler` is a popup's, in a document whose keyboard is with a node
+/// of the document `caller`. Runs no code of the app's.
+fn shares_keyboard(handler: &Handler, caller: Option<u64>) -> bool {
+    matches!(handler, Handler::Popup { root, .. } if root
+        .keyboard_holder()
+        .is_some_and(|h| doc_matches(doc_identity(h.doc_key()), caller)))
+}
+
 /// The scan both dispatches share: topmost first, dead owners pruned, other
 /// documents skipped, and only entries of one kind (`keys`) asked. `doc`
 /// overrides the dispatching document the entries are matched against.
 fn scan(keys: bool, doc: Option<Option<u64>>, ask: impl Fn(&Handler) -> bool) -> bool {
+    scan_with(keys, doc, |_| None, ask)
+}
+
+/// [`scan`], with `first` called before each entry is asked, outside the
+/// entry's transaction and owner. `Some(true)` consumes. After `Some(false)`
+/// it has run code of the app's, so an entry released since is not asked.
+fn scan_with(
+    keys: bool,
+    doc: Option<Option<u64>>,
+    mut first: impl FnMut(&Handler) -> Option<bool>,
+    ask: impl Fn(&Handler) -> bool,
+) -> bool {
     let caller = doc.unwrap_or_else(current_dispatching_doc);
 
     // Snapshot topmost-first. Cloning the `Rc`s is what lets user code run
@@ -436,7 +532,8 @@ fn scan(keys: bool, doc: Option<Option<u64>>, ask: impl Fn(&Handler) -> bool) ->
     // may have been rearranged in the meantime. Only the entries this scan can
     // ask are kept — the right kind, this document, a live owner — so the
     // reorder below runs over those alone; dead ones are noted for the prune.
-    type Candidate = (u64, Option<Owner>, Handler);
+    // The last field is an entry's document when it is not the caller's.
+    type Candidate = (u64, Option<Owner>, Handler, Option<u64>);
     let mut dead: Vec<u64> = Vec::new();
     let (snapshot, anchors): (Vec<Candidate>, Vec<Option<NodeHandle>>) = STACK.with(|s| {
         s.iter()
@@ -450,9 +547,15 @@ fn scan(keys: bool, doc: Option<Option<u64>>, ask: impl Fn(&Handler) -> bool) ->
                 }
                 // An entry of the other kind, or of another document, is not
                 // asked.
-                doc_matches(e.doc, caller) && matches!(e.handler, Handler::Keys { .. }) == keys
+                matches!(e.handler, Handler::Dismiss(_)) != keys
+                    && (doc_matches(e.doc, caller)
+                        || doc.is_none() && shares_keyboard(&e.handler, caller))
             })
-            .map(|e| ((e.id, e.owner.clone(), e.handler.clone()), e.anchor.clone()))
+            .map(|e| {
+                let elsewhere = e.doc.filter(|_| !doc_matches(e.doc, caller));
+                let candidate = (e.id, e.owner.clone(), e.handler.clone(), elsewhere);
+                (candidate, e.anchor.clone())
+            })
             .unzip()
     });
     // The DOM nesting goes ahead of the registration order (#803). Read before
@@ -469,7 +572,20 @@ fn scan(keys: bool, doc: Option<Option<u64>>, ask: impl Fn(&Handler) -> bool) ->
     };
 
     let mut consumed = false;
-    for (id, owner, handler) in candidates {
+    let mut recheck = false;
+    for (id, owner, handler, elsewhere) in candidates {
+        let _doc = elsewhere.map(push_dispatching_doc);
+        match first(&handler) {
+            Some(true) => {
+                consumed = true;
+                break;
+            }
+            Some(false) => recheck = true,
+            None => {}
+        }
+        if recheck && !STACK.with(|s| s.iter().any(|e| e.id == id)) {
+            continue;
+        }
         // An earlier handler of this scan may have disposed this one's owner.
         if owner.as_ref().is_some_and(|o| !o.is_alive()) {
             dead.push(id);

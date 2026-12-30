@@ -280,3 +280,63 @@ fn an_unsized_range_takes_a_press_on_its_default_track() {
         assert_eq!(p.take(), [format!("input:{v}"), format!("change:{v}")]);
     }
 }
+
+#[cfg(software_shell)]
+impl Page {
+    /// The software renderer's next frame, and its counters.
+    fn frame(&mut self) -> (Vec<u8>, rinch_dom::perf::FrameStats) {
+        self.app.resolve_and_repaint(800.0, 600.0);
+        let px = self.app.build_pixels(1.0, VP, false).0.to_vec();
+        (px, self.app.end_perf_frame().expect("mounted"))
+    }
+
+    /// Write the `value` attribute, as an app does.
+    fn set_value(&mut self, value: &str) {
+        let id = rinch_core::dom::NodeId(self.input);
+        let doc = self.app.doc.clone().expect("mounted");
+        doc.borrow_mut().set_attribute(id, "value", value);
+    }
+}
+
+#[cfg(software_shell)]
+fn rgb_at(px: &[u8], x: u32, y: u32) -> [u8; 3] {
+    let i = ((y * VP.0 + x) * 4) as usize;
+    [px[i], px[i + 1], px[i + 2]]
+}
+
+/// A range draws its thumb and track (#3774), and a new value repaints it
+/// alone.
+#[cfg(software_shell)]
+#[test]
+fn a_range_is_painted_and_a_new_value_damages_it_alone() {
+    use rinch_dom::perf::Counter;
+    let mut p = page(&[("type", "range"), ("value", "25")]);
+    let (px, _) = p.frame();
+    // The thumb's centre is at x = 50 + 8 + 0.25 * 184 = 104.
+    assert_eq!(rgb_at(&px, 104, 52), [0x00, 0x75, 0xff], "thumb");
+    assert_eq!(rgb_at(&px, 75, 58), [0x00, 0x75, 0xff], "filled track");
+    assert_eq!(rgb_at(&px, 200, 58), [0xef, 0xef, 0xef], "track");
+
+    p.set_value("75");
+    let (px, stats) = p.frame();
+    assert_eq!(rgb_at(&px, 196, 52), [0x00, 0x75, 0xff], "thumb moved");
+    assert_eq!(rgb_at(&px, 104, 52), [0xff, 0xff, 0xff], "and left");
+    assert_eq!(stats.get(Counter::RepaintFull), 0, "{stats:?}");
+    // The 200x16 box, its thumb's reach and the damage padding.
+    assert!(stats.get(Counter::RepaintedPx) <= 220 * 40, "{stats:?}");
+
+    // A thumb that padding puts past the box's bottom (at 84) leaves nothing
+    // behind there: its centre is at y = 50 + 30 + 2.
+    let mut p = page_styled(
+        "position: absolute; left: 50px; top: 50px; width: 200px; height: 4px; margin: 0; \
+         padding-top: 30px",
+        &[("type", "range"), ("value", "25")],
+    );
+    let (px, _) = p.frame();
+    assert_eq!(rgb_at(&px, 104, 88), [0x00, 0x75, 0xff], "thumb");
+    p.set_value("75");
+    let (px, stats) = p.frame();
+    assert_eq!(rgb_at(&px, 196, 88), [0x00, 0x75, 0xff], "thumb moved");
+    assert_eq!(rgb_at(&px, 104, 88), [0xff, 0xff, 0xff], "and left");
+    assert_eq!(stats.get(Counter::RepaintFull), 0, "{stats:?}");
+}

@@ -973,10 +973,12 @@ fn t2_out_of_order_a_move_of_a_move() {
     }));
     eprintln!("C after move {:?}", views_on_blocks(c));
     send(c, &[a]);
+    assert!(a.handle.collab_waits_for_updates());
     eprintln!("A after C (pending) {:?}", views_on_blocks(a));
     for d in &b_deltas {
         a.handle.collab_receive(d);
     }
+    assert!(!a.handle.collab_waits_for_updates());
     let a_after = views_on_blocks(a);
     eprintln!("A after B {a_after:?}");
     for (i, _, block) in &a_after {

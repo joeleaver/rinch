@@ -7,6 +7,8 @@ description = "Pure, renderer-agnostic core of the Rinch rich-text editor: docum
 
 [dependencies]
 thiserror.workspace = true
+# The warning for a decoration's attribute that is left out (decoration.rs).
+tracing.workspace = true
 # HTML character references (`rinch_core::html_entities`), shared with
 # rinch-dom's `set_inner_html` parser (#2239). Pure and wasm-clean.
 rinch-core = { workspace = true }

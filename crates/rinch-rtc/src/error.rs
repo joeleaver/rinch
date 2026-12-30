@@ -36,7 +36,8 @@ pub enum RtcError {
     /// remote audio the browser's autoplay policy refused, a codec that
     /// failed, or (desktop) a remote offer whose video has no codec in
     /// common with this build, so that video is rejected (a VP8-only offer
-    /// without the `media-vp8` feature).
+    /// without the `media-vp8` feature), or a remote track of unknown kind,
+    /// neither audio nor video, which is not handed over.
     Media(String),
 }
 

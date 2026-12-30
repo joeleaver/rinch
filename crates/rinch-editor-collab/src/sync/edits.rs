@@ -4,14 +4,10 @@ use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::Arc;
 
-use yrs::branch::{Branch, BranchID};
 use yrs::types::{Change, Delta, Event, Path};
 use yrs::{Any, Out, TransactionMut};
 
-/// Everything an update did to the document, and to which shared type. With updates before it
-/// that did not reach the model, everything they all did ([`CollabDoc::apply_decoded`]).
-///
-/// [`CollabDoc::apply_decoded`]: crate::projection::CollabDoc::apply_decoded
+/// Everything an update did to the document, and to which shared type.
 ///
 /// yrs works each event out from the ids of the items the transaction inserted and deleted,
 /// so this is who wrote what, never a comparison of texts: a word deleted and typed again is
@@ -30,9 +26,7 @@ pub(crate) struct UpdateEdits {
 /// What was done to one shared type.
 #[derive(Debug, Clone)]
 pub(crate) struct TypeEdit {
-    /// The type.
-    pub id: BranchID,
-    /// The path from the `content` root, as [`AppliedChanges::paths`] has it.
+    /// The path from the `content` root to the type, as [`AppliedChanges::paths`] has it.
     ///
     /// [`AppliedChanges::paths`]: super::AppliedChanges::paths
     pub path: Path,
@@ -52,24 +46,16 @@ pub(crate) enum Edited {
 }
 
 impl UpdateEdits {
-    /// Something was done, and nothing tells what.
-    pub(super) fn unknown() -> UpdateEdits {
-        UpdateEdits {
-            unknown: true,
-            ..UpdateEdits::default()
-        }
-    }
-
     /// Note what `event` says was done.
     pub(super) fn note(&mut self, txn: &TransactionMut, event: &Event, path: &Path) {
-        let (branch, what): (&Branch, _) = match event {
+        let what = match event {
             Event::Text(e) => {
                 let stretches = ranges(e.delta(txn).iter().map(|d| match d {
                     Delta::Inserted(what, _) => (utf16_len(what), true),
                     Delta::Retain(len, format) => (*len, format.is_some()),
                     Delta::Deleted(_) => (0, true),
                 }));
-                (e.target().as_ref(), Edited::Text(stretches))
+                Edited::Text(stretches)
             }
             Event::Array(e) => {
                 let items = ranges(e.delta(txn).iter().map(|c| match c {
@@ -77,11 +63,11 @@ impl UpdateEdits {
                     Change::Retain(len) => (*len, false),
                     Change::Removed(_) => (0, true),
                 }));
-                (e.target().as_ref(), Edited::Items(items))
+                Edited::Items(items)
             }
             Event::Map(e) => {
                 let keys = e.keys(txn).keys().cloned().collect();
-                (e.target().as_ref(), Edited::Keys(keys))
+                Edited::Keys(keys)
             }
             // The document is written with no other type.
             _ => {
@@ -95,7 +81,6 @@ impl UpdateEdits {
         };
         if !is_empty {
             self.in_types.push(TypeEdit {
-                id: branch.id(),
                 path: path.clone(),
                 what,
             });

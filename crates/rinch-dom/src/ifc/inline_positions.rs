@@ -97,6 +97,11 @@ impl RinchDocument {
             self.tree.ifc.text_layout_epoch += 1;
             let stamp = self.tree.ifc.text_layout_epoch;
             self.tree.ifc.text_layout_stamps.insert(id, stamp);
+            // New glyphs are a paint change whether or not the leaf's box
+            // moved, as for an IFC root (`shape_ifc_root_paint_layout`): a
+            // `line-height` set on a flex box of a fixed height moves the
+            // lines of its text and restyles only the box (#3955).
+            self.tree.damage.paint_dirty_nodes.push(id);
         }
     }
 

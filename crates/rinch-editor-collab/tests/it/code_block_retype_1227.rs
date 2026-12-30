@@ -303,6 +303,50 @@ fn an_image_inserted_into_a_block_being_made_code_is_dropped() {
     }
 }
 
+/// #3973: the host's stored document has a bold word and a hard break in a code
+/// block. A host of this version clears them on load; one from before it holds them
+/// and shares them. Either way the guest reads them cleared, edits there reach both,
+/// and nobody writes the bold back.
+#[test]
+fn an_old_code_block_with_marks_is_shared_without_a_fight() {
+    for old_host in [false, true] {
+        let s = schema();
+        let bold = rinch_editor_core::Mark::simple(s.mark_type("bold").unwrap().clone());
+        let content = vec![
+            s.text("a").unwrap(),
+            s.text_with_marks("b", vec![bold]).unwrap(),
+            s.create_node("hard_break", Attrs::new(), Fragment::empty())
+                .unwrap(),
+            s.text("c").unwrap(),
+        ];
+        let code = s
+            .branch("code_block", Fragment::from_children(content))
+            .unwrap();
+        let mut host = Peer::host(&s, vec![code.clone()], 11);
+        if old_host {
+            host.state.doc = doc_of(&s, vec![code]);
+            host.session = session_with_client_id(&host.state, 11).unwrap();
+        } else {
+            host.assert_model_is_projection("once loaded");
+        }
+        let mut guest = host.join(22);
+        let _ = host.send();
+        assert_eq!(html(&guest.state.doc), "<pre>ab\nc</pre>");
+        assert!(guest.send().is_empty(), "a join writes nothing");
+
+        guest.type_at(3, "X");
+        host.receive(&guest.send());
+        assert_eq!(html(&host.state.doc), "<pre>abX\nc</pre>");
+        host.type_at(2, "Y");
+        guest.receive(&host.send());
+        guest.run(3, "undo");
+        host.receive(&guest.send());
+        for peer in [&host, &guest] {
+            assert_eq!(html(&peer.state.doc), "<pre>aYb\nc</pre>", "{old_host}");
+        }
+    }
+}
+
 // --- edits in a normalised block, made concurrently (review of #1846) -----------------
 //
 // The CRDT still holds `abc` + a hard-break atom where the model reads `abc\n`. The

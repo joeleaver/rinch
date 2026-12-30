@@ -7,24 +7,31 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use rinch_core::dom::mock::MockDomDocument;
-use rinch_core::dom::{DomContent, DomDocument, DomTree, NodeHandle, NodeId, RenderScope};
+use rinch_core::dom::{
+    DomContent, DomDocument, DomTree, NodeHandle, NodeId, RenderScope, split_declarations,
+};
 use rinch_editor_core::decoration::{Decoration, DecorationSet};
-use rinch_editor_core::{EditorState, Node, Plugin, PluginKey, Pos, Selection};
+use rinch_editor_core::{Attrs, EditorState, Node, Plugin, PluginKey, Pos, Selection};
 use rinch_editor_view::{EditorHandle, NodeViewCtx, NodeViewSpec, create_editor};
 
 /// What a test asks to have decorated.
 #[derive(Clone)]
-enum Ask {
+pub(super) enum Ask {
     /// Exactly this range, whatever stands there.
     Range(usize, usize, &'static str),
     /// Every node of this type, found in the document each time.
     Type(&'static str, &'static str),
     /// The `n`th node, in document order, that is not a text run.
     Nth(usize, &'static str),
+    /// The `n`th such node, with attributes.
+    With(usize, List),
 }
 
+/// Attributes, `class` included.
+pub(super) type List = &'static [(&'static str, &'static str)];
+
 #[derive(Default)]
-struct Asks(RefCell<Vec<Ask>>);
+pub(super) struct Asks(RefCell<Vec<Ask>>);
 
 /// Every non-text node of `doc` with its range, in document order.
 fn nodes(doc: &Node) -> Vec<(usize, usize, Node)> {
@@ -58,21 +65,25 @@ impl Plugin for Asks {
                         .map(|(a, b, _)| deco(*a, *b, c)),
                 ),
                 Ask::Nth(n, c) => out.extend(all.get(n).map(|(a, b, _)| deco(*a, *b, c))),
+                Ask::With(n, list) => out.extend(all.get(n).map(|(a, b, _)| {
+                    let attrs: Attrs = list.iter().copied().collect();
+                    Decoration::node_with_attrs(Pos(*a), Pos(*b), attrs)
+                })),
             }
         }
         DecorationSet::new(out)
     }
 }
 
-struct Page {
+pub(super) struct Page {
     doc: Rc<RefCell<MockDomDocument>>,
     _scope: RenderScope,
-    handle: EditorHandle,
+    pub(super) handle: EditorHandle,
     container: NodeId,
     asks: Rc<Asks>,
 }
 
-fn page(html: &str) -> Page {
+pub(super) fn page(html: &str) -> Page {
     let doc = Rc::new(RefCell::new(MockDomDocument::new()));
     let body = doc.borrow().body();
     let dyn_doc: Rc<RefCell<dyn DomDocument>> = doc.clone();
@@ -94,12 +105,12 @@ fn page(html: &str) -> Page {
 
 impl Page {
     /// Change what is decorated, with a transaction that changes nothing else.
-    fn ask(&self, asks: &[Ask]) {
+    pub(super) fn ask(&self, asks: &[Ask]) {
         *self.asks.0.borrow_mut() = asks.to_vec();
         assert!(self.handle.update(|st| Some(st.tr())));
     }
 
-    fn handle_for(&self, id: NodeId) -> NodeHandle {
+    pub(super) fn handle_for(&self, id: NodeId) -> NodeHandle {
         let dyn_doc: Rc<RefCell<dyn DomDocument>> = self.doc.clone();
         NodeHandle::new(id, Rc::downgrade(&dyn_doc))
     }
@@ -120,7 +131,7 @@ impl Page {
     }
 
     /// The host of the `n`th node of type `ty`.
-    fn host(&self, ty: &str, n: usize) -> NodeId {
+    pub(super) fn host(&self, ty: &str, n: usize) -> NodeId {
         let d = self.doc.borrow();
         self.hosts()
             .into_iter()
@@ -146,7 +157,8 @@ impl Page {
             .collect()
     }
 
-    /// The editor's DOM: tags, node types and classes.
+    /// The editor's DOM: tags, node types and the attributes a decoration
+    /// may carry.
     fn shape(&self) -> String {
         fn walk(d: &MockDomDocument, id: NodeId, out: &mut String) {
             match d.tag_name(id) {
@@ -160,6 +172,18 @@ impl Page {
                             words.sort_unstable();
                             out.push_str(&format!(" {a}={:?}", words.join(" ")));
                         }
+                    }
+                    for a in ["title", "role", "aria-label", "data-x", "data-y"] {
+                        if let Some(v) = d.get_attribute(id, a) {
+                            out.push_str(&format!(" {a}={v:?}"));
+                        }
+                    }
+                    if let Some(v) = d.get_attribute(id, "style") {
+                        // The declaration that wins, per property: the view
+                        // writes its own in the order they came about.
+                        let mut decls = split_declarations(&v);
+                        decls.sort();
+                        out.push_str(&format!(" style={decls:?}"));
                     }
                     out.push('>');
                     for c in d.get_children(id) {
@@ -184,7 +208,7 @@ impl Page {
     }
 
     /// The incrementally kept DOM equals a fresh editor's of the same document.
-    fn assert_fresh(&self, ctx: &str) {
+    pub(super) fn assert_fresh(&self, ctx: &str) {
         let fresh = page("<p></p>");
         *fresh.asks.0.borrow_mut() = self.asks.0.borrow().clone();
         fresh.handle.load_doc(self.handle.doc());
@@ -368,6 +392,13 @@ fn a_class_follows_containers_being_made_and_unmade() {
 #[test]
 fn random_edits_and_decoration_changes_equal_a_fresh_render() {
     const CLASSES: [&str; 4] = ["a", "b", "a b", "c"];
+    const LISTS: [List; 5] = [
+        &[("data-x", "deco"), ("title", "t")],
+        &[("style", "margin-left: 1px; color: red"), ("class", "a")],
+        &[("style", "text-align: right; grid-row: 9")],
+        &[("data-x", "other"), ("aria-label", "l")],
+        &[("style", "color: blue"), ("role", "note")],
+    ];
     let p = page(EVERYTHING);
     let mut seed = 0x9e37_79b9_u64;
     let mut roll = move |n: usize| {
@@ -382,7 +413,10 @@ fn random_edits_and_decoration_changes_equal_a_fresh_render() {
             0 => {
                 let count = nodes(&p.handle.doc()).len().max(1);
                 let asks: Vec<Ask> = (0..roll(5))
-                    .map(|_| Ask::Nth(roll(count), CLASSES[roll(4)]))
+                    .map(|_| match roll(2) {
+                        0 => Ask::Nth(roll(count), CLASSES[roll(4)]),
+                        _ => Ask::With(roll(count), LISTS[roll(5)]),
+                    })
                     .collect();
                 p.ask(&asks);
             }
@@ -405,7 +439,19 @@ fn random_edits_and_decoration_changes_equal_a_fresh_render() {
                     "toggleBulletList",
                     "undo",
                     "redo",
-                ][roll(8)];
+                    "indent",
+                    "outdent",
+                    "setTextAlignRight",
+                    "setTextAlignCenter",
+                    "addColumnAfter",
+                    "addRowBefore",
+                    "deleteColumn",
+                    "data-x",
+                ][roll(16)];
+                if command == "data-x" {
+                    let value = ["1", "2"].get(roll(3)).copied();
+                    p.handle.set_block_data_attr(command, value);
+                }
                 if p.handle.command(command) {
                     ran += 1;
                 }
@@ -416,7 +462,7 @@ fn random_edits_and_decoration_changes_equal_a_fresh_render() {
     assert!(ran > 100, "the walk did little: {ran}");
 }
 
-fn view(node_type: &str) -> NodeViewSpec {
+pub(super) fn view(node_type: &str) -> NodeViewSpec {
     NodeViewSpec::new(node_type, |scope: &mut RenderScope, _ctx: NodeViewCtx| {
         scope.create_element("b")
     })

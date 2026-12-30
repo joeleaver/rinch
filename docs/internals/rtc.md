@@ -557,6 +557,22 @@ valid combinations (without that, `media-core` alone fails with E0599 on
     remote offer made has neither a sender track nor a receiver until media
     flows, and read from those an answerer's audio transceiver was called
     video (#3276; `tests/it/media_answerer_section.rs`).
+  - **A remote track's kind** is the stack track's. That one has none when
+    the far side's description names no track for the section (neither
+    `a=msid` nor `a=ssrc`); `remote_kind` then takes the transceiver's. A
+    track with no kind either way is not handed over, and `on_error` says so
+    (`RtcError::Media`): it is never guessed to be video (#3974).
+  - **Media that beats the answer** opens no track. A section turns to
+    receiving with the remote offer, or with our own `set_direction`, but
+    its receiver gets the far side's track only when the answer is set, and
+    the far side may send before that. The stack drops those packets; the
+    first one after the answer opens the track. Up to #3974 a call with one
+    section got `on_track` twice: a "video" with an empty id, then the real
+    track. Dropped packets start no NACK, receiver report or inbound stats
+    (those begin with the first packet of an opened stream), and
+    transport-wide feedback counts them as received, or starts after them
+    when they are the call's first media, so none is reported lost. A video's first keyframe can be among them: the reader asks for a
+    new one.
   - **Codec order.** `media_engine` registers VP8 (only with `media-vp8`)
     then H.264 (when `h264_available()`: built from source, or Cisco's
     binary loaded), no RTX. Without `media-vp8` the `VideoCodec::Vp8`
@@ -987,7 +1003,8 @@ goes out on port 0, as a browser's does, and a rejecting offer or answer stops t
 on the other side; `a=inactive` is a direction (it mutes, and can come back), not a stop, and an
 answer's direction is intersected with the offer's; and every transceiver has a receiver, so a
 section the answerer made while it did not receive gets the far track once the offerer sends on
-it, and a transceiver knows its own kind (#3276). Between two desktops, stopping the transceiver now ends the far track
+it, and a transceiver knows its own kind (#3276); and a stream the description does not declare
+opens no track before the answer is set (#3974). Between two desktops, stopping the transceiver now ends the far track
 (`worker/rejected.rs` ends it, as it does for a browser's offer; #3267). Why there are two
 forks, the revs, how to move a fix in, and how to check there is one `rtc`:
 `dependencies.md` "webrtc-rs Forks".

@@ -40,7 +40,7 @@ impl RinchDocument {
         let mut float_bands: HashMap<RawNodeId, Option<crate::float_wrap::FloatBands>> =
             HashMap::new();
         perf.bump(crate::perf::Counter::InlineBlockComputes);
-        let _ = tree.taffy.compute_layout_with_block_measure(
+        let _ = tree.taffy.compute_layout_with_leaf_facts(
             taffy_id,
             avail,
             |inputs, measured_id, context, style, block_ctx| {
@@ -348,7 +348,7 @@ impl RinchDocument {
                 );
                 with_first_baseline(out, &inputs, style, first_baseline)
             },
-            crate::float_wrap::is_measure_leaf,
+            super::IfcLeaves(nodes),
         );
         tree.atomic.atomic_leaf_layouts.extend(leaf_layouts);
         for (id, record) in baselines {

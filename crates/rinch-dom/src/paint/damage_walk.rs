@@ -100,10 +100,9 @@ pub(super) fn compute_damage_impl(
         let w = node.layout.width as f64 * scale;
         let h = node.layout.height as f64 * scale;
 
-        let mut ink = Outsets::from_css(
-            ink_outsets_in(node, tree.walks_inline_members(), |id| tree.get_live(id)),
-            scale,
-        );
+        let mut ink = ink_outsets_in(node, tree.walks_inline_members(), |id| tree.get_live(id));
+        super::range_control::grow_by_thumb(&mut ink, &tree.taffy, node);
+        let mut ink = Outsets::from_css(ink, scale);
         // A box that moved carries its whole painted subtree with it, static
         // or positioned (see the doc above, #2222). A subtree the walk cannot
         // bound answers `UNBOUNDED` and the frame repaints in full.
@@ -176,7 +175,10 @@ pub(super) fn compute_damage_impl(
         let mut budget = layer_bounds::GroupBudget::new();
         // What a box that was also resized drew, where it was.
         let mut resized_from: Option<Rect> = None;
-        if (walk_moved || clip_changed || reordered || filtered || recomposited)
+        // Raw text's lines, and its parent's shadow and stroke, are in no ink
+        // of its own: the walk measures them, one node (#3955).
+        let raw_text = node.is_text();
+        if (walk_moved || clip_changed || reordered || filtered || recomposited || raw_text)
             && w > 0.0
             && h > 0.0
         {
@@ -216,8 +218,8 @@ pub(super) fn compute_damage_impl(
                 // they do not move with it.
                 // The reach is unsnapped; placing it adds what snapping its
                 // boxes to this scale's device grid can (#2368).
-                match node.painted.as_ref().and_then(|p| p.subtree_reach) {
-                    Some(crate::node::SubtreeReach::Within { rect, snap_gain })
+                match node.kept_reach() {
+                    Some(&crate::node::SubtreeReach::Within { rect, snap_gain })
                         if !dirty_ancestors.contains(node_id) =>
                     {
                         layer_bounds::placed_subtree_reach(rect, snap_gain, scale, ax, ay)
@@ -244,10 +246,11 @@ pub(super) fn compute_damage_impl(
             ink = ink.max(reach);
             // Resized as well: its old content reached past its old box by
             // another amount. What its last paint recorded, else what it
-            // draws now, from the old box's corner.
+            // draws now, from the old box's corner. Raw text of the same size
+            // too: its lines and its parent's shadow may be others.
             // A box hidden until now has no old corner: it was drawn nowhere.
             let old = &node.prev_layout;
-            if (old.width != node.layout.width || old.height != node.layout.height)
+            if (old.width != node.layout.width || old.height != node.layout.height || raw_text)
                 && node.painted.as_ref().is_some_and(|p| !p.hidden)
             {
                 let (px, py, pt) = position_and_transform_in(tree, node_id, scale, Frame::Painted);
@@ -432,8 +435,10 @@ pub(super) fn compute_damage_impl(
         // now and, when it has been painted before, the same subtree where it
         // was then: children that did not move relative to it are not dirty
         // themselves and would otherwise be left behind.
+        // An atomic inline of no area is such a box, on its root's line
+        // (#3955).
         if (w <= 0.0 || h <= 0.0)
-            && node.ifc_root.is_none()
+            && (node.ifc_root.is_none() || node.display_mode.is_atomic_inline())
             && !node.children.is_empty()
             && !matches!(node.computed_style.display, DisplayValue::None)
         {

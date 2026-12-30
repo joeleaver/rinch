@@ -16,6 +16,8 @@ use crate::remote::{
 };
 
 use super::CollabSession;
+use super::waiting::Admitted;
+use crate::sync::{Parts, held_bytes};
 
 /// An update that carries nothing, in the lib0 v1 encoding: zero blocks followed by a
 /// zero-length delete set. A peer can legitimately send one (a reconciliation diff for a
@@ -64,7 +66,7 @@ impl CollabSession {
     /// complete delete set, and why reconciliation must apply that reply rather than
     /// short-circuit on state-vector equality.
     pub fn state_vector(&self) -> Vec<u8> {
-        self.cdoc.state_vector().encode_v1()
+        self.shared().state_vector().encode_v1()
     }
 
     /// The update a peer whose state vector is `remote_state_vector` is missing. Feed
@@ -77,7 +79,7 @@ impl CollabSession {
     pub fn sync_diff(&self, remote_state_vector: &[u8]) -> Result<Vec<u8>> {
         self.guard()?;
         let sv = StateVector::decode_v1(remote_state_vector)?;
-        Ok(self.cdoc.diff_since(&sv))
+        Ok(self.shared().diff_since(&sv))
     }
 
     /// Integrate a peer's update bytes (a broadcast delta or a reconciliation diff —
@@ -105,10 +107,13 @@ impl CollabSession {
     ///   [`Engine`](CollabError::Engine) error; the next valid delta integrates fine.
     /// * Bytes that were **applied** but leave the document failing its converged
     ///   rebuild ([`CollabDoc::to_doc`]) cannot be un-applied (yrs has no rollback).
-    ///   If yrs holds updates parked on **missing dependencies**, the failure is
-    ///   transient — the missing delta cures it, and brings the model everything the
-    ///   failed ones did as well. Otherwise the session **poisons
-    ///   itself**: this call — and every subsequent convergence-relevant call,
+    ///   So whatever in them lacks something it builds on is not applied: it is kept
+    ///   until that arrives, and comes in with it (see [`crate::session`], "Updates that
+    ///   wait"); [`Self::waits_for_updates`] says so. If nothing else is in them this
+    ///   answers `Ok(None)`, or a transient error when they take out a part of a node
+    ///   and what replaces it is missing.
+    /// * What lacks nothing is applied, and if the document then does not read,
+    ///   the session **poisons itself**: this call — and every subsequent convergence-relevant call,
     ///   outbound included — fails with the sticky
     ///   [`SessionPoisoned`](CollabError::SessionPoisoned). The read that decides
     ///   this is the rebuild every integrate already performs, so a healthy delta
@@ -156,9 +161,22 @@ impl CollabSession {
             return Ok(None);
         }
         // Decode failure: the CRDT is untouched, so this can neither poison nor heal.
-        let update = match Update::decode_v1(changes) {
-            Ok(update) => update,
-            Err(e) => return Err(self.sticky_or(e.into())),
+        let (changes, waiting, _) = held_bytes::split(changes);
+        let decoded = || -> Result<_> {
+            let parts = Parts::of(changes)?;
+            let waiting: Vec<Parts> = (waiting.iter())
+                .map(|bytes| Parts::of(bytes))
+                .collect::<Result<_>>()?;
+            Ok((parts, waiting, Update::decode_v1(changes)?))
+        };
+        let (parts, waiting, update) = decoded().map_err(|e| self.sticky_or(e))?;
+        self.adopt_merged(state.schema(), &state.doc)?;
+        // Only what lacks nothing goes on from here.
+        let admitted = self.admit(&parts, update, &waiting);
+        let Some(Admitted { update, atom_marks }) = admitted.map_err(|e| self.sticky_or(e))? else {
+            self.guard()?;
+            self.lacks_a_replacement(&parts.deletes)?;
+            return Ok(None);
         };
         // The CRDT blocks of the old document's leaf block atoms (`remote::AtomIds`):
         // only while the model is the CRDT's read (so its atoms are the CRDT's, one
@@ -208,16 +226,12 @@ impl CollabSession {
         };
         // The selection by the characters it is at, noted before the update moves
         // them: only while the model is the CRDT's read, which is what tells a
-        // position's character. An update that fails below leaves the model behind the
-        // CRDT, and the next one keeps what was noted before the first of them, for the
-        // same selection of the same document. Every way out but the last leaves it.
-        if self.model_matches_crdt() {
-            self.held = HeldEnds::hold(&self.cdoc, state);
-        } else if !self.crdt_has_every_edit() || !self.cdoc.only_updates_unread() {
-            self.held = None;
-        }
-        self.held.take_if(|held| !held.is_of(&state.selection));
-        if let Err(apply_err) = self.cdoc.apply_decoded(update) {
+        // position's character.
+        let held = (self.model_matches_crdt())
+            .then(|| HeldEnds::hold(&self.cdoc, state))
+            .flatten();
+        let applied = (self.cdoc).apply_sparing(update, &self.waiting.missing(atom_marks));
+        if let Err(apply_err) = applied.and_then(|spared| self.admitted(spared)) {
             // yrs commits on drop with no rollback, so a failed apply may have
             // partially integrated. Projectability decides how loud to be: if the
             // document still rebuilds, the session is still convergent (transient);
@@ -327,7 +341,7 @@ impl CollabSession {
             ids.as_ref(),
             Some(Applied {
                 cdoc: &self.cdoc,
-                held: self.held.as_ref(),
+                held: held.as_ref(),
             }),
         )?;
         let next = tr
@@ -379,10 +393,11 @@ impl CollabSession {
             }
         }
         // The model is the CRDT's read now: note it for the next operation.
-        self.cdoc.model_was_read();
-        self.held = None;
         if self.model_matches_crdt() && self.frozen().is_none() {
             atom_cache::set_synced(self.uid, next, written, next_no_atoms);
+        }
+        if tr.is_none() {
+            self.lacks_a_replacement(&parts.deletes)?;
         }
         Ok(tr)
     }

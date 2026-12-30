@@ -317,6 +317,7 @@ impl RinchDocument {
             return;
         }
         self.device_params.prefers_dark = dark;
+        self.tree.prefers_dark = dark;
         let viewport = self.tree.viewport;
         self.set_stylist_viewport(viewport.width, viewport.height);
         // A `prefers-color-scheme` media flip can reorder the cascade layers;

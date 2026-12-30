@@ -502,11 +502,15 @@ pub(crate) fn notify_focus_lost(doc_key: u64, node_id: u64) {
 }
 
 /// Offer `key` to the target focused at `(doc_key, node_id)`. `true` means the
-/// target consumed it and the runtime must not handle it further.
+/// target consumed it and the runtime must not handle it further. A target given
+/// a press is owed the release, whoever took an earlier press of the key.
 pub(crate) fn offer_key(doc_key: u64, node_id: u64, key: &KeyEventData) -> bool {
     framed_entry_for(doc_key, node_id)
         .and_then(|(entry, frame)| Some((entry.on_key.clone()?, frame)))
         .is_some_and(|(cb, frame)| {
+            if key.is_down() {
+                rinch_core::take_popup_key(&key.code);
+            }
             let _frame = frame.enter();
             rinch_core::batch(|| cb(key))
         })

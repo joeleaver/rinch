@@ -30,7 +30,10 @@
 //! invalidation snapshot no selector reads, the path data's hints stopped
 //! going through CSS text and back, the meter's `style:` stopped copying and
 //! splitting its value, and the frame stopped dropping its dirty-node set and
-//! restyle-root list: 10,900 → 10,423.
+//! restyle-root list: 10,900 → 10,423. Finding the boxes over what changed
+//! (#3955) grew its list push by push, and so did the list of boxes to
+//! measure after the paint, which raw text joined: 8 more. Both now take
+//! their room at once: 10,423 → 10,420.
 //!
 //! **Most of what is left is shaping.** Every value's text is shaped again
 //! each frame, several times (Taffy measures a flex item's text more than
@@ -63,7 +66,7 @@ use rinch::testing::TestApp;
 /// not the same for every frame: the two states differ by about fifteen, and
 /// hash tables and buffers growing and being reused follow a longer cycle.
 const STEADY_FRAME_ALLOCATIONS: [usize; 10] = [
-    10423, 10426, 10419, 10421, 10423, 10426, 10423, 10422, 10418, 10426,
+    10420, 10423, 10416, 10418, 10420, 10423, 10420, 10419, 10415, 10423,
 ];
 
 /// The system allocator, counting this thread's allocations and live bytes.

@@ -1,11 +1,12 @@
-//! Updates that arrive before the ones they build on. One can leave the document unreadable:
-//! it is in the shared document then, and nothing of it on the screen, until the missing one
-//! comes and brings it all. What both did is what a selection is judged by.
+//! Updates that arrive before the ones they build on. What lacks something waits, outside the
+//! document the editor writes to, until the missing one comes and brings it all. What both did is what a selection is judged by. What is typed meanwhile:
+//! `super::typed_meanwhile`.
 
 use super::differential::{peers, roller};
 use super::nothing_added::{
-    Item, any_edit, cell_around, difference, ends_now, items_of, mixed, receive, shared_copy,
+    Item, any_edit, blank_copy, cell_around, difference, ends_now, items_of, mixed, receive,
 };
+use super::typed_meanwhile::document_alone;
 use super::*;
 use rinch_editor_core::serialize::node_to_html;
 
@@ -14,7 +15,7 @@ const TEXTS: &str = "<p>one</p><p>mid</p><p>three</p><p>last</p>";
 /// Bring `peer` an update. Whether its document could be read. (An answer meant for another
 /// peer can also poison the session until what that one had arrives: it has every deletion,
 /// and not always what was put in instead.)
-fn deliver(peer: &mut Peer, delta: &[u8]) -> bool {
+pub(super) fn deliver(peer: &mut Peer, delta: &[u8]) -> bool {
     match peer.session.integrate_incremental(&peer.state, delta) {
         Ok(next) => {
             if let Some(next) = next {
@@ -26,15 +27,34 @@ fn deliver(peer: &mut Peer, delta: &[u8]) -> bool {
     }
 }
 
-fn run(peer: &mut Peer, command: &str) {
+pub(super) fn run(peer: &mut Peer, command: &str) {
     let next = peer.state.run(command).expect(command);
     peer.commit(next);
 }
 
+/// Three editors, one of which has an update it cannot read yet.
+pub(super) struct Waiting {
+    pub me: Peer,
+    pub first: Peer,
+    pub second: Peer,
+    /// The first peer's heading, which I lack.
+    pub missing: Vec<u8>,
+    /// The second peer's answer to the first, which waits for it.
+    pub early: Vec<u8>,
+}
+
 /// I have the selection from `on` to `thr`. One peer makes `last` a heading; another has that,
-/// does `edit`, and makes `last` a code block. Back come I, who got the second update only and
-/// could not read it, and the first one.
-fn waiting(edit: impl FnOnce(&mut Peer)) -> (Peer, Vec<u8>) {
+/// makes `last` a code block, and does `edit`. I got the second update only: nothing of it is
+/// here yet, as all of it comes after the code block.
+pub(super) fn all_waiting(edit: impl FnOnce(&mut Peer)) -> Waiting {
+    let (all, before) = all_but_deletions_waiting(edit);
+    assert_eq!(all.me.state.doc, before);
+    all
+}
+
+/// As [`all_waiting`], with an `edit` that also deletes: what it deletes is here, so that is
+/// done at once. And what my document was before it.
+fn all_but_deletions_waiting(edit: impl FnOnce(&mut Peer)) -> (Waiting, Node) {
     let mut all = peers(TEXTS, 3).into_iter();
     let mut next = || all.next().unwrap();
     let (mut me, mut first, mut second) = (next(), next(), next());
@@ -44,16 +64,33 @@ fn waiting(edit: impl FnOnce(&mut Peer)) -> (Peer, Vec<u8>) {
     run(&mut first, "setHeading1");
     let missing = first.session.save_incremental().unwrap();
     assert!(deliver(&mut second, &missing));
-    edit(&mut second);
     second.put_caret_after("last");
     run(&mut second, "setCodeBlock");
+    edit(&mut second);
     // An answer to the first peer's state vector, sent to everyone.
     let sv = first.session.state_vector();
     let early = second.session.sync_diff(&sv).unwrap();
-    assert!(!deliver(&mut me, &early), "it waits for the heading");
+    let done = deliver(&mut me, &early);
+    assert_eq!(
+        done,
+        me.state.doc != before,
+        "it says that it lacks something"
+    );
+    assert!(me.session.waits_for_updates(), "for the heading");
     assert!(!me.session.is_poisoned());
-    assert_eq!(me.state.doc, before);
-    (me, missing)
+    let all = Waiting {
+        me,
+        first,
+        second,
+        missing,
+        early,
+    };
+    (all, before)
+}
+
+fn waiting(edit: impl FnOnce(&mut Peer)) -> (Peer, Vec<u8>) {
+    let all = all_waiting(edit);
+    (all.me, all.missing)
 }
 
 fn selected(peer: &Peer) -> (usize, usize) {
@@ -99,7 +136,12 @@ fn anything_an_unreadable_update_did_in_a_selection_makes_it_a_caret() {
         }),
     ];
     for (what, edit) in edits {
-        let (mut me, missing) = waiting(edit);
+        let (
+            Waiting {
+                mut me, missing, ..
+            },
+            _,
+        ) = all_but_deletions_waiting(edit);
         assert!(deliver(&mut me, &missing));
         let at = me.after("thr");
         assert_eq!(selected(&me), (at, at), "{what}");
@@ -116,7 +158,7 @@ fn a_selection_an_unreadable_update_left_alone_is_kept() {
         },
         |p| p.type_after("three", " more"),
         |p| {
-            p.put_caret_after("last");
+            p.put_caret_after("three");
             p.enter();
             p.type_text("new");
         },
@@ -130,19 +172,22 @@ fn a_selection_an_unreadable_update_left_alone_is_kept() {
     }
 }
 
-/// The shared document has moved on, so nothing says which characters these are at.
+/// The document is still the one on the screen, so a selection made now is held as any other.
 #[test]
-fn a_selection_made_before_the_missing_update_arrives_becomes_a_caret() {
-    let (mut me, missing) = waiting(|peer| peer.type_after("mid", " more"));
+fn a_selection_made_before_the_missing_update_arrives_is_kept() {
+    let (mut me, missing) = waiting(|peer| {
+        peer.select(1, 1);
+        peer.type_text("zz");
+    });
     let at = me.after("thr");
-    me.select(1, at);
+    me.type_after("three", "!");
+    me.select(me.after("m"), at);
     assert!(deliver(&mut me, &missing));
-    let at = me.after("thr");
-    assert_eq!(selected(&me), (at, at));
+    assert_eq!(selected(&me), (me.after("m"), me.after("thr")));
 }
 
 #[test]
-fn a_selection_made_after_typing_before_the_missing_update_arrives_becomes_a_caret() {
+fn a_selection_made_meanwhile_that_the_waiting_update_reaches_into_becomes_a_caret() {
     let (mut me, missing) = waiting(|peer| peer.type_after("mid", " more"));
     me.type_after("one", "!");
     let (from, to) = (me.after("on"), me.after("thr"));
@@ -153,19 +198,27 @@ fn a_selection_made_after_typing_before_the_missing_update_arrives_becomes_a_car
     assert_eq!(me.texts(), ["one!", "mid more", "three", "last"]);
 }
 
-/// The model's positions name nothing in a document it is behind.
+/// The document is still the one on the screen: a place in it has a name in the shared one.
 #[test]
-fn no_sticky_index_is_made_or_found_while_an_update_waits() {
+fn a_sticky_index_made_while_an_update_waits_follows_its_text_when_it_comes() {
     let (mut me, missing) = waiting(|peer| {
         peer.select(1, 1);
         peer.enter();
     });
     let at = Pos(me.after("mi"));
-    assert_eq!(me.session.sticky_index(&me.state.doc, at), None);
-    assert!(deliver(&mut me, &missing));
-    let at = Pos(me.after("mi"));
     let sticky = me.session.sticky_index(&me.state.doc, at).unwrap();
     assert_eq!(me.session.resolve_sticky(&me.state.doc, &sticky), Some(at));
+    assert!(deliver(&mut me, &missing));
+    let now = Pos(me.after("mi"));
+    assert_ne!(now, at);
+    assert_eq!(me.session.resolve_sticky(&me.state.doc, &sticky), Some(now));
+}
+
+/// Everything the document I see holds. (Not what waits, which my snapshot has too.)
+fn items_shown(me: &Peer) -> Vec<Item> {
+    let shared = blank_copy();
+    receive(&shared, &document_alone(me));
+    items_of(&shared, &me.state.doc)
 }
 
 /// Three peers edit and see each other's edits at once; a fourth gets every update on its own,
@@ -184,9 +237,6 @@ fn a_selection_holds_just_what_it_held_whatever_order_updates_arrive_in() {
             (0..n).map(letter).collect()
         };
         let mut all = peers(&mixed(), 4);
-        // What I share, by the same updates in the same order. (Not my snapshot: that has the
-        // waiting ones in it, and what they delete is gone from a copy at once.)
-        let shared = shared_copy(&all[0]);
         for _ in 0..8 {
             let mut inbox = Vec::new();
             for _ in 0..2 + roll(5) {
@@ -238,10 +288,9 @@ fn a_selection_holds_just_what_it_held_whatever_order_updates_arrive_in() {
                         |(start, text): &(usize, String)| start + roll(text.chars().count() + 1);
                     let (a, b) = (place(&held[first]), place(&held[last]));
                     me.select(a, b);
-                    (me.state.doc.clone(), items_of(&shared, &me.state.doc))
+                    (me.state.doc.clone(), items_shown(me))
                 });
                 let selection = me.state.selection.clone();
-                receive(&shared, &delta);
                 if !deliver(me, &delta) {
                     failed += 1;
                     old = Some((old_doc, held));
@@ -252,7 +301,7 @@ fn a_selection_holds_just_what_it_held_whatever_order_updates_arrive_in() {
                     continue;
                 }
                 updates += 1;
-                let new = items_of(&shared, &me.state.doc);
+                let new = items_shown(me);
                 let is = (me.state.selection.from().0, me.state.selection.to().0);
                 if is.0 != is.1 {
                     kept += 1;
@@ -276,7 +325,6 @@ fn a_selection_holds_just_what_it_held_whatever_order_updates_arrive_in() {
             // One still waits: have all of it, and go on from there.
             let rest = all[1].session.sync_diff(&all[0].session.state_vector());
             let rest = rest.unwrap();
-            receive(&shared, &rest);
             assert!(deliver(&mut all[0], &rest));
             assert_eq!(
                 all[0].state.doc, all[1].state.doc,

@@ -352,7 +352,7 @@ pub(super) fn caret_x(
 /// on its line) leaves out of order, and its `Cursor` takes the line's end
 /// from its last *item*, which an inline box at the line's edge (an image,
 /// a padded element's edge box) is.
-fn cluster_holding(
+pub(super) fn cluster_holding(
     layout: &parley::layout::Layout<Brush>,
     byte: usize,
 ) -> Option<parley::layout::Cluster<'_, Brush>> {
@@ -371,7 +371,8 @@ fn cluster_holding(
 /// before `byte`'s trailing edge) or the start of the lower one
 /// (`Downstream`, the leading edge of the cluster at `byte`). After a hard
 /// break both are the lower line's start, which Parley already answers
-/// (`None`), as it does anywhere that is not a line boundary.
+/// (`None`), as it does anywhere that is not a line boundary, and beside text
+/// in a right-to-left paragraph, whose line ends are the paragraph's (#2950).
 ///
 /// An inline box has no bytes, so at a line boundary next to one Parley's
 /// caret took the wrong line (#1711, #1903): beside a line that ends with a
@@ -394,10 +395,11 @@ pub(super) fn line_boundary_caret(
     {
         return None;
     }
-    Some(match affinity {
+    let (cluster, trailing) = match affinity {
         CaretAffinity::Upstream => (before, true),
         CaretAffinity::Downstream => (at, false),
-    })
+    };
+    (cluster.run().bidi_level() == cluster.line().base_level()).then_some((cluster, trailing))
 }
 
 /// The x of [`line_boundary_caret`]'s answer: the cluster's left edge

@@ -81,6 +81,13 @@ impl RinchDocument {
     /// [`Self::animation_next_tick_due_ms`].
     pub fn tick_transitions(&mut self) -> bool {
         let current_time_ms = self.animation_now_ms();
+        // One that an animation hides is not written (#3971), so none of what
+        // follows is owed for it.
+        let hidden = self.tree.animations.all_hidden_transitions(current_time_ms);
+        let shown = |id: &RawNodeId, property| {
+            let running = self.tree.animations.active_transitions.get(id);
+            running.is_some_and(|props| hidden.shown(*id, props).any(|p| p == property))
+        };
 
         // Which nodes are having their *typography* interpolated, read **before**
         // the tick, which removes a transition the moment it completes.
@@ -104,17 +111,17 @@ impl RinchDocument {
             .active_transitions
             .iter()
             .filter(|(id, props)| {
-                props.keys().any(|p| p.changes_text_measure())
+                hidden.shown(**id, props).any(|p| p.changes_text_measure())
                     // Checked (#723): the keys outlive a node unless every
                     // free goes through `remove_subtree`, which drops them.
                     || (self.tree.get(**id).is_some_and(|n| {
                         n.display_mode == crate::node::DisplayMode::Inline
-                    }) && props.keys().any(|p| p.changes_inline_edge()))
+                    }) && hidden.shown(**id, props).any(|p| p.changes_inline_edge()))
                     // An atomic inline's top and bottom margins are its line's
                     // (`ifc::atomic_vertical_margins`): a frame of one moves
                     // the line with no change in the box's own size.
                     || (self.tree.get(**id).is_some_and(|n| n.display_mode.is_atomic_inline())
-                        && props.keys().any(|p| {
+                        && hidden.shown(**id, props).any(|p| {
                             matches!(
                                 p,
                                 crate::transition::TransitionProperty::MarginTop
@@ -156,9 +163,9 @@ impl RinchDocument {
             .tree
             .animations
             .active_transitions
-            .iter()
-            .filter(|(_, props)| props.contains_key(&crate::transition::TransitionProperty::Color))
-            .map(|(id, _)| *id)
+            .keys()
+            .copied()
+            .filter(|id| shown(id, crate::transition::TransitionProperty::Color))
             .collect();
         let bare_inlines =
             self.inlines_without_background(self.tree.animations.active_transitions.keys());
@@ -173,7 +180,7 @@ impl RinchDocument {
             .active_transitions
             .iter()
             .filter(|(id, props)| {
-                props.keys().any(|p| p.covers_inset())
+                hidden.shown(**id, props).any(|p| p.covers_inset())
                     && self.tree.get(**id).is_some_and(|n| {
                         n.display_mode == crate::node::DisplayMode::Inline
                             && n.computed_style.position

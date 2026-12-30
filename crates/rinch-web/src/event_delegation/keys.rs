@@ -183,10 +183,10 @@ pub(crate) fn ensure_window_key_capture() {
 }
 
 /// Offer a press to the open popups' key entries and, for Escape, the dismiss
-/// stack (`events::dispatch_popup_key`), then to the app-wide key listeners
-/// (`on_app_key`) unless an input method is composing with it; answer whether
-/// one consumed it. The rich-text editor's keydown calls it after its
-/// `on_key` and before its keymap (#3062), as on desktop; the bubble delegate
+/// stack (`events::offer_popup_key`), then to the app-wide key listeners
+/// (`on_app_key`) unless an input method is composing with it or an open menu
+/// keeps it for its default action (#3090); answer whether one consumed it. The
+/// rich-text editor's keydown calls it after its `on_key` and before its keymap (#3062), as on desktop; the bubble delegate
 /// calls it for every other key. A press is offered once: the call marks the
 /// event, and the bubble delegate skips a marked one.
 pub(crate) fn offer_popup_and_app_keys(event: &web_sys::KeyboardEvent) -> bool {
@@ -197,16 +197,21 @@ pub(crate) fn offer_popup_and_app_keys(event: &web_sys::KeyboardEvent) -> bool {
     )
     .ok();
     let data = key_data(event, events::KeyEventKind::Down);
-    if events::dispatch_popup_key(&data) {
-        return true;
-    }
-    if event.is_composing() || event.key() == "Process" {
-        return false;
+    let composing = is_composing(event);
+    match events::offer_popup_key(&data, composing, |_| None) {
+        events::PopupKeyAnswer::Consume => return true,
+        events::PopupKeyAnswer::Pass if !composing => {}
+        _ => return false,
     }
     // They hear the page's keys, every root's (see `on_app_key`), so they are
     // offered the key as no root's (#2811).
     let _page = rinch_core::push_dispatching_doc(0);
     events::dispatch_app_key(&data)
+}
+
+/// Whether an input method is composing with the key.
+fn is_composing(event: &web_sys::KeyboardEvent) -> bool {
+    event.is_composing() || event.key() == "Process"
 }
 
 /// Whether [`offer_popup_and_app_keys`] has already been asked about `event`.
@@ -275,52 +280,35 @@ pub(super) fn install_key_delegation(browser_doc: &web_sys::Document) {
         //    A key the rich-text editor's own listener already offered them
         //    (with the app-wide listeners) is not offered twice.
         let offered = popup_and_app_keys_offered(event);
-        if !offered && events::dispatch_popup_key(&key_data) {
+        //    A focused render surface inside an open menu is asked before the
+        //    menu (#3090).
+        let mut surface_asked = false;
+        let popup = if offered {
+            events::PopupKeyAnswer::Pass
+        } else {
+            events::offer_popup_key(&key_data, is_composing(event), |root| {
+                let surface_id = rinch::render_surface::focused_surface_id()
+                    .filter(|&id| surface_is_inside(id, root))?;
+                surface_asked = true;
+                Some(offer_key_to_surface(event, surface_id))
+            })
+        };
+        if popup == events::PopupKeyAnswer::Consume {
             event.prevent_default();
             event.stop_propagation();
             return;
         }
 
-        // 3. If a render surface is focused, forward KeyDown + TextInput for
-        //    input (always — unaffected by whether the key is "claimed"
-        //    below) and ask the surface's own `set_key_handler` whether this
-        //    key stops here.
-        //
-        //    Issue #482: this used to call `preventDefault`/
-        //    `stopPropagation` unconditionally, so the moment a canvas took
-        //    focus every key — including ones the surface did nothing with —
-        //    went deaf to the host's own `window`-level keybindings and the
-        //    browser's own shortcuts (reload, find, …). The default, with no
-        //    `set_key_handler` registered, is "claims nothing": an unclaimed
-        //    key now falls through to the Tab-trap/activation/submit handling
-        //    below and keeps propagating to `window` and the browser.
-        if let Some(surface_id) = rinch::render_surface::focused_surface_id() {
-            let surface_key_data = surface_key_data(event);
-            rinch::render_surface::dispatch_surface_event(
-                surface_id,
-                rinch::render_surface::SurfaceEvent::KeyDown(surface_key_data.clone()),
-            );
-            // Also dispatch TextInput for printable characters
-            let key = event.key();
-            if key.len() == 1 && !event.ctrl_key() && !event.meta_key() && !event.alt_key() {
-                rinch::render_surface::dispatch_surface_event(
-                    surface_id,
-                    rinch::render_surface::SurfaceEvent::TextInput(key),
-                );
-            }
-            if rinch::render_surface::dispatch_surface_key_event(surface_id, &surface_key_data) {
-                // A claimed key is the surface's, release and all (#1784):
-                // the app-wide listeners did not hear this press, so they do
-                // not hear its release, and the page does not either. Only a
-                // fresh press claims the release: a key held into the surface
-                // went down where the page heard it.
-                if !event.repeat() {
-                    claim_for_surface(&surface_key_data.code);
-                }
-                event.prevent_default();
-                event.stop_propagation();
-                return;
-            }
+        // 3. A focused render surface, unless step 2 asked it. A key it does
+        //    not claim falls through to the Tab-trap/activation/submit handling
+        //    below and keeps propagating to `window` and the browser (#482).
+        if let Some(surface_id) = rinch::render_surface::focused_surface_id()
+            && !surface_asked
+            && offer_key_to_surface(event, surface_id)
+        {
+            event.prevent_default();
+            event.stop_propagation();
+            return;
         }
 
         // 4. The app-wide key listeners (`on_app_key`, issue #1784): after
@@ -332,9 +320,10 @@ pub(super) fn install_key_delegation(browser_doc: &web_sys::Document) {
         //    between its `on_key` and its keymap), nor one an input method is
         //    composing with. They hear the page's keys, every root's (see
         //    `on_app_key`), so they are offered the key as no root's (#2811).
+        //    Nor one an open menu keeps for its default action (#3090).
         if !offered
-            && !event.is_composing()
-            && event.key() != "Process"
+            && popup == events::PopupKeyAnswer::Pass
+            && !is_composing(event)
             && !key_target_is_editor(event)
             && {
                 let _page = rinch_core::push_dispatching_doc(0);
@@ -419,7 +408,12 @@ pub(super) fn install_key_delegation(browser_doc: &web_sys::Document) {
             event.stop_propagation();
         }
 
-        if let Some(surface_id) = rinch::render_surface::focused_surface_id() {
+        // Not one whose press an open menu took, with none given to a surface
+        // since (#3090).
+        let popup_took = events::take_popup_key(&key_data.code);
+        if let Some(surface_id) = rinch::render_surface::focused_surface_id()
+            && !popup_took
+        {
             rinch::render_surface::dispatch_surface_event(
                 surface_id,
                 rinch::render_surface::SurfaceEvent::KeyUp(surface_key_data(event)),
@@ -430,6 +424,53 @@ pub(super) fn install_key_delegation(browser_doc: &web_sys::Document) {
         .add_event_listener_with_callback("keyup", keyup_closure.as_ref().unchecked_ref())
         .unwrap();
     keyup_closure.forget();
+}
+
+/// The canvas of the surface `id`, while it is in the page.
+pub(crate) fn surface_canvas(id: usize) -> Option<web_sys::Element> {
+    web_sys::window()?
+        .document()?
+        .get_element_by_id(&format!("rinch-surface-{id}"))
+}
+
+/// Whether the canvas of the surface `id` is `root` or inside it.
+fn surface_is_inside(id: usize, root: &rinch_core::dom::NodeHandle) -> bool {
+    let mut cur = surface_canvas(id);
+    // Node ids are each root's own (#2811).
+    if crate::roots::root_doc_of(cur.as_ref().map(AsRef::as_ref)) != Some(root.doc_key()) {
+        return false;
+    }
+    while let Some(el) = cur {
+        if crate::web_document::get_nid(&el) == Some(root.node_id()) {
+            return true;
+        }
+        cur = el.parent_element();
+    }
+    false
+}
+
+/// Give the focused render surface a press: `KeyDown` and, for a printable
+/// character, `TextInput`, always; then ask its `set_key_handler` whether the
+/// key stops there, and answer that (#482; the default claims nothing).
+fn offer_key_to_surface(event: &web_sys::KeyboardEvent, surface_id: usize) -> bool {
+    use rinch::render_surface::{SurfaceEvent, dispatch_surface_event, dispatch_surface_key_event};
+    let data = surface_key_data(event);
+    // Given a press, it is owed the release (#3090).
+    events::take_popup_key(&data.code);
+    dispatch_surface_event(surface_id, SurfaceEvent::KeyDown(data.clone()));
+    let key = event.key();
+    if key.len() == 1 && !event.ctrl_key() && !event.meta_key() && !event.alt_key() {
+        dispatch_surface_event(surface_id, SurfaceEvent::TextInput(key));
+    }
+    let claimed = dispatch_surface_key_event(surface_id, &data);
+    // A claimed key is the surface's, release and all (#1784): the app-wide
+    // listeners did not hear this press, so they do not hear its release, and
+    // the page does not either. Only a fresh press claims the release: a key
+    // held into the surface went down where the page heard it.
+    if claimed && !event.repeat() {
+        claim_for_surface(&data.code);
+    }
+    claimed
 }
 
 /// `event` as a render surface's key data.

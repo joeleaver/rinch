@@ -336,3 +336,105 @@ fn an_occluded_window_draws_no_transition_frame() {
     paint(&mut app);
     assert_eq!(dashoffset(&app, &probe), 40.0, "at its end");
 }
+
+/// A transition under a paused animation of the same property lets the
+/// window sleep until the transition's end (#3971). Taking the animation
+/// away wakes the loop, and the transition is drawn from where it is.
+#[test]
+fn a_transition_hidden_by_a_paused_animation_lets_the_app_go_idle() {
+    let (mut app, t0, probe) = dial(
+        "@keyframes hold { from, to { stroke-dashoffset: 50 } } \
+         .arc { fill: none; stroke: rgb(0, 0, 200); stroke-width: 8; \
+         stroke-dasharray: 100; stroke-dashoffset: 100; \
+         transition: stroke-dashoffset 10s linear; } \
+         .next { stroke-dashoffset: 0; } \
+         .held { animation: hold 1s paused; }",
+    );
+    let class = |name: &str| {
+        let arc = probe.borrow();
+        arc.as_ref().unwrap().set_attribute("class", name);
+    };
+    class("arc next");
+    assert!(about_to_wait(&mut app));
+    paint(&mut app);
+    class("arc next held");
+    assert!(about_to_wait(&mut app));
+    paint(&mut app);
+    for i in 1..50 {
+        set_clock(&app, t0 + f64::from(i) * 100.0);
+        assert!(!about_to_wait(&mut app), "turn {i} draws nothing");
+        let wait = animation_wait_ms(&app).expect("its end is recorded");
+        let left = 10_000.0 - f64::from(i) * 100.0;
+        assert!((wait - left).abs() < 1.0, "{wait}ms, with {left}ms left");
+    }
+    set_clock(&app, t0 + 5_000.0);
+    class("arc next");
+    assert!(about_to_wait(&mut app), "uncovered, it draws");
+    let wait = animation_wait_ms(&app).expect("it runs");
+    assert!(wait < 20.0, "and wants its next frame: {wait}ms");
+    paint(&mut app);
+    assert!((dashoffset(&app, &probe) - 50.0).abs() < 0.01);
+    set_clock(&app, t0 + 6_000.0);
+    assert!(about_to_wait(&mut app), "and the next");
+    assert!((dashoffset(&app, &probe) - 40.0).abs() < 0.01);
+
+    // Hidden again, its end is one quiet turn, and nothing is left to wait
+    // for.
+    class("arc next held");
+    about_to_wait(&mut app);
+    paint(&mut app);
+    set_clock(&app, t0 + 10_000.0);
+    assert!(!about_to_wait(&mut app), "its end draws nothing");
+    assert!(animation_wait_ms(&app).is_none());
+}
+
+/// `visibility` in `@keyframes` (#3971) takes what inherits it out of hit
+/// testing and the Tab order on the frame that hides it.
+#[test]
+fn a_keyframed_visibility_is_not_hit_or_focused_while_hidden() {
+    let probe: Probe = Rc::default();
+    let slot = probe.clone();
+    let mut app = mount_settled(move |scope: &mut RenderScope| {
+        let root = scope.create_element("div");
+        let style = scope.create_element("style");
+        style.append_child(&scope.create_text(
+            "@keyframes gone { to { visibility: hidden } }
+             .gone { animation: gone 100ms linear both }
+             .stop { width: 50px; height: 50px }",
+        ));
+        root.append_child(&style);
+        let panel = scope.create_element("div");
+        let stop = scope.create_element("div");
+        stop.set_attribute("class", "stop");
+        stop.set_attribute("tabindex", "0");
+        panel.append_child(&stop);
+        root.append_child(&panel);
+        *slot.borrow_mut() = Some(panel);
+        root
+    });
+    let t0 = app.doc.as_ref().unwrap().borrow().animation_now_ms();
+    set_clock(&app, t0);
+    let reached = |app: &RinchApp| {
+        let stops = app.collect_focusable_nodes();
+        let doc = app.doc.as_ref().unwrap().borrow();
+        let bounds = |id: u64| doc.tree.get(id).unwrap().layout.width;
+        let hit = super::super::hit_testing::hit_test(&doc.tree, 20.0, 20.0);
+        (stops.len(), hit.is_some_and(|id| bounds(id) == 50.0))
+    };
+    assert_eq!(reached(&app), (1, true), "precondition");
+    let panel = probe.borrow().clone().unwrap();
+    panel.set_attribute("class", "gone");
+    for (at, wanted) in [(0.0, (1, true)), (90.0, (1, true)), (100.0, (0, false))] {
+        set_clock(&app, t0 + at);
+        if about_to_wait(&mut app) {
+            paint(&mut app);
+        }
+        // The animation starts on the frame after the one that styles it.
+        about_to_wait(&mut app);
+        assert_eq!(reached(&app), wanted, "at {at}ms");
+    }
+    panel.set_attribute("class", "");
+    about_to_wait(&mut app);
+    paint(&mut app);
+    assert_eq!(reached(&app), (1, true), "the animation taken away");
+}

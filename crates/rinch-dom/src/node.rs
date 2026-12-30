@@ -77,6 +77,7 @@ pub use inline_spans::{
     InlineRelativeSpan, InlineVerticalAlignSpan, SpellingMarks,
 };
 pub(crate) use layout_tree::LayoutBox;
+pub(crate) use layout_tree::LeafFacts;
 pub use layout_tree::{LayoutBoxId, LayoutBoxKind, LayoutTree, OverrideSource};
 pub use node_struct::Node;
 pub(crate) use painted::PaintedEffects;

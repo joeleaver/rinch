@@ -364,16 +364,10 @@ fn a_resumed_animation_continues_from_where_it_was_paused() {
     );
 }
 
-/// The tick still re-applies a paused sample — it only stops *counting* it and
-/// *dirtying* for it.
-///
-/// Skipping a paused entry outright would look equivalent, since the cascade
-/// already wrote the sample, and it is not: a transition on the same property
-/// writes `computed_style` from its own tick, and the one that **finishes**
-/// writes its end value there. The animation tick runs after it, and a paused
-/// animation re-applying its sample is what puts the value back to what the
-/// cascade says it is. Skipped, the box would sit at the transition's end value
-/// until something unrelated re-cascaded it.
+/// A transition that finishes under a paused animation of the same property
+/// leaves the paused sample alone: hidden, its tick writes nothing, not even
+/// its end value (#3971). It used to write it, for the animation's tick to put
+/// the sample back in the same frame.
 ///
 /// The transition has to be running **before** the animation starts: a base
 /// change under an animation that already drives `width` starts no transition
@@ -418,17 +412,19 @@ fn a_finished_transition_does_not_displace_a_paused_sample() {
     doc.tick_transitions();
     assert_eq!(
         width_px(&doc, node),
-        Some(20.0),
-        "precondition: the finishing transition tick wrote its end value — \
-         so what follows is the animation tick's doing, not a fixed point"
+        Some(40.0),
+        "the hidden transition's last tick writes nothing"
+    );
+    assert!(
+        !doc.tree.animations.active_transitions.contains_key(&node.0),
+        "and it is over"
     );
 
     assert!(!doc.tick_animations(), "paused, so no frame");
     assert_eq!(
         width_px(&doc, node),
         Some(40.0),
-        "a paused animation's tick put its sample back over the transition's \
-         end value, as the cascade has it"
+        "the paused sample stays, as the cascade has it"
     );
 }
 

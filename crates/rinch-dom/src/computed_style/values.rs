@@ -1,6 +1,7 @@
 //! CSS value type enums used by ComputedStyle.
 
 mod alignment;
+mod control;
 mod effects;
 mod image;
 mod interaction;
@@ -13,6 +14,7 @@ pub use alignment::{
     AlignKeyword, AlignValue, FlexDirectionValue, FlexWrapValue, JustifyContentValue,
     JustifyKeyword, JustifyValue,
 };
+pub use control::ControlStyle;
 pub use effects::{BorderStyleValue, BoxShadowValue, FilterOp, TransformValue};
 pub use image::{
     BackgroundLayer, BackgroundLayerGeometry, BackgroundOriginValue, BackgroundRepeatValue,

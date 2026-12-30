@@ -358,32 +358,33 @@ fn a_running_value_is_cascaded_once_a_frame_on_a_running_clock() {
 }
 
 /// A child with a transition of its own under a parent whose value jumps: the
-/// cascade that hands the parent's sample down is the one that starts the
+/// cascade that hands the parent's value down is the one that starts the
 /// child's, so the grandchild needs a third. Every element of the chain shows
 /// what the one above it does, in the same frame.
+///
+/// The parent jumps by a transition, half way at once. An animation's sample
+/// starts none in the child (#3971, Chrome 159), which shows it at once.
 #[test]
 fn a_transition_the_second_cascade_starts_is_handed_down_too() {
-    let mut t = Tree::new("");
-    t.doc
-        .set_attribute(t.child, "style", "transition: font-size 200ms linear");
-    t.frame(100.0);
-    t.sizes(15.0, "positive control: nothing runs");
-    // Paused, so the parent shows 30px at once, and only its second cascade
-    // knows it.
-    t.restyle(300.0, "animation: grow 100ms linear -50ms paused");
-    let shown = t
-        .family()
-        .map(|id| t.doc.tree.get(id.0).unwrap().computed_style.font_size);
-    assert_eq!(
-        shown,
-        [30.0, 15.0, 15.0],
-        "[node, child, grandchild]: the child's own transition starts at 15px"
-    );
-    t.frame(400.0);
-    let shown = t
-        .family()
-        .map(|id| t.doc.tree.get(id.0).unwrap().computed_style.font_size);
-    assert_eq!(shown, [30.0, 22.5, 22.5], "halfway");
+    for (style, want) in [
+        (
+            "font-size: 45px; transition: font-size 100ms linear -50ms",
+            [30.0, 15.0, 15.0],
+        ),
+        ("animation: grow 100ms linear -50ms paused", [30.0; 3]),
+    ] {
+        let mut t = Tree::new("");
+        t.doc
+            .set_attribute(t.child, "style", "transition: font-size 200ms linear");
+        t.frame(100.0);
+        t.sizes(15.0, "positive control: nothing runs");
+        // Only the parent's second cascade knows its 30px.
+        t.restyle(300.0, style);
+        let shown = t
+            .family()
+            .map(|id| t.doc.tree.get(id.0).unwrap().computed_style.font_size);
+        assert_eq!(shown, want, "[node, child, grandchild]: {style}");
+    }
 }
 
 /// An animation started on a property already in transition wins over it, for

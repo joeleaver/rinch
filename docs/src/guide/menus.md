@@ -543,7 +543,19 @@ do (`keyboard_nav`, on by default):
 | ArrowLeft in a submenu | Close that submenu; the focus goes back to its row |
 | Escape | Close the innermost open submenu, else the menu (`close_on_escape`); the focus goes back to where it was |
 
-A text field keeps its own keys: nothing is taken while one holds the focus.
+An open menu has these keys, and Tab with the focus inside it, before your
+`on_app_key` listeners, whenever those were registered (#3090); a key it has no
+use for goes on to them, and a closed menu takes nothing. A shortcut of yours
+that opened the menu and is still held picks nothing in it.
+
+A text field keeps its own keys: nothing but Escape is taken while one holds the
+focus. So do a rich-text editor, a widget registered with
+`register_focus_target` and a render surface **inside the menu's panel**: they
+have each key first, and the menu what a widget or surface declines. Outside the
+panel they do not keep an open menu from its keys, except in a dialog opened over
+the menu, where whatever has the keyboard keeps it. With several rinch roots on
+one web page the same holds across them, save that Escape closes only a menu of
+the root that has the focus.
 `on_key` is an escape hatch: it is offered each key press the menu would
 answer before the menu acts, and returning `true` consumes the key. That
 includes Escape: with `close_on_escape` on, the menu offers Escape to `on_key`

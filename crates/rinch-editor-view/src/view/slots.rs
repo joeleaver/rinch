@@ -132,7 +132,7 @@ impl RinchDomEditorView {
         } else {
             apply_element_attrs(&el, &desc.node, None);
         }
-        desc.host_classes.move_to(&el);
+        desc.host_decos.move_to(&el);
         let old = desc.dom.clone();
         // In place: its mark wrappers (`<a>`) stay around it.
         old.replace_with(&el);

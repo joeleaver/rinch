@@ -15,7 +15,9 @@
 //! or a pointer lock, an open native `<select>` list, the text context menu)
 //! → [`set_keyboard_interceptor`](super::set_keyboard_interceptor) → the
 //! focused editor's / node view's `on_key` → the focused element's `onkeydown`
-//! and its ancestors' → open popups' [key entries](super::push_key_handler) →
+//! and its ancestors' → open popups' [key entries](super::push_key_handler)
+//! ([an open menu's](super::push_popup_key_handler) too, after a widget or
+//! surface that has the keyboard inside it) →
 //! the [dismiss stack](super::push_dismiss_handler) → a focused registered
 //! widget's `FocusEntry::on_key` (desktop) → a focused render surface's own
 //! claim (`RenderSurfaceHandle::set_key_handler`) → **these listeners** →
@@ -74,7 +76,7 @@
 //! arrives as repeated presses that [`KeyEventData`] does not mark (#797), so a
 //! toggle shortcut fires on each repeat.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use super::KeyEventData;
@@ -104,6 +106,52 @@ crate::doc_keyed! {
 
 thread_local! {
     static NEXT_ID: Cell<u64> = const { Cell::new(1) };
+    /// The newest fresh key press: how many there have been, and its code.
+    static LAST_FRESH: RefCell<Option<(u64, String)>> = const { RefCell::new(None) };
+    /// The count of the fresh press the popups were last offered.
+    static OFFERED_FRESH: Cell<u64> = const { Cell::new(0) };
+    /// Physical codes whose fresh press an open popup took, and of which no
+    /// holder of the keyboard has been given a press since ([`take_popup_key`]).
+    static POPUP_TOOK: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Whether the popups are being offered the newest fresh press, and `code` is
+/// its: `true` once for it, `false` for its auto-repeats.
+pub(super) fn first_offer_of_fresh_press(code: &str) -> bool {
+    last_fresh_key_press()
+        .is_some_and(|(n, fresh)| fresh == code && OFFERED_FRESH.with(|o| o.replace(n)) != n)
+}
+
+/// An open popup took the fresh press of `code` ahead of the keyboard's holder.
+pub(super) fn note_popup_took(code: &str) {
+    POPUP_TOOK.with(|t| t.borrow_mut().push(code.to_string()));
+}
+
+/// Whether an open popup ([`push_popup_key_handler`](super::push_popup_key_handler))
+/// took the press of the key `code`, and the keyboard's holder (a registered
+/// widget, a render surface) has heard no press of it since. Asking drops the
+/// record.
+///
+/// A backend asks at two places (#3090). Before it gives a holder a release: a
+/// `true` one is not the holder's. And, ignoring the answer, whenever it gives
+/// a holder a press, an auto-repeat included: from then on the holder has heard
+/// the key go down, so the release is its, whoever took the first press.
+///
+/// Always `false` under a host that does not report fresh presses
+/// ([`note_fresh_key_press`]).
+pub fn take_popup_key(code: &str) -> bool {
+    POPUP_TOOK.with(|t| {
+        let mut t = t.borrow_mut();
+        let at = t.iter().position(|c| c == code);
+        at.map(|i| t.swap_remove(i)).is_some()
+    })
+}
+
+/// The newest press [`note_fresh_key_press`] reported, as a running count and
+/// its physical code. While it is unchanged, a press of that code is an
+/// auto-repeat.
+pub(super) fn last_fresh_key_press() -> Option<(u64, String)> {
+    LAST_FRESH.with(|l| l.borrow().clone())
 }
 
 /// A registered app-wide key listener (see [`on_app_key`]).
@@ -189,8 +237,8 @@ pub fn on_app_key(f: impl Fn(&KeyEventData) -> bool + 'static) -> AppKeyListener
 /// release; a release no listener heard the press of is dropped here.
 ///
 /// Backends call this at the place the `module docs` name, after
-/// [`dispatch_popup_key`](super::dispatch_popup_key) answered
-/// `false` and a focused render surface did not claim the key. Listeners run
+/// [`offer_popup_key`](super::offer_popup_key) answered
+/// [`Pass`](super::PopupKeyAnswer::Pass) and a focused render surface did not claim the key. Listeners run
 /// from a snapshot with no borrow held, so one may register or remove
 /// listeners (its own included).
 pub fn dispatch_app_key(data: &KeyEventData) -> bool {
@@ -220,6 +268,12 @@ pub fn dispatch_app_key(data: &KeyEventData) -> bool {
 /// down, which is worse than the one extra release a stale record can let
 /// through.
 pub fn note_fresh_key_press(code: &str) {
+    LAST_FRESH.with(|l| {
+        let mut l = l.borrow_mut();
+        let count = l.as_ref().map_or(0, |(n, _)| *n) + 1;
+        *l = Some((count, code.to_string()));
+    });
+    take_popup_key(code);
     LISTENERS.with_mut(|l| {
         for e in l.iter_mut() {
             e.held.retain(|c| c != code);

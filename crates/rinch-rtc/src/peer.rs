@@ -290,8 +290,9 @@ impl Peer {
     }
 
     /// ICE candidate errors (an unreachable STUN server, a TURN server
-    /// refusing the credentials) and remote candidates the stack refused.
-    /// Informational: [`on_connection_state`](Self::on_connection_state)
+    /// refusing the credentials), remote candidates the stack refused, and
+    /// media that could not be sent, played or handed over, such as a remote
+    /// track of unknown kind ([`RtcError::Media`]). Informational: [`on_connection_state`](Self::on_connection_state)
     /// says whether the peer still connects.
     pub fn on_error(&self, cb: impl FnMut(RtcError) + 'static) -> &Self {
         registry::install(self.id(), |e| Some(&mut e.cbs.error), Box::new(cb));

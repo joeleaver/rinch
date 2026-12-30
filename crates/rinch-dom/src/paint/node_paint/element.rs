@@ -317,6 +317,12 @@ fn open_element(
         .get("data-viewport")
         .is_some_and(|name| viewport_punches(node, name));
 
+    // A native range draws its track for a background and its thumb for
+    // content (#3774).
+    let native_range = visible
+        .then(|| super::super::range_control::NativeRange::of(tree, node, scale, (sx, sy, sw, sh)))
+        .flatten();
+
     // Only paint this element's own visuals if visible
     // (children may override with visibility: visible)
     //
@@ -350,7 +356,9 @@ fn open_element(
         }
 
         // Get background from computed style (solid color or gradient).
-        if paints_a_background {
+        if let Some(range) = &native_range {
+            range.paint_track(painter, scale, node_transform);
+        } else if paints_a_background {
             let refused = crate::image_minify::refusals();
             // `background-clip: text` (#2719): the element's text
             // and its in-flow descendants', where paint draws them.
@@ -437,9 +445,14 @@ fn open_element(
         }
 
         // Render borders per-side with style support
-        paint_borders(painter, node, scale, sx, by, sw, bh, radii, node_transform);
+        if native_range.is_none() {
+            paint_borders(painter, node, scale, sx, by, sw, bh, radii, node_transform);
+        }
     }
     if visible && phase.draws_content() {
+        if let Some(range) = &native_range {
+            range.paint_thumb(painter, scale, node_transform);
+        }
         // Render outline (drawn outside the box model). A table's
         // goes round its captions too, as in Chrome.
         paint_outline(painter, node, scale, sx, sy, sw, sh, radii, node_transform);
@@ -476,8 +489,10 @@ fn open_element(
             );
         }
 
-        // Render input element value
-        if matches!(node.tag(), Some("input" | "textarea")) {
+        // An input element's value (a range has no text)
+        if matches!(node.tag(), Some("input" | "textarea"))
+            && !crate::form_control::step::is_range_input(node)
+        {
             let value =
                 crate::form_control::control_value(&tree.nodes, node_id).unwrap_or_default();
             let scroll = crate::form_control::field_scroll(tree, font_cx, layout_cx, node_id);

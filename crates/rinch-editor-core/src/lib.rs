@@ -45,7 +45,7 @@ pub mod view;
 
 pub use command::{Command, Dispatch, chain};
 pub use commands::BaseCommandsPlugin;
-pub use decoration::{Decoration, DecorationSet, Widget};
+pub use decoration::{Decoration, DecorationSet, Widget, is_node_decoration_attr};
 pub use error::EditorError;
 pub use input_rules::{InputRule, apply_input_rules};
 pub use keymap::{Key, KeyBinding, Keymap, Modifiers};
