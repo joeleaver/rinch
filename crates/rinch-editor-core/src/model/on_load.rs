@@ -21,6 +21,7 @@
 
 use super::{Attrs, Fragment, Node, NodeType};
 use crate::schema::Schema;
+use crate::schema::content_match::MatchState;
 
 /// `doc` with nothing inline where its block does not take it, as far as the
 /// schema has another place for it. A document with nothing to change is returned
@@ -138,11 +139,21 @@ pub(crate) fn is_stray(typ: &NodeType, child: &Node) -> bool {
 /// does. Where nothing around it does, they stay.
 struct Mover<'a> {
     schema: &'a Schema,
-    /// The nodes around the one looked at, outermost first, each with the index of
-    /// the child the walk is in.
-    above: Vec<(Node, usize)>,
+    /// The nodes around the one looked at, outermost first.
+    above: Vec<Level>,
     /// Blocks on their way out, each with the depth of the node it goes into.
     behind: Vec<(usize, Node)>,
+}
+
+/// A node the walk is in.
+struct Level {
+    node: Node,
+    /// The child the walk is in.
+    index: usize,
+    /// How far the node's content expression is after its first children, and how
+    /// many those are. It moves on with the walk, so that a document of nothing but
+    /// blocks to split is not matched from its start for each.
+    reached: (usize, MatchState),
 }
 
 impl Mover<'_> {
@@ -150,6 +161,11 @@ impl Mover<'_> {
     fn content(&mut self, node: &Node) -> Option<Node> {
         let depth = self.above.len();
         let mut out: Option<Vec<Node>> = None;
+        self.above.push(Level {
+            node: node.clone(),
+            index: 0,
+            reached: (0, node.node_type().content_match().start()),
+        });
         for (i, child) in node.content().children().iter().enumerate() {
             if child.is_leaf() {
                 if let Some(out) = out.as_mut() {
@@ -157,12 +173,11 @@ impl Mover<'_> {
                 }
                 continue;
             }
-            self.above.push((node.clone(), i));
+            self.above[depth].index = i;
             let new = match child.is_textblock() {
                 true => self.split(child),
                 false => self.content(child).map(|new| vec![new]),
             };
-            self.above.pop();
             let landing = self.behind.iter().any(|(at, _)| *at == depth);
             if out.is_none() && new.is_none() && !landing {
                 continue;
@@ -176,6 +191,7 @@ impl Mover<'_> {
                 out.extend(here.into_iter().map(|(_, block)| block));
             }
         }
+        self.above.pop();
         out.map(|children| node.copy_with_content(Fragment::from_children(children)))
     }
 
@@ -188,7 +204,7 @@ impl Mover<'_> {
             return None;
         }
         for depth in (0..self.above.len()).rev() {
-            let (parent, index) = self.above[depth].clone();
+            let (parent, index) = (self.above[depth].node.clone(), self.above[depth].index);
             for home in self.homes(&parent, &strays) {
                 let wrap = |atoms: &[Node]| {
                     let atoms = atoms
@@ -215,7 +231,7 @@ impl Mover<'_> {
                         })
                         .collect();
                     if let Some(pieces) = pieces
-                        && takes(&parent, index, &pieces)
+                        && self.above[depth].takes(&pieces)
                     {
                         return Some(pieces);
                     }
@@ -223,7 +239,7 @@ impl Mover<'_> {
                 let atoms: Vec<Node> = strays.iter().map(|a| (*a).clone()).collect();
                 let Some(moved) = wrap(&atoms) else { continue };
                 let stays = parent.child(index).clone();
-                if takes(&parent, index, &[stays, moved.clone()]) {
+                if self.above[depth].takes(&[stays, moved.clone()]) {
                     self.behind.push((depth, moved));
                     let rest = children.iter().filter(|c| !is_stray(typ, c)).cloned();
                     let rest = Fragment::from_array(rest.collect());
@@ -256,16 +272,32 @@ impl Mover<'_> {
     }
 }
 
-/// Whether `parent` can have `pieces` for its child `index`. One whose children
-/// are not valid as they are takes each piece it takes anywhere.
-fn takes(parent: &Node, index: usize, pieces: &[Node]) -> bool {
-    let content = parent.node_type().content_match();
-    let children = parent.content().children();
-    if content.matches_iter(children.iter().map(Node::type_name)) {
-        let (before, after) = (&children[..index], &children[index + 1..]);
-        let new = before.iter().chain(pieces).chain(after);
-        content.matches_iter(new.map(Node::type_name))
-    } else {
+impl Level {
+    /// Whether the node can have `pieces` for the child the walk is in. One whose
+    /// children are not valid as they are takes each piece it takes anywhere.
+    fn takes(&mut self, pieces: &[Node]) -> bool {
+        let content = self.node.node_type().content_match();
+        let children = self.node.content().children();
+        let after = |state: &MatchState, nodes: &[Node]| {
+            let names = nodes.iter().map(Node::type_name);
+            names.fold(state.clone(), |state, name| content.advance(&state, name))
+        };
+        let (seen, state) = &self.reached;
+        let before = after(state, &children[*seen..self.index]);
+        self.reached = (self.index, before);
+        let before = &self.reached.1;
+        let child = &children[self.index..=self.index];
+        let old = after(before, child);
+        let new = after(before, pieces);
+        // The rest of the children go on from the same place as before.
+        if new == old && !new.is_dead() {
+            return true;
+        }
+        if !old.is_dead() && content.matches_iter(children.iter().map(Node::type_name)) {
+            let (before, rest) = (&children[..self.index], &children[self.index + 1..]);
+            let all = before.iter().chain(pieces).chain(rest);
+            return content.matches_iter(all.map(Node::type_name));
+        }
         pieces
             .iter()
             .all(|piece| content.accepts(piece.type_name()))
