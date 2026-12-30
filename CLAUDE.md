@@ -23,6 +23,7 @@ Dependencies are rev-pinned forks under `joeleaver/` (taffy, parley, vello, styl
 - `components.md`: Tabler icons, container defaults, child observers, `Slider`
 - `app-and-windows.md`: `App` builder, app-bundled fonts, Wayland `app_id`, resize handles, activation tokens, windows, borderless/overlay/layer shell, winit and Vello forks
 - `state-and-threading.md`: signals, memos, stores, batches, effects, `note_host_change`, cross-thread `send`, the main-callback queue, untracked callbacks
+- `web-shared-memory.md`: a web worker on the page's memory (`+atomics`): what locks do, the list
 - `menus.md`: menus, checkbox/radio items, shortcut parsing, DOM menu bar
 - `editor.md`: the rich-text editor: model, steps, history, embeds, paste, links, input rules, collab (yrs)
 - `pointer-drag-tooltips.md`: DOM drag attributes, `Drag`, touch, auto-scroll, file drop, `title` tooltips, button rules
