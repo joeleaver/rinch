@@ -2355,8 +2355,8 @@ fork of `resvg` too; a tiny-skia bump rebases the fork's commits onto the new ta
 
 **Carried since #3267 (screen share's far-end end, #3207).** `rinch-rtc`'s native backend
 depends on `webrtc` and `rtc` (webrtc-rs 0.21.1) from https://github.com/joeleaver/webrtc-fork,
-pinned by rev (`6c5663ef47d302cdac7c27a4cece7e4bae8ec27b`, on `rinch-patch`, its merge of
-joeleaver/webrtc-fork#3). Both lines in `crates/rinch-rtc/Cargo.toml` name that repository and
+pinned by rev (`3e42767a54b36d47df7a460c77832dbfb0074c43`, on branch `rinch-3974`:
+`rinch-patch` at its merge of joeleaver/webrtc-fork#3, `6c5663ef`, plus the `rtc` move of #3974). Both lines in `crates/rinch-rtc/Cargo.toml` name that repository and
 rev, and they are the only place either crate is named. Like the other forks it is a dependency,
 not a `[patch]` entry. Nothing is filed upstream to webrtc-rs.
 
@@ -2387,9 +2387,16 @@ submodule** (path `rtc`, a workspace of `rtc-*` crates), and its `Cargo.toml` na
   receiver and the track never surfaced. An undeclared SSRC still binds only to a transceiver
   whose direction receives. It also adds `RTCRtpTransceiver::kind`. Tests: rtc-fork's
   `tests/receive_after_direction_gains_recv.rs` and the `bind_undeclared_ssrc` unit tests.
+  Branch `rinch-3974` (`0601ed0e`, #3974) binds an undeclared SSRC only once `start_rtp` has
+  applied a description in which the far side sends on that section (the receiver's `receiving`
+  flag). The direction alone gains `recv` with the offer, before the receiver has its track, and
+  a packet in between opened a stream with no id and no kind. The flag, not "the track is
+  unset": a section that receives again after a pause still has its old track, and a peer whose
+  description names no track never gets one, and must still be heard. Test:
+  `media_before_the_answer_opens_no_stream_and_media_after_it_opens_the_offered_one`.
 - **joeleaver/webrtc-fork**, `rinch-patch`: upstream `webrtc` at its v0.21.1 rev
   (`d658b5a8`, the release rinch took from crates.io before), with `.gitmodules` and the `rtc` gitlink pointed at rtc-fork's `f7d98a20`
-  (joeleaver/webrtc-fork#1, #2), then at `3edf00f1` (#3). #3 also adds
+  (joeleaver/webrtc-fork#1, #2), then at `3edf00f1` (#3), then at `0601ed0e` (branch `rinch-3974`). #3 also adds
   `RtpTransceiver::kind`: a transceiver a remote offer made has no sender track and no receiver
   until media flows, so nothing else tells its kind (`tests/transceiver_kind.rs`).
 

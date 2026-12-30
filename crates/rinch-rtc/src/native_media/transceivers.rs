@@ -140,6 +140,11 @@ pub(crate) fn replace_track(
 }
 
 pub(crate) fn set_max_bitrate(p: u64, s: u64, bps: Option<u32>) {
+    // The local track outlives a `shutdown()`, and nothing would take a shut
+    // peer's cap off it again.
+    if is_shut(p) {
+        return;
+    }
     let Some(l) = SENDING.with(|m| m.borrow().get(&(p, s)).copied()) else {
         return;
     };
