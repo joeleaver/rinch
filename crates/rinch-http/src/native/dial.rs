@@ -25,9 +25,8 @@
 use std::cell::RefCell;
 use std::fmt;
 use std::io::{self, Read, Write};
-use std::net::Shutdown;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream, ToSocketAddrs, UdpSocket};
-use std::sync::{Arc, Mutex, PoisonError, mpsc};
+use std::sync::{Arc, mpsc};
 use std::thread::LocalKey;
 use std::time::{Duration, Instant};
 
@@ -39,6 +38,7 @@ use ureq::unversioned::transport::{
 use ureq::{Error, ProxyProtocol};
 
 use super::interrupt::{GivenUp, Interrupt};
+use super::socket::Socket;
 use super::times::{Connecting, Missed, Patience, Until};
 use crate::address::{ipv4_inside, is_nearby, is_public};
 
@@ -333,10 +333,7 @@ impl<In: Transport> Connector<In> for OwnTcp {
         if details.config.no_delay() {
             stream.set_nodelay(true)?;
         }
-        let socket = Arc::new(Socket {
-            stream,
-            user: Mutex::default(),
-        });
+        let socket = Arc::new(Socket::new(stream));
         socket.used_by(&dial.interrupt)?;
         Ok(Some(Either::B(OwnStream {
             socket,
@@ -350,41 +347,10 @@ impl<In: Transport> Connector<In> for OwnTcp {
             connecting,
             from_pool: false,
             silent: false,
+            received: false,
             read_limit: None,
             write_limit: None,
         })))
-    }
-}
-
-/// A connection, which may serve one request after another. Only the one it
-/// serves can end it.
-struct Socket {
-    stream: TcpStream,
-    /// Counts the requests, and the times between them.
-    user: Mutex<u64>,
-}
-
-impl Socket {
-    /// Nobody whom the connection served before can end it any more.
-    fn next_user(&self) -> u64 {
-        let mut user = self.user.lock().unwrap_or_else(PoisonError::into_inner);
-        *user += 1;
-        *user
-    }
-
-    /// Let `interrupt` end the connection until it serves another request.
-    fn used_by(self: &Arc<Self>, interrupt: &Interrupt) -> Result<(), GivenUp> {
-        let me = self.next_user();
-        // Weak: the connection must close with the request, not with this.
-        let socket = Arc::downgrade(self);
-        interrupt.on_give_up(move || {
-            if let Some(socket) = socket.upgrade() {
-                let user = socket.user.lock().unwrap_or_else(PoisonError::into_inner);
-                if *user == me {
-                    let _ = socket.stream.shutdown(Shutdown::Both);
-                }
-            }
-        })
     }
 }
 
@@ -525,6 +491,8 @@ struct OwnStream {
     /// Given up for its silence. It is not waited for again: `rustls` tries a
     /// failed write a second time and says nothing of the first.
     silent: bool,
+    /// Something was received since the last thing sent.
+    received: bool,
     /// The socket's own limits, as last set.
     read_limit: Option<Duration>,
     write_limit: Option<Duration>,
@@ -608,13 +576,14 @@ impl Transport for OwnStream {
             if looks {
                 wait = wait.min(self.silence / LOOKS);
             }
-            let mut stream = &self.socket.stream;
+            let mut stream = self.socket.stream();
             limit(&mut self.write_limit, wait, |w| stream.set_write_timeout(w))?;
             let end = amount.min(sent.saturating_add(at_once));
             match stream.write(&self.buffers.output()[sent..end]) {
                 Ok(0) => return Err(io::Error::from(io::ErrorKind::WriteZero).into()),
                 Ok(n) => {
                     sent += n;
+                    self.received = false;
                     moved = Instant::now();
                 }
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
@@ -636,11 +605,12 @@ impl Transport for OwnStream {
                 Duration::ZERO
             };
             let (wait, missed) = self.wait(timeout, quiet)?;
-            let mut stream = &self.socket.stream;
+            let mut stream = self.socket.stream();
             limit(&mut self.read_limit, wait, |w| stream.set_read_timeout(w))?;
             match stream.read(self.buffers.input_append_buf()) {
                 Ok(n) => {
                     self.buffers.input_appended(n);
+                    self.received |= n > 0;
                     return Ok(n > 0);
                 }
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => interrupted = true,
@@ -658,7 +628,18 @@ impl Transport for OwnStream {
         }
         self.socket.next_user();
         self.from_pool = true;
-        is_idle(&self.socket.stream).unwrap_or(false)
+        is_idle(self.socket.stream()).unwrap_or(false)
+    }
+}
+
+impl Drop for OwnStream {
+    fn drop(&mut self) {
+        // What was read may have been all there was: see `reset_if_ended`.
+        // A reset also discards what was sent and not yet taken, so there is none
+        // for a request given up while it was still sending.
+        if self.received {
+            self.socket.reset_if_ended();
+        }
     }
 }
 

@@ -109,3 +109,42 @@ fn https_through_a_proxy() {
     );
     assert_eq!(proxy.connections(), 2);
 }
+
+/// A stream given up while its thread is about to read, with the server waiting
+/// for room: the thread reads all that came, and then closes the connection.
+/// The server must hear of it all the same.
+#[test]
+fn a_connection_read_empty_after_it_was_given_up_still_ends_the_servers_wait() {
+    let (tx, seen) = mpsc::channel();
+    let server = Server::serving(move |_, s| {
+        let head = b"HTTP/1.1 200 OK\r\nContent-Length: 1000000000000\r\n\r\n";
+        s.write_all(head).unwrap();
+        let block = [0; 64 * 1024];
+        for wait in [Duration::from_millis(300), LONG] {
+            s.set_write_timeout(Some(wait)).unwrap();
+            let e = loop {
+                if let Err(e) = s.write(&block) {
+                    break e.kind();
+                }
+            };
+            tx.send(e).unwrap();
+        }
+    });
+    let interrupt = Interrupt::default();
+    let mut answer = open(Request::get(server.url("/")), interrupt.clone()).unwrap();
+    let full = seen.recv_timeout(LONG).unwrap();
+    assert!(is_wait(full), "{full:?}: the server was to run out of room");
+
+    interrupt.give_up();
+    let mut buffer = vec![0; 64 * 1024];
+    while answer.body.read(&mut buffer).is_ok_and(|read| read > 0) {}
+    drop(answer);
+    let end = seen.recv_timeout(LONG).expect("the server still waits");
+    assert!(!is_wait(end), "{end:?}: the server was told nothing");
+}
+
+/// Whether a write failed for its time limit only.
+fn is_wait(kind: std::io::ErrorKind) -> bool {
+    use std::io::ErrorKind::{TimedOut, WouldBlock};
+    matches!(kind, TimedOut | WouldBlock)
+}

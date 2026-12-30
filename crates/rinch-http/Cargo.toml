@@ -25,6 +25,9 @@ ureq = { version = ">=3.2.0, <3.7", default-features = false, features = [
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 # The parser `ureq`'s cookie jar puts every address through (its own dependency).
 url = "2"
+# A close that resets the connection (`src/native/socket.rs`): `std`'s own
+# `TcpStream::set_linger` is not stable.
+socket2 = "0.6"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"

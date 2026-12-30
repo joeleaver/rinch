@@ -829,7 +829,11 @@ refused, and an app leaves it out with `is_worker()`.
   `chunk` loses nothing. Native: a thread per request and a queue of four pieces
   of 64 KiB; the thread waits for room, never the reader's thread, and the waker
   is called outside the lock. The end is told by a drop guard, so a panic there is
-  an error and not a wait for ever.
+  an error and not a wait for ever. A drop shuts the socket down, which ends the thread's
+  read, and the thread closes it: with a reset if it had received anything since it
+  last sent (`src/native/socket.rs`), because Linux announces no new room on a
+  socket that is shut down, and a server waiting for some would wait on for a
+  minute or more.
 - **A request's limits** (#3937: `redirects`, `timeout`, `max_response_bytes`,
   `public_addresses_only`). Natively every request takes
   the same path, with limits or without. `public_addresses_only` is a security
