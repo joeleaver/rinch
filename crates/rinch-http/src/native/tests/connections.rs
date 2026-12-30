@@ -178,12 +178,9 @@ fn an_upload_still_on_its_way_arrives_after_the_answer_is_dropped() {
 }
 
 /// The same with the thread between two reads and the rest of the answer already
-/// there: left unread, it would make the close a reset. Windows resets at once.
+/// there: left unread, it would make the close a reset.
 #[test]
 fn an_upload_arrives_with_the_rest_of_the_answer_unread_at_the_drop() {
-    if cfg!(windows) {
-        return;
-    }
     const SIZE: usize = 300_000;
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();

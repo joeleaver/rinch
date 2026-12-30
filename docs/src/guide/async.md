@@ -74,9 +74,7 @@ the task that holds it, or unmounting its component, does too. In the browser th
 request is aborted at once. Natively a thread reads the body a few pieces ahead,
 and the connection is closed at once, except while it is connecting: that goes
 on for up to 30 seconds, or until the request's own `timeout` (below), or until
-the system gives the address up (about two minutes on Linux). On Windows a request
-whose body the server has stopped taking goes on until the server takes more or
-answers, or the request fails for its `timeout` or for silence (below).
+the system gives the address up (about two minutes on Linux).
 
 ### Time and size without limits
 

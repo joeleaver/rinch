@@ -17,8 +17,7 @@
 //!   address of this machine, or of its own IPv6 network, is refused there too.
 //! - Dropping a streamed request ends its wait ([`Interrupt`]), which may be a
 //!   long one. Only a connect in progress goes on, until its time is up or the
-//!   system gives up (about two minutes on Linux), and on Windows a send that
-//!   waits for room.
+//!   system gives up (about two minutes on Linux).
 //! - The connection of a request with a deadline or for public addresses only is
 //!   never put in the agent's pool, and the request takes none from it
 //!   (`exchange.rs` asks for that): a pooled connection was made with no check.
