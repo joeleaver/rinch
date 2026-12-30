@@ -189,6 +189,7 @@
 use peniko::kurbo::{Affine, Rect};
 
 use crate::node::{NodeTree, RawNodeId};
+use crate::paint::recomposited::DirtyAncestors;
 
 mod group;
 mod queries;
@@ -252,8 +253,10 @@ const MAX_DEPTH: u32 = 32;
 
 /// [`MAX_VISITS`] for a damage rect. Giving up there costs a repaint of the
 /// window, which is worth more looking than a layer's bounds: about 80us at
-/// the most, asked of a box whose group changed and whose recorded reach no
-/// longer holds, and of a box's direct children when a paint records it.
+/// the most, asked of a box that moved or whose group changed and whose
+/// recorded reach no longer holds, and of a box's direct children when a paint
+/// records it. What no change touched is one visit, by its recorded reach, so a
+/// large subtree is over it only with this many boxes beside what changed.
 const MAX_DAMAGE_VISITS: u32 = 4096;
 
 /// [`MAX_DEPTH`] for a damage rect, for the same reason.
@@ -474,15 +477,36 @@ pub(super) fn subtree_paints_within(
 
 /// What a **moved** box's subtree paints, for its damage (#2222):
 /// [`opacity_layer_bounds`] with viewport-`fixed` descendants left out, since
-/// they do not move with it.
+/// they do not move with it. A box in it that nothing touched since the last
+/// paint (`dirty`) is not entered where that paint recorded all it draws, so
+/// the visits go to what changed and what is beside it (#3979).
 pub(super) fn moved_subtree_bounds(
     tree: &NodeTree,
+    dirty: &DirtyAncestors,
     node_id: RawNodeId,
     scale: f64,
     x: f64,
     y: f64,
 ) -> Rect {
-    match damage_walk(tree, node_id, scale, x, y, false, true) {
+    let Some(node) = tree.get(node_id) else {
+        return UNBOUNDED;
+    };
+    let mut walk = Walk {
+        for_damage: true,
+        untouched: Some(dirty),
+        budget: MAX_DAMAGE_VISITS,
+        max_depth: MAX_DAMAGE_DEPTH,
+        ..Walk::new(tree, scale, false, true)
+    };
+    let extent = walk.node(
+        node_id,
+        x - node.layout.x as f64 * scale,
+        y - node.layout.y as f64 * scale,
+        Affine::IDENTITY,
+        true,
+        0,
+    );
+    match extent {
         Extent::Within(r) if r.width() > 0.0 && r.height() > 0.0 => r,
         _ => UNBOUNDED,
     }
@@ -611,20 +635,6 @@ fn layer_extent(
     y: f64,
     skip_root_clip: bool,
 ) -> Extent {
-    damage_walk(tree, node_id, scale, x, y, skip_root_clip, false)
-}
-
-/// The walk behind [`layer_extent`] and [`moved_subtree_bounds`], with each
-/// flag of [`Walk`] they set.
-fn damage_walk(
-    tree: &NodeTree,
-    node_id: RawNodeId,
-    scale: f64,
-    x: f64,
-    y: f64,
-    skip_root_clip: bool,
-    skip_fixed: bool,
-) -> Extent {
     let Some(node) = tree.get(node_id) else {
         return Extent::Unknown;
     };
@@ -636,11 +646,6 @@ fn damage_walk(
     let offset_x = x - node.layout.x as f64 * scale;
     let offset_y = y - node.layout.y as f64 * scale;
 
-    let mut walk = Walk::new(tree, scale, skip_root_clip, skip_fixed);
-    // Only a move leaves the fixed boxes out, and it is a damage rect.
-    if skip_fixed {
-        walk.for_damage = true;
-        walk.budget = MAX_DAMAGE_VISITS;
-    }
+    let mut walk = Walk::new(tree, scale, skip_root_clip, false);
     walk.node(node_id, offset_x, offset_y, Affine::IDENTITY, true, 0)
 }

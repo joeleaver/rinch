@@ -106,6 +106,9 @@ pub(crate) fn ink_outsets_with_lines<'a>(
     enabled: bool,
     get: impl Fn(RawNodeId) -> Option<&'a Node> + 'a,
 ) -> [f32; 4] {
+    if node.is_text() {
+        return leaf_ink_outsets(node, get).unwrap_or_default();
+    }
     let mut o = own_ink_outsets(&node.computed_style);
     // A selected `<img>`'s tint, its line box tall (#3866).
     let tint = contenteditable::selected_image_tint(node, &get);
@@ -199,6 +202,86 @@ fn past_box(node: &Node, inline: &crate::node::InlineLayout) -> Option<[f32; 4]>
         on(clips_y, bottom),
     ];
     (past != [0.0; 4]).then_some(past)
+}
+
+/// Where the lines of a text leaf (raw text in a flex or grid box) draw, in
+/// CSS px from its origin `[x0, y0, x1, y1]`: its line boxes, and its glyphs
+/// past them (a line indented or aligned out of the box, a `line-height` less
+/// than the font's). Under a negative `letter_spacing` a glyph draws past its
+/// own advance, and the pen can go back, so each glyph is asked.
+pub(super) fn leaf_reach(
+    lines: &parley::layout::Layout<peniko::Brush>,
+    letter_spacing: f32,
+) -> [f32; 4] {
+    let (w, h) = (lines.width(), lines.height());
+    let Some([x0, y0, x1, y1]) = crate::node::InlineLayout::glyph_reach_of(lines) else {
+        return [0.0, 0.0, w, h];
+    };
+    let mut reach = [x0.min(0.0), y0.min(0.0), x1.max(w), y1.max(h)];
+    if letter_spacing < 0.0 {
+        for item in lines.lines().flat_map(|l| l.items()) {
+            if let parley::layout::PositionedLayoutItem::GlyphRun(run) = item {
+                for g in run.positioned_glyphs() {
+                    reach[0] = reach[0].min(g.x);
+                    reach[2] = reach[2].max(g.x + g.advance - letter_spacing);
+                }
+            }
+        }
+    }
+    reach
+}
+
+/// How far a text leaf draws past its box, `None` for any other node: its
+/// lines, with the shadow and the stroke of its parent, in whose style it is
+/// drawn. A leaf has no children, so this is all of its reach (#3979).
+fn leaf_ink_outsets<'a>(
+    node: &'a Node,
+    get: impl Fn(RawNodeId) -> Option<&'a Node>,
+) -> Option<[f32; 4]> {
+    let lines = node.cached_text_parley.as_ref()?;
+    let style = node.parent.and_then(get).map(|p| &p.computed_style);
+    let [x0, y0, x1, y1] = leaf_reach(lines, style.map_or(0.0, |cs| cs.letter_spacing));
+    let past = [-x0, -y0, x1 - node.layout.width, y1 - node.layout.height];
+    let shadow = style.map_or([0.0; 4], |cs| text_shadow_outsets(&cs.text_shadow));
+    let stroke = style.map_or(0.0, |cs| text_stroke_reach(&cs.text_paint));
+    let mut o = [0.0_f32; 4];
+    for ((side, past), shadow) in o.iter_mut().zip(past).zip(shadow) {
+        // As for a root's lines, less than a rounded size's slack is no ink.
+        let past = if past >= ROUNDED_AWAY { past } else { 0.0 };
+        *side = past + shadow.max(stroke);
+    }
+    Some(o)
+}
+
+/// How far the `text-shadow`s and strokes of the text `node` draws (an IFC
+/// root's lines, a text leaf's in its parent's style) reach past its lines, in
+/// CSS px `[left, top, right, bottom]`.
+pub(super) fn text_ink_past_lines(tree: &NodeTree, node: &Node) -> [f32; 4] {
+    let get = |id| tree.get_live(id);
+    let styled = if node.is_text() {
+        node.parent.and_then(get).unwrap_or(node)
+    } else {
+        node
+    };
+    let cs = &styled.computed_style;
+    let members = tree.paint_features.inline_text_shadows;
+    if cs.text_shadow.is_empty() && !cs.text_paint.strokes() && !members {
+        return [0.0; 4];
+    }
+    let mut stroke = text_stroke_reach(&cs.text_paint);
+    if members && let Some(l) = &node.text_layout {
+        stroke = l
+            .text_ranges
+            .iter()
+            .filter(|r| !r.is_br)
+            .filter_map(|r| get(r.node_id)?.parent.and_then(get))
+            .map(|e| text_stroke_reach(&e.computed_style.text_paint))
+            .fold(stroke, f32::max);
+    }
+    std::iter::once(cs.text_shadow.as_slice())
+        .chain(member_text_shadows(node, members, get))
+        .map(text_shadow_outsets)
+        .fold([stroke; 4], |a, b| std::array::from_fn(|i| a[i].max(b[i])))
 }
 
 /// Whether nothing at or above `node` is `display: none`. A hidden box has no

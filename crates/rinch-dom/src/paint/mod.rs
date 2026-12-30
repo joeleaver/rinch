@@ -63,6 +63,7 @@ mod svg;
 mod test_support;
 mod text;
 mod text_clip;
+mod text_leaves;
 mod text_outline;
 pub mod text_rasterization;
 mod text_shadow;
@@ -143,6 +144,7 @@ pub(crate) use ink_outsets::{
 };
 use paint_cull::*;
 pub use paint_cull::{set_dirty_rects, set_dirty_region};
+pub(crate) use phases::forget_extents as forget_phase_extents;
 pub use position_cache::PositionCache;
 pub(crate) use range_control::{grow_by_thumb, range_outsets};
 use recomposited::*;

@@ -157,9 +157,15 @@ fn child_origin(tree: &NodeTree, child: &Node) -> (f32, f32) {
 }
 
 /// What `node`'s in-flow paint covers, relative to its border-box origin: its
-/// own box, its lines, and — on an axis it does not clip — its run's
-/// extents. Ink (shadows, outlines, glyph overhang) is left out; a missed
-/// overlap paints as before #2276.
+/// own box, its lines with their `text-shadow` and stroke, and — on an axis it
+/// does not clip — its run's extents.
+///
+/// A shadow is held because a missed overlap is not one order everywhere: a
+/// partial frame asks [`overlap`] of the members it draws alone, so a run that
+/// splits for a member outside the damage would draw a later block over an
+/// earlier line's shadow there, and under it in a whole repaint (#3976).
+/// Other ink (`box-shadow`, outlines, glyph overhang) is left out; a missed
+/// overlap of it paints as before #2276.
 fn extent(tree: &NodeTree, node: &Node) -> Extent {
     let stamp = tree.invalidation.layout_epoch.wrapping_add(1);
     let (at, e) = node.phase_extent.get();
@@ -192,10 +198,13 @@ fn extent(tree: &NodeTree, node: &Node) -> Extent {
         };
         if let Some(inline) = node.text_layout.as_ref() {
             let (ox, oy) = super::ifc_root_content_origin(node);
-            let (lw, lh) = (inline.layout.width(), inline.layout.height());
-            if lw > 0.0 && lh > 0.0 {
-                grow([ox - sx, oy - sy, ox - sx + lw, oy - sy + lh]);
-            }
+            // Its size, which a layout whose glyphs are evicted keeps.
+            let lines = [inline.layout.width(), inline.layout.height()];
+            grow(with_text_ink(tree, node, [ox - sx, oy - sy], lines));
+        } else if let Some(lines) = node.cached_text_parley.as_ref() {
+            // A text leaf (raw text in a flex or grid box).
+            let lines = [lines.width(), lines.height()];
+            grow(with_text_ink(tree, node, [0.0, 0.0], lines));
         }
         // A paragraph holding only text has no run of its own: its IFC draws
         // all of it. Asked first, as it is most of a page.
@@ -224,6 +233,27 @@ fn extent(tree: &NodeTree, node: &Node) -> Extent {
     }
     node.phase_extent.set((stamp, e));
     e
+}
+
+/// The line boxes of a text, `w` by `h`, drawn by `node` from `origin`, grown by what
+/// their `text-shadow`s and strokes draw past them.
+fn with_text_ink(tree: &NodeTree, node: &Node, [x, y]: [f32; 2], [w, h]: [f32; 2]) -> Extent {
+    if !(w > 0.0 && h > 0.0) {
+        return EMPTY;
+    }
+    let [l, t, r, b] = super::ink_outsets::text_ink_past_lines(tree, node);
+    [x - l, y - t, x + w + r, y + h + b]
+}
+
+/// `node`'s text draws another `text-shadow` or stroke, which no layout tells
+/// of: the extents it is in, and the splits decided from them, are asked again.
+pub(crate) fn forget_extents(tree: &NodeTree, node: crate::node::RawNodeId) {
+    let mut at = tree.get(node);
+    while let Some(n) = at {
+        n.phase_extent.set((0, EMPTY));
+        n.phase_split.set(0);
+        at = n.parent.and_then(|p| tree.get(p));
+    }
 }
 
 /// Whether `id`'s in-flow run must be painted in phases: one of its children
