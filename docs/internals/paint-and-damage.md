@@ -2681,10 +2681,23 @@ other scheme's track.
   (`grow_by_thumb`: the paint cull, the damage, the painted record) and to its
   layer bounds (opacity groups, clip elision, a moved subtree). It reads the
   layout's insets, so `ink_outsets_in`, which has no layout, leaves it out.
+- The press agrees (#3990): `range_thumb_hit` answers for the thumb past the
+  box in the hit test's `own_hit`, and `range_thumb_reach` grows its flow
+  extent. An axis the range clips (`overflow`) clips the thumb, and both
+  reaches stop there.
+- A range of zero width or height still draws its thumb (#3990), so it takes
+  the path of a box with an area in paint, the paint cull, the layer bounds
+  and the damage, not the zero-box one.
+- An outer `box-shadow` is knocked out 1px inside a native range's border box,
+  as Chrome 159 does.
+- `accent-color`'s `light-dark()` is chosen by `webkit_box::light_dark_branch`
+  (Stylo computes none inside a custom property), one colour per scheme, and
+  `currentcolor` on an uncoloured range is Chrome's `#9d968e` (`#c5c5c5`
+  disabled), which the UA sheet gives its `color`.
 - Not as in Chrome: `appearance: none` draws no thumb (Chrome keeps its
-  `::-webkit-slider-thumb`), `overflow: hidden` on the range does not clip its
-  thumb, and a range of zero width or height draws nothing (Chrome draws the
-  thumb).
+  `::-webkit-slider-thumb`), and a percentage `padding-top` on a `display:
+  block` range is left out of the layout's padding (the Taffy fork's block
+  layout resolves it against the height), so the thumb sits too high.
 
 ### Stack depth of layout, paint and hit testing (#3177, #3554)
 

@@ -451,7 +451,12 @@ fn open_element(
     }
     if visible && phase.draws_content() {
         if let Some(range) = &native_range {
-            range.paint_thumb(painter, scale, node_transform);
+            range.paint_thumb(
+                painter,
+                scale,
+                node_transform,
+                clip_shape(node, scale, x, y),
+            );
         }
         // Render outline (drawn outside the box model). A table's
         // goes round its captions too, as in Chrome.

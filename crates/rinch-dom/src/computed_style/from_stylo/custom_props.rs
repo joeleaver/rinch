@@ -46,12 +46,17 @@ pub(super) fn control_from_stylo(
     use style::values::specified::color::ColorSchemeFlags;
     let scheme = cv.get_inherited_ui().clone_color_scheme().bits;
     let current = color.unwrap_or(peniko::Color::BLACK);
+    let (accent, accent_dark) = custom_property(cv, &ACCENT_COLOR, |v| {
+        [false, true].map(|dark| {
+            let v = crate::webkit_box::light_dark_branch(v, dark)?;
+            crate::layout::parse_color_with_current(&v, current)
+        })
+    })
+    .map_or((None, None), |[light, dark]| (light, dark));
     ControlStyle {
         native: cv.get_box().clone_appearance() != Appearance::None,
-        accent: custom_property(cv, &ACCENT_COLOR, |v| {
-            crate::layout::parse_color_with_current(v, current)
-        })
-        .flatten(),
+        accent,
+        accent_dark,
         scheme_light: scheme.contains(ColorSchemeFlags::LIGHT),
         scheme_dark: scheme.contains(ColorSchemeFlags::DARK),
     }

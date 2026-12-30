@@ -117,6 +117,10 @@ fn own_extent(
     clip_y: bool,
 ) -> rinch_dom::hit_cache::Extent {
     let mut e = [0.0, 0.0, node.layout.width, node.layout.height];
+    // A native range's thumb is hit past its box (`range_thumb_hit`).
+    if let Some([left, top, right, bottom]) = rinch_dom::paint::range_thumb_reach(tree, node) {
+        e = [-left, -top, e[2] + right, e[3] + bottom];
+    }
     // An IFC root's inline elements' padding and border, which can reach
     // past its box and are hit there (#2647; `inline_box_outside`). Not a
     // hidden root's, which `hit_test_node` does not grow.

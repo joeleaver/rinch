@@ -925,7 +925,11 @@ rinch draws the range as Chrome does: a round thumb on a rounded track across
 the box, the part before the thumb in `accent-color` (inherited; `auto` is
 Chrome's blue), with Chrome's disabled, pressed and dark `color-scheme`
 colours. A `background` or `border` of your own is then not drawn, though the
-border keeps its space; `box-shadow` and `outline` are. `appearance: none`
+border keeps its space; `box-shadow` and `outline` are. As in Chrome, the
+thumb of a range too small for it is drawn and pressed past the box (at zero
+width or height too) unless `overflow` clips it, and the range's `color`,
+which `accent-color: currentcolor` names, is a grey of its own until you set
+one. `appearance: none`
 draws your background and border and none of the control, the thumb included
 (rinch has no `::-webkit-slider-thumb`): give the input a size and draw your
 own slider over it, or use the `Slider` component.

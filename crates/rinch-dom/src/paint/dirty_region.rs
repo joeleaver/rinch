@@ -250,8 +250,10 @@ pub(super) fn painted_rect_with(
     let painted = node.painted.as_ref()?;
     let pw = node.prev_layout.width as f64 * scale;
     let ph = node.prev_layout.height as f64 * scale;
-    // A box of no area draws nothing of its own but its text, past it.
-    if (pw <= 0.0 || ph <= 0.0) && !(painted.lines_past_box && painted.ink != [0.0; 4]) {
+    // A box of no area draws nothing of its own but its text, past it, and a
+    // native range its thumb.
+    let past_no_area = painted.lines_past_box || node.tag() == Some("input") && !painted.hidden;
+    if (pw <= 0.0 || ph <= 0.0) && !(past_no_area && painted.ink != [0.0; 4]) {
         return None;
     }
     let (px, py, pt) = position_and_transform_in(tree, node_id, scale, Frame::Painted);

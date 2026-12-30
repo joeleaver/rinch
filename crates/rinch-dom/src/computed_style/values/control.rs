@@ -15,6 +15,10 @@ pub struct ControlStyle {
     /// `--rinch-accent-color` (`crate::webkit_box::rewrite`).
     #[serde(serialize_with = "color_serde::serialize")]
     pub accent: Option<peniko::Color>,
+    /// [`Self::accent`] under a dark colour scheme: another colour only where
+    /// `accent-color` holds a `light-dark()`.
+    #[serde(serialize_with = "color_serde::serialize")]
+    pub accent_dark: Option<peniko::Color>,
     /// The schemes `color-scheme` names, resolved against the document's
     /// preference when painted ([`ControlStyle::is_dark`]).
     pub scheme_light: bool,
