@@ -6,8 +6,10 @@ use peniko::kurbo::{Affine, Rect, Vec2};
 
 use super::{Extent, MAX_DEPTH, MAX_VISITS};
 use crate::node::{Node, NodeTree, RawNodeId, ReachApart};
+use crate::paint::recomposited::DirtyAncestors;
 use crate::paint::{compose_node_transform, holds_escaping_absolute, holds_escaping_fixed};
 
+mod children;
 mod node;
 
 pub(super) struct Walk<'a> {
@@ -40,6 +42,10 @@ pub(super) struct Walk<'a> {
     /// them, and place a `sticky` one: the caller places each on its own
     /// ([`group_reach`](super::group_reach)).
     pub(super) collected: Option<Vec<RawNodeId>>,
+    /// What changed since the last paint, for a walk that answers a box
+    /// nothing has touched from the reach that paint recorded, instead of
+    /// entering it (#3955).
+    pub(super) untouched: Option<&'a DirtyAncestors<'a>>,
     /// While [`Self::measuring`]: what the reach will not say
     /// (`PaintedState::reach_apart`).
     pub(super) apart: ReachApart,
@@ -115,6 +121,7 @@ impl<'a> Walk<'a> {
             skip_fixed,
             for_damage: false,
             collected: None,
+            untouched: None,
             apart: ReachApart::Nothing,
             unfade_root: false,
             measuring: false,

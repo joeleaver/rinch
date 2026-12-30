@@ -111,6 +111,9 @@ pub(super) struct PriorStyle {
     text_layout_stale: bool,
     /// Whether the size layout measured from it is stale (#678).
     measured_size_stale: bool,
+    /// Whether its `text-shadow` or text fill and stroke changed, which other
+    /// nodes draw with ([`RinchDocument::note_text_ink_change`]).
+    text_ink_changed: bool,
     /// Whether only the insets of a relative `display: inline` element moved
     /// (#2412).
     relative_insets_moved: bool,
@@ -304,6 +307,9 @@ impl RinchDocument {
 
         self.note_restyled_boxes(node_id, &prior);
         self.invalidate_restyled_text(node_id, &prior, animated_text_measure);
+        if prior.text_ink_changed {
+            self.note_text_ink_change(node_id);
+        }
         self.sync_display_mode(node_id, &new_style, &prior, pass);
         self.write_taffy_style(node_id, taffy_id, pass);
     }

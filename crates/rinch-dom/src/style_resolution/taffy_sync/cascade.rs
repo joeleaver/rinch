@@ -465,6 +465,10 @@ impl RinchDocument {
                 && !old.same_relative_insets(new_style)
         };
 
+        let old = &self.tree.nodes[node_id].computed_style;
+        let text_ink_changed =
+            old.text_shadow != assigned.text_shadow || old.text_paint != assigned.text_paint;
+
         PriorStyle {
             old_display,
             was_styled,
@@ -476,6 +480,7 @@ impl RinchDocument {
             was_fixed_containing_block,
             text_layout_stale,
             measured_size_stale,
+            text_ink_changed,
             relative_insets_moved,
         }
     }

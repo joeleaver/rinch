@@ -3,7 +3,8 @@
 
 use std::collections::HashSet;
 
-use super::{NodeTree, PaintedEffects, PaintedState, RawNodeId, unrounded_rect};
+use super::{Node, NodeTree, PaintedEffects, PaintedState, RawNodeId, unrounded_rect};
+use crate::computed_style::DisplayValue;
 
 impl NodeTree {
     /// The paint that consumed `paint_dirty_nodes` has run: forget them, and
@@ -53,7 +54,8 @@ impl NodeTree {
         // what a later move would read. Or one whose opacity or filter
         // changed: the next step of a fade reads it (#1395). A box that
         // changed otherwise in place is left unmeasured until it moves (a
-        // text edit does not pay for it).
+        // text edit does not pay for it). Raw text always: nothing keeps its
+        // reach but this paint, and it is one node to measure.
         let mut refresh = |nodes: &mut crate::node_slab::NodeSlab, id: RawNodeId, layout: bool| {
             let Some(node) = nodes.get(id) else {
                 return false;
@@ -62,8 +64,12 @@ impl NodeTree {
             // No hash in a document with no such box.
             let recomposited =
                 (effect.is_some() || !effects.is_empty()) && effects.get(&id) != effect.as_ref();
+            let refiltered =
+                recomposited && PaintedEffects::spread_changed(effects.get(&id), effect.as_ref());
+            let raw_text = node.is_text();
             let measure = layout
                 && (node.painted.is_none()
+                    || raw_text
                     || recomposited
                     || node.prev_layout.x != node.layout.x
                     || node.prev_layout.y != node.layout.y);
@@ -109,24 +115,42 @@ impl NodeTree {
                 state.hidden = true;
                 state.lines_past_box = false;
             }
-            // A box that only moved keeps its subtree's reach (#2222): its
-            // size, ink, filter, scroll offset, clip and which boxes it
-            // contains are what of its own the reach reads beyond its
-            // subtree. A change under it drops the reach
-            // below. A whole-document restyle (`layout` false) drops it.
+            // A box that only moved, or faded, keeps its subtree's reach
+            // (#2222): its size, ink, filter, scroll offset, clip and which
+            // boxes it contains are what of its own the reach reads beyond
+            // its subtree. The ink is one number a side: the largest of what
+            // the box draws, plus its filter's spread. A part that grows
+            // under the largest leaves it as it was, so the kept reach is
+            // made to hold it, and then every part of it, as the walk would
+            // measure them (but for lines less than a CSS pixel past the
+            // box, which are no ink). A change under it drops the reach
+            // below. A
+            // whole-document restyle (`layout` false) drops it. Text keeps
+            // none: its lines and its parent's style are in no field here.
+            // Compared as bits: the cheapest way, once for every moved row.
+            let ink = state.ink.map(f32::to_bits);
             let kept = node.painted.as_ref().filter(|old| {
                 layout
+                    && !raw_text
+                    && !refiltered
                     && old.scroll == state.scroll
-                    && old.ink == state.ink
-                    && old.filter_reach == state.filter_reach
+                    && old.ink.map(f32::to_bits) == ink
                     && (old.clips_x, old.clips_y) == (state.clips_x, state.clips_y)
                     && (old.contains_abs, old.contains_fixed)
                         == (state.contains_abs, state.contains_fixed)
                     && node.prev_layout.width == node.layout.width
                     && node.prev_layout.height == node.layout.height
             });
-            state.subtree_reach = kept.and_then(|old| old.subtree_reach);
-            state.reach_apart = kept.map(|old| old.reach_apart).unwrap_or_default();
+            if let Some(old) = kept {
+                state.subtree_reach = old.subtree_reach;
+                state.reach_apart = old.reach_apart;
+                // Most boxes draw nothing past themselves.
+                if ink != [0; 4]
+                    && let Some(reach) = &mut state.subtree_reach
+                {
+                    reach.hold_ink(state.ink, (node.layout.width, node.layout.height));
+                }
+            }
             let node = &mut nodes[id];
             if layout {
                 node.prev_layout = node.layout;
@@ -251,32 +275,9 @@ impl NodeTree {
     /// move of one walks its subtree. O(depth) per changed node, each
     /// ancestor once.
     fn record_subtree_reaches(&mut self, dirty: &[RawNodeId], measure: &[RawNodeId]) {
-        let mut seen: HashSet<RawNodeId> = HashSet::new();
-        let starts = dirty
-            .iter()
-            .map(|&id| self.nodes.get(id).and_then(|n| n.parent))
-            .chain(self.damage.bar_check_parents.iter().map(|&p| Some(p)))
-            .collect::<Vec<_>>();
-        let mut last = None;
-        for start in starts {
-            // A sibling of the last one (a reflow's moved rows): its chain
-            // is done, with no hashing per row.
-            if start.is_none() || start == last {
-                continue;
-            }
-            last = start;
-            let mut cur = start;
-            while let Some(a) = cur {
-                if !seen.insert(a) {
-                    break;
-                }
-                let Some(n) = self.nodes.get_mut(a) else {
-                    break;
-                };
-                if let Some(p) = n.painted.as_mut() {
-                    p.subtree_reach = None;
-                }
-                cur = n.parent;
+        for id in self.boxes_over(dirty) {
+            if let Some(p) = self.nodes.get_mut(id).and_then(|n| n.painted.as_mut()) {
+                p.subtree_reach = None;
             }
         }
         let mut todo: Vec<(u32, RawNodeId)> = measure
@@ -306,6 +307,77 @@ impl NodeTree {
             if let Some(p) = self.nodes.get_mut(id).and_then(|n| n.painted.as_mut()) {
                 p.subtree_reach = reach;
                 p.reach_apart = apart;
+            }
+        }
+    }
+
+    /// The boxes that draw a node of `dirty`, or a subtree removed since the
+    /// last paint, as part of their subtree: the ones whose recorded reach a
+    /// change of it makes stale. May name one twice.
+    ///
+    /// They are its ancestors, and the anonymous boxes round runs of inline
+    /// content, which are on no `parent` chain: each step names its own
+    /// (`Node::run_box`), and an inline element split round a block (#513)
+    /// is drawn by the boxes of the runs in it.
+    ///
+    /// What a node draws from *another* node's style is not found from here:
+    /// that node's restyle pushes it (`RinchDocument::note_text_ink_change`).
+    pub(crate) fn boxes_over(&self, dirty: &[RawNodeId]) -> Vec<RawNodeId> {
+        let mut over = Vec::new();
+        let mut seen: HashSet<RawNodeId> = HashSet::new();
+        let mut last = None;
+        let mut climb = |start: Option<RawNodeId>, over: &mut Vec<RawNodeId>| {
+            // A sibling of the last one (a reflow's moved rows): its chain
+            // is done, with no hashing per row.
+            if start.is_none() || start == last {
+                return;
+            }
+            last = start;
+            let mut cur = start;
+            while let Some(a) = cur {
+                if !seen.insert(a) {
+                    break;
+                }
+                let Some(n) = self.nodes.get(a) else {
+                    break;
+                };
+                over.push(a);
+                over.extend(n.run_box);
+                cur = n.parent;
+            }
+        };
+        let splits = !self.blocks.split_inlines.is_empty();
+        for &id in dirty {
+            let Some(n) = self.nodes.get(id) else {
+                continue;
+            };
+            if let Some(run_box) = n.run_box {
+                over.push(run_box);
+            }
+            if splits && n.is_split_inline() {
+                self.push_split_run_boxes(n, &mut over);
+            }
+            climb(n.parent, &mut over);
+        }
+        for &p in &self.damage.bar_check_parents {
+            climb(Some(p), &mut over);
+        }
+        over
+    }
+
+    /// The anonymous boxes of the runs in the split inline `span`.
+    fn push_split_run_boxes(&self, span: &Node, over: &mut Vec<RawNodeId>) {
+        let mut stack = span.children.clone();
+        while let Some(child) = stack.pop() {
+            let Some(child) = self.nodes.get(child) else {
+                continue;
+            };
+            if child.run_box.is_some() {
+                over.extend(child.run_box);
+            } else if child.is_split_inline()
+                || child.computed_style.display == DisplayValue::Contents
+            {
+                stack.extend(child.children.iter().copied());
             }
         }
     }

@@ -1,11 +1,10 @@
-//! [`Walk::node`] and the child descent it drives: one node's extent, and
-//! every child `paint_node` would descend into.
+//! [`Walk::node`]: one node's extent.
 
 use peniko::kurbo::{Affine, Rect, Vec2};
 
 use super::{Walk, text_shadow_reach};
 use crate::computed_style::{DisplayValue, PositionValue};
-use crate::node::{Node, NodeKind, RawNodeId, ReachApart};
+use crate::node::{NodeKind, RawNodeId, ReachApart};
 use crate::paint::layer_bounds::{Extent, placed_subtree_reach};
 
 impl Walk<'_> {
@@ -296,10 +295,10 @@ impl Walk<'_> {
         if self.measuring
             && !is_root
             && let Some(painted) = node.painted.as_ref()
-            && let Some(reach) = painted.subtree_reach
+            && let Some(reach) = node.kept_reach()
         {
             self.note_apart_below(painted.reach_apart);
-            return match reach {
+            return match *reach {
                 crate::node::SubtreeReach::Within { rect, snap_gain } => {
                     // Unsnapped, as this walk measures (#2368), its own
                     // snapped self left to the reach this one records; its
@@ -316,6 +315,15 @@ impl Walk<'_> {
                 crate::node::SubtreeReach::Unknown => Extent::Unknown,
                 crate::node::SubtreeReach::Escapes => Extent::Escapes,
             };
+        }
+        // Before that paint is consumed, the same of one nothing has touched.
+        if let Some(dirty) = self.untouched
+            && !is_root
+            && let Some((rect, snap_gain)) = node.whole_kept_reach()
+            && dirty.untouched(node_id)
+        {
+            let reach = placed_subtree_reach(rect, snap_gain, self.scale, x, y);
+            return Extent::Within(transform.transform_rect_bbox(reach));
         }
         // The border box and its snapped self (#2368): paint draws the box
         // on the device grid, up to half a device pixel past its layout box.
@@ -375,6 +383,12 @@ impl Walk<'_> {
                 rect.x1,
                 y + f64::from(bottom) * self.scale,
             ));
+        }
+
+        // Shadows, outlines and a tint are drawn from the snapped box, and
+        // their own edges are on no grid: the reach goes out by the slack.
+        if own != rect {
+            self.note_snap_gain(transform, [1.0, 1.0]);
         }
 
         // Inline content: the text this node lays out as an inline formatting
@@ -496,6 +510,7 @@ impl Walk<'_> {
             let [l, t, rr, b] = crate::paint::filter::list_outsets(&cs.filter);
             let c = transform.as_coeffs();
             let k = c[0].hypot(c[1]).max(c[2].hypot(c[3])) * self.scale;
+            self.note_snap_gain(transform, [1.0, 1.0]);
             return Extent::Within(Rect::new(
                 r.x0 - l as f64 * k,
                 r.y0 - t as f64 * k,
@@ -504,180 +519,5 @@ impl Walk<'_> {
             ));
         }
         extent
-    }
-
-    /// [`Self::children`] with [`Self::clipper_below_cb`] updated for this node
-    /// and restored afterwards — the walk's half of `Collector::descend`.
-    ///
-    /// Three answers, and the order of the arms is the whole of it:
-    ///
-    /// - **The root: `false`, unless an absolute inside escapes a clip.** The
-    ///   root of this walk is the stacking context that collects the sequence
-    ///   its absolutes are entries of. An absolute whose containing block is
-    ///   above the root escapes the root's own clip and the clips paint has
-    ///   open around the root that belong to that block's descendants: paint
-    ///   lifts them around its entry (#2815). So the flag starts `true` when
-    ///   the root is not that block, holds such an absolute
-    ///   (`holds_escaping_absolute`) and either clips itself or has such a
-    ///   clip open around it (`open_clips_an_absolute_escapes`).
-    /// - **A node that establishes a containing block: `false`.** `cb_depth` is
-    ///   counted *after* that node's own clip is pushed, so its clip is in the
-    ///   chain and nothing is escaped yet.
-    /// - **A node that clips and does not: `true`**, and it stays true for the
-    ///   rest of the descent until a containing block clears it.
-    fn scoped_children(
-        &mut self,
-        node: &Node,
-        offset_x: f64,
-        offset_y: f64,
-        transform: Affine,
-        depth: u32,
-        is_root: bool,
-    ) -> Extent {
-        let outer = self.clipper_below_cb;
-        let outer_fixed = self.clipper_below_fixed_cb;
-        let contains = (
-            node.establishes_abs_containing_block(),
-            node.establishes_fixed_containing_block(),
-        );
-        // The root's own clip, and the clips paint has open around it, are
-        // escaped by an absolute inside whose containing block is above the
-        // root (#2815). Asked of the cull only, the one caller that reads
-        // these flags, and only once an absolute is known to be there.
-        let root_escaped = is_root
-            && self.absolutes_escape_clips
-            && crate::paint::holds_escaping_absolute(self.tree, node.id)
-            && (node.clips_overflow()
-                || crate::paint::open_clips_an_absolute_escapes(self.tree, node.id));
-        self.clipper_below_cb = if is_root {
-            root_escaped && !contains.0
-        } else if contains.0 {
-            false
-        } else {
-            outer || node.clips_overflow()
-        };
-        self.clipper_below_fixed_cb = if is_root {
-            root_escaped && !contains.1
-        } else if contains.1 {
-            false
-        } else {
-            outer_fixed || node.clips_overflow()
-        };
-        let uncontained = (self.uncontained, self.uncontained_fixed);
-        if !is_root {
-            self.uncontained &= !contains.0;
-            self.uncontained_fixed &= !contains.1;
-        } else if self.for_damage {
-            let clips = node.clips_overflow();
-            self.uncontained = !(contains.0 && self.root_contained.0);
-            self.uncontained_fixed = !(contains.1 && self.root_contained.1);
-            self.clipper_below_cb = clips && self.uncontained;
-            self.clipper_below_fixed_cb = clips && self.uncontained_fixed;
-        }
-        let extent = self.children(node, offset_x, offset_y, transform, depth);
-        self.clipper_below_cb = outer;
-        self.clipper_below_fixed_cb = outer_fixed;
-        (self.uncontained, self.uncontained_fixed) = uncontained;
-        extent
-    }
-
-    /// Every child `paint_node` would descend into, at the offsets it would use.
-    fn children(
-        &mut self,
-        node: &Node,
-        offset_x: f64,
-        offset_y: f64,
-        transform: Affine,
-        depth: u32,
-    ) -> Extent {
-        let mut acc = Extent::Nothing;
-
-        // An inline formatting context root paints its inline-block children
-        // from the inline layout, at the *content*-box origin, and skips them in
-        // its ordinary child walk (`already_drawn_inline`). Reproducing that
-        // split matters for more than a padding's worth of offset: an
-        // inline-block nested inside a `<span>` is positioned by the IFC that
-        // owns it, not by the span, and the ordinary walk never reaches it at
-        // all — the span itself is skipped as already drawn.
-        let ifc_root = node.text_layout.is_some();
-
-        // The box tree, not the element tree (#566).
-        for &child_id in crate::RinchDocument::box_tree_children(&self.tree.nodes, node.id).iter() {
-            let Some(child) = self.tree.get_live(child_id) else {
-                continue;
-            };
-            if ifc_root && child.ifc_root == Some(node.id) && !child.creates_stacking_context() {
-                continue;
-            }
-            acc = acc.union(self.node(child_id, offset_x, offset_y, transform, false, depth + 1));
-            // Only `Escapes` may stop the loop — see [`Extent::is_final`].
-            if acc.is_final() {
-                return acc;
-            }
-        }
-
-        // The inline boxes, if this IFC has any — and most have none.
-        //
-        // The gate is worth its own paragraph, because walking a Parley layout
-        // to find out is not cheap: `lines()` materialises a `Line` per line,
-        // and on a 181-node subtree where 80 of the nodes were a div holding a
-        // two-line label, doing it unconditionally was four fifths of the whole
-        // walk (16.6us against 3.9us) to find no inline boxes at all. So ask
-        // the cheap question first. `ifc/` pushes an inline box in exactly
-        // one place, for a child that is an **atomic inline**
-        // (`DisplayMode::is_atomic_inline` — `inline-block`, `inline-flex` or
-        // `inline-grid`; #595, #607), and it
-        // records every inline child it was told about in `child_positions` —
-        // text runs and `<span>`s included. Scanning that list for an
-        // atomic inline is a handful of slab lookups, and it is `false` for
-        // every IFC that is only text.
-        let has_inline_boxes = |inline: &crate::node::InlineLayout| {
-            inline.child_positions.iter().any(|(id, _)| {
-                self.tree
-                    .get(*id)
-                    .is_none_or(|n| n.display_mode.is_atomic_inline())
-            })
-        };
-        if let Some(inline) = node.text_layout.as_ref().filter(|l| has_inline_boxes(l)) {
-            let (off_x, off_y) = crate::paint::ifc_root_content_origin(node);
-            let content_x = offset_x + off_x as f64 * self.scale;
-            let content_y = offset_y + off_y as f64 * self.scale;
-            for line in inline.layout.lines() {
-                // Lines are charged to the same budget as nodes: a very long
-                // article inside a translucent element is a walk like any other.
-                //
-                // `Escapes` for the same reason as the guard at the top of
-                // `node` — this is the same give-up, and the lines not looked at
-                // may hold an inline-block whose subtree holds a fixed box. (Not
-                // a fixed box *directly*: Stylo blockifies an out-of-flow box,
-                // so one is never an inline item. The route is one level down,
-                // and `an_unvisited_inline_line_may_hide_a_fixed_box` walks it.)
-                if self.budget == 0 {
-                    return Extent::Escapes;
-                }
-                self.budget -= 1;
-                for item in line.items() {
-                    let parley::layout::PositionedLayoutItem::InlineBox(positioned) = item else {
-                        continue;
-                    };
-                    if crate::ifc::is_edge_box(positioned.id) {
-                        continue;
-                    }
-                    acc = acc.union(self.node(
-                        positioned.id as RawNodeId,
-                        content_x,
-                        content_y,
-                        transform,
-                        false,
-                        depth + 1,
-                    ));
-                    if acc.is_final() {
-                        return acc;
-                    }
-                }
-            }
-        }
-
-        acc
     }
 }

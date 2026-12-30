@@ -5,6 +5,7 @@ use peniko::kurbo::{Affine, Rect};
 
 use super::{Extent, MAX_DAMAGE_DEPTH, MAX_DAMAGE_VISITS, Walk};
 use crate::node::{NodeTree, RawNodeId};
+use crate::paint::recomposited::DirtyAncestors;
 use crate::paint::{holds_escaping_absolute, holds_escaping_fixed};
 
 /// The group one box and its descendants are drawn as.
@@ -45,7 +46,9 @@ impl GroupBudget {
 /// `skip_root_clip` leaves the box's own clip out, for one whose clipping
 /// changed; `contained` is whether the box contained absolute and fixed boxes
 /// when it was painted, as well as now. A box at `opacity: 0` is measured as
-/// though it showed when `unfade` is set.
+/// though it showed when `unfade` is set. A box in it that nothing touched
+/// since the last paint (`dirty`) is not entered where that paint recorded
+/// all it draws: the walk visits what changed and what is beside it.
 ///
 /// `None` past the `budget`, when something in the subtree
 /// may be drawn anywhere. A subtree that large which holds no such box
@@ -53,6 +56,7 @@ impl GroupBudget {
 #[allow(clippy::too_many_arguments)]
 pub(in crate::paint) fn group_reach(
     tree: &NodeTree,
+    dirty: &DirtyAncestors,
     node_id: RawNodeId,
     scale: f64,
     (x, y): (f64, f64),
@@ -65,6 +69,7 @@ pub(in crate::paint) fn group_reach(
     let mut walk = Walk {
         for_damage: true,
         collected: Some(Vec::new()),
+        untouched: Some(dirty),
         budget: budget.0,
         max_depth: MAX_DAMAGE_DEPTH,
         unfade_root: unfade,
