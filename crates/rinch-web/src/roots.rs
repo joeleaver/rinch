@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use rinch_core::dom::{
-    DomDocument, DomTree, NodeHandle, RenderScope, clear_render_scope, set_render_scope,
+    DomDocument, DomTree, NodeHandle, NodeId, RenderScope, clear_render_scope, set_render_scope,
 };
 
 use crate::page_init::ensure_event_delegation;
@@ -76,6 +76,16 @@ pub(crate) fn root_doc_of(target: Option<&web_sys::Node>) -> Option<u64> {
             .or_else(|| m.values().find(|r| r.whole_page))
             .or_else(|| (m.len() == 1).then(|| m.values().next()).flatten())
             .map(|r| r.doc_key)
+    })
+}
+
+/// The node `id`, as a node of the mounted root whose document made it.
+pub(crate) fn handle_of(id: NodeId) -> Option<NodeHandle> {
+    MOUNTED_ROOTS.with(|m| {
+        m.try_borrow().ok()?.values().find_map(|r| {
+            let owns = r.web_doc.try_borrow().is_ok_and(|d| d.owns_node(id));
+            owns.then(|| r.root.in_same_document(id))
+        })
     })
 }
 

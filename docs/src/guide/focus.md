@@ -1168,7 +1168,9 @@ let handle = push_popup_key_handler(&panel, move |press: PopupKeyPress| {
 A [registered widget](#registering-a-focus-target) or a render surface that has
 the keyboard inside `panel` is offered the key first, and the handler what it
 leaves; one outside `panel` is not. The handler must itself leave a focused text
-field or editor its keys. It is not offered keys an
+field or editor its keys: `panel.keyboard_holder()` names who has the keyboard, a
+render surface or a node in another rinch root of the page included. It is not
+offered keys an
 input method is composing with, and `press.held_since_open` marks the repeats of
 a shortcut that opened the popup and is still held.
 

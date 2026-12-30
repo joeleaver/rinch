@@ -17,13 +17,7 @@ impl RinchApp {
         let tree = &doc.borrow().tree;
         let mut cur = match self.focus_target {
             FocusTarget::Node(id) => Some(id),
-            FocusTarget::Surface(surface) => {
-                let surface = surface.to_string();
-                tree.nodes
-                    .iter()
-                    .find(|(_, n)| n.attributes().get("data-render-surface") == Some(&surface))
-                    .map(|(id, _)| id)
-            }
+            FocusTarget::Surface(_) => root.keyboard_holder().map(|n| n.node_id().0),
             _ => None,
         };
         while let Some(id) = cur {

@@ -6,7 +6,7 @@
 
 use super::content::DomContent;
 use super::types::{FocusIntoPolicy, FocusOptions, SelectionDirection};
-use crate::dom::NodeId;
+use crate::dom::{NodeHandle, NodeId};
 
 /// Keyboard focus and text-control selection.
 ///
@@ -174,6 +174,16 @@ pub trait DomFocus: DomContent {
     /// `None` as *unknown*, not as *nothing is focused*.
     fn active_element(&self) -> Option<NodeId> {
         None
+    }
+
+    /// The node that has the keyboard this document's keys come from
+    /// ([`NodeHandle::keyboard_holder`]); `asking` is a node of this document.
+    ///
+    /// Defaulted to [`active_element`](Self::active_element). Both backends
+    /// add the focused render surface, which is not an active element, and the
+    /// web the node of another root on the page.
+    fn keyboard_holder(&self, asking: &NodeHandle) -> Option<NodeHandle> {
+        self.active_element().map(|id| asking.in_same_document(id))
     }
 
     /// Whether `node` is on screen as far as CSS is concerned: connected to

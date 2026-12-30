@@ -552,7 +552,10 @@ A text field keeps its own keys: nothing but Escape is taken while one holds the
 focus. So do a rich-text editor, a widget registered with
 `register_focus_target` and a render surface **inside the menu's panel**: they
 have each key first, and the menu what a widget or surface declines. Outside the
-panel they do not keep an open menu from its keys.
+panel they do not keep an open menu from its keys, except in a dialog opened over
+the menu, where whatever has the keyboard keeps it. With several rinch roots on
+one web page the same holds across them, save that Escape closes only a menu of
+the root that has the focus.
 `on_key` is an escape hatch: it is offered each key press the menu would
 answer before the menu acts, and returning `true` consumes the key. That
 includes Escape: with `close_on_escape` on, the menu offers Escape to `on_key`

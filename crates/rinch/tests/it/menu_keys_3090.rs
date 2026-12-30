@@ -98,7 +98,8 @@ fn item(scope: &mut RenderScope, label: &'static str, id: &str, picked: &Log) ->
 }
 
 /// A menu of Alpha, Beta, More ▸ (Inner, Other), a text field, an editor and
-/// the key takers `in`, beside the key takers `out` and a dialog with a button. `m` opens the menu when it is closed (the app's
+/// the key takers `in`, beside the key takers `out` and a dialog with a
+/// button, a field and the key takers `dialog`. `m` opens the menu when it is closed (the app's
 /// shortcut); `takes_all` is whether the app's listener consumes the rest.
 fn mount(takes_all: bool, close_on_escape: bool) -> Fixture {
     let (app, picked, hook, heard): (Log, Log, Log, Log) = Default::default();
@@ -164,6 +165,7 @@ fn mount(takes_all: bool, close_on_escape: bool) -> Fixture {
             opened_fn: Some(Rc::new(move || s.open.get())),
             on_close: Some(Callback::new(move || s.open.set(false))),
             close_on_focus_leave: false,
+            close_on_click_outside: false,
             close_on_escape,
             on_key: Some(Rc::new(move |k: &KeyEventData| {
                 hook_in.borrow_mut().push(k.key.clone());
@@ -176,11 +178,14 @@ fn mount(takes_all: bool, close_on_escape: bool) -> Fixture {
 
         let button = scope.create_element("button");
         button.set_attribute("id", "in-dialog");
+        let field = scope.create_element("input");
+        field.set_attribute("id", "dialog-field");
+        let takers = key_takers(scope, "dialog", &heard_in, &claims_in);
         let dialog = Modal {
             opened_fn: Some(Rc::new(move || s.dialog.get())),
             ..Default::default()
         };
-        root.append_child(&dialog.render(scope, &[button]));
+        root.append_child(&dialog.render(scope, &[button, field, takers]));
         root
     })
     .size(800, 600)
@@ -364,17 +369,48 @@ fn a_widget_or_surface_comes_first_only_inside_the_menu() {
     }
 }
 
-/// A dialog opened over the menu has the keyboard.
+/// A dialog opened over the menu has the keyboard, whatever in it holds it; one
+/// the menu was opened from does not keep it from the menu.
 #[test]
 fn a_dialog_over_the_open_menu_keeps_its_keys() {
-    let mut f = mount(true, true);
-    f.put(true, "#beta");
-    f.s.dialog.set(true);
-    f.t.settle();
-    f.t.focus("#in-dialog");
-    f.t.settle();
-    assert!(f.app_hears("ArrowDown"));
-    assert_eq!(f.focused(), "in-dialog");
+    // Focus on, whether it takes its keys itself.
+    for (at, takes) in [
+        ("#in-dialog", false),
+        ("#dialog-field", false),
+        ("#dialog", true),
+        ("#dialog-surface", true),
+    ] {
+        let mut f = mount(true, true);
+        let hold = |f: &mut Fixture| {
+            f.s.dialog.set(true);
+            f.t.settle();
+            if at == "#dialog-surface" {
+                f.t.click_on(at);
+            } else {
+                f.t.focus(at);
+            }
+            f.t.settle();
+            f.heard.borrow_mut().clear();
+        };
+        f.put(true, "#beta");
+        hold(&mut f);
+        assert!(f.s.open.get(), "positive control, {at}");
+        for key in ["ArrowDown", "a", "Enter"] {
+            assert_eq!(f.app_hears(key), !takes, "{key}, {at}");
+            let heard = f.heard.borrow_mut().split_off(0);
+            let want = [format!("down {key}"), format!("up {key}")];
+            assert_eq!(heard, want[..if takes { 2 } else { 0 }], "{key}, {at}");
+        }
+        assert!(f.picked.borrow().is_empty(), "{at}");
+
+        let mut f = mount(true, true);
+        hold(&mut f);
+        f.s.open.set(true);
+        f.t.settle();
+        let field = at == "#dialog-field";
+        assert_eq!(f.app_hears("ArrowDown"), field, "opened from {at}");
+        assert!(f.heard.borrow().is_empty(), "opened from {at}");
+    }
 }
 
 /// The shortcut that opened the menu, still held, picks nothing in it: its

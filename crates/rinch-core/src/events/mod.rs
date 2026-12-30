@@ -8,6 +8,7 @@ mod callbacks;
 mod configuration;
 mod context_menu;
 mod dismiss;
+mod dismiss_order;
 mod display;
 mod drag;
 mod drag_auto_scroll;

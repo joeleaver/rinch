@@ -1,7 +1,7 @@
 //! [`DomFocus`] for [`RinchDocument`]: focus, text-control selection and
 //! the work deferred until the borrow is released.
 
-use rinch_core::dom::{CaretAffinity, DomFocus, DomTree, NodeId};
+use rinch_core::dom::{CaretAffinity, DomFocus, DomTree, NodeHandle, NodeId};
 
 use super::RinchDocument;
 
@@ -216,6 +216,21 @@ impl DomFocus for RinchDocument {
             .filter(|&id| self.is_connected(NodeId(id)))
             .or(self.tree.interaction.focused_node)
             .map(NodeId)
+    }
+
+    /// The focused render surface's element, else the active element.
+    fn keyboard_holder(&self, asking: &NodeHandle) -> Option<NodeHandle> {
+        let surface = self.tree.interaction.keyboard_surface.and_then(|surface| {
+            let surface = surface.to_string();
+            self.tree
+                .nodes
+                .iter()
+                .find(|(_, n)| n.attributes().get("data-render-surface") == Some(&surface))
+                .map(|(id, _)| NodeId(id))
+        });
+        surface
+            .or_else(|| self.active_element())
+            .map(|id| asking.in_same_document(id))
     }
 
     /// `showModal()`'s focusing steps (issue #695), parked for the runtime.

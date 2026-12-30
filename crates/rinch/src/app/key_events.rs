@@ -408,7 +408,7 @@ impl RinchApp {
                     // fall through to the global handlers instead of being
                     // silently swallowed.
                     self.focus_target = FocusTarget::None;
-                    self.sync_keyboard_editor();
+                    self.sync_keyboard_owner();
                     self.key_down_unused = true;
                 }
             }

@@ -31,7 +31,9 @@
 //! its typing) or an editor in the panel does, or while an overlay opened over the menu does (`data-trap-focus`), and keys with
 //! Ctrl, Alt or Meta are never taken. What a menu declines goes on to the app.
 //! A registered widget or a render surface with the keyboard **inside the
-//! panel** is offered each key before the menu; one outside is not.
+//! panel** is offered each key before the menu; one outside is not. Who has
+//! the keyboard is `NodeHandle::keyboard_holder`: any element, a render
+//! surface's included, in any rinch root of the page.
 //!
 //! Enter, Space and Tab with the focus inside the menu are the menu's too, but
 //! what they do is the backend's default (activate the focused element, move
@@ -104,8 +106,15 @@ pub(crate) fn is_panel(node: &NodeHandle) -> bool {
     PANEL_CLASSES.iter().any(|c| has_class(node, c))
 }
 
+fn same_node(a: &NodeHandle, b: &NodeHandle) -> bool {
+    a.node_id() == b.node_id() && a.doc_key() == b.doc_key()
+}
+
 /// Whether `ancestor` is `node` or one of its ancestors.
 pub(crate) fn contains(ancestor: &NodeHandle, node: &NodeHandle) -> bool {
+    if ancestor.doc_key() != node.doc_key() {
+        return false;
+    }
     let mut cur = Some(node.clone());
     while let Some(n) = cur {
         if n.node_id() == ancestor.node_id() {
@@ -229,7 +238,9 @@ fn activate(item: &NodeHandle) {
 fn focus_trap_of(node: &NodeHandle) -> Option<NodeHandle> {
     let mut cur = Some(node.clone());
     while let Some(n) = cur {
-        if n.get_attribute("data-trap-focus").is_some() {
+        if n.get_attribute("data-trap-focus")
+            .is_some_and(|v| rinch_core::dom::data_attr_is_on(&v))
+        {
             return Some(n);
         }
         cur = n.parent_node();
@@ -262,7 +273,7 @@ fn answer_press(
     // leaves them their keys. (A widget or surface in the panel that answers
     // keys itself has been asked before this entry.) Of the editors only one in
     // the panel: a context menu opened over an editor keeps its arrows.
-    let focused = root_panel.active_element();
+    let focused = root_panel.keyboard_holder();
     if focused.as_ref().is_some_and(|f| {
         takes_text(f) || (f.get_attribute("data-pm-editor").is_some() && contains(root_panel, f))
     }) {
@@ -433,7 +444,7 @@ pub(crate) fn arm_menu_keys(
             let keys = panel.clone().map(|panel| {
                 let opts = opts.clone();
                 let menu_root = menu_root.clone();
-                let opened_in = opener.as_ref().and_then(focus_trap_of);
+                let opened_in = menu_root.keyboard_holder().as_ref().and_then(focus_trap_of);
                 rinch_core::reactive::unowned(|| {
                     rinch_core::push_popup_key_handler(&panel.clone(), move |press| {
                         let top = OPEN_MENUS.with(|m| m.borrow().last().copied());
@@ -442,8 +453,8 @@ pub(crate) fn arm_menu_keys(
                             return PopupKeyAnswer::Pass;
                         }
                         // A dialog opened over the menu has the keyboard.
-                        if let Some(trap) = panel.active_element().as_ref().and_then(focus_trap_of)
-                            && opened_in.as_ref().map(|t| t.node_id()) != Some(trap.node_id())
+                        if let Some(trap) = panel.keyboard_holder().as_ref().and_then(focus_trap_of)
+                            && !opened_in.as_ref().is_some_and(|t| same_node(t, &trap))
                             && !contains(&trap, &panel)
                         {
                             return PopupKeyAnswer::Pass;

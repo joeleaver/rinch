@@ -219,7 +219,7 @@ impl RinchApp {
                 } else {
                     // Focused editor unmounted out from under us.
                     self.focus_target = FocusTarget::None;
-                    self.sync_keyboard_editor();
+                    self.sync_keyboard_owner();
                 }
             }
             FocusTarget::Input(node_id) => {

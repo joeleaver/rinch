@@ -425,11 +425,16 @@ pub(super) fn install_key_delegation(browser_doc: &web_sys::Document) {
     keyup_closure.forget();
 }
 
+/// The canvas of the surface `id`, while it is in the page.
+pub(crate) fn surface_canvas(id: usize) -> Option<web_sys::Element> {
+    web_sys::window()?
+        .document()?
+        .get_element_by_id(&format!("rinch-surface-{id}"))
+}
+
 /// Whether the canvas of the surface `id` is `root` or inside it.
 fn surface_is_inside(id: usize, root: &rinch_core::dom::NodeHandle) -> bool {
-    let mut cur = web_sys::window()
-        .and_then(|w| w.document())
-        .and_then(|d| d.get_element_by_id(&format!("rinch-surface-{id}")));
+    let mut cur = surface_canvas(id);
     // Node ids are each root's own (#2811).
     if crate::roots::root_doc_of(cur.as_ref().map(AsRef::as_ref)) != Some(root.doc_key()) {
         return false;

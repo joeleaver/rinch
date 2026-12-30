@@ -691,5 +691,130 @@ fn an_open_menus_keys_are_not_an_app_listeners() {
     canvas.remove();
     rinch::render_surface::set_focused_surface(None);
     rinch::render_surface::unregister_render_surface(surface.id());
+
+    // The keyboard in another root of the page: the same rule.
+    let (other, other_open) = other_root();
+    for (at, hears) in [
+        ("b-button", true),
+        ("b-field", false),
+        ("b-in-dialog", false),
+        ("b-dialog-surface", false),
+        ("b-surface", true),
+    ] {
+        open.set(false);
+        el("b-dialog")
+            .set_attribute("data-trap-focus", "false")
+            .unwrap();
+        let surface = at.ends_with("surface").then(|| hold_with_surface(at));
+        if surface.is_none() {
+            el(at).focus().unwrap();
+        }
+        open.set(true);
+        // The dialog opens over the menu.
+        el("b-dialog").set_attribute("data-trap-focus", "").unwrap();
+        LOG.with(|l| l.borrow_mut().clear());
+        key("a");
+        let who = if surface.is_some() {
+            "surface a"
+        } else {
+            "app a"
+        };
+        // An item picked closes the menu too.
+        let first = log().into_iter().next();
+        assert_eq!(
+            first.as_deref(),
+            Some(if hears { "Alpha" } else { who }),
+            "{at}"
+        );
+        if let Some(surface) = surface {
+            rinch::render_surface::set_focused_surface(None);
+            rinch::render_surface::unregister_render_surface(surface.id());
+        }
+    }
+    // Enter is the focused button's, and Escape its root's, as they were.
+    open.set(false);
+    el("b-button").focus().unwrap();
+    open.set(true);
+    LOG.with(|l| l.borrow_mut().clear());
+    key("Enter");
+    key("Escape");
+    assert_eq!(log(), ["app Enter", "app Escape"]);
+    assert!(open.get());
+    key("ArrowDown");
+    assert_eq!(focused_id(), "i-alpha");
+
+    // A menu open in each: the most recently opened one's.
+    for (a_last, want) in [(true, "i-alpha"), (false, "b-first")] {
+        open.set(false);
+        other_open.set(false);
+        el("b-button").focus().unwrap();
+        let (first, last) = if a_last {
+            (other_open, open)
+        } else {
+            (open, other_open)
+        };
+        first.set(true);
+        last.set(true);
+        key("ArrowDown");
+        assert_eq!(focused_id(), want);
+    }
+    other.unmount();
     listener.remove();
+}
+
+/// A second root: a button, a field, a surface's canvas, a dialog with a button
+/// and a canvas, and a closed `DropdownMenu` of one item.
+fn other_root() -> (RootHandle, Signal<bool>) {
+    let open = Signal::new(false);
+    let host = doc().create_element("div").unwrap();
+    host.set_attribute(HOST_ATTR, "").unwrap();
+    doc().body().unwrap().append_child(&host).unwrap();
+    let root = rinch_web::mount_into(&host, ThemeProviderProps::default(), move |scope| {
+        let mut make = |tag: &str, id: &str| {
+            let node = scope.create_element(tag);
+            node.set_attribute("id", id);
+            node
+        };
+        let root = make("div", "b-root");
+        let dialog = make("div", "b-dialog");
+        dialog.append_child(&make("button", "b-in-dialog"));
+        dialog.append_child(&make("canvas", "b-dialog-surface"));
+        for (tag, id) in [
+            ("button", "b-button"),
+            ("input", "b-field"),
+            ("canvas", "b-surface"),
+        ] {
+            root.append_child(&make(tag, id));
+        }
+        root.append_child(&dialog);
+        let first = item(scope, "First", "b-first");
+        let panel = DropdownMenuDropdown.render(scope, &[first]);
+        let menu = DropdownMenu {
+            opened_fn: Some(Rc::new(move || open.get())),
+            ..Default::default()
+        };
+        root.append_child(&menu.render(scope, &[panel]));
+        root
+    });
+    (root, open)
+}
+
+/// Give the keyboard to a new surface that takes every key, drawn on the canvas
+/// `at`, as a press on it does: the browser's own focus is nowhere.
+fn hold_with_surface(at: &str) -> rinch::render_surface::RenderSurfaceHandle {
+    let surface = rinch::render_surface::create_render_surface();
+    surface.set_key_handler(|k| {
+        LOG.with(|l| l.borrow_mut().push(format!("surface {}", k.key)));
+        true
+    });
+    el(at).set_id(&format!("rinch-surface-{}", surface.id()));
+    rinch::render_surface::mount_render_surface(&surface);
+    if let Some(active) = doc().active_element() {
+        active
+            .unchecked_into::<web_sys::HtmlElement>()
+            .blur()
+            .unwrap();
+    }
+    rinch::render_surface::set_focused_surface(Some(surface.id()));
+    surface
 }

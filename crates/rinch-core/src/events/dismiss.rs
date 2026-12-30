@@ -99,11 +99,17 @@
 //! leaves; one outside does not keep the popup from its keys. The backend knows
 //! those holders, so the scan has it offer them the key when it reaches the
 //! popup's entry ([`offer_popup_key`](super::offer_popup_key)'s `holder`).
+//!
+//! **Nor on the document**, where documents share one keyboard (several rinch
+//! roots on a page): a popup is also offered the keys of the document that
+//! [`NodeHandle::keyboard_holder`] names, and runs as its own document's code.
+//! Desktop windows each have their own keyboard, so there it never is.
 
 use std::cell::Cell;
 use std::rc::Rc;
 
-use crate::context::{current_dispatching_doc, doc_identity, doc_matches};
+use super::dismiss_order::{dom_order, focus_within};
+use crate::context::{current_dispatching_doc, doc_identity, doc_matches, push_dispatching_doc};
 use crate::dom::NodeHandle;
 use crate::reactive::{Owner, current_owner};
 
@@ -306,7 +312,8 @@ pub fn push_key_handler(
 /// (issue #3090). [`push_key_handler`]'s stage, stack and lifetime rules, with
 /// these differences:
 ///
-/// - it is offered a press whatever is focused. A registered widget or a
+/// - it is offered a press whatever is focused, in another rinch root of the
+///   page too ([`NodeHandle::keyboard_holder`] says what). A registered widget or a
 ///   render surface that has the keyboard inside `root` is asked first; what a
 ///   text field or an editor does with a key is a default action, so the
 ///   handler must itself leave a focused one its keys;
@@ -333,67 +340,6 @@ pub fn push_popup_key_handler(
             opened_by: super::app_key::last_fresh_key_press(),
         },
     )
-}
-
-/// Whether the focused element of `owner`'s document is `owner` or inside it.
-/// An unknown focus (`None`) is inside nothing.
-fn focus_within(owner: &NodeHandle) -> bool {
-    let Some(mut node) = owner.active_element() else {
-        return false;
-    };
-    loop {
-        if node.node_id() == owner.node_id() {
-            return true;
-        }
-        match node.parent_node() {
-            Some(parent) => node = parent,
-            None => return false,
-        }
-    }
-}
-
-/// Whether `node` is a strict descendant of `ancestor` (same document).
-fn strictly_inside(node: &NodeHandle, ancestor: &NodeHandle) -> bool {
-    if node.doc_key() != ancestor.doc_key() || node.node_id() == ancestor.node_id() {
-        return false;
-    }
-    let mut cur = node.parent_node();
-    while let Some(n) = cur {
-        if n.node_id() == ancestor.node_id() {
-            return true;
-        }
-        cur = n.parent_node();
-    }
-    false
-}
-
-/// Reorder a topmost-first list of anchors so that every entry comes after
-/// the entries whose anchors lie inside its own (#803), keeping the LIFO order
-/// otherwise. Returns indices into `anchors`.
-fn dom_order(anchors: &[Option<NodeHandle>]) -> Vec<usize> {
-    fn visit(i: usize, anchors: &[Option<NodeHandle>], seen: &mut [bool], out: &mut Vec<usize>) {
-        seen[i] = true;
-        if let Some(outer) = &anchors[i] {
-            for j in 0..anchors.len() {
-                if !seen[j]
-                    && anchors[j]
-                        .as_ref()
-                        .is_some_and(|a| strictly_inside(a, outer))
-                {
-                    visit(j, anchors, seen, out);
-                }
-            }
-        }
-        out.push(i);
-    }
-    let mut seen = vec![false; anchors.len()];
-    let mut out = Vec::with_capacity(anchors.len());
-    for i in 0..anchors.len() {
-        if !seen[i] {
-            visit(i, anchors, &mut seen, &mut out);
-        }
-    }
-    out
 }
 
 fn push(doc_key: u64, anchor: Option<NodeHandle>, handler: Handler) -> DismissHandle {
@@ -555,6 +501,14 @@ pub fn notify_window_blurred(doc_key: u64) {
     });
 }
 
+/// Whether `handler` is a popup's, in a document whose keyboard is with a node
+/// of the document `caller`. Runs no code of the app's.
+fn shares_keyboard(handler: &Handler, caller: Option<u64>) -> bool {
+    matches!(handler, Handler::Popup { root, .. } if root
+        .keyboard_holder()
+        .is_some_and(|h| doc_matches(doc_identity(h.doc_key()), caller)))
+}
+
 /// The scan both dispatches share: topmost first, dead owners pruned, other
 /// documents skipped, and only entries of one kind (`keys`) asked. `doc`
 /// overrides the dispatching document the entries are matched against.
@@ -578,7 +532,8 @@ fn scan_with(
     // may have been rearranged in the meantime. Only the entries this scan can
     // ask are kept — the right kind, this document, a live owner — so the
     // reorder below runs over those alone; dead ones are noted for the prune.
-    type Candidate = (u64, Option<Owner>, Handler);
+    // The last field is an entry's document when it is not the caller's.
+    type Candidate = (u64, Option<Owner>, Handler, Option<u64>);
     let mut dead: Vec<u64> = Vec::new();
     let (snapshot, anchors): (Vec<Candidate>, Vec<Option<NodeHandle>>) = STACK.with(|s| {
         s.iter()
@@ -592,9 +547,15 @@ fn scan_with(
                 }
                 // An entry of the other kind, or of another document, is not
                 // asked.
-                doc_matches(e.doc, caller) && matches!(e.handler, Handler::Dismiss(_)) != keys
+                matches!(e.handler, Handler::Dismiss(_)) != keys
+                    && (doc_matches(e.doc, caller)
+                        || doc.is_none() && shares_keyboard(&e.handler, caller))
             })
-            .map(|e| ((e.id, e.owner.clone(), e.handler.clone()), e.anchor.clone()))
+            .map(|e| {
+                let elsewhere = e.doc.filter(|_| !doc_matches(e.doc, caller));
+                let candidate = (e.id, e.owner.clone(), e.handler.clone(), elsewhere);
+                (candidate, e.anchor.clone())
+            })
             .unzip()
     });
     // The DOM nesting goes ahead of the registration order (#803). Read before
@@ -612,7 +573,8 @@ fn scan_with(
 
     let mut consumed = false;
     let mut recheck = false;
-    for (id, owner, handler) in candidates {
+    for (id, owner, handler, elsewhere) in candidates {
+        let _doc = elsewhere.map(push_dispatching_doc);
         match first(&handler) {
             Some(true) => {
                 consumed = true;

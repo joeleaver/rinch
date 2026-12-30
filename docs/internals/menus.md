@@ -478,8 +478,19 @@ it declines. For one whose keys are a default action (a text field, a rich-text
 editor) the menu declines, and the default runs. A widget, surface or editor
 outside the panel does not keep the menu from its keys; a text field does,
 wherever it is. Escape stays the dismiss stack's in every case. Keys are also
-declined while a `data-trap-focus` overlay opened over the menu has the focus, and with
-Ctrl/Alt/Meta. The arrows walk the panel the focus is in (`nearest_panel`), so
+declined with Ctrl/Alt/Meta, and while the holder is in a `data-trap-focus`
+overlay opened over the menu, whatever kind it is (one that held the keyboard
+when the menu opened is not over it).
+
+**One question decides all of it: `NodeHandle::keyboard_holder`,** asked when the
+menu opens and at each key. It names a focused render surface's element, which
+`active_element` does not on desktop (the arbiter mirrors its claim into
+`Interaction::keyboard_surface`), and on the web a node in whichever root of the
+page has the focus. So the rule is the same across roots: a menu open in root A
+has the arrows and type-ahead while a button in root B has the focus, and leaves
+them to a text field or a dialog there. Escape is offered to the focused root's
+dismiss stack only, so it does not close a menu of another root.
+The arrows walk the panel the focus is in (`nearest_panel`), so
 one entry serves the root panel and every flyout.
 
 **Enter, Space and Tab** with the focus inside the menu (a `DropdownMenu`'s
