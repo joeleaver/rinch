@@ -378,11 +378,27 @@ thread_local! {
     /// Called with the surfaces' wake: a surface worker's instance, which has
     /// no surface. Set by it, so that a build without one links nothing of it.
     static ON_SETTLED: Cell<Option<fn()>> = const { Cell::new(None) };
+    /// Its say on whether a lost device is wanted again now. Unset on a page,
+    /// which always asks at once.
+    static WANTED: Cell<Option<fn() -> bool>> = const { Cell::new(None) };
 }
 
 #[cfg(surface_worker)]
-pub(crate) fn set_on_settled(f: fn()) {
-    ON_SETTLED.with(|slot| slot.set(Some(f)));
+pub(crate) fn set_worker_hooks(on_settled: fn(), wanted: fn() -> bool) {
+    ON_SETTLED.with(|slot| slot.set(Some(on_settled)));
+    WANTED.with(|slot| slot.set(Some(wanted)));
+}
+
+/// Whether a lost device is replaced at once, without waiting to be asked for.
+fn wanted_at_once() -> bool {
+    WANTED.with(Cell::get).is_none_or(|wanted| wanted())
+}
+
+/// Whether there is no device to be had. Unlike [`device_for_frame`], asks for
+/// none.
+#[cfg(surface_worker)]
+pub(crate) fn device_unavailable() -> bool {
+    STATE.with(|s| matches!(s.borrow().phase, Phase::Unavailable))
 }
 
 // ── A surface's canvas ───────────────────────────────────────────────────────
