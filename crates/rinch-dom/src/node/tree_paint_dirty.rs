@@ -80,6 +80,7 @@ impl NodeTree {
                 };
             }
             let mut state = PaintedState::of_in(node, members, |i| nodes.get(i));
+            crate::paint::grow_by_thumb(&mut state.ink, taffy, node);
             // SVG content's ink is recorded per `<svg>`, below.
             match crate::paint::svg_content_root(&|i| nodes.get(i), node) {
                 Some(root) => svg_roots.push(root),

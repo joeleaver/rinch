@@ -80,6 +80,10 @@ impl ComputedStyle {
             word_break_break_word: parent.word_break_break_word,
             hyphens_none: parent.hyphens_none,
             line_break: parent.line_break,
+            control: ControlStyle {
+                native: false,
+                ..parent.control
+            },
             text_indent: parent.text_indent,
 
             ..Self::default()

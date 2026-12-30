@@ -316,8 +316,10 @@ input:not([type=checkbox i], [type=radio i], [type=range i]) {
 }
 
 /* Chrome 159's range margin and cursor (#3738); its 129x16 box is
-   `form_control::range_track::range_content_size`. */
+   `form_control::range_track::range_content_size`. `appearance: auto` is
+   what makes it draw its track and thumb (#3774). */
 input[type=range i] {
+    appearance: auto;
     margin: 2px;
     cursor: default;
 }

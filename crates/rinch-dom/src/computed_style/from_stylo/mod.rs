@@ -22,7 +22,10 @@ use style::properties::ComputedValues;
 
 use box_model::*;
 use color::*;
-use custom_props::{HYPHENS, WORD_BREAK, custom_property, text_indent_with, text_paint_from_stylo};
+use custom_props::{
+    HYPHENS, WORD_BREAK, control_from_stylo, custom_property, text_indent_with,
+    text_paint_from_stylo,
+};
 use grid::*;
 use layout::*;
 use typography::*;
@@ -376,6 +379,7 @@ impl ComputedStyle {
             word_break_break_word: break_word,
             hyphens_none: custom_property(cv, &HYPHENS, |v| v.eq_ignore_ascii_case("none"))
                 .unwrap_or(false),
+            control: control_from_stylo(cv, color_from_absolute(&text.color)),
             line_break: line_break_from_stylo(&text.line_break),
             text_indent: text_indent_with(cv, &text.text_indent, font_size_px),
             text_overflow: text_overflow_from_stylo(&cv.clone_text_overflow()),

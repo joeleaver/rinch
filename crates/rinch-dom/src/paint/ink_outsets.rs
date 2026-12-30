@@ -34,6 +34,7 @@ pub(super) fn ink_rect(
     };
     let cs = &node.computed_style;
     if cs.box_shadow.is_empty()
+        && !super::range_control::is_native_range(node)
         && cs.text_shadow.is_empty()
         && cs.outline_width <= 0.0
         && cs.filter.is_empty()
@@ -50,13 +51,11 @@ pub(super) fn ink_rect(
     {
         return r;
     }
-    Outsets::from_css(
-        ink_outsets_with_lines(node, lines, tree.walks_inline_members(), |id| {
-            tree.get_live(id)
-        }),
-        scale,
-    )
-    .grow(r)
+    let mut ink = ink_outsets_with_lines(node, lines, tree.walks_inline_members(), |id| {
+        tree.get_live(id)
+    });
+    super::range_control::grow_by_thumb(&mut ink, &tree.taffy, node);
+    Outsets::from_css(ink, scale).grow(r)
 }
 
 /// The `text-shadow` lists the text of IFC root `node` casts other than
@@ -88,6 +87,9 @@ pub(crate) fn member_text_shadows<'a>(
 /// read-only selection highlight the root carries past its box
 /// ([`contenteditable::read_only_selection_outsets`], review of #1706). The
 /// node's own `filter` spreads the whole of it.
+///
+/// Not a native range's thumb, which needs the layout: a caller whose node
+/// may be one adds `range_control::grow_by_thumb`.
 pub(crate) fn ink_outsets_in<'a>(
     node: &'a Node,
     enabled: bool,

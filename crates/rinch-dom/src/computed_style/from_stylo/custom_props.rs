@@ -23,6 +23,8 @@ thread_local! {
     pub(super) static HYPHENS: style::Atom = style::Atom::from(crate::webkit_box::HYPHENS);
     /// Every `word-break`, mirrored into a custom property (#2628).
     pub(super) static WORD_BREAK: style::Atom = style::Atom::from(crate::webkit_box::WORD_BREAK);
+    /// `accent-color`, rewritten into a custom property (#3774).
+    static ACCENT_COLOR: style::Atom = style::Atom::from(crate::webkit_box::ACCENT_COLOR);
     /// `text-indent`'s keywords, mirrored into a custom property (#2628).
     static TEXT_INDENT: style::Atom = style::Atom::from(crate::webkit_box::TEXT_INDENT);
     /// The text-paint properties, rewritten into custom properties (#2719).
@@ -32,6 +34,27 @@ thread_local! {
     static TEXT_STROKE_COLOR: style::Atom =
         style::Atom::from(crate::webkit_box::TEXT_STROKE_COLOR);
     static PAINT_ORDER: style::Atom = style::Atom::from(crate::webkit_box::PAINT_ORDER);
+}
+
+/// `appearance`, `accent-color` and `color-scheme` (#3774). `color` is the
+/// element's, what `accent-color: currentcolor` names.
+pub(super) fn control_from_stylo(
+    cv: &ComputedValues,
+    color: Option<peniko::Color>,
+) -> ControlStyle {
+    use style::values::specified::box_::Appearance;
+    use style::values::specified::color::ColorSchemeFlags;
+    let scheme = cv.get_inherited_ui().clone_color_scheme().bits;
+    let current = color.unwrap_or(peniko::Color::BLACK);
+    ControlStyle {
+        native: cv.get_box().clone_appearance() != Appearance::None,
+        accent: custom_property(cv, &ACCENT_COLOR, |v| {
+            crate::layout::parse_color_with_current(v, current)
+        })
+        .flatten(),
+        scheme_light: scheme.contains(ColorSchemeFlags::LIGHT),
+        scheme_dark: scheme.contains(ColorSchemeFlags::DARK),
+    }
 }
 
 /// `-webkit-text-fill-color`, `-webkit-text-stroke-*` and `paint-order`
