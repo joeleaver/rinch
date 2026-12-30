@@ -130,8 +130,15 @@ the mark, as in a code block: it returns `false`, `can_run` says so, and
 `is_mark_active` is `false` at a caret there. Over a code block and a paragraph
 together, only the paragraph is marked.
 
-Removing asks only what is there: a mark that an older document has in a code block
-shows as active, and its toggle clears it from the selected text.
+An older document may still hold a mark where its block does not allow one, such as
+bold in a code block. Loading it (`load_doc`, `load_html`, `Schema::node_from_doc`,
+`EditorState::create`) leaves that mark out, and turns a hard break in a code block into
+a line break; no text is lost. It is not an edit: there is no undo step and `on_change`
+does not fire, so the stored copy keeps the mark until the app next saves. A link's
+address goes with its mark.
+
+Removing asks only what is there: if a transaction of your own puts such a mark back, it
+shows as active and its toggle clears it from the selected text.
 
 `addRowBefore` and `addRowAfter` shape the new row like the row beside it (the row
 below for `addRowBefore`, the row above for `addRowAfter`): under a cell two columns
