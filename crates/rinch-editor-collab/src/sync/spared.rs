@@ -42,6 +42,9 @@ impl Spared {
         missing: &Missing<R>,
     ) -> Spared {
         let mut spared = Spared::default();
+        if deletes.is_empty() {
+            return spared;
+        }
         for entry in txn.live_map_entries(deletes) {
             let BlockRange { client, clock, len } = entry.block;
             let needed = is_needed(entry.map_key.as_deref(), &entry.key);

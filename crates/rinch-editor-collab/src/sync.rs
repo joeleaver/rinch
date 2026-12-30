@@ -305,19 +305,30 @@ impl CollabDoc {
     /// state vector leaves out).
     pub(crate) fn waits(&self) -> bool {
         let txn = self.doc.transact();
-        let state = txn.state_vector();
+        self.waits_at(&txn, &txn.state_vector())
+    }
+
+    /// [`Self::waits`], where `state` is the state vector `txn` sees.
+    fn waits_at(&self, txn: &impl ReadTxn, state: &StateVector) -> bool {
         let mut seen = self.clocks_seen.iter();
         txn.has_missing_updates() || seen.any(|(client, &clock)| clock > state.get(client))
     }
 
-    /// The ids of what is here though the state vector does not say so: loaded bytes can
-    /// have blocks past a hole in their writer's clocks. Empty in any other document.
-    pub(crate) fn past_a_hole(&self) -> Result<IdSet> {
-        let mut ids = IdSet::new();
-        if self.waits() {
-            ids = Parts::of(&self.diff_since(&StateVector::default()))?.insertions();
+    /// What is here: the state vector, and the ids of what is here though that does not say
+    /// so. Loaded bytes can have blocks past a hole in their writer's clocks. There are no
+    /// such ids in any other document.
+    pub(crate) fn holds(&self) -> Result<(StateVector, IdSet)> {
+        let (state, waits) = {
+            let txn = self.doc.transact();
+            let state = txn.state_vector();
+            let waits = self.waits_at(&txn, &state);
+            (state, waits)
+        };
+        let mut past_a_hole = IdSet::new();
+        if waits {
+            past_a_hole = Parts::of(&self.diff_since(&StateVector::default()))?.insertions();
         }
-        Ok(ids)
+        Ok((state, past_a_hole))
     }
 
     /// Take everything the outbox has collected since the last drain, as one update.
