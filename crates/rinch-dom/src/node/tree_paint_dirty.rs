@@ -3,7 +3,8 @@
 
 use std::collections::HashSet;
 
-use super::{NodeTree, PaintedEffects, PaintedState, RawNodeId, unrounded_rect};
+use super::{Node, NodeTree, PaintedEffects, PaintedState, RawNodeId, unrounded_rect};
+use crate::computed_style::DisplayValue;
 
 impl NodeTree {
     /// The paint that consumed `paint_dirty_nodes` has run: forget them, and
@@ -236,59 +237,12 @@ impl NodeTree {
     /// it describes, then measure it for each box of `measure` (painted for
     /// the first time, or moved) that has none, deepest first so a box's walk
     /// reads its children's fresh reaches.
-    /// The anonymous box round a run is above what it holds too, though on no
-    /// `parent` chain (`Node::run_box`), as in `DirtyAncestors::collect`.
     /// Ancestors are measured when they next change themselves; until then a
     /// move of one walks its subtree. O(depth) per changed node, each
     /// ancestor once.
     fn record_subtree_reaches(&mut self, dirty: &[RawNodeId], measure: &[RawNodeId]) {
-        let mut seen: HashSet<RawNodeId> = HashSet::new();
-        let starts = dirty
-            .iter()
-            .map(|&id| {
-                self.nodes
-                    .get(id)
-                    .map_or((None, None), |n| (n.run_box, n.parent))
-            })
-            .chain(
-                self.damage
-                    .bar_check_parents
-                    .iter()
-                    .map(|&p| (None, Some(p))),
-            )
-            .collect::<Vec<_>>();
-        let forget = |nodes: &mut crate::node_slab::NodeSlab, id: RawNodeId| {
-            if let Some(p) = nodes.get_mut(id).and_then(|n| n.painted.as_mut()) {
-                p.subtree_reach = None;
-            }
-        };
-        let mut last = None;
-        for (run_box, start) in starts {
-            if let Some(b) = run_box {
-                forget(&mut self.nodes, b);
-            }
-            // A sibling of the last one (a reflow's moved rows): its chain
-            // is done, with no hashing per row.
-            if start.is_none() || start == last {
-                continue;
-            }
-            last = start;
-            let mut cur = start;
-            while let Some(a) = cur {
-                if !seen.insert(a) {
-                    break;
-                }
-                let Some(n) = self.nodes.get_mut(a) else {
-                    break;
-                };
-                if let Some(p) = n.painted.as_mut() {
-                    p.subtree_reach = None;
-                }
-                cur = n.parent;
-                if let Some(b) = n.run_box {
-                    forget(&mut self.nodes, b);
-                }
-            }
+        for id in self.boxes_over(dirty) {
+            self.forget_subtree_reach(id);
         }
         let mut todo: Vec<(u32, RawNodeId)> = measure
             .iter()
@@ -317,6 +271,83 @@ impl NodeTree {
             if let Some(p) = self.nodes.get_mut(id).and_then(|n| n.painted.as_mut()) {
                 p.subtree_reach = reach;
                 p.reach_apart = apart;
+            }
+        }
+    }
+
+    /// Drop what the last paint recorded `id`'s subtree to reach: something it
+    /// was measured from has changed. A walk then enters the box.
+    pub(crate) fn forget_subtree_reach(&mut self, id: RawNodeId) {
+        if let Some(p) = self.nodes.get_mut(id).and_then(|n| n.painted.as_mut()) {
+            p.subtree_reach = None;
+        }
+    }
+
+    /// The boxes that draw a node of `dirty`, or a subtree removed since the
+    /// last paint, as part of their subtree: the ones whose recorded reach a
+    /// change of it makes stale. May name one twice.
+    ///
+    /// They are its ancestors, and the anonymous boxes round runs of inline
+    /// content, which are on no `parent` chain: each step names its own
+    /// (`Node::run_box`), and an inline element split round a block (#513)
+    /// is drawn by the boxes of the runs in it.
+    ///
+    /// What a node draws from *another* node's style is not found from here:
+    /// that node's restyle names it (`RinchDocument::note_text_ink_change`).
+    pub(crate) fn boxes_over(&self, dirty: &[RawNodeId]) -> Vec<RawNodeId> {
+        let mut over = Vec::new();
+        let mut seen: HashSet<RawNodeId> = HashSet::new();
+        let mut last = None;
+        let mut climb = |start: Option<RawNodeId>, over: &mut Vec<RawNodeId>| {
+            // A sibling of the last one (a reflow's moved rows): its chain
+            // is done, with no hashing per row.
+            if start.is_none() || start == last {
+                return;
+            }
+            last = start;
+            let mut cur = start;
+            while let Some(a) = cur {
+                if !seen.insert(a) {
+                    break;
+                }
+                let Some(n) = self.nodes.get(a) else {
+                    break;
+                };
+                over.push(a);
+                over.extend(n.run_box);
+                cur = n.parent;
+            }
+        };
+        let splits = !self.blocks.split_inlines.is_empty();
+        for &id in dirty {
+            let Some(n) = self.nodes.get(id) else {
+                continue;
+            };
+            over.extend(n.run_box);
+            if splits && n.is_split_inline() {
+                self.push_split_run_boxes(n, &mut over);
+            }
+            climb(n.parent, &mut over);
+        }
+        for &p in &self.damage.bar_check_parents {
+            climb(Some(p), &mut over);
+        }
+        over
+    }
+
+    /// The anonymous boxes of the runs in the split inline `span`.
+    fn push_split_run_boxes(&self, span: &Node, over: &mut Vec<RawNodeId>) {
+        let mut stack = span.children.clone();
+        while let Some(child) = stack.pop() {
+            let Some(child) = self.nodes.get(child) else {
+                continue;
+            };
+            if child.run_box.is_some() {
+                over.extend(child.run_box);
+            } else if child.is_split_inline()
+                || child.computed_style.display == DisplayValue::Contents
+            {
+                stack.extend(child.children.iter().copied());
             }
         }
     }

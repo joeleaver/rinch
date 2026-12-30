@@ -9,6 +9,7 @@ use crate::node::{Node, NodeTree, RawNodeId, ReachApart};
 use crate::paint::recomposited::DirtyAncestors;
 use crate::paint::{compose_node_transform, holds_escaping_absolute, holds_escaping_fixed};
 
+mod children;
 mod node;
 
 pub(super) struct Walk<'a> {

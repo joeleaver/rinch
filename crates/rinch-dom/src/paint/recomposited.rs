@@ -53,39 +53,8 @@ impl<'a> DirtyAncestors<'a> {
             && !self.contains(id)
     }
 
-    // The anonymous box round a run of inline content is on no `parent`
-    // chain of what it holds: each step names its own (`Node::run_box`).
-    // `NodeTree::record_subtree_reaches` climbs the same way.
     fn collect(&self) -> Vec<RawNodeId> {
-        let tree = self.tree;
-        let mut above = Vec::new();
-        let mut last = None;
-        let starts = tree
-            .damage
-            .paint_dirty_nodes
-            .iter()
-            .map(|&d| tree.get(d).map_or((None, None), |n| (n.run_box, n.parent)))
-            .chain(
-                tree.damage
-                    .bar_check_parents
-                    .iter()
-                    .map(|&p| (None, Some(p))),
-            );
-        for (run_box, start) in starts {
-            above.extend(run_box);
-            // A sibling of the last one: its chain is in already.
-            if start.is_none() || start == last {
-                continue;
-            }
-            last = start;
-            let mut cur = start;
-            while let Some(a) = cur {
-                above.push(a);
-                let node = tree.get(a);
-                above.extend(node.and_then(|n| n.run_box));
-                cur = node.and_then(|n| n.parent);
-            }
-        }
+        let mut above = self.tree.boxes_over(&self.tree.damage.paint_dirty_nodes);
         above.sort_unstable();
         above.dedup();
         above

@@ -298,22 +298,41 @@ fn an_absolute_box_in_a_span_that_leaves_its_line_is_cleared() {
 
 /// A box that gains a shadow in place reaches further: a fade of the box that
 /// holds it, frames later, repaints the shadow too. In a run of text beside a
-/// block, an anonymous box is between the two.
+/// block, an anonymous box is between the two. So does a text that gains its
+/// parent's `text-shadow`: a flex item, and a run in a `display: contents` box.
 #[test]
 fn a_shadow_gained_in_place_fades_with_the_box_around_it() {
     let block = "<div style='width: 60px; height: 9px'></div>";
     let size = "width: 60px; height: 50px; background: teal";
-    for (what, inner) in [
-        ("a block", format!("<div id='c' style='{size}'></div>")),
+    let boxed = ("box-shadow", "0 0 0 14px rgb(200, 40, 40)");
+    let text = ("text-shadow", "60px 60px 0 rgb(200, 40, 40)");
+    for (what, inner, (property, shadow)) in [
+        (
+            "a block",
+            format!("<div id='c' style='{size}'></div>"),
+            boxed,
+        ),
         (
             "an inline-block beside a block",
             format!("<div id='c' style='display: inline-block; {size}'></div>{block}"),
+            boxed,
         ),
         (
             "an absolute box in a span beside a block",
             format!(
                 "<span>ab <div id='c' style='position: absolute; left: 0; top: 0; {size}'></div></span>{block}"
             ),
+            boxed,
+        ),
+        (
+            "a label in a flex box",
+            "<div id='c' style='display: flex; width: 40px; height: 12px'>abc</div>".into(),
+            text,
+        ),
+        (
+            "a run in a contents box",
+            format!("<div id='c' style='display: contents'>abc{block}</div>"),
+            text,
         ),
     ] {
         let mut screen = Screen::new(1.25);
@@ -327,9 +346,7 @@ fn a_shadow_gained_in_place_fades_with_the_box_around_it() {
         screen.frame(true);
         let p = screen.doc.query_selector("#p").expect("the box");
         let c = screen.doc.query_selector("#c").expect("its child");
-        screen
-            .doc
-            .set_style(c, "box-shadow", "0 0 0 14px rgb(200, 40, 40)");
+        screen.doc.set_style(c, property, shadow);
         screen.frame(false);
         assert_eq!(screen.stale(), [], "{what}: the shadow");
         for opacity in ["0.7", "0.4", "0.2"] {
