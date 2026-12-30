@@ -256,6 +256,7 @@ impl RinchApp {
             sel.goal_x = None;
         }
         self.paint_text_selection();
+        self.claim_selection_for_page();
     }
 
     /// Start a selection at `offset` in `root` for a press `click_count`

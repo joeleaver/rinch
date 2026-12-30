@@ -1600,7 +1600,9 @@ system, so they do what they do in any app:
   (#3985): `F1` to `F12`, `MediaPlayPause`, `MediaTrackNext`, `Eject` and so on
   in `on_app_key` and `onkeydown`. A media key has no `KeyCode`, so match on
   `key`. One that nothing used goes back to the system, and the media session
-  gets it as before.
+  gets it as before. One your app claims (a `RenderSurface` or a key interceptor
+  that claims every key) does not, and neither does one pressed while rinch's
+  Cut/Copy/Paste menu is open, which keeps every key.
 - **The volume keys, a headset's button and the other keys rinch has no name
   for** never reach the app, so the volume changes.
 - **Every other key the app receives stays the app's**, used or not, Escape

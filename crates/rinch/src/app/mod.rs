@@ -105,6 +105,7 @@ mod scroll_snap;
 mod scroll_snap_fling;
 mod select_keys;
 mod select_widget;
+mod selection_owner;
 mod smooth_wheel;
 #[cfg(gpu_frames)]
 mod split_seen;

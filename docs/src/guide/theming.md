@@ -742,7 +742,10 @@ or paragraphs after a double or triple click), and Ctrl+A (Cmd+A) with no
 field focused selects all the text the selection is in, or with nothing
 selected all the page's selectable text, as Chrome does (only the dialog's while
 one traps the focus, and none while a menu is open; an app key handler that
-takes the key comes first). A `user-select: all`
+takes the key comes first). The page then stays selected whole while its content
+changes, until something else is selected or pressed. There is one selection: a text
+field or an editor that gets the keyboard, however it does, ends the page's, and
+Ctrl+C copies its own; a focused button or `RenderSurface` leaves the page's. A `user-select: all`
 element is selected whole. Text inside that is `user-select: none` or
 `visibility: hidden` is neither highlighted nor copied. A press on an
 `<img>` starts no selection. With no field focused, Shift+Arrow extends

@@ -66,14 +66,14 @@ impl RinchApp {
         self.sync_input_cursor_to_dom();
         true
     }
+    /// Copy the focused field's selection or, with no field, the page's: only
+    /// one of them exists (`selection_owner`).
     pub(super) fn handle_copy(&mut self) -> bool {
-        let field = self.live_focused_input_handler().is_some();
-        // Check for read-only text selection first
-        if self.text_selection.as_ref().is_some_and(|s| !s.is_empty()) {
-            return self.copy_text_selection() || field;
+        if self.live_focused_input_handler().is_none() {
+            return self.copy_text_selection();
         }
         self.handle_input_edit_command(EditCommand::Copy);
-        field
+        true
     }
     /// Paste the clipboard's text into the focused `<input>`/`<textarea>`.
     ///

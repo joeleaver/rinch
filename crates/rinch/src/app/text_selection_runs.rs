@@ -26,7 +26,7 @@ impl TextSelection {
             focus_side: EndSide::default(),
             unit: None,
             goal_x: None,
-            page: None,
+            page: false,
         }
     }
 

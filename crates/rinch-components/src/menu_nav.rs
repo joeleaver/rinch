@@ -279,9 +279,10 @@ fn answer_press(
         return PopupKeyAnswer::Pass;
     }
     // Typing is the default action of a text field and an editor, so the menu
-    // leaves them their keys, also a field of the web page around rinch (#3985). (A widget or surface in the panel that answers
-    // keys itself has been asked before this entry.) Of the editors only one in
-    // the panel: a context menu opened over an editor keeps its arrows.
+    // leaves them their keys, also a field of the web page around rinch
+    // (#3985). (A widget or surface in the panel that answers keys itself has
+    // been asked before this entry.) Of the editors only one in the panel: a
+    // context menu opened over an editor keeps its arrows.
     let focused = root_panel.keyboard_holder();
     let typed_into = match &focused {
         Some(f) => {

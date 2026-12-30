@@ -1272,9 +1272,9 @@ keyboard scroll, and text typed into a field. The clipboard, select-all and undo
 chords (#3075) are a focused field's whatever they find; with none, copy and
 select-all are used when they acted on a read-only selection and the rest are
 unused. Chrome 159, measured with nothing focused or selected: Ctrl+C, X and V
-fire their event and change nothing, Ctrl+Y does nothing; but Ctrl+A selects the
-page and Ctrl+Z undoes the last edit made in any field, neither of which rinch
-does. A `Repeat` of a press rinch used is used until the key's release
+fire their event and change nothing, Ctrl+Y does nothing; Ctrl+A selects the
+page, as rinch does (#3985), and Ctrl+Z undoes the last edit made in any field,
+which rinch does not. A `Repeat` of a press rinch used is used until the key's release
 (`note_key_use` in `app/key_code.rs`), so a host never gives its game the rest
 of an Enter that closed a dialog. A key a raw surface keeps for itself is used.
 A focused `RenderSurface` uses a key only by claiming it with
@@ -1426,12 +1426,30 @@ fallback for a drag over no text) is not drawn to them.
 - **Select All with nothing selected takes the page** (#3985,
   `text_selection_all.rs`; Chrome 159 measured): every selectable root with
   text under the document, or under the `trap_focus` overlay in force, and
-  nothing while a popup menu is open (`events::popup_is_open`). Not
-  Ctrl+Shift+A. With a selection it keeps to the element that selection is in,
-  where Chrome takes the page. `TextSelection::page` remembers a page-wide
-  one: a second Ctrl+A takes the page again, and when a layout removes an end's
-  root (a virtual list's row) the page is selected again
-  (`renew_page_selection`). Text added while both ends stand is not taken in.
+  nothing while a popup menu is open (`events::open_popup_roots`; one not
+  rendered, or behind that overlay, does not count). Not Ctrl+Shift+A. With a
+  selection it keeps to the element that selection is in, where Chrome takes
+  the page. `TextSelection::page` marks a page-wide one: a second Ctrl+A takes
+  the page again, and **every layout selects the page there is now again**
+  (`renew_page_selection`), as Chrome 159 does: text added at either end, a
+  virtual list's rows, a route swapped by `set_inner_html`, a frame with
+  nothing in between, a dialog opening and closing. Measured by the highlight's
+  pixels and the copy; `getSelection()`'s offsets do not show it. A drag's
+  selection, or a page-wide one whose end Shift moved, is not renewed: with its
+  text replaced nothing is selected, in Chrome too.
+- **One selection: the page's, or that of the text with the keyboard**
+  (`app/selection_owner.rs`; Chrome 159 measured for Tab, a press and
+  `focus()`). The arbiter clears the page's when an `<input>`, a `<textarea>`,
+  an editor or a widget with `FocusEntry::on_ime` claims the keyboard, whatever
+  route moved it. A button, a link, a `<select>`, a surface or any other node
+  has no selection of its own and leaves the page's, which Ctrl+C then copies.
+  The other way, an editor that kept the keyboard through a press on something
+  clickable loses it once that press or drag selects page text, and with a
+  field or editor focused a press in a `data-nofocus` region selects nothing
+  (on the web its `mousedown` is prevented). A press on a `<button>` keeps the
+  page's selection, unless the button is itself `user-select: text`. The web
+  needs none of this: the browser has one selection. Unlike Chrome, a press on
+  any other unselectable content clears the page's selection.
 - A double click (`word_unit`) selects the word around the press in its
   root's text (an atomic inline adds no character there, so `foo<ib>word`
   is one word already) and runs on into a box touching the word's start or

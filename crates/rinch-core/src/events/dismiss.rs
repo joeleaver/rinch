@@ -406,19 +406,22 @@ fn shares_keyboard(handler: &Handler, caller: Option<u64>) -> bool {
         .is_some_and(|h| doc_matches(doc_identity(h.doc_key()), caller)))
 }
 
-/// Whether a popup that takes the keyboard wherever the focus is
-/// ([`push_popup_key_handler`](super::push_popup_key_handler): an open menu)
-/// is open in the document `doc_key` names. For a backend's own default action
-/// on a key the popup had no use for, which a native menu would have kept from
-/// the page (#3985). Runs no code of the app's.
-pub fn popup_is_open(doc_key: u64) -> bool {
+/// The roots of the open popups that take keys wherever the focus is
+/// ([`push_popup_key_handler`](super::push_popup_key_handler): an open menu) in
+/// the document `doc_key` names. For a backend's own default action on a key
+/// such a popup had no use for, which a native menu would have kept from the
+/// page (#3985). A root may be unrendered, or behind a dialog opened over it.
+/// Runs no code of the app's.
+pub fn open_popup_roots(doc_key: u64) -> Vec<NodeHandle> {
     let doc = doc_identity(doc_key);
     STACK.with(|s| {
-        s.iter().any(|e| {
-            matches!(e.handler, Handler::Popup { .. })
-                && e.owner.as_ref().is_none_or(|o| o.is_alive())
-                && doc_matches(e.doc, doc)
-        })
+        s.iter()
+            .filter(|e| e.owner.as_ref().is_none_or(|o| o.is_alive()) && doc_matches(e.doc, doc))
+            .filter_map(|e| match &e.handler {
+                Handler::Popup { root, .. } => Some(root.clone()),
+                _ => None,
+            })
+            .collect()
     })
 }
 

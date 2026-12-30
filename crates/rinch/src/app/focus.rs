@@ -310,6 +310,7 @@ impl RinchApp {
         &mut self,
         target: FocusTarget,
     ) -> (bool, Option<PendingFocusWork>) {
+        self.yield_page_selection_to(target);
         if self.focus_target == target {
             return (false, None);
         }

@@ -5,6 +5,13 @@
 //! a text field; with a modal dialog open, the dialog's text only. rinch keeps
 //! to the element a selection is in (a mail, a message), as a browser keeps to
 //! a mail in its own frame, and takes the page otherwise.
+//!
+//! **A page selected whole stays whole** (Chrome 159, measured by what it
+//! highlights and copies): after Ctrl+A, text added at either end, a list's row
+//! dropped, or all the content replaced by other content leaves everything
+//! there is now selected. A selection made by a drag does not behave so: its
+//! ends stay where they were, and with their text gone nothing is selected.
+//! `TextSelection::page` tells the two apart.
 
 use super::text_selection_order::{outermost_root, root_node};
 use super::text_selection_roots::{root_len, selectable_roots, selection_host};
@@ -18,27 +25,36 @@ impl RinchApp {
     /// says so.
     ///
     /// An open `trap_focus` overlay is the page: nothing behind it is
-    /// selected. An open menu has the keyboard, and nothing is.
+    /// selected. An open menu has the keyboard, and nothing is selected; one
+    /// that is not on screen, or is behind that overlay, does not count.
     ///
     /// `false` when there is nothing to select.
     pub(super) fn select_all_text(&mut self, page: bool) -> bool {
-        if events::popup_is_open(self.doc_key()) {
+        // Text with a selection of its own answers for itself.
+        if self.selection_is_the_holders() {
             return false;
         }
         let Some(doc) = self.doc.clone() else {
             return false;
         };
-        let focused = match self.focus_target {
-            FocusTarget::Input(id) | FocusTarget::Node(id) => Some(id),
-            _ => None,
+        let trap = self.page_trap();
+        let menu_open = {
+            let d = doc.borrow();
+            events::open_popup_roots(self.doc_key()).iter().any(|root| {
+                let id = root.node_id();
+                rinch_core::dom::DomFocus::is_rendered(&*d, id)
+                    && trap.is_none_or(|t| is_within(&d.tree, id.0, t))
+            })
         };
-        let trap = self.tab_trap_root(focused);
+        if menu_open {
+            return false;
+        }
         let held = {
             let d = doc.borrow();
             let tree = &d.tree;
             self.text_selection
                 .as_ref()
-                .filter(|s| s.page.is_none())
+                .filter(|s| !s.page)
                 .map(|s| s.ifc_node_id)
                 .filter(|&a| tree.get(a).is_some())
                 .filter(|&a| trap.is_none_or(|t| is_within(tree, root_node(tree, a), t)))
@@ -52,40 +68,50 @@ impl RinchApp {
         match held {
             Some(host) => self.select_all_under(host, false),
             None if page => {
-                let top = trap.unwrap_or_else(|| doc.borrow().tree.root_id);
+                let root = doc.borrow().tree.root_id;
+                let top = trap.unwrap_or(root);
                 self.select_all_under(top, true)
             }
             None => false,
         }
     }
 
-    /// After a layout, for [`Self::refresh_text_selection`]: a page selected
-    /// whole whose first or last text is gone (a virtual list dropped the row)
-    /// is selected again, where a browser moves the lost end to the nearest
-    /// place left. `false` when there is nothing of the kind to do.
+    /// The open overlay that traps the focus, which is then the page.
+    fn page_trap(&self) -> Option<u64> {
+        let focused = match self.focus_target {
+            FocusTarget::Input(id) | FocusTarget::Node(id) => Some(id),
+            _ => None,
+        };
+        self.tab_trap_root(focused)
+    }
+
+    /// After a layout, for [`Self::refresh_text_selection`]: select the page
+    /// again if it was selected whole (see the module docs). A page with no
+    /// text for now (a route still loading) keeps an empty selection, which
+    /// the text that comes fills. `false` for any other selection.
     pub(super) fn renew_page_selection(&mut self) -> bool {
-        let (Some(doc), Some(sel)) = (self.doc.clone(), &mut self.text_selection) else {
-            return false;
-        };
-        let Some(top) = sel.page else {
-            return false;
-        };
         // Both ends as Select All left them: a Shift+click or Shift+Arrow
         // since has put the focus where the user wants it.
-        if !(sel.anchor_side.takes_floats && sel.focus_side.takes_floats) {
+        if !self
+            .text_selection
+            .as_ref()
+            .is_some_and(|s| s.page && s.anchor_side.takes_floats && s.focus_side.takes_floats)
+        {
             return false;
         }
-        let (first, last) = (sel.ifc_node_id, sel.focus_node);
-        let stand = {
-            let d = doc.borrow();
-            let cache = sel.cache(&d.tree);
-            cache.index.contains_key(&first) && cache.index.contains_key(&last)
+        let Some(doc) = self.doc.clone() else {
+            return false;
         };
-        if stand {
-            return false;
-        }
+        let root = doc.borrow().tree.root_id;
+        let top = self.page_trap().unwrap_or(root);
         if !self.select_all_under(top, true) {
             self.clear_text_selection();
+            let mut empty = TextSelection::at(root, 0);
+            empty.page = true;
+            empty.anchor_side.takes_floats = true;
+            empty.focus_side.takes_floats = true;
+            empty.painted_generation = doc.borrow().tree.hit_cache.generation();
+            self.text_selection = Some(empty);
         }
         true
     }
@@ -125,7 +151,7 @@ impl RinchApp {
         // A Shift+click after it extends by characters again (Chrome 158).
         sel.unit = None;
         sel.goal_x = None;
-        sel.page = page.then_some(top);
+        sel.page = page;
         // Its ends are outside the paragraphs: every box is in.
         sel.anchor_side = EndSide {
             after_inline: false,
