@@ -15,7 +15,7 @@ use rinch_platform::{
 };
 
 use super::App;
-use crate::input::{translate_key, translate_modifiers};
+use crate::input::{code_name, translate_key, translate_modifiers};
 use crate::ui::GAME_STATE;
 
 // ── ApplicationHandler ──────────────────────────────────────────────────────
@@ -169,9 +169,9 @@ impl ApplicationHandler for App {
                 if event.state != ElementState::Pressed {
                     return;
                 }
-                let key_code = match event.physical_key {
-                    PhysicalKey::Code(k) => translate_key(k),
-                    _ => PlatformKeyCode::Other,
+                let (key_code, code) = match event.physical_key {
+                    PhysicalKey::Code(k) => (translate_key(k), code_name(k)),
+                    _ => (PlatformKeyCode::Other, String::new()),
                 };
                 let text = event.text.as_ref().map(|s| s.to_string());
                 let mods = translate_modifiers(self.modifiers);
@@ -182,7 +182,7 @@ impl ApplicationHandler for App {
                     .is_some_and(|ctx| ctx.wants_keyboard());
 
                 if wants_kb {
-                    self.pending_events.push(PlatformEvent::KeyDown {
+                    let press = PlatformEvent::KeyDown {
                         key: key_code,
                         logical_key: None,
                         text,
@@ -197,7 +197,10 @@ impl ApplicationHandler for App {
                         } else {
                             KeyRepeat::Fresh
                         },
-                    });
+                    };
+                    // `translate_key` knows the keys rinch acts on; the name
+                    // tells every other one apart (#3876).
+                    self.pending_events.push(press.with_code(code));
                 } else {
                     // Game keyboard shortcuts
                     match key_code {

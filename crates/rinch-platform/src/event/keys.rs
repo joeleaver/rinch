@@ -230,6 +230,22 @@ pub enum KeyCode {
     Other,
 }
 
+impl KeyCode {
+    /// The key's name as a browser spells `KeyboardEvent.code` (`"KeyA"`,
+    /// `"ArrowLeft"`), and `""` for [`Other`](Self::Other), as a browser has
+    /// it for a key it cannot identify.
+    ///
+    /// What a key event reports when its host gave no name of its own
+    /// ([`PlatformEvent::with_code`](super::PlatformEvent::with_code)).
+    pub fn code_name(self) -> String {
+        match self {
+            Self::Other => String::new(),
+            // The variants are named after the W3C codes.
+            key => format!("{key:?}"),
+        }
+    }
+}
+
 thread_local! {
     static ALT_GRAPH_IS_CTRL_ALT: std::cell::Cell<bool> =
         const { std::cell::Cell::new(cfg!(target_os = "windows")) };

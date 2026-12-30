@@ -73,6 +73,15 @@ pub(crate) fn translate_key(key: winit::keyboard::KeyCode) -> PlatformKeyCode {
     }
 }
 
+/// The physical key as a browser spells `KeyboardEvent.code`: this winit's
+/// `KeyCode` displays as it. `""` for a key it cannot identify.
+pub(crate) fn code_name(key: winit::keyboard::KeyCode) -> String {
+    match key {
+        winit::keyboard::KeyCode::Unidentified => String::new(),
+        key => key.to_string(),
+    }
+}
+
 pub(crate) fn translate_modifiers(m: winit::keyboard::ModifiersState) -> PlatformModifiers {
     PlatformModifiers {
         shift: m.shift_key(),

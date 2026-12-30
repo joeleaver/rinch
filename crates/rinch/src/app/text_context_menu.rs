@@ -471,12 +471,18 @@ impl RinchApp {
         match self.focus_target {
             FocusTarget::Input(_) => {
                 match action {
-                    TextEditAction::Cut => self.handle_cut(),
-                    TextEditAction::Copy => self.handle_copy(),
+                    TextEditAction::Cut => {
+                        self.handle_cut();
+                    }
+                    TextEditAction::Copy => {
+                        self.handle_copy();
+                    }
                     TextEditAction::Paste => {
                         self.handle_paste();
                     }
-                    TextEditAction::SelectAll => self.handle_select_all(),
+                    TextEditAction::SelectAll => {
+                        self.handle_select_all();
+                    }
                     TextEditAction::Suggestion(_) | TextEditAction::AddToDictionary => {}
                 }
                 self.scene_dirty = true;

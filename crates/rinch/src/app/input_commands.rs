@@ -16,12 +16,18 @@ pub(crate) fn word_around(text: &str, caret: usize) -> Option<(usize, usize)> {
 }
 
 impl RinchApp {
-    pub(super) fn handle_select_all(&mut self) {
-        // With no field focused, all the read-only text a selection is in.
-        if self.live_focused_input_handler().is_none() && self.select_all_text() {
-            return;
+    /// Select all, in the focused field or, with none, of the read-only text a
+    /// selection is in.
+    ///
+    /// This and the commands below answer whether the chord was used
+    /// (`RinchApp::key_down_unused`, #3075): a focused field owns it, whatever
+    /// it finds to do; with none it is used only when it acted.
+    pub(super) fn handle_select_all(&mut self) -> bool {
+        if self.live_focused_input_handler().is_none() {
+            return self.select_all_text();
         }
         self.handle_input_edit_command(EditCommand::SelectAll);
+        true
     }
 
     /// Select the word around the focused field's caret — the platform
@@ -59,13 +65,14 @@ impl RinchApp {
         self.sync_input_cursor_to_dom();
         true
     }
-    pub(super) fn handle_copy(&mut self) {
+    pub(super) fn handle_copy(&mut self) -> bool {
+        let field = self.live_focused_input_handler().is_some();
         // Check for read-only text selection first
         if self.text_selection.as_ref().is_some_and(|s| !s.is_empty()) {
-            self.copy_text_selection();
-            return;
+            return self.copy_text_selection() || field;
         }
         self.handle_input_edit_command(EditCommand::Copy);
+        field
     }
     /// Paste the clipboard's text into the focused `<input>`/`<textarea>`.
     ///
@@ -136,20 +143,25 @@ impl RinchApp {
         }
         self.handle_input_edit_command(EditCommand::Paste(text));
     }
-    pub(super) fn handle_cut(&mut self) {
+    pub(super) fn handle_cut(&mut self) -> bool {
+        let field = self.live_focused_input_handler().is_some();
         self.handle_input_edit_command(EditCommand::Cut);
+        field
     }
     // Refused while an IME composition is shown: the preedit sits at the
     // caret in the engine's text, and undo would move the text under it, so
     // the commit would land somewhere the user never composed.
-    pub(super) fn handle_undo(&mut self) {
-        if self.focused_input_preedit.is_none() {
-            self.handle_input_edit_command(EditCommand::Undo);
-        }
+    pub(super) fn handle_undo(&mut self) -> bool {
+        self.replay_history(EditCommand::Undo)
     }
-    pub(super) fn handle_redo(&mut self) {
+    pub(super) fn handle_redo(&mut self) -> bool {
+        self.replay_history(EditCommand::Redo)
+    }
+    fn replay_history(&mut self, command: EditCommand) -> bool {
+        let field = self.live_focused_input_handler().is_some();
         if self.focused_input_preedit.is_none() {
-            self.handle_input_edit_command(EditCommand::Redo);
+            self.handle_input_edit_command(command);
         }
+        field
     }
 }

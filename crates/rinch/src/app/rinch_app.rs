@@ -449,6 +449,9 @@ pub struct RinchApp {
     /// Whether rinch had no use for the last `KeyDown` (#3062): see
     /// [`RinchApp::key_down_unused`].
     pub(crate) key_down_unused: bool,
+    /// The physical key being dispatched and the held key rinch used:
+    /// `key_code.rs`.
+    pub(crate) key_codes: key_code::KeyCodes,
     /// Whether the user's last interaction was a key press rather than a
     /// pointer press (#2170): a script's focus move then shows `:focus-visible`,
     /// as in Chrome. See `focus_modality.rs`.

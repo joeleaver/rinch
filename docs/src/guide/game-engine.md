@@ -857,7 +857,7 @@ reports:
 - **Embed** (`RinchContext`): the host feeds plain mouse events, so every pointer is the
   mouse (`Mouse`, id `1`); Ctrl+wheel still pinches.
 
-`SurfaceKeyData` contains `key`, `code`, `ctrl`, `shift`, `alt`, `meta`. `key` is spelled like the browser's `KeyboardEvent.key` on both backends, so the space bar is `key == " "` and `code == "Space"`.
+`SurfaceKeyData` contains `key`, `code`, `ctrl`, `shift`, `alt`, `meta`. `key` is spelled like the browser's `KeyboardEvent.key` on both backends, so the space bar is `key == " "` and `code == "Space"`. `code` is the physical key's `KeyboardEvent.code` name, the same on a press and its release whatever modifier changed in between: track held keys by it.
 
 **A focused surface only swallows the keys it claims (issue #482).** `set_event_handler`
 keeps receiving every `KeyDown`/`KeyUp` exactly as above — that delivery is unaffected.
@@ -1462,11 +1462,17 @@ if ctx.app().key_down_unused() {
 
 A default action counts only when it did something: an arrow with nothing
 focused and nothing to scroll is unused (so it can steer a camera), as are
-Enter with no field to commit or button to press, a held Enter's auto-repeats
-on a button, Tab with nothing focusable, and a character with no field to type
-into. An arrow in a focused text field, a scroll, a Tab that moves the focus
-and Enter that submits are used. The clipboard, select-all and undo chords are
-reported used whatever they found. A focused `RenderSurface` uses a key only by
+Enter with no field to commit, Enter or Space on a focused element with nothing
+to click (no `onclick` on it or around it), Tab with nothing focusable, and a
+character with no field to type into. An arrow in a focused text field, a
+scroll, a Tab that moves the focus and Enter that submits are used. A focused
+field owns the clipboard, select-all and undo chords; with no field focused,
+copy and select-all are used when there is selected text for them, and the
+others are unused.
+
+The auto-repeats of a press rinch used are used too, until the key's release,
+even after the press closed the dialog it was for: a held Enter never reaches
+the game. That needs `repeat: KeyRepeat::Repeat` on them. A focused `RenderSurface` uses a key only by
 claiming it with `set_key_handler` (see [Surface Events](#surface-events)). The
 answer is for the last `KeyDown` only; a `KeyUp` leaves it, and it is `false`
 before any key.
@@ -2126,8 +2132,23 @@ PlatformEvent::KeyUp {
     logical_key: Some("a".into()),
     modifiers: Modifiers::default(),
 }
+// `KeyCode` holds the keys rinch acts on; any other is `KeyCode::Other`. Give
+// every press and release its physical key's name too, spelled as
+// `KeyboardEvent.code`, and handlers hear it as `code`. Without it they hear
+// the `KeyCode`'s own name, and `""` for `Other`.
+PlatformEvent::KeyUp {
+    key: KeyCode::Other,
+    logical_key: Some(",".into()),
+    modifiers: Modifiers::default(),
+}
+.with_code("Comma")
 PlatformEvent::Resized { width: 1920, height: 1080 }
 ```
+
+From winit, the name is its physical `KeyCode`'s: rinch's fork displays it as
+the W3C name (`code.to_string()`). Upstream winit 0.30's `format!("{code:?}")`
+is the same name except `SuperLeft` and `SuperRight`, which are `MetaLeft` and
+`MetaRight`.
 
 > **Pointer coordinates are logical (CSS) pixels, not physical ones** (issue
 > #299). `MouseMove`/`MouseDown`/`MouseUp`/`MouseWheel`, `MouseWheel`'s

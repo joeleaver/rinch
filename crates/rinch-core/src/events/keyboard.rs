@@ -47,7 +47,9 @@ pub struct KeyEventData {
     /// [`Self::is_space`] or `code == "Space"`.
     pub key: String,
     /// The physical key code, spelled as `KeyboardEvent.code` (e.g. `"KeyA"`,
-    /// `"Enter"`, `"Space"`).
+    /// `"Comma"`, `"NumpadEnter"`, `"MetaLeft"`), the same on a press and its
+    /// release whatever a modifier does to `key`: track held keys by it. `""`
+    /// for text no key typed and for a key the platform cannot identify.
     pub code: String,
     /// Whether Ctrl/Cmd is pressed
     pub ctrl: bool,

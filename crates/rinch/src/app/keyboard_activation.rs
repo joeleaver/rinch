@@ -23,17 +23,19 @@ impl RinchApp {
     /// key), stopping at a disabled form control as a click does, with a
     /// `ClickContext` synthesized from the handler node's absolute rect, cursor
     /// at its center. A node with no such handler is a quiet no-op.
-    pub(super) fn activate_focused_node(&mut self, node_id: u64, vp_w: f32, vp_h: f32) {
+    ///
+    /// Answers whether there was something to activate
+    /// (`RinchApp::key_down_unused`, #3075).
+    pub(super) fn activate_focused_node(&mut self, node_id: u64, vp_w: f32, vp_h: f32) -> bool {
         let Some(doc) = self.doc.clone() else {
-            return;
+            return false;
         };
         // A focused `<select>` opens its own popup (issue #314). Without this
         // the walk below would keep going and fire the enclosing card's or
         // form's `data-rid` instead — a keyboard activation landing on
         // something the user was not aiming at.
         if doc.borrow().tree.get(node_id).and_then(|n| n.tag()) == Some("select") {
-            self.open_select_popup(node_id, vp_w, vp_h);
-            return;
+            return self.open_select_popup(node_id, vp_w, vp_h);
         }
         let d = doc.borrow();
         let mut current = Some(node_id);
@@ -47,7 +49,7 @@ impl RinchApp {
             // (`rinch_dom::click_handler_from`, #3772): a handler inside it
             // runs, its own and those above it do not (#3945).
             if rinch_dom::node_blocks_click(&d.tree, nid) {
-                return;
+                return false;
             }
             if link.is_none()
                 && node.tag() == Some("a")
@@ -88,10 +90,11 @@ impl RinchApp {
                 // after the focus request, for the same reason.
                 self.drain_focus_requests(false);
                 self.scene_dirty = true;
-                return;
+                return true;
             }
             current = node.parent;
         }
+        false
     }
 
     /// Whether a `FocusTarget::Node` claim still names a live, attached,

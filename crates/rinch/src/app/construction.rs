@@ -143,6 +143,7 @@ impl RinchApp {
             animation_clock: Default::default(),
             devtools_keys: Default::default(),
             key_down_unused: false,
+            key_codes: Default::default(),
             keyboard_modality: false,
             pointer_focus_mark: None,
             last_user_focus: Default::default(),

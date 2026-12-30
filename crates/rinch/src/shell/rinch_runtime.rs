@@ -119,6 +119,8 @@ mod bundled_font_tests;
 #[cfg(test)]
 mod fake_os_window;
 #[cfg(test)]
+mod key_code_names_3876_tests;
+#[cfg(test)]
 mod layer_drain_2829_tests;
 #[cfg(test)]
 mod layer_refusal_3893_tests;

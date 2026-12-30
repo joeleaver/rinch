@@ -76,6 +76,7 @@ mod focus_modality;
 pub(crate) mod hit_testing;
 mod hover;
 mod ime_dispatch;
+mod key_code;
 mod key_events;
 mod key_fallback;
 mod key_naming;

@@ -131,7 +131,7 @@ impl RinchRuntime {
             return KeyRoute::Nothing;
         };
         if event.state == ElementState::Released {
-            return KeyRoute::Event(PlatformEvent::KeyUp {
+            let release = PlatformEvent::KeyUp {
                 key: Self::translate_key(key_code),
                 // winit's `KeyEvent` is one struct for both states and fills
                 // this on each; only `text` is press-gated. Forwarding it is
@@ -139,7 +139,8 @@ impl RinchRuntime {
                 // (issue #337) — the shell was simply dropping it.
                 logical_key: Self::winit_logical_key_str(&event.logical_key),
                 modifiers: mods,
-            });
+            };
+            return KeyRoute::Event(release.with_code(Self::code_name(key_code)));
         }
         let text = event.text.as_deref();
         let lock_escape = key_code == WK::Escape && pointer_locked;
@@ -149,7 +150,7 @@ impl RinchRuntime {
             // fresh press to the app-wide key listeners (#3062): a stale record
             // of this key is dropped here, so the chord's release is not theirs.
             if !event.repeat {
-                rinch_core::note_fresh_key_press(&format!("{:?}", Self::translate_key(key_code)));
+                rinch_core::note_fresh_key_press(&Self::code_name(key_code));
             }
             return KeyRoute::ShortcutRan;
         }
@@ -166,13 +167,20 @@ impl RinchRuntime {
             text,
             unmodified,
         );
-        KeyRoute::Event(Self::key_down_from_winit(
-            key_code,
-            &event.logical_key,
-            text,
-            event.repeat,
-            mods,
-        ))
+        let press =
+            Self::key_down_from_winit(key_code, &event.logical_key, text, event.repeat, mods);
+        KeyRoute::Event(press.with_code(Self::code_name(key_code)))
+    }
+
+    /// The physical key's name as a browser spells `KeyboardEvent.code`
+    /// (#3876): what every key handler hears as `code`. winit's `KeyCode` is
+    /// `keyboard_types::Code`, whose `Display` is the W3C name; a key it cannot
+    /// identify is `""`, as in a browser.
+    pub(super) fn code_name(code: winit::keyboard::KeyCode) -> String {
+        match code {
+            winit::keyboard::KeyCode::Unidentified => String::new(),
+            code => code.to_string(),
+        }
     }
 
     /// Whether a winit key event is **text that no key typed** (#2848): a
