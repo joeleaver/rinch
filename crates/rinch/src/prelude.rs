@@ -79,6 +79,9 @@ pub use rinch_core::{
 // the `Select` list): a key entry on the same stack, offered keys only
 // while focus is inside its owner node.
 pub use rinch_core::push_key_handler;
+// The same stage for a popup that owns the keyboard wherever the focus is: an
+// open menu (issue #3090).
+pub use rinch_core::{PopupKeyAnswer, PopupKeyPress, push_popup_key_handler};
 // The platform saying that something the app read at mount is now stale —
 // dark mode, the accent colour, the font scale, the insets. Deliberately
 // *not* behind a `#[cfg]`: the Android shell is the only thing that

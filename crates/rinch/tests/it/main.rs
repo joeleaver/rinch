@@ -152,6 +152,8 @@ mod menu_dom_bar_frame_1032;
 #[cfg(all(feature = "testing", feature = "windowing"))]
 mod menu_key_hook_rsx_3387;
 #[cfg(all(feature = "testing", feature = "windowing"))]
+mod menu_keys_3090;
+#[cfg(all(feature = "testing", feature = "windowing"))]
 mod option_hover_selected_2727;
 #[cfg(all(feature = "testing", feature = "windowing"))]
 mod smooth_scroll_2291;

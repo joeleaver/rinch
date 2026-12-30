@@ -459,14 +459,50 @@ answers before its parent. Escape with the focus anywhere goes to a dismiss
 entry each submenu pushes **at open** (LIFO: innermost first). The menus
 themselves (`arm_menu_keys`) push their Escape entry at open too (the
 `arm_close_on_escape_while_open` policy, since `opened_fn` has an edge), and hold
-an **app key listener** (`on_app_key`) while open for Up/Down/Home/End and
-type-ahead — an app listener because a right-click-opened `ContextMenu` has no
-focused element inside it (a keyboard-opened one focuses its first item, #2170), so a focus-scoped `push_key_handler` entry would
-never be offered a key. `OPEN_MENUS` makes the most recently opened menu's
-listener the only one that answers. Keys are declined while a text-taking
-field holds the focus, and with Ctrl/Alt/Meta. The arrows walk the panel the
-focus is in (`nearest_panel`), so one listener serves the root panel and every
-flyout. On close the focus returns to the element focused at open when it was
+an **open popup's key entry** (`push_popup_key_handler`, step 4 of the key
+order) while open for Up/Down/Home/End and type-ahead, so the app's
+`on_app_key` listeners hear only what the menu leaves, whenever they were
+registered (#3090; until then the menu was itself an app listener, behind any
+the app had registered at startup). It is not a `push_key_handler` entry because
+that one is focus-scoped, and a right-click-opened `ContextMenu` has no
+focused element inside it (a keyboard-opened one focuses its first item, #2170).
+The entry is anchored at the panel, not at `DropdownMenu`'s root, which holds
+the target too. `OPEN_MENUS` makes the most recently opened menu the only one
+whose items the keys walk.
+
+**Whoever has the keyboard inside the panel comes before the menu** (#3090). One
+that answers keys itself (a registered widget's `FocusEntry::on_key`, a render
+surface's `set_key_handler`) is offered the key by the backend when the scan
+reaches the menu's entry (`offer_popup_key`'s `holder`), and the menu gets what
+it declines. For one whose keys are a default action (a text field, a rich-text
+editor) the menu declines, and the default runs. A widget, surface or editor
+outside the panel does not keep the menu from its keys; a text field does,
+wherever it is. Escape stays the dismiss stack's in every case. Keys are also
+declined with Ctrl/Alt/Meta, and while the holder is in a `data-trap-focus`
+overlay opened over the menu, whatever kind it is (one that held the keyboard
+when the menu opened is not over it).
+
+**One question decides all of it: `NodeHandle::keyboard_holder`,** asked when the
+menu opens and at each key. It names a focused render surface's element, which
+`active_element` does not on desktop (the arbiter mirrors its claim into
+`Interaction::keyboard_surface`), and on the web a node in whichever root of the
+page has the focus. So the rule is the same across roots: a menu open in root A
+has the arrows and type-ahead while a button in root B has the focus, and leaves
+them to a text field or a dialog there. Escape is offered to the focused root's
+dismiss stack only, so it does not close a menu of another root.
+The arrows walk the panel the focus is in (`nearest_panel`), so
+one entry serves the root panel and every flyout.
+
+**Enter, Space and Tab** with the focus inside the menu (a `DropdownMenu`'s
+target included) are claimed with `PopupKeyAnswer::KeepForDefault`: no app
+listener hears them and the backend's default runs, so activation keeps its
+own rules (Space on the release, no repeat of a held Enter, the browser's native
+click). **The shortcut that opened the menu, still held,** repeats into it:
+`PopupKeyPress::held_since_open` (from `note_fresh_key_press`) leaves those to
+the app, or a held letter would activate an item by type-ahead. The arrows,
+Home and End do walk on a repeat.
+
+On close the focus returns to the element focused at open when it was
 left inside the panel. `DropdownMenu` also closes when the focus leaves its
 root or the window loses the keyboard (#799: a no-key `push_key_handler` entry
 whose `on_focus_leave` closes, `MenuKeyOptions::close_on_focus_leave`), so Tab
@@ -475,20 +511,19 @@ past its last item closes it and goes on, as the WAI-ARIA menu button does;
 `node_type()`, which rinch-web does not implement.
 
 **`on_key` and Escape (#3442).** The hook (`MenuKeyHook`) is called first in
-`handle_key`, so the app listener offers it every key it gets. Escape does not
-come that way while `close_on_escape` is on: it reaches the menu at the popup
-step (step 4 of the key order in `focus-and-keyboard.md`), through the dismiss
-entry, before any app listener. So the entry asks the hook itself:
+`answer_press`, so the key entry offers it every key it gets but Escape, which
+belongs to the dismiss stack: the menu's dismiss entry asks the hook itself:
 `rinch_core::dismiss_key()` is the Escape press the dismiss scan is answering
-(set by `dispatch_popup_key` around `dispatch_dismiss`, modifiers included), and
+(set by `offer_popup_key` around `dispatch_dismiss`, modifiers included), and
 the entry consumes without closing when the hook returns `true`. A direct
 `dispatch_dismiss` (a gesture that is not a key) has no key, even when a
 handler makes one from inside an Escape's scan, and the menu closes without
 asking the hook. Asking from inside the entry, rather than
 moving the hook ahead of the dismiss stack, keeps the stack's order: an overlay
 in front of the menu, or an open submenu, still takes Escape before the menu's
-hook is offered it. With `close_on_escape: false` there is no entry, and Escape
-reaches the hook through the app listener like any key. The submenu's own keys
+hook is offered it. With `close_on_escape: false` the entry is there for the
+hook alone and never closes, and it declines an Escape an input method is
+composing with (`dismiss_key_composing`). The submenu's own keys
 (an element `onkeydown`, step 3) are never offered to the hook. Pins:
 `rinch/tests/it/context_menu_escape_hook_3442.rs`, rinch-core's
 `a_dismiss_handler_reads_the_escape_press_it_answers` and
@@ -541,7 +576,7 @@ Pins: `rinch/tests/it/context_menu_2170.rs` (each behaviour, `TestApp`),
 unit tests.
 
 Pins: `rinch/src/app/tests/menu_sub_2214_tests.rs` (desktop, real layout, manual timer
-backend), `rinch-web/tests/it/components/menu_sub_2214.rs` (Chrome and Firefox),
+backend), `rinch-web/tests/it/components/menu_sub_2214.rs` and its modules (Chrome and Firefox),
 `dropdown_menu_sub::tests` (`decide`).
 
 ## Keyboard Shortcuts (built-in)
