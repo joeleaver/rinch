@@ -14,19 +14,19 @@ use super::interrupt::{GivenUp, Interrupt};
 /// - A server that waits for room to send more must hear of it. A close does
 ///   that if something is unread, for it is then a reset, or if the server knows
 ///   of the room there is: it sends more, and the system answers with a reset.
-///   But Linux announces no room that a read makes once the receiving half is
-///   shut down. A server left without would wait until the system forgets the
-///   connection, a minute or longer.
+///   But once the receiving half is shut down, Linux announces no room that a
+///   read makes, and macOS and the BSDs little or none at all: they discard the
+///   input, which also spares them the reset, and give up the buffer. A server
+///   left without would wait until the system forgets the connection, a minute
+///   or longer.
 /// - What was sent and is still on its way should arrive, and a reset discards
 ///   it: so none is forced, and what came is read before the close.
 ///
-/// So on Linux **nothing is read once the receiving half is shut down**, and it
-/// is shut down only to end a wait for input with none there. At any other time
-/// the sending half alone is, and the close first takes what came (`Drop`).
-/// Elsewhere both halves are shut down at once. That is right on Windows. On
-/// macOS and the BSDs a server that waits for room may still wait for a minute
-/// or longer: by their sources a shutdown receiving half announces no room
-/// either (#3972).
+/// So **nothing is read once the receiving half is shut down**, and it is shut
+/// down only to end a wait for input with none there. At any other time the
+/// sending half alone is, and the close first takes what came (`Drop`). Windows
+/// always announces the room, but there input that meets a receiving half shut
+/// down resets the connection at once.
 /// `docs/internals/state-and-threading.md` has the table of every case.
 pub(super) struct Socket {
     stream: TcpStream,
@@ -89,6 +89,8 @@ impl Socket {
                     user.ended = true;
                     user.deaf = half == Shutdown::Both;
                     let _ = socket.stream.shutdown(half);
+                    #[cfg(windows)]
+                    end_wait(&socket.stream);
                 }
             }
         })
@@ -149,13 +151,10 @@ impl Drop for Socket {
 }
 
 /// What to shut down to end a request whose thread is `waiting` for input, or
-/// not. The sending half alone ends a wait to send.
-#[cfg(any(target_os = "linux", target_os = "android"))]
+/// not. The sending half alone ends a wait to send. (On Windows `end_wait` ends
+/// either wait.)
 fn half_to_end(stream: &TcpStream, waiting: bool) -> Shutdown {
-    use rustix::net::{RecvFlags, recv};
-    // `set_nonblocking` would reach the waiting thread too.
-    let look = RecvFlags::PEEK | RecvFlags::DONTWAIT;
-    if waiting && recv(stream, &mut [0; 1], look) == Err(rustix::io::Errno::AGAIN) {
+    if waiting && nothing_there(stream) {
         Shutdown::Both
     } else {
         // With input there, or the end of it, the thread wakes by itself.
@@ -163,9 +162,36 @@ fn half_to_end(stream: &TcpStream, waiting: bool) -> Shutdown {
     }
 }
 
-/// Windows ends a waiting send only with the receiving half, by a reset if there
-/// is input. macOS and the BSDs discard the input there is.
-#[cfg(not(any(target_os = "linux", target_os = "android")))]
-fn half_to_end(_: &TcpStream, _waiting: bool) -> Shutdown {
-    Shutdown::Both
+/// Whether a read would wait. `set_nonblocking` would reach the waiting thread
+/// too, so this asks without.
+#[cfg(unix)]
+fn nothing_there(stream: &TcpStream) -> bool {
+    use rustix::net::{RecvFlags, recv};
+    let look = RecvFlags::PEEK | RecvFlags::DONTWAIT;
+    recv(stream, &mut [0; 1], look) == Err(rustix::io::Errno::AGAIN)
+}
+
+/// The same, and `true` at the end of the input too: nothing comes after that, so
+/// it does not matter which half is shut down.
+#[cfg(windows)]
+fn nothing_there(stream: &TcpStream) -> bool {
+    use std::os::windows::io::AsRawSocket;
+    use windows_sys::Win32::Networking::WinSock::{FIONREAD, SOCKET, ioctlsocket};
+    let mut there = 0;
+    // SAFETY: `stream` keeps the socket open, and `there` outlives the call.
+    let failed = unsafe { ioctlsocket(stream.as_raw_socket() as SOCKET, FIONREAD, &mut there) };
+    failed == 0 && there == 0
+}
+
+/// End a send or a read that waits, which no shutdown does on Windows. What would
+/// wait has to be shut down before: whatever begins after that fails, and what
+/// began earlier is found here, so nothing slips through between.
+#[cfg(windows)]
+fn end_wait(stream: &TcpStream) {
+    use std::os::windows::io::AsRawSocket;
+    use windows_sys::Win32::Foundation::HANDLE;
+    use windows_sys::Win32::System::IO::CancelIoEx;
+    // SAFETY: `stream` keeps the socket open. Null stands for all that waits on it,
+    // whichever thread began it. If nothing does, this does nothing.
+    unsafe { CancelIoEx(stream.as_raw_socket() as HANDLE, std::ptr::null()) };
 }

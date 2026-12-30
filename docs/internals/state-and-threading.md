@@ -937,25 +937,47 @@ without them has in `src/native/tests/defaults.rs` (short waits through
 to end the thread's wait, tell a server that waits for room, and leave what was
 already sent on its way. A close tells the server if something is unread (it is
 then a reset, which also discards what is on its way) or if the server knows of
-the room there is. Linux announces no room made by a read after the receiving
-half is shut down, so there nothing is read after that.
+the room there is. Once the receiving half is shut down, Linux announces no room
+that a read makes. macOS and the BSDs discard the input and shrink the buffer to
+nothing, so they announce none, except that macOS may let the buffer grow again, by
+16 segments. Windows does announce it, but there input that meets a receiving half
+shut down resets the connection at once. So nothing is read after that, and that
+half is shut down only when there is nothing to read.
 
-| The thread is | The socket holds | Linux, Android | Windows, macOS, BSDs |
-|---|---|---|---|
-| looking up a name | (none yet) | the wait ends | the same |
-| connecting | (none yet) | goes on until its time is up, then closes with nothing sent | the same |
-| sending | anything | shuts down sending: the wait ends | shuts down both halves |
-| waiting for input | nothing | shuts down both halves: the wait ends, and what comes later is answered with a reset | shuts down both halves |
-| waiting for input | input, or its end | shuts down sending; the thread wakes by itself and takes nothing | shuts down both halves |
-| between two reads, or at a full queue | anything | shuts down sending; the next read is refused | shuts down both halves |
-| done with it (pooled, or serving another request) | anything | nothing | nothing |
+| The thread is | The socket holds | A drop |
+|---|---|---|
+| looking up a name | (none yet) | ends the wait |
+| connecting | (none yet) | the connect goes on until its time is up, then closes with nothing sent |
+| sending | anything | shuts down sending: the wait ends |
+| waiting for input | nothing | shuts down both halves: the wait ends, and what comes later is answered with a reset |
+| waiting for input | input, or its end | shuts down sending; the thread wakes by itself and takes nothing |
+| between two reads, or at a full queue | anything | shuts down sending; the next read is refused |
+| done with it (pooled, or serving another request) | anything | does nothing |
 
 Where only the sending half was shut down, the close first reads what came, up to
-512 KiB, without waiting; past that it is a reset. On Windows the receiving half is
-what ends a blocked send, and input there or coming resets the connection. macOS and
-the BSDs discard the input, and by their sources announce no room from then on, so a
-server that waits for room there may still wait for a minute or longer (#3972, open).
-Only Linux has been run; the rest is from documentation and sources.
+512 KiB, without waiting; past that it is a reset (on FreeBSD the system discards
+it and announces the room).
+
+On Windows no shutdown ends a wait by itself, neither to send nor for input:
+`CancelIoEx` does, right after it (`end_wait`, #3977). The order matters. Nothing can
+begin to wait after the shutdown, and the cancel finds what began before. The socket
+stays open through both, so its handle cannot be another's by then. An upload cut
+by that was still being sent, so it was unfinished either way.
+
+Run on Linux, macOS 15 and Windows Server 2025 (#3972, #3977; no CI runs these
+tests on the last two). On Windows both halves were once shut down at any time,
+with no cancel. That cut up to a quarter of the HTTP uploads whose answer was dropped
+at its head, and a request to a server that neither read nor answered went on
+until the server moved. The Unix rule without the cancel is worse: with both sides
+waiting to send, a drop took the whole 300 seconds of silence. The BSDs have not been
+run: the flush, the
+window and the close of FreeBSD, and the first two of NetBSD and OpenBSD, are as
+described in their sources. macOS shows the fault only with a server that asks for
+room without sending a byte, as Linux does; one on the same Mac hears at once with
+either rule, so no test there can fail for it. With such a server, blocked, and both
+halves shut down, 2100 drops took up to 60 s, and 40 of 40 took 60 s where the
+buffer may not grow (`net.inet.tcp.doautorcvbuf=0`); with the rule above, 740 took
+at most 0.6 s, and those 40 at most 1.3 s.
 
 Nothing guarantees that an upload arrives after a drop: whatever the server sends
 once the connection is closed is answered with a reset, which discards the rest of
