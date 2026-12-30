@@ -5,9 +5,8 @@
 //! block further up), a float's keywords beside earlier floats, an
 //! `aspect-ratio` flex item's `min-height` keyword, and a definite size
 //! clamped by `max-height` in a grid row. And the sizes #3944 left: a flex
-//! box's own `stretch` min and max, `flex-basis: content` (also in a row sized
-//! by its content), a grid item over a flexible track, and the tracks that
-//! take a spanning item's space.
+//! box's own `stretch` min and max, and `flex-basis: content` (also in a row
+//! sized by its content); its grids are in `grid_track_sizing_3944_tests`.
 //!
 //! Every number is Chrome 159's for the same markup (body margin 0, 800x600).
 //! `WRAP` is two 100x20 boxes in a wrapping flex row (min-content 100x40,
@@ -406,88 +405,6 @@ fn a_content_flex_basis_is_not_the_main_size() {
     }
 }
 
-/// A grid item of 100px content over the two tracks of `tracks`, one of them
-/// flexible, does not hold the flexible one at its content (#3944): (grid
-/// size, tracks, item, Chrome 159's grid, item and first track), the same for
-/// rows (`M` is `height`) and columns (`width`) but for a `min-content` size,
-/// which is `auto` for a height.
-#[test]
-fn a_grid_item_over_a_flexible_track_has_no_automatic_minimum() {
-    let case = |rows: bool, size: &str, tracks: &str, item: &str| {
-        let (m, c, p, q) = if rows {
-            ("height", "width", "row", "column")
-        } else {
-            ("width", "height", "column", "row")
-        };
-        let d = doc(&format!(
-            "<div id=c style='display:grid;{};grid-template-{p}s:{tracks}'>\
-             <div id=i style='grid-{p}:1/3;{}'><div style='{m}:100px;{c}:30px'></div></div>\
-             <div id=t style='grid-{p}:1;grid-{q}:2;min-{m}:0;overflow:hidden'></div></div>",
-            size.replace('M', m),
-            item.replace('M', m)
-        ));
-        let along = |id| {
-            let (_, _, w, h) = rect(&d, id);
-            if rows { h } else { w }
-        };
-        (along("c"), along("i"), along("t"))
-    };
-    for (size, tracks, item, chrome) in [
-        ("max-M:80px", "1fr 40px", "", (80.0, 80.0, 40.0)),
-        ("max-M:80px", "1fr 40px", "min-M:70px", (80.0, 80.0, 40.0)),
-        // A keyword size is not automatic: the content is the minimum.
-        (
-            "max-M:80px",
-            "1fr 40px",
-            "M:max-content",
-            (80.0, 100.0, 60.0),
-        ),
-        (
-            "max-M:80px",
-            "1fr 40px",
-            "M:min-content",
-            (80.0, 100.0, 60.0),
-        ),
-        ("M:max-content", "1fr 40px", "", (100.0, 100.0, 60.0)),
-        (
-            "M:max-content",
-            "1fr minmax(40px,1fr)",
-            "",
-            (100.0, 100.0, 50.0),
-        ),
-        ("M:300px", "1fr 40px", "", (300.0, 300.0, 260.0)),
-        // No flexible track: the content is the minimum, up to the limits.
-        ("M:min-content", "auto 40px", "", (100.0, 100.0, 60.0)),
-        (
-            "M:min-content",
-            "minmax(auto,40px) 40px",
-            "",
-            (80.0, 80.0, 40.0),
-        ),
-    ] {
-        for rows in [true, false] {
-            assert_eq!(
-                case(rows, size, tracks, item),
-                chrome,
-                "{item:?} over {tracks} in {size}, rows: {rows}"
-            );
-        }
-    }
-    let min = "M:min-content";
-    assert_eq!(case(true, min, "1fr 40px", ""), (100.0, 100.0, 60.0));
-    assert_eq!(case(false, min, "1fr 40px", ""), (40.0, 40.0, 0.0));
-    // The flexible row takes the item's height at its column's width, and its margins.
-    for (margin, chrome) in [("0", 60.0), ("5px 10px 15px 20px", 120.0)] {
-        let d = doc(&format!(
-            "<div id=c style='display:grid;width:130px;grid-template-rows:1fr 40px'>\
-             <div style='grid-row:1/3;margin:{margin}'><div style='display:flex;flex-wrap:wrap'>{}\
-             </div></div></div>",
-            "<div style='flex:none;width:60px;height:20px'></div>".repeat(5)
-        ));
-        assert_eq!(rect(&d, "c").3, chrome, "margin: {margin}");
-    }
-}
-
 /// A row sized to fit its content counts the `width` of a `flex-basis:
 /// content` item, its contribution, and not its basis (css-flexbox 9.9.1):
 /// (item, Chrome 159's row, the same at a wrapping min-content width) around
@@ -528,65 +445,66 @@ fn a_row_fits_the_width_of_a_content_basis_item() {
     }
 }
 
-/// A sidebar over two tracks whose second holds an empty item (css-grid 11.5
-/// and 11.5.1): an empty item limits its track to 0, so the first one takes
-/// the sidebar's space, up to its content. (tracks, sidebar's content and
-/// minimum, first item's minimum, Chrome 159's tracks), for rows and columns.
+/// An `aspect-ratio: 2` item with a `content` basis takes no width through its
+/// ratio from the room around a row that has no height, and none below its
+/// 90px content from the height a row has (#3944): (row, item, Chrome 159's
+/// row and item).
 #[test]
-fn a_track_of_an_empty_item_takes_no_room_from_a_spanning_one() {
-    for (tracks, (content, min), first, chrome) in [
-        ("auto auto", (100, "auto"), "0", (220.0, 0.0)),
-        ("auto auto", (100, "auto"), "60px", (220.0, 0.0)),
-        ("auto auto", (100, "auto"), "auto", (220.0, 0.0)),
-        ("auto auto", (150, "0"), "0", (220.0, 0.0)),
-        ("auto auto", (300, "auto"), "0", (260.0, 40.0)),
-        ("min-content auto", (300, "0"), "0", (300.0, 0.0)),
-        ("auto minmax(auto,40px)", (100, "auto"), "0", (220.0, 40.0)),
-        // `fit-content()` caps its track's share and leaves it one.
-        ("fit-content(40px) auto", (150, "0"), "0", (40.0, 110.0)),
-        (
-            "fit-content(40px) auto",
-            (100, "auto"),
-            "60px",
-            (80.0, 20.0),
-        ),
-        ("fit-content(40px) auto", (300, "0"), "auto", (220.0, 80.0)),
+fn a_ratio_items_width_is_not_from_the_room_around_the_row() {
+    for (row, item, chrome) in [
+        ("", "", ((90.0, 45.0), (90.0, 45.0))),
+        ("", "width:100px", ((100.0, 45.0), (90.0, 45.0))),
+        ("height:40px", "", ((90.0, 40.0), (90.0, 40.0))),
+        ("height:40px", "width:100px", ((100.0, 40.0), (90.0, 40.0))),
     ] {
-        for (p, q, m) in [("row", "column", "height"), ("column", "row", "width")] {
+        for out_of_flow in ["position:absolute", "float:left"] {
             let d = doc(&format!(
-                "<div style='display:grid;width:600px;justify-content:start;\
-                 grid-template-{p}s:{tracks};grid-template-{q}s:50px 50px'>\
-                 <div style='grid-{p}:1/3;grid-{q}:1;min-{m}:{min}'><div style='{m}:{content}px'></div></div>\
-                 <div id=a style='grid-{p}:1;grid-{q}:2;min-{m}:{first}'><div style='{m}:220px'></div></div>\
-                 <div id=b style='grid-{p}:2;grid-{q}:2'></div></div>"
+                "<div style='position:relative;width:600px'><div id=t style='{out_of_flow};display:flex;{row}'>\
+                 <div id=i style='aspect-ratio:2;flex:0 1 content;{item}'>\
+                 <div style='width:90px;height:20px'></div></div></div></div>"
             ));
-            let along = |id| {
-                let (_, _, w, h) = rect(&d, id);
-                if p == "row" { h } else { w }
-            };
-            assert_eq!(
-                (along("a"), along("b")),
-                chrome,
-                "{p}s {tracks} under {content} (min {min}), first item's min {first}"
-            );
+            let (t, i) = (rect(&d, "t"), rect(&d, "i"));
+            let sizes = ((t.2, t.3), (i.2, i.3));
+            assert_eq!(sizes, chrome, "{item:?} in {out_of_flow};{row}");
         }
     }
 }
 
-/// A `min-height` keyword holds the item and not its row (#3944): in a 50px
-/// grid the `auto` row is 50 tall, and 100 with an `auto` minimum.
+/// The height an absolute box has through its ratio, held by its `min-height`
+/// and `max-height`, is one a child's `height: 50%` is of; one from its
+/// content is not. (box, Chrome 159's box height and child height).
 #[test]
-fn a_min_height_keyword_is_no_minimum_contribution() {
-    for (min, chrome) in [
-        ("auto", 100.0),
-        ("min-content", 50.0),
-        ("max-content", 50.0),
+fn an_absolute_boxs_ratio_height_is_definite() {
+    for (style, chrome) in [
+        ("aspect-ratio:2", (100.0, 50.0)),
+        ("aspect-ratio:2;max-height:60px", (60.0, 30.0)),
+        ("aspect-ratio:2;min-height:160px", (160.0, 80.0)),
+        ("max-height:60px", (0.0, 0.0)),
     ] {
         let d = doc(&format!(
-            "<div style='display:grid;height:50px;grid-template-columns:50px 10px'>\
-             <div id=i style='min-height:{min}'><div style='height:100px'></div></div>\
-             <div id=t style='min-height:0'></div></div>"
+            "<div style='position:relative;width:400px;height:400px'>\
+             <div id=t style='position:absolute;width:200px;{style}'><div id=i style='height:50%'></div></div></div>"
         ));
-        assert_eq!((rect(&d, "i").3, rect(&d, "t").3), (100.0, chrome), "{min}");
+        assert_eq!((rect(&d, "t").3, rect(&d, "i").3), chrome, "{style}");
+    }
+}
+
+/// An item of a column whose `width` is a content keyword is as tall as at
+/// that width, not at the column's: three 150x20 boxes that wrap, in 400px.
+#[test]
+fn a_column_measures_an_items_height_at_its_keyword_width() {
+    for (width, chrome) in [
+        ("max-content", (450.0, 20.0)),
+        ("min-content", (150.0, 60.0)),
+        ("fit-content", (400.0, 40.0)),
+        ("auto", (400.0, 40.0)),
+    ] {
+        let d = doc(&format!(
+            "<div style='display:flex;flex-direction:column;width:400px'>\
+             <div id=t style='display:flex;flex-wrap:wrap;width:{width}'>{}</div></div>",
+            "<div style='flex:none;width:150px;height:20px'></div>".repeat(3)
+        ));
+        let t = rect(&d, "t");
+        assert_eq!((t.2, t.3), chrome, "{width}");
     }
 }

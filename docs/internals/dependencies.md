@@ -486,12 +486,12 @@ Likewise an IFC's measure is `InlineLayout::measured_width`, not
 
 **Carried since #2080** (floats). rinch-dom depends on `taffy` from
 https://github.com/joeleaver/taffy-fork, pinned by rev
-(`84c58645c83cdebc97e9c631a88afeb94785f60e`, the head of fork branch `sizing-3944` (item 47), on fork PR joeleaver/taffy-fork#48 (item 46) on branch `rinch-patch`, with fork PRs #43 (item 46), #42 (item 45), #41 (item 44), #40 (item 43), #39 (items 41 and 42), #38 (item 41), #37 (item 40), #36 (item 40's gentest fix), #35 (item 39), #33 (item 38), #31 (item 37), #30 (item 36), #29 (item 35), #27 (item 34), joeleaver/taffy-fork#14 (#2541's two, `a319a29e` and `37899060`), #15 (`99d66827`, #2403 #2395 #2328), #16 (`f85df4be`, #2333), #17 (`4a6a6e73` and `20e46064`, #2392, item 29) and #18 (`1a9fe737`, `f1a3c1a1`, `31be5276`, `b76ecd84` and `4fe4d315`, #2596 #2598, item 30), #19 (`d93e6685`, #2377, item 31), #21 (`bab141f8`, `1553ab1c` and `6e4523b9`, #2700 #1280, item 32) and #22 (`6b6efe5d` and `c1b43f9a`, #2717, item 33) merged): ninety-seven commits on the taffy `v0.14.0` tag (two of them aspect-ratio's, `77ed3108` and `85244a41`, #1561 #1562 #1570 #1571 #2536)
-(item 10 is two of them, item 15 three, item 18 four, item 19 three: two and a comment, `5fd0f954`, #2403; item 47 two). It is a dependency, not a
+(`03a01c57757b79149e189ebf5dc37d2a395a4f07`, the head of fork branch `sizing-3944` (item 47), on fork PR joeleaver/taffy-fork#48 (item 46) on branch `rinch-patch`, with fork PRs #43 (item 46), #42 (item 45), #41 (item 44), #40 (item 43), #39 (items 41 and 42), #38 (item 41), #37 (item 40), #36 (item 40's gentest fix), #35 (item 39), #33 (item 38), #31 (item 37), #30 (item 36), #29 (item 35), #27 (item 34), joeleaver/taffy-fork#14 (#2541's two, `a319a29e` and `37899060`), #15 (`99d66827`, #2403 #2395 #2328), #16 (`f85df4be`, #2333), #17 (`4a6a6e73` and `20e46064`, #2392, item 29) and #18 (`1a9fe737`, `f1a3c1a1`, `31be5276`, `b76ecd84` and `4fe4d315`, #2596 #2598, item 30), #19 (`d93e6685`, #2377, item 31), #21 (`bab141f8`, `1553ab1c` and `6e4523b9`, #2700 #1280, item 32) and #22 (`6b6efe5d` and `c1b43f9a`, #2717, item 33) merged): ninety-seven commits on the taffy `v0.14.0` tag (two of them aspect-ratio's, `77ed3108` and `85244a41`, #1561 #1562 #1570 #1571 #2536)
+(item 10 is two of them, item 15 three, item 18 four, item 19 three: two and a comment, `5fd0f954`, #2403; item 47 three). It is a dependency, not a
 `[patch.crates-io]` entry, so an app on rinch gets it with nothing to copy, and
 Taffy's types never reach an app (nothing re-exports them). The rev is pinned
 so a push to the fork's branch never changes rinch; moving it is a commit here,
-and a Taffy bump rebases the ninety-eight commits onto the new tag. All are upstream
+and a Taffy bump rebases the ninety-nine commits onto the new tag. All are upstream
 candidates.
 
 Since stage 4 of `docs/design/taffy-own-storage.md`, rinch-dom builds Taffy
@@ -1349,28 +1349,48 @@ describe `TaffyTree`, which only the test oracle builds now.
      main size or the reverse, and where a block container's known size gives the other: padding and
      border used to be multiplied too (`FlexItem::main_through_ratio`, `cross_through_ratio`).
    - *Minimum contributions of grid items* (css-grid-1 §11.5): an item over a flexible track counts
-     with its minimum contribution (automatic minimum 0) under a min- or max-content width too, where
-     the spec's "limited" contributions held a `1fr 40px` grid at its item's content; an `auto`
-     height is no such constraint at all, so no row uses them; whether an item spans an `auto` or
-     a flexible track is asked of its own tracks, not the grid's; and an item whose size is
-     `min-content` or `max-content` has its content as its minimum, over a flexible track too. A
+     with its minimum contribution (automatic minimum 0). So does every item, in a grid at its min-
+     or max-content width too: the spec has "limited" min- and max-content contributions there,
+     Chrome has none, and both steps are gone. A `min-width: 0` item holds no track of a
+     `min-content` grid; in a `max-content` one the tracks grow to their limits (§11.6). Whether an
+     item spans an `auto` or a flexible track is asked of its own tracks, not the grid's. An item
+     whose size is `min-content` or `max-content` has its content as its minimum, over a flexible
+     track too. A
      `min-height` keyword is no minimum contribution (padding and border are), nor is it `auto`. A
-     percentage track of a grid with no size yet counts as an `auto` one.
+     percentage track of a grid with no size yet counts as an `auto` one. Whatever an item's minimum
+     is, padding and border are the least it contributes.
    - *Growth limits* (css-grid-1 §11.5 and §11.5.1): an item that contributes nothing still makes its
      track's infinite growth limit finite (`GridTrack::plan_growth_limit_increase`), in the step for
      items of one track and in those for spanning ones. A row of empty items kept an infinite limit
      and took a share of a sidebar's height that the row beside it had room for. A `fit-content()`
      track shares a spanning item's growth up to its argument, where it was left out, and the
-     argument does not hold the item's minimum. A table's empty column keeps its infinite limit: it
-     takes a cell's space before a column of a set width does.
+     argument does not hold the item's minimum. An empty cell of a table, whatever it spans, says
+     nothing of its columns, whose limits stay infinite: they take a cell's space before a column of
+     a set width does.
    - *The fr size of a grid sized by its content* (css-grid-1 §11.7.1) takes an item's outer
      max-content contribution: its margins count, and a row's item is as tall as at its columns'
      width (`expand_flexible_tracks` measured it with neither).
+   - *Which height the rows are sized against* (`passes.rs::size_rows_at_final_height`). They are
+     sized with no height first: percentages count as `auto`, a `min-height` stretches `auto` rows and
+     a `max-height` holds the grid but no row. All are sized again at the grid's final height where that
+     height is not simply their content's: where a row or row gap is a percentage; where `fr` rows
+     depend on it (a `max-height` less than the rows, or flex factors that sum to less than 1); where
+     the parent gave the grid another height than its content's; and where the height is definite.
+     A `max-height` that only holds the grid's own content is no such height, and the rows overflow
+     it: the parent says so by `LayoutInput::known_dimensions_are_definite`, which a grid now reads.
+     An absolute box's height is definite if it comes from `height`, insets or its `aspect-ratio`
+     (`absolute_height_is_definite`), else its content's.
+   - *A flex item measured before its line has a cross size* is stretched to its row's height only
+     where the row has one, not to the room around it (`stretched_cross_size`), in which it is not
+     measured either (it would miss the cache); and in a column has
+     the height it has at its own `min-`, `max-` or `fit-content` width (`content_cross_space`). The
+     automatic minimum width of an item with an `aspect-ratio` is its content's, not the one a
+     height gives it through the ratio (§4.5), and a row sized by its content holds it.
    - *`min-*`/`max-*: stretch` on a flex container*: `compute_constants` resolved them to nothing,
      so only a size known beforehand was held by them.
 
    Pinned by `tests/content_basis_and_flexible_spans.rs`, and rinch's
-   `block_flex_and_grid/min_max_sizing_keywords_edge_tests.rs`.
+   `block_flex_and_grid/min_max_sizing_keywords_edge_tests.rs` and `grid_track_sizing_3944_tests.rs`.
 
 The fork's own tests (`tests/block_measure.rs`) cover 1–5; `tree::cache` tests cover 6; rinch's
 fixtures named in 7 and 8 cover those; Taffy's suite (6,021 generated tests) passes unchanged with 7
@@ -1380,7 +1400,7 @@ with 13 and 14, (6,021 generated, plus `tests/table_rows.rs`) with 15, (6,021 ge
 `5a8b656a`; `tree::stored_style` unit tests and `tests/style_sharing_allocations.rs` pin 35), and with 36 (6,021 generated; `tests/hand_written/rounding_on_read.rs` pins 36 against a
 frozen copy of the old rounding arithmetic), and with 37 (19,204 tests across the default,
 all-features and `taffy_tree`-only runs; `tests/float_cache.rs` pins 37), and with 38 and 39 (6,408
-passed with the defaults, 6,412 with all features, `tests/deep_nesting_stack.rs` among them), and with 40 (`cargo test --tests`: 6,403 passed with the defaults, 6,407 with all features, the same as on item 39's rev counted this way; regenerating the 6,021 generated tests in Chrome changes none), and with 41 and 42 (6,403 with the defaults, unchanged), and with 43 (`cargo test --tests`: 6,419 with the defaults, 6,423 with all features, 16 of them new), and with 44 (6,426 with the defaults, 7 of them new), and with 45 (6,430 with the defaults, 6,434 with all features, 4 of them new), and with 46 (6,450 with the defaults, 6,454 with all features, 20 of them new).
+passed with the defaults, 6,412 with all features, `tests/deep_nesting_stack.rs` among them), and with 40 (`cargo test --tests`: 6,403 passed with the defaults, 6,407 with all features, the same as on item 39's rev counted this way; regenerating the 6,021 generated tests in Chrome changes none), and with 41 and 42 (6,403 with the defaults, unchanged), and with 43 (`cargo test --tests`: 6,419 with the defaults, 6,423 with all features, 16 of them new), and with 44 (6,426 with the defaults, 7 of them new), and with 45 (6,430 with the defaults, 6,434 with all features, 4 of them new), and with 46 (6,450 with the defaults, 6,454 with all features, 20 of them new), and with 47 (6,468 with all features, 14 of them new).
 
 
 ## Parley Fork
