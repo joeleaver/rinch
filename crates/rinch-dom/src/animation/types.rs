@@ -138,6 +138,14 @@ pub struct ActiveAnimation {
     /// ones, and which implicit colour properties have `currentcolor` as
     /// their base value.
     pub(crate) base: BaseInputs,
+    /// The properties it sets that the element's own `!important`
+    /// declarations held at its last cascade, which wins over an animation
+    /// (#3958, `super::important`). [`Self::values_at`] still has them.
+    pub(crate) overridden: Vec<TransitionProperty>,
+    /// Whether it had a value for them at that cascade, and so hid a
+    /// transition of one (`super::important`). Kept only beside a property in
+    /// [`Self::overridden`].
+    pub(crate) hid_transitions: bool,
     /// This animation's index in the node's `animation-name` list at its last
     /// cascade, so a later cascade matches repeated names by position even
     /// when the entries are split between the running and the finished maps

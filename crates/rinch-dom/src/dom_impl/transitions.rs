@@ -183,6 +183,12 @@ impl RinchDocument {
             .map(|(id, _)| *id)
             .collect();
 
+        // Read before the tick, which removes a transition that ends (#3958).
+        let sources_changed = self
+            .tree
+            .animations
+            .transition_sources_changed(current_time_ms);
+
         let any_active = crate::transition::tick_transitions(&mut self.tree, current_time_ms);
 
         for node_id in relative_inline_insets {
@@ -323,6 +329,34 @@ impl RinchDocument {
             }
         }
 
+        // An animation began to hide a transition, or stopped, and what shows
+        // instead is the node's own `!important` value (#3958): a frame of it
+        // is owed, like one of a sample.
+        for node_id in sources_changed {
+            self.restyle_animated(node_id);
+            let drawn = &mut self.tree.animations.transitions_ticked;
+            if !drawn.contains(&node_id) {
+                drawn.push(node_id);
+            }
+        }
+
         any_active
+    }
+
+    /// Restyle `node_id` at the next resolve, so that a value the tick cannot
+    /// know takes the place of a sample. A generated `::before`/`::after` box
+    /// is styled by its originator's cascade, so that is the one marked.
+    pub(super) fn restyle_animated(&mut self, node_id: RawNodeId) {
+        let Some(node) = self.tree.nodes.get(node_id) else {
+            return;
+        };
+        let target = if node.is_pseudo_element {
+            node.parent
+        } else {
+            Some(node_id)
+        };
+        if let Some(target) = target {
+            self.mark_restyle(target, false);
+        }
     }
 }

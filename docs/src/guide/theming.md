@@ -960,6 +960,11 @@ a running `width` transition, and `width` jumps to its new value. `width 0s`,
 lets it run to the end, as in Chrome. Set a new `width` under one of those and
 the transition is cancelled, so the new value applies at once.
 
+As in CSS, an `!important` declaration wins over an animation of the property:
+the animation runs on, and its other properties still move. A transition wins
+over both, unless an animation has a value for the property: that hides the
+transition, and the `!important` value then shows.
+
 A length and a percentage interpolate with each other (as a `calc()`). A
 keyword against a length does not: `auto`, `max-width: none`, a gap's `normal`
 or a sizing keyword such as `min-content` changes at once, with no transition,

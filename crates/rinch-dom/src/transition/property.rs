@@ -165,7 +165,7 @@ pub(crate) const _ALL_ANIMATABLE: &[TransitionProperty] = &[
 
 impl TransitionProperty {
     /// Map a CSS property name to our enum.
-    pub(super) fn from_css_name(name: &str) -> Option<Self> {
+    pub(crate) fn from_css_name(name: &str) -> Option<Self> {
         Some(match name {
             "all" => Self::All,
             "opacity" => Self::Opacity,
