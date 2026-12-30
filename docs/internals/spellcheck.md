@@ -401,8 +401,13 @@ puts a native unit test on the web's path):
   `EditorHandle::install_plugin(.., keep = true)`, which uses the new
   `EditorState::reconfigure` (ProseMirror's: every installed plugin keeps its
   state, so the undo history survives; `add_plugin` still rebuilds). A press
-  or an edit before that is remembered (`Driver::interacted`) and checks the
-  editor once the plugin is in.
+  or an edit is remembered whether or not the editor could be checked then
+  (`spell_touched` sets `Driver::interacted` and listens to the
+  configuration), and `spell_activate` checks the editor once it can be: the
+  plugin is in, a checker is back after there was none, or
+  `refresh_spellcheck` finds the attribute or read-only gone (#3068). The
+  plugin's own `activated` is not enough for that: it is set only when there
+  is a session.
 - **Slices, not a thread.** `spawn` runs inline on wasm, so `spell_check`
   does not call it there: `spell_start_slices` takes the dirty textblocks
   (`dirty_blocks`, positions and node clones: cheap, no text built) into a
@@ -455,10 +460,7 @@ build an apply alone outlasts the budget, so each slice checks one piece. `spell
 `examples/editor-web` (release, before `wasm-opt`): 5,252,139 bytes on main
 before this, 5,375,913 with the feature, 5,267,767 without.
 
-**Known gap:** no spelling suggestions or "Add to dictionary" in the web
-editor's context menu. rinch-web leaves the browser's own menu on editable
-targets (#812), and that menu knows nothing of rinch's marks. Recorded on
-#2862 for later.
+The context menu over a marked word is "On the web" below.
 
 ### Tests
 
@@ -481,7 +483,8 @@ focus marks nothing, the custom properties, the prop) and
 `crates/rinch-web/tests/it/editor/editor_spellcheck_2862.rs` (in the browser: a
 genuine press marks the words after the press, the computed wavy red
 underline and the custom properties, read-only and the switch clearing,
-`spellcheck="false"`, no dictionaries no slices, a late `configure`, and
+`spellcheck="false"`, no dictionaries no slices, a late `configure`, every
+touched editor checked when a checker becomes ready, the context menu, and
 the slice counts and costs of a long document, printed).
 
 ## The context menu (stage 3)
@@ -519,7 +522,8 @@ its four edit rows as they are.
 (`RinchApp::spell_misspelling_at`, a field's marks while it still shows the
 text they were made for; `EditorHandle::misspelling_at`), ends included. A
 collapsed selection (or one that is exactly the word) becomes the word; any
-other selection the press kept stays, with no spelling. The word, its range and
+other selection the press kept stays, with no spelling (for the editor that rule
+is `EditorHandle::select_misspelling`, which rinch-web calls too). The word, its range and
 its suggestions are `RinchApp::text_spell` (`SpellTarget`), reported by
 `text_edit_state().spelling` (`TextSpelling`) only while the selection is
 still the word and the word still marked (`live_spell_target`). A field's
@@ -528,7 +532,7 @@ spelling costs nothing when no field was ever checked
 
 ### Suggestions without blocking
 
-`new_spell_target` asks the loaded checker (`Session::loaded_checker`, never
+`text_menu::spelling_for`, called by `new_spell_target`, asks the loaded checker (`Session::loaded_checker`, never
 loading on the UI thread) for `menu_suggestions` words through
 `runtime::suggest`: one reusable thread (`rinch-spell-suggest`, apart from the
 `rinch-spellcheck` thread, which may be busy with a whole document), where each
@@ -562,6 +566,51 @@ checker now takes (`SpellMeta::Drop`, a meta-only transaction), and the fields'
 listener does the same through the inbox; the menu also runs
 `spell_words_accepted` itself, so every field's marks go in the same event.
 Only the marked words are asked about, on the loaded checker.
+
+### On the web (#3067)
+
+The browser's menu takes no entries from a page, so over a marked word
+rinch-web shows the desktop's. `rinch::text_menu` (doc-hidden) is the shared
+part, written against `DomDocument`: the rows and their order, the panel and
+its CSS, the highlight's steps, the suggestions' lookup. Each backend keeps
+only its input and its edits.
+
+`crates/rinch-web/src/editor_input/spell_menu.rs` is the web's. `handle_mousedown`, after
+the caret rule and when no live `data-oncontextmenu` claimed the press, calls
+`select_word_for_menu`: the point has to be on one of the word's own boxes (a
+`Range`'s client rects; the nearest caret position alone is the word's end for the
+whole blank rest of its line), and `select_misspelling` selects it. When a word was
+selected, no native menu cycle starts,
+and the `contextmenu` that follows (at the press or the release, by platform)
+is prevented and opens the panel at its point. The panel is built per open in
+the editor's root's body, in a fixed layer over the viewport that keeps the
+page from seeing the pointer, and discarded on close. Keys are taken in the
+`window` capture listener, ahead of the interceptor. `end_context_menu_cycle`
+closes it, so everything that ends a native cycle does (focus moving, a
+composition, an unmount); so do the wheel and a resize.
+
+The menu's nodes are outside an overlay that holds the editor, so
+`event_delegation/outside_press.rs` asks the menu first (`press_beneath`): no
+`Popover` hears of a press on the menu or of one that closes it, as on the desktop,
+and a right press outside the menu is judged by what is beneath it.
+
+**The user's text.** A row acts on the word only while the selection is still
+exactly the word's text (`is_word`: a collaborator's edit elsewhere in the paragraph
+takes the mark away until the next check, not the word).
+Cut and Copy are `execCommand` in the press or key that chose them, which fires the
+event at the capture textarea, so `on_cut` and `on_copy` do the work and Cut deletes
+only inside the browser's own `cut`. Measured with real presses and Enter in Chrome
+159 and Firefox 162, on `http` and `https`: the event fires and the text reaches the
+clipboard. Without a user's press the call answers `false`, no event fires and
+nothing is deleted. Paste uses `rinch_clipboard::read_system_text_async`, which
+reports a refusal, where `paste_text_async` falls back to the page's own buffer. The
+read's answer goes over the word only if it is still there, the editor is mounted and
+takes edits. The formatting is that of the last copy or cut in an editor of the page
+(`clipboard::copied_html_of`), when its text is what was read. The row is greyed when
+the page has no `readText` (an insecure origin). Pictures are not read.
+
+Not covered: the menu key on a marked word and a touch long press (both keep
+what they did).
 
 Changes the app makes itself (on the `PersonalDictionary`, `ignore`, from any
 thread) reach the marks too: the runtime subscribes to the checker's

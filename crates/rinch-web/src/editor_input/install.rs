@@ -79,11 +79,11 @@ pub(super) fn add_target_listener<E: JsCast + 'static>(
 const EDITOR_WEB_CSS: &str =
     "[data-pm-editor] ul > li, [data-pm-editor] ol > li { display: list-item; }";
 
-/// Inject [`EDITOR_WEB_CSS`] into the document head once (idempotent), so the browser
-/// renders native list markers despite the shared stylesheet's desktop `li` flex rule.
-fn ensure_editor_web_styles(doc: &web_sys::Document) {
+/// Inject `css` into the document head once (idempotent), as a `<style>` marked
+/// with the attribute `marker`.
+pub(super) fn ensure_style(doc: &web_sys::Document, marker: &str, css: &str) {
     if doc
-        .query_selector("style[data-rinch-editor-web]")
+        .query_selector(&format!("style[{marker}]"))
         .ok()
         .flatten()
         .is_some()
@@ -93,8 +93,8 @@ fn ensure_editor_web_styles(doc: &web_sys::Document) {
     let Ok(style) = doc.create_element("style") else {
         return;
     };
-    let _ = style.set_attribute("data-rinch-editor-web", "true");
-    style.set_text_content(Some(EDITOR_WEB_CSS));
+    let _ = style.set_attribute(marker, "true");
+    style.set_text_content(Some(css));
     if let Some(head) = doc.head() {
         let _ = head.append_child(&style);
     }
@@ -128,8 +128,9 @@ pub(crate) fn install(browser_doc: &web_sys::Document) {
         return;
     }
 
-    // Patch the one editor default-stylesheet rule that is desktop-specific (see below).
-    ensure_editor_web_styles(browser_doc);
+    // Patch the one editor default-stylesheet rule that is desktop-specific, so
+    // the browser renders native list markers.
+    ensure_style(browser_doc, "data-rinch-editor-web", EDITOR_WEB_CSS);
 
     // The caret is refreshed from the input handlers below, and a remote
     // collaboration delta arrives through none of them: without this a peer
@@ -302,8 +303,13 @@ pub(crate) fn install(browser_doc: &web_sys::Document) {
     // The browser's `contextmenu` for a context press or key (issue #814). Capture
     // phase, so the generic delegation's own `contextmenu` listener sees the same
     // target it always would.
-    add_capture(browser_doc, "contextmenu", |e: web_sys::MouseEvent| {
+    let doc = browser_doc.clone();
+    add_capture(browser_doc, "contextmenu", move |e: web_sys::MouseEvent| {
         let _root = crate::mark_event_root(&e);
+        if spell_menu::handle_contextmenu(&e, &doc) {
+            e.prevent_default();
+            return;
+        }
         handle_contextmenu(&e);
     });
     // Focus moving to any other element ends a menu cycle: whatever the menu was, it
@@ -324,6 +330,10 @@ pub(crate) fn install(browser_doc: &web_sys::Document) {
             super::tab_stop::hand_container_focus_to_editor(&el);
         }
     });
+    // The menu over a misspelled word was placed against the old viewport.
+    if let Some(window) = browser_doc.default_view() {
+        add_capture_on(&window, "resize", |_: web_sys::Event| spell_menu::close());
+    }
     // Undo / Redo chosen from the browser's own menu while the editor holds focus.
     add_capture(browser_doc, "beforeinput", |e: web_sys::InputEvent| {
         on_foreign_history_input(&e);

@@ -436,6 +436,8 @@ the editor outside the selection: the editor parks nothing there, so that the
 browser's own link or image menu can open, and a link or an image is not an editing
 context, so the flag takes that menu away as it does on any other link or image.
 What the menu's items do is described in [the editor guide](contenteditable.md).
+A right-click on a word rinch's spellchecker marked is the one exception: it
+opens [rinch's own menu](spellcheck.md#on-the-web), with the word's suggestions.
 
 ## Building
 
@@ -646,8 +648,8 @@ action buttons need rinch's service worker, a file you serve beside
 
 **Spellcheck.** Text fields are checked by the browser. The rich-text
 `Editor` is checked by rinch, in slices on the page's thread, but only with
-dictionaries the app supplies; with none it is not checked. Its context menu
-has no spelling suggestions yet. See [Spellcheck](spellcheck.md#on-the-web).
+dictionaries the app supplies; with none it is not checked. A right-click on a
+marked word opens rinch's menu, with its suggestions. See [Spellcheck](spellcheck.md#on-the-web).
 
 ## What Doesn't (Yet)
 

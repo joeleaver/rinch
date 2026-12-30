@@ -35,7 +35,7 @@ mod auto_scroll;
 mod checkable;
 mod click;
 mod click_listeners;
-mod clipboard;
+pub(crate) mod clipboard;
 mod context_menu;
 mod dblclick;
 mod file_drop;

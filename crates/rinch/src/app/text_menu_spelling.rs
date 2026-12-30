@@ -9,14 +9,7 @@ impl RinchApp {
     /// [`TextEditState::spelling`]: the misspelled word the last context
     /// gesture selected, while it is still the selection and still marked.
     pub(super) fn live_spelling(&self) -> Option<TextSpelling> {
-        let t = self.live_spell_target()?;
-        Some(TextSpelling {
-            word: t.word.clone(),
-            suggestions: t.suggestions.clone(),
-            suggestions_pending: t.pending,
-            can_add_to_dictionary: t.add,
-            show_no_suggestions: t.no_row,
-        })
+        self.live_spell_target().map(|t| t.spelling.clone())
     }
 
     pub(super) fn live_spell_target(&self) -> Option<&SpellTarget> {
@@ -33,21 +26,15 @@ impl RinchApp {
                     return None;
                 }
                 let text = state.document.to_text();
-                (text.get(t.range.clone()) == Some(t.word.as_str())
+                (text.get(t.range.clone()) == Some(t.spelling.word.as_str())
                     && self.spell_misspelling_at(id, t.range.start, &text) == Some(t.range.clone()))
                 .then_some(t)
             }
             #[cfg(feature = "windowing")]
             FocusTarget::Editor(container) => {
                 let handle = crate::editor::editor_for_doc(self.doc_key(), container)?;
-                let selection = handle.selection();
-                let m = handle.misspelling_at(rinch_editor_core::Pos(t.range.start))?;
-                (selection.from().0 == t.range.start
-                    && selection.to().0 == t.range.end
-                    && m.from.0 == t.range.start
-                    && m.to.0 == t.range.end
-                    && m.word == t.word)
-                    .then_some(t)
+                let m = handle.selected_misspelling()?;
+                ((m.from.0..m.to.0) == t.range && m.word == t.spelling.word).then_some(t)
             }
             _ => None,
         }
@@ -91,67 +78,36 @@ impl RinchApp {
         let Some(handle) = crate::editor::editor_for_doc(self.doc_key(), container) else {
             return;
         };
-        let Some(m) = handle.misspelling_at(pos) else {
+        let Some(m) = handle.select_misspelling(pos) else {
             return;
         };
-        let selection = handle.selection();
-        if !selection.is_empty() && (selection.from(), selection.to()) != (m.from, m.to) {
-            return;
-        }
-        handle.set_selection(rinch_editor_core::Selection::text(m.from, m.to));
         self.text_spell =
             self.new_spell_target(FocusTarget::Editor(container), m.from.0..m.to.0, m.word);
     }
 
-    /// The word's menu entry, its suggestions asked for. They are computed on
-    /// the one suggestion thread ([`rinch_spell::runtime::suggest`], which
-    /// drops a request a newer one supersedes, so repeated presses never pile
-    /// up), and the press waits up to
-    /// [`menu_suggest_wait_ms`](rinch_spell::runtime::SpellcheckConfig::menu_suggest_wait_ms)
-    /// for them; later ones arrive through the app's inbox
-    /// ([`Self::text_spell_arrived`]). Under inline jobs (tests, wasm) they are
-    /// computed here.
+    /// The word's menu entry, its suggestions asked for
+    /// ([`spelling_for`](crate::text_menu::spelling_for)); ones the press does
+    /// not wait for arrive through the app's inbox
+    /// ([`Self::text_spell_arrived`]).
     pub(super) fn new_spell_target(
         &mut self,
         target: FocusTarget,
         range: std::ops::Range<usize>,
         word: String,
     ) -> Option<SpellTarget> {
-        let session = rinch_spell::runtime::session()?;
-        self.text_spell_requests += 1;
-        let request = self.text_spell_requests;
-        let max = session.menu_suggestions();
-        let checker = session.loaded_checker().filter(|_| max > 0);
-        let (suggestions, pending) = match checker {
-            None => (Vec::new(), false),
-            Some(checker) => {
-                let (tx, rx) = std::sync::mpsc::channel();
-                let sender = self.app_work_sender();
-                rinch_spell::runtime::suggest(checker, word.clone(), max, move |found| {
-                    // Inline, the receiver below takes it and the inbox copy
-                    // finds the target no longer pending.
-                    let _ = tx.send(found.clone());
-                    sender.send(move |app| app.text_spell_arrived(request, found));
-                });
-                let wait =
-                    std::time::Duration::from_millis(u64::from(session.menu_suggest_wait_ms()));
-                match rx.recv_timeout(wait) {
-                    Ok(found) => (found, false),
-                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => (Vec::new(), true),
-                    // Superseded unrun (another window's press): none.
-                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => (Vec::new(), false),
-                }
-            }
-        };
+        let request = self.text_spell_requests + 1;
+        let sender = self.app_work_sender();
+        // Suggestions the press waited for reach the inbox too, and find the
+        // target no longer pending.
+        let spelling = crate::text_menu::spelling_for(word, move |found| {
+            sender.send(move |app| app.text_spell_arrived(request, found));
+        })?;
+        self.text_spell_requests = request;
         Some(SpellTarget {
             target,
             range,
-            word,
-            suggestions,
-            pending,
             request,
-            add: session.menu_add_to_dictionary(),
-            no_row: session.menu_no_suggestions_row(),
+            spelling,
         })
     }
 
@@ -161,11 +117,11 @@ impl RinchApp {
         let Some(t) = self.text_spell.as_mut() else {
             return;
         };
-        if t.request != request || !t.pending {
+        if t.request != request || !t.spelling.suggestions_pending {
             return;
         }
-        t.suggestions = found;
-        t.pending = false;
+        t.spelling.suggestions = found;
+        t.spelling.suggestions_pending = false;
         if let Some(open) = &self.open_text_menu
             && open.spell_request == Some(request)
         {
@@ -197,7 +153,7 @@ impl RinchApp {
         let Some(t) = self.live_spell_target() else {
             return Vec::new();
         };
-        let Some(replacement) = t.suggestions.get(index).cloned() else {
+        let Some(replacement) = t.spelling.suggestions.get(index).cloned() else {
             return Vec::new();
         };
         let target = t.target;
@@ -225,8 +181,8 @@ impl RinchApp {
     pub(super) fn add_misspelling_to_dictionary(&mut self) -> Vec<AppAction> {
         let Some(word) = self
             .live_spell_target()
-            .filter(|t| t.add)
-            .map(|t| t.word.clone())
+            .filter(|t| t.spelling.can_add_to_dictionary)
+            .map(|t| t.spelling.word.clone())
         else {
             return Vec::new();
         };

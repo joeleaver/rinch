@@ -1096,7 +1096,8 @@ register_focus_target(
 all menu** (#813) — an `<input>` of a text-like type, a `<textarea>`, or the
 rich-text `Editor`; not a checkbox, a plain focusable node or a render surface.
 It is a runtime-built DOM overlay in the `<select>` popup's shape
-(`app/text_menu_panel.rs`): body-portal nodes, a dismiss-stack entry pushed at
+(`app/text_menu_panel.rs`; the panel itself is `text_menu.rs`, shared with
+rinch-web's menu over a misspelled word): body-portal nodes, a dismiss-stack entry pushed at
 *open* and released on close, closed by any outside press (swallowed), a wheel,
 a window blur, a focus move, or the field leaving the document (checked on
 every event). A live `data-oncontextmenu` on the field or an ancestor wins and
@@ -1631,7 +1632,7 @@ page has taken it, and Chrome runs no default for it.
 
 | Listener | Order |
 |---|---|
-| `window`, capture (`ensure_window_key_capture`) | A surface's raw input handler (`rinch::raw_input::web::route_key`, #3893; an exclusive key is `preventDefault`ed and stopped, its release too), the menu bar's chords (`menu_bar::dispatch_menu_chord`), then Escape ending an element drag (`preventDefault` only, so every later rinch listener backs off), then the interceptor. |
+| `window`, capture (`ensure_window_key_capture`) | The editor's open menu over a misspelled word (`editor_input/spell_menu.rs`, #3067: every key is its, taken and stopped), a surface's raw input handler (`rinch::raw_input::web::route_key`, #3893; an exclusive key is `preventDefault`ed and stopped, its release too), the menu bar's chords (`menu_bar::dispatch_menu_chord`), then Escape ending an element drag (`preventDefault` only, so every later rinch listener backs off), then the interceptor. |
 | `document`, capture (`editor_input`, only for a key on the capture textarea) | A node view's `on_key`, the editor's `on_key`, then the key entries, the dismiss stack and the app-wide listeners (`offer_popup_and_app_keys`, which marks the event so they are not asked twice), then the keymap. |
 | `document`, bubble (`install_key_delegation`) | The element's `onkeydown` and its ancestors', the key entries (a focused surface inside an open menu's panel just before the menu's) and the dismiss stack, a focused surface not asked yet, the app-wide listeners, then the Tab trap, activation and `onsubmit`. |
 
@@ -1639,8 +1640,8 @@ An open menu's entry is also offered a key whose target is in another root of th
 page (`shares_keyboard` in `dismiss.rs`), and runs as its own root's code. The
 other entries and the dismiss stack, so Escape, stay the target's root's.
 
-The web has no step 1 popups: the browser's own `<select>` list and context
-menu take their keys before the page. A page's `window` capture listener added
+The web's one step 1 popup is that menu: the browser's own `<select>` list and
+context menu take their keys before the page. A page's `window` capture listener added
 before the first root mounted runs ahead of rinch's and can `preventDefault` a
 key away from all of it, menu chords included. One added later runs after the
 interceptor, since listeners on one node run in the order they were added.

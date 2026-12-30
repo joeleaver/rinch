@@ -89,6 +89,15 @@ pub(crate) fn handle_of(id: NodeId) -> Option<NodeHandle> {
     })
 }
 
+/// The document of the mounted root whose key is `doc_key`.
+pub(crate) fn web_doc(doc_key: u64) -> Option<Rc<RefCell<WebDocument>>> {
+    MOUNTED_ROOTS.with(|m| {
+        let m = m.try_borrow().ok()?;
+        let root = m.values().find(|r| r.doc_key == doc_key)?;
+        Some(Rc::clone(&root.web_doc))
+    })
+}
+
 /// Mark the document of the root `event` belongs to as the dispatching one
 /// until the guard drops (#2811), so the handlers it runs, and the slots it
 /// reads, are that root's: what a root's handler installs in a

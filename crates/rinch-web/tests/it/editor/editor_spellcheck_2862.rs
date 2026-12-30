@@ -11,9 +11,11 @@
 //! is never a press that rinch did not see. The spellcheck configuration is
 //! per thread, so each test installs the one it needs.
 
+mod menu;
+
 use crate::page_frame::page_test;
 use rinch::spellcheck::{HunspellChecker, SpellcheckConfig, configure};
-use rinch_core::dom::RenderScope;
+use rinch_core::dom::{NodeHandle, RenderScope};
 use rinch_core::element::ThemeProviderProps;
 use rinch_web::{EditorHandle, RootHandle, create_editor};
 use wasm_bindgen::JsCast;
@@ -58,6 +60,19 @@ impl Drop for Fx {
 /// An editor holding `html` in a fresh host (`wrapper_attr` on a `<div>`
 /// around the editor).
 fn mount(html: &str, wrapper_attr: Option<(&str, &str)>) -> Fx {
+    let wrapper_attr = wrapper_attr.map(|(k, v)| (k.to_string(), v.to_string()));
+    mount_in(html, move |scope, editor| {
+        let wrapper = scope.create_element("div");
+        if let Some((k, v)) = &wrapper_attr {
+            wrapper.set_attribute(k, v);
+        }
+        wrapper.append_child(&editor);
+        wrapper
+    })
+}
+
+/// An editor holding `html` in a fresh host, inside what `wrap` makes for it.
+fn mount_in(html: &str, wrap: impl Fn(&mut RenderScope, NodeHandle) -> NodeHandle + 'static) -> Fx {
     let host = document().create_element("div").unwrap();
     host.set_attribute(
         "style",
@@ -68,17 +83,12 @@ fn mount(html: &str, wrapper_attr: Option<(&str, &str)>) -> Fx {
     let handle = create_editor();
     assert!(handle.load_html(html));
     let mounted = handle.clone();
-    let wrapper_attr = wrapper_attr.map(|(k, v)| (k.to_string(), v.to_string()));
     let root = rinch_web::mount_into(
         &host,
         ThemeProviderProps::default(),
         move |scope: &mut RenderScope| {
-            let wrapper = scope.create_element("div");
-            if let Some((k, v)) = &wrapper_attr {
-                wrapper.set_attribute(k, v);
-            }
-            wrapper.append_child(&mounted.mount(scope));
-            wrapper
+            let editor = mounted.mount(scope);
+            wrap(scope, editor)
         },
     );
     Fx {
@@ -311,4 +321,36 @@ async fn a_long_document_is_checked_in_slices() {
         stats.total_us / u64::from(stats.slices.max(1))
     );
     assert!(stats.slices > 10, "{stats:?}");
+}
+
+/// #3068: a checker that becomes ready checks every editor the user had
+/// touched while there was none, in whichever root, and no other. The editors
+/// were made while there was one, so each has the spellchecker and only the
+/// touch came too early.
+#[page_test]
+async fn a_checker_that_becomes_ready_checks_every_touched_editor() {
+    configure(with_dictionaries());
+    let (a, b) = (mount("<p>helo wrld</p>", None), mount("<p>a cta</p>", None));
+    let untouched = mount("<p>the helo</p>", None);
+    let gone = mount("<p>helo</p>", None);
+
+    configure(SpellcheckConfig::new().debounce_ms(0));
+    a.press();
+    b.press();
+    gone.press();
+    gone._root.unmount();
+    drop(gone);
+    sleep(50).await;
+    assert!(a.marked().is_empty() && b.marked().is_empty());
+
+    configure(with_dictionaries());
+    assert_eq!(a.marked_when(&["helo", "wrld"]).await, ["helo", "wrld"]);
+    assert_eq!(b.marked_when(&["cta"]).await, ["cta"]);
+
+    // Another language in its place: both are checked again, by it.
+    let other = HunspellChecker::from_bytes("xx_TEST", AFF, b"2\nhelo\ncta\n").unwrap();
+    configure(SpellcheckConfig::new().checker(other).debounce_ms(0));
+    assert_eq!(a.marked_when(&["wrld"]).await, ["wrld"]);
+    assert_eq!(b.marked_when(&["a"]).await, ["a"]);
+    assert!(untouched.marked().is_empty(), "nobody touched it");
 }

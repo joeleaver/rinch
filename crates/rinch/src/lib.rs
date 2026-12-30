@@ -239,6 +239,8 @@ mod startup_pages;
 mod system_font_watch;
 #[cfg(any(feature = "windowing", feature = "android", feature = "embed"))]
 pub use reduced_motion::{prefers_reduced_motion, set_reduced_motion};
+#[doc(hidden)]
+pub mod text_menu;
 /// Text rasterization: the app's choice ([`App::text_rasterization`](app_builder::App::text_rasterization))
 /// and the OS's text settings it follows (#2286).
 #[cfg(any(feature = "windowing", feature = "android", feature = "embed"))]
