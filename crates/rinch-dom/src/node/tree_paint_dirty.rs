@@ -107,9 +107,13 @@ impl NodeTree {
             // A box that only moved, or faded, keeps its subtree's reach
             // (#2222): its size, ink, filter, scroll offset, clip and which
             // boxes it contains are what of its own the reach reads beyond
-            // its subtree. The ink is one number a side for all it draws, and
-            // one part can hide another's change, so the kept reach is made
-            // to hold it. A change under it drops the reach below. A
+            // its subtree. The ink is one number a side: the largest of what
+            // the box draws, plus its filter's spread. A part that grows
+            // under the largest leaves it as it was, so the kept reach is
+            // made to hold it, and then every part of it, as the walk would
+            // measure them (but for lines less than a CSS pixel past the
+            // box, which are no ink). A change under it drops the reach
+            // below. A
             // whole-document restyle (`layout` false) drops it. Text keeps
             // none: its lines and its parent's style are in no field here.
             // Compared as bits: the cheapest way, once for every moved row.

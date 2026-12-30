@@ -7,8 +7,9 @@ use super::{Node, RawNodeId};
 #[derive(Clone, Debug, Default)]
 pub struct PaintedState {
     /// How far the node's **own** ink reached past its border box, in CSS px:
-    /// `[left, top, right, bottom]` — outset `box-shadow` and `outline`. Its
-    /// descendants carry their own.
+    /// `[left, top, right, bottom]` — the largest of its shadows, `outline`,
+    /// text stroke and inline content, plus the spread of its `filter`
+    /// (`paint::ink_outsets_in`). Its descendants carry their own.
     pub ink: [f32; 4],
     /// The node's own transform, with its origin resolved against the box it
     /// was painted in. `None` for the identity.

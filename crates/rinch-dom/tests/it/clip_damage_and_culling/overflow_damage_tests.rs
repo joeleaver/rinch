@@ -300,7 +300,8 @@ fn an_absolute_box_in_a_span_that_leaves_its_line_is_cleared() {
 /// holds it, frames later, repaints the shadow too. In a run of text beside a
 /// block, an anonymous box is between the two. So does a text that gains its
 /// parent's `text-shadow`: a flex item, and a run in a `display: contents` box.
-/// So do its lines, and a shadow that shrinks with the text is cleared.
+/// So do its lines, and a shadow that shrinks with the text is cleared. So does
+/// text that moves in its box, by its shadow and the box's `filter` together.
 #[test]
 fn a_shadow_gained_in_place_fades_with_the_box_around_it() {
     let block = "<div style='width: 60px; height: 9px'></div>";
@@ -346,6 +347,14 @@ fn a_shadow_gained_in_place_fades_with_the_box_around_it() {
              <div id='c' style='display: contents'>abc def</div></div>"
                 .into(),
             &[("text-shadow", "3em 2em 0 red"), ("font-size", "10px")],
+        ),
+        (
+            "a label with a shadow and a filter, moved in its box",
+            "<div id='c' style='width: 60px; height: 48px; box-sizing: border-box; \
+             line-height: 14px; filter: drop-shadow(30px 0 0 blue); \
+             text-shadow: 30px 0 0 red'>abc</div>"
+                .into(),
+            &[("padding-left", "34px")],
         ),
     ] {
         let mut screen = Screen::new(1.25);
