@@ -53,11 +53,14 @@ pub struct PaintedState {
     /// kept only while it holds.
     pub scroll: (f64, f64),
     /// What its subtree painted, as `paint::layer_bounds::measure_subtree_reach`
-    /// measured it right after the paint (#2222). `None` when not measured,
-    /// or dropped since: by a change to a node under it, by a new size, scroll
-    /// offset or clip of its own, or by a whole-document restyle. A box that
-    /// only moved keeps it, which is what lets a reflow that shifts a long
-    /// list damage each moved row without walking its subtree.
+    /// measured it right after the paint (#2222). It is about **that paint**,
+    /// and only the consume of one writes it. `None` when not measured, or
+    /// not known to hold of the newest paint: a node under it changed, or its
+    /// own size, scroll offset, ink or clip, or the whole document was
+    /// restyled. A box that only moved keeps it, which is what lets a reflow
+    /// that shifts a long list damage each moved row without walking its
+    /// subtree. What the subtree reaches *now* is asked of
+    /// [`Node::kept_reach`].
     pub subtree_reach: Option<SubtreeReach>,
     /// What [`Self::subtree_reach`] does not say of the subtree, which a
     /// change that composites all of it has to know (#1395).
@@ -100,6 +103,16 @@ impl PaintedEffects {
             return None;
         }
         Self::of_composited(node)
+    }
+
+    /// Whether the filter spreads what the subtree draws by another amount.
+    #[inline(never)]
+    pub(super) fn spread_changed(old: Option<&Self>, new: Option<&Self>) -> bool {
+        let spread = |e: Option<&Self>| {
+            e.map(|e| crate::paint::filter::list_outsets(&e.filter))
+                .unwrap_or_default()
+        };
+        spread(old) != spread(new)
     }
 
     /// [`Self::of`] a box that has an effect or a scroll offset.
@@ -148,13 +161,49 @@ pub enum SubtreeReach {
     Escapes,
 }
 
-impl PaintedState {
-    /// The rect and snap gain of [`SubtreeReach::Within`], where they are all
-    /// the subtree draws: nothing in it is drawn apart.
-    pub(crate) fn whole_reach(&self) -> Option<([f32; 4], [f32; 2])> {
-        match self.subtree_reach {
-            Some(SubtreeReach::Within { rect, snap_gain })
-                if self.reach_apart == ReachApart::Nothing =>
+impl SubtreeReach {
+    /// Grow the reach to hold `ink` round a box of `size`: what a box that
+    /// changed in place draws of its own is measured anew, never taken from
+    /// the record.
+    #[inline(never)]
+    pub(super) fn hold_ink(&mut self, ink: [f32; 4], (w, h): (f32, f32)) {
+        let Self::Within { rect, snap_gain } = self else {
+            return;
+        };
+        let grown = [
+            rect[0].min(-ink[0]),
+            rect[1].min(-ink[1]),
+            rect[2].max(w + ink[2]),
+            rect[3].max(h + ink[3]),
+        ];
+        if grown != *rect {
+            *rect = grown;
+            // The new edges are on no device grid.
+            *snap_gain = snap_gain.map(|g| g.max(1.0));
+        }
+    }
+}
+
+impl Node {
+    /// What the last paint recorded of the subtree, as an answer to what it
+    /// reaches **now**: for a caller that knows nothing under the box changed
+    /// since. `None` for a text node, which draws with its parent's shadow and
+    /// stroke and has nothing under it: it is measured each time it is asked.
+    /// What the node drew *then* is [`PaintedState::subtree_reach`].
+    #[inline]
+    pub(crate) fn kept_reach(&self) -> Option<&SubtreeReach> {
+        if self.is_text() {
+            return None;
+        }
+        self.painted.as_ref()?.subtree_reach.as_ref()
+    }
+
+    /// The rect and snap gain of [`Self::kept_reach`], where they are all the
+    /// subtree draws: nothing in it is drawn apart.
+    pub(crate) fn whole_kept_reach(&self) -> Option<([f32; 4], [f32; 2])> {
+        match *self.kept_reach()? {
+            SubtreeReach::Within { rect, snap_gain }
+                if self.painted.as_ref()?.reach_apart == ReachApart::Nothing =>
             {
                 Some((rect, snap_gain))
             }

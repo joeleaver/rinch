@@ -295,10 +295,10 @@ impl Walk<'_> {
         if self.measuring
             && !is_root
             && let Some(painted) = node.painted.as_ref()
-            && let Some(reach) = painted.subtree_reach
+            && let Some(reach) = node.kept_reach()
         {
             self.note_apart_below(painted.reach_apart);
-            return match reach {
+            return match *reach {
                 crate::node::SubtreeReach::Within { rect, snap_gain } => {
                     // Unsnapped, as this walk measures (#2368), its own
                     // snapped self left to the reach this one records; its
@@ -319,7 +319,7 @@ impl Walk<'_> {
         // Before that paint is consumed, the same of one nothing has touched.
         if let Some(dirty) = self.untouched
             && !is_root
-            && let Some((rect, snap_gain)) = node.painted.as_ref().and_then(|p| p.whole_reach())
+            && let Some((rect, snap_gain)) = node.whole_kept_reach()
             && dirty.untouched(node_id)
         {
             let reach = placed_subtree_reach(rect, snap_gain, self.scale, x, y);

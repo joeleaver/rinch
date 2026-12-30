@@ -111,28 +111,28 @@ impl RinchDocument {
 
     /// `node_id`'s `text-shadow` or text fill and stroke changed, and other
     /// nodes draw with them: its text children, which have no style of their
-    /// own (a leaf in a flex box), the root that lays their lines out, and
-    /// the anonymous boxes it is the container of, which inherit them. What
-    /// the last paint recorded of those no longer holds, nor does its own
-    /// record, and the boxes are drawn anew (#3955).
+    /// own (a leaf in a flex box), or the root that lays their lines out, and
+    /// the anonymous boxes it is the container of, which inherit them. Each
+    /// is drawn anew, so each is paint-dirty (#3955).
     ///
     /// Not its element children: one that inherits the change is restyled
     /// itself, and comes here itself.
     pub(crate) fn note_text_ink_change(&mut self, node_id: RawNodeId) {
         self.inherit_to_run_boxes(node_id);
-        self.tree.forget_subtree_reach(node_id);
         let node = &self.tree.nodes[node_id];
         let mut boxes = node.run_boxes.clone();
-        for child in node.children.clone() {
+        for &child in &node.children {
             if let Some(text) = self.tree.nodes.get_live(child).filter(|c| c.is_text()) {
-                boxes.extend(text.ifc_root.filter(|&root| root != node_id));
-                self.tree.forget_subtree_reach(child);
+                match text.ifc_root {
+                    Some(root) if root == node_id => {}
+                    Some(root) => boxes.push(root),
+                    None => self.tree.damage.paint_dirty_nodes.push(child),
+                }
             }
         }
         boxes.sort_unstable();
         boxes.dedup();
         for b in boxes {
-            self.tree.forget_subtree_reach(b);
             self.mark_restyled_for_paint(b);
         }
     }

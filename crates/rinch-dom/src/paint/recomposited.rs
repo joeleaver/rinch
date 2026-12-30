@@ -40,7 +40,8 @@ impl<'a> DirtyAncestors<'a> {
     }
 
     /// Whether neither `id` nor anything under it changed since the last
-    /// paint: what that recorded of its subtree still stands.
+    /// paint: what that recorded of its subtree still stands. Every push to
+    /// the paint-dirty list unsettles it, whatever it was for.
     pub(super) fn untouched(&self, id: RawNodeId) -> bool {
         self.dirty
             .get_or_init(|| {
@@ -95,7 +96,7 @@ pub(super) fn measure_group(
     let filtered =
         painted.is_some_and(|p| p.filter_reach > 0.0) || node.computed_style.has_raster_filter();
     if let Some(p) = painted
-        && let Some((rect, snap_gain)) = p.whole_reach()
+        && let Some((rect, snap_gain)) = node.whole_kept_reach()
         && contained == contains
         && !clip_changed
         && !filtered
