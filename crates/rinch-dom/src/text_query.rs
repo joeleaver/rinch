@@ -11,12 +11,13 @@ use rinch_core::dom::CaretAffinity;
 
 mod caret;
 mod dom_cursor;
+mod edge_caret;
 mod hit;
 mod inline;
 mod lines;
 mod selection;
+mod selection_pieces;
 
-pub(crate) use caret::edge_caret;
 pub use caret::{
     caret_box_for_offset_with_affinity, caret_extent_for_offset_layout, caret_position_for_offset,
     caret_position_for_offset_layout, caret_position_for_offset_layout_with_affinity,
@@ -24,6 +25,7 @@ pub use caret::{
     glyph_bounds_for_offset_layout, inline_box_caret,
 };
 pub use dom_cursor::{dom_cursor_to_ifc_offset, ifc_offset_to_dom_cursor};
+pub(crate) use edge_caret::edge_caret;
 pub use hit::{
     byte_offset_from_position, cluster_range_at_point, glyph_cluster_at_point,
     grapheme_offset_from_position, inline_box_at_point, snap_to_grapheme_boundary,

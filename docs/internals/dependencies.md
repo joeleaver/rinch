@@ -1357,7 +1357,7 @@ passed with the defaults, 6,412 with all features, `tests/deep_nesting_stack.rs`
 
 **Carried since the parley 0.12 upgrade.** The workspace depends on `parley` from
 https://github.com/joeleaver/parley-fork, pinned by rev
-(`9d5adac99b4051170319da3af4d5cca1345813d1`, fork branch `rinch-3870`, item 35, on
+(`23a2e917015fa907de9f5fa8cd9392ffe90f9ef0`, fork branch `rinch-3870`, item 35, on
 `rinch-patch` at `350b78f6`).
 `rinch-patch` has fork PRs joeleaver/parley-fork#6 and #8 (items 7 and 8), #7 (item 9), #9 (item
 10), #10 (items 11 and 12), #12 (`BreakLines::line_indent`, #2628), #13 (items 14 and 15), #14
@@ -1745,7 +1745,7 @@ commit here; a parley bump rebases these commits onto the new tag. Nothing is fi
     (`line_edge_caret`), as Blink does: Chrome 158 draws `abc`'s offset 0 in an rtl paragraph at
     the line's right and offset 3 at its left, where parley used the run's own edges (the `a`'s
     left, the `c`'s right). `Cursor::from_point`, and rinch's own hit test by line
-    (`text_query::caret_on_line`) through the public `line_edge_hit`, map a point on the outer
+    (`text_query::caret_on_line`) through the public `position_at_cluster`, map a point on the outer
     half of the cluster at either visual end of a line, or past it, beside such a cluster to that
     position (Chrome 158's `caretRangeFromPoint` left of that `abc` is 3, on the `c`'s right half
     0). Where the levels agree nothing changes. Mid-line bidi boundaries are as they were. Pinned
@@ -2051,12 +2051,14 @@ commit here; a parley bump rebases these commits onto the new tag. Nothing is fi
       and 16px `0.525` are now 1/64 px under, and 16px `0.49375` under `none` is exact.
     Pinned by the fork's `unadjusted_text_is_shaped_at_chromes_drawn_size` and
     `metrics_are_read_at_the_effective_size`, and rinch's `font_sizes_chrome_3860_tests.rs`.
-35. **An inline element's edge boxes stand at its physical sides** (`005bf263`, `9d5adac9`,
+35. **An inline element's edge boxes stand at its physical sides** (`005bf263` to `23a2e917`,
     `parley/src/inline_edges.rs`, `layout/line_break.rs`; fork branch `rinch-3870`, rinch #3870).
     rinch pushes an inline element's margin, border and padding as inline boxes, and item 7 made
     each a neutral: in a right-to-left paragraph the end edge of `a<span padded>b</span>` went to
     the far side of the Latin run. `TreeBuilder::set_inline_edges` names, per element, what it
-    holds (`InlineEdges`: its text and its boxes) and which two boxes are its left and right edge.
+    holds (`InlineEdges`: its text and its boxes), its direction (`is_rtl`) and which two boxes are
+    its left and right edge; a box number the layout does not have is no edge, and elements out of
+    document order are put in it.
     Those take no part in the bidi analysis (the text resolves as if they were not there), and
     `reorder_with_edges` places them after a line is reordered. The rule, measured in Chrome 159:
     - the left edge stands left of the element's **leftmost item on the line**, the right edge
@@ -2071,14 +2073,25 @@ commit here; a parley bump rebases these commits onto the new tag. Nothing is fi
       box) inside another is held at that level too; rinch pushes one only where its strut is not
       its parent's (#1463), so `x<span>אבג<b></b></span>y` still differs from Chrome;
     - L1 (item 8) looks past edges, and collapsible spaces that hang at the line's end are not
-      content; kept ones (`keeps_trailing_spaces`) and a forced break are.
+      content, and hang past an end edge pushed after them; kept ones (`keeps_trailing_spaces`) are;
+    - the forced break that ends a line is content, so an element holding it reaches to the line's
+      end, but the break itself is outside every edge, at that end (`split_break`): an edge after a
+      break is on the break's line only.
+
+    **The caret beside an edge** stands against the text it belongs to, on that text's line,
+    whatever item ends a line (`Cursor::geometry` and `Cursor::line_index`, from one private
+    `anchor`): it is left of the edges between two characters only where its position is the left
+    one's right side. `Cluster::from_line_x` and `position_at_cluster` are the way back, for a point
+    and for up and down alike: past the text at a line's end, the line's logical end is chosen from
+    half way across the edges there, and where two characters meet, the one whose position is drawn
+    there. rinch's rule for all carets is the module doc of `text_query/edge_caret.rs`.
 
     An edge's `bidi_level` says which way the line runs at that end of its element (the lower of
     the levels on the two sides), for the caret. A run is split at an element's end only where the
     order needs it, and a layout with no edges, or with every level 0 and no right-to-left
     element, keeps no data and takes no extra pass. An atomic inline is still item 7's neutral.
     Pinned by the fork's `tests/test_inline_edges.rs` and rinch's `inline_box_bidi_2542_tests.rs`
-    (93 paragraphs, order against Chrome 159), `inline_outline_edges_3851_tests.rs` (pixels) and
+    (97 paragraphs, order against Chrome 159), `inline_outline_edges_3851_tests.rs` (pixels) and
     `caret_beside_boxes_tests.rs`.
 
 **Hebrew and hyphens** (#2622): the UAX #14 data and rules ICU4X carries allow no break after a

@@ -33,6 +33,7 @@ impl IfcText<'_> {
         self.edges.elements.push(parley::InlineEdges {
             text: len..len,
             boxes: boxes..boxes,
+            is_rtl: !ltr,
             left: None,
             right: None,
             keeps_trailing_spaces: keeps_spaces || self.preserve_all,

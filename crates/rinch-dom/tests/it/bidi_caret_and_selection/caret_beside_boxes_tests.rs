@@ -200,3 +200,97 @@ fn carets_and_hits_beside_a_box_at_an_rtl_paragraphs_edges_issue_2542() {
     let (_, hit) = rinch_dom::text_query::caret_on_line(layout, "abc", 0, 405.0).unwrap();
     assert_eq!(hit, None, "no box side past the box's start");
 }
+
+/// `inner` at 20px on 40px lines, 400px wide.
+fn twenty(dir: &str, inner: &str) -> (RinchDocument, NodeId) {
+    let style = "font-size:20px;line-height:40px;font-kerning:none;width:400px";
+    doc(&format!("{style};direction:{dir}"), inner)
+}
+
+#[track_caller]
+fn near(got: f32, chrome: f32) {
+    assert!((got - chrome).abs() < 0.2, "{got}, Chrome {chrome}");
+}
+
+/// The end padding of an element that holds its line's `<br>` is on that line
+/// alone: the caret before `three` starts the next one, a point there finds it,
+/// and a selection across the break covers all of `three` (#3870).
+#[test]
+fn an_edge_beside_a_forced_break_does_not_claim_the_next_line_issue_3870() {
+    for (html, two_ends) in [
+        (
+            "one <span style='padding-right:13px'>two<br></span>three",
+            76.0,
+        ),
+        // With both paddings, only beside text that runs the other way.
+        (
+            "one <span style='padding:0 13px 0 9px'>two<br></span>three \u{5d0}",
+            85.0,
+        ),
+    ] {
+        let (d, c) = twenty("ltr", html);
+        let three = 8;
+        for a in [CaretAffinity::Downstream, CaretAffinity::Upstream] {
+            assert_eq!(caret(&d, c, three, a), (0.0, 40.0), "{a:?}");
+            // The caret box is as tall as the font, centred in its 40px line.
+            let (x, y, h) = d.query_caret_rect_with_affinity(c.0, three, a).unwrap();
+            assert_eq!((x, y + h / 2.0), (0.0, 60.0), "the caret box, {a:?}");
+        }
+        let il = d.tree.get(c.0).unwrap().text_layout.as_ref().unwrap();
+        let hit = |x, y| rinch_dom::text_query::grapheme_offset_in_inline(il, x, y);
+        assert_eq!(
+            (hit(0.0, 60.0), hit(two_ends, 20.0), hit(300.0, 20.0)),
+            (three, 7, 7)
+        );
+        let rects = d.query_selection_rects(c.0, 4, 13);
+        let below = rects.iter().find(|r| r.1 >= 40.0).expect("line 2 selected");
+        assert_eq!(below.0, 0.0);
+        near(below.2, 49.2);
+    }
+}
+
+/// The caret at the end of a padded element that ends in text against the
+/// paragraph is after its last character, inside the end edge and past it
+/// (#3870): not at the element's start, whose side of the line the end edge is
+/// nearer to. That is where the next letter begins, which is drawn against it
+/// (Chrome 159); the Hebrew letters' widths are the machine's fallback font's.
+#[test]
+fn the_end_of_an_element_of_two_directions_is_after_its_last_letter_issue_3870() {
+    let padded = "<span style='padding:0 13px 0 9px'>";
+    for (dir, html, next) in [
+        ("ltr", format!("a{padded}m \u{5d1}</span>\u{5d2}"), 5..7),
+        ("rtl", format!("\u{5d0}{padded}\u{5d1} m</span>d"), 6..7),
+    ] {
+        let (d, c) = twenty(dir, &html);
+        let span = d.query_selector_all("span")[0];
+        let letter = d.query_selection_rects(c.0, next.start, next.end);
+        let &[(left, _, width, _)] = &letter[..] else {
+            panic!("one letter, one box: {letter:?}")
+        };
+        // It runs against the paragraph: it begins at its right in `ltr`.
+        let begins = if dir == "ltr" { left + width } else { left };
+        for after in [false, true] {
+            let (x, y, _) = d.query_inline_edge_caret(c.0, span.0, true, after).unwrap();
+            near(x, begins);
+            assert_eq!(y, 0.0);
+        }
+    }
+}
+
+/// In a right-to-left paragraph a line of left-to-right text is highlighted
+/// where its letters are, its first letter too, and each of its styles once.
+#[test]
+fn left_to_right_text_in_a_right_to_left_paragraph_is_selected_once_issue_3870() {
+    let (d, c) = twenty("rtl", "abg<span style='color:red'>de</span>");
+    // `a` 11.2 wide, `b` 12.3, `g` 12.3, `d` 12.3, `e` 11.7.
+    for (start, end, x, width) in [
+        (0, 1, 340.3, 11.2),
+        (3, 4, 376.1, 12.3),
+        (0, 5, 340.3, 59.7),
+    ] {
+        let rects = d.query_selection_rects(c.0, start, end);
+        assert_eq!(rects.len(), 1, "{start}..{end}: {rects:?}");
+        near(rects[0].0, x);
+        near(rects[0].2, width);
+    }
+}

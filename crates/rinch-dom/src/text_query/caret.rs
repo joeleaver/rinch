@@ -352,7 +352,7 @@ pub(super) fn caret_x(
 /// on its line) leaves out of order, and its `Cursor` takes the line's end
 /// from its last *item*, which an inline box at the line's edge (an image,
 /// a padded element's edge box) is.
-fn cluster_holding(
+pub(super) fn cluster_holding(
     layout: &parley::layout::Layout<Brush>,
     byte: usize,
 ) -> Option<parley::layout::Cluster<'_, Brush>> {
@@ -371,7 +371,8 @@ fn cluster_holding(
 /// before `byte`'s trailing edge) or the start of the lower one
 /// (`Downstream`, the leading edge of the cluster at `byte`). After a hard
 /// break both are the lower line's start, which Parley already answers
-/// (`None`), as it does anywhere that is not a line boundary.
+/// (`None`), as it does anywhere that is not a line boundary, and beside text
+/// in a right-to-left paragraph, whose line ends are the paragraph's (#2950).
 ///
 /// An inline box has no bytes, so at a line boundary next to one Parley's
 /// caret took the wrong line (#1711, #1903): beside a line that ends with a
@@ -394,10 +395,11 @@ pub(super) fn line_boundary_caret(
     {
         return None;
     }
-    Some(match affinity {
+    let (cluster, trailing) = match affinity {
         CaretAffinity::Upstream => (before, true),
         CaretAffinity::Downstream => (at, false),
-    })
+    };
+    (cluster.run().bidi_level() == cluster.line().base_level()).then_some((cluster, trailing))
 }
 
 /// The x of [`line_boundary_caret`]'s answer: the cluster's left edge
@@ -488,41 +490,4 @@ pub fn inline_box_caret(
         }
     }
     None
-}
-
-/// [`inline_box_caret`] at the start of inline element `element`, or at its
-/// `end`, `ltr` by its own `direction`: beside the edge box that stands there.
-///
-/// An element's edge boxes are on its physical sides (#3870), so where its
-/// text runs against its `direction` its end is at the box of its *start*
-/// edge: a left-to-right link in Hebrew text ends at its left edge, where the
-/// next character typed is drawn. The box's bidi level says which way the
-/// line runs there ([`parley::InlineEdges`]). `None` where that side has no
-/// box on the line.
-pub(crate) fn edge_caret(
-    layout: &parley::layout::Layout<Brush>,
-    element: u64,
-    end: bool,
-    after: bool,
-    ltr: bool,
-) -> Option<(f32, f32, f32)> {
-    let find = |line: &parley::layout::Line<'_, Brush>, end: bool| {
-        let id = crate::ifc::edge_box_id(element, end);
-        line.items().find_map(|item| match item {
-            parley::layout::PositionedLayoutItem::InlineBox(b) if b.id == id => Some(b),
-            _ => None,
-        })
-    };
-    layout.lines().find_map(|line| {
-        let own = find(&line, end)?;
-        let rtl = own.is_rtl();
-        let there = if rtl == ltr { find(&line, !end)? } else { own };
-        let x = if after != rtl {
-            there.x + there.width
-        } else {
-            there.x
-        };
-        let top = crate::ifc::line_top(&line);
-        Some((x, top, crate::ifc::line_bottom(&line) - top))
-    })
 }
