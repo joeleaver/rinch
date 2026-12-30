@@ -135,11 +135,10 @@ impl Component for Highlight {
         // Color style
         if !self.color.is_empty() {
             let c = &self.color;
-            let style = if c.starts_with('#') || c.starts_with("rgb") || c.starts_with("hsl") {
-                format!("--rinch-highlight-color: {}", c)
-            } else {
-                format!("--rinch-highlight-color: var(--rinch-color-{}-2)", c)
-            };
+            let style = format!(
+                "--rinch-highlight-color: {}",
+                crate::color_utils::shade_value(c, 2)
+            );
             container.set_attribute("style", &style);
         }
 

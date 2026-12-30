@@ -66,15 +66,10 @@ impl Component for DropdownMenuItem {
         let color_style = if self.color.is_empty() {
             None
         } else {
-            let c = &self.color;
-            if c.starts_with('#') || c.starts_with("rgb") || c.starts_with("hsl") {
-                Some(format!("--rinch-dropdown-menu-item-color: {}", c))
-            } else {
-                Some(format!(
-                    "--rinch-dropdown-menu-item-color: var(--rinch-color-{}-6)",
-                    c
-                ))
-            }
+            Some(format!(
+                "--rinch-dropdown-menu-item-color: {}",
+                crate::color_utils::fill_value(&self.color)
+            ))
         };
 
         let btn = rinch_macros::rsx! { button { class: "rinch-dropdown-menu__item" } };

@@ -215,11 +215,10 @@ impl Component for Loader {
         // Color style attribute
         if !self.color.is_empty() {
             let c = &self.color;
-            let style = if c.starts_with('#') || c.starts_with("rgb") || c.starts_with("hsl") {
-                format!("--rinch-loader-color: {}", c)
-            } else {
-                format!("--rinch-loader-color: var(--rinch-color-{}-6)", c)
-            };
+            let style = format!(
+                "--rinch-loader-color: {}",
+                crate::color_utils::fill_value(c)
+            );
             container.set_attribute("style", &style);
         }
 
