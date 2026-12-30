@@ -160,10 +160,10 @@ impl RinchApp {
     /// handler — a disabled control mutating application state. Refusing only
     /// the commit would have left the popup opening.
     ///
-    /// The click is still **consumed** by Phase 0.5, deliberately: a browser
-    /// does not dispatch a click on a disabled form control at all, so an
-    /// enclosing card's `data-rid` must not run either. Same rule
-    /// `found_input_focus` follows for a disabled `<input>`.
+    /// The press goes on past Phase 0.5, to blur the field that had the
+    /// keyboard or focus what is around the control. Its click does not: a
+    /// browser dispatches none on a disabled form control, so an enclosing
+    /// card's `data-rid` does not run either (`rinch_dom::click_is_kept_from`).
     pub(super) fn open_select_popup(&mut self, select_id: u64, vp_w: f32, vp_h: f32) {
         let disabled = self
             .doc
@@ -204,6 +204,11 @@ impl RinchApp {
             return;
         }
         let (sx, sy, sw, sh) = rect;
+
+        // The control keeps CSS `:focus` while its list is open, as in Chrome.
+        // If it had the keyboard already (a press on a draggable around it, or
+        // Tab), the move above has just cleared it.
+        doc.borrow_mut().update_focus(Some(select_id));
 
         if !self.select_css_injected {
             doc.borrow_mut().load_css(NATIVE_SELECT_CSS);
@@ -433,12 +438,10 @@ impl RinchApp {
     /// Without this the keyboard route stranded Tab (issue #437, and a
     /// regression that route introduced). `focus_element` sets both
     /// `focus_target` and the DOM `focused_node` to the select; opening the
-    /// popup runs the `Node` teardown, which clears `focused_node`; and the
-    /// plain close leaves `FocusTarget::None` behind while the `Select`
-    /// teardown restores nothing. `handle_tab`'s fallback then found neither
-    /// anchor and restarted at the top of the document. The **mouse** route
-    /// never showed it: its mousedown claim leaves `focused_node` on the
-    /// select, so the ancestor-walk fallback still had something to find.
+    /// popup ran the `Node` teardown, which cleared `focused_node`; and the
+    /// plain close left `FocusTarget::None` behind. `handle_tab`'s fallback
+    /// then found neither anchor and restarted at the top of the document.
+    /// (Opening the list now keeps `focused_node` on the select.)
     pub(super) fn close_select_popup_returning_focus(&mut self) {
         let select_id = self.open_select.as_ref().map(|o| o.select_id);
         self.close_select_popup();

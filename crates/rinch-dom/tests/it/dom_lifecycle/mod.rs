@@ -29,6 +29,7 @@ mod late_child_reissued_id_1490_tests;
 #[cfg(feature = "software-renderer")]
 mod move_out_of_document_tests;
 mod presence_pair_removal_tests;
+mod press_target_tests;
 #[cfg(feature = "software-renderer")]
 mod reinsertion_handle_tests;
 mod stale_layout_history_2144_tests;

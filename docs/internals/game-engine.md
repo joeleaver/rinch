@@ -183,22 +183,36 @@ Pins: `composited_frame/on_presenter_tests.rs`, `paint_gpu_time/tests.rs`,
 `examples/gpu-surface --presenter-thread` with `--stuck` or `--slow`.
 
 **A press on a surface keeps the pointer** (#1502), on desktop and the web: its moves
-and releases go to that surface wherever they are, until the release of the button that
+go to that surface wherever they are, until the release of the button that
 started it (a chord's release ends nothing, #1087). Desktop keeps one capture per pointer
 (`RinchApp::surface_captures`, so two fingers each hold one) and routes only the
-surface's events: DOM hover and the cursor still follow the pointer. A capture whose
+surface's events: DOM hover and the cursor still follow the pointer.
+
+**Every press a surface hears ends exactly once** (#3951), and a surface hears no release
+of a press it did not hear. Desktop records each: the capture, and beside it
+(`surface_chords`) the presses of other buttons made while the pointer was held, on
+whatever surface each was. A release takes the entry of its pointer *and* button and goes
+to that surface (`release_surface_press`, which an open text menu does not keep it from);
+with no entry it is no surface's, focused or not. A chord outlives its capture (left
+down, right down, left up), and left presses after that leave it alone; a press of a
+button already held ends the earlier one first (`end_repeated_surface_press`). The web
+keeps a `HeldPress` per `pointerId`, since the browser sends one down and one up however
+many buttons are pressed; its release names the button that went down. A press whose
 release went missing is ended through the missed-release heal (`release_press_gestures` →
 `release_surface_captures`): a window blur and a platform `PointerCancel` end every
-capture (a `PointerCancel` that names its finger, desktop's for a touch taken away, only
+press (a `PointerCancel` that names its finger, desktop's for a touch taken away, only
 that finger's), a left press only the pressing pointer's (another finger's press proves nothing,
 and two fingers holding a surface is a pinch), and the OS's confirmed "no mouse button
-held" (#381, see `pointer-drag-tooltips.md`) only the mouse's; the surface hears `PointerCancel` or, without
-pointer events, a `MouseUp` at the cursor. A surface that is unregistered or leaves the
-document drops its capture silently (`prune_surface_captures`). Ctrl+wheel on a surface with
+held" (#381, see `pointer-drag-tooltips.md`) only the mouse's;
+the surface hears one `PointerCancel` or, without
+pointer events, a `MouseUp` per button, where that pointer was last (`SurfaceCapture::at`).
+A surface whose node leaves the document while it is registered hears the same; an
+unregistered one (it unmounted) hears nothing (`prune_surface_captures`). Ctrl+wheel on a surface with
 pointer events is a `Pinch`; desktop negates winit's `delta_y` so the direction matches the
 browser's `deltaY` (`wheel_zoom_scale` takes the DOM sign). Pointer ids: desktop mouse `1`,
 tablet tool `2`, fingers above `1 << 32`; the web passes `pointerId` through; Android and
 embed report every pointer as the mouse. Pins: `app/tests/surface_pointer_tests.rs`,
+`app/tests/surface_release_3951_tests.rs`,
 `shell/rinch_runtime/winit_input/pointer_source_tests.rs`, `rinch-web/tests/it/pointer/render_surface_pointer_events.rs`.
 
 **Pointer lock on a surface** (#2092). `RenderSurfaceHandle::request_pointer_lock`

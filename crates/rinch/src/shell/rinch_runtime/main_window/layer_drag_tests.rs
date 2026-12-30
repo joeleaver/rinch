@@ -16,7 +16,13 @@ fn drag(lag: usize) -> (f64, f64) {
     let start = (80.0, 60.0);
     let grab = (16.0, 22.0);
     let mut layer = LayerState::new(Some(start));
-    layer.gesture = Some(Gesture::start(GestureKind::Move, grab, start, (84.0, 84.0)));
+    layer.gesture = Some(Gesture::start(
+        GestureKind::Move,
+        1,
+        grab,
+        start,
+        (84.0, 84.0),
+    ));
     runtime.main.layer = Some(layer);
     let mut origin = start;
     let mut commits = std::collections::VecDeque::new();
@@ -75,6 +81,7 @@ fn a_layer_resize_asks_for_its_size() {
     let mut layer = LayerState::new(Some((100.0, 100.0)));
     layer.gesture = Some(Gesture::start(
         GestureKind::Resize(rinch_platform::ResizeDirection::East),
+        1,
         (84.0, 40.0),
         (100.0, 100.0),
         (84.0, 84.0),

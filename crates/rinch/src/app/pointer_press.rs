@@ -2,6 +2,7 @@
 //! `handle_event_inner`, after its preamble has healed a missed release and
 //! given the press to an open popup or menu.
 
+use super::click_target::ClickAt;
 use super::event_dispatch::EventCx;
 use super::*;
 
@@ -16,14 +17,13 @@ impl RinchApp {
         cx: EventCx,
         actions: &mut Vec<AppAction>,
     ) {
-        let EventCx {
-            vp_w,
-            vp_h,
-            scale_factor,
-            ..
-        } = cx;
+        let EventCx { vp_w, vp_h, .. } = cx;
         // A missed release was already healed at the top of
         // `handle_event`, ahead of the text menu (issue #381).
+
+        // What a click held for the release is on, before any handler of
+        // this press can remove it.
+        self.arm_press_target(x, y);
 
         // Additive: fire data-onmousedown before the resize/drag/scroll/
         // click logic below (which can early-return).
@@ -99,7 +99,7 @@ impl RinchApp {
             && self.try_new_editor_click(
                 x,
                 y,
-                scale_factor,
+                cx.scale_factor,
                 cx.window_size,
                 self.click_count,
                 self.modifier_state(),
@@ -123,28 +123,14 @@ impl RinchApp {
         // still open, which is one on the list's own scrollbar
         // (`handle_open_select_press`): the list keeps the keyboard,
         // and the claim would put `:focus` on its panel.
-        if !self.is_select_open() {
-            self.claim_press_focus(x, y, true);
-        }
-
-        // Check for draggable element — enter pending drag instead of
-        // immediate click handling. An IFC's text is hit as its root,
-        // so the walk starts where the click walk starts, at the text
-        // node under the glyphs (`event_target_at`): an inline
-        // `<span draggable>` or `<a draggable>` in a paragraph is on
-        // the way, as Chrome starts its drag (#2233).
-        let draggable_node = if let Some(doc) = &self.doc {
-            let d = doc.borrow();
-            if let Some(hit_id) = self.shared_hit(&d, x, y) {
-                let from = self.shared_event_target(&d, x, y).unwrap_or(hit_id);
-                Self::find_draggable(&d.tree, from)
-            } else {
-                None
-            }
-        } else {
-            None
-        };
-
+        // Nor for a finger on a draggable, which may still pan or drag: its
+        // focus is settled as it lifts (`click_target.rs`).
+        let touch = crate::render_surface::current_pointer(true).kind
+            == crate::render_surface::SurfacePointerKind::Touch;
+        // Whether the press is on a draggable, asked before the focus moves:
+        // the `onchange` of the field it blurs may rebuild what is under the
+        // pointer, and what is new has no box yet.
+        //
         // Not when the press is on a scrollbar: a board of draggable
         // columns paints its bar over them, and a press on the thumb
         // or the track is the scroller's, as in Chrome.
@@ -152,12 +138,26 @@ impl RinchApp {
         // the pointer. (Chrome starts the draggable's drag as well once
         // the pointer moves, so a slider in a draggable card both slides
         // and drags; rinch gives the press to the slider alone.)
-        if let Some(drag_node_id) = draggable_node.filter(|_| !on_scrollbar && !range_held) {
+        let on_draggable = !on_scrollbar && !range_held && self.draggable_at(x, y).is_some();
+        let focus_waits = touch && on_draggable;
+        if focus_waits {
+            self.press_active(x, y);
+        } else if !self.is_select_open() {
+            self.claim_press_focus(x, y, true);
+        }
+
+        // On a draggable the click waits for the release, and what to drag is
+        // looked up once the pointer has moved far enough (`start_dom_drag`).
+        if on_draggable {
+            if !focus_waits {
+                let at = ClickAt::HeldPress;
+                actions.extend(self.handle_click((x, y), MouseButton::Left, (vp_w, vp_h), at));
+            }
             self.pending_drag = Some(PendingDrag {
-                node_id: drag_node_id,
                 mousedown_pos: (x, y),
+                focus_waits,
+                may_drag: true,
             });
-            // Don't fire click yet — wait for threshold or mouseup
             return;
         }
 
@@ -264,7 +264,8 @@ impl RinchApp {
             }
             actions.push(AppAction::RequestRedraw);
         } else {
-            let drag_action = self.handle_click(x, y, scale_factor, vp_w, vp_h);
+            let drag_action =
+                self.handle_click((x, y), MouseButton::Left, (vp_w, vp_h), ClickAt::Press);
             actions.extend(drag_action);
         }
     }

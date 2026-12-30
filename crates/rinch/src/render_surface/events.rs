@@ -8,22 +8,30 @@
 /// Coordinates are in logical pixels relative to the surface's top-left corner.
 ///
 /// **A press keeps the pointer.** From a press on the surface until the
-/// release of the button that started it, that pointer's moves and releases
-/// go to the surface, wherever it is (coordinates then fall outside
+/// release of the button that started it, that pointer's moves and that
+/// release go to the surface, wherever it is (coordinates then fall outside
 /// `0..width`, `0..height`), and the surface hears no `MouseLeave` /
-/// `MouseEnter` until then; a press or release of another button meanwhile
-/// (a chord) is the surface's too and ends nothing. That is the browser's
+/// `MouseEnter` until then. A press of another button on it meanwhile (a
+/// chord) is the surface's too, with its own release, and ends nothing; on
+/// the web a chord is not reported. That is the browser's
 /// pointer capture, which the web backend takes on every press. The desktop
 /// runtime routes the surface's events the same way, but the document's DOM
 /// hover (`:hover`, `onmouseenter`/`onmouseleave`) and the cursor still
 /// follow the element under the pointer meanwhile.
 ///
+/// **Every press ends once,** with its release or without, and a surface hears
+/// no release of a press it did not hear: not one that started elsewhere,
+/// even while the surface has the keyboard, nor another finger's.
+///
 /// A press whose release never arrives ends without one: the surface hears
-/// `PointerCancel` (with pointer events) or a `MouseUp` where the cursor is
-/// (without). On desktop that happens when the window loses focus, when the
-/// same pointer presses the left button again, and on a platform
-/// `PointerCancel`; on the web, when the surface's canvas is renewed after its
-/// WebGPU device is lost for good. A surface that unmounts just stops holding it.
+/// one `PointerCancel` for the pointer (with pointer events) or a `MouseUp`
+/// for each button it held, where that pointer was last (without). On desktop
+/// that happens when the window loses focus, when the same pointer presses the
+/// left button again (or another button it holds), when the surface moves to
+/// another place in the document, and on a platform `PointerCancel`; on the
+/// web, on the browser's `pointercancel` and when the surface's canvas is
+/// renewed after its WebGPU device is lost for good. A surface that unmounts
+/// just stops holding it.
 ///
 /// **Pointer events are opt-in.** A surface that calls
 /// [`RenderSurfaceHandle::set_pointer_events`](super::RenderSurfaceHandle::set_pointer_events)
@@ -44,7 +52,7 @@ pub enum SurfaceEvent {
     },
     /// Mouse moved over the surface.
     MouseMove { x: f32, y: f32 },
-    /// Mouse button released.
+    /// Mouse button released, after its [`MouseDown`](Self::MouseDown) here.
     MouseUp {
         x: f32,
         y: f32,

@@ -99,7 +99,8 @@ use web_drag::{
     DRAG_POINTER_CAPTURE, PENDING_CLICK, PendingClick, WEB_DRAG, WebDragState, activate_web_drag,
     cancel_web_drag, clear_long_press_timer, clear_pending_click, element_from_point,
     finish_active_drag, handle_web_pointer_move, has_scrollable_ancestor, pointer_hit_element,
-    process_drag_target, release_capture_and_scroll, release_drag_pointer_capture,
+    process_drag_target, release_capture_and_scroll, release_click_target,
+    release_drag_pointer_capture,
 };
 use wheel::install_wheel;
 

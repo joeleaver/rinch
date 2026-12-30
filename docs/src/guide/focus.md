@@ -54,7 +54,7 @@ rows and list items; none of those should be Tab stops.
 |---|---|
 | `tabindex="0"` | Reachable by Tab, focusable by click and by `NodeHandle::focus()`. Needed on anything that is not focusable by tag — a `div` you are driving yourself |
 | `tabindex="-1"` | **Not** in the Tab order, but still focusable by click and programmatically — the standard "focus this dialog when it opens" idiom, and the way to take a `<button>` *out* of the Tab order |
-| `disabled` / `data-disabled` | Takes no focus at all, and accepts no keyboard edit. Both spellings count — the component library writes the HTML one, the runtime's own widgets write the `data-` one |
+| `disabled` / `data-disabled` | Takes no focus at all, and accepts no keyboard edit. `disabled` counts only on the elements HTML lets be disabled (`button`, `input`, `select`, `textarea`, `option`, `optgroup`, `fieldset`), as in a browser: on a `div` or an `a` it does nothing. `data-disabled` counts on any element, on desktop |
 | `readonly` | Focuses, moves its caret, selects and copies like any other field — and refuses every command that would change its text (typing, delete, cut, paste, undo/redo) |
 | `data-nofocus` | A press here takes the **click** but not the keyboard: whatever is focused stays focused. Read anywhere on the pressed element's ancestor chain, so a toolbar carries it once |
 | `data-trap-focus` | Tab and Shift+Tab cycle **inside** this element instead of walking the page. What `Modal`, `Drawer` and `Popover` write while they are open — see [Containing Tab inside an overlay](#containing-tab-inside-an-overlay) |
@@ -85,17 +85,26 @@ when you are writing the attribute **by hand with `set_attribute`** and would
 otherwise have to branch between writing and removing it; a `bool` in `rsx!`
 already removes it for you.
 
+To disable a control you built from a `div`, do what `Select` and `StepperStep`
+do: leave off its `onclick` and `tabindex` while it is disabled, and set
+`aria-disabled="true"` for assistive technology. Set it on the control's own
+parts and not around other controls: it says everything focusable inside is
+disabled too. Or make it a `<button>`, where
+`disabled` does all of that.
+
 A **disabled `<fieldset>`** disables every form control below it (a
 `<button>`, `<input>`, `<select>`, `<textarea>`, `<option>`), which is what the
 element is for. A link or a `tabindex` element inside it stays focusable, as in
 a browser. HTML's carve-out is honoured: controls inside the fieldset's
 first `<legend>` stay enabled, so the control that re-enables the section can
-live there. No other tag's `disabled` reaches its subtree — a disabled
+live there. No other control's `disabled` reaches its subtree — a disabled
 `<button>` does not disable a `<span>` inside it.
 
 A **click** on a disabled `<button>`, `<input>`, `<select>` or `<textarea>`, or
-on anything inside one, runs no `onclick`: not the control's own, and not one
-on an element around it, as in a browser. A click on the text in a disabled
+on anything inside one, stops at the control: its own `onclick` does not run,
+nor one on an element around it, as in a browser. An element *inside* the
+control with an `onclick` of its own still runs it, and a link there is
+followed: disable or leave out such an element along with the button. A click on the text in a disabled
 fieldset's body does reach the handlers around it.
 
 A press on a disabled control also paints no DOM `:focus`, so a focus ring
@@ -170,6 +179,14 @@ Focus arrives three ways, and all three go through the same arbiter:
   resolves to something *other* than the current claim holder moves the
   keyboard there — a nested focusable inside a focused node counts as
   "somewhere else" — and a press that resolves to nothing releases it.
+
+  The press on a `draggable` element moves the focus too, as in a browser,
+  though its `onclick` waits for the release: the field the user was typing in
+  is blurred, and its `onchange` runs, even if the press becomes a drag. A
+  finger on one may still pan or drag, so its focus moves as it lifts, if that
+  was a tap. That `onchange` may rebuild the pressed element: on desktop the
+  drag then takes the new one, since what is dragged is the `draggable` at the
+  press point when the drag starts.
 
   This applies to `tabindex="-1"` too — it keeps an element out of the Tab
   order, but it does not keep a click from focusing it, in rinch or in a

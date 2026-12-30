@@ -127,6 +127,7 @@ impl RinchApp {
             editor_goal_x: None,
             hovered_surface: None,
             surface_captures: Vec::new(),
+            surface_chords: Vec::new(),
             text_selection: None,
             text_selecting: false,
             field_select: None,

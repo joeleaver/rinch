@@ -323,7 +323,10 @@ impl Component for Select {
         let trigger = __scope.create_element("div");
         if self.disabled {
             trigger.set_attribute("class", "rinch-select__input rinch-select__input--disabled");
-            trigger.set_attribute("disabled", "");
+            // The trigger is a `<div>`, which HTML `disabled` does nothing to
+            // (#3874): it says so through ARIA, and gates itself — no
+            // `tabindex` here, no toggle `data-rid` below, no label focus.
+            trigger.set_attribute("aria-disabled", "true");
         } else {
             trigger.set_attribute("class", "rinch-select__input");
             // Keyboard-reachable (issue #251). The trigger is a `<div>`, so it

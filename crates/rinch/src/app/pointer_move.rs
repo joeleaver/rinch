@@ -17,12 +17,7 @@ impl RinchApp {
         cx: EventCx,
         actions: &mut Vec<AppAction>,
     ) {
-        let EventCx {
-            vp_w,
-            vp_h,
-            scale_factor,
-            ..
-        } = cx;
+        let EventCx { vp_w, vp_h, .. } = cx;
         self.cursor_pos = Some((x, y));
         // Whether the press gestures below are this pointer's to drive.
         let own_press = self.event_is_the_press_pointers();
@@ -32,7 +27,7 @@ impl RinchApp {
         // answers `false` when this document has no drag-select — no
         // need to run it twice on every single pointer move.
         #[cfg(feature = "windowing")]
-        if own_press && self.extend_editor_drag(x, y, scale_factor, cx.window_size) {
+        if own_press && self.extend_editor_drag(x, y, cx.scale_factor, cx.window_size) {
             actions.push(AppAction::RequestRedraw);
             return;
         }
@@ -72,51 +67,14 @@ impl RinchApp {
         }
 
         // ── Drag-and-drop: pending → active transition ────────────
-        if let Some(ref pending) = self.pending_drag {
-            let dx = x - pending.mousedown_pos.0;
-            let dy = y - pending.mousedown_pos.1;
-            let dist = (dx * dx + dy * dy).sqrt();
-            if dist >= DRAG_THRESHOLD {
-                let node_id = pending.node_id;
-                let mousedown_pos = pending.mousedown_pos;
-                self.pending_drag = None;
-
-                // Capture snapshot and compute anchor
-                self.activate_drag(node_id, mousedown_pos, (x, y), scale_factor);
-
-                // Fire ondragstart handler, its click context the
-                // press point and the source's painted box (#2154):
-                // a source that draws its own ghost keeps the point
-                // it was grabbed at under the pointer.
-                if let Some(doc) = &self.doc {
-                    let (ex, ey, ew, eh) = {
-                        let d = doc.borrow();
-                        crate::app::hit_testing::painted_element_box(&d.tree, node_id)
-                    };
-                    events::set_click_context(events::ClickContext {
-                        mouse_x: mousedown_pos.0,
-                        mouse_y: mousedown_pos.1,
-                        element_x: ex,
-                        element_y: ey,
-                        element_width: ew,
-                        element_height: eh,
-                        text_hit: Default::default(),
-                        viewport_width: vp_w,
-                        viewport_height: vp_h,
-                        button: events::MouseButton::Left,
-                        modifiers: self.modifier_state(),
-                    });
-                    Self::dispatch_drag_attr(doc, node_id, "data-ondragstart");
-                }
-
-                actions.push(AppAction::SetCursor(rinch_platform::CursorStyle::Grabbing));
-                // Not hover's: the next re-check sends hover's again.
-                self.hover_cursor = None;
-                actions.push(AppAction::RequestRedraw);
+        if let Some(pending) = &self.pending_drag
+            && pending.may_drag
+        {
+            let (px, py) = pending.mousedown_pos;
+            // Under threshold — stay pending, suppress all other mouse handling
+            if (x - px).hypot(y - py) < DRAG_THRESHOLD || self.start_dom_drag((x, y), cx, actions) {
                 return;
             }
-            // Under threshold — stay pending, suppress all other mouse handling
-            return;
         }
 
         // ── Drag-and-drop: active drag tracking ───────────────────

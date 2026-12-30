@@ -5,16 +5,18 @@
 use super::*;
 
 impl RinchApp {
-    /// Phase 0 of [`RinchApp::handle_click_with_button`]: a press on a render
-    /// surface goes to the surface, which takes the pointer and the keyboard.
-    /// `true` when the press was the surface's; a press elsewhere drops a
-    /// surface's keyboard focus and answers `false`.
+    /// Phase 0 of [`RinchApp::handle_click`]: a press on a render surface goes
+    /// to the surface, which takes the pointer (if `delivers`) and the
+    /// keyboard (if `focuses`). `true` when the press was the surface's; a
+    /// press elsewhere that `focuses` drops a surface's keyboard focus, and
+    /// answers `false`.
     pub(super) fn press_render_surface(
         &mut self,
         doc: &Rc<RefCell<RinchDocument>>,
         x: f32,
         y: f32,
         button: MouseButton,
+        (delivers, focuses): (bool, bool),
     ) -> bool {
         let surface_hit = {
             let d = doc.borrow();
@@ -32,31 +34,38 @@ impl RinchApp {
             // wherever they happen (`SurfaceEvent`'s capture note).
             // A press of another button while this pointer already holds
             // a surface is a chord: the first press keeps its capture
-            // until its own button comes up (#1087).
+            // until its own button comes up (#1087), and this one waits for
+            // its release beside it. An earlier press of the same button has
+            // ended by now (`end_repeated_surface_press`, the heal).
             let pointer = crate::render_surface::current_pointer(true);
-            if !self
-                .surface_captures
-                .iter()
-                .any(|c| c.pointer == pointer.id && c.button != button)
-            {
-                self.surface_captures.retain(|c| c.pointer != pointer.id);
-                self.surface_captures.push(super::SurfaceCapture {
+            if delivers {
+                let press = super::SurfaceCapture {
                     pointer: pointer.id,
                     device: pointer,
                     button,
                     surface: surface_id,
                     node: surface_node,
-                });
+                    at: (x, y),
+                };
+                if self
+                    .surface_captures
+                    .iter()
+                    .any(|c| c.pointer == pointer.id)
+                {
+                    self.surface_chords.push(press);
+                } else {
+                    self.surface_captures.push(press);
+                }
+                crate::render_surface::dispatch_surface_pointer(
+                    surface_id,
+                    crate::render_surface::PointerPhase::Down(
+                        crate::render_surface::SurfaceMouseButton::from_platform(button),
+                    ),
+                    local_x,
+                    local_y,
+                    pointer,
+                );
             }
-            crate::render_surface::dispatch_surface_pointer(
-                surface_id,
-                crate::render_surface::PointerPhase::Down(
-                    crate::render_surface::SurfaceMouseButton::from_platform(button),
-                ),
-                local_x,
-                local_y,
-                pointer,
-            );
 
             // Take keyboard focus through the arbiter: it tears down whatever
             // was focused before (input / CE / editor / a prior surface), then
@@ -64,7 +73,7 @@ impl RinchApp {
             // `FocusGained` (and `FocusLost` to any prior surface) — surfaces
             // are routed by `FocusTarget::Surface` now, not the old keyboard
             // interceptor hijack.
-            if self.set_focus_target(FocusTarget::Surface(surface_id)) {
+            if focuses && self.set_focus_target(FocusTarget::Surface(surface_id)) {
                 crate::render_surface::set_focused_surface(Some(surface_id));
             }
 
@@ -73,7 +82,7 @@ impl RinchApp {
 
         // Clicking outside any surface drops surface focus (the arbiter's
         // teardown dispatches FocusLost). Other targets are taken below.
-        if matches!(self.focus_target, FocusTarget::Surface(_)) {
+        if focuses && matches!(self.focus_target, FocusTarget::Surface(_)) {
             self.set_focus_target(FocusTarget::None);
         }
         false

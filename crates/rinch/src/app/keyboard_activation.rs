@@ -20,9 +20,9 @@ impl RinchApp {
     /// the click handler of the nearest ancestor-or-self carrying a **live**
     /// `data-rid` (the same liveness probe as the pointer path,
     /// `rinch_dom::live_click_handler` — a freed handler must not swallow the
-    /// key), stopping at a disabled form control as a click does, with a `ClickContext` synthesized
-    /// from the handler node's absolute rect, cursor at its center. A node with
-    /// no live handler anywhere in its chain is a quiet no-op.
+    /// key), stopping at a disabled form control as a click does, with a
+    /// `ClickContext` synthesized from the handler node's absolute rect, cursor
+    /// at its center. A node with no such handler is a quiet no-op.
     pub(super) fn activate_focused_node(&mut self, node_id: u64, vp_w: f32, vp_h: f32) {
         let Some(doc) = self.doc.clone() else {
             return;
@@ -36,13 +36,6 @@ impl RinchApp {
             return;
         }
         let d = doc.borrow();
-        // A disabled form control swallows the activation of anything on or
-        // inside it, wherever the handler is (`rinch_dom::click_is_blocked`,
-        // #3772): the pointer path and the accessibility tree's `Click`
-        // (`rinch_a11y::click_is_live`) ask the same of their start node.
-        if rinch_dom::click_is_blocked(&d.tree, node_id) {
-            return;
-        }
         let mut current = Some(node_id);
         // The link the walk goes through on its way to the handler, as the
         // pointer path records it (`events::click_link`): Enter on a focused
@@ -50,6 +43,12 @@ impl RinchApp {
         let mut link: Option<String> = None;
         while let Some(nid) = current {
             let Some(node) = d.tree.get(nid) else { break };
+            // A disabled form control stops the walk, as it stops a click
+            // (`rinch_dom::click_handler_from`, #3772): a handler inside it
+            // runs, its own and those above it do not (#3945).
+            if rinch_dom::node_blocks_click(&d.tree, nid) {
+                return;
+            }
             if link.is_none()
                 && node.tag() == Some("a")
                 && let Some(href) = node.attributes().get("href")

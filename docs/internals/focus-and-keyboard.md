@@ -378,10 +378,17 @@ pair** (issue #612). `disabled` and `readonly` are read by presence alone, the
 way a browser reads them — `<button disabled="false">` is disabled and
 `<input readonly="false">` is read-only, measured in Chrome 150 as both the IDL
 property and a `:disabled` / `:read-only` match — so **the value rule** is now
-one rule across desktop and `rinch-web`. Only that clause: desktop is still
-broader than a browser elsewhere in the family (`node_is_disabled` is
-tag-agnostic where HTML ignores `disabled` on a `<div>`, and rinch has no
-`:read-only` pseudo-class at all). Desktop used to honour a `"false"` escape the
+one rule across desktop and `rinch-web`. So is **where `disabled` counts**
+(#3874): only on the elements HTML lets be disabled
+(`rinch_dom::tag_is_disableable`). A `<div disabled tabindex="0">`, a `<span
+disabled>` or an `<a href disabled>` keeps its clicks, its Tab stop and its
+accessibility state, measured in Chrome 159 and Firefox 162; the web's Tab trap
+(`trap_focusables`) asks the browser's `:disabled` alone. A component whose
+control is a `<div>` (`Select`'s trigger, `StepperStep`) writes `aria-disabled`
+and leaves off its own `tabindex` and `data-rid`; it writes it where no app
+content is inside, since it covers every focusable element there (a step puts
+it on its icon and label, not on itself). (rinch has no `:read-only`
+pseudo-class at all.) Desktop used to honour a `"false"` escape the
 browser has no notion of, which meant one markup and opposite behaviour. To say
 *enabled*, **remove** the attribute, which is what a falsey reactive `bool` does
 for you (`NodeHandle::write_attribute`, #551).
@@ -420,7 +427,7 @@ a nested `<fieldset>`; `rinch_dom::tag_is_disableable`), except those in its
 first `<legend>`. A link, a `tabindex` element or a `data-oninput` control
 inside one stays a Tab stop and takes a press's focus, as in Chrome 159
 (#3771; `disabled_input_tests::fieldset_and_spellings::a_press_on_a_control_inside_a_disabled_fieldset_claims_nothing`).
-Every other tag's `disabled` removes only the node from the Tab order, not
+`data-disabled`, on any tag, removes only the node from the Tab order, not
 its subtree. A **mouse press claims
 the nearest focusable ancestor** of the element pressed (the inline element
 under the pointer in a paragraph's text, #2648), browser-style, so a clicked
@@ -430,7 +437,13 @@ before `data-oncontextmenu` or the text menu runs, as a browser's `mousedown`
 does, and only `:active` is left to the primary button. A press on an editor
 (any button) is the editor's to place, so the claim stays out of it; a press
 while a `<select>` popup is open reaches the claim only once it has closed the
-popup (below). The right/middle path
+popup (below). A press on a draggable moves the focus the same way and at the
+same moment, and its release moves none; only a finger's waits for the lift
+(`docs/internals/pointer-drag-tooltips.md`, "The press settles the focus"; also
+a press on a disabled `<select>` and one inside an editor's node view).
+An open native `<select>` keeps CSS `:focus` while its list has the keyboard,
+however the list was opened (`open_select_popup`).
+The right/middle path
 used to run no claim, so a right press on a nested focusable released the
 outer claim and nothing took the keyboard.
 

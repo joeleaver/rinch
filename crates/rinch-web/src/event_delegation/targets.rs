@@ -20,8 +20,8 @@ fn nearest_rid(el: &web_sys::Element) -> Option<(web_sys::Element, events::Event
     nearest_handler(el, "data-rid")
 }
 
-/// The disabled form controls a click on or inside dispatches nothing:
-/// `rinch_dom::node_blocks_click`'s four tags, disabled by the browser's own
+/// The disabled form controls a click stops at: `rinch_dom::node_blocks_click`'s
+/// four tags, disabled by the browser's own
 /// rule (`:disabled`, which takes in a `<fieldset disabled>` outside its
 /// first legend).
 const CLICK_BLOCKING: &str = "button:disabled, input:disabled, select:disabled, textarea:disabled";
@@ -31,18 +31,24 @@ const CLICK_BLOCKING: &str = "button:disabled, input:disabled, select:disabled, 
 /// disposed, the attribute outliving it — issue #141) is walked past rather
 /// than swallowing the activation.
 ///
-/// None at all when `el` is, or is inside, a disabled form control
-/// (`rinch_dom::click_is_blocked` on the desktop, #3772): Chrome 159 sends
-/// no `click` there, to the control or above it, but it does send
-/// `pointerdown`, which is where rinch-web runs a `data-rid`.
+/// A disabled form control at or above `el` ends the walk
+/// (`rinch_dom::click_handler_from` on the desktop): Chrome 159 sends a click
+/// inside one to the elements below it, and not to the control or above it
+/// (#3772, #3945), but it does send them `pointerdown`, which is where
+/// rinch-web runs a `data-rid`.
 pub(super) fn nearest_live_rid(
     el: &web_sys::Element,
 ) -> Option<(web_sys::Element, events::EventHandlerId)> {
-    if el.closest(CLICK_BLOCKING).ok().flatten().is_some() {
-        return None;
-    }
+    let blocking = el.closest(CLICK_BLOCKING).ok().flatten();
     let mut current = nearest_rid(el);
     while let Some((rid_el, id)) = current {
+        // Both are at or above `el`, so a handler that contains the control
+        // is the control's own or above it.
+        if let Some(control) = &blocking
+            && rid_el.contains(Some(control))
+        {
+            return None;
+        }
         if events::has_click_handler(id) {
             return Some((rid_el, id));
         }

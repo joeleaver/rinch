@@ -130,7 +130,14 @@ step the stepper considers reachable — a strictly **completed** step (`positio
 not `'stepCompleted'` — so `active` itself is *not* reachable by default).
 The active step and every step past it need `allow_next_steps_select` or the
 step's own `allow_step_click`/`allow_step_select`, and `StepperStep::disabled`
-always wins over every grant. The wiring is done by the same `settle_steps`
+(`data-step-disabled` on the step) always wins over every grant. A step is a
+`<div>`, on which HTML `disabled` does nothing (#3874), so it says it is
+disabled through `aria-disabled="true"`, on its icon box (unless it is
+drawing an `icon_section`: the loader, tick or progress icon in its place is marked,
+`settle_icon_disabled`) and on the label and description it wrote from strings. Never on the step or its body: an
+`aria-disabled` covers every focusable element inside, and with
+`content_for_active_only: false` the step holds its content, whose buttons
+work. The wiring is done by the same `settle_steps`
 pass that derives state and index, in `settle_step_clickability`: a reachable
 step gets `tabindex="0"`, `role="button"` and a `data-rid` — the same shape
 `Tree`'s own rows use for generic keyboard activation, no
@@ -287,7 +294,7 @@ The pieces that follow from it:
   `Derivation::settler`) and still standing at its `data-step-position` is
   passed over, since everything the pass gives a step follows from the
   stepper's props, the step's position and what the step asked for when it
-  rendered. So a step's own asks (`disabled`, `data-state`, `data-step`) are
+  rendered. So a step's own asks (`data-step-disabled`, `data-state`, `data-step`) are
   read when it is derived, and a hand edit of one on a settled step is not seen
   until the step moves. That pass is idempotent by
   construction — `data-step-derived` says who wrote an index, `data-icon-has`

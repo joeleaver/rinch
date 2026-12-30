@@ -388,38 +388,6 @@ impl RinchApp {
         true
     }
 
-    /// The release of the press that started a selection: a link click held
-    /// for it ([`HeldLinkClick`]) runs now, if nothing was selected.
-    pub(super) fn release_held_link_click(&mut self) {
-        let Some(held) = self.held_link_click.take() else {
-            return;
-        };
-        if self.text_selection.as_ref().is_some_and(|s| !s.is_empty()) {
-            return;
-        }
-        let live = self.doc.as_ref().is_some_and(|doc| {
-            doc.borrow()
-                .tree
-                .get(held.node_id)
-                .and_then(|n| n.attributes().get("data-rid"))
-                .and_then(|s| s.parse::<usize>().ok())
-                .is_some_and(|h| {
-                    h == held.handler_id && events::has_click_handler(events::EventHandlerId(h))
-                })
-        });
-        if live {
-            self.dispatch_rid_click(
-                held.node_id,
-                held.handler_id,
-                held.text_hit,
-                held.at,
-                MouseButton::Left,
-                held.viewport,
-                held.link,
-            );
-        }
-    }
-
     /// Clear the current text selection state and DOM attributes.
     pub(super) fn clear_text_selection(&mut self) {
         if let Some(sel) = self.text_selection.take() {

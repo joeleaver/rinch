@@ -255,7 +255,8 @@ fn a_cancelled_touch_ends_its_press() {
         down(&mut app, (100.0, 100.0));
         moved(&mut app, (400.0, 400.0));
         seen.borrow_mut().clear();
-        app.cancel_surface_pointer(finger(10, false));
+        set_current_pointer(Some(finger(10, false)));
+        ev(&mut app, PlatformEvent::PointerCancel);
         set_current_pointer(None);
         let expected = if opted_in { "pcancel 10" } else { "up 350,350" };
         assert_eq!(names(&seen).first().map(String::as_str), Some(expected));

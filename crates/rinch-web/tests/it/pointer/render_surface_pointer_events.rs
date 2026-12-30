@@ -13,7 +13,7 @@ use std::rc::Rc;
 
 use crate::page_frame::page_test;
 use rinch::render_surface::{
-    RenderSurface, RenderSurfaceHandle, SurfaceEvent, create_render_surface,
+    RenderSurface, RenderSurfaceHandle, SurfaceEvent, SurfaceMouseButton, create_render_surface,
 };
 use rinch_core::Component;
 use rinch_core::dom::RenderScope;
@@ -31,6 +31,14 @@ struct Mounted {
     seen: Rc<RefCell<Vec<String>>>,
 }
 
+/// ` Right`, say: a button other than the left.
+fn other(button: SurfaceMouseButton) -> String {
+    match button {
+        SurfaceMouseButton::Left => String::new(),
+        button => format!(" {button:?}"),
+    }
+}
+
 /// A 200×100 surface, mounted, its canvas listeners installed.
 async fn mount(pointer_events: bool) -> Mounted {
     let surface: RenderSurfaceHandle = create_render_surface();
@@ -39,9 +47,9 @@ async fn mount(pointer_events: bool) -> Mounted {
     let sink = seen.clone();
     surface.set_event_handler(move |e| {
         let s = match e {
-            SurfaceEvent::MouseDown { x, y, .. } => format!("down {x},{y}"),
+            SurfaceEvent::MouseDown { x, y, button } => format!("down {x},{y}{}", other(button)),
             SurfaceEvent::MouseMove { x, y } => format!("move {x},{y}"),
-            SurfaceEvent::MouseUp { x, y, .. } => format!("up {x},{y}"),
+            SurfaceEvent::MouseUp { x, y, button } => format!("up {x},{y}{}", other(button)),
             SurfaceEvent::MouseWheel { delta_y, .. } => format!("wheel {delta_y}"),
             SurfaceEvent::PointerDown { x, y, pointer, .. } => format!(
                 "pdown {x},{y} {:?} {} #{}",
@@ -95,7 +103,19 @@ async fn mount(pointer_events: bool) -> Mounted {
 }
 
 impl Mounted {
-    fn pointer(&self, name: &str, kind: &str, id: i32, (x, y): (i32, i32), pressure: f32) {
+    fn pointer(&self, name: &str, kind: &str, id: i32, at: (i32, i32), pressure: f32) {
+        self.button(name, kind, id, at, pressure, 0);
+    }
+
+    fn button(
+        &self,
+        name: &str,
+        kind: &str,
+        id: i32,
+        (x, y): (i32, i32),
+        pressure: f32,
+        button: i16,
+    ) {
         let init = web_sys::PointerEventInit::new();
         init.set_bubbles(true);
         init.set_cancelable(true);
@@ -105,6 +125,7 @@ impl Mounted {
         init.set_pressure(pressure);
         init.set_client_x(x);
         init.set_client_y(y);
+        init.set_button(button);
         init.set_buttons(if pressure > 0.0 { 1 } else { 0 });
         let ev = web_sys::PointerEvent::new_with_event_init_dict(name, &init).unwrap();
         self.canvas.dispatch_event(&ev).unwrap();
@@ -184,6 +205,38 @@ async fn two_touches_spreading_apart_pinch_and_a_cancel_says_so() {
     m.pointer("pointermove", "touch", 10, (90, 100), 0.5);
     assert!(!m.take().iter().any(|e| e.starts_with("pinch")));
     m.pointer("pointerup", "touch", 10, (90, 100), 0.0);
+    m.teardown();
+}
+
+/// A release or cancel is the surface's only for a press it heard (#3951): not
+/// for one that started elsewhere on the page, nor another pointer's. It names
+/// the button that was pressed, whichever of a chord came up last, and a press
+/// under a pointer still held ends the one before.
+#[page_test]
+async fn a_release_is_heard_only_for_a_press_that_was() {
+    let m = mount(false).await;
+    m.pointer("pointerup", "mouse", 1, (60, 70), 0.0);
+    m.pointer("pointercancel", "touch", 10, (60, 70), 0.0);
+    assert!(m.take().is_empty(), "pressed elsewhere");
+
+    m.button("pointerdown", "mouse", 1, (60, 70), 0.5, 2);
+    m.pointer("pointerup", "touch", 10, (60, 70), 0.0);
+    m.button("pointerup", "mouse", 1, (80, 70), 0.0, 0);
+    m.button("pointerup", "mouse", 1, (80, 70), 0.0, 2);
+    assert_eq!(m.take(), ["down 10,20 Right", "up 30,20 Right"]);
+
+    m.button("pointerdown", "mouse", 1, (60, 70), 0.5, 2);
+    m.pointer("pointerdown", "mouse", 1, (80, 70), 0.5);
+    m.pointer("pointerup", "mouse", 1, (80, 70), 0.0);
+    assert_eq!(
+        m.take(),
+        [
+            "down 10,20 Right",
+            "up 10,20 Right",
+            "down 30,20",
+            "up 30,20"
+        ]
+    );
     m.teardown();
 }
 

@@ -178,8 +178,8 @@ role="none">` is a region again, and scopes a header inside it.
 `data-disabled`, or a disabled fieldset's outside its first legend); an
 `<option>` by its own, its parent `<optgroup>`'s or its `<select>`'s. A
 `<fieldset>` or `<optgroup>` is never disabled itself. Any other element
-is disabled by its own marker (rinch reads a `<div disabled>` as disabled,
-though Chrome does not, because rinch's focus machinery does). Then
+is disabled only by rinch's own `data-disabled`: HTML `disabled` on an
+element that is not a form control does nothing, as in Chrome (#3874). Then
 `aria-disabled` (trimmed, any case): `true` disables the element, and a
 focusable element inside it, the nearest `true` or `false` above deciding;
 it never enables a natively disabled control. Nothing else inside a
@@ -273,16 +273,16 @@ platform adapter (`accesskit_unix` on Linux, a no-op elsewhere, a fake under
   since AT-SPI's filter makes the generic wrapper itself unreachable).
   `aria-disabled` and a disabled fieldset stop nothing (#3762): Chrome
   offers click-ancestor through them and a mouse click there reaches the
-  handler. Nor do a `data-disabled` element or a `<div disabled>`: the
-  browser does not know them, and a mouse click inside reaches the handler.
-  Both tests are rinch-dom's, shared with the shell's click walks:
-  `live_click_handler` (a `data-rid` whose handler was freed is passed by,
-  as the pointer path and Enter pass it, #3770) and `click_is_blocked`
-  (the node is on or inside a disabled `<button>`, `<input>`, `<select>` or
-  `<textarea>`: then it offers no `Click` at all, whether the handler is
-  inside the control or above it, as a click there reaches neither from
-  the pointer or Enter, #3772). A freed handler changes no
-  attribute, so the tree sees it at the element's next write; the shell's
+  handler. Nor does a `data-disabled` element: the browser does not know
+  the attribute, and a mouse click inside reaches the handler. A `<div
+  disabled>` is not disabled at all (#3874).
+  The walk is rinch-dom's `click_handler_from`, shared with the shell's:
+  a `data-rid` whose handler was freed is passed by, as the pointer path and
+  Enter pass it (#3770), and a disabled `<button>`, `<input>`, `<select>` or
+  `<textarea>` ends it: the control offers no `Click`, nor does what is
+  inside it for a handler of the control or above it (#3772), but an element
+  inside with a handler of its own does, as a click there runs it (#3945). A
+  freed handler changes no attribute, so the tree sees it at the element's next write; the shell's
   check at action time sees it at once. A disabled control does stop it, the one place rinch differs from
   Chrome's tree: Chrome offers click-ancestor on the text inside a disabled
   button and carries it out as a scripted `click()`, which runs the disabled

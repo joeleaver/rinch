@@ -142,7 +142,9 @@ impl RinchApp {
                 actions.push(AppAction::RequestRedraw);
                 return;
             }
-            if self.pending_drag.take().is_some() {
+            // Not a press that found nothing to drag: it is a click's alone,
+            // and the key is the app's.
+            if self.pending_drag.take_if(|p| p.may_drag).is_some() {
                 return;
             }
         }

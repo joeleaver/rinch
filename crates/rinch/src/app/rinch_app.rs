@@ -403,11 +403,16 @@ pub struct RinchApp {
     pub(crate) hovered_surface: Option<(usize, u64)>,
     /// The render surfaces holding a press: from a press on a surface until
     /// the release of the button that started it, that pointer's moves and
-    /// releases go to that surface wherever they are. One per pointer, so two
-    /// fingers can each hold one. Ended without a release by the missed-release
-    /// heal and a `PointerCancel` (`release_surface_captures`), and dropped
-    /// when its surface is unregistered or its node leaves the document.
+    /// that release go to that surface wherever they are. One per pointer, so
+    /// two fingers can each hold one. Ended without a release by the
+    /// missed-release heal and a `PointerCancel` (`release_surface_captures`),
+    /// or when its surface goes away (`prune_surface_captures`).
     pub(crate) surface_captures: Vec<SurfaceCapture>,
+    /// The other presses surfaces heard: of another button while their
+    /// pointer was already held (a chord, #1087). They hold no pointer; each
+    /// waits for its own release, which its surface hears wherever it is, and
+    /// ends as a capture does without one.
+    pub(crate) surface_chords: Vec<SurfaceCapture>,
     /// State for read-only text selection (non-contenteditable).
     pub(crate) text_selection: Option<TextSelection>,
     /// Whether we're currently mouse-drag selecting text (read-only, non-CE).

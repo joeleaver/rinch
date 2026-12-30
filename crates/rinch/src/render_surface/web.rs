@@ -29,12 +29,26 @@ pub(crate) struct WebSurfaceCleanup {
     held: HeldPresses,
 }
 
-/// The pointers pressed on a surface's canvas and not yet released, each with
-/// the last surface-local position delivered for it (web). A canvas renewal
+/// A pointer pressed on a surface's canvas and not yet released (web). The
+/// browser sends one `pointerdown` and one `pointerup` per pointer, however
+/// many of its buttons go down in between.
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+pub(super) struct HeldPress {
+    /// `PointerEvent.pointerId`.
+    pub id: i32,
+    pub pointer: SurfacePointer,
+    /// The button the surface heard go down.
+    pub button: SurfaceMouseButton,
+    /// The last surface-local position delivered.
+    pub at: (f32, f32),
+}
+
+/// The presses a surface's canvas holds: each is owed one release or cancel,
+/// and a release with none here is another element's press (#3951). A canvas renewal
 /// (`renew_canvas`) ends them: the old canvas's pointer capture and listeners
 /// go with it, so their releases would never reach the surface (#2813).
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
-pub(super) type HeldPresses = std::rc::Rc<RefCell<Vec<(i32, SurfacePointer, f32, f32)>>>;
+pub(super) type HeldPresses = std::rc::Rc<RefCell<Vec<HeldPress>>>;
 
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 impl WebSurfaceCleanup {
@@ -260,7 +274,7 @@ pub(super) fn renew_canvas(surface: &RenderSurfaceHandle) -> bool {
         // would have anyway.
         return false;
     }
-    let held: Vec<(i32, SurfacePointer, f32, f32)> = surface
+    let held: Vec<HeldPress> = surface
         .web_cleanup
         .borrow()
         .as_ref()
@@ -271,8 +285,9 @@ pub(super) fn renew_canvas(surface: &RenderSurfaceHandle) -> bool {
     if !held.is_empty() {
         let id = surface.id;
         let end = Closure::once_into_js(move || {
-            for (_, pointer, x, y) in held {
-                dispatch_surface_pointer_cancel(id, x, y, pointer);
+            for press in held {
+                let (x, y) = press.at;
+                dispatch_surface_pointer_cancel(id, x, y, press.pointer, &[press.button]);
             }
         });
         if let Some(window) = web_sys::window() {
