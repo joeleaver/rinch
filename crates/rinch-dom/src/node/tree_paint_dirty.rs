@@ -281,7 +281,9 @@ impl NodeTree {
                 p.subtree_reach = None;
             }
         }
-        let mut todo: Vec<(u32, RawNodeId)> = measure
+        // Room for all at once: a filtered `collect` grows push by push.
+        let mut todo: Vec<(u32, RawNodeId)> = Vec::with_capacity(measure.len());
+        let unmeasured = measure
             .iter()
             .filter(|&&id| {
                 self.nodes.get(id).is_some_and(|n| {
@@ -300,8 +302,8 @@ impl NodeTree {
                     cur = self.nodes.get(a).and_then(|n| n.parent);
                 }
                 (depth, id)
-            })
-            .collect();
+            });
+        todo.extend(unmeasured);
         todo.sort_unstable_by_key(|&(depth, _)| std::cmp::Reverse(depth));
         for (_, id) in todo {
             let (reach, apart) = crate::paint::measure_subtree_reach(self, id);
@@ -324,7 +326,9 @@ impl NodeTree {
     /// What a node draws from *another* node's style is not found from here:
     /// that node's restyle pushes it (`RinchDocument::note_text_ink_change`).
     pub(crate) fn boxes_over(&self, dirty: &[RawNodeId]) -> Vec<RawNodeId> {
-        let mut over = Vec::new();
+        // Mostly a parent and a run box per node, the ancestors shared: room
+        // for those at once, not grown to push by push on every frame.
+        let mut over = Vec::with_capacity(2 * dirty.len());
         let mut seen: HashSet<RawNodeId> = HashSet::new();
         let mut last = None;
         let mut climb = |start: Option<RawNodeId>, over: &mut Vec<RawNodeId>| {
