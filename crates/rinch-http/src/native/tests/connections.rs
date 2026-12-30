@@ -1,11 +1,12 @@
 //! Connections kept for the next request, and those through a proxy.
 
 use std::io::{Read, Write};
-use std::net::{Shutdown, TcpStream};
-use std::sync::{Mutex, mpsc};
+use std::net::{Shutdown, TcpListener, TcpStream};
+use std::sync::{Arc, Mutex, mpsc};
 
 use super::defaults::{FAR, LONG, SILENCE, not_connected};
 use super::*;
+use crate::native::socket::Socket;
 use crate::native::test_net::set_patience;
 use crate::native::test_tls;
 
@@ -174,4 +175,37 @@ fn an_upload_still_on_its_way_arrives_after_the_answer_is_dropped() {
     drop(answer);
     dropped.send(()).unwrap();
     assert_eq!(arrived.recv_timeout(LONG).unwrap(), (Ok(()), SIZE));
+}
+
+/// The same with the thread between two reads and the rest of the answer already
+/// there: left unread, it would make the close a reset. Windows resets at once.
+#[test]
+fn an_upload_arrives_with_the_rest_of_the_answer_unread_at_the_drop() {
+    if cfg!(windows) {
+        return;
+    }
+    const SIZE: usize = 300_000;
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let (mut server, _) = listener.accept().unwrap();
+    let (dropped, is_dropped) = mpsc::channel::<()>();
+    let server = std::thread::spawn(move || {
+        server.write_all(b"the rest").unwrap();
+        // Where the systems hold less, the client gets here only as this reads.
+        let _ = is_dropped.recv_timeout(SILENCE / 2);
+        let mut all = Vec::new();
+        let end = server.read_to_end(&mut all).map_err(|e| e.kind());
+        (end, all.len())
+    });
+    let interrupt = Interrupt::default();
+    let socket = Arc::new(Socket::new(client));
+    socket.used_by(&interrupt).unwrap();
+    socket.stream().write_all(&vec![7; SIZE]).unwrap();
+    // Waits until the rest is there, and takes nothing.
+    assert_eq!(socket.stream().peek(&mut [0]).unwrap(), 1);
+    interrupt.give_up();
+    assert!(socket.read(&mut [0; 64]).is_err(), "it is given up");
+    drop(socket);
+    let _ = dropped.send(());
+    assert_eq!(server.join().unwrap(), (Ok(SIZE), SIZE));
 }

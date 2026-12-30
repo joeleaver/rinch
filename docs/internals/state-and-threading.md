@@ -829,13 +829,8 @@ refused, and an app leaves it out with `is_worker()`.
   `chunk` loses nothing. Native: a thread per request and a queue of four pieces
   of 64 KiB; the thread waits for room, never the reader's thread, and the waker
   is called outside the lock. The end is told by a drop guard, so a panic there is
-  an error and not a wait for ever. A drop shuts the socket down, which ends the
-  thread's wait, and the thread closes it. The receiving half is shut down only
-  while the thread waits for input, and nothing is read after that
-  (`src/native/socket.rs`, #3969): Linux announces no new room on a half shut
-  down, so a server waiting for some would wait on for a minute or more. The
-  close is never forced to be a reset, which would cut off an upload still on its
-  way; the system makes it one if something is left unread.
+  an error and not a wait for ever. What a drop does to the connection: the table
+  at the end of this section.
 - **A request's limits** (#3937: `redirects`, `timeout`, `max_response_bytes`,
   `public_addresses_only`). Natively every request takes
   the same path, with limits or without. `public_addresses_only` is a security
@@ -933,6 +928,33 @@ function), `rinch-storage/tests/idb_worker.rs`,
 without them has in `src/native/tests/defaults.rs` (short waits through
 `test_net::set_patience`),
 `src/address/tests.rs` and `rinch-web/tests/it/document/http_limits_3937.rs`.
+
+**Dropping a native `fetch_stream`** (`rinch-http/src/native/socket.rs`, #3969) has
+to end the thread's wait, tell a server that waits for room, and leave what was
+already sent on its way. A close tells the server if something is unread (it is
+then a reset, which also discards what is on its way) or if the server knows of
+the room there is. Linux announces no room made by a read after the receiving
+half is shut down, so there nothing is read after that.
+
+| The thread is | The socket holds | Linux, Android | Windows, macOS, BSDs |
+|---|---|---|---|
+| looking up a name | (none yet) | the wait ends | the same |
+| connecting | (none yet) | goes on until its time is up, then closes with nothing sent | the same |
+| sending | anything | shuts down sending: the wait ends | shuts down both halves |
+| waiting for input | nothing | shuts down both halves: the wait ends, and what comes later is answered with a reset | shuts down both halves |
+| waiting for input | input, or its end | shuts down sending; the thread wakes by itself and takes nothing | shuts down both halves |
+| between two reads, or at a full queue | anything | shuts down sending; the next read is refused | shuts down both halves |
+| done with it (pooled, or serving another request) | anything | nothing | nothing |
+
+Where only the sending half was shut down, the close first reads what came, up to
+512 KiB, without waiting; past that it is a reset. On Windows the receiving half is
+what ends a blocked send, and input there or coming resets the connection. macOS and
+the BSDs discard the input. Only Linux has been run; the rest is from
+documentation and sources.
+
+Nothing guarantees that an upload arrives after a drop: whatever the server sends
+once the connection is closed is answered with a reset, which discards the rest of
+it.
 
 ## App callbacks run untracked (#285, #931, #943)
 

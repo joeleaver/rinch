@@ -11,20 +11,20 @@ use super::interrupt::{GivenUp, Interrupt};
 ///
 /// Ending it has to do two things that get in each other's way:
 ///
-/// - A server that waits for room to send more must hear of it. A plain close
-///   does that only if the server knows of the room there is: it then sends
-///   more, and the system answers that with a reset. But Linux announces no
-///   room that a read makes once the receiving half is shut down. A server left
-///   without would wait until the system forgets the connection, a minute or
-///   longer.
-/// - What was sent and is still on its way must arrive, so the connection cannot
-///   simply be reset: that discards it.
+/// - A server that waits for room to send more must hear of it. A close does
+///   that if something is unread, for it is then a reset, or if the server knows
+///   of the room there is: it sends more, and the system answers with a reset.
+///   But Linux announces no room that a read makes once the receiving half is
+///   shut down. A server left without would wait until the system forgets the
+///   connection, a minute or longer.
+/// - What was sent and is still on its way should arrive, and a reset discards
+///   it: so none is forced, and what came is read before the close.
 ///
-/// So **nothing is read once the receiving half is shut down**, and it is shut
-/// down only to end a wait for input, when all that came before has been read
-/// and its room announced. Then a plain close is right in every order: with
-/// something unread it is a reset, made by the system, and with nothing unread
-/// the server knows of the room.
+/// So on Linux **nothing is read once the receiving half is shut down**, and it
+/// is shut down only to end a wait for input with none there. At any other time
+/// the sending half alone is, and the close first takes what came (`Drop`). The
+/// other systems have no such fault, and both halves are shut down at once.
+/// `docs/internals/state-and-threading.md` has the table of every case.
 pub(super) struct Socket {
     stream: TcpStream,
     user: Mutex<User>,
@@ -36,6 +36,8 @@ struct User {
     number: u64,
     /// The connection was ended by [`Interrupt::give_up`].
     ended: bool,
+    /// Its receiving half was shut down with that.
+    deaf: bool,
     /// [`Socket::read`] waits, or is about to, and has taken nothing yet.
     waiting: bool,
 }
@@ -80,13 +82,9 @@ impl Socket {
             if let Some(socket) = socket.upgrade() {
                 let mut user = socket.user();
                 if user.number == me {
+                    let half = half_to_end(&socket.stream, user.waiting);
                     user.ended = true;
-                    // Shutting down the sending half ends a wait to send.
-                    let half = if user.waiting {
-                        Shutdown::Both
-                    } else {
-                        Shutdown::Write
-                    };
+                    user.deaf = half == Shutdown::Both;
                     let _ = socket.stream.shutdown(half);
                 }
             }
@@ -94,7 +92,7 @@ impl Socket {
     }
 
     /// Wait for input and take it. An error if the connection was ended, whatever
-    /// came: see [`Socket`].
+    /// came: `Drop` takes that.
     pub(super) fn read(&self, buffer: &mut [u8]) -> io::Result<usize> {
         if buffer.is_empty() {
             return Ok(0);
@@ -119,4 +117,52 @@ impl Socket {
         }
         Ok(())
     }
+}
+
+/// The most the close of an ended connection reads: more than the request would
+/// still have taken, and little enough that a server which never stops sending
+/// does not keep it.
+const LAST_INPUT: usize = 512 * 1024;
+
+/// What came for an ended request, and was not read, would make the close a
+/// reset. Nobody else has the socket here, so no wait sees it stop waiting.
+impl Drop for Socket {
+    fn drop(&mut self) {
+        let user = self.user.get_mut().unwrap_or_else(PoisonError::into_inner);
+        if !user.ended || user.deaf || self.stream.set_nonblocking(true).is_err() {
+            return;
+        }
+        let mut buffer = [0; 16 * 1024];
+        let mut taken = 0;
+        while taken < LAST_INPUT {
+            match self.stream.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(n) => taken += n,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(_) => break,
+            }
+        }
+    }
+}
+
+/// What to shut down to end a request whose thread is `waiting` for input, or
+/// not. The sending half alone ends a wait to send.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn half_to_end(stream: &TcpStream, waiting: bool) -> Shutdown {
+    use rustix::net::{RecvFlags, recv};
+    // `set_nonblocking` would reach the waiting thread too.
+    let look = RecvFlags::PEEK | RecvFlags::DONTWAIT;
+    if waiting && recv(stream, &mut [0; 1], look) == Err(rustix::io::Errno::AGAIN) {
+        Shutdown::Both
+    } else {
+        // With input there, or the end of it, the thread wakes by itself.
+        Shutdown::Write
+    }
+}
+
+/// Windows ends a waiting send only with the receiving half, by a reset if there
+/// is input. macOS and the BSDs discard the input there is.
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
+fn half_to_end(_: &TcpStream, _waiting: bool) -> Shutdown {
+    Shutdown::Both
 }
