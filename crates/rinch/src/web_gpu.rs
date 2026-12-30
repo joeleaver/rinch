@@ -379,7 +379,7 @@ thread_local! {
     /// no surface. Set by it, so that a build without one links nothing of it.
     static ON_SETTLED: Cell<Option<fn()>> = const { Cell::new(None) };
     /// Its say on whether a lost device is wanted again now. Unset on a page,
-    /// which always asks at once.
+    /// which asks its surfaces.
     static WANTED: Cell<Option<fn() -> bool>> = const { Cell::new(None) };
 }
 
@@ -391,7 +391,9 @@ pub(crate) fn set_worker_hooks(on_settled: fn(), wanted: fn() -> bool) {
 
 /// Whether a lost device is replaced at once, without waiting to be asked for.
 fn wanted_at_once() -> bool {
-    WANTED.with(Cell::get).is_none_or(|wanted| wanted())
+    WANTED
+        .with(Cell::get)
+        .map_or_else(crate::render_surface::has_gpu_surfaces, |wanted| wanted())
 }
 
 /// Whether there is no device to be had. Unlike [`device_for_frame`], asks for

@@ -56,7 +56,8 @@ pub(crate) struct BaseFallback {
     /// The last frame split its base viewports (named them and none was
     /// refused).
     based: bool,
-    /// Frames until one may again be built in full to judge the reasons.
+    /// Frames until one may again be built in full to judge the reasons,
+    /// counted from the last that was, a refused one's included.
     judge_in: u32,
     /// The viewports the last layered frame asked about.
     asked: Option<HashMap<String, BaseViewport>>,
@@ -173,6 +174,10 @@ impl BaseFallback {
         };
         self.layered = true;
         self.clear = 0;
+        // The frame that was refused has just been built in full, which judged
+        // every reason: the next such frame is as far off as after any other
+        // (#3986). A cap that lifts meanwhile is noticed within the same time.
+        self.judge_in = BASE_FALLBACK_FRAMES;
         #[cfg(debug_assertions)]
         if !again {
             tracing::debug!(

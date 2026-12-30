@@ -307,7 +307,9 @@ fn a_lasting_reason_refuses_the_base_split_once() {
             whole += frame.whole as u32;
         }
         let (most, late) = match cap {
-            Some(_) => (400u32.div_ceil(BASE_FALLBACK_FRAMES), BASE_FALLBACK_FRAMES),
+            // The refused frame judged it, so the first whole repaint is a
+            // full wait later (#3986).
+            Some(_) => (399 / BASE_FALLBACK_FRAMES, BASE_FALLBACK_FRAMES),
             None => (0, 0),
         };
         assert!(whole <= most, "{label}: {whole} whole repaints");
