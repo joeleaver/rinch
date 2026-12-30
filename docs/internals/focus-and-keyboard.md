@@ -440,7 +440,24 @@ while a `<select>` popup is open reaches the claim only once it has closed the
 popup (below). A press on a draggable moves the focus the same way and at the
 same moment, and its release moves none; only a finger's waits for the lift
 (`docs/internals/pointer-drag-tooltips.md`, "The press settles the focus"; also
-a press on a disabled `<select>` and one inside an editor's node view).
+a press on a disabled `<select>` or text field, which goes on to a focusable
+around it, and one inside an editor's node view, which is the editor's).
+**A press on a scrollbar, with any button, is on its scroller, never on content
+the bar is painted over** (`press_focus_at`, Chrome 159, classic and overlay
+scrollbars). It focuses the scroller (a `tabindex` box, a `<textarea>` by its own
+bar) or the nearest focusable around it. With none it moves no focus: what has the
+keyboard keeps it, a text field with its edit uncommitted, where a press on a plain
+part of the scroller would blur it. A right press offers the scroller's
+`data-oncontextmenu`; no button's press clicks the content, opens its text menu or
+makes it `:active`. The caller looks the bar up once per press and passes it on.
+A text control that takes the keyboard this way keeps its scroll offset
+(`focus_from_press`): the text, and the thumb with it, must not move under the
+pointer. Focus by code, Tab or a `<label>` scrolls the caret into view
+(`try_focus_input`), and so does the next key that edits or moves the caret: the
+reveal belongs to `sync_input_cursor_to_dom`, and `write_input_cursor_to_dom` is
+the same caret write without it. Chrome 159 scrolls nothing at such a press either.
+With no selection anywhere in the document it does scroll to the caret at the
+release or the first move after it; rinch does not copy that.
 An open native `<select>` keeps CSS `:focus` while its list has the keyboard,
 however the list was opened (`open_select_popup`).
 The right/middle path

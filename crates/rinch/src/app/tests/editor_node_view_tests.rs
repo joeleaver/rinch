@@ -516,6 +516,9 @@ fn a_press_in_a_view_that_focuses_nothing_leaves_the_editor_the_keyboard() {
         Finger,
         Drag,
     }
+    // Whether the editor is in a focusable wrapper, and whether it has the
+    // keyboard before the press: one that has not takes it (#3980).
+    let editors = [(false, true), (true, true), (true, false)];
     // The element, its attribute, and whether it takes the keyboard.
     let rows = [
         ("div", "", false),
@@ -523,6 +526,7 @@ fn a_press_in_a_view_that_focuses_nothing_leaves_the_editor_the_keyboard() {
         ("div", "data-nofocus", false),
         ("button", "disabled", false),
         ("select", "disabled", false),
+        ("input", "disabled", false),
         ("div", "tabindex", true),
         ("button", "", true),
         ("button", "draggable", true),
@@ -530,8 +534,12 @@ fn a_press_in_a_view_that_focuses_nothing_leaves_the_editor_the_keyboard() {
         ("select", "", true),
     ];
     let mut wrong = Vec::new();
-    for (tag, attr, takes) in rows {
-        for how in [Press::Click, Press::Right, Press::Finger, Press::Drag] {
+    let hows = [Press::Click, Press::Right, Press::Finger, Press::Drag];
+    for ((wrapped, focused), (tag, attr, takes)) in editors
+        .into_iter()
+        .flat_map(|editor| rows.map(|row| (editor, row)))
+    {
+        for how in hows {
             let view = Rc::new(View::default());
             view.extra_tag.set(Some(tag));
             let mut p = page(Some(view.clone()));
@@ -542,12 +550,21 @@ fn a_press_in_a_view_that_focuses_nothing_leaves_the_editor_the_keyboard() {
                 "tabindex" => extra.set_attribute(attr, "0"),
                 _ => extra.set_attribute(attr, ""),
             }
+            if wrapped {
+                let mut doc = p.app.doc.as_ref().unwrap().borrow_mut();
+                let id = rinch_core::dom::NodeId(p.handle.container_id());
+                let wrapper = doc.parent_node(id).unwrap();
+                doc.set_attribute(wrapper, "tabindex", "0");
+            }
             p.app.resolve_and_repaint(800.0, 600.0);
             let at = caret_point(&p, 2);
             press(&mut p.app, at);
             let FocusTarget::Editor(editor) = p.app.focus_target else {
                 panic!("precondition: {:?}", p.app.focus_target);
             };
+            if !focused {
+                p.app.set_focus_target(FocusTarget::None);
+            }
 
             if how == Press::Finger {
                 set_current_pointer(Some(SurfacePointer {
@@ -581,9 +598,17 @@ fn a_press_in_a_view_that_focuses_nothing_leaves_the_editor_the_keyboard() {
                 | FocusTarget::Node(id) => Some(id),
                 _ => None,
             };
-            if owner != Some(if takes { id } else { editor }) {
-                wrong.push(format!("{tag} {attr}, {how:?}: {:?}", p.app.focus_target));
-            } else if !takes {
+            let want = match attr {
+                _ if takes => Some(id),
+                "data-nofocus" if !focused => None,
+                _ => Some(editor),
+            };
+            if owner != want {
+                wrong.push(format!(
+                    "{tag} {attr}, {how:?}, wrapped {wrapped}, focused {focused}: {:?}",
+                    p.app.focus_target
+                ));
+            } else if want == Some(editor) {
                 key(&mut p.app, KeyCode::KeyQ, Some("q"));
                 assert_eq!(block_text(&p, 0), "aqb", "{tag} {attr}, {how:?}");
             }

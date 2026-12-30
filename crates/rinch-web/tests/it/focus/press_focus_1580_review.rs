@@ -211,5 +211,9 @@ fn a_text_field_inside_a_nofocus_region_is_left_to_the_browser_issue_1579() {
     let ev = press(&by_id("nfin"));
     assert_eq!(*f.log.borrow(), ["bar"]);
     assert!(!ev.default_prevented());
+    // A disabled one takes no focus, so the region keeps it where it is
+    // (#3980).
+    by_id("nfin").set_attribute("disabled", "").unwrap();
+    assert!(press(&by_id("nfin")).default_prevented());
     f.teardown();
 }

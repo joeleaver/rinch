@@ -287,6 +287,57 @@ fn a_child_replaced_before_the_release_clicks_what_chrome_clicks() {
     }
 }
 
+/// The press's own `onmousedown` replaces the draggable: a move drags what
+/// took its place, if that is draggable, and nothing is clicked (#3980).
+#[page_test]
+fn a_draggable_replaced_by_its_own_onmousedown_is_dragged() {
+    // (the new row is draggable, the pointer moves, drags started)
+    for (draggable, moves, want) in [(true, true, 1), (true, false, 0), (false, true, 0)] {
+        let started = Rc::new(Cell::new(None));
+        let out = started.clone();
+        mount(move |scope| {
+            let root = scope.create_element("div");
+            let row = |scope: &mut RenderScope, id: &str| {
+                let row = scope.create_element("div");
+                row.set_attribute("id", id);
+                row.set_attribute("draggable", "true");
+                row.set_attribute("style", "width: 200px; height: 40px");
+                row
+            };
+            let (old, new) = (row(scope, "old"), row(scope, "new"));
+            if !draggable {
+                new.remove_attribute("draggable");
+            }
+            let counts = [
+                counter(scope, &new, "data-ondragstart"),
+                counter(scope, &old, "data-ondragstart"),
+                counter(scope, &old, "data-rid"),
+                counter(scope, &new, "data-rid"),
+            ];
+            out.set(Some(counts));
+            root.append_child(&old);
+            let replaced = old.clone();
+            let id = scope.register_handler(move || replaced.replace_with(&new));
+            old.set_attribute("data-onmousedown", &id.0.to_string());
+            root
+        });
+        rinch_web::__force_trusted_clicks(true);
+        let old = el("old");
+        let p = centre(&old);
+        pointer(&old, "pointerdown", p, "mouse");
+        let new = el("new");
+        let up = if moves { (p.0 + 30, p.1) } else { p };
+        pointer(&new, "pointermove", up, "mouse");
+        pointer(&new, "pointerup", up, "mouse");
+        let counts = started.take().unwrap().map(|c| c.get());
+        assert_eq!(
+            counts,
+            [want, 0, 0, 0],
+            "draggable {draggable}, moved {moves}: (new dragged, old dragged, clicks)"
+        );
+    }
+}
+
 /// A new text in the pressed child is still a click on it, and a child
 /// disabled during the press clicks nothing, with every pointer.
 #[page_test]

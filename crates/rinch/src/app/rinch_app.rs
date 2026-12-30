@@ -260,7 +260,7 @@ pub struct RinchApp {
     /// (issue #951): [`TextKeymap::host`], set otherwise only by tests, which
     /// drive the macOS keymap on any host.
     pub(crate) text_keymap: TextKeymap,
-    /// Bumped by every [`Self::sync_input_cursor_to_dom`] — the one place a
+    /// Bumped by every [`Self::write_input_cursor_to_dom`] — the one place a
     /// focused field's caret, selection or text reaches the DOM from an edit
     /// command, a click, a focus change, an IME commit or an adopted
     /// programmatic `value` write. A vertical move records the generation its
