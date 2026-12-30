@@ -450,6 +450,14 @@ keyboard keeps it, a text field with its edit uncommitted, where a press on a pl
 part of the scroller would blur it. A right press offers the scroller's
 `data-oncontextmenu`; no button's press clicks the content, opens its text menu or
 makes it `:active`. The caller looks the bar up once per press and passes it on.
+A text control that takes the keyboard this way keeps its scroll offset
+(`focus_from_press`): the text, and the thumb with it, must not move under the
+pointer. Focus by code, Tab or a `<label>` scrolls the caret into view
+(`try_focus_input`), and so does the next key that edits or moves the caret: the
+reveal belongs to `sync_input_cursor_to_dom`, and `write_input_cursor_to_dom` is
+the same caret write without it. Chrome 159 scrolls nothing at such a press either.
+With no selection anywhere in the document it does scroll to the caret at the
+release or the first move after it; rinch does not copy that.
 An open native `<select>` keeps CSS `:focus` while its list has the keyboard,
 however the list was opened (`open_select_popup`).
 The right/middle path

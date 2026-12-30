@@ -320,13 +320,15 @@ impl RinchApp {
             .as_ref()
             .and_then(|doc| find_scrollbar_hit(&doc.borrow().tree, x, y));
         if let Some(ScrollbarHit { node_id, .. }) = bar {
+            // Looked up before the focus moves: its handlers are user code
+            // that may rebuild the scroller, and node ids are recycled.
+            let claim = self
+                .doc
+                .as_ref()
+                .filter(|_| button == MouseButton::Right)
+                .and_then(|doc| Self::oncontextmenu_handler_at(doc, node_id));
             self.claim_press_focus(x, y, false, Some(node_id));
-            if button == MouseButton::Right
-                && let Some(claim) = self
-                    .doc
-                    .as_ref()
-                    .and_then(|doc| Self::oncontextmenu_handler_at(doc, node_id))
-            {
+            if let Some(claim) = claim {
                 Self::fire_oncontextmenu(claim, x, y, vp_w, vp_h, self.modifier_state());
             }
             actions.push(AppAction::RequestRedraw);

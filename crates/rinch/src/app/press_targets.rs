@@ -109,7 +109,7 @@ impl RinchApp {
             #[cfg(feature = "windowing")]
             PressFocus::Node(nid) if Self::editor_at_node(&doc.borrow(), nid) => {
                 if self.focus_target != FocusTarget::Editor(nid) {
-                    self.try_focus_input(nid);
+                    self.focus_from_press(nid);
                     if let Some(handle) = crate::editor::editor_for_doc(self.doc_key(), nid) {
                         handle.spell_user_focus();
                     }
@@ -122,13 +122,13 @@ impl RinchApp {
             }
             // The control whose own scrollbar is pressed (a `<textarea>`): no
             // click follows to claim it, so it takes the keyboard here, its
-            // selection where it was.
+            // selection and its scroll offset where they were.
             PressFocus::Control(nid) if bar.is_some() => {
                 if !matches!(
                     self.focus_target,
                     FocusTarget::Input(id) | FocusTarget::Node(id) if id == nid
                 ) {
-                    self.try_focus_input(nid);
+                    self.focus_from_press(nid);
                     if self.focused_input_node_id == Some(nid) {
                         self.spell_user_focus(nid);
                     }

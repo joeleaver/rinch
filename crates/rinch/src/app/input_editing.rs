@@ -467,7 +467,41 @@ impl RinchApp {
     /// differs from its children gets `value` written, because paint would
     /// otherwise draw the children while the caret attributes index the
     /// engine text. No path is known to reach it; no fixture pins it.
+    ///
+    /// This is a caret that moved, or a focus that shows it: the field scrolls
+    /// it into view. [`Self::write_input_cursor_to_dom`] is the same without
+    /// the scroll.
     pub(super) fn sync_input_cursor_to_dom(&self) {
+        self.write_input_cursor_to_dom();
+        self.reveal_input_caret();
+    }
+
+    /// Scroll the focused field's caret into view, at the move that put it
+    /// there — an `<input>` horizontally (#1721), a `<textarea>` vertically
+    /// (#827) — so a run of keys between two frames scrolls as they would one
+    /// frame apart. Paint and the hit-test builders read the same offset
+    /// afterwards.
+    fn reveal_input_caret(&self) {
+        let (Some(node_id), Some(doc)) = (self.focused_input_node_id, &self.doc) else {
+            return;
+        };
+        if self.focused_input_state.is_none() {
+            return;
+        }
+        let mut d = doc.borrow_mut();
+        let d = &mut *d;
+        rinch_dom::form_control::reveal_caret(
+            &mut d.tree,
+            &mut d.font_cx,
+            &mut d.layout_cx,
+            node_id,
+        );
+    }
+
+    /// [`Self::sync_input_cursor_to_dom`] without the scroll: for a field that
+    /// takes the keyboard with its caret where it was, from a press that must
+    /// not move the text under the pointer ([`Self::focus_from_press`]).
+    pub(super) fn write_input_cursor_to_dom(&self) {
         // Any caret/text change invalidates a vertical move's goal x (#307).
         self.input_caret_generation
             .set(self.input_caret_generation.get().wrapping_add(1));
@@ -520,18 +554,6 @@ impl RinchApp {
         if !keeps_value {
             d.note_field_value_changed(node_id);
         }
-        // A field scrolls its caret into view at the move that put it there
-        // — an `<input>` horizontally (#1721), a `<textarea>` vertically
-        // (#827) — so a run of keys between two frames scrolls as they would
-        // one frame apart. Paint and the hit-test builders read the same
-        // offset afterwards.
-        let d = &mut *d;
-        rinch_dom::form_control::reveal_caret(
-            &mut d.tree,
-            &mut d.font_cx,
-            &mut d.layout_cx,
-            node_id,
-        );
     }
 
     /// Set the focused field's dirty value flag: write its text to `value`,

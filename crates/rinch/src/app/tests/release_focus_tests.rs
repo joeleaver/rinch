@@ -9,7 +9,9 @@ use super::*;
 use crate::render_surface::{
     SurfacePointer, SurfacePointerKind, create_render_surface, set_current_pointer,
 };
-use rinch_core::events::{InputCallback, register_handler, register_input_handler};
+use rinch_core::events::{
+    InputCallback, ScrollEvent, register_handler, register_input_handler, register_scroll_handler,
+};
 use std::cell::{Cell, RefCell};
 
 const VP: (u32, u32) = (800, 600);
@@ -138,6 +140,17 @@ fn button(app: &mut RinchApp, down: bool, (x, y): (f32, f32)) {
     );
 }
 
+fn type_a(app: &mut RinchApp) {
+    let key = PlatformEvent::KeyDown {
+        key: KeyCode::KeyA,
+        logical_key: None,
+        text: Some("a".into()),
+        modifiers: Modifiers::default(),
+        repeat: KeyRepeat::Unknown,
+    };
+    send(app, key);
+}
+
 /// A frame: parked focus work, then layout.
 fn frame(app: &mut RinchApp) {
     app.resolve_and_repaint(VP.0 as f32, VP.1 as f32);
@@ -223,16 +236,7 @@ fn run(case: &Case, before: Owner, kind: SurfacePointerKind) -> ((Owner, u32), b
     button(&mut app, false, at);
     assert_eq!(owner(&app, &page), before, "precondition");
     if before == Search {
-        send(
-            &mut app,
-            PlatformEvent::KeyDown {
-                key: KeyCode::KeyA,
-                logical_key: None,
-                text: Some("a".into()),
-                modifiers: Modifiers::default(),
-                repeat: KeyRepeat::Unknown,
-            },
-        );
+        type_a(&mut app);
     }
 
     set_current_pointer(Some(SurfacePointer {
@@ -445,7 +449,7 @@ fn a_press_on_a_scrollbar_focuses_as_its_scroller_does() {
     type Content = (&'static str, fn(&Page) -> NodeHandle, bool);
     // The content under the bar, and whether the scroller is focusable. The
     // text area is its own scroller, in the row's place.
-    let rows: [Content; 9] = [
+    let rows: [Content; 10] = [
         ("button", |p| p.button.clone(), false),
         ("field", |p| p.field.clone(), false),
         ("select", |p| p.select.clone(), false),
@@ -455,6 +459,7 @@ fn a_press_on_a_scrollbar_focuses_as_its_scroller_does() {
         ("select, focusable row", |p| p.select.clone(), true),
         ("nofocus, focusable row", |p| p.label.clone(), true),
         ("text area", |p| p.area.clone(), true),
+        ("text area, scrolled", |p| p.area.clone(), true),
     ];
     let mut wrong = Vec::new();
     for ((name, content, takes), before) in rows
@@ -464,7 +469,14 @@ fn a_press_on_a_scrollbar_focuses_as_its_scroller_does() {
         for pressed in [LEFT, MouseButton::Right, MouseButton::Middle] {
             let (mut app, page, changes) = mount();
             let content = content(&page);
-            let own_bar = name == "text area";
+            let own_bar = name.starts_with("text area");
+            // Scrolled away from its caret, which is at the start: the focus
+            // must not bring it back under the pointer.
+            let start = if name == "text area, scrolled" {
+                200.0
+            } else {
+                0.0
+            };
             page.row.remove_attribute("draggable");
             let scroller = if own_bar {
                 page.row.replace_with(&content);
@@ -513,26 +525,39 @@ fn a_press_on_a_scrollbar_focuses_as_its_scroller_does() {
                 button(&mut app, false, at);
             }
             if before == Search {
-                send(
-                    &mut app,
-                    PlatformEvent::KeyDown {
-                        key: KeyCode::KeyA,
-                        logical_key: None,
-                        text: Some("a".into()),
-                        modifiers: Modifiers::default(),
-                        repeat: KeyRepeat::Unknown,
-                    },
-                );
+                type_a(&mut app);
             }
+            let id = scroller.node_id().0;
+            if start > 0.0 {
+                let doc = app.doc.as_ref().unwrap();
+                let mut d = doc.borrow_mut();
+                d.tree.get_mut(id).unwrap().scroll_offset.1 = start;
+                d.tree.mark_scrolled(id);
+            }
+            let scrolls = Rc::new(Cell::new(0));
+            let count = scrolls.clone();
+            let onscroll =
+                register_scroll_handler((move |_: ScrollEvent| count.set(count.get() + 1)).into());
+            scroller.set_attribute("data-onscroll", &onscroll.0.to_string());
             frame(&mut app);
             log.borrow_mut().clear();
+            scrolls.set(0);
             let held = app.focus_target;
 
-            let id = scroller.node_id().0;
             let (x, y) = {
                 let d = app.doc.as_ref().unwrap().borrow();
                 let (x, y, w, _) = painted_element_box(&d.tree, id);
-                let at = (x + w - (MARGIN + THICKNESS / 2.0) as f32, y + 30.0);
+                let x = x + w - (MARGIN + THICKNESS / 2.0) as f32;
+                // On the track, or on the thumb of the one scrolled away.
+                let on_thumb = |&dy: &u32| {
+                    super::hit_testing::find_scrollbar_hit(&d.tree, x, y + dy as f32)
+                        .is_some_and(|bar| bar.track.thumb_contains(start, dy.into()))
+                };
+                let dy = match start > 0.0 {
+                    true => 2 + (0..90).find(on_thumb).expect("a thumb"),
+                    false => 30,
+                };
+                let at = (x, y + dy as f32);
                 let bar = super::hit_testing::find_scrollbar_hit(&d.tree, at.0, at.1);
                 assert_eq!(bar.map(|b| b.node_id), Some(id), "{name}: the bar");
                 let under = hit_test(&d.tree, at.0, at.1);
@@ -542,12 +567,21 @@ fn a_press_on_a_scrollbar_focuses_as_its_scroller_does() {
             let button = pressed;
             send(&mut app, PlatformEvent::MouseDown { x, y, button });
             frame(&mut app);
-            send(&mut app, PlatformEvent::MouseMove { x, y: y + 20.0 });
             let offset = |app: &RinchApp| {
                 let d = app.doc.as_ref().unwrap().borrow();
                 d.tree.get(id).unwrap().scroll_offset.1
             };
-            let scrolled = offset(&app) > 0.0;
+            if start > 0.0 {
+                let pressed = (offset(&app), scrolls.get(), app.scrollbar_drag.is_some());
+                let want = (start, 0, button == LEFT);
+                if pressed != want {
+                    wrong.push(format!(
+                        "{name}, {before:?}, {button:?}, pressed: {pressed:?}, want {want:?}"
+                    ));
+                }
+            }
+            send(&mut app, PlatformEvent::MouseMove { x, y: y + 20.0 });
+            let scrolled = offset(&app) != start;
             let y = y + 20.0;
             send(&mut app, PlatformEvent::MouseUp { x, y, button });
             frame(&mut app);
@@ -569,8 +603,10 @@ fn a_press_on_a_scrollbar_focuses_as_its_scroller_does() {
                 events.push("scroller focus");
             }
             let commits = u32::from(takes && before == Search);
-            let focused = app.doc.as_ref().unwrap().borrow();
-            let focused = focused.tree.interaction.focused_node;
+            let focused = {
+                let d = app.doc.as_ref().unwrap().borrow();
+                d.tree.interaction.focused_node
+            };
             let got = (
                 app.focus_target,
                 focused,
@@ -583,6 +619,13 @@ fn a_press_on_a_scrollbar_focuses_as_its_scroller_does() {
                 wrong.push(format!(
                     "{name}, {before:?}, {pressed:?}: {got:?}, want {want:?}"
                 ));
+            }
+            if start > 0.0 {
+                // A key brings the caret back, which is on the first line.
+                type_a(&mut app);
+                if offset(&app) > 5.0 {
+                    wrong.push(format!("{name}, {pressed:?}: typed at {}", offset(&app)));
+                }
             }
         }
     }
