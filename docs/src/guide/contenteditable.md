@@ -2659,7 +2659,9 @@ already holds one fails the join instead.
 
 Wrapping a paragraph in a quote or a list, or lifting it out of one, replaces that
 paragraph in the shared document, so if someone else is typing in it at that moment
-their typing is lost; both editors still end up with the same document.
+their typing is lost; both editors still end up with the same document. The Paragraph command
+does this in a quote or a list too. Between paragraph, heading and code block the typing stays,
+also in a block that was emptied first.
 
 Tables keep a full grid however their structure is edited at once: a row and a column
 added by two people meet at an empty cell, two columns added at once are both there in
@@ -2762,8 +2764,8 @@ This is not `SessionPoisoned` and needs no rejoin — see the next paragraph for
 **Errors: transient vs poisoned.** Most collaboration errors are *transient*: an
 undecodable blob from the transport (including an update whose values nest arrays
 or maps more than 256 deep, which yrs refuses to decode so that nothing overflows
-the stack, #3640), a local edit outside the staged scope, or a
-rebuild still waiting on an out-of-order delta's missing dependency — the session
+the stack, #3640), a local edit outside the staged scope, or an early delta that
+takes out a part of a block whose replacement has not arrived — the session
 keeps collaborating, and `collab_take_error()` tells you what was refused. One
 class is not: inbound bytes that, once integrated, leave the shared CRDT document
 **unprojectable with nothing pending that could cure it** (e.g. bytes from a
@@ -2782,6 +2784,36 @@ semantics as stopping and rejoining.
 `is_collaboration_poisoned()` queries the state; the recovery in practice is
 `stop_collaboration()` followed by rejoining from a healthy peer's snapshot
 (`collab_snapshot()` → `start_collaboration_guest`).
+
+**What arrives too early waits.** A delta can build on one not received yet. Everything in it
+that lacks nothing shows at once, whoever wrote it; only the rest is kept aside, and it comes
+in by itself when the missing delta does (#3964). The user goes on typing, those edits are sent
+as usual, and nothing has to be sent again. A deletion of text that is here shows at once, even
+if the text typed in its place still waits.
+
+`collab_waits_for_updates()` tells whether something waits. For a moment that is ordinary. If it
+lasts, a delta was lost: reconcile, as after a reconnect. `collab_state_vector()` does not count
+what waits, so the answer to it brings the missing delta too, and after an answer from a peer (or
+server) that has everything it is `false`. Leave some seconds between two tries: a broken peer can
+send a delta that builds on something nobody has, and then it stays `true` however often you ask.
+
+At most 64 MiB of memory is kept for this, and deltas of 4,096 writers. That is far less on the
+wire when a delta is all small pieces: one paste of 60,000 short paragraphs fitted, one of
+130,000 did not. Past that everything that waits of the writers with most is dropped, never a part
+of it (or all that waits, if deletions of text that is not here take over 1 MiB). The document
+stays as it is, the user goes on typing, and a reconciliation brings all of it again.
+`collab_waits_for_updates()` stays `true` until the document has all that was dropped, also after a
+reload from a snapshot. For deletions that means made, not only that the text they delete is here:
+if that text comes late it shows until the answer of a peer that has made the deletion.
+The notes hold some two million separate deletions. Past that some are forgotten, and the wait can
+then end a little early.
+
+A delta that lacks nothing and still leaves the document unreadable poisons the session, also
+while something else waits.
+
+`collab_snapshot()` includes what waits, behind the document's own bytes: store the snapshot as
+it is. A server that decodes it with yrs or yjs and encodes it again keeps the document and drops
+what waited, which peers are then asked for again.
 
 **A read-only collaborator.** [`set_read_only(true)`](#read-only) on a collaborating
 editor makes it a live view of a document other people are writing: `collab_receive`

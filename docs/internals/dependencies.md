@@ -2499,8 +2499,9 @@ time to look at this again. Until then an app that needs one installs `aws-lc-rs
 
 **Carried since 2026-12-15** (for #3485). `rinch-editor-collab` depends on yrs 0.28.2 (the
 CRDT under collaborative editing) from https://github.com/joeleaver/yrs-fork, pinned by rev
-(`6c272c93a8d9349d2037158dcd32b74784b3ffb7`, on `rinch-patch`, its merge of fork PR joeleaver/yrs-fork#2, after #1) in the root `Cargo.toml`'s
-`[workspace.dependencies]`. `rinch-editor-collab` and `rinch-editor-view`'s tests (which forge raw
+(`7f8b7b9eba98958353a10e34130013d01f65b428`, the head of `sparing-deletes`, which is `rinch-patch`
+at its merge of fork PR joeleaver/yrs-fork#2, `6c272c93`, plus commit 3 below) in the root
+`Cargo.toml`'s `[workspace.dependencies]`. `rinch-editor-collab` and `rinch-editor-view`'s tests (which forge raw
 CRDT bytes) both name it from there, so `Cargo.lock` holds one yrs. Like the other forks it is a
 dependency, not a `[patch]` entry. Nothing is filed or pushed upstream to y-crdt/y-crdt. The fork
 was an older fork named `joeleaver/y-crdt`, renamed; its other branches are upstream's old ones
@@ -2551,6 +2552,18 @@ The fork's commits on top of the tag:
    looks one level deep and keeps only scalars; the error that refuses a nested mark value
    prints it with `Debug`, which recurses, but no deeper than the limit. Tests: the fork's
    `tests::any_nesting`, and rinch's `any_depth_3640.rs`, which overflows on the earlier pin.
+3. **Choosing which deletions of an update to make** (rinch #3964, branch `sparing-deletes`:
+   `ab0aee28`, `d2f10b61`, `2b78efa9`, `b89a0d33`, `7f8b7b9e`). `apply_update` integrates an update's
+   insertions and makes its deletions in one go, though the value that replaces a deleted one can
+   be missing, and only the store knows what a deletion hits.
+   `TransactionMut::apply_update_with(update, choose)` hands the delete set to `choose` in
+   between; what it takes out is neither made nor parked (`apply_update` is the same with nothing
+   chosen). To choose by, `ReadTxn` gets `live_map_entries` (the map entries a delete set would
+   leave without a value), `live_formats` and `format_at` (the text formatting it would take from
+   what stays) and `map_value` (which key an item is a value of, and whether another took its
+   place). `DecoderV1::position` says how far a decoder read, by which rinch cuts an update into
+   blocks. All additions; nothing encodes or integrates differently. Tests: the fork's
+   `tests::chosen_deletes`. What rinch does with it: `editor.md`, "What waits".
 
 **What still recurses.** The other walks over nested shared types are loops already (integrating
 an item, an event's `path`, `is_parent_of`, observers walking up to the root), and updates are
@@ -2570,6 +2583,8 @@ rewrite: a bump rebases the fork's commits onto the new tag and runs `tests::dee
 release that has made both walks iterative drops the commit. Commit 2 is a constant, one
 `MalformedKind` variant, a depth argument through `Any::decode`, a text scan in
 `Any::from_json`, and `tests::any_nesting`; it stays until upstream bounds value nesting itself.
+Commit 3 adds functions beside `apply_update` and changes it only to call the new one; it stays
+as long as rinch keeps what waits outside the document.
 
 ## AccessKit
 

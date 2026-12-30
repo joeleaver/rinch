@@ -12,8 +12,7 @@ use crate::sticky::{anchor_bytes, textblock_ranges};
 use crate::table::{have_cell_index, is_table_map};
 
 /// The two ends of a text selection by the block and the characters they are at, taken
-/// before a peer's update is applied and asked for after it, or after the first one since that
-/// leaves a document the model can be read from ([`HeldEnds::caret`],
+/// before a peer's update is applied and asked for after it ([`HeldEnds::caret`],
 /// [`HeldEnds::range`]).
 ///
 /// The text rule (`carry::carried_position`) pairs the changed blocks by index, which an
@@ -25,8 +24,6 @@ use crate::table::{have_cell_index, is_table_map};
 /// caret is not.
 #[derive(Debug)]
 pub(crate) struct HeldEnds {
-    /// Where the anchor and the head were.
-    at: (Pos, Pos),
     anchor: Option<HeldEnd>,
     head: Option<HeldEnd>,
     /// What the CRDT held before the update: a block past it is one the update inserted.
@@ -76,7 +73,6 @@ impl HeldEnds {
             index_tables(cdoc, &state.doc, [anchor, head]);
         }
         Some(HeldEnds {
-            at: (anchor, head),
             anchor: (!is_caret)
                 .then(|| hold_at(cdoc, &state.doc, anchor))
                 .flatten(),
@@ -85,11 +81,6 @@ impl HeldEnds {
                 .flatten(),
             seen: cdoc.state_vector(),
         })
-    }
-
-    /// Whether `selection` is the one held, for a document that has not changed since.
-    pub(crate) fn is_of(&self, selection: &Selection) -> bool {
-        matches!(selection, Selection::Text(_)) && self.at == (selection.anchor(), selection.head())
     }
 
     /// Where a caret at the head, which was at `pos` of `old`, is in `target`, the document

@@ -8,11 +8,13 @@
 
 mod added;
 mod differential;
+mod in_parts;
 mod left_alone;
 mod nothing_added;
 mod out_of_order;
 mod ranges;
 mod splits_and_joins;
+mod typed_meanwhile;
 
 use std::rc::Rc;
 

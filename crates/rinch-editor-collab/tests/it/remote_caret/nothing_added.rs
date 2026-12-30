@@ -42,12 +42,17 @@ fn items(peer: &Peer) -> Vec<Item> {
 
 /// A document of its own with what `peer` shares.
 pub(super) fn shared_copy(peer: &Peer) -> Doc {
+    let doc = blank_copy();
+    receive(&doc, &peer.session.snapshot());
+    doc
+}
+
+pub(super) fn blank_copy() -> Doc {
     let doc = Doc::with_options(Options {
         offset_kind: OffsetKind::Utf16,
         ..Options::default()
     });
     doc.get_or_insert_array("content");
-    receive(&doc, &peer.session.snapshot());
     doc
 }
 
