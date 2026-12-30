@@ -114,18 +114,26 @@ fn what_is_dropped_never_leaves_half_an_edit() {
     assert!(dropped > 10, "{dropped}");
 }
 
-/// Deletions that were dropped are asked for too, also after a reload, until an answer came.
+/// Deletions that were dropped are asked for until the document has made each: not only until
+/// what they delete is here, nor until the last of it is deleted, and also after a reload.
 #[test]
 fn dropped_deletions_are_known_until_an_answer() {
     let mut pair = Pair::new(Waiting::DELETES);
-    pair.write(|state| typed(state, "abc"));
-    let update = pair.write(|state| {
-        let mut tr = state.tr();
-        tr.delete(2, 3).unwrap();
-        state.apply(tr)
-    });
-    assert!(!pair.give(&update));
-    assert!(pair.me.waiting.deletes.is_empty() && pair.me.waits_for_updates());
+    let typed = pair.write(|state| typed(state, "abc"));
+    let mut delete = |from| {
+        pair.write(|state| {
+            let mut tr = state.tr();
+            tr.delete(from, from + 1).unwrap();
+            state.apply(tr)
+        })
+    };
+    let (last, first) = (delete(3), delete(1));
+    for update in [&last, &first] {
+        assert!(!pair.give(update) && pair.me.waiting.deletes.is_empty());
+    }
+    for late in [typed, last] {
+        assert!(pair.give(&late) && pair.me.waits_for_updates());
+    }
     pair.me = CollabSession::from_bytes(&pair.me.snapshot()).unwrap();
     assert!(pair.me.waits_for_updates());
     pair.reconcile();

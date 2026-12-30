@@ -4,13 +4,16 @@
 //! ([`crate::session`], "Updates that wait"). It is put after them:
 //!
 //! ```text
-//! the document, a v1 update | each update that waits | what was dropped, 12 bytes a writer
+//! the document, a v1 update | each update that waits
+//!     | the deletions that were dropped, a v1 update, or nothing
+//!     | up to where insertions were dropped, 12 bytes a writer
 //!     | the length of each of these, u32 LE | how many lengths, u32 LE | MARK
 //! ```
 //!
-//! What was dropped for want of room is kept as a client, u64 LE, and up to which of its
-//! clocks, u32 LE, so that a session reloaded from the bytes still says that it lacks
-//! something.
+//! What was dropped for want of room is kept so that a session reloaded from the bytes still
+//! says that it lacks something. The 12 bytes are a client, u64 LE, and one of its clocks, u32
+//! LE. The last byte of MARK is the version of all this: what follows the document in another
+//! version is ignored, as in the bytes of a program that knows nothing of it.
 //!
 //! A v1 update says itself where it ends, and yrs and yjs read no further. So a program that
 //! knows nothing of this, an older build of this crate included, has a good document in these
@@ -19,27 +22,35 @@
 
 use std::collections::BTreeMap;
 
-use yrs::ClientID;
+use yrs::{ClientID, IdSet};
 
-const MARK: &[u8; 8] = b"\0rnwait\x01";
+use super::parts::write_update;
 
-/// `document` with the updates `waiting` after it, and up to where what was `dropped` went.
+const MARK: &[u8; 8] = b"\0rnwait\x02";
+
+/// `document` with the updates `waiting` after it, and what was dropped: insertions up to the
+/// clocks in `dropped_blocks`, and `dropped_deletes`.
 pub(crate) fn join(
     mut document: Vec<u8>,
     waiting: &[Vec<u8>],
-    dropped: &BTreeMap<ClientID, u32>,
+    dropped_blocks: &BTreeMap<ClientID, u32>,
+    dropped_deletes: &IdSet,
 ) -> Vec<u8> {
-    if waiting.is_empty() && dropped.is_empty() {
+    if waiting.is_empty() && dropped_blocks.is_empty() && dropped_deletes.is_empty() {
         return document;
     }
     let mut ends = Vec::new();
-    for (client, end) in dropped {
+    for (client, end) in dropped_blocks {
         ends.extend_from_slice(&client.get().to_le_bytes());
         ends.extend_from_slice(&end.to_le_bytes());
     }
+    let deletes = match dropped_deletes.is_empty() {
+        true => Vec::new(),
+        false => write_update([], dropped_deletes),
+    };
     let mut lengths: Vec<u8> = Vec::new();
     let mut count: u32 = 0;
-    for part in waiting.iter().chain([&ends]) {
+    for part in waiting.iter().chain([&deletes, &ends]) {
         let Ok(len) = u32::try_from(part.len()) else {
             // Over 4 GiB. The state vector still asks a peer for it.
             continue;
@@ -54,11 +65,19 @@ pub(crate) fn join(
     document
 }
 
+/// What was dropped, as [`join`] was given it.
+#[derive(Default)]
+pub(crate) struct DroppedBytes<'a> {
+    pub blocks: Vec<(ClientID, u32)>,
+    /// A v1 update of nothing else, or empty.
+    pub deletes: &'a [u8],
+}
+
 /// The document in some bytes, the updates that wait beside it, and what was dropped.
-type Split<'a> = (&'a [u8], Vec<&'a [u8]>, Vec<(ClientID, u32)>);
+type Split<'a> = (&'a [u8], Vec<&'a [u8]>, DroppedBytes<'a>);
 
 pub(crate) fn split(bytes: &[u8]) -> Split<'_> {
-    parts(bytes).unwrap_or((bytes, Vec::new(), Vec::new()))
+    parts(bytes).unwrap_or((bytes, Vec::new(), DroppedBytes::default()))
 }
 
 fn parts(bytes: &[u8]) -> Option<Split<'_>> {
@@ -73,16 +92,17 @@ fn parts(bytes: &[u8]) -> Option<Split<'_>> {
         waiting.push(update);
         rest = before;
     }
-    // Read from the end, so this is the last part.
-    let ends = (!waiting.is_empty()).then(|| waiting.remove(0))?;
     waiting.reverse();
+    let ends = waiting.pop()?;
+    let deletes = waiting.pop()?;
     let (entries, _) = ends.as_chunks::<12>();
-    let dropped = entries.iter().filter_map(|entry| {
+    let blocks = entries.iter().filter_map(|entry| {
         let (client, end) = entry.split_first_chunk::<8>()?;
         let client = u64::from_le_bytes(*client);
         let end = u32::from_le_bytes(end.try_into().ok()?);
         (client >> 53 == 0).then(|| (ClientID::new(client), end))
     });
+    let blocks = blocks.collect();
     // An update is two bytes at least.
-    (rest.len() >= 2).then(|| (rest, waiting, dropped.collect()))
+    (rest.len() >= 2).then_some((rest, waiting, DroppedBytes { blocks, deletes }))
 }

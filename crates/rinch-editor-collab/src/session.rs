@@ -96,7 +96,8 @@
 //! again, and it is in [`CollabSession::snapshot`], beside the document. No more than 64 MiB
 //! wait: past that all that waits of the writers with most is dropped, and asked for again.
 //! Never a part of a writer's, which could end inside an edit and leave a document that does
-//! not read.
+//! not read. What was dropped is noted (`waiting/dropped.rs`), each deletion by itself, until
+//! the document has it: the state vector does not tell that a deletion is missing.
 //!
 //! ## Poisoning (issue #196)
 //!

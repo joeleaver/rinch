@@ -31,7 +31,7 @@ fn joined(bytes: &[u8], id: u64, schema: &Rc<Schema>) -> Peer {
 
 /// Its snapshot has a second part.
 fn something_waits(peer: &Peer) -> bool {
-    peer.session.snapshot().ends_with(b"\0rnwait\x01")
+    peer.session.snapshot().ends_with(b"\0rnwait\x02")
 }
 
 fn has_what_it_shows(peer: &Peer) {

@@ -2753,9 +2753,9 @@ wire when a delta is all small pieces: one paste of 60,000 short paragraphs fitt
 130,000 did not. Past that everything that waits of the writers with most is dropped, never a part
 of it (or all that waits, if deletions of text that is not here take over 1 MiB). The document
 stays as it is, the user goes on typing, and a reconciliation brings all of it again.
-`collab_waits_for_updates()` stays `true` until then, also after a reload from a snapshot. A dropped
-deletion comes with the answer of a peer that has made it; an answer of one that has not can end
-the wait without it, and the next reconciliation with one that has brings it.
+`collab_waits_for_updates()` stays `true` until the document has all that was dropped, also after a
+reload from a snapshot. For deletions that means made, not only that the text they delete is here:
+if that text comes late it shows until the answer of a peer that has made the deletion.
 
 A delta that lacks nothing and still leaves the document unreadable poisons the session, also
 while something else waits.
