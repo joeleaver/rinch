@@ -183,9 +183,9 @@ pub(crate) fn ensure_window_key_capture() {
 }
 
 /// Offer a press to the open popups' key entries and, for Escape, the dismiss
-/// stack (`events::dispatch_popup_key`), then to the app-wide key listeners
-/// (`on_app_key`) unless an input method is composing with it; answer whether
-/// one consumed it. The rich-text editor's keydown calls it after its
+/// stack (`events::offer_popup_key`), then to the app-wide key listeners
+/// (`on_app_key`) unless an input method is composing with it or an open menu
+/// keeps it for its default action (#3090); answer whether one consumed it. The rich-text editor's keydown calls it after its
 /// `on_key` and before its keymap (#3062), as on desktop; the bubble delegate
 /// calls it for every other key. A press is offered once: the call marks the
 /// event, and the bubble delegate skips a marked one.
@@ -197,16 +197,22 @@ pub(crate) fn offer_popup_and_app_keys(event: &web_sys::KeyboardEvent) -> bool {
     )
     .ok();
     let data = key_data(event, events::KeyEventKind::Down);
-    if events::dispatch_popup_key(&data) {
-        return true;
-    }
-    if event.is_composing() || event.key() == "Process" {
-        return false;
+    let composing = is_composing(event);
+    match events::offer_popup_key(&data, composing) {
+        events::PopupKeyAnswer::Consume => return true,
+        events::PopupKeyAnswer::KeepForDefault => return false,
+        events::PopupKeyAnswer::Pass if composing => return false,
+        events::PopupKeyAnswer::Pass => {}
     }
     // They hear the page's keys, every root's (see `on_app_key`), so they are
     // offered the key as no root's (#2811).
     let _page = rinch_core::push_dispatching_doc(0);
     events::dispatch_app_key(&data)
+}
+
+/// Whether an input method is composing with the key.
+fn is_composing(event: &web_sys::KeyboardEvent) -> bool {
+    event.is_composing() || event.key() == "Process"
 }
 
 /// Whether [`offer_popup_and_app_keys`] has already been asked about `event`.
@@ -275,7 +281,12 @@ pub(super) fn install_key_delegation(browser_doc: &web_sys::Document) {
         //    A key the rich-text editor's own listener already offered them
         //    (with the app-wide listeners) is not offered twice.
         let offered = popup_and_app_keys_offered(event);
-        if !offered && events::dispatch_popup_key(&key_data) {
+        let popup = if offered {
+            events::PopupKeyAnswer::Pass
+        } else {
+            events::offer_popup_key(&key_data, is_composing(event))
+        };
+        if popup == events::PopupKeyAnswer::Consume {
             event.prevent_default();
             event.stop_propagation();
             return;
@@ -332,9 +343,10 @@ pub(super) fn install_key_delegation(browser_doc: &web_sys::Document) {
         //    between its `on_key` and its keymap), nor one an input method is
         //    composing with. They hear the page's keys, every root's (see
         //    `on_app_key`), so they are offered the key as no root's (#2811).
+        //    Nor one an open menu keeps for its default action (#3090).
         if !offered
-            && !event.is_composing()
-            && event.key() != "Process"
+            && popup == events::PopupKeyAnswer::Pass
+            && !is_composing(event)
             && !key_target_is_editor(event)
             && {
                 let _page = rinch_core::push_dispatching_doc(0);

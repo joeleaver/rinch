@@ -543,7 +543,13 @@ do (`keyboard_nav`, on by default):
 | ArrowLeft in a submenu | Close that submenu; the focus goes back to its row |
 | Escape | Close the innermost open submenu, else the menu (`close_on_escape`); the focus goes back to where it was |
 
-A text field keeps its own keys: nothing is taken while one holds the focus.
+An open menu has these keys, and Tab with the focus inside it, before your
+`on_app_key` listeners, whenever those were registered (#3090); a key it has no
+use for goes on to them, and a closed menu takes nothing. A shortcut of yours
+that opened the menu and is still held picks nothing in it.
+
+A text field keeps its own keys: nothing but Escape is taken while one holds the
+focus.
 `on_key` is an escape hatch: it is offered each key press the menu would
 answer before the menu acts, and returning `true` consumes the key. That
 includes Escape: with `close_on_escape` on, the menu offers Escape to `on_key`

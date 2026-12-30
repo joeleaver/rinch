@@ -520,3 +520,58 @@ fn notify_window_blurred_calls_on_focus_leave_while_focus_stays_1171() {
     assert_eq!(left.get(), 1, "the window lost the keyboard");
     assert_eq!(dismissed.get(), 0, "a dismiss entry is not asked");
 }
+
+// ------------------------------------------- an open menu's keys (#3090)
+
+/// A popup entry is offered presses wherever the focus is, topmost first. Its
+/// three answers: `Consume`, `Pass` (the entries below are asked) and
+/// `KeepForDefault` (nothing below is asked, and the key is not reported as
+/// used). It is passed over while an input method composes, and is told an
+/// auto-repeat of the key that was going down when it was pushed.
+#[test]
+fn a_popup_entry_answers_wherever_the_focus_is() {
+    clear_stack();
+    let d = doc();
+    let below = Rc::new(StdCell::new(0u32));
+    let b = below.clone();
+    let _below = push_key_handler(
+        &d.owner,
+        move |_| {
+            b.set(b.get() + 1);
+            true
+        },
+        || {},
+    );
+    let held = Rc::new(RefCell::new(Vec::new()));
+    let h = held.clone();
+    crate::events::note_fresh_key_press("m");
+    // `other` does not hold the focus: `inner` does.
+    let popup = push_popup_key_handler(&d.other, move |p| {
+        h.borrow_mut().push(p.held_since_open);
+        match p.key.key.as_str() {
+            "ArrowDown" => PopupKeyAnswer::Consume,
+            "Enter" => PopupKeyAnswer::KeepForDefault,
+            _ => PopupKeyAnswer::Pass,
+        }
+    });
+    let offer = |key: &str, composing| crate::events::offer_popup_key(&press(key), composing);
+
+    assert_eq!(offer("ArrowDown", false), PopupKeyAnswer::Consume);
+    assert_eq!(offer("Enter", false), PopupKeyAnswer::KeepForDefault);
+    assert!(!crate::events::dispatch_popup_key(&press("Enter")));
+    assert_eq!(below.get(), 0, "claimed above it");
+    assert_eq!(offer("m", false), PopupKeyAnswer::Consume, "the one below");
+    assert_eq!(below.get(), 1);
+    assert_eq!(*held.borrow(), [false, false, false, true]);
+
+    crate::events::note_fresh_key_press("m");
+    offer("m", false);
+    assert_eq!(held.borrow().last(), Some(&false), "a new press of it");
+
+    let asked = held.borrow().len();
+    offer("ArrowDown", true);
+    assert_eq!(held.borrow().len(), asked, "composing: not offered");
+    drop(popup);
+    offer("ArrowDown", false);
+    assert_eq!(held.borrow().len(), asked, "released");
+}

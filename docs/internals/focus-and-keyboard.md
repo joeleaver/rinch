@@ -555,7 +555,7 @@ input `onBlur` does; its panel and preview swatch are `data-nofocus`, so a
 press in the picker keeps the keyboard on the field, and opening focuses the
 field when it does not already hold it. With `close_on_click_outside: false`
 an outside press reaches the page under it and still closes the dropdown by
-moving the focus. `DropdownMenu` holds the same no-key entry while open (#799, its `close_on_focus_leave` prop, default on), owned by its root (trigger and panel), so Tab past its last item, a focus move outside and a window blur close it; `ContextMenu`, opened by a right press with no focus inside it, does not (its Escape entry and app key listener — `docs/internals/menus.md`, "Rendered menus"). Push a key entry at **open** and release it at close
+moving the focus. `DropdownMenu` holds the same no-key entry while open (#799, its `close_on_focus_leave` prop, default on), owned by its root (trigger and panel), so Tab past its last item, a focus move outside and a window blur close it; `ContextMenu`, opened by a right press with no focus inside it, does not (its Escape entry and its focus-free key entry — `docs/internals/menus.md`, "Rendered menus"). Push a key entry at **open** and release it at close
 and unmount (`overlay_dismiss::arm_keys_while_open`). `MockDomDocument` now
 records `focus_element` and answers it from `active_element`, so a component
 test has to focus the owner before its keys reach an entry.
@@ -1576,7 +1576,7 @@ offered in this order, and the first party that consumes it ends the walk:
 | 1 | Escape ending an element drag (a pending one too), then an open text context menu (#813), then an open `<select>` list. Each of the popups takes every key while open. | `cancel_active_dnd`, `handle_text_menu_key`, `handle_select_key` |
 | 2 | The keyboard interceptor (`set_keyboard_interceptor`). | `events::dispatch_key_interceptor` |
 | 3 | The target phase: the focused editor's `EditorHandle::on_key`, a node view's `on_key`, or the focused element's `onkeydown` and then its ancestors'. | `offer_key`, `offer_node_view_key`, `offer_element_key` |
-| 4 | The open popups' key entries (`push_key_handler`), then for Escape the dismiss stack. | `events::dispatch_popup_key` |
+| 4 | The open popups' key entries (`push_key_handler`; an open `DropdownMenu` or `ContextMenu`, `push_popup_key_handler`, #3090), then for Escape the dismiss stack. A key a menu keeps for its default (`PopupKeyAnswer::KeepForDefault`: Enter on its focused item) skips the app-wide listeners of step 5 only. | `events::offer_popup_key` |
 | 5 | By the focus arbiter. Editor: the app-wide listeners (`on_app_key`), then its Tab handling and keymap (only while the editor still holds the keyboard). Surface: its `set_key_handler` claim, then the app-wide listeners. Input / Node / nothing: a registered widget's `FocusEntry::on_key` (#147), then the app-wide listeners. | `offer_app_key` |
 | 6 | Rinch's defaults: the field's editing, Tab, activation, `onsubmit`, the DevTools keys, the context-menu keys (#3342; for the editor, in its step-5 arm, after the app-wide listeners and before its keymap, which binds neither key). | `handle_unclaimed_key_fallback`, `keyboard_context_menu` |
 

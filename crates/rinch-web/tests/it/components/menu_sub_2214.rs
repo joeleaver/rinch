@@ -635,3 +635,34 @@ async fn a_page_scrollbar_appearing_does_not_close_the_submenu() {
     assert!(w1 < w0, "premise: a scrollbar took width ({w0} -> {w1})");
     assert!(new_open && deep_open, "New {new_open}, Deep {deep_open}");
 }
+
+/// #3090: an app listener registered before the menu opened, taking every key,
+/// hears only the keys the open menu has no use for; Enter on an item is left
+/// to the browser's own activation (not `preventDefault`ed).
+#[page_test]
+fn an_open_menus_keys_are_not_an_app_listeners() {
+    let open = dropdown("position: fixed; left: 20px; top: 20px;".into(), None);
+    open.set(false);
+    let listener = rinch_core::on_app_key(|k| {
+        if k.is_down() {
+            LOG.with(|l| l.borrow_mut().push(format!("app {}", k.key)));
+        }
+        true
+    });
+    key("ArrowDown");
+    assert_eq!(log(), ["app ArrowDown"], "closed, the menu takes nothing");
+    LOG.with(|l| l.borrow_mut().clear());
+
+    open.set(true);
+    for (k, prevented) in [("ArrowDown", true), ("Enter", false), ("Tab", false)] {
+        assert_eq!(key(k), prevented, "{k}");
+    }
+    assert_eq!(focused_id(), "i-alpha");
+    assert!(log().is_empty(), "the app heard {:?}", log());
+    assert!(key("F5"));
+    assert_eq!(log(), ["app F5"]);
+    LOG.with(|l| l.borrow_mut().clear());
+    assert!(key("Escape"));
+    assert_eq!(log(), ["on_close"]);
+    listener.remove();
+}

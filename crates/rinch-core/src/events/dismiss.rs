@@ -86,6 +86,14 @@
 //! Key handlers are asked **before** the dismiss scan, for presses only, and a
 //! key one declines goes on to the dismiss scan (for Escape) and then to the
 //! backend exactly as before.
+//!
+//! **An open menu's keys do not depend on the focus** (#3090).
+//! [`push_popup_key_handler`] is the same entry without the owner rule: a
+//! context menu opened by a right press has no focus inside it, and takes the
+//! arrows all the same. Its answer has a third value,
+//! [`PopupKeyAnswer::KeepForDefault`]: the key is the popup's, and what it does
+//! is the backend's own default (Enter on the focused item), so the app-wide
+//! listeners are passed over and the default runs.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -104,6 +112,38 @@ type KeyFn = Rc<dyn Fn(&super::KeyEventData) -> bool>;
 /// A key entry's focus-leave callback ([`push_key_handler`]).
 type LeaveFn = Rc<dyn Fn()>;
 
+/// What a popup that owns the keyboard says about a key press
+/// ([`push_popup_key_handler`], [`offer_popup_key`](super::offer_popup_key)).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PopupKeyAnswer {
+    /// Not the popup's: the next entry, the dismiss stack, the app-wide
+    /// listeners and the defaults are offered it as if the popup were closed.
+    #[default]
+    Pass,
+    /// Used: nothing else sees it.
+    Consume,
+    /// The popup's, and its effect is the platform's default action (Enter or
+    /// Space activating the focused item, Tab leaving it): no other entry and
+    /// no app-wide listener is offered it, and the default runs.
+    KeepForDefault,
+}
+
+/// A press offered to a [`push_popup_key_handler`] entry.
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy)]
+pub struct PopupKeyPress<'a> {
+    /// The key.
+    pub key: &'a super::KeyEventData,
+    /// An auto-repeat of the key that was going down when the entry was
+    /// pushed: the shortcut that opened the popup, still held. Always `false`
+    /// under a host that does not report fresh presses
+    /// ([`note_fresh_key_press`](super::note_fresh_key_press)).
+    pub held_since_open: bool,
+}
+
+/// A registered [`push_popup_key_handler`] callback.
+type PopupKeyFn = Rc<dyn Fn(PopupKeyPress<'_>) -> PopupKeyAnswer>;
+
 /// What an entry answers: Escape alone, or every key press.
 #[derive(Clone)]
 enum Handler {
@@ -112,6 +152,12 @@ enum Handler {
         owner: NodeHandle,
         on_key: KeyFn,
         on_focus_leave: LeaveFn,
+    },
+    /// Every key press, wherever the focus is.
+    Popup {
+        on_key: PopupKeyFn,
+        /// The newest fresh key press when it was pushed.
+        opened_by: Option<(u64, String)>,
     },
 }
 
@@ -248,6 +294,37 @@ pub fn push_key_handler(
     )
 }
 
+/// Push a key handler for an open popup that owns the keyboard **wherever the
+/// focus is**: a menu, which a right press opens with no focus inside it
+/// (issue #3090). [`push_key_handler`]'s stage, stack and lifetime rules, with
+/// these differences:
+///
+/// - it is offered a press whatever is focused, so it must itself leave alone
+///   the keys that belong to a focused text field;
+/// - it is not offered a key an input method is composing with;
+/// - it answers a [`PopupKeyAnswer`], so it can claim a key and leave its
+///   effect to the default action;
+/// - it has no focus-leave callback (push a [`push_key_handler`] entry for
+///   that).
+///
+/// `root` is the popup's root: it names the document and orders the entry by
+/// the DOM, an entry inside another's root first (#803). Push it at open and
+/// drop the handle at close and on unmount. Leave Escape to a dismiss entry
+/// ([`push_dismiss_handler_within`]), as with [`push_key_handler`].
+pub fn push_popup_key_handler(
+    root: &NodeHandle,
+    on_key: impl Fn(PopupKeyPress<'_>) -> PopupKeyAnswer + 'static,
+) -> DismissHandle {
+    push(
+        root.doc_key(),
+        Some(root.clone()),
+        Handler::Popup {
+            on_key: Rc::new(on_key),
+            opened_by: super::app_key::last_fresh_key_press(),
+        },
+    )
+}
+
 /// Whether the focused element of `owner`'s document is `owner` or inside it.
 /// An unknown focus (`None`) is inside nothing.
 fn focus_within(owner: &NodeHandle) -> bool {
@@ -364,18 +441,33 @@ pub fn dispatch_dismiss() -> bool {
 pub(super) fn scan_dismiss() -> bool {
     scan(false, None, |handler| match handler {
         Handler::Dismiss(f) => f(),
-        Handler::Keys { .. } => false,
+        Handler::Keys { .. } | Handler::Popup { .. } => false,
     })
 }
 
-/// Offer a key press to the key handlers ([`push_key_handler`]), topmost first.
-/// Returns whether one consumed it. Dismiss entries, and key entries whose
-/// owner does not hold the focus, are passed over.
-pub(crate) fn dispatch_key_handlers(key: &super::KeyEventData) -> bool {
-    scan(true, None, |handler| match handler {
-        Handler::Keys { owner, on_key, .. } => focus_within(owner) && on_key(key),
-        Handler::Dismiss(_) => false,
-    })
+/// Offer a key press to the key handlers ([`push_key_handler`],
+/// [`push_popup_key_handler`]), topmost first, until one claims it. Dismiss
+/// entries, and key entries whose owner does not hold the focus, are passed
+/// over; so are the focus-free entries while an input method is `composing`.
+pub(crate) fn dispatch_key_handlers(key: &super::KeyEventData, composing: bool) -> PopupKeyAnswer {
+    let answer = Cell::new(PopupKeyAnswer::Pass);
+    scan(true, None, |handler| {
+        answer.set(match handler {
+            Handler::Keys { owner, on_key, .. } if focus_within(owner) && on_key(key) => {
+                PopupKeyAnswer::Consume
+            }
+            Handler::Popup { on_key, opened_by } if !composing => on_key(PopupKeyPress {
+                key,
+                held_since_open: opened_by
+                    .as_ref()
+                    .is_some_and(|(_, code)| *code == key.code)
+                    && *opened_by == super::app_key::last_fresh_key_press(),
+            }),
+            _ => PopupKeyAnswer::Pass,
+        });
+        answer.get() != PopupKeyAnswer::Pass
+    });
+    answer.get()
 }
 
 /// Tell the key handlers ([`push_key_handler`]) that focus has moved in the
@@ -450,7 +542,7 @@ fn scan(keys: bool, doc: Option<Option<u64>>, ask: impl Fn(&Handler) -> bool) ->
                 }
                 // An entry of the other kind, or of another document, is not
                 // asked.
-                doc_matches(e.doc, caller) && matches!(e.handler, Handler::Keys { .. }) == keys
+                doc_matches(e.doc, caller) && matches!(e.handler, Handler::Dismiss(_)) != keys
             })
             .map(|e| ((e.id, e.owner.clone(), e.handler.clone()), e.anchor.clone()))
             .unzip()

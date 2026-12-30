@@ -299,9 +299,15 @@ impl RinchApp {
 
         // 4. The open popups' key entries (`push_key_handler`), then for
         //    Escape the dismiss stack: the components' `document` listeners.
-        if let Some(kd) = &key_data
-            && events::dispatch_popup_key(kd)
-        {
+        //    A key an open menu keeps for its default action (Enter on the
+        //    focused item) skips the app-wide listeners below (#3090).
+        let composing = self.open_text_menu.is_some() || self.ime_composing();
+        let popup = key_data
+            .as_ref()
+            .map_or(events::PopupKeyAnswer::Pass, |kd| {
+                events::offer_popup_key(kd, composing)
+            });
+        if popup == events::PopupKeyAnswer::Consume {
             // #671: the open `<select>` popup's dismiss entry can only
             // ask — closing it needs `&mut self`, which a dismiss handler
             // does not have. Answer it here, the moment the dispatch that
@@ -316,11 +322,16 @@ impl RinchApp {
             // return.
             if self.text_menu_dismiss_asked.replace(false) {
                 self.close_text_context_menu();
-                self.resolve_and_repaint(vp_w, vp_h);
             }
+            // A focus an open menu moved (#3090) is in place, and laid out,
+            // before the next key is routed.
+            self.drain_focus_requests(false);
+            self.resolve_and_repaint(vp_w, vp_h);
             actions.push(AppAction::RequestRedraw);
             return;
         }
+
+        let app_key = key_data.filter(|_| popup == events::PopupKeyAnswer::Pass);
 
         // 5 and 6. Route by the focus arbiter (design A10): exactly one target
         //    owns keyboard input. In each arm the app-wide key listeners
@@ -330,7 +341,7 @@ impl RinchApp {
             #[cfg(feature = "windowing")]
             FocusTarget::Editor(container) => {
                 if let Some(handle) = crate::editor::editor_for_doc(self.doc_key(), container) {
-                    if key_data.as_ref().is_some_and(|kd| self.offer_app_key(kd)) {
+                    if app_key.as_ref().is_some_and(|kd| self.offer_app_key(kd)) {
                         // A listener took it from the keymap (#3062).
                     } else if self.focus_target != FocusTarget::Editor(container) {
                         // A listener moved the keyboard off the editor: the
@@ -425,7 +436,7 @@ impl RinchApp {
                     // so its release reaches only one that heard the key go
                     // down before (a repeat of a key held into the surface).
                     actions.push(AppAction::RequestRedraw);
-                } else if key_data.as_ref().is_some_and(|kd| self.offer_app_key(kd)) {
+                } else if app_key.as_ref().is_some_and(|kd| self.offer_app_key(kd)) {
                     self.resolve_and_repaint(vp_w, vp_h);
                     actions.push(AppAction::RequestRedraw);
                 } else {
@@ -471,7 +482,7 @@ impl RinchApp {
                 // the field's editing, Tab, activation and `onsubmit`
                 // — as a browser's `window` listener runs before its
                 // default action — and with nothing focused too.
-                if key_data.as_ref().is_some_and(|kd| self.offer_app_key(kd)) {
+                if app_key.as_ref().is_some_and(|kd| self.offer_app_key(kd)) {
                     self.resolve_and_repaint(vp_w, vp_h);
                     actions.push(AppAction::RequestRedraw);
                     return;

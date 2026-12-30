@@ -19,27 +19,37 @@
 //!   when the menu opened. The menu's `on_key` is offered that Escape first
 //!   (#3442): `true` keeps the menu open.
 //!
-//! **How the keys get here.** While a menu is open it holds an app key
-//! listener ([`rinch_core::on_app_key`]): offered every key press nothing
-//! earlier consumed, wherever the focus is — a context menu opened by a right
-//! press has no focused element inside it, and Chrome's native one still takes
-//! the arrows. A stack of open menus makes the listener of the most recently
-//! opened one the only one that answers, so a menu opened inside another's
-//! panel gets the keys first. Keys are declined while a text field holds the
-//! focus (a filter field in a menu keeps its arrows and its typing), and keys
-//! with Ctrl, Alt or Meta are never taken.
+//! **How the keys get here.** While a menu is open it holds an open popup's
+//! key entry ([`rinch_core::push_popup_key_handler`]), so its keys reach it
+//! before any `on_app_key` listener of the app, whenever that was registered
+//! (#3090). It is offered every key press wherever the focus is — a context
+//! menu opened by a right press has no focused element inside it, and Chrome's
+//! native one still takes the arrows. A stack of open menus makes the most
+//! recently opened one the only one whose items the keys walk, so a menu
+//! opened inside another's panel gets the keys first. Keys are declined while
+//! a text field holds the focus (a filter field in a menu keeps its arrows and
+//! its typing), or an overlay opened over the menu does (`data-trap-focus`), and keys with
+//! Ctrl, Alt or Meta are never taken. What a menu declines goes on to the app.
+//!
+//! Enter, Space and Tab with the focus inside the menu are the menu's too, but
+//! what they do is the backend's default (activate the focused element, move
+//! the focus), so the entry answers `KeepForDefault`: the app's listeners are
+//! passed over and the default runs.
+//!
+//! A shortcut that opened the menu and is still held repeats: those presses
+//! (`held_since_open`) pick and activate nothing.
 //!
 //! A submenu row's own keys (ArrowRight / Enter / Space open it, ArrowLeft
 //! closes the submenu the focus is in) are an element `onkeydown` on the
-//! submenu (`dropdown_menu_sub.rs`), which the dispatch reaches before any app
-//! key listener.
+//! submenu (`dropdown_menu_sub.rs`), which the dispatch reaches before the
+//! menu's key entry.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use rinch_core::dom::{NodeHandle, RenderScope};
-use rinch_core::events::{EventHandlerId, KeyEventData, KeyEventKind};
-use rinch_core::{AppKeyListener, DismissHandle};
+use rinch_core::events::{EventHandlerId, KeyEventData};
+use rinch_core::{DismissHandle, PopupKeyAnswer, PopupKeyPress};
 
 /// The classes of a menu panel: the element whose items the arrows walk.
 pub(crate) const PANEL_CLASSES: [&str; 3] = [
@@ -58,12 +68,13 @@ pub(crate) const ITEM_CLASS: &str = "rinch-dropdown-menu__item";
 /// Home/End, type-ahead), Enter/Space on an item, any other key, and
 /// **Escape** — with `close_on_escape` on, the menu's dismiss entry offers
 /// Escape to the hook first and closes only when the hook declines (#3442);
-/// with it off, Escape reaches the hook like any other key. Releases are not
-/// offered. Neither is a key something earlier took: the keyboard
-/// interceptor, the focused element's own `onkeydown` (a submenu row's
-/// ArrowRight/Enter/Space, ArrowLeft/Escape inside a submenu's flyout), or an
-/// overlay in front of the menu — an open submenu included — that closes on
-/// Escape first.
+/// with it off, Escape is offered to the hook at the same point and never
+/// closes the menu. The app's own `on_app_key` listeners come after the menu,
+/// so they hear only what it leaves (#3090). Releases are not offered.
+/// Neither is a key something earlier took: the keyboard interceptor, the
+/// focused element's own `onkeydown` (a submenu row's ArrowRight/Enter/Space,
+/// ArrowLeft/Escape inside a submenu's flyout), or an overlay in front of the
+/// menu — an open submenu included — that closes on Escape first.
 pub type MenuKeyHook = Rc<dyn Fn(&KeyEventData) -> bool>;
 
 /// The keyboard options a menu carries (its props of the same names).
@@ -211,24 +222,68 @@ fn activate(item: &NodeHandle) {
     }
 }
 
-/// Answer a key for the menu whose root panel is `root_panel`. `true` when
-/// the key was used.
-pub(crate) fn handle_key(root_panel: &NodeHandle, k: &KeyEventData, opts: &MenuKeyOptions) -> bool {
-    if k.kind != KeyEventKind::Down {
-        return false;
+/// The nearest overlay at or above `node` that holds the focus while open
+/// (`trap_focus`: a `Modal`, a `Drawer`).
+fn focus_trap_of(node: &NodeHandle) -> Option<NodeHandle> {
+    let mut cur = Some(node.clone());
+    while let Some(n) = cur {
+        if n.get_attribute("data-trap-focus").is_some() {
+            return Some(n);
+        }
+        cur = n.parent_node();
     }
-    if let Some(hook) = &opts.on_key
+    None
+}
+
+/// Answer a press for the open menu `menu_root`, whose root panel is
+/// `root_panel`. Escape is not asked here: it is the dismiss entry's. A menu
+/// with another one open over it (not `topmost`) answers only for the element
+/// focused inside it.
+fn answer_press(
+    menu_root: &NodeHandle,
+    root_panel: &NodeHandle,
+    press: PopupKeyPress<'_>,
+    opts: &MenuKeyOptions,
+    topmost: bool,
+) -> PopupKeyAnswer {
+    let k = press.key;
+    if topmost
+        && let Some(hook) = &opts.on_key
         && hook(k)
     {
-        return true;
+        return PopupKeyAnswer::Consume;
     }
     if !opts.keyboard_nav || k.ctrl || k.alt || k.meta {
-        return false;
+        return PopupKeyAnswer::Pass;
     }
     let focused = root_panel.active_element();
     if focused.as_ref().is_some_and(takes_text) {
-        return false;
+        return PopupKeyAnswer::Pass;
     }
+    let walks = matches!(k.key.as_str(), "ArrowDown" | "ArrowUp" | "Home" | "End");
+    if press.held_since_open && !walks {
+        return PopupKeyAnswer::Pass;
+    }
+    if k.is_space() || matches!(k.key.as_str(), "Enter" | "Tab") {
+        return match focused {
+            Some(f) if contains(menu_root, &f) => PopupKeyAnswer::KeepForDefault,
+            _ => PopupKeyAnswer::Pass,
+        };
+    }
+    if topmost && walk_or_type(root_panel, focused, k, opts) {
+        PopupKeyAnswer::Consume
+    } else {
+        PopupKeyAnswer::Pass
+    }
+}
+
+/// The arrows, Home, End and type-ahead. `true` when the key was used.
+fn walk_or_type(
+    root_panel: &NodeHandle,
+    focused: Option<NodeHandle>,
+    k: &KeyEventData,
+    opts: &MenuKeyOptions,
+) -> bool {
     // The panel whose rows the key walks: the focus's own, or the root one.
     let panel = focused
         .as_ref()
@@ -304,8 +359,8 @@ pub(crate) fn handle_key(root_panel: &NodeHandle, k: &KeyEventData, opts: &MenuK
 }
 
 thread_local! {
-    /// The open menus, most recently opened last. Only the last one's
-    /// listener answers a key.
+    /// The open menus, most recently opened last. Only the last one walks
+    /// its items.
     static OPEN_MENUS: RefCell<Vec<u64>> = const { RefCell::new(Vec::new()) };
     static NEXT_MENU: Cell<u64> = const { Cell::new(1) };
 }
@@ -327,7 +382,7 @@ pub(crate) fn arm_menu_keys(
 ) {
     struct Held {
         id: u64,
-        listener: Option<AppKeyListener>,
+        keys: Option<DismissHandle>,
         dismiss: Option<DismissHandle>,
         focus_leave: Option<DismissHandle>,
         opener: Option<NodeHandle>,
@@ -337,9 +392,7 @@ pub(crate) fn arm_menu_keys(
 
     fn release(h: Held) {
         OPEN_MENUS.with(|m| m.borrow_mut().retain(|&x| x != h.id));
-        if let Some(l) = h.listener {
-            l.remove();
-        }
+        drop(h.keys);
         drop(h.dismiss);
         drop(h.focus_leave);
         // Back to the opener when the focus was left inside the menu, which
@@ -366,18 +419,34 @@ pub(crate) fn arm_menu_keys(
             OPEN_MENUS.with(|m| m.borrow_mut().push(id));
             let panel = root_panel();
             let opener = menu_root.active_element();
-            let listener = panel.clone().map(|panel| {
+            // Anchored at the panel, not `menu_root`: a `DropdownMenu`'s root
+            // holds its target too, and a key entry in there is behind the
+            // open panel.
+            let keys = panel.clone().map(|panel| {
                 let opts = opts.clone();
+                let menu_root = menu_root.clone();
+                let opened_in = opener.as_ref().and_then(focus_trap_of);
                 rinch_core::reactive::unowned(|| {
-                    rinch_core::on_app_key(move |k| {
+                    rinch_core::push_popup_key_handler(&panel.clone(), move |press| {
                         let top = OPEN_MENUS.with(|m| m.borrow().last().copied());
-                        top == Some(id) && panel.is_rendered() && handle_key(&panel, k, &opts)
+                        let topmost = top == Some(id);
+                        if press.key.key == "Escape" || !panel.is_rendered() {
+                            return PopupKeyAnswer::Pass;
+                        }
+                        // A dialog opened over the menu has the keyboard.
+                        if let Some(trap) = panel.active_element().as_ref().and_then(focus_trap_of)
+                            && opened_in.as_ref().map(|t| t.node_id()) != Some(trap.node_id())
+                            && !contains(&trap, &panel)
+                        {
+                            return PopupKeyAnswer::Pass;
+                        }
+                        answer_press(&menu_root, &panel, press, &opts, topmost)
                     })
                 })
             });
-            let dismiss = match (&on_escape, &panel) {
-                (Some(close), Some(panel)) if opts.close_on_escape => {
-                    let close = close.clone();
+            let close = on_escape.clone().filter(|_| opts.close_on_escape);
+            let dismiss = match &panel {
+                Some(panel) if close.is_some() || opts.on_key.is_some() => {
                     let shown = panel.clone();
                     let hook = opts.on_key.clone();
                     Some(rinch_core::reactive::unowned(|| {
@@ -387,7 +456,7 @@ pub(crate) fn arm_menu_keys(
                             }
                             // The hook is offered Escape before the menu
                             // closes on it (#3442); `true` keeps it open.
-                            // No `OPEN_MENUS` check as the listener has: the
+                            // No `OPEN_MENUS` check as the key entry has: the
                             // dismiss stack already asks the innermost open
                             // menu first (LIFO, and DOM nesting, #803).
                             if let (Some(hook), Some(k)) = (&hook, rinch_core::dismiss_key())
@@ -395,6 +464,11 @@ pub(crate) fn arm_menu_keys(
                             {
                                 return true;
                             }
+                            // Without `close_on_escape` (or an `on_close`) the
+                            // entry is here for the hook alone.
+                            let Some(close) = &close else {
+                                return false;
+                            };
                             close();
                             true
                         })
@@ -416,7 +490,7 @@ pub(crate) fn arm_menu_keys(
             };
             *held_e.borrow_mut() = Some(Held {
                 id,
-                listener,
+                keys,
                 dismiss,
                 focus_leave,
                 opener,
@@ -433,9 +507,7 @@ pub(crate) fn arm_menu_keys(
         let h = held.borrow_mut().take();
         if let Some(h) = h {
             OPEN_MENUS.with(|m| m.borrow_mut().retain(|&x| x != h.id));
-            if let Some(l) = h.listener {
-                l.remove();
-            }
+            drop(h.keys);
             drop(h.dismiss);
             drop(h.focus_leave);
         }

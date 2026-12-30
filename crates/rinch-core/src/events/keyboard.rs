@@ -2,6 +2,8 @@
 
 use std::rc::Rc;
 
+use super::PopupKeyAnswer;
+
 /// Which phase of a keystroke an event reports (issue #337).
 ///
 /// A releases-aware consumer pairs a `Down` with its `Up` by comparing
@@ -233,7 +235,8 @@ pub fn dispatch_keyboard_event(data: &KeyEventData) -> bool {
     // One transaction for the interceptor and the dismiss scan together, like
     // every other handler dispatch (`crate::reactive::batch`).
     crate::reactive::batch(|| {
-        dispatch_key_interceptor_unbatched(data) || dispatch_popup_key_unbatched(data)
+        dispatch_key_interceptor_unbatched(data)
+            || offer_popup_key_unbatched(data, false) == PopupKeyAnswer::Consume
     })
 }
 
@@ -263,6 +266,19 @@ pub fn dispatch_key_interceptor(data: &KeyEventData) -> bool {
 /// only — the [dismiss stack](super::dispatch_dismiss). Returns whether one
 /// consumed it; a release always answers `false`.
 ///
+/// `false` as well for a key a popup keeps for the default action: a backend
+/// that offers the key to the app-wide listeners next calls
+/// [`offer_popup_key`], which tells that apart.
+pub fn dispatch_popup_key(data: &KeyEventData) -> bool {
+    offer_popup_key(data, false) == PopupKeyAnswer::Consume
+}
+
+/// [`dispatch_popup_key`] with the whole answer, and with `composing`: whether
+/// an input method is composing with the key, which a
+/// [`push_popup_key_handler`](super::push_popup_key_handler) entry is then not
+/// offered. On [`KeepForDefault`](PopupKeyAnswer::KeepForDefault) the backend
+/// skips the app-wide listeners and runs the key's default (#3090).
+///
 /// Both backends call it after the focused element's `onkeydown` chain and
 /// before `on_app_key` and rinch's defaults (the editor's keymap included), the
 /// place a `document` listener has in a browser (issue #3062). That is what
@@ -271,8 +287,8 @@ pub fn dispatch_key_interceptor(data: &KeyEventData) -> bool {
 /// Escape the picker left. Putting the dismiss scan here rather than at each
 /// call site is what lets overlays close on Escape on every backend, and keeps
 /// the question "what beats Escape?" answered in one place.
-pub fn dispatch_popup_key(data: &KeyEventData) -> bool {
-    crate::reactive::batch(|| dispatch_popup_key_unbatched(data))
+pub fn offer_popup_key(data: &KeyEventData, composing: bool) -> PopupKeyAnswer {
+    crate::reactive::batch(|| offer_popup_key_unbatched(data, composing))
 }
 
 fn dispatch_key_interceptor_unbatched(data: &KeyEventData) -> bool {
@@ -284,19 +300,22 @@ fn dispatch_key_interceptor_unbatched(data: &KeyEventData) -> bool {
     }
 }
 
-fn dispatch_popup_key_unbatched(data: &KeyEventData) -> bool {
+fn offer_popup_key_unbatched(data: &KeyEventData, composing: bool) -> PopupKeyAnswer {
     if !data.is_down() {
-        return false;
+        return PopupKeyAnswer::Pass;
     }
     // An open popup that owns the keyboard (#434) — see `push_key_handler`.
-    if super::dismiss::dispatch_key_handlers(data) {
-        return true;
+    let answer = super::dismiss::dispatch_key_handlers(data, composing);
+    if answer != PopupKeyAnswer::Pass {
+        return answer;
     }
     if data.key == "Escape" {
         let _key = DismissKeyGuard::set(Some(data.clone()));
-        return super::dismiss::scan_dismiss();
+        if super::dismiss::scan_dismiss() {
+            return PopupKeyAnswer::Consume;
+        }
     }
-    false
+    PopupKeyAnswer::Pass
 }
 
 thread_local! {
@@ -324,7 +343,7 @@ impl Drop for DismissKeyGuard {
 
 /// The key press a [dismiss handler](super::push_dismiss_handler) is
 /// answering, while it runs: the Escape press, modifiers included, when the
-/// scan came from [`dispatch_popup_key`] (both backends' key paths); `None`
+/// scan came from [`offer_popup_key`] (both backends' key paths); `None`
 /// for a direct [`dispatch_dismiss`](super::dispatch_dismiss) call, a gesture
 /// that is not a key (Android's Back), and outside a dismiss handler.
 ///

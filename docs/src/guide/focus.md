@@ -910,8 +910,8 @@ order, until one party takes it:
    stopped.
 4. The focused editor's `on_key` (or a node view's), or the focused element's
    `onkeydown` and then its ancestors'.
-5. Open popups' key entries (`push_key_handler`), then for Escape the dismiss
-   stack.
+5. Open popups' key entries (`push_key_handler`, and an open `DropdownMenu` or
+   `ContextMenu`), then for Escape the dismiss stack.
 6. A focused render surface's `set_key_handler` claim, or (desktop) a
    registered widget's `on_key`.
 7. App-wide listeners (`on_app_key`).
@@ -1147,6 +1147,26 @@ Register it **at open** and release it at close and on unmount —
 `rinch_components::overlay_dismiss::arm_keys_while_open` is that policy.
 Decline Escape in it and give Escape its own dismiss entry, so "which overlay is
 on top" stays one question.
+
+A popup that takes keys **wherever the focus is**, as a menu opened by a right
+press does, uses `push_popup_key_handler` instead (what `DropdownMenu` and
+`ContextMenu` use). It is on the same stack, and answers one of three things:
+
+```rust
+let handle = push_popup_key_handler(&panel, move |press: PopupKeyPress| {
+    match press.key.key.as_str() {
+        "ArrowDown" => { step(); PopupKeyAnswer::Consume }
+        // Mine, but the default action does it: `on_app_key` listeners are
+        // passed over and the focused item is activated.
+        "Enter" => PopupKeyAnswer::KeepForDefault,
+        _ => PopupKeyAnswer::Pass,
+    }
+});
+```
+
+It must itself leave a focused text field its keys. It is not offered keys an
+input method is composing with, and `press.held_since_open` marks the repeats of
+a shortcut that opened the popup and is still held.
 
 ### When the focused element goes
 

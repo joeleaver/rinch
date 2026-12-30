@@ -74,7 +74,7 @@
 //! arrives as repeated presses that [`KeyEventData`] does not mark (#797), so a
 //! toggle shortcut fires on each repeat.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use super::KeyEventData;
@@ -104,6 +104,15 @@ crate::doc_keyed! {
 
 thread_local! {
     static NEXT_ID: Cell<u64> = const { Cell::new(1) };
+    /// The newest fresh key press: how many there have been, and its code.
+    static LAST_FRESH: RefCell<Option<(u64, String)>> = const { RefCell::new(None) };
+}
+
+/// The newest press [`note_fresh_key_press`] reported, as a running count and
+/// its physical code. While it is unchanged, a press of that code is an
+/// auto-repeat.
+pub(super) fn last_fresh_key_press() -> Option<(u64, String)> {
+    LAST_FRESH.with(|l| l.borrow().clone())
 }
 
 /// A registered app-wide key listener (see [`on_app_key`]).
@@ -189,8 +198,8 @@ pub fn on_app_key(f: impl Fn(&KeyEventData) -> bool + 'static) -> AppKeyListener
 /// release; a release no listener heard the press of is dropped here.
 ///
 /// Backends call this at the place the `module docs` name, after
-/// [`dispatch_popup_key`](super::dispatch_popup_key) answered
-/// `false` and a focused render surface did not claim the key. Listeners run
+/// [`offer_popup_key`](super::offer_popup_key) answered
+/// [`Pass`](super::PopupKeyAnswer::Pass) and a focused render surface did not claim the key. Listeners run
 /// from a snapshot with no borrow held, so one may register or remove
 /// listeners (its own included).
 pub fn dispatch_app_key(data: &KeyEventData) -> bool {
@@ -220,6 +229,11 @@ pub fn dispatch_app_key(data: &KeyEventData) -> bool {
 /// down, which is worse than the one extra release a stale record can let
 /// through.
 pub fn note_fresh_key_press(code: &str) {
+    LAST_FRESH.with(|l| {
+        let mut l = l.borrow_mut();
+        let count = l.as_ref().map_or(0, |(n, _)| *n) + 1;
+        *l = Some((count, code.to_string()));
+    });
     LISTENERS.with_mut(|l| {
         for e in l.iter_mut() {
             e.held.retain(|c| c != code);
