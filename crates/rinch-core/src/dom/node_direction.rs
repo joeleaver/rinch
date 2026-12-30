@@ -21,8 +21,9 @@ impl NodeHandle {
     /// This element's computed `flex-direction` (`row`, `column-reverse`, …)
     /// when it is a flex container
     /// ([`DomLayout::computed_flex_direction`](super::traits::DomLayout::computed_flex_direction)).
-    /// As of the same pass as [`Self::computed_rtl`]; `None` where that is, or
-    /// for an element that is not a flex container.
+    /// A `display: contents` element answers for the container that lays its
+    /// children out. As of the same pass as [`Self::computed_rtl`]; `None`
+    /// where that is, or for an element that is not a flex container.
     pub fn computed_flex_direction(&self) -> Option<String> {
         let doc = self.accessed_doc()?;
         doc.borrow().computed_flex_direction(self.node_id.0)

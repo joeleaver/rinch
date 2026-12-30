@@ -87,41 +87,58 @@ pub(super) fn spacing_beside(boxes: &[Option<AxisBox>], i: usize) -> f32 {
         .max(0.0)
 }
 
-/// Whether `boxes` run toward larger coordinates along their axis: the first
-/// two neighbours on one line say. `None` when no two share a line.
-fn flows_forward(boxes: &[AxisBox]) -> Option<bool> {
-    boxes
-        .windows(2)
-        .find(|w| w[0].same_line(&w[1]) && (w[1].at - w[0].at).abs() > 0.5)
-        .map(|w| w[1].at > w[0].at)
-}
-
-/// Whether `cfg`'s items, laid out as `boxes`, run toward larger coordinates
-/// along its axis (a right-to-left row or a `*-reverse` flex direction runs
-/// the other way): the one answer for shifts, the slot, the pointer, the
-/// caret and the arrows. From the boxes where two share a line, else (one
-/// item, or one to a line) from the list's computed `flex-direction` and, for
-/// a row, `direction`. Forward where the host has neither.
-pub(super) fn forward_of(cfg: &ListConfig, boxes: &[AxisBox]) -> bool {
-    flows_forward(boxes).unwrap_or_else(|| {
-        let flex = cfg.node.computed_flex_direction();
-        match cfg.axis {
-            SortAxis::Vertical => flex.as_deref() != Some("column-reverse"),
-            SortAxis::Horizontal => {
-                let reversed = flex.as_deref() == Some("row-reverse");
-                cfg.node.computed_rtl().unwrap_or(false) == reversed
-            }
+/// The element that lays `cfg`'s items out: the nearest one holding the first
+/// two. That is the list, or an element of the app's inside it. One item does
+/// not tell its own wrapper from the items', so there it is the nearest flex
+/// container from the item up to the list, else the list.
+fn container_of(cfg: &ListConfig) -> NodeHandle {
+    let list = cfg.node.node_id();
+    let up = |node: &NodeHandle| {
+        std::iter::successors(node.parent_node(), |n| n.parent_node())
+            .take_while(|n| n.node_id() != list)
+            .collect::<Vec<_>>()
+    };
+    let items = items_of(&cfg.node);
+    let holds_items: Box<dyn Fn(&NodeHandle) -> bool> = match items.get(1) {
+        Some((second, _)) => {
+            let above = up(second);
+            Box::new(move |n| above.iter().any(|a| a.node_id() == n.node_id()))
         }
-    })
+        None => Box::new(|n| n.computed_flex_direction().is_some()),
+    };
+    items
+        .first()
+        .and_then(|(first, _)| up(first).into_iter().find(|n| holds_items(n)))
+        .unwrap_or_else(|| cfg.node.clone())
 }
 
-/// [`forward_of`] for `cfg`'s items as laid out in it
-/// ([`NodeHandle::layout_box_in`]; no boxes where the host has no layout, or
-/// the list is not positioned).
+/// Whether `cfg`'s items run toward larger coordinates along its axis: the
+/// one answer for shifts, the slot, the pointer, the caret and the arrows.
+///
+/// From the computed style of what lays the items out, never from their
+/// boxes: those are as of the last layout, and items that changed places
+/// since (another person's edit during the drag) read as running the other
+/// way. A column runs backward under `column-reverse`; a row under
+/// `direction: rtl` or `row-reverse`, not both. A block, a grid or a line of
+/// inline items has only `direction`, and a wrapped row's lines all run alike.
+///
+/// An element no style pass has reached (drawn since the last) answers as the
+/// nearest styled one above it, whose `direction` it inherits. Forward where
+/// the host reads no computed style.
 pub(super) fn runs_forward(cfg: &ListConfig) -> bool {
-    let boxes = items_of(&cfg.node)
-        .iter()
-        .map(|(n, _)| Some(AxisBox::of(&n.layout_box_in(&cfg.node)?, cfg.axis)))
-        .collect::<Option<Vec<_>>>();
-    forward_of(cfg, &boxes.unwrap_or_default())
+    let mut in_list = true;
+    let mut at = Some(container_of(cfg));
+    while let Some(n) = at {
+        if let Some(rtl) = n.computed_rtl() {
+            // Above the list, a flex direction lays out the list, not items.
+            let flex = n.computed_flex_direction().filter(|_| in_list);
+            return match cfg.axis {
+                SortAxis::Vertical => flex.as_deref() != Some("column-reverse"),
+                SortAxis::Horizontal => rtl == (flex.as_deref() == Some("row-reverse")),
+            };
+        }
+        in_list &= n.node_id() != cfg.node.node_id();
+        at = n.parent_node();
+    }
+    true
 }

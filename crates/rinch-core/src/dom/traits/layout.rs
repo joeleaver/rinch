@@ -239,9 +239,11 @@ pub trait DomLayout {
     }
 
     /// The computed `flex-direction` of `node_id`, as CSS writes it, when it
-    /// is a flex container: which way its items run where their boxes cannot
-    /// say (one item, #3084). `None` for any other node, one not yet styled,
-    /// or a host that cannot read computed styles. Default `None`.
+    /// is a flex container: which way its items run, whatever order they were
+    /// last laid out in (#3084). A `display: contents` element answers for the
+    /// nearest ancestor that is not one, which lays its children out. `None`
+    /// for any other node, one not yet styled, or a host that cannot read
+    /// computed styles. Default `None`.
     fn computed_flex_direction(&self, _node_id: u64) -> Option<String> {
         None
     }

@@ -357,9 +357,10 @@ SortableList {
   along its flow: items make room toward its end, "before" an item is its right
   (or bottom) half and the caret's edge there (the item also wears
   `rinch-sortable__item--drop-reversed`), and the arrow pointing along the flow
-  moves a lift on. Which way it runs is read from the items as laid out, and
-  where no two share a line, from the list's computed `flex-direction` and
-  `direction`.
+  moves a lift on. Which way it runs is read from the computed
+  `flex-direction` and `direction` of the list, or of the element inside it
+  that holds the items; an order made by other CSS (`order`, `wrap-reverse`,
+  floats, a vertical `writing-mode`) is not seen.
 - **In the source's own list**, unless it collapses, a gap is the list laid out
   again in the order the drop would give: the items between the place and the
   source make room and the source itself is drawn at the place, so nothing is

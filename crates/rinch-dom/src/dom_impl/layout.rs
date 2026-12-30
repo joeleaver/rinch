@@ -545,11 +545,15 @@ impl DomLayout for RinchDocument {
             .then_some(node.computed_style.direction_rtl)
     }
 
-    /// `flex-direction` of a `flex` or `inline-flex` element, as of the last
+    /// `flex-direction` of a `flex` or `inline-flex` element, or of the one a
+    /// `display: contents` element's children are laid out by, as of the last
     /// style pass.
     fn computed_flex_direction(&self, node_id: u64) -> Option<String> {
         use crate::computed_style::values::{DisplayValue, FlexDirectionValue};
-        let node = self.tree.nodes.get(node_id)?;
+        let mut node = self.tree.nodes.get(node_id)?;
+        while node.has_been_styled && node.computed_style.display == DisplayValue::Contents {
+            node = self.tree.nodes.get(node.parent?)?;
+        }
         let style = &node.computed_style;
         let flex = matches!(style.display, DisplayValue::Flex | DisplayValue::InlineFlex);
         if !(node.is_element() && node.has_been_styled && flex) {

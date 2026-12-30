@@ -16,6 +16,7 @@ use rinch_components::{
     SortAxis, SortIndicator, SortMove, SortPreview, SortSource, SortableItem, SortableList,
 };
 use rinch_core::Signal;
+use rinch_core::dom::NodeId;
 use rinch_core::element::IntoEventHandler;
 use rinch_macros::rsx;
 
@@ -607,6 +608,41 @@ fn the_arrows_follow_the_flow() {
         key(&mut f, KeyCode::Space);
         assert_eq!(cards(&f, "c1"), ["a", "c", "b", "d"], "{list}");
     }
+}
+
+/// Another person's edit swaps a plain column's first two cards during a drag,
+/// and the next event comes before a layout: their boxes are still in the old
+/// order, and the list still runs down (#3084 review: it read as upward, and
+/// the arrow and the pointer picked the place the wrong way).
+#[test]
+fn cards_swapped_since_the_last_layout_do_not_turn_the_list_round() {
+    let swap = |f: &Fixture| {
+        let (a, b) = (item(f, "a"), item(f, "b"));
+        let mut doc = f.app.doc.as_ref().unwrap().borrow_mut();
+        let parent = doc.tree.nodes[a].parent.unwrap();
+        doc.insert_before(NodeId(parent), NodeId(b), NodeId(a));
+    };
+    let want = ["a", "b", "d", "c"];
+
+    let mut f = fixture(Setup::column());
+    let at = point(&f, item(&f, "c"), 0.5, 0.5);
+    press_at(&mut f, at);
+    release_at(&mut f, at);
+    key(&mut f, KeyCode::Space);
+    swap(&f);
+    key(&mut f, KeyCode::ArrowDown);
+    key(&mut f, KeyCode::Space);
+    assert_eq!(cards(&f, "c1"), want, "by the arrow");
+
+    let mut f = fixture(Setup::column());
+    grab(&mut f, "c");
+    let over = point(&f, item(&f, "d"), 0.5, 0.7);
+    move_to(&mut f, over);
+    swap(&f);
+    let over = (over.0 + 1.0, over.1 + 1.0);
+    move_to(&mut f, over);
+    release_at(&mut f, over);
+    assert_eq!(cards(&f, "c1"), want, "by the pointer");
 }
 
 /// Grab `k` and carry it over `g`, the other list's one card, near its start:
