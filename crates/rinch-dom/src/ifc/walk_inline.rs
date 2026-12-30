@@ -308,14 +308,19 @@ impl RinchDocument {
                     // #1426: the room its inline-start margin, border and
                     // padding take before its content, and the end ones after
                     // it — as zero-height boxes, which hold no text.
-                    // The direction is read only when the two sides differ.
+                    // The direction is read only where there is one.
                     let (left, right) = inline_edge_widths(child_computed, true);
-                    let (edge_start, edge_end) = if left != right && !element_is_ltr(child) {
-                        (right, left)
-                    } else {
-                        (left, right)
-                    };
+                    let has_edge = left.is_some() || right.is_some();
+                    let ltr = !has_edge || element_is_ltr(child);
+                    let (edge_start, edge_end) = if ltr { (left, right) } else { (right, left) };
+                    // #3870: which of them stands left on a line, and
+                    // around what.
+                    let edges = has_edge.then(|| {
+                        let mode = SpaceCollapse::of(child_computed.white_space);
+                        builder.open_edges(ltr, mode == SpaceCollapse::Preserve)
+                    });
                     if let Some(edge_start) = edge_start {
+                        builder.note_edge(edges, false);
                         builder.push_edge_box(child_id, false, edge_start * scale);
                     }
                     let content_from = builder.op_count();
@@ -339,7 +344,11 @@ impl RinchDocument {
                     );
 
                     if let Some(edge_end) = edge_end {
+                        builder.note_edge(edges, true);
                         builder.push_edge_box(child_id, true, edge_end * scale);
+                    }
+                    if let Some(edges) = edges {
+                        builder.close_edges(edges);
                     }
                     if let Some((_, after)) = bidi_controls {
                         *flat_pos += builder.push_bidi_control(after, true);

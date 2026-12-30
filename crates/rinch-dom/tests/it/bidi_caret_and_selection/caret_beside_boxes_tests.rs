@@ -84,13 +84,15 @@ fn the_upstream_caret_before_an_image_alone_on_its_line_ends_the_line_above_issu
 /// after the link is; the caret inside the link at its end is at the box's
 /// right edge (#1835). The start edge is the mirror. Before the fix every
 /// trailing side was the box's right edge, so the caret after the link was
-/// 5px into it.
+/// 5px into it. The link's `direction` is left to right, so its end in Hebrew
+/// is at its *left* padding, 9px, and its start at the right one, 5px (#3870;
+/// Chrome 159 draws them so).
 #[test]
 fn edge_carets_of_a_padded_link_in_right_to_left_text_issue_1835() {
     let (mut d, c) = doc("width:400px", "");
     d.set_inner_html(
         c,
-        r#"<p>שלום <a href="x" style="padding:0 5px">אבג</a> עולם</p>"#,
+        r#"<p>שלום <a href="x" style="padding:0 5px 0 9px">אבג</a> עולם</p>"#,
     );
     d.resolve_layout(800.0, 600.0);
     let p = d.get_children(c)[0];
@@ -104,8 +106,8 @@ fn edge_carets_of_a_padded_link_in_right_to_left_text_issue_1835() {
         edge(true, true)
     );
     assert!(
-        (edge(true, false) - edge(true, true) - 5.0).abs() < 0.01,
-        "inside: 5px to its right"
+        (edge(true, false) - edge(true, true) - 9.0).abs() < 0.01,
+        "inside: 9px to its right"
     );
     // The start edge sits right of the link's text: the byte caret at the
     // link's first character is inside it, at the box's left edge; the caret

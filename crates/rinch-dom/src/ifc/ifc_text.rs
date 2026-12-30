@@ -117,6 +117,9 @@ pub(crate) struct IfcText<'a> {
     pub(super) tab_size: crate::computed_style::TabSizeValue,
     /// An edge box was pushed ([`Self::push_edge_box`], #1426).
     edge_boxes: bool,
+    /// The elements with edge boxes ([`Self::open_edges`], #3870), and how
+    /// many inline boxes of any kind were pushed.
+    pub(super) edges: InlineEdgeList,
     /// Whether the text or atomic inline being pushed may wrap
     /// ([`Self::set_wraps`]).
     pub(super) wraps: bool,
@@ -183,6 +186,7 @@ impl<'a> IfcText<'a> {
             tabs: Vec::new(),
             tab_size: Default::default(),
             edge_boxes: false,
+            edges: InlineEdgeList::default(),
             wraps: true,
             last_wraps: None,
             wbr: false,
@@ -359,6 +363,7 @@ impl<'a> IfcText<'a> {
         self.wbr = false;
         self.from_box = true;
         self.last_box = Some((inline_box.id as RawNodeId, self.len));
+        self.edges.count_box();
         self.ops.push(IfcOp::InlineBox(inline_box));
     }
 
@@ -380,6 +385,7 @@ impl<'a> IfcText<'a> {
     /// box, not content to white-space processing: a float does not end a
     /// run of spaces (`a <float> b` keeps one space).
     pub(crate) fn push_float_box(&mut self, float: RawNodeId) {
+        self.edges.count_box();
         self.ops.push(IfcOp::InlineBox(parley::InlineBox {
             id: float_box_id(float),
             index: 0,
@@ -429,6 +435,7 @@ impl<'a> IfcText<'a> {
         if holds {
             return;
         }
+        self.edges.count_box();
         self.ops.push(IfcOp::InlineBox(parley::InlineBox {
             id: EMPTY_INLINE_BOX,
             index: 0,
@@ -445,6 +452,7 @@ impl<'a> IfcText<'a> {
     }
 
     pub(crate) fn push_edge_box(&mut self, owner: RawNodeId, end: bool, width: f32) {
+        self.edges.count_box();
         let edge = IfcOp::InlineBox(parley::InlineBox {
             id: edge_box_id(owner, end),
             index: 0,

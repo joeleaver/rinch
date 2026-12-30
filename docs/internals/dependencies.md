@@ -426,6 +426,11 @@ Likewise an IFC's measure is `InlineLayout::measured_width`, not
     (`tests/it/inline_formatting/negative_inline_margin_tests.rs`), and a side summing to 0
     (`margin-left: -5px; padding-left: 5px`) still makes an empty element's
     line non-empty. A split inline (#513) gets no edge boxes.
+    **In mixed text an edge box stands at its element's physical side, not where a neutral
+    would** (#3870): the builder is told which boxes are an element's left and right edge
+    (`ifc/inline_edges.rs`, `TreeBuilder::set_inline_edges`, "Parley Fork" item 35). A box pushed
+    with `push_edge_box` outside `IfcText::note_edge` (an anonymous inline table's cell spacing)
+    is not an element's edge and stays a neutral.
     `tests/it/inline_edge_room_1426_tests.rs` is the pin.
 - **skrifa** - read directly by rinch-dom only to size a text control from its font's OS/2 and `head` tables (#1177). Pinned at **0.44**, the version parley 0.12.0 (and 0.11.1 before it) depends on — and Vello 0.11 too (`vello`/`vello_encoding` ^0.44; the Vello 0.7 rinch had before #1955 built a second skrifa, 0.40). parley does not re-export it, so a parley (or Vello) bump that moves skrifa silently builds a second copy unless this pin moves with it. (swash 0.2, the software painter's glyph rasteriser, still brings its own skrifa 0.37.)
 - **stylo** - the CSS engine, at **0.22.0 from rinch's fork** (see **Stylo Fork** below; servo
@@ -1352,8 +1357,8 @@ passed with the defaults, 6,412 with all features, `tests/deep_nesting_stack.rs`
 
 **Carried since the parley 0.12 upgrade.** The workspace depends on `parley` from
 https://github.com/joeleaver/parley-fork, pinned by rev
-(`350b78f6db6d117142b6add5abbac30805f5dc1d`, fork PR joeleaver/parley-fork#30, item 34, into
-`rinch-patch`).
+(`9d5adac99b4051170319da3af4d5cca1345813d1`, fork branch `rinch-3870`, item 35, on
+`rinch-patch` at `350b78f6`).
 `rinch-patch` has fork PRs joeleaver/parley-fork#6 and #8 (items 7 and 8), #7 (item 9), #9 (item
 10), #10 (items 11 and 12), #12 (`BreakLines::line_indent`, #2628), #13 (items 14 and 15), #14
 (items 16 and 17), #15 (item 18), #16 (items 19 and 20, rinch #2940 and #2950), #17 (item 22,
@@ -1463,7 +1468,7 @@ commit here; a parley bump rebases these commits onto the new tag. Nothing is fi
    with no run before it or no text at all, and reordered a line only when a text run on it had a
    non-zero level, so a `direction: rtl` paragraph of `inline-block`s alone ran left to right
    (Chrome 157 puts the first at the right). A box is an object replacement character to UAX #9,
-   a neutral, and since `e932b5f0` (#2588) it takes part in the analysis as one:
+   a neutral (an inline element's edge box is none: item 35), and since `e932b5f0` (#2588) it takes part in the analysis as one:
    `AnalysisOptions::inline_boxes` names each box's byte index, the resolver runs over the text
    with U+FFFC at each, as Blink's inline layout puts one in its text, and
    `Analysis::inline_box_levels` holds the boxes' levels (the text's are resolved with them
@@ -2046,6 +2051,35 @@ commit here; a parley bump rebases these commits onto the new tag. Nothing is fi
       and 16px `0.525` are now 1/64 px under, and 16px `0.49375` under `none` is exact.
     Pinned by the fork's `unadjusted_text_is_shaped_at_chromes_drawn_size` and
     `metrics_are_read_at_the_effective_size`, and rinch's `font_sizes_chrome_3860_tests.rs`.
+35. **An inline element's edge boxes stand at its physical sides** (`005bf263`, `9d5adac9`,
+    `parley/src/inline_edges.rs`, `layout/line_break.rs`; fork branch `rinch-3870`, rinch #3870).
+    rinch pushes an inline element's margin, border and padding as inline boxes, and item 7 made
+    each a neutral: in a right-to-left paragraph the end edge of `a<span padded>b</span>` went to
+    the far side of the Latin run. `TreeBuilder::set_inline_edges` names, per element, what it
+    holds (`InlineEdges`: its text and its boxes) and which two boxes are its left and right edge.
+    Those take no part in the bidi analysis (the text resolves as if they were not there), and
+    `reorder_with_edges` places them after a line is reordered. The rule, measured in Chrome 159:
+    - the left edge stands left of the element's **leftmost item on the line**, the right edge
+      right of its rightmost, an inner element's inside an outer's. For an element in one bidi run
+      that is the level of the content beside the edge; in mixed text it is not:
+      `דהו <span>abc אבג</span> דהו` in a left-to-right paragraph has both edges round all the
+      element covers, the foreign text between its pieces included;
+    - which line gets which side is still the element's `direction` (start edge on its first line,
+      end edge on its last);
+    - an element holding nothing on the line has its edges together, at the level of the content
+      after it, or the paragraph's where none follows. An empty element without edges (a `Strut`
+      box) inside another is held at that level too; rinch pushes one only where its strut is not
+      its parent's (#1463), so `x<span>אבג<b></b></span>y` still differs from Chrome;
+    - L1 (item 8) looks past edges, and collapsible spaces that hang at the line's end are not
+      content; kept ones (`keeps_trailing_spaces`) and a forced break are.
+
+    An edge's `bidi_level` says which way the line runs at that end of its element (the lower of
+    the levels on the two sides), for the caret. A run is split at an element's end only where the
+    order needs it, and a layout with no edges, or with every level 0 and no right-to-left
+    element, keeps no data and takes no extra pass. An atomic inline is still item 7's neutral.
+    Pinned by the fork's `tests/test_inline_edges.rs` and rinch's `inline_box_bidi_2542_tests.rs`
+    (93 paragraphs, order against Chrome 159), `inline_outline_edges_3851_tests.rs` (pixels) and
+    `caret_beside_boxes_tests.rs`.
 
 **Hebrew and hyphens** (#2622): the UAX #14 data and rules ICU4X carries allow no break after a
 hyphen or a soft hyphen between Hebrew letters (the old LB21a, `HL (HY | BA) ×`); Unicode 15.1 has

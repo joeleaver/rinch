@@ -2438,10 +2438,9 @@ relative span, a wrapped one, an inner element's edge boxes in a background),
 an unmoved `font-size: 0` span's background and outline (its padding and
 border round the baseline), and a drag ghost of a plain box, which draws its
 relative spans with their IFC root (`layered_entry_is_painted`) and rings
-them as the document does. Not yet matched: a padded inline element whose
-inline-end edge box closes a run of the other direction (an RTL line ending
-in Latin text), whose end box parley's bidi resolution places at the
-paragraph's level, on the far side of the run (#3870). An evicted root's
+them as the document does. An edge box beside a run of the other direction
+(an RTL line ending in Latin text) stands at its element's own side, as in
+Chrome (#3870, `dependencies.md` "Parley Fork" item 35). An evicted root's
 `outline_reach` grows by the largest vertical padding and border among the
 element and its layered descendants (only `sticky` ones can be in an evicted
 root: the others keep it resident). Left out: an element holding neither text nor

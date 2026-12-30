@@ -258,8 +258,21 @@ impl DomLayout for RinchDocument {
         end: bool,
         after: bool,
     ) -> Option<(f32, f32, f32)> {
-        let boxed =
-            || self.query_inline_box_caret(node_id, crate::ifc::edge_box_id(element, end), after);
+        let boxed = || {
+            crate::text_residency::ensure_shaped(&self.tree, node_id);
+            let inline = self.tree.nodes.get(node_id)?.text_layout.as_ref()?;
+            let ltr = self
+                .tree
+                .nodes
+                .get(element)
+                .is_none_or(crate::ifc::element_is_ltr);
+            let (x, y, h) =
+                crate::text_query::edge_caret(&inline.layout, element, end, after, ltr)?;
+            let id = crate::ifc::edge_box_id(element, end);
+            let (dx, dy) = inline.inline_box_relative_offset(id, |id| self.tree.nodes.get(id));
+            let (ox, oy) = self.text_layout_origin(node_id);
+            Some((ox + x + dx, oy + y + dy, h))
+        };
         let Some((start, stop)) = self.generated_edge_range(node_id, element, end) else {
             return boxed();
         };

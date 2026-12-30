@@ -16,6 +16,7 @@ mod inline;
 mod lines;
 mod selection;
 
+pub(crate) use caret::edge_caret;
 pub use caret::{
     caret_box_for_offset_with_affinity, caret_extent_for_offset_layout, caret_position_for_offset,
     caret_position_for_offset_layout, caret_position_for_offset_layout_with_affinity,

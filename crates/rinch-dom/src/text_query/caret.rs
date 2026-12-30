@@ -489,3 +489,40 @@ pub fn inline_box_caret(
     }
     None
 }
+
+/// [`inline_box_caret`] at the start of inline element `element`, or at its
+/// `end`, `ltr` by its own `direction`: beside the edge box that stands there.
+///
+/// An element's edge boxes are on its physical sides (#3870), so where its
+/// text runs against its `direction` its end is at the box of its *start*
+/// edge: a left-to-right link in Hebrew text ends at its left edge, where the
+/// next character typed is drawn. The box's bidi level says which way the
+/// line runs there ([`parley::InlineEdges`]). `None` where that side has no
+/// box on the line.
+pub(crate) fn edge_caret(
+    layout: &parley::layout::Layout<Brush>,
+    element: u64,
+    end: bool,
+    after: bool,
+    ltr: bool,
+) -> Option<(f32, f32, f32)> {
+    let find = |line: &parley::layout::Line<'_, Brush>, end: bool| {
+        let id = crate::ifc::edge_box_id(element, end);
+        line.items().find_map(|item| match item {
+            parley::layout::PositionedLayoutItem::InlineBox(b) if b.id == id => Some(b),
+            _ => None,
+        })
+    };
+    layout.lines().find_map(|line| {
+        let own = find(&line, end)?;
+        let rtl = own.is_rtl();
+        let there = if rtl == ltr { find(&line, !end)? } else { own };
+        let x = if after != rtl {
+            there.x + there.width
+        } else {
+            there.x
+        };
+        let top = crate::ifc::line_top(&line);
+        Some((x, top, crate::ifc::line_bottom(&line) - top))
+    })
+}
