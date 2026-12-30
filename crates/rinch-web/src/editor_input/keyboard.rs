@@ -9,6 +9,7 @@ use super::motion::{
     key_menu_app_handler, key_menu_point, move_to_line_edge, page_step, vertical_step,
 };
 use super::*;
+use rinch_core::attempt::attempt;
 
 // ── Keyboard ─────────────────────────────────────────────────────────────────
 
@@ -326,8 +327,11 @@ pub(super) fn handle_keydown(event: &web_sys::KeyboardEvent, doc: &web_sys::Docu
             // other element (#2170, #3386): a `ContextMenu` opened so focuses
             // its first item, and one with `open_on_menu_key: false` ignores it.
             rinch_core::events::set_context_menu_from_keyboard(true);
-            rinch_core::events::dispatch_event(id);
+            let ran = attempt(|| rinch_core::events::dispatch_event(id));
             rinch_core::events::set_context_menu_from_keyboard(false);
+            if let Err(cut) = ran {
+                cut.resume();
+            }
             return true;
         }
         if let Some((x, y)) = point {

@@ -646,3 +646,52 @@ fn a_direct_peer_does_not_move_the_caret_an_autocorrect_leaves() {
         f.teardown();
     }
 }
+
+/// On the web a panic runs no destructor and the page goes on with the next event. An
+/// `outbound` that panics on several edits in a row, one of them a composition's end,
+/// loses those deltas only: the next edit is sent, its callbacks run, and a soft
+/// keyboard still types.
+#[cfg(feature = "collaboration")]
+#[page_test]
+fn an_outbound_that_panics_does_not_stop_the_next_edit() {
+    use std::{cell::Cell, rc::Rc};
+    const FAILING: u32 = 4;
+    let f = Fixture::mount(&[CONTENT, CONTENT]);
+    let (a, b) = (f.handle.clone(), f.handles[1].clone());
+    let (calls, carets) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+    let (peer, sink_calls) = (b.clone(), calls.clone());
+    let snapshot = a
+        .start_collaboration_host(move |delta| {
+            sink_calls.set(sink_calls.get() + 1);
+            assert!(sink_calls.get() > FAILING, "the socket is down");
+            peer.collab_receive(&delta);
+        })
+        .unwrap();
+    b.start_collaboration_guest(&snapshot, |_| {}).unwrap();
+    f.focus_at(f.point(0, 0, 3));
+    a.set_selection(Selection::cursor(Pos(12)));
+    let told = carets.clone();
+    a.on_selection_change(move |_| told.set(told.get() + 1));
+
+    // Each panics in the page's listener, as a user's input does.
+    before_input(&f, "insertText", Some("1"));
+    before_input(&f, "insertText", Some("2"));
+    keydown(&f, "3", "Digit3", false, false);
+    composition(&f, "compositionstart", "");
+    composition(&f, "compositionupdate", "ね");
+    f.capture().set_value("Hello world123ね one");
+    composition(&f, "compositionend", "ね");
+    assert_eq!(f.text(), "Hello world123ね one|Second paragraph here");
+    assert_eq!(calls.get(), FAILING);
+
+    carets.set(0);
+    before_input(&f, "insertText", Some("y"));
+    assert_eq!(calls.get(), FAILING + 1, "sent");
+    assert!(carets.get() > 0, "and the selection reported");
+    assert!(b.collab_waits_for_updates(), "for what was lost");
+    let missing = a.collab_sync_diff(&b.collab_state_vector().unwrap());
+    assert!(b.collab_receive(&missing.unwrap()));
+    assert_eq!(f.text(), "Hello world123ねy one|Second paragraph here");
+    assert_eq!(f.text_of(1), f.text());
+    f.teardown();
+}

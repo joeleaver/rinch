@@ -21,6 +21,8 @@
 // it is left enabled. See #598.
 #![cfg_attr(target_os = "android", allow(clippy::missing_const_for_thread_local))]
 
+#[doc(hidden)]
+pub mod attempt;
 pub mod component_prop;
 pub mod content_sizing;
 pub mod context;

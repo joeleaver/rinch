@@ -32,6 +32,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;
 
+use rinch_core::attempt::attempt;
 use rinch_core::reactive::untracked_handler;
 use rinch_editor_collab::{CollabError, CollabSession};
 
@@ -59,7 +60,7 @@ impl CollabBridge {
             outbox: Rc::new(Outbox {
                 sink: outbound,
                 waiting: RefCell::default(),
-                sending: Cell::new(None),
+                sending: Cell::new(false),
             }),
             last_error: None,
         }
@@ -73,14 +74,17 @@ impl CollabBridge {
 /// #3999). So a delta is only queued while the editor is borrowed, and sent by the
 /// guard's drop. A delta recorded while the sink runs waits for it to return: each
 /// goes out once, in the order the edits were made.
+///
+/// A sink that **panics** has had its delta: it is not handed over again (the sink
+/// may have passed it on before it failed, and one that always fails would stop the
+/// editor for good). What was queued behind it goes out at the end of the next
+/// mutable borrow.
 pub(super) struct Outbox {
     sink: Box<dyn Fn(Vec<u8>)>,
     waiting: RefCell<VecDeque<Vec<u8>>>,
-    /// Set while [`Self::send`] runs, to `std::thread::panicking()` at its start.
-    /// On `wasm32` a panicking sink never unwinds back here to clear it, but it does
-    /// leave the thread panicking: that tells a send that died from one in progress,
-    /// so one caught panic does not hold every later delta back.
-    sending: Cell<Option<bool>>,
+    /// Whether the sink is on the stack. Cleared after [`attempt`], which comes back
+    /// however the sink ends: a `Drop` would not run after a panic on `wasm32`.
+    sending: Cell<bool>,
 }
 
 impl Outbox {
@@ -95,27 +99,24 @@ impl Outbox {
 
     /// Whether the sink is running: what is queued now is sent when it returns.
     pub(super) fn is_sending(&self) -> bool {
-        self.sending.get() == Some(std::thread::panicking())
+        self.sending.get()
     }
 
     /// Hand the sink every waiting delta, and those queued meanwhile. Called with no
     /// borrow of the editor held; does nothing inside the sink. The sink runs
     /// untracked (#948): it is inside whatever effect made the edit.
     pub(super) fn send(&self) {
-        struct Done<'a>(&'a Cell<Option<bool>>);
-        impl Drop for Done<'_> {
-            fn drop(&mut self) {
-                self.0.set(None);
-            }
-        }
-        if self.is_sending() {
+        if self.sending.replace(true) {
             return;
         }
-        self.sending.set(Some(std::thread::panicking()));
-        let _done = Done(&self.sending);
         while let Some(delta) = self.next() {
-            untracked_handler(|| (self.sink)(delta));
+            let sent = untracked_handler(|| attempt(|| (self.sink)(delta)));
+            if let Err(cut) = sent {
+                self.sending.set(false);
+                cut.resume();
+            }
         }
+        self.sending.set(false);
     }
 
     /// The next delta, taken out with the queue released again.

@@ -160,22 +160,46 @@ fn outbound_may_end_the_collaboration_and_unmount_its_editor() {
     assert!(!a.is_collaborating());
 }
 
-/// A sink that panicked lost its own delta, not the ones after it.
+/// A sink that panicked, twice in a row, lost its own deltas and not the ones after
+/// them: those go out once each, one queued behind the panic too, and the peer catches
+/// up by a sync.
 #[test]
 fn a_sink_that_panics_does_not_silence_the_next_delta() {
-    let (a, _b) = pair();
-    let a = a.handle.clone();
-    let sent = Rc::new(Cell::new(0));
-    a.start_collaboration_host({
-        let sent = sent.clone();
-        move |_| {
-            sent.set(sent.get() + 1);
-            assert_ne!(sent.get(), 1, "the first one fails");
+    let (a, b) = pair();
+    let (a, b) = (a.handle.clone(), b.handle.clone());
+    let calls = Rc::new(Cell::new(0));
+    let arrived = Rc::new(Cell::new(0));
+    join(&a, &b, {
+        let (own, peer, calls, arrived) = (a.clone(), b.clone(), calls.clone(), arrived.clone());
+        move |d| {
+            calls.set(calls.get() + 1);
+            if calls.get() == 2 {
+                assert!(own.insert_text("q"), "queued behind the panic");
+            }
+            assert!(calls.get() > 2, "the first two fail");
+            arrived.set(arrived.get() + 1);
+            peer.collab_receive(&d);
         }
-    })
-    .unwrap();
-    let edit = std::panic::AssertUnwindSafe(|| a.insert_text("1"));
-    assert!(std::panic::catch_unwind(edit).is_err());
-    assert!(a.insert_text("2"));
-    assert_eq!(sent.get(), 2);
+    });
+    let carets = Rc::new(Cell::new(0));
+    a.set_selection(Selection::cursor(Pos(3)));
+    a.on_selection_change({
+        let carets = carets.clone();
+        move |_| carets.set(carets.get() + 1)
+    });
+    for text in ["1", "2"] {
+        let edit = std::panic::AssertUnwindSafe(|| a.insert_text(text));
+        assert!(std::panic::catch_unwind(edit).is_err());
+    }
+    assert_eq!((calls.get(), carets.get()), (2, 0));
+    assert!(a.insert_text("3"));
+    assert_eq!((calls.get(), arrived.get()), (4, 2), "`q`, then `3`");
+    assert_eq!(carets.get(), 1);
+    assert!(b.collab_waits_for_updates(), "for the two that were lost");
+    let missing = a.collab_sync_diff(&b.collab_state_vector().unwrap());
+    assert!(b.collab_receive(&missing.unwrap()));
+    assert_eq!(
+        (doc_text(&a), doc_text(&b)),
+        ("ab12q3".into(), "ab12q3".into())
+    );
 }

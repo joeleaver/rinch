@@ -34,7 +34,16 @@ impl EditorHandle {
     /// `outbound` that edits its own editor every time never ends.) The callbacks the
     /// edit owes come after its delta: [`on_selection_change`](Self::on_selection_change)
     /// and [`on_stored_marks_change`](Self::on_stored_marks_change), with the state as
-    /// it is by then, and then [`on_change`](Self::on_change).
+    /// it is by then, and then [`on_change`](Self::on_change). An edit made *inside*
+    /// `outbound` is the exception for `on_change`, which always runs before the call
+    /// that made the edit returns, so there before the delta.
+    ///
+    /// If `outbound` **panics**, the panic goes on to whoever made the edit, and the
+    /// edit stands. Its delta is not handed over again; later edits are sent as
+    /// always. Peers cannot show those before they have the lost delta
+    /// ([`Self::collab_waits_for_updates`]), so bring them up to date with
+    /// [`Self::collab_sync_diff`]. Better not to panic: keep the bytes, or note that
+    /// a sync is due.
     ///
     /// # The transport owns relaying
     ///
@@ -396,6 +405,12 @@ impl EditorHandle {
     /// Detach the collaboration session (stop projecting and broadcasting). The
     /// document is unchanged; subsequent edits are local-only again. Called from inside
     /// `outbound`, the deltas of edits made before it still go out.
+    ///
+    /// Deltas still queued because an `outbound` **panicked** before their turn are
+    /// dropped, here and when a new collaboration is started over this one. They build
+    /// on the delta that was lost, and calling the failed `outbound` again would make
+    /// the way out of a broken connection panic too. To hand everything over first,
+    /// give peers a [`Self::collab_sync_diff`] or [`Self::collab_snapshot`].
     pub fn stop_collaboration(&self) {
         self.set_bridge(None);
     }
