@@ -2456,10 +2456,9 @@ relative span, a wrapped one, an inner element's edge boxes in a background),
 an unmoved `font-size: 0` span's background and outline (its padding and
 border round the baseline), and a drag ghost of a plain box, which draws its
 relative spans with their IFC root (`layered_entry_is_painted`) and rings
-them as the document does. Not yet matched: a padded inline element whose
-inline-end edge box closes a run of the other direction (an RTL line ending
-in Latin text), whose end box parley's bidi resolution places at the
-paragraph's level, on the far side of the run (#3870). A layered descendant
+them as the document does. An edge box beside a run of the other direction
+(an RTL line ending in Latin text) stands at its element's own side, as in
+Chrome (#3870, `dependencies.md` "Parley Fork" item 35). A layered descendant
 keeps its root's lines resident, so an evicted root's `outline_reach` has none
 to count. Left out: an element holding neither text nor
 an atomic inline (an empty `<a>`) and a split inline. Nothing is looked for until some inline element has

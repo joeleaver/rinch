@@ -12,10 +12,10 @@
 //!   with the outer's fragment where its padding and border make the bands
 //!   meet; a relative span wrapped over two right-aligned lines adds a
 //!   fragment per line; an inner element's edge boxes are in the outer's
-//!   background in an RTL line as in an LTR one. (A padded span that ends
-//!   the line's Latin run, `a<span padded>b</span>` with nothing after it,
-//!   is not here: parley puts its end edge box on the far side of the run,
-//!   #3870.)
+//!   background in an RTL line as in an LTR one.
+//! - **Edges in text of the other direction** (#3870): a padded span that ends
+//!   the Latin run of a right-to-left line has its padding, border and outline
+//!   round its own text, nested, wrapped, overridden and empty ones too.
 //! - **An unmoved `font-size: 0` span** draws its background and outline
 //!   round its padding and border alone, centred on the line's baseline: its
 //!   content area is `(0, 0)` there.
@@ -56,6 +56,36 @@ const CHROME_4: &[Case] = &[
 #[test]
 fn inline_outline_edge_cases_match_chrome() {
     check(PAGE_4, CHROME_4);
+}
+
+const PAGE_5: &str = r#"
+<div style="top:10px;left:10px;direction:rtl">a<span style="padding:0 8px;background:#000">b</span></div>
+<div style="top:10px;left:160px;direction:rtl">a<span class="o" style="padding:0 5px 0 12px">b</span></div>
+<div style="top:110px;left:10px;direction:rtl">a<span style="border:solid #000;border-width:0 3px 0 9px;padding:0 6px">b</span></div>
+<div style="top:110px;left:160px;direction:rtl">a<span class="o" style="padding:0 6px">b<span style="background:#000;padding:0 4px 0 9px;margin:0 7px 0 2px">c</span></span></div>
+<div style="top:210px;left:10px;width:40px;direction:rtl">a <span style="padding:0 8px;background:#000">bb cc</span></div>
+<div style="top:210px;left:160px;width:90px;direction:rtl;unicode-bidi:bidi-override">a <span style="padding:0 4px 0 9px;background:#000">b </span>cccccc</div>
+<div style="top:310px;left:10px">ab<span style="unicode-bidi:bidi-override;direction:rtl;padding:0 4px 0 9px;background:#000">cd<span class="o" style="padding:0 5px 0 2px">e</span></span></div>
+<div style="top:310px;left:160px;direction:rtl">a<span style="padding:0 6px 0 9px;background:#000"></span></div>
+"#;
+
+#[rustfmt::skip]
+const CHROME_5: &[Case] = &[
+    (0, &[(0, &[]), (10, &[(122, 149)]), (34, &[])]),
+    (1, &[(0, &[]), (8, &[(269, 301)]), (10, &[(269, 270), (300, 301)]), (34, &[(269, 301)]), (36, &[])]),
+    (2, &[(105, &[]), (110, &[(114, 122), (147, 149)]), (134, &[])]),
+    (3, &[(105, &[]), (108, &[(240, 301)]), (110, &[(240, 241), (263, 286), (300, 301)]), (134, &[(240, 301)]), (136, &[])]),
+    (4, &[(205, &[]), (234, &[(18, 49)]), (258, &[(19, 49)]), (282, &[])]),
+    (5, &[(205, &[]), (210, &[(208, 232)]), (234, &[])]),
+    (6, &[(305, &[]), (308, &[(40, 62)]), (310, &[(33, 88)]), (334, &[(40, 62)]), (336, &[])]),
+    (7, &[(305, &[]), (310, &[(274, 288)]), (334, &[])]),
+];
+
+/// The backgrounds, borders and outlines of padded elements whose text runs
+/// against the paragraph (`PAGE_5`): Chrome 159's rows (#3870).
+#[test]
+fn edges_in_text_of_the_other_direction_match_chrome() {
+    check(PAGE_5, CHROME_5);
 }
 
 /// A drag ghost of a plain box (`position: absolute`, no stacking context)

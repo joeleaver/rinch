@@ -168,27 +168,14 @@ pub fn caret_on_line(
     line_index: usize,
     x: f32,
 ) -> Option<(usize, Option<(u64, bool)>)> {
-    use parley::layout::{BreakReason, PositionedLayoutItem};
+    use parley::layout::PositionedLayoutItem;
     let line = layout.get(line_index)?;
-    // Each run's visual left edge (its first glyph run's offset; a run is
-    // split into several glyph runs by style), and the inline box under `x`.
-    let mut runs = Vec::new();
+    // The inline box under `x`.
     let mut inline_box = None;
     let mut last_box: Option<(u64, f32, bool)> = None;
     for item in line.items() {
         match item {
-            PositionedLayoutItem::GlyphRun(g) => {
-                last_box = None;
-                let run = *g.run();
-                if runs
-                    .last()
-                    .is_none_or(|(_, r): &(f32, parley::layout::Run<'_, Brush>)| {
-                        r.index() != run.index()
-                    })
-                {
-                    runs.push((g.offset(), run));
-                }
-            }
+            PositionedLayoutItem::GlyphRun(_) => last_box = None,
             PositionedLayoutItem::InlineBox(b) => {
                 if crate::ifc::is_edge_box(b.id) {
                     continue;
@@ -208,46 +195,8 @@ pub fn caret_on_line(
     {
         inline_box = Some((id, true));
     }
-    // The cluster, as `Cluster::from_point` picks it once it has the line.
-    let mut byte = None;
-    let last_run = runs.len().saturating_sub(1);
-    'runs: for (i, (start, run)) in runs.iter().enumerate() {
-        let is_last_run = i == last_run;
-        if x > start + run.advance() && !is_last_run {
-            continue;
-        }
-        let last_cluster = run.cluster_range().len().saturating_sub(1);
-        let mut edge = *start;
-        for (v, cluster) in run.visual_clusters().enumerate() {
-            let advance = cluster.advance();
-            if x > edge + advance && !(is_last_run && v == last_cluster) {
-                edge += advance;
-                continue;
-            }
-            let leading = x <= edge + advance * 0.5;
-            let range = cluster.text_range();
-            let side = if leading {
-                parley::layout::ClusterSide::Left
-            } else {
-                parley::layout::ClusterSide::Right
-            };
-            // `Cursor::from_point`'s side rule, with its line edges: the
-            // outer half of a cluster at the line's end whose direction is
-            // not the paragraph's is the line's logical start or end (#2950).
-            byte = Some(
-                if let Some((at, _)) = parley::editing::line_edge_hit(&cluster, side) {
-                    at
-                } else if cluster.is_rtl() {
-                    if leading { range.end } else { range.start }
-                } else if leading || cluster.is_line_break() == Some(BreakReason::Explicit) {
-                    range.start
-                } else {
-                    range.end
-                },
-            );
-            break 'runs;
-        }
-    }
+    let byte = parley::layout::Cluster::from_line_x(&line, x)
+        .map(|(cluster, side)| parley::editing::position_at_cluster(&cluster, side, x).0);
     let byte = match byte {
         Some(b) => snap_to_grapheme_boundary(layout, text, b, x),
         None => {
@@ -299,12 +248,11 @@ pub(super) fn caret_line_index(
 ) -> Option<usize> {
     use parley::layout::Affinity as A;
     let last = layout.lines().len().checked_sub(1)?;
-    // The line of the cluster `Cursor::geometry` draws the caret from — the
-    // same choice, made the same way — read as an index. Not by the caret's
-    // y: line boxes can overlap and need not even start in order (an image
-    // on a baseline reaches past the next line's top; a 72px span in 24px
-    // lines makes a box that starts above the line before it), so no rule
-    // on `block_min_coord` names the line every time (#1121).
+    // The line of what `Cursor::geometry` draws the caret against, read as an
+    // index. Not by the caret's y: line boxes can overlap and need not even
+    // start in order (an image on a baseline reaches past the next line's top;
+    // a 72px span in 24px lines makes a box that starts above the line before
+    // it), so no rule on `block_min_coord` names the line every time (#1121).
     if let Some((cluster, _)) = line_boundary_caret(layout, byte_offset, affinity) {
         return Some(cluster.path().line_index().min(last));
     }
@@ -312,29 +260,6 @@ pub(super) fn caret_line_index(
         CaretAffinity::Downstream => A::Downstream,
         CaretAffinity::Upstream => A::Upstream,
     };
-    let cursor = Cursor::from_byte_index(layout, byte_offset, affinity);
-    // The cursor's own affinity: at the text's end and at 0 Parley forces one.
-    let affinity = cursor.affinity();
-    let cluster = match cursor.visual_clusters(layout) {
-        [Some(left), Some(right)] => {
-            if left.is_end_of_line() && left.is_soft_line_break() {
-                if left.is_rtl() && affinity == A::Downstream
-                    || !left.is_rtl() && affinity == A::Upstream
-                {
-                    left
-                } else {
-                    right
-                }
-            } else if left.is_end_of_line() {
-                right
-            } else {
-                left
-            }
-        }
-        [Some(left), None] if left.is_hard_line_break() => return Some(last),
-        [Some(left), _] => left,
-        [_, Some(right)] => right,
-        _ => return Some(last),
-    };
-    Some(cluster.path().line_index().min(last))
+    let line = Cursor::from_byte_index(layout, byte_offset, affinity).line_index(layout)?;
+    Some(line.min(last))
 }
