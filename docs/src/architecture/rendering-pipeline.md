@@ -906,7 +906,9 @@ the inputs the stops read, so a stop that reads none costs nothing, and an
 `em` stop beside a `font-size` animation is resolved again on every sample
 from the rule `StopInputs` holds. A transition does not start on a property an
 animation with an effect (running, paused, filling) animates, and an animation's implicit stop is the cascaded
-value, not a transition's sample (#2059).
+value, not a transition's sample (#2059). The element's own `!important`
+declarations win over its animations, which run on without changing those
+properties (#3958; `docs/internals/reactive-rendering.md`).
 
 An **implicit keyframe** — the `from` or `to` Stylo generates for a rule that
 lacks one, and any property an authored `from`/`to` leaves out — is the

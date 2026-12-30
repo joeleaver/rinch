@@ -44,7 +44,7 @@ fn context() -> RinchContext {
     )
 }
 
-/// Draw a frame, and wait for its counters.
+/// Draw a whole frame, and wait for its counters.
 fn frame(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -52,6 +52,7 @@ fn frame(
     ctx: &mut RinchContext,
 ) {
     ctx.update(&[]);
+    overlay.repaint_all();
     let _ = overlay.render(device, queue, ctx);
     while overlay.check_frames(device).check_again_at.is_some() {
         let _ = device.poll(wgpu::PollType::Wait {

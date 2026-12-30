@@ -76,16 +76,9 @@ pub(crate) fn key_str(key: KeyCode, text: Option<&str>, logical: Option<&str>) -
     hook_key_str(key, text, logical).unwrap_or_else(|| "Unidentified".into())
 }
 
-fn code_str(key: KeyCode) -> String {
-    match key {
-        // The browser's `code` for a key it cannot name.
-        KeyCode::Other => String::new(),
-        key => format!("{key:?}"),
-    }
-}
-
-/// The raw event `event` is, if it is input.
-fn raw_event_of(event: &PlatformEvent) -> Option<RawEvent> {
+/// The raw event `event` is, if it is input. `code_of` names a key event's
+/// physical key.
+fn raw_event_of(event: &PlatformEvent, code_of: impl Fn(KeyCode) -> String) -> Option<RawEvent> {
     let pointer = crate::render_surface::current_pointer;
     let raw_button = |b: MouseButton| {
         RawButton::from(crate::render_surface::SurfaceMouseButton::from_platform(b))
@@ -117,7 +110,7 @@ fn raw_event_of(event: &PlatformEvent) -> Option<RawEvent> {
             modifiers,
             repeat,
         } => RawEvent::Key(KeyInput {
-            code: code_str(*code),
+            code: code_of(*code),
             key: key_str(*code, text.as_deref(), logical_key.as_deref()),
             text: typed_text(text.as_deref()),
             pressed: true,
@@ -133,7 +126,7 @@ fn raw_event_of(event: &PlatformEvent) -> Option<RawEvent> {
             logical_key,
             modifiers,
         } => RawEvent::Key(KeyInput {
-            code: code_str(*code),
+            code: code_of(*code),
             key: key_str(*code, None, logical_key.as_deref()),
             text: None,
             pressed: false,
@@ -225,7 +218,8 @@ impl RinchApp {
             let pointer = crate::render_surface::current_pointer(false);
             self.route_raw(RawEvent::Cancelled(Some(pointer)), window_size, scale);
         }
-        raw_event_of(event).is_some_and(|raw| self.route_raw(raw, window_size, scale))
+        raw_event_of(event, |key| self.code_of(key))
+            .is_some_and(|raw| self.route_raw(raw, window_size, scale))
     }
 
     /// A press that goes on past an overlay that closed on it (a context
@@ -240,13 +234,13 @@ impl RinchApp {
     ) {
         #[cfg(feature = "windowing")]
         if crate::raw_input::in_use() && self.raw.remote.is_some() {
-            if let Some(raw) = raw_event_of(press) {
+            if let Some(raw) = raw_event_of(press, KeyCode::code_name) {
                 self.repeat_raw_press(raw, window_size, scale);
             }
             return;
         }
         if crate::raw_input::in_use()
-            && let Some(raw) = raw_event_of(press)
+            && let Some(raw) = raw_event_of(press, KeyCode::code_name)
             && !matches!(&raw, RawEvent::Button { pointer, .. }
                 if self.raw.router.owns_press(pointer.id))
         {

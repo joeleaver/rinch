@@ -366,8 +366,17 @@ impl Transaction {
     }
 
     /// Add `mark` to the stored-mark set (seeded from the marks at the cursor when
-    /// no stored marks are pending).
+    /// no stored marks are pending). Nothing is stored for a cursor in a block
+    /// that does not allow the mark (PM's `markApplies`).
     pub fn add_stored_mark(&mut self, mark: Mark) -> &mut Self {
+        let refused = self.cur_selection.is_text_cursor()
+            && self
+                .doc
+                .resolve(self.cur_selection.from())
+                .is_ok_and(|r| !r.parent().node_type().allows_mark_type(&mark.typ));
+        if refused {
+            return self;
+        }
         let base = self
             .stored_marks
             .clone()

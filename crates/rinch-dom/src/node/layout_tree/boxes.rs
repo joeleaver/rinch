@@ -69,6 +69,24 @@ pub(crate) struct LayoutBoxes {
     /// [`super::measure_log`]), dropped with each one's cache. Few: the
     /// boxes of text an app rewrites.
     pub(crate) logs: FxHashMap<LayoutBoxId, MeasureLog>,
+    /// The nodes whose left or top padding or border was written with another
+    /// value since the paint layouts were last built, and every node whose
+    /// box was made or removed (noting one is cheaper than comparing its
+    /// style): the only IFC roots whose atomic inlines can stand at another
+    /// content origin on kept lines (#3956). A node once per write. Emptied
+    /// by `build_ifc_layouts`.
+    pub(crate) moved_origins: Vec<RawNodeId>,
+}
+
+/// What of `style` places its content: the left and top padding and border.
+#[inline]
+fn start_edges(style: &taffy::Style) -> [taffy::LengthPercentage; 4] {
+    [
+        style.padding.left,
+        style.padding.top,
+        style.border.left,
+        style.border.top,
+    ]
 }
 
 #[cold]
@@ -241,6 +259,9 @@ impl LayoutBoxes {
         style: taffy::Style,
         context: Option<NodeContext>,
     ) {
+        if let LayoutBoxKind::Node(node) = id.kind() {
+            self.moved_origins.push(node);
+        }
         let entry = LayoutBox {
             id,
             style: StoredStyle::new(style, &mut self.styles),
@@ -358,6 +379,9 @@ impl LayoutBoxes {
             LayoutBoxKind::MeasureLeaf(root) => self.leaves.remove(&root),
         };
         if let Some(removed) = removed {
+            if let LayoutBoxKind::Node(node) = id.kind() {
+                self.moved_origins.push(node);
+            }
             removed.style.release(&mut self.styles);
         }
         self.len -= 1;
@@ -405,7 +429,14 @@ impl LayoutBoxes {
             LayoutBoxKind::MeasureLeaf(root) => self.leaves.get_mut(&root),
         };
         match b {
-            Some(b) => b.style.set(style, &mut self.styles),
+            Some(b) => {
+                if let LayoutBoxKind::Node(node) = id.kind()
+                    && start_edges(b.style.get(&self.default_style)) != start_edges(&style)
+                {
+                    self.moved_origins.push(node);
+                }
+                b.style.set(style, &mut self.styles)
+            }
             None => missing(id),
         }
     }

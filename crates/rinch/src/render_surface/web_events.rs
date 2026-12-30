@@ -51,22 +51,22 @@ fn only<E: wasm_bindgen::JsCast + 'static>(
     }) as Box<dyn FnMut(web_sys::Event)>)
 }
 
-/// Record a press of pointer `id` at `(x, y)` (`Some(pointer)`, a press) or the
-/// position of a move (`None`: only a pointer already held is updated).
+/// A held pointer moved to `at`; any other is not recorded.
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
-fn hold(held: &HeldPresses, id: i32, pressed: Option<SurfacePointer>, x: f32, y: f32) {
-    let mut held = held.borrow_mut();
-    match (held.iter_mut().find(|h| h.0 == id), pressed) {
-        (Some(h), _) => (h.2, h.3) = (x, y),
-        (None, Some(pointer)) => held.push((id, pointer, x, y)),
-        (None, None) => {}
+fn note_move(held: &HeldPresses, id: i32, at: (f32, f32)) {
+    if let Some(press) = held.borrow_mut().iter_mut().find(|h| h.id == id) {
+        press.at = at;
     }
 }
 
-/// Pointer `id` is released or cancelled: it no longer holds a press.
+/// Pointer `id` is released or cancelled: the press of its this canvas held,
+/// taken. `None`: it was pressed elsewhere, and its end is not this surface's
+/// (#3951).
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
-fn release(held: &HeldPresses, id: i32) {
-    held.borrow_mut().retain(|h| h.0 != id);
+fn release(held: &HeldPresses, id: i32) -> Option<HeldPress> {
+    let mut held = held.borrow_mut();
+    let i = held.iter().position(|h| h.id == id)?;
+    Some(held.remove(i))
 }
 
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
@@ -113,7 +113,18 @@ pub(super) fn setup_canvas_events(
             set_focused_surface(Some(surface_id));
             let _ = canvas.set_pointer_capture(event.pointer_id());
             let pointer = pointer_of(&event);
-            hold(&held, event.pointer_id(), Some(pointer), x, y);
+            // A press still held under this id missed its release.
+            if let Some(press) = release(&held, event.pointer_id()) {
+                let (x, y) = press.at;
+                let buttons = [press.button];
+                dispatch_surface_pointer_cancel(surface_id, x, y, press.pointer, &buttons);
+            }
+            held.borrow_mut().push(HeldPress {
+                id: event.pointer_id(),
+                pointer,
+                button,
+                at: (x, y),
+            });
             dispatch_surface_pointer(surface_id, PointerPhase::Down(button), x, y, pointer);
         });
         target
@@ -129,12 +140,15 @@ pub(super) fn setup_canvas_events(
         let closure = only::<web_sys::PointerEvent>(move |event: web_sys::PointerEvent| {
             let x = event.offset_x() as f32;
             let y = event.offset_y() as f32;
-            let button = mouse_button_from_i16(event.button());
             let _ = canvas.release_pointer_capture(event.pointer_id());
-            release(&held, event.pointer_id());
+            // The button the surface heard pressed: `event.button()` is the
+            // last of a chord to come up.
+            let Some(press) = release(&held, event.pointer_id()) else {
+                return;
+            };
             dispatch_surface_pointer(
                 surface_id,
-                PointerPhase::Up(button),
+                PointerPhase::Up(press.button),
                 x,
                 y,
                 pointer_of(&event),
@@ -156,8 +170,11 @@ pub(super) fn setup_canvas_events(
             let x = event.offset_x() as f32;
             let y = event.offset_y() as f32;
             let _ = canvas.release_pointer_capture(event.pointer_id());
-            release(&held, event.pointer_id());
-            dispatch_surface_pointer_cancel(surface_id, x, y, pointer_of(&event));
+            let Some(press) = release(&held, event.pointer_id()) else {
+                return;
+            };
+            let buttons = [press.button];
+            dispatch_surface_pointer_cancel(surface_id, x, y, pointer_of(&event), &buttons);
         });
         target
             .add_event_listener_with_callback("pointercancel", closure.as_ref().unchecked_ref())
@@ -174,7 +191,7 @@ pub(super) fn setup_canvas_events(
             }
             let x = event.offset_x() as f32;
             let y = event.offset_y() as f32;
-            hold(&held, event.pointer_id(), None, x, y);
+            note_move(&held, event.pointer_id(), (x, y));
             dispatch_surface_pointer(surface_id, PointerPhase::Move, x, y, pointer_of(&event));
         });
         target

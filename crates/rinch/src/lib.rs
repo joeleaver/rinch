@@ -220,6 +220,10 @@ pub mod shell;
 mod shell {
     pub(crate) mod event_host;
 }
+/// Partial frames on the GPU (#1718), shared by the desktop window and the
+/// embed overlay (#3933).
+#[cfg(any(feature = "gpu-renderer", feature = "embed"))]
+pub(crate) mod partial_frame;
 #[cfg(feature = "windowing")]
 pub(crate) mod size_limits;
 /// The split-layer compositor and a window's split surfaces (#1865), shared

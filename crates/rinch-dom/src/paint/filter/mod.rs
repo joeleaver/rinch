@@ -250,11 +250,21 @@ pub(super) fn device_outsets(ops: &[DeviceOp]) -> [i32; 4] {
 /// `0.0` while no element has ever had such a filter
 /// ([`PaintFeatures::raster_filters`](crate::PaintFeatures::raster_filters)), without a walk.
 pub(crate) fn ancestor_reach(tree: &NodeTree, node_id: RawNodeId, scale: f64) -> f64 {
+    chain_reach(tree, tree.get(node_id).and_then(|n| n.parent), scale)
+}
+
+/// [`ancestor_reach`] with `node_id`'s own filter counted: for a change of
+/// what the box itself draws inside it, as its backdrop is.
+pub(super) fn own_and_ancestor_reach(tree: &NodeTree, node_id: RawNodeId, scale: f64) -> f64 {
+    chain_reach(tree, Some(node_id), scale)
+}
+
+/// The summed reach of the raster filters from `cur` up to the body.
+fn chain_reach(tree: &NodeTree, mut cur: Option<RawNodeId>, scale: f64) -> f64 {
     if !tree.paint_features.raster_filters {
         return 0.0;
     }
     let mut total = 0.0;
-    let mut cur = tree.get(node_id).and_then(|n| n.parent);
     while let Some(id) = cur {
         let Some(n) = tree.get_live(id) else { break };
         if n.computed_style.has_raster_filter() {
@@ -494,7 +504,7 @@ pub(super) fn paint_filtered(
     // repaint shows only a small part of it: then only that part, not kept
     // (a change inside a large blurred panel, a caret blinking in it).
     let part = canvas_of(shows_now);
-    let keep = whole.area() <= super::raster_cache::KEEP_RATIO * part.area();
+    let keep = super::raster_cache::keeps_whole(whole.area(), part.area());
     let canvas = if keep { whole } else { part };
     let (cx0, cy0) = (canvas.x0 as i32, canvas.y0 as i32);
     let (cw, ch) = (
@@ -521,7 +531,11 @@ pub(super) fn paint_filtered(
     // The text a kept raster shows, read again by each frame that reuses it.
     // Not for shadows alone: the box itself is painted again over them.
     let recording = (keep && !shadows_only).then(super::drawn_text::Recording::start);
+    let cut_short = super::backdrop::CutShort::watch();
+    let viewports = super::viewport_frames::ViewportInRaster::watch();
     {
+        // For shadows alone the frame paints the box itself as well.
+        let _copy = shadows_only.then(super::viewport_frames::SecondPaint::enter);
         let _cull = CullScope::enter(m, canvas, scale);
         let mut shifted = Shifted {
             inner: &mut raster,
@@ -534,6 +548,9 @@ pub(super) fn paint_filtered(
             super::ClipTrackingPainter::new(&mut shifted, super::INK_MARGIN_CSS_PX * scale);
         paint_plain(&mut tracking, font_cx, layout_cx, true);
     }
+    // Not kept with a backdrop inside it left out (`backdrop::MAX_DEPTH`).
+    let keep = !cut_short.finish() && keep;
+    let has_viewport = viewports.finish();
     let texts = recording.map(super::drawn_text::Recording::finish);
     let mut pixels = raster.take_pixels();
 
@@ -563,6 +580,7 @@ pub(super) fn paint_filtered(
             x: cx0,
             y: cy0,
             texts: texts.unwrap_or_default(),
+            has_viewport,
         };
         super::raster_cache::store(tree, node_id, node, Kind::Filter, key, kept);
     }

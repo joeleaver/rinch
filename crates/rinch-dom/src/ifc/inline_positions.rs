@@ -100,9 +100,10 @@ impl RinchDocument {
         }
     }
 
-    /// Resolve each relative inline element's offset (#1425, #2346; CSS 2.1
-    /// §9.4.3) against its containing block, and set the spans that move
-    /// nothing aside (`InlineLayout::relative_spans_resting`), so an IFC whose
+    /// Resolve each relative inline element's and atomic inline's offset
+    /// (#1425, #2346, #3956; CSS 2.1 §9.4.3) against its containing block, and
+    /// set the spans that move nothing aside
+    /// (`InlineLayout::relative_spans_resting`), so an IFC whose
     /// relative spans are only containing blocks (a tooltip's anchor) pays
     /// nothing at paint. Run when the lines are built and again, over the
     /// spans kept and set aside alike, whenever kept lines may owe a new
@@ -170,7 +171,8 @@ impl RinchDocument {
                 return false;
             };
             // A static stacking-context span (#2869) is kept for its range
-            // and moves nothing: its insets do not apply.
+            // and moves nothing: its insets do not apply. Nor does a `sticky`
+            // one: its insets are no offset.
             (span.dx, span.dy) = if owner.computed_style.position
                 == crate::computed_style::PositionValue::Relative
             {
@@ -248,6 +250,52 @@ impl RinchDocument {
         true
     }
 
+    /// Mark paint-dirty the atomic inlines on `root_id`'s **kept** lines when
+    /// the content origin they are placed from has moved since they were
+    /// painted: a new padding moves them and changes no `layout` (#3956).
+    /// Built lines are asked by [`Self::write_inline_positions`].
+    ///
+    /// Asked only of a root whose left or top padding or border was written
+    /// since the last build (`LayoutTree::take_moved_origins`), so a layout
+    /// that changes none pays nothing. Once is enough: a box found moved stays
+    /// paint-dirty until a paint records the origin.
+    ///
+    /// One origin places them all, so the first painted one answers for them.
+    pub(super) fn mark_boxes_of_a_moved_origin(&mut self, root_id: RawNodeId) {
+        let tree = &mut self.tree;
+        let Some(root) = tree.nodes.get_live(root_id) else {
+            return;
+        };
+        let Some(inline) = root.text_layout.as_ref() else {
+            return;
+        };
+        if tree.damage.painted_content_origins.is_empty()
+            && crate::paint::ifc_root_content_origin(root) == (0.0, 0.0)
+        {
+            return;
+        }
+        // Read from the positions, which lines let go of
+        // (`crate::text_residency`) keep.
+        let boxes: Vec<RawNodeId> = inline
+            .child_positions
+            .iter()
+            .filter_map(|&(id, _)| tree.get_live(id))
+            .filter(|n| n.display_mode.is_atomic_inline())
+            .map(|n| n.id)
+            .collect();
+        let painted = boxes
+            .iter()
+            .filter_map(|&id| tree.get_live(id))
+            .find(|n| n.painted.is_some());
+        if !painted.is_some_and(|n| crate::paint::content_origin_moved(tree, n)) {
+            return;
+        }
+        tree.damage.paint_dirty_nodes.extend(boxes);
+        // As a box the lines moved: an absolute box placed past one of these
+        // is owed a second look.
+        tree.out_of_flow.abs_late_moves = true;
+    }
+
     /// Write computed positions from an InlineLayout back into child node layout fields.
     pub(crate) fn write_inline_positions(
         &mut self,
@@ -268,15 +316,13 @@ impl RinchDocument {
                             continue;
                         }
                         let child_id = positioned_box.id as RawNodeId;
-                        // Moved by every relatively positioned inline element
-                        // around it (#2346): its line placed it where it would
-                        // be without them.
-                        let (dx, dy) = (!inline_layout.relative_spans.is_empty())
-                            .then_some(child_id)
-                            .and_then(|c| self.tree.nodes.get_live(c)?.parent)
-                            .map_or((0.0, 0.0), |p| {
-                                inline_layout
-                                    .element_relative_offset(p, |id| self.tree.nodes.get(id))
+                        // Moved by its own `position: relative` offset
+                        // (#3956) and by every relatively positioned inline
+                        // element around it (#2346): its line placed it where
+                        // it would be without them.
+                        let (dx, dy) = inline_layout
+                            .inline_box_relative_offset(positioned_box.id, |id| {
+                                self.tree.nodes.get(id)
                             });
                         if let Some(child) = self.tree.nodes.get_live_mut(child_id) {
                             // The inline box is its margin box on the block
@@ -298,7 +344,12 @@ impl RinchDocument {
                             let moved = child.layout.x != x || child.layout.y != y;
                             child.layout.x = x;
                             child.layout.y = y;
-                            if moved {
+                            // Or the content origin it is placed from moved.
+                            if moved
+                                || self.tree.nodes.get_live(child_id).is_some_and(|c| {
+                                    crate::paint::content_origin_moved(&self.tree, c)
+                                })
+                            {
                                 self.tree.damage.paint_dirty_nodes.push(child_id);
                                 // An absolute box placed past this one is
                                 // owed a second look (`out_of_flow`).

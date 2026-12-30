@@ -14,30 +14,51 @@ use crate::node::{Node, NodeTree, RawNodeId};
 
 /// Whether `node` is an inline element painted in its **own** entry of a
 /// stacking sequence rather than with its IFC root's in-flow content (#2819):
-/// a flowed (boxless) `display: inline` element with `position: relative`,
-/// or a static one that is a stacking context (#2869: a `filter`, an
-/// `opacity`, a mask, `ifc::is_static_inline_layer`), which its
-/// entry draws as one group, its filter applied to all its fragments at once.
+/// a flowed (boxless) `display: inline` element that
+/// `crate::ifc::is_inline_layer`, positioned or a stacking context, whose
+/// entry draws it as one group, its filter applied to all its fragments at
+/// once (#2869).
 ///
 /// CSS 2.1 Appendix E paints a positioned inline element at step 8 (or at its
 /// `z-index`), in tree order with the other positioned boxes, its background,
-/// border, text and decorations with it. Such an element is already an entry
-/// of the sequence ([`crate::stacking::paints_at_stacking_root`]); paint draws
-/// its runs there (`InlineScope::Span`) and the root skips them
-/// (`InlineScope::Root`). Its byte range is the `InlineRelativeSpan` the IFC
-/// walk records for it, moving or resting, which a change of `position`
-/// rebuilds (`same_relative_offset_inputs`).
+/// border, text and decorations with it. Paint draws its runs in its entry
+/// (`InlineScope::Span`) and the root skips them (`InlineScope::Root`). Its
+/// byte range is the `InlineRelativeSpan` the IFC walk records for exactly
+/// these elements, moving or resting, which a change of the answer rebuilds
+/// (`same_relative_offset_inputs`; an `opacity` tick, `settle_ticked_text`).
 ///
-/// Not a `sticky` inline, which the walk records no range for: it is still
-/// drawn with the root's runs (a known difference, #2819). A static
-/// stacking-context span's range is recorded with the relative ones, at a
-/// zero offset (`InlineLayout::relative_spans_resting`); a change of whether
-/// it is one rebuilds the lines (`same_relative_offset_inputs`), and so does
-/// an `opacity` tick that makes it one (`settle_ticked_text`).
+/// **Every flowed inline element that is an entry of a sequence is one of
+/// them** ([`crate::stacking::paints_at_stacking_root`]). An entry nothing
+/// painted would lose the whole sequence it holds: a `sticky` span, once left
+/// out here, lost every relative box in it (#3956).
 pub fn paints_in_own_entry(node: &Node) -> bool {
-    node.is_flowed_inline_element()
-        && (node.box_position() == crate::computed_style::PositionValue::Relative
-            || crate::ifc::is_static_inline_layer(&node.computed_style))
+    let own = node.is_flowed_inline_element() && crate::ifc::is_inline_layer(&node.computed_style);
+    debug_assert!(
+        !node.is_flowed_inline_element() || own == crate::stacking::paints_at_stacking_root(node),
+        "inline element {} is an entry of a sequence that nothing paints, or the reverse",
+        node.id
+    );
+    own
+}
+
+/// Whether `node` is an atomic inline (an `inline-block`, an image, a form
+/// control) painted in its **own** entry of a stacking sequence rather than
+/// with its line (#3956): one that is an entry of a sequence at all, which
+/// [`crate::stacking::paints_at_stacking_root`] alone decides, so that a box
+/// the collector hoists is painted from there and any other by its line.
+///
+/// Such a box is positioned or a stacking context (a `transform`, an
+/// `opacity`, a `filter`, a mask): CSS 2.1 Appendix E paints it at step 8, or
+/// at its `z-index`, in tree order with the others, over what is in flow. Its
+/// offset or transform can take it anywhere: over a later block's background,
+/// or out of its paragraph's ink, where the paragraph's own paint is not asked
+/// for it. `paint_sequence_entry` draws it and `paint_inline_layout` leaves it
+/// out; in a snapshot that has no sequence to draw it, its line does
+/// (`layered_entry_is_painted`).
+pub(crate) fn atomic_paints_in_own_entry(tree: &NodeTree, node: &Node) -> bool {
+    node.display_mode.is_atomic_inline()
+        && crate::stacking::paints_at_stacking_root(node)
+        && crate::paint::layered_entry_is_painted(tree, node)
 }
 
 /// What layered span `span` draws (#2869), in device px relative to its IFC
@@ -46,13 +67,15 @@ pub fn paints_in_own_entry(node: &Node) -> bool {
 /// relative offset it is drawn at, with what the root draws past its lines
 /// ([`inline_ink_past_lines`]: backgrounds' padding and borders, overflowing
 /// glyphs) and a margin of `margin` CSS px all round for what is measured by
-/// neither (a glyph's outline past its font's ascent, a text shadow).
+/// neither (a glyph's outline past its font's ascent, a text shadow). Every
+/// box the span paints counts with all that its subtree paints, wherever that
+/// is ([`boxes_painted_by`]).
 ///
 /// What a filter on the span is drawn through: its offscreen raster covers
 /// this, grown by the filter's reach.
 #[cfg(feature = "filter-raster")]
-pub(crate) fn layered_span_extent<'a>(
-    get: impl Fn(RawNodeId) -> Option<&'a Node> + Copy,
+pub(crate) fn layered_span_extent(
+    tree: &NodeTree,
     inline_layout: &crate::node::InlineLayout,
     span: RawNodeId,
     margin: f64,
@@ -83,12 +106,74 @@ pub(crate) fn layered_span_extent<'a>(
         ink = Some(ink.map_or(r, |i| i.union(r)));
     }
     let ink = ink?;
-    let ink = match inline_ink_past_lines(get, inline_layout, scale, outlines) {
+    let ink = match inline_ink_past_lines(|id| tree.get(id), inline_layout, scale, outlines) {
         Some(past) => ink.union(past),
         None => ink,
     };
     let m = margin * scale;
-    Some(ink.inflate(m, m))
+    Some(
+        boxes_painted_by(tree, inline_layout, span, scale)
+            .into_iter()
+            .fold(ink.inflate(m, m), |i, b| i.union(b)),
+    )
+}
+
+/// What each box that `span`'s entry paints draws, its whole subtree with it,
+/// in device px relative to the IFC root's content origin: the atomic inlines
+/// in the span, on their line or in an entry of their own, and the
+/// out-of-flow boxes in the sequence of a span that is a stacking context.
+/// [`UNBOUNDED`](crate::paint::layer_bounds::UNBOUNDED) for one that cannot be
+/// measured.
+///
+/// Asked of every box, not of those known to reach past the lines: what
+/// reaches past them can be any number of levels down (#3956).
+#[cfg(feature = "filter-raster")]
+fn boxes_painted_by(
+    tree: &NodeTree,
+    inline_layout: &crate::node::InlineLayout,
+    span: RawNodeId,
+    scale: f64,
+) -> Vec<Rect> {
+    use crate::paint::layer_bounds::{UNBOUNDED, subtree_paints_within};
+    let inside = |id: RawNodeId| {
+        std::iter::successors(tree.get_live(id), |n| {
+            n.parent.and_then(|p| tree.get_live(p))
+        })
+        .skip(1)
+        .take_while(|n| n.is_flowed_inline_element())
+        .any(|n| n.id == span)
+    };
+    // `(x, y)`: where the box's containing space starts.
+    let drawn = |n: &Node, x: f64, y: f64| {
+        let x = x + n.layout.x as f64 * scale;
+        let y = y + n.layout.y as f64 * scale;
+        subtree_paints_within(tree, n.id, scale, x, y)
+    };
+    let mut boxes: Vec<Rect> = inline_layout
+        .child_positions
+        .iter()
+        .filter_map(|&(id, _)| tree.get_live(id))
+        .filter(|n| n.display_mode.is_atomic_inline() && inside(n.id))
+        .filter_map(|n| drawn(n, 0.0, 0.0))
+        .collect();
+    let Some(node) = tree.get_live(span).filter(|n| n.creates_stacking_context()) else {
+        return boxes;
+    };
+    let Some(root) = node.ifc_root.and_then(|r| tree.get_live(r)) else {
+        return boxes;
+    };
+    let (ox, oy) = crate::paint::ifc_root_content_origin(root);
+    let (ox, oy) = (ox as f64 * scale, oy as f64 * scale);
+    let order = crate::stacking::stacking_paint_order(tree, span, scale, -ox, -oy);
+    boxes.extend(order.iter().filter_map(|e| {
+        // The rest is on the lines, or an atomic inline counted above.
+        let n = tree.get_live(e.node_id).filter(|n| n.ifc_root.is_none())?;
+        if n.box_position() == crate::computed_style::PositionValue::Fixed {
+            return Some(UNBOUNDED);
+        }
+        drawn(n, e.offset_x, e.offset_y)
+    }));
+    boxes
 }
 
 /// The inline elements of one IFC that [`paints_in_own_entry`] (#2819), each
@@ -202,4 +287,21 @@ impl InlineScope<'_> {
 /// an empty range at a window's edge, an empty element's, counts).
 pub(super) fn touches(window: Option<(usize, usize)>, start: usize, end: usize) -> bool {
     window.is_none_or(|(s, e)| start <= e && end >= s)
+}
+
+/// The bytes `line` holds. One without text (only boxes on it) has the
+/// inverted range `usize::MAX..0` in parley, which touches nothing: it is
+/// empty where the line before ends, `text_end`, which this moves on (#3956).
+pub(super) fn line_bytes(
+    line: &parley::layout::Line<'_, peniko::Brush>,
+    text_end: &mut usize,
+) -> std::ops::Range<usize> {
+    let range = line.text_range();
+    let range = if range.start > range.end {
+        *text_end..*text_end
+    } else {
+        range
+    };
+    *text_end = range.end;
+    range
 }

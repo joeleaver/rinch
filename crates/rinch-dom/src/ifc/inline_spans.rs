@@ -28,10 +28,9 @@ impl RinchDocument {
         // (`resolve_relative_spans`), and a span left at zero is dropped then.
         // #2869: so does a static one that is a stacking context (a
         // `filter`, an `opacity`, a mask), whose range its own entry paints
-        // (`paint::paints_in_own_entry`); its offset resolves to zero.
-        if owner.computed_style.position == crate::computed_style::PositionValue::Relative
-            || is_static_inline_layer(&owner.computed_style)
-        {
+        // (`paint::paints_in_own_entry`), and a `sticky` one (#3956); their
+        // offset resolves to zero.
+        if is_inline_layer(&owner.computed_style) {
             relative_spans.push(crate::node::InlineRelativeSpan {
                 owner: owner.id,
                 start,

@@ -33,11 +33,51 @@ pub(super) const POSITION_ATTR: &str = "data-step-position";
 /// stepper can land at the position it left, under different props.
 pub(super) const SETTLED_BY_ATTR: &str = "data-stepper-settled";
 
-/// The plain HTML `disabled` boolean attribute, read tag-agnostically
-/// (`node_is_disabled` honours it on any tag, not only the ones a browser
-/// does) to mean exactly what it means on a `<button>`: never clickable,
-/// never focusable, whatever else granted it the class.
-pub(super) const DISABLED_ATTR: &str = "disabled";
+/// Set (its presence is the value) on a [`StepperStep::disabled`] step: never
+/// clickable, never focusable, whatever else granted it the class. The step
+/// gates itself, since it is a `<div>`, on which HTML `disabled` does nothing
+/// (#3874): [`settle_step_clickability`]
+/// never gives it a `tabindex` or a `data-rid`.
+///
+/// A mark of the stepper's own and not `aria-disabled`, which covers a node's
+/// whole subtree: the step holds its content
+/// (`content_for_active_only: false`), and a working button there would be
+/// announced as disabled. The state is said on the step's own parts
+/// ([`say_disabled`]).
+pub(super) const DISABLED_ATTR: &str = "data-step-disabled";
+
+/// Whether a step is disabled ([`DISABLED_ATTR`]).
+pub(super) fn step_is_disabled(step: &NodeHandle) -> bool {
+    step.get_attribute(DISABLED_ATTR).is_some()
+}
+
+/// Tell assistive technology that `part` of a disabled step is disabled: its
+/// icon box, or the label or description it wrote from a string. Never
+/// anything holding what the app rendered (the step, its body, its content, an
+/// icon, label or description section): see [`DISABLED_ATTR`].
+pub(super) fn say_disabled(part: &NodeHandle) {
+    part.set_attribute("aria-disabled", "true");
+}
+
+/// Set on a disabled step's icon box when the step has an `icon_section`: its
+/// base glyph is the app's own nodes, which are not marked
+/// ([`settle_icon_disabled`]).
+pub(super) const ICON_SECTION_ATTR: &str = "data-icon-section";
+
+/// Mark a disabled step's icon box, or unmark it while it draws the step's
+/// `icon_section`. A box without [`ICON_SECTION_ATTR`] keeps the mark it was
+/// rendered with.
+pub(super) fn settle_icon_disabled(icon_box: &NodeHandle, live_key: &str) {
+    if icon_box.get_attribute(ICON_SECTION_ATTR).is_none() {
+        return;
+    }
+    let marked = icon_box.get_attribute("aria-disabled").is_some();
+    match live_key == KEY_BASE {
+        true if marked => icon_box.remove_attribute("aria-disabled"),
+        false if !marked => say_disabled(icon_box),
+        _ => {}
+    }
+}
 
 /// Set by [`StepperStep::render`] when the step asked for its own
 /// clickability (`allow_step_click` or `allow_step_select`), so

@@ -622,7 +622,8 @@ box transparent. It is a `SurfaceDraw` with a `base: bool`; PR 3's
   surface's) is reported (`take_base_refused`), and the runtime paints the
   frame again with nothing split and the games as layers under the UI, with
   an in-scene `DestinationOut` erase (no clip closed or reopened), for
-  120 frames before it tries again (R1, Joe 2026-10-27). That erase left a
+  as long as the reason lasts (R1; 120 frames at a time until #3929). That
+  erase left a
   band of a clipping ancestor's background along the clip's edges near the
   viewport until #3927, which also erases beneath each clip; the group and
   transform cases warn already.

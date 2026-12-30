@@ -212,6 +212,22 @@ fn input_is_held_only_while_a_dialog_is_open_and_releases_go_through() {
         "another window's input goes on"
     );
     assert!(!modal::drops(doc, &release), "a release ends the press");
+    let down = PlatformEvent::KeyDown {
+        key: rinch_platform::KeyCode::Other,
+        logical_key: None,
+        text: None,
+        modifiers: Default::default(),
+        repeat: Default::default(),
+    }
+    .with_code("Comma");
+    let up = PlatformEvent::KeyUp {
+        key: rinch_platform::KeyCode::Other,
+        logical_key: None,
+        modifiers: Default::default(),
+    }
+    .with_code("Comma");
+    assert!(modal::drops(doc, &down), "a key that carries its code");
+    assert!(!modal::drops(doc, &up));
     assert!(!modal::drops(doc, &PlatformEvent::AboutToWait));
     modal::end(doc);
     assert!(modal::drops(doc, &press), "one of two dialogs still open");

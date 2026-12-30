@@ -119,6 +119,8 @@ mod bundled_font_tests;
 #[cfg(test)]
 mod fake_os_window;
 #[cfg(test)]
+mod key_code_names_3876_tests;
+#[cfg(test)]
 mod layer_drain_2829_tests;
 #[cfg(test)]
 mod layer_refusal_3893_tests;
@@ -382,6 +384,10 @@ struct ShellWindow {
     /// been handed yet (logical px), and which pointer it is. See
     /// [`RinchRuntime::flush_pointer_move`].
     pending_pointer_move: Option<(f32, f32, SurfacePointer)>,
+    /// Where the mouse last was (logical px), queued or handed over:
+    /// `app.cursor_pos` is the last position of *any* pointer. A mouse's
+    /// press or release is judged here (#3951).
+    mouse_pos: Option<(f32, f32)>,
     /// The device's raw motion not yet handed to the app, summed (#2092). See
     /// [`RinchRuntime::flush_pointer_motion`].
     pending_motion: super::pointer_lock::MotionSum,
@@ -523,6 +529,7 @@ impl ShellWindow {
             height,
             modifiers: winit::keyboard::ModifiersState::empty(),
             pending_pointer_move: None,
+            mouse_pos: None,
             pending_motion: Default::default(),
             held_pointer_move: None,
             os_file_drag: Default::default(),

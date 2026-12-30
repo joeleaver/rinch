@@ -1,14 +1,14 @@
 //! The model side of the mapping: from a CRDT text to the model textblock it mirrors,
 //! and the textblock ranges a displaced index snaps to.
 
-use crate::table::{cell_maps, is_table_map};
+use crate::table::is_table_map;
 
 use yrs::branch::{Branch, BranchPtr};
 use yrs::{Array, ArrayRef, ID, MapRef, Out, ReadTxn, StickyIndex, TextRef};
 
 use rinch_editor_core::{Node, Pos};
 
-use crate::projection::{block_text, map_is_void, model_view, node_content, node_type};
+use crate::projection::{CollabDoc, block_text, map_is_void, model_view, node_content, node_type};
 
 use super::locate::map_id;
 
@@ -16,13 +16,13 @@ use super::locate::map_id;
 /// textblock that `doc` mirrors.
 pub(super) fn resolve_text_index<T: ReadTxn>(
     txn: &T,
-    content: &ArrayRef,
+    cdoc: &CollabDoc,
     doc: &Node,
     sticky: &StickyIndex,
 ) -> Option<(Pos, Option<ID>)> {
     let offset = sticky.get_offset(txn)?;
     let mut path: Vec<(usize, String)> = Vec::new();
-    let (text, owner) = find_text(txn, content, offset.branch, &mut path)?;
+    let (text, owner) = find_text(txn, cdoc, &cdoc.content, offset.branch, &mut path)?;
     let (node, start) = model_node_at(doc, &path)?;
     let (crdt_text, view) = model_view(txn, &text, node)?;
     let chars = view.before[char_offset(&crdt_text, offset.index)];
@@ -55,7 +55,7 @@ pub(super) fn model_node_at<'a>(
 }
 
 /// The content ranges of every textblock of `doc`, in document order.
-pub(super) fn textblock_ranges(doc: &Node) -> Vec<(usize, usize)> {
+pub(crate) fn textblock_ranges(doc: &Node) -> Vec<(usize, usize)> {
     fn collect(node: &Node, start: usize, out: &mut Vec<(usize, usize)>) {
         let mut pos = start;
         for i in 0..node.child_count() {
@@ -123,6 +123,7 @@ pub(super) fn visible_child_at<T: ReadTxn>(
 /// type)` of every node on the way to it.
 fn find_text<T: ReadTxn>(
     txn: &T,
+    cdoc: &CollabDoc,
     list: &ArrayRef,
     target: BranchPtr,
     path: &mut Vec<(usize, String)>,
@@ -155,18 +156,18 @@ fn find_text<T: ReadTxn>(
             // no text and is skipped.
             // A table too large to read holds no text a model position can name (the
             // model sees its placeholder), so the walk steps over it.
-            let rows = cell_maps(txn, &map).unwrap_or_default();
-            for (i, row) in rows.into_iter().enumerate() {
+            let rows = cdoc.grid(txn, &map).unwrap_or_default();
+            for (i, row) in rows.iter().enumerate() {
                 path.push((i, "table_row".to_string()));
-                for (k, cell) in row.into_iter().enumerate() {
+                for (k, cell) in row.iter().enumerate() {
                     let Some(cell) = cell else { continue };
                     let (Some(cell_type), Some(children)) =
-                        (node_type(txn, &cell), node_content(txn, &cell))
+                        (node_type(txn, cell), node_content(txn, cell))
                     else {
                         continue;
                     };
                     path.push((k, cell_type));
-                    if let Some(hit) = find_text(txn, &children, target, path) {
+                    if let Some(hit) = find_text(txn, cdoc, &children, target, path) {
                         return Some(hit);
                     }
                     path.pop();
@@ -174,7 +175,7 @@ fn find_text<T: ReadTxn>(
                 path.pop();
             }
         } else if let Some(children) = node_content(txn, &map)
-            && let Some(hit) = find_text(txn, &children, target, path)
+            && let Some(hit) = find_text(txn, cdoc, &children, target, path)
         {
             return Some(hit);
         }
@@ -186,7 +187,7 @@ fn find_text<T: ReadTxn>(
 /// The char offset of UTF-16 offset `u16` inside `s`: the inverse of `u16_offset`.
 /// An offset inside a surrogate pair (which yrs does not produce for an item boundary)
 /// rounds up to the next char; one past the end clamps to the end.
-pub(super) fn char_offset(s: &str, u16: u32) -> usize {
+pub(crate) fn char_offset(s: &str, u16: u32) -> usize {
     let mut units = 0u32;
     for (i, c) in s.chars().enumerate() {
         if units >= u16 {

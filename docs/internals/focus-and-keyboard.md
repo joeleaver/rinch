@@ -378,10 +378,17 @@ pair** (issue #612). `disabled` and `readonly` are read by presence alone, the
 way a browser reads them — `<button disabled="false">` is disabled and
 `<input readonly="false">` is read-only, measured in Chrome 150 as both the IDL
 property and a `:disabled` / `:read-only` match — so **the value rule** is now
-one rule across desktop and `rinch-web`. Only that clause: desktop is still
-broader than a browser elsewhere in the family (`node_is_disabled` is
-tag-agnostic where HTML ignores `disabled` on a `<div>`, and rinch has no
-`:read-only` pseudo-class at all). Desktop used to honour a `"false"` escape the
+one rule across desktop and `rinch-web`. So is **where `disabled` counts**
+(#3874): only on the elements HTML lets be disabled
+(`rinch_dom::tag_is_disableable`). A `<div disabled tabindex="0">`, a `<span
+disabled>` or an `<a href disabled>` keeps its clicks, its Tab stop and its
+accessibility state, measured in Chrome 159 and Firefox 162; the web's Tab trap
+(`trap_focusables`) asks the browser's `:disabled` alone. A component whose
+control is a `<div>` (`Select`'s trigger, `StepperStep`) writes `aria-disabled`
+and leaves off its own `tabindex` and `data-rid`; it writes it where no app
+content is inside, since it covers every focusable element there (a step puts
+it on its icon and label, not on itself). (rinch has no `:read-only`
+pseudo-class at all.) Desktop used to honour a `"false"` escape the
 browser has no notion of, which meant one markup and opposite behaviour. To say
 *enabled*, **remove** the attribute, which is what a falsey reactive `bool` does
 for you (`NodeHandle::write_attribute`, #551).
@@ -420,7 +427,7 @@ a nested `<fieldset>`; `rinch_dom::tag_is_disableable`), except those in its
 first `<legend>`. A link, a `tabindex` element or a `data-oninput` control
 inside one stays a Tab stop and takes a press's focus, as in Chrome 159
 (#3771; `disabled_input_tests::fieldset_and_spellings::a_press_on_a_control_inside_a_disabled_fieldset_claims_nothing`).
-Every other tag's `disabled` removes only the node from the Tab order, not
+`data-disabled`, on any tag, removes only the node from the Tab order, not
 its subtree. A **mouse press claims
 the nearest focusable ancestor** of the element pressed (the inline element
 under the pointer in a paragraph's text, #2648), browser-style, so a clicked
@@ -430,7 +437,13 @@ before `data-oncontextmenu` or the text menu runs, as a browser's `mousedown`
 does, and only `:active` is left to the primary button. A press on an editor
 (any button) is the editor's to place, so the claim stays out of it; a press
 while a `<select>` popup is open reaches the claim only once it has closed the
-popup (below). The right/middle path
+popup (below). A press on a draggable moves the focus the same way and at the
+same moment, and its release moves none; only a finger's waits for the lift
+(`docs/internals/pointer-drag-tooltips.md`, "The press settles the focus"; also
+a press on a disabled `<select>` and one inside an editor's node view).
+An open native `<select>` keeps CSS `:focus` while its list has the keyboard,
+however the list was opened (`open_select_popup`).
+The right/middle path
 used to run no claim, so a right press on a nested focusable released the
 outer claim and nothing took the keyboard.
 
@@ -1203,9 +1216,17 @@ kept it; nothing focusable and no trap is unused), `handle_text_key` (extended
 the read-only selection, or a live field holds the keyboard and the keymap
 gives the key an action), `handle_enter` (fired change or submit, or inserted a
 line break in an editable `<textarea>`), a focused node's Enter/Space
-(`press_is_fresh`: an auto-repeat is unused), a keyboard scroll, and text typed
-into a field. The clipboard, select-all and undo chords count as used whatever
-they found. A focused `RenderSurface` uses a key only by claiming it with
+(`activate_focused_node` found a live click handler, or a `<select>`; #3075), a
+keyboard scroll, and text typed into a field. The clipboard, select-all and undo
+chords (#3075) are a focused field's whatever they find; with none, copy and
+select-all are used when they acted on a read-only selection and the rest are
+unused. Chrome 159, measured with nothing focused or selected: Ctrl+C, X and V
+fire their event and change nothing, Ctrl+Y does nothing; but Ctrl+A selects the
+page and Ctrl+Z undoes the last edit made in any field, neither of which rinch
+does. A `Repeat` of a press rinch used is used until the key's release
+(`note_key_use` in `app/key_code.rs`), so a host never gives its game the rest
+of an Enter that closed a dialog. A key a raw surface keeps for itself is used.
+A focused `RenderSurface` uses a key only by claiming it with
 `set_key_handler`; an unclaimed one goes through the fallback like any other,
 so Back can leave a game. It is reset by every `KeyDown`, and a `KeyUp` leaves
 it alone. Tests are in `app/tests/key_down_unused_3062_tests.rs` and
@@ -1217,6 +1238,28 @@ a repeat from a press: the honest field is the same three-state one, and
 home for the type first (**#797**).
 
 Guide: `docs/src/guide/focus.md`.
+
+**The physical key's name travels beside `KeyCode`** (#3876). `KeyCode` is the
+keys rinch acts on, and hosts match it exhaustively, so it stays as it is; a
+`KeyDown`/`KeyUp` is wrapped in `PlatformEvent::KeyWithCode` by
+`with_code("Comma")`. `RinchApp::handle_event` (`app/key_code.rs`) unwraps it
+before anything else, so nothing under it sees the wrapper; `code_of(key)` is
+the `code` everything reports, `KeyCode::code_name` for a bare event. Code that
+looks at events *before* `handle_event` matches on `event.without_code()`
+(`modal::drops`, Android's toolbar). Who names what:
+
+- the desktop shell: winit's `KeyCode` (`RinchRuntime::code_name`), shared by
+  the raw input path;
+- Android: `shell/android_key_codes.rs`, by `AKEYCODE_*` number, for the keys
+  the translator hands on (Back stays `"Escape"`);
+- the debug channel and the test harness: `key_name_code`, a US keyboard's
+  (`","` and `"<"` are both `"Comma"`), which the menu chords do not read;
+- an embed host: its own `with_code`.
+
+`""` means no known key, as in a browser: injected text, the soft keyboard. The
+app-wide listeners pair a press with its release by `code`, so keys with `""`
+count as one key there. A key with a `code` and no name is offered to the hooks
+as `"Unidentified"`; one with neither is not offered.
 
 **Text that no key typed is text, not a key** (#2848). On Windows, `SendInput`
 with `KEYEVENTF_UNICODE` (used by dictation tools, on-screen keyboards and

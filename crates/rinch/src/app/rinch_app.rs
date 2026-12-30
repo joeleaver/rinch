@@ -39,7 +39,7 @@ pub struct RinchApp {
     /// keeps split and their regions; the change the last painted frame made,
     /// for the renderer (`Self::take_split_change`); and how many frames
     /// splitting stays off after a slice was tainted (D5a).
-    #[cfg(all(feature = "gpu-renderer", software_shell))]
+    #[cfg(gpu_frames)]
     pub(super) split: SplitPaint,
     /// Software painter (reused across frames). Uses tiny-skia for CPU rendering.
     #[cfg(software_shell)]
@@ -168,7 +168,7 @@ pub struct RinchApp {
     pub(crate) presents_gpu_frames: bool,
     /// Why `has_previous_frame` was last cleared, for the next frame's
     /// `repaint_full_*` counter (see [`Self::invalidate_previous_frame`]).
-    #[cfg(software_shell)]
+    #[cfg(damage_frames)]
     pub(crate) full_repaint_reason: Option<rinch_dom::perf::FullRepaintReason>,
     /// The document's own reactive counters
     /// ([`rinch_core::reactive::doc_reactive_counters`]) as of the last
@@ -189,13 +189,13 @@ pub struct RinchApp {
     /// blind to them. Without carrying the rect forward, the frame that stops
     /// drawing the ghost never clears where it used to be and it stays on
     /// screen until something else happens to dirty that area (#173).
-    #[cfg(software_shell)]
+    #[cfg(damage_frames)]
     pub(crate) last_ghost_rect: Option<peniko::kurbo::Rect>,
     /// The framebuffer rect the inspect highlight covered in the frame on
     /// screen, in device pixels — the ghost's twin, for the same reason: no
     /// DOM node owns those pixels, so the frame that moves or drops the
     /// highlight is told where it was.
-    #[cfg(software_shell)]
+    #[cfg(damage_frames)]
     pub(crate) last_inspect_rect: Option<peniko::kurbo::Rect>,
     /// Set by [`Self::mark_scene_dirty`]: something asked for a repaint
     /// without naming what it changed. A frame whose damage is otherwise empty
@@ -403,11 +403,16 @@ pub struct RinchApp {
     pub(crate) hovered_surface: Option<(usize, u64)>,
     /// The render surfaces holding a press: from a press on a surface until
     /// the release of the button that started it, that pointer's moves and
-    /// releases go to that surface wherever they are. One per pointer, so two
-    /// fingers can each hold one. Ended without a release by the missed-release
-    /// heal and a `PointerCancel` (`release_surface_captures`), and dropped
-    /// when its surface is unregistered or its node leaves the document.
+    /// that release go to that surface wherever they are. One per pointer, so
+    /// two fingers can each hold one. Ended without a release by the
+    /// missed-release heal and a `PointerCancel` (`release_surface_captures`),
+    /// or when its surface goes away (`prune_surface_captures`).
     pub(crate) surface_captures: Vec<SurfaceCapture>,
+    /// The other presses surfaces heard: of another button while their
+    /// pointer was already held (a chord, #1087). They hold no pointer; each
+    /// waits for its own release, which its surface hears wherever it is, and
+    /// ends as a capture does without one.
+    pub(crate) surface_chords: Vec<SurfaceCapture>,
     /// State for read-only text selection (non-contenteditable).
     pub(crate) text_selection: Option<TextSelection>,
     /// Whether we're currently mouse-drag selecting text (read-only, non-CE).
@@ -444,6 +449,9 @@ pub struct RinchApp {
     /// Whether rinch had no use for the last `KeyDown` (#3062): see
     /// [`RinchApp::key_down_unused`].
     pub(crate) key_down_unused: bool,
+    /// The physical key being dispatched and the held key rinch used:
+    /// `key_code.rs`.
+    pub(crate) key_codes: key_code::KeyCodes,
     /// Whether the user's last interaction was a key press rather than a
     /// pointer press (#2170): a script's focus move then shows `:focus-visible`,
     /// as in Chrome. See `focus_modality.rs`.

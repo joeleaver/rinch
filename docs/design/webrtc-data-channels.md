@@ -295,8 +295,9 @@ pub enum SendError {
 This is the same contract as rinch-ws (`crates/rinch-ws/src/lib.rs`, module
 docs and `invoke`), and its registry code is the model:
 
-- `Peer::new` must be called on the UI thread. Callbacks live in a
-  main-thread-local registry keyed by peer id and channel key, so they may be
+- `Peer::new` must be called on an interface thread, or (since #3903) in a
+  desktop `rinch::worker` handler; the peer answers there. Callbacks live in a
+  thread-local registry keyed by peer id and channel key, so they may be
   `!Send` and capture `Signal`s, `Rc`s, or an editor handle.
 - Each callback **slot** records the ambient owner and the `CallbackFrame`
   (document and context root) when it is registered. At dispatch, a slot

@@ -404,6 +404,66 @@ would push it rinch's does not stick (sticky offsets are applied to boxes).
 Pinned in `tests/it/positioning/relative_inline_offset_2346_tests.rs`
 (layout, paint, pixels, Chrome 156) and `rinch/src/app/relative_inline_hit_2346_tests.rs`.
 
+**An atomic inline's own relative offset moves its box and leaves its line**
+(#3956): an `<img>`, an `inline-block`, `inline-flex`, `inline-grid` or
+`inline-table` box or a form control in a line. Its box is detached from
+Taffy's tree and placed by its line, so the inset in its Taffy style moved
+nothing. The IFC walk now records an `InlineRelativeSpan` for it as well,
+over the **empty** range where it stands (so it moves no glyph), and
+everything above holds for it: the same containing block, percentages, rtl
+rule and re-resolve on kept lines. `InlineLayout::inline_box_relative_offset`
+is the box's own offset plus those of the relative elements around it, and
+`write_inline_positions` writes the box's `layout` moved by it: paint, hit
+testing, `painted_border_box`, damage, layer bounds and its absolute children
+read that. A change of insets is a Taffy style change, so it runs a compute
+that keeps the lines; a change of `position` rebuilds them
+(`same_atomic_relative`). What reads the *lines* rather than the box asks the
+same function. The box leaves its line's rows, so what stands on the line
+beside it takes only the sideways part of its own offset
+(`InlineLayout::own_box_offset`), as in Chrome 159: the caret beside it is at
+its drawn edge on the line's rows (`inline_box_caret_in_inline`), and its
+selection highlight is a column at the box, from the line's top to the box's
+bottom, with a gap where it would have been (`text_query/selection/inline.rs`;
+the read-only tint is the image's own paint, `selected_image_stretch`). The
+outline of an inline element holding it goes round it where it is drawn; the
+element's background does not follow it. The scroll range counts its line at
+rest and its border box where it is drawn (`paint::scrollbar::measure`). A
+`sticky` atomic inline is not moved in layout: only paint moves it
+(`paint::sticky_y`, as for any sticky box). Pinned in
+`tests/it/positioning/relative_atomic_inline_3956_tests.rs` and
+`rinch/src/app/relative_inline_hit_2346_tests.rs`.
+
+**It paints as a positioned box too, offset or not, and so does every atomic
+inline that is an entry of a stacking sequence:** `relative` or `sticky`, or a
+static stacking context (`transform`, `opacity`, `filter`, `backdrop-filter`,
+`mask-image`). `stacking::paints_at_stacking_root`, which decides what the
+collector hoists, is the only question asked, so the two cannot differ. All of
+them or none: while only relative ones left their line, an earlier relative box
+covered a later transformed one. An offset or a transform can take such a box
+over a later block's background or out of its paragraph's ink, so it cannot be
+drawn, bounded and culled as part of its line. `paint_sequence_entry` draws it
+from its own entry (`text::atomic_paints_in_own_entry`), as a block-level one
+is, adding its IFC root's content origin, and
+`paint_inline_layout` leaves it out. A static one is at level 0 whatever
+`z-index` it declares (`Node::stack_level`). The exceptions: past a `text-overflow`
+cut nothing draws it, and in a snapshot with no sequence to hold its entry
+(`layered_entry_is_painted`) its line does. Inside a span that is a stacking
+context its entry is in the span's sequence, which the span's own entry paints
+and hit testing walks. **Its painted position is recorded.** Its `layout`
+counts from its IFC root's content origin, so with `prev_layout` a paint
+records that origin (`PaintDamage::painted_content_origins`, no entry where it
+is zero), and `Frame::Painted` reads the record, never today's padding or
+border: the box may be on no line now, or the paragraph hidden, a flex
+container or padded otherwise. An origin that moved is a move of the box
+(`content_origin_moved`): the box is pushed paint-dirty though its `layout`
+is the same, on built lines and kept ones
+(`mark_boxes_of_a_moved_origin`, asked only of the roots whose left or top
+padding or border was written, or whose box was made or removed, since the
+last build: `LayoutTree::take_moved_origins`). A press in the editor is
+on a moved box on the box's own rows, and on the rest of its line's rows only
+if nothing moved it sideways; past the right end of a line it ends, a press is
+after it, as beside an unmoved one (`inline_box_in_inline`, #1599).
+
 **A relative inline element paints as a positioned box** (#2819, CSS 2.1
 Appendix E step 8): its background, border, text, decorations and the atomic
 inlines in it are drawn in its own entry of the stacking context's sequence,
@@ -413,8 +473,8 @@ in tree order with the other positioned boxes, or at its `z-index` (with
 (`drawn_by_its_ifc`) and its IFC root drew its runs with the in-flow content,
 so an earlier `position: absolute` sibling covered it whatever the `z-index`
 (Braynard's HUD: an absolute outline layer over a relative fill layer). Now
-`paint_sequence_entry` draws such an entry (`paint::paints_in_own_entry`: a
-flowed inline element with `position: relative`) through
+`paint_sequence_entry` draws such an entry (`paint::paints_in_own_entry`)
+through
 `paint_layered_span`, which calls `paint_inline_layout` with `only:
 Some(span)`, and the root's own paint leaves it out: `InlineScope` (built from
 the IFC's `relative_spans` and `relative_spans_resting`, so a change of
@@ -433,7 +493,14 @@ selection rects at its offset) answers the IFC root, as a hit on any of its
 text does, before the boxes below the span in the sequence. Pinned in
 `tests/it/positioning/positioned_inline_paint_2819_tests.rs` (Chrome 158 pixels, both clip
 routes; selection, highlight and drag-ghost twins) and
-`relative_inline_hit_2346_tests.rs`. **A static inline element
+`relative_inline_hit_2346_tests.rs`. **One question decides both
+halves:** `ifc::is_inline_layer` (`relative`, `sticky` or a static stacking
+context) is asked where the IFC walk records a span's byte range and where
+paint skips the span in the root's lines and draws it in its entry, and a
+debug assertion holds it equal to `paints_at_stacking_root` for every flowed
+inline element. An entry that nothing painted would lose the whole sequence it
+holds: `sticky` spans were left out until #3956, and a relative image in one
+was never drawn. A `sticky` span rests at a zero offset. **A static inline element
 that is a stacking context** (#2869: a `filter`, an `opacity` below 1, a
 `mask-image`; `ifc::is_static_inline_layer`) paints in its own entry the same
 way: its byte range is recorded with the relative ones in
@@ -444,7 +511,9 @@ the lines (`settle_ticked_text`). Its `filter` is drawn by
 `filter::paint_filtered_span`: everything its entry draws, every line's
 fragment, into one offscreen raster covering `text::layered_span_extent` (its
 lines' boxes at its offset, with `inline_ink_past_lines` and a margin of its
-`font-size`) grown by the list's reach, the whole list applied there (the
+`font-size`, and what the whole subtree of every box its entry paints draws,
+`boxes_painted_by`: an unmeasurable one makes the raster as large as what is
+visible) grown by the list's reach, the whole list applied there (the
 colour functions too: a span has no box for the overlays a block uses), then
 composited at its `opacity`; a list of `drop-shadow()`s alone draws the
 shadows from the raster and the span again over them. A relative span's
@@ -458,19 +527,17 @@ the shadow past the root (review of #2895: a hover glow on a link in a
 shrink-wrapped label); a change inside the span is grown by the span's reach
 as an ancestor's (`filter::ancestor_reach`). Pinned in
 `tests/it/clip_damage_and_culling/inline_filter_damage_2869_tests.rs` (partial frame against a fresh full
-paint, static and relative spans). The raster is not cached, and a
-positioned box inside a filtered span reaching past the span's lines is cut
-at the raster's edge. Pinned in `tests/it/paint_and_effects/inline_filter_gradient_2869_tests.rs`
+paint, static and relative spans). The raster is not cached. Pinned in `tests/it/paint_and_effects/inline_filter_gradient_2869_tests.rs`
 (Chrome 158 pixels: a shadow under a span's box and its text, `invert()`, a
 wrapped span, a relative one, Braynard's HUD numeral: a relative gold
 `background-clip: text` gradient under a `drop-shadow`) and
-`relative_inline_hit_2346_tests.rs`. Not Chrome's yet: a `sticky` inline is
-still drawn with the root's runs (no byte range is recorded for it); an
+`relative_inline_hit_2346_tests.rs`. Not Chrome's yet: the
+sequence of a span that is a stacking context is drawn after all the span's
+text, a negative `z-index` in it too; an
 absolute box **inside** a relative span is a unit of its host (#591), so it
 is ordered after every positioned descendant of the span, where Chrome puts it
 at its tree position (a relative span after it inside the same span is drawn
-under it, not over); an atomic inline that is itself positioned is still drawn
-by its IFC (`drawn_by_its_ifc`'s own note); the span's `opacity` group is
+under it, not over); the span's `opacity` group is
 unbounded (its extent is its lines', which no box records).
 **Highlights:** the root draws its read-only selection and the editor's held
 highlight boxes (#2666) under its text, and the span's entry, drawn after,

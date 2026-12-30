@@ -45,6 +45,7 @@ pub(super) fn clear_viewport_box(
     warn_where_the_viewport_cannot_be_the_base(tree, node_id, node, node_transform, composited);
     #[cfg(not(debug_assertions))]
     let _ = (tree, node_id, composited);
+    CLEARED_VIEWPORT.with(|c| c.set(true));
     painter.erase(
         Fill::NonZero,
         node_transform,
@@ -61,14 +62,15 @@ pub(super) fn clear_viewport_box(
 pub(super) fn expect_erases(document_has_viewports: bool) {
     let expected = document_has_viewports
         && ACTIVE_VIEWPORTS.with(|active| {
-            active.borrow().as_ref().is_none_or(|active| {
-                BASE_VIEWPORTS.with(|bases| {
-                    let bases = bases.borrow();
-                    active
-                        .iter()
-                        .any(|name| !bases.as_ref().is_some_and(|b| b.contains_key(name)))
+            BASES_PROBED.with(Cell::get)
+                || active.borrow().as_ref().is_none_or(|active| {
+                    BASE_VIEWPORTS.with(|bases| {
+                        let bases = bases.borrow();
+                        active
+                            .iter()
+                            .any(|name| !bases.as_ref().is_some_and(|b| b.contains_key(name)))
+                    })
                 })
-            })
         });
     ERASES_EXPECTED.with(|e| e.set(expected));
 }
@@ -81,7 +83,7 @@ pub(super) fn erases_expected() -> bool {
 
 /// Offer the `GameViewport` `node` (border box `rect`) to the painter as a
 /// base layer (#1866) when [`BASE_VIEWPORTS`] names it: true when the painter
-/// took it out of the scene. A refusal is recorded for [`take_base_refused`].
+/// took it out of the scene. A refusal is recorded for [`take_base_refusals`].
 #[allow(clippy::too_many_arguments)]
 pub(super) fn offer_base_split(
     tree: &NodeTree,
@@ -119,8 +121,16 @@ pub(super) fn offer_base_split(
     let fitted = (fw > 0 && fh > 0)
         .then(|| image::fit_image(fw as f64, fh as f64, rect, fit, node_transform))
         .flatten();
-    let taken = fitted.is_some_and(|(image_transform, clip_to_content)| {
-        let (x, y, w, h) = (rect.x0, rect.y0, rect.width(), rect.height());
+    let ink = node_transform.transform_rect_bbox(ink_rect(
+        tree,
+        node,
+        rect.x0,
+        rect.y0,
+        rect.width(),
+        rect.height(),
+        scale,
+    ));
+    let verdict = fitted.map(|(image_transform, clip_to_content)| {
         painter.split_surface(&painter::SurfaceSplit {
             surface_id: base.surface_id,
             content: rect,
@@ -131,17 +141,99 @@ pub(super) fn offer_base_split(
             extents: base.extents,
             // Composited as the layer path did: texels as they are.
             straight_alpha: false,
-            ink: node_transform.transform_rect_bbox(ink_rect(tree, node, x, y, w, h, scale)),
+            ink,
             base: Some(painter::BaseSplit {
                 clear,
                 black_backdrop: base.letterbox,
             }),
-        }) == painter::SplitVerdict::Split
+        })
     });
-    if !taken {
-        BASE_REFUSED.with(|r| r.set(true));
+    match verdict {
+        Some(painter::SplitVerdict::Split) => return true,
+        Some(painter::SplitVerdict::InScene(why)) => {
+            note_base_refused(why, Some(base.surface_id), ink)
+        }
+        None => note_base_refused(painter::Refusal::Unsupported, None, ink),
     }
-    taken
+    false
+}
+
+/// A base viewport was left in the scene at `at` (device px).
+///
+/// Not said while a [`SecondPaint`] is made: that is not where the viewport
+/// is shown. What is behind a `backdrop-filter` is painted into a raster,
+/// which splits nothing, and refused every base under one (#3929).
+fn note_base_refused(why: painter::Refusal, surface_id: Option<usize>, at: Rect) {
+    if SECOND_PAINTS.with(Cell::get) > 0 {
+        return;
+    }
+    let at = filter::visible_now(false).map_or(at, |v| v.intersect(at));
+    BASE_REFUSALS.with(|r| {
+        r.borrow_mut().push(BaseRefusal {
+            why,
+            surface_id,
+            at,
+        })
+    });
+}
+
+/// While alive, what is painted is a copy the frame draws something from (a
+/// backdrop, a shadow), and the frame paints the content itself as well.
+pub(super) struct SecondPaint {
+    has_viewport: ViewportInRaster,
+}
+
+impl SecondPaint {
+    pub(super) fn enter() -> Self {
+        SECOND_PAINTS.with(|c| c.set(c.get() + 1));
+        Self {
+            has_viewport: ViewportInRaster::watch(),
+        }
+    }
+}
+
+impl Drop for SecondPaint {
+    fn drop(&mut self) {
+        SECOND_PAINTS.with(|c| c.set(c.get() - 1));
+        // The viewport is in the copy, not in what the copy is drawn into.
+        CLEARED_VIEWPORT.with(|c| c.set(self.has_viewport.outer));
+    }
+}
+
+/// Watches one raster being painted for a viewport cleared in it. Drawn again
+/// from the raster cache, such a raster leaves the viewport in the scene as
+/// painting it did, and must say so ([`raster_with_viewport_drawn`]): the
+/// window would take the viewport for split, and show no game in it (#3929).
+pub(super) struct ViewportInRaster {
+    outer: bool,
+}
+
+impl ViewportInRaster {
+    pub(super) fn watch() -> Self {
+        Self {
+            outer: CLEARED_VIEWPORT.with(|c| c.replace(false)),
+        }
+    }
+
+    /// Whether one was cleared since [`Self::watch`]; it is in whatever this
+    /// raster is painted into as well.
+    #[cfg(feature = "filter-raster")]
+    pub(super) fn finish(self) -> bool {
+        let has = CLEARED_VIEWPORT.with(Cell::get);
+        CLEARED_VIEWPORT.with(|c| c.set(has || self.outer));
+        has
+    }
+}
+
+/// A kept raster with a viewport cleared in it is drawn at `at` (device px).
+#[cfg(feature = "filter-raster")]
+pub(super) fn raster_with_viewport_drawn(at: Rect) {
+    CLEARED_VIEWPORT.with(|c| c.set(true));
+    if BASES_WITHOUT_GAME.with(Cell::get)
+        || BASE_VIEWPORTS.with(|v| v.borrow().as_ref().is_some_and(|v| !v.is_empty()))
+    {
+        note_base_refused(painter::Refusal::Unsupported, None, at);
+    }
 }
 
 /// Draw the inline frame [`set_viewport_pixels`] holds for the `data-viewport`
@@ -454,7 +546,35 @@ pub const BASE_WITHOUT_GAME_IDS: usize = usize::MAX / 2;
 /// its box cleared in the scene instead): the GPU window then composites
 /// that frame with the game layers under the UI (#1866).
 pub fn take_base_refused() -> bool {
-    BASE_REFUSED.with(|r| r.replace(false))
+    !take_base_refusals().is_empty()
+}
+
+/// A base viewport left in the scene ([`take_base_refusals`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BaseRefusal {
+    pub why: painter::Refusal,
+    /// The [`BaseViewport`] offered to the painter. `None` for one that was
+    /// not: it has no frame that fits its box, or it is in a kept raster.
+    pub surface_id: Option<usize>,
+    /// What shows of the viewport, or of the filtered box it is in, in device
+    /// pixels, inside the clips around it: whatever ends the refusal repaints
+    /// all of it that is in the window.
+    pub at: Rect,
+}
+
+/// [`take_base_refused`], with why and where. Not for a viewport in what a
+/// `backdrop-filter` is painted from: the frame paints that viewport itself.
+pub fn take_base_refusals() -> Vec<BaseRefusal> {
+    BASE_REFUSALS.with(|r| std::mem::take(&mut *r.borrow_mut()))
+}
+
+/// The next paints offer the viewports of [`set_base_viewports`] only to ask
+/// whether they would be split (`VelloPainter::begin_probe`), and clear them
+/// all in the scene (#3929). [`take_base_refusals`] then names every one, with
+/// [`painter::Refusal::Unsupported`] for those that `VelloPainter::take_probe`
+/// says would be split.
+pub fn set_bases_probed(on: bool) {
+    BASES_PROBED.with(|p| p.set(on));
 }
 
 /// Set viewport frame data for inline painting during the current paint cycle,

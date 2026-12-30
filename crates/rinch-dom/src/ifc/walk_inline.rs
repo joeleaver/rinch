@@ -390,14 +390,11 @@ impl RinchDocument {
                         || edge_end.is_some()
                         || (*flat_pos <= bg_start && builder.holds_inline_box_since(content_from));
                     // #1425/#2346: a relative element moves what it holds.
-                    let is_relative =
-                        child_computed.position == crate::computed_style::PositionValue::Relative;
-                    // #2869: a static one that is a stacking context has its
-                    // range painted by its own entry.
+                    // #2869, #3956: one that is a layer has its range
+                    // painted by its own entry.
                     if has_bg
                         || has_valign
-                        || is_relative
-                        || is_static_inline_layer(child_computed)
+                        || is_inline_layer(child_computed)
                         || has_inline_border(child_computed)
                     {
                         Self::push_inline_spans(
@@ -490,6 +487,20 @@ impl RinchDocument {
                         builder.push_edge_box(child_id, true, h * scale);
                     }
                     child_positions.push((child_id, LayoutResult::default()));
+                    // #3956: its own offset moves it after its line is laid
+                    // out, as a relative inline element's moves what it holds:
+                    // recorded over the empty range where it stands.
+                    if child.computed_style.position
+                        == crate::computed_style::PositionValue::Relative
+                    {
+                        relative_spans.push(crate::node::InlineRelativeSpan {
+                            owner: child_id,
+                            start: *flat_pos,
+                            end: *flat_pos,
+                            dx: 0.0,
+                            dy: 0.0,
+                        });
+                    }
                 }
                 NodeKind::Element(_)
                     if role == InlineFlowRole::Contents

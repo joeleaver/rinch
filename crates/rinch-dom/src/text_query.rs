@@ -20,7 +20,7 @@ pub use caret::{
     caret_box_for_offset_with_affinity, caret_extent_for_offset_layout, caret_position_for_offset,
     caret_position_for_offset_layout, caret_position_for_offset_layout_with_affinity,
     caret_position_for_offset_with_affinity, glyph_bounds_for_offset,
-    glyph_bounds_for_offset_layout, inline_box_caret,
+    glyph_bounds_for_offset_layout, inline_box_caret, inline_box_caret_in_inline,
 };
 pub use dom_cursor::{dom_cursor_to_ifc_offset, ifc_offset_to_dom_cursor};
 pub use hit::{

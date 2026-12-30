@@ -69,12 +69,13 @@ impl SplitSnapshot {
         live: &LiveTextures,
     ) {
         self.composite_with(
-            compositor, device, encoder, below, target, size, live, false,
+            compositor, device, encoder, below, target, size, live, false, None,
         );
     }
 
     /// [`Self::composite`], into a `target` left in straight alpha when
-    /// `straight` (the embed overlay, #1866).
+    /// `straight` (the embed overlay, #1866), and only inside the rects of
+    /// `only`, when given: the rest of `target` keeps its pixels (#3933).
     #[allow(clippy::too_many_arguments)]
     pub fn composite_with(
         &self,
@@ -86,6 +87,7 @@ impl SplitSnapshot {
         size: (u32, u32),
         live: &LiveTextures,
         straight: bool,
+        only: Option<&[(u32, u32, u32, u32)]>,
     ) {
         // The plain `Rgba8Unorm` view: a `RenderSurface` texture also carries
         // an `Rgba8UnormSrgb` view format, which would decode on load.
@@ -153,7 +155,7 @@ impl SplitSnapshot {
             )
             .collect();
         if straight {
-            compositor.composite_straight(device, encoder, below, target, size, &draws);
+            compositor.composite_straight(device, encoder, below, target, size, &draws, only);
         } else {
             compositor.composite(device, encoder, below, target, size, &draws);
         }

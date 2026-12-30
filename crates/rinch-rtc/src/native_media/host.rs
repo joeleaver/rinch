@@ -47,8 +47,8 @@ pub(crate) type Lost = Box<dyn FnMut() + Send>;
 pub(crate) type OnFrame = Box<dyn FnMut(rinch_av::camera::VideoFrame) + Send>;
 
 /// An open output or input: its real format, and what keeps it open
-/// (dropped to close; a cpal stream, which is `!Send`, so it lives on the
-/// main thread).
+/// (dropped to close; a cpal stream, which is `!Send`, so it stays on
+/// the thread that opened it).
 pub(crate) struct Opened {
     pub(crate) rate: u32,
     pub(crate) channels: u16,

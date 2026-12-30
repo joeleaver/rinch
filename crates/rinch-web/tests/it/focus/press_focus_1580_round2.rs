@@ -341,18 +341,31 @@ fn the_password_toggle_leaves_the_field_focused() {
 
 /// A touch tap inside a scroller defers its click to the release
 /// (`PendingClick`); its focus goes with it, before the handler, and does not
-/// scroll.
+/// scroll. The tap is on `#deep`'s visible part, as it clicks what is under the
+/// finger as that lifts; a plain `focus()` scrolls the rest into view.
 #[page_test]
 fn a_deferred_touch_tap_focuses_on_release() {
     let f = mount();
     f.focus("field");
     let deep = by_id("deep");
+    let scroller = by_id("scroller");
+    // At the top of the page, whose window may be low, and 4px too short.
+    let spacer = deep.previous_element_sibling().unwrap();
+    spacer.set_attribute("style", "height: 20px").unwrap();
+    let place = "position: fixed; top: 0; left: 0; overflow: auto";
+    scroller.set_attribute("style", place).unwrap();
+    let height = deep.get_bounding_client_rect().bottom() - 4.0;
+    let style = format!("{place}; height: {height}px");
+    scroller.set_attribute("style", &style).unwrap();
     down(&deep, "touch");
     assert!(f.log.borrow().is_empty(), "the click waits for the release");
     assert_eq!(active_id(), "field");
     up(&deep, "touch");
     assert_eq!(*f.log.borrow(), ["deep"]);
     assert_eq!(active_id(), "deep");
-    assert_eq!(by_id("scroller").scroll_top(), 0);
+    assert_eq!(scroller.scroll_top(), 0);
+    deep.blur().unwrap();
+    deep.focus().unwrap();
+    assert!(scroller.scroll_top() > 0, "a plain focus() scrolls here");
     f.teardown();
 }

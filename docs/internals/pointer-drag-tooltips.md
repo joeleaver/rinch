@@ -33,7 +33,7 @@ section).
 **Input & activation — and the two backends do NOT agree.**
 - **rinch-web** drives this suite from Pointer Events and branches on the pointer kind, so activation differs by input and touch does not hijack scrolling. **Mouse:** past `WEB_DRAG_THRESHOLD`, 5 CSS px. **Touch / pen:** a short **long-press** hold, `TOUCH_LONG_PRESS_MS` = 350ms, while the contact stays within `TOUCH_MOVE_SLOP`; moving before the hold completes is a scroll/pan and the drag is abandoned. That is the standard mobile reorder gesture, and it lives in `rinch-web/src/event_delegation/drag_machine.rs` and `web_drag.rs`.
 - **Desktop has no such branch.** `app/pointer_move.rs` applies one flat `DRAG_THRESHOLD` (5px, `app/drag_state.rs`) to every pointer alike — the shell folds touch into a plain left-click and discards winit's device kind. Desktop's own touch translation is a *different* machine (`shell/touch_gesture/`, constants in `tuning.rs`): a finger that moves past `SCROLL_THRESHOLD` becomes a **scroll** and emits `PointerCancel` first, a finger that lifts while still is a **tap**, and one held past `LONG_PRESS_TIMEOUT` (**500ms**, not 350) becomes a **context menu** — a right-button press/release. So the mobile reorder gesture described above is a web behaviour; do not assume a touch drag of this suite behaves the same way on desktop, and treat its reachability there as unestablished rather than as working.
-- **A press that never becomes a drag clicks what was pressed, on release** (both backends; rinch-web since #2133). Desktop keeps `PendingDrag::mousedown_pos` and on release runs `handle_click` there, which hit-tests the press point again. rinch-web keeps the pressed element (`WebDragState::pressed`) and clicks it, so a `data-rid` on a descendant of the draggable runs (a `Tree` row's chevron, a card inside a `SortableItem`) and only that one, as on any other press. If a re-render took the pressed element out of the document before the release, rinch-web clicks `elementFromPoint` at the press point, as desktop does. Before #2133 rinch-web walked up from the draggable, so the row's handler ran instead of the child's. Pinned by `rinch-web/tests/it/pointer/draggable_child_click_2133.rs`.
+- **A press that never becomes a drag clicks on release** (both backends; rinch-web since #2133), the element of "What a click at the release clicks" below. So a `data-rid` on a descendant of the draggable runs (a `Tree` row's chevron, a card inside a `SortableItem`) and only that one, as on any other press. The focus and the caret do not wait for it ("The press settles the focus", same section). Before #2133 rinch-web walked up from the draggable, so the row's handler ran instead of the child's. Pinned by `rinch-web/tests/it/pointer/draggable_child_click_2133.rs`.
 - **An inline draggable in a paragraph drags** (desktop, #2233). An IFC's text is hit as its root (its text nodes stretch over the line box and are skipped), so the left `MouseDown` arm starts `find_draggable`'s walk where the click walk starts, at `hit_testing::event_target_at` (the text node under the glyphs, or the nearest element above it that takes pointer events), not at the hit. A `<span draggable>` or `<a draggable>` pressed on its text starts its drag, a `pointer-events: none` one does not, and a `draggable` link in selectable text drags rather than selecting, all as Chrome 156 does. A link without `draggable` still selects on a drag (#2229; Chrome would drag its URL). The `data-onmousedown` and `data-oncontextmenu` walks start at the inline element too (#2648, `RinchApp::shared_target`). Pins: `app/tests/inline_draggable_2233_tests.rs`.
 - **An inline drop target in a paragraph takes the drop** (desktop, #2246). `track_drag_pointer` starts `find_drop_target`'s walk at `RinchApp::shared_event_target` (the click walk's start) rather than at the hit, so `data-ondragenter`/`data-ondragover`/`data-ondrop` on an inline `<span>` hear an element dragged over its text; the OS file-drag arms (`FileHoverEnter`/`FileDragMoved` for `data-onfiledragenter`/`leave`, `FileDropped` for `data-onfiledrop`/`data-ondropfiles`) start there too. A `pointer-events: none` inline passes the drop to the block around it, as Chrome's `elementFromPoint` does. A render surface under a drag is still found from the hit (its node is never an inline's text). Pins: `app/tests/inline_drop_target_2246_tests.rs`.
 - **A `draggable="true"` element is `user-select: none`** (desktop, #2247), a UA rule `[draggable="true" i] { user-select: none }` as Chrome 158 computes it (`draggable=""`, `"false"`, `"auto"` stay selectable; an author `user-select` on the element wins). A selection across selectable text leaves a draggable inline's text out of the highlight and the copy. rinch-web gets this from the browser. Pins: `app/tests/draggable_user_select_2247_tests.rs`.
@@ -529,10 +529,14 @@ the mouse's. Another pointer's left **press** still ends them and takes over. So
 with a finger resting on the page, a second finger's drag is its own. Before, the
 resting finger's travel drove that drag and its lift committed it there. A field
 drag-select autoscrolls to its own pointer (`press_pointer_pos`), as `cursor_pos` is
-any pointer's last. The owner is forgotten when it comes up, so a `Drag` started
+any pointer's last. A press or release is judged where its own pointer is: a
+finger's and a pen's carry their position, and the shell keeps the mouse's
+(`ShellWindow::mouse_pos`) and hands it over as a move first if another pointer moved
+since (#3951). The owner is forgotten when it comes up, so a `Drag` started
 later with nothing held is anyone's. An event that names no pointer (Android, whose
 recognizer reports one touch; embed; the debug server) may be anyone's too, and so
-may a gesture whose press named none. Pins: `app/tests/second_finger_tests.rs`.
+may a gesture whose press named none. Pins: `app/tests/second_finger_tests.rs`,
+`shell/rinch_runtime/touch_cancel_tests.rs`.
 
 **A gesture ends on the release of the button that started it** (#1087). The
 `MouseUp` arm ends the left-armed gestures — an element drag (dropped, or
@@ -1106,7 +1110,8 @@ while the mouse is out of the window (`mouse_in_window`, cleared by
 the last move was a finger's or a pen's (no hover from touch; a pen leaving
 its range sends no `MouseLeft`), and while a press holds the pointer
 (`pointer_captured`, as Chrome sends no boundary events to others during a
-capture). After the release, the next `AboutToWait` looks only if the
+capture), except one that may yet drag its draggable, which captures nothing in
+Chrome (see "What to drag is looked up when the drag starts"). After the release, the next `AboutToWait` looks only if the
 geometry moved meanwhile or a gesture showed a cursor of its own: the
 grabbing hand of an element drag, the I-beam of a text-selection drag and a
 borderless window's resize arrow clear `hover_cursor`, which also asks for a
@@ -1134,29 +1139,151 @@ removed in the turn the mouse leaves, or by a touch tap). And
 until its scope is disposed, its handlers, and heard `onmouseleave`. Pins:
 `rinch/src/app/tests/rehover_2766_tests.rs`.
 
-## A click on a disabled control (#3772)
+## What a click at the release clicks (#3873)
+
+A `data-rid` runs on the press, except where the press may still become
+something else. Those clicks wait for the release: on desktop a link in
+selectable text (`HeldLinkClick`) and a press on a draggable (`PendingDrag`);
+on the web a press on a draggable (`WebDragState`) and a touch or pen tap in a
+scroller (`PendingClick`). What they click is Chrome 158's answer, measured
+with real mouse, pen and touch input:
+
+| Between press and release | Mouse, pen | Touch |
+|---|---|---|
+| nothing, or a new text in the pressed element | the pressed element | the same |
+| released on another element | the nearest common ancestor of the two | the one released on |
+| the pressed element, or one it is in, was replaced or removed | nothing | what is there now |
+| it was moved, or taken out and put back | nothing | what is there now |
+| the control was disabled | nothing | nothing |
+
+So a list row rendered again under a held mouse button is not clicked, and one
+under a finger is. An element whose text alone changed is the same element.
+A control disabled during the press stops a click whose *target* is in it: a
+press on its label released outside it still clicks the card around both.
+
+- **Desktop** (`rinch/src/app/click_target.rs`, `release_click_target`):
+  `Interaction::press_target` is the pressed element, set before the press's
+  own handlers run. rinch-dom forgets it whenever it or an ancestor leaves its
+  parent (`NodeTree::forget_press_in`: every removal, move and bulk clear), so
+  a moved or re-added element is told apart from one that stayed. The pointer's
+  kind is `render_surface::current_pointer`'s; embed hosts and Android name
+  none and get the mouse's rule. A finger that lifts more than 15 px away
+  clicks nothing, as in Chrome.
+- **Web** (`event_delegation/web_drag.rs`, `release_click_target`): the pressed
+  element is asked `is_connected()` at the release, so one that was moved, or
+  taken out and put back, **still clicks with a mouse or pen**, unlike Chrome
+  and desktop. A link in selectable text clicks on the press there.
+
+**A release only clicks (desktop).** What belongs to a press starts from a
+press: a window drag (`data-drag-window`), a borderless window's resize edge,
+an element drag, a context menu. The click walk (`click_claim`) is told whether
+it is a press's or a release's, and at a release a `data-drag-window` is an
+element like any other: a tab in a titlebar pressed near its edge and released
+on the bare titlebar clicks what is above both, if anything, and moves no
+window.
+
+**The press settles the focus, once (desktop).** That is Chrome's order
+(159, measured with real mouse and touch input), and the web's.
+
+- **A mouse's or a pen's press** on a draggable moves the focus at once, as any
+  other press does: `handle_click` runs with `ClickAt::HeldPress`, which is its
+  focus part alone. A field, surface, `<select>` or focusable element under it
+  takes the keyboard; otherwise what had it is blurred and its `onchange` runs,
+  unless `data-nofocus` (or, for an editor, a `data-rid`) keeps it. **The
+  release moves no focus.** So nothing that happens in between can matter to
+  it: the pressed element replaced, moved or disabled, a drag, a cancel. A
+  `focus()` the app calls during the press is applied after the press's own
+  move, so it wins, from `onmousedown` (where Chrome's press would undo it) as
+  from a timer.
+- **A finger** may still pan or drag, and Chrome sends its whole press as it
+  lifts, if it was a tap. So its press on a draggable moves no focus
+  (`PendingDrag::focus_waits`), and the lift settles it by the same code, on
+  what is under it then. What the app focused meanwhile is blurred like
+  anything else, as in Chrome. A drag, a cancel or a lift too far away moves
+  none. Elsewhere a finger's press is a press like the mouse's.
+- **What is not focus and could end in a drag still waits**: a surface's press,
+  a `<select>`'s list, a text selection. `press_work_stands` lets it run only
+  while the element pressed is still the one at the press point, and the list
+  only while its `<select>` still has the keyboard.
+
+- **An element that takes no focus** passes the press on to the nearest one
+  around it that does. A disabled `<select>` is one, like a disabled
+  `<button>`: what had the keyboard is blurred, or a focusable box around the
+  control takes it, or `data-nofocus` keeps it. In a component a node view
+  draws, the element around it is the editor: a press there that focuses
+  nothing of the component's own leaves a focused editor the keyboard
+  (`RinchApp::point_is_in_editor`), whatever the button and whether or not it
+  drags. An editor that did not have the keyboard is not given it, unlike in
+  Chrome.
+
+**What to drag is looked up when the drag starts (desktop).** The press's
+`onchange` may rebuild the card under the pointer, and the new one has no box
+until a layout. So `PendingDrag` holds the press point and no element. Once the
+pointer has moved `DRAG_THRESHOLD`, `RinchApp::start_dom_drag` lays the page
+out and drags the draggable at the press point, as Chrome 159 does (measured):
+
+| The press's `onchange`, or anything before the drag starts | Dragged |
+|---|---|
+| rebuilt the card | the new card |
+| removed it, or made it `draggable="false"` | the draggable around it, if any |
+| disabled it | the card: `disabled` stops no drag |
+| moved the page under the pointer | what is at the press point now |
+| rebuilt a row whose grip shows only on `.row:hover` | the new grip |
+
+For the last row the new row must be `:hover` before anything is looked up in
+it, and no move has gone over it. `RinchApp::settle_hover_for_drag` hovers the
+press point after that layout, if a box moved or the hovered element left the
+document since hover last looked (`hover_is_stale`), and lays out once more if
+that restyled anything. While the button is held and the drag has not started,
+`rehover_still_pointer` does the same after each frame, at the press point (not
+a finger's, which hovers nothing), so the new grip shows and the cursor
+follows, as in Chrome. A mouse flicked out of
+the row before the drag starts still drags the grip; Chrome hovers where the
+mouse went first, hides the grip and drags nothing. The click at the release
+needs none of this: it starts from the element pressed, and is no click once
+that was replaced.
+
+With nothing to drag, the press stays a click's alone (`PendingDrag::may_drag`):
+its release still clicks by the table above, and Escape is the app's. The ghost, the anchor and
+`ondragstart`'s element box are all taken from the element found then.
+
+Pins: `rinch/src/app/tests/release_click_target_tests.rs` (the table, in
+selectable text and in a draggable; the titlebar), `release_focus_tests.rs`
+beside it (who has the keyboard afterwards), `rebuilt_draggable_tests.rs` (what
+is dragged),
+`editor_node_view_tests::a_press_in_a_view_that_focuses_nothing_leaves_the_editor_the_keyboard`,
+`rinch-dom/tests/it/dom_lifecycle/press_target_tests.rs`,
+`rinch-web/tests/it/pointer/draggable_child_click_2133.rs`.
+
+## A click on a disabled control (#3772, #3945)
 
 A click on a disabled `<button>`, `<input>`, `<select>` or `<textarea>`, or
-on anything inside one, runs no `data-rid`: neither the control's own nor
-one above it. Measured in Chrome 159 with a real mouse: no `click` is
-dispatched at all. A disabled `<fieldset>` is not such a control: a click
+on anything inside one, stops at the control: neither its own `data-rid` nor
+one above it runs. One *inside* it does: a span's, a link's (which is
+followed), a nested button's. Measured in Chrome 159 with a real mouse and
+touch: the elements below the control get the `click`, and the control,
+everything above it and the document do not, in either phase. A disabled `<fieldset>` is not such a control: a click
 on its box, its legend's text or the text in its body reaches its handlers
 and those above, and its first legend's controls are enabled. Neither is a
-`<div disabled>` or a `data-disabled` element.
+`data-disabled` element, nor a `<div disabled>`, which is not disabled at all
+(#3874).
 
-The rule is `rinch_dom::node_blocks_click` (one node) and
-`click_is_blocked` (the node and its ancestors), and every click path asks
-`click_is_blocked` of the node it starts from, before it looks for a
-handler, so a handler inside the disabled control is refused as well as
-one above it: the pointer path's claim (`click_handling.rs`, which asks
-again after a blurred field's commit, since that commit may disable the
-button), Enter and Space on a focused node (`activate_focused_node`), and
-the accessibility tree's `Click` (`rinch_a11y::click_is_live`, and the
-offer itself). The handler each walk stops at is
+A click held for the release looks for its handler then, so a control
+disabled between the two stops it (#3873; previous section).
+
+The rule is `rinch_dom::node_blocks_click` (one node), asked of each node on
+the way up to a handler (`click_handler_from`), on every click path: the
+pointer path's claim (`click_target::click_claim`; `click_handling.rs` asks
+`click_is_kept_from(tree, target, handler)` after a blurred field's commit,
+since that commit may disable the button), Enter and Space on a focused node
+(`activate_focused_node`), a label's click of its control, and the
+accessibility tree's `Click` (`rinch_a11y`'s offer, then the shell's walk).
+Chrome does not stop a click from the keyboard or a script at the control;
+rinch does, so that every way to click an element agrees. The handler each walk stops at is
 `rinch_dom::live_click_handler`: a `data-rid` naming a handler still
 registered (a freed one, #141, is walked past). `rinch-web` runs a
 `data-rid` on `pointerdown`, which Chrome does dispatch on a disabled
-control, so `nearest_live_rid` answers nothing inside
+control, so `nearest_live_rid` ends at
 `button:disabled, input:disabled, select:disabled, textarea:disabled`, the
 browser's own `:disabled` for the same four tags (rinch's `data-disabled`
 has no web reader). Pins: `app/tests/disabled_click_3772_tests.rs`,

@@ -50,8 +50,15 @@ impl RinchApp {
         }
     }
 
+    /// The pointer holding the press gestures, while it is down and the shell
+    /// named it.
+    #[cfg(feature = "windowing")]
+    pub(crate) fn press_pointer_id(&self) -> Option<u64> {
+        self.press_pointer.id
+    }
+
     /// Where the pointer holding the press gestures is.
-    pub(super) fn press_pointer_pos(&self) -> Option<(f32, f32)> {
+    pub(crate) fn press_pointer_pos(&self) -> Option<(f32, f32)> {
         self.press_pointer.at.or(self.cursor_pos)
     }
 

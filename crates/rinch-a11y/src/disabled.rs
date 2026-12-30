@@ -19,9 +19,9 @@
 //!   control.
 //!
 //! HTML's `disabled` on an element that is not a form control (`<div
-//! disabled>`) disables nothing in Chrome, but rinch's focus machinery
-//! takes it as disabling the element (`rinch_dom::node_is_disabled`), so it
-//! is read here as rinch's runtime reads it.
+//! disabled>`) disables nothing, in Chrome or in rinch
+//! (`rinch_dom::node_is_disabled` reads it only on the elements HTML lets be
+//! disabled, #3874): the element keeps its clicks, focus and state.
 
 use rinch_dom::{Node, NodeTree};
 
@@ -39,8 +39,8 @@ pub(crate) fn aria_disabled(node: &Node) -> Option<bool> {
 }
 
 /// Whether `node` is disabled with no ARIA in it: a disabled form control,
-/// or an element carrying rinch's `data-disabled` (or `disabled` off a form
-/// control). A disabled `<fieldset>` or `<optgroup>` is not, itself.
+/// or an element carrying rinch's `data-disabled`. A disabled `<fieldset>`
+/// or `<optgroup>` is not, itself.
 pub(crate) fn natively_disabled(tree: &NodeTree, node: &Node) -> bool {
     match node.tag() {
         None => false,

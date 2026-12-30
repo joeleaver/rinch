@@ -11,10 +11,11 @@ guide is `docs/src/guide/rtc.md`.
 - The public types, re-exported from `src/lib.rs`: `src/config.rs`
   (`RtcConfig`, `IceServer`, and the URL check `Peer::new` makes),
   `src/signalling.rs` (`Description`, `IceCandidate`, the peer and channel
-  states), `src/peer.rs` (`Peer`, `WeakPeer`, `shutdown`) and
+  states), `src/peer.rs` (`Peer`, `WeakPeer`), `src/shutdown.rs` and
   `src/channel.rs` (`Channel`, `ChannelOptions`). Every method works on the
-  main-thread registry, then posts to the backend.
-- `src/registry.rs`: the main-thread half both backends share. It holds each
+  registry of the thread it is called on, then posts to the backend.
+- `src/registry.rs`: the app's half, which both backends share, thread-local to
+  the thread that made the peer. It holds each
   peer's and channel's state, the callback slots, and the replies the async
   signalling calls wait for. A backend reports an `Event` for a peer id, and
   `dispatch` applies it.
@@ -22,10 +23,77 @@ guide is `docs/src/guide/rtc.md`.
     owner and `CallbackFrame`, is taken out while it runs, and is pruned (with
     its dead siblings swept) once its owner has gone.
 - `src/native.rs`: webrtc-rs 0.21.1, from rinch's forks (below, "The webrtc-rs forks").
+  `src/native/route.rs` is the way back to a peer's thread.
 - `src/wasm.rs`: web-sys. The peer's signalling task (the per-peer queue
   worked in order, below) is `src/wasm/task.rs`.
 
 There are no cargo features for the backends: the target picks one.
+
+## Which thread answers
+
+A peer, a track or a listener answers where it was made (#3903): its callbacks
+run there, its futures are woken there, and it is used there.
+
+- **Where that is** is a `rinch_core::worker_loop::Home`, taken at the call, as
+  `rinch_http` does: an interface thread (the main one, or a `RinchContext`'s
+  own), or the loop of a native `rinch::worker`, whose handler's peers answer
+  between messages. On a plain thread it names none, and what is sent goes to the
+  main thread, which has no such peer (see "Another thread" below). A thread
+  that made its peers before `App::run` is the main one by the time they are
+  drained.
+- **Peers: `native/route.rs`.** The worker, the encoder pumps and the decoder
+  threads know a peer by its id, so `ROUTES` (process-wide) holds each peer's
+  `Home`, and every report goes through `native::emit(id, event)`. Never call
+  `registry::dispatch` or `dispatch_main_callback` from another thread.
+- **The thread ends with peers open.** `PeerEntry` holds a `Route`, whose drop
+  removes the way back and closes the peer on the worker. The thread-local
+  `PEERS` drops every entry at the thread's end, a leaked handle's too, so the
+  far side hears the close, the callbacks are dropped unrun, and what was on its
+  way is dropped with the thread's queue. A `rinch::worker` that ends is the
+  same: its loop closes, then its thread ends. Local tracks: `Sources` (native
+  `LOCALS`) tells the pumps to end, `LocalEntry`'s drop tells the app's writer,
+  and `CAPTURES` closes the devices.
+- **Another thread.** `Peer` and `LocalTrack` are `!Send`, but `Channel`,
+  `RemoteTrack`, `Sender` and `Transceiver` are ids. Elsewhere `with_peer` finds
+  nothing, so they read as closed or ended, `send` is `NotOpen`,
+  `replace_track` is `Closed` (refused before the worker hears of it) and a
+  callback is dropped. `route::misplaced` warns once per peer. What
+  lives in process-wide maps works from any thread: a remote track's volume,
+  `set_playing`, `on_frame` and a `MediaView` of it, and a transceiver's `mid`,
+  directions and `stop`.
+- **`shutdown()`** (`src/shutdown.rs`) closes the peers of every thread, with what
+  hangs on one: channels, senders, transceivers, remote tracks, their callbacks and
+  pending calls. It is one number, a watermark. Peers and their async calls take
+  their ids from one counter (`next_id`), and `raise` makes every id so far *shut*.
+  `is_shut` is asked where a handle is read (`with_peer`, `remote`, `with_mirror`),
+  where an event is sent (`emit`), and before a callback runs (`with_peer` in
+  `invoke`, `level::deliver`, `RemoteSink::deliver`). So nothing queued needs
+  recalling, and a peer being made needs no case of its own. New state of a peer
+  that an app can read, or a new callback path of one, must ask it too.
+  - Not closed, because they hang on no peer: local tracks (also those a closed
+    peer was sending) with their `on_level` and `on_ended`, a camera, microphone or
+    screen being opened, and the device listeners. Never ask `is_shut` for them: an
+    app may hang up with `shutdown()` and keep its preview.
+  - The rest only lets go, in this order: calls waiting in `or_shut` are woken,
+    `sweep` is queued on every interface thread (`HostThread::run_on_all`, also for
+    a main thread to come) and every worker loop that made a peer
+    (`shutdown::workers`), the worker closes the peers that are shut, and the
+    caller sweeps. It waits only for the worker.
+  - Made while it runs: a loop or a waiting call is listed first and asks
+    `is_shut` after, so one of the two sides sees the other. The worker ignores a
+    `New` that is shut, and leaves a peer above the watermark open.
+- **Views, levels, tracks** carry their own `Home`: `Views` one per view,
+  `LevelTap` its listeners', a microphone's `lost` and a screen's `on_ended`
+  the track's.
+- **Devices** are the process's. `CHANGED_HOMES` and `LOST_HOMES`
+  (`media/devices.rs`) list the places that listen; the callbacks stay in
+  thread-locals (`Listeners`), each with its `Home`, because a worker's handler
+  and a context on its thread are two places. Every listening thread hears an
+  event. `Listeners`' drop takes the thread off the list and stops the watcher if
+  it was the last.
+- **The web** has one thread with peers, the page's; a web worker has no WebRTC.
+
+Pins: `tests/it/interface_threads_3903.rs`.
 
 ## Native: one worker thread
 
@@ -39,10 +107,10 @@ There are no cargo features for the backends: the target picks one.
   - Each channel has a pump task that forwards `DataChannel::poll()` events.
     For a channel the remote side opens, the handler first hands it to the
     peer task (`Adopt`, which starts its pump), and only then announces it
-    to the main thread (`Incoming`). So a call the app makes from inside
+    to the peer's thread (`Incoming`). So a call the app makes from inside
     `on_data_channel`, such as `close()`, finds the channel already there.
     The handler must not await, or it stalls webrtc-rs's driver.
-- **Events go out through `dispatch_main_callback`, not
+- **Events go out through `emit` (a `Home`), not
   `run_on_main_thread`.** The latter panics on a thread with no dispatcher,
   so a peer created before `App::run` would kill the worker. The former
   queues until a host drains. The same bug in rinch-ws is #1912.
@@ -54,7 +122,7 @@ There are no cargo features for the backends: the target picks one.
     advertises itself, and its default of 64 KiB capped every send below a
     remote's 256 KiB.
   - `with_data_channel_send_buffer_limit(16 MiB)`, the backstop behind the
-    main thread's own per-channel limit.
+    app side's own per-channel limit.
   - `rtc` is a direct dependency only to name `SctpMaxMessageSize`, which
     `webrtc` does not re-export.
 - **End-of-candidates** (`on_ice_candidate(None)`) is emitted once per
@@ -63,13 +131,14 @@ There are no cargo features for the backends: the target picks one.
   offer starts a new round itself.
 - **Process exit.**
   - `atexit(shut_down_at_exit)` is registered when the worker starts. It
-    sends `Shutdown` and waits up to about 600 ms. The router closes every
-    peer still in its map, **and** waits for the closes already forwarded.
+    raises the watermark, sends `Shutdown` and waits up to about 600 ms. The
+    router closes every shut peer in its map, **and** waits for the closes already forwarded.
     Every forwarded `Close` carries a completion signal. Without that,
     `close(); exit()` died before the close was sent.
-  - `rinch_rtc::shutdown()` does the same on demand, and then removes every
-    registry entry, so each peer reads `Closed`.
-  - The `atexit` handler touches only the worker channel, never the
+  - `rinch_rtc::shutdown()` does the same on demand, and has every thread drop
+    its closed peers (above, "Which thread answers").
+  - The `atexit` handler touches only the watermark, the worker channel and the audio
+    output's thread (its device is closed, waiting at most 200 ms), never the
     (thread-local) registry.
   - On Windows, `std::process::exit` ends the process through `ExitProcess`,
     which may skip the exe's `atexit` table. The docs tell apps to call
@@ -81,7 +150,7 @@ There are no cargo features for the backends: the target picks one.
   - `channel_settings`: the channel's ordered, `max_retransmits` and
     negotiated values as webrtc-rs holds them, asked of the worker directly.
 
-## Main-thread rules that are easy to break
+## Registry rules that are easy to break
 
 - **Remote candidates wait** in `early` until a remote description has
   been **applied**, not merely requested. Each `set_remote_description` is
@@ -144,7 +213,7 @@ There are no cargo features for the backends: the target picks one.
 
 - **Native** (`tests/it/`, one program, a module per former test file):
   `register_main_thread` and the cross-thread dispatcher are process-global,
-  and a worker's event names no thread, so each test takes its turn at the
+  so each test takes its turn at the
   main-thread stand-in (`tests/it/common/mod.rs`'s `init`, which also turns
   off the `testing` hooks an earlier test left on) and holds it for its whole
   body. Three tests stay programs of their own (`before_app_run.rs`,
@@ -243,7 +312,7 @@ H.264 backend, and `lib.rs` stops it with a `compile_error!` naming the two
 valid combinations (without that, `media-core` alone fails with E0599 on
 `OpenH264API::from_source`).
 
-- **Layout.** `media/` holds the API and the main-thread state: `mod.rs`
+- **Layout.** `media/` holds the API and the app's state, thread-local: `mod.rs`
   the types and the source writers, `local.rs` / `remote.rs` / `sender.rs`
   the tracks, senders and transceivers, `peer_api.rs` the `Peer` methods,
   `devices.rs` the device lists, the audio output choice and the device
@@ -350,12 +419,19 @@ valid combinations (without that, `media-core` alone fails with E0599 on
     `capture_audio_output` still opens no speaker. `set_host` bumps a
     generation, and the watcher treats a new host's lists as a new
     baseline, not a change.
-  - `output.rs`, the process's output stream (`OUT`, thread-local: a cpal
-    stream is `!Send`). Moving it opens the new stream first and drops the
+  - `output.rs`, the process's output stream, on a thread of its own
+    (`rinch-rtc-output`, started at the first remote audio or the first
+    `set_audio_output`, kept for the life of the process). A cpal stream is
+    `!Send`, and one held by an interface thread would end with that thread,
+    under every other thread's calls (#3903; it was the main thread's before).
+    It works its commands in order and waits for no app thread, so
+    `set_audio_output` and the watcher may wait for it. `STATE` (the choice,
+    what plays) is readable from any thread. Moving it opens the new stream
+    first and drops the
     old after. A global `GEN` is bumped on each open, and a fill callback
     whose generation is stale plays silence, so two streams never pull the
     mixer at once. A device-lost report (cpal's `DeviceNotAvailable`, via
-    rinch-av's `on_device_lost`) comes back to the main thread with its
+    rinch-av's `on_device_lost`) comes back to that thread with its
     generation. Only the current stream's report counts: the stream falls
     back to the default and fires `output_lost`. A chosen device that is
     `NotFound` at open also falls back.
@@ -363,9 +439,10 @@ valid combinations (without that, `media-core` alone fails with E0599 on
     hot-plug notification, so it lists the devices every `POLL_MS` (2 s)
     while `WANTED`, and compares ids and each kind's default (a browser
     fires `devicechange` when the default moves). It runs while an `on_devices_changed`
-    listener is registered or an output is chosen. On a difference, the
-    main thread runs `output::outputs_changed` (losing a playing or chosen
-    device that left the list) and then the listeners. Its first look
+    listener is registered or an output is chosen. On a difference, it
+    has the output thread check its device (`output::outputs_changed`: a playing
+    or chosen device that left the list is lost), then tells the listeners, so
+    a lost output's callbacks are queued first. Its first look
     (`baseline`) runs `outputs_changed` too, so an output unplugged between
     `set_audio_output` and that look is still reported.
   - A microphone's `on_device_lost` stops the capture and ends its
@@ -443,7 +520,7 @@ valid combinations (without that, `media-core` alone fails with E0599 on
     its period, so no sleep between them) wins the lock back each time,
     and would keep `stop` out for as long as it stays behind. Reading the
     flag set first, it ends at its next turn. The price is that `stop` can
-    wait on the main thread for one tick: an encode, or making an encoder.
+    hold up the calling thread for one tick: an encode, or making an encoder.
     Before, the pump read an `AtomicBool` only
     at the top of its loop, then slept up to a period: a pump asleep at the
     stop took the next frame or 20 ms of samples on waking, and one that
@@ -603,10 +680,10 @@ valid combinations (without that, `media-core` alone fails with E0599 on
     (`pending_local_description`). `testing::pending_descriptions` reads the
     native state back, so a test checks that a rollback happened, not just
     that it returned `Ok`.
-  - **Mirror.** The main thread answers `transceivers()`, `mid()` and the
+  - **Mirror.** The app side answers `transceivers()`, `mid()` and the
     directions from `MIRRORS`. `add_track` and `add_transceiver` push an
     entry at once; `refresh` fills in mids and negotiated directions. The
-    direction *asked for* is the main thread's own and `refresh` leaves it
+    direction *asked for* is the app's own and `refresh` leaves it
     alone (a SetDirection still on its way would otherwise be overwritten).
   - **Audio.**
     - Sources are resampled linearly to 48 kHz (`Resampler`), not with
@@ -633,7 +710,7 @@ valid combinations (without that, `media-core` alone fails with E0599 on
       whose clock runs fast).
     - The output's rate is published only once the stream is open (0 until
       then), so the resampler never runs at the wrong rate.
-    - One mixer feeds one rinch-av output, opened on the main thread on the
+    - One mixer feeds one rinch-av output, opened on its own thread on the
       first remote audio. With no device (a CI runner) that is reported
       once as `RtcError::Media`, and decoding carries on.
     - `testing::capture_audio_output` replaces the device with a 20 ms
@@ -641,7 +718,7 @@ valid combinations (without that, `media-core` alone fails with E0599 on
     - A remote track is mixed silent until the app's `on_track` has run
       for it (`RemoteSink::announced`, set by `media::dispatch` right after
       the callback; #2649). The reader decodes from the first packet, one
-      main-thread hop before the app sees the track, and a track starts
+      hop to the peer's thread before the app sees the track, and a track starts
       playing: without the gate, audio arriving in that hop was heard at
       full volume although the app paused the track in `on_track`
       (ui-zoo's in-page call, once in CI). Samples in the hop are drained
@@ -652,14 +729,14 @@ valid combinations (without that, `media-core` alone fails with E0599 on
     `RinchRuntime::new`; `video_sink::installs_on_this_thread` lets a test
     see it. rinch-video's `set_frame_sink_factory` forwards to it, and so
     now takes a `Send + Sync` factory (an API break).
-    `MediaView`'s sink is created on the main thread (the surface registry
-    is the main thread's) and dropped by the view's scope cleanup.
+    `MediaView`'s sink is created on the thread of its document (the surface
+    registry is thread-local) and dropped by the view's scope cleanup.
   - **Ready on the first frame (#3271).** `create_view` stamps
     `data-viewport-ready="false"` and a black background, and
     `rinch_dom::paint::viewport_ready` paints no surface until it reads
     `"true"`. A local track's and a remote track's views are one `Views`
     (`native_media/view.rs`): `deliver` feeds the sinks and, on the first
-    frame since a view was added, dispatches `view_ready` to the main
+    frame since a view was added, sends `view_ready` to each view's
     thread. Until #3271 only `RemoteSink::deliver` readied its views, so a
     local camera's self-view got every frame and stayed black. `add`
     resets `shown` under the list's lock, or a frame delivered between the
@@ -763,7 +840,7 @@ The backends' `open_screen` gives the future.
     `async-std` or PipeWire bindings come back.
   - `open` blocks until the person picks, so it runs on its own thread
     (`rinch-rtc-screen-<key>`) and hands the capture to the future through a
-    oneshot. The future finishes on the main thread: the track's
+    oneshot. The future finishes on the thread that asked: the track's
     `LocalSource` and pump start there, and the capture handle is kept in
     `CAPTURES` (`Capture::Screen`), so `stop_local` (`stop`, drop) drops it,
     which ends the portal session. A future dropped while the picker is
@@ -788,7 +865,7 @@ The backends' `open_screen` gives the future.
     `Closed` signal, or the PipeWire stream leaving the graph
     (`Unconnected`, `Error`). Our own `stop` or a drop never fires it.
     `open_screen`'s `on_ended` posts `stop_local` and `local_ended` to the
-    main thread, as an unplugged microphone does. A share ended before the
+    track's thread, as an unplugged microphone does. A share ended before the
     future finished (`ended_early`, or the end already run) comes back as
     an ended track, and its capture is dropped. `on_ended` does not fire
     for an already-ended track, so the guide's recipe checks `ended()`.

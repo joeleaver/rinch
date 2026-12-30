@@ -5,7 +5,7 @@
 use super::*;
 
 /// Read one remote track until it ends: video to its decoder thread,
-/// audio through Opus into the mixer, mute and end to the main thread.
+/// audio through Opus into the mixer, mute and end to the peer's thread.
 /// Video depacketizing, for the codec the stream turned out to carry.
 enum Assembler {
     H264(SampleBuilder<H264Packet>),
@@ -286,7 +286,7 @@ pub(super) async fn read_remote(
 }
 
 /// Remote track `key` ended (its reader saw the end, or negotiation
-/// rejected its m-section): out of the mix, and `Ended` to the main thread
+/// rejected its m-section): out of the mix, and `Ended` to the peer's thread
 /// once.
 pub(super) fn remote_ended(peer: u64, key: u64, sink: &RemoteSink) {
     if !sink.ended.swap(true, Ordering::AcqRel) {

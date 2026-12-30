@@ -183,22 +183,36 @@ Pins: `composited_frame/on_presenter_tests.rs`, `paint_gpu_time/tests.rs`,
 `examples/gpu-surface --presenter-thread` with `--stuck` or `--slow`.
 
 **A press on a surface keeps the pointer** (#1502), on desktop and the web: its moves
-and releases go to that surface wherever they are, until the release of the button that
+go to that surface wherever they are, until the release of the button that
 started it (a chord's release ends nothing, #1087). Desktop keeps one capture per pointer
 (`RinchApp::surface_captures`, so two fingers each hold one) and routes only the
-surface's events: DOM hover and the cursor still follow the pointer. A capture whose
+surface's events: DOM hover and the cursor still follow the pointer.
+
+**Every press a surface hears ends exactly once** (#3951), and a surface hears no release
+of a press it did not hear. Desktop records each: the capture, and beside it
+(`surface_chords`) the presses of other buttons made while the pointer was held, on
+whatever surface each was. A release takes the entry of its pointer *and* button and goes
+to that surface (`release_surface_press`, which an open text menu does not keep it from);
+with no entry it is no surface's, focused or not. A chord outlives its capture (left
+down, right down, left up), and left presses after that leave it alone; a press of a
+button already held ends the earlier one first (`end_repeated_surface_press`). The web
+keeps a `HeldPress` per `pointerId`, since the browser sends one down and one up however
+many buttons are pressed; its release names the button that went down. A press whose
 release went missing is ended through the missed-release heal (`release_press_gestures` →
 `release_surface_captures`): a window blur and a platform `PointerCancel` end every
-capture (a `PointerCancel` that names its finger, desktop's for a touch taken away, only
+press (a `PointerCancel` that names its finger, desktop's for a touch taken away, only
 that finger's), a left press only the pressing pointer's (another finger's press proves nothing,
 and two fingers holding a surface is a pinch), and the OS's confirmed "no mouse button
-held" (#381, see `pointer-drag-tooltips.md`) only the mouse's; the surface hears `PointerCancel` or, without
-pointer events, a `MouseUp` at the cursor. A surface that is unregistered or leaves the
-document drops its capture silently (`prune_surface_captures`). Ctrl+wheel on a surface with
+held" (#381, see `pointer-drag-tooltips.md`) only the mouse's;
+the surface hears one `PointerCancel` or, without
+pointer events, a `MouseUp` per button, where that pointer was last (`SurfaceCapture::at`).
+A surface whose node leaves the document while it is registered hears the same; an
+unregistered one (it unmounted) hears nothing (`prune_surface_captures`). Ctrl+wheel on a surface with
 pointer events is a `Pinch`; desktop negates winit's `delta_y` so the direction matches the
 browser's `deltaY` (`wheel_zoom_scale` takes the DOM sign). Pointer ids: desktop mouse `1`,
 tablet tool `2`, fingers above `1 << 32`; the web passes `pointerId` through; Android and
 embed report every pointer as the mouse. Pins: `app/tests/surface_pointer_tests.rs`,
+`app/tests/surface_release_3951_tests.rs`,
 `shell/rinch_runtime/winit_input/pointer_source_tests.rs`, `rinch-web/tests/it/pointer/render_surface_pointer_events.rs`.
 
 **Pointer lock on a surface** (#2092). `RenderSurfaceHandle::request_pointer_lock`
@@ -603,8 +617,9 @@ says so: the desktop's quick-loss waits and limit, and its tries for one device 
 to 1 s, for 5 s). `poll_timeout` wakes the loop for each. A loss is noticed by the frame that meets
 it, as on an idle desktop window. After giving up, by either limit, there are no frames until the
 next window, which starts the count again: a GPU build of the Android shell has no software
-renderer to fall back to. If that window's own first try fails too, nothing is retried until the
-window after (#3959). While a device is being replaced the window may have no surface, and the
+renderer to fall back to. If that window's own try finds no working device, the 5 s of tries
+happen again, as long as some window once had a device (#3959; one that never started is not tried
+for). The wait after a failed try counts from its end. While a device is being replaced the window may have no surface, and the
 loop runs for it all the same (`has_window`), so its input is still read. No app has to be told: this
 shell publishes no `gpu_handle`, and `RenderSurface` has no GPU callback on Android. Pins:
 `android_gpu_recovery.rs`'s tests, on the host; the wiring is compiled only, and has not run on a
@@ -660,9 +675,10 @@ desktop, the CPU callback's rAF loop unchanged (D6).
   which surfaces see as pending; the first to ask after it starts the request, and a surface's
   asking sets the one timer (`WaitTimer`), so a page whose last GPU surface was unmounted
   (`surfaces_gone`) has no timer and requests nothing, and a later mount goes on with the rest of
-  the wait. That holds on the page; a surface worker without a canvas still asks, up to the limit
-  (#3959). A request that fails is still final, with no retries as on the desktop. An app's
-  device is not watched or counted. Pin: `rinch-web/tests/it/render_surface_gpu_lost_again_3886.rs`,
+  the wait. A surface worker without a canvas is the same (#3959): it takes its timer back, asks
+  for nothing, not even the replacement made at once, and asks again when a canvas comes. A
+  request that fails is still final, with no retries as on the desktop. An app's device is not
+  watched or counted. Pin: `rinch-web/tests/it/render_surface_gpu_lost_again_3886.rs`,
   which needs no adapter.
 - **The frame** (`web_gpu::draw_frame`, from `run_web_frame`, the rAF loop's body): the
   surface's `web_gpu_canvas` (`CanvasGpu::Ready { surface, config, generation }`, or
@@ -837,10 +853,60 @@ padding shows it; `viewport_rect` reports that box), where a `RenderSurface` fra
 content box. On the GPU window and the embed overlay the viewport is not erased in the scene: it
 is split out as a **base** slice and the split compositor replaces what is beneath it inside its
 box (#1865's compositor with one term changed); a refused split falls back to the layered path
-with an in-scene erase, through the clips open around it (#3927). `RinchContext::scene()` erases in the
+with an in-scene erase, through the clips open around it (#3927), for as long as its reason lasts
+(next paragraph). `RinchContext::scene()` erases in the
 scene too. Mechanism and pins:
 `paint-and-damage.md`, "Viewport holes". `RenderSurface` frames are drawn in the scene and erase
 nothing.
+
+**The fallback lasts as long as its reason (#3929).** A refused base split builds that frame twice,
+the second time in full, so it must not be tried again while it would be refused again
+(`shell/base_fallback.rs`). Until #3929 it was, every 120 frames.
+- *Asking.* Every paint of a layered window asks in the paint it makes anyway:
+  `set_bases_probed` and `VelloPainter::begin_probe` run the split's own checks (stack, transform,
+  overlap, taint, slice cost) while every surface stays in the scene, whose encoding does not
+  change. `SplitProbe` (`slicing/probe.rs`) names what would be split, with where it shows and
+  what is over it; a surface's own frame, drawn in the scene and not in a split, is not counted.
+- *Remembering.* A partial paint sees part of the page, so "not found" proves nothing by itself.
+  `app/base_reasons.rs` keeps each reason with the places one of which is damaged by whatever ends
+  it (`at`), and with what paint finds it for certain (`Judge`). A paint that does not meet `at`
+  leaves the reason standing. One that does either finds it again (it stands), judges it without
+  finding it (it is gone), or leaves it **in doubt**, and it stands until it is judged.
+
+  | Reason | `at` | Judged by |
+  |---|---|---|
+  | opacity, blend, mask; rotation, skew; a `filter`; no frame that fits | what shows of the viewport | a paint of `at` |
+  | overlap, one for each surface under it | where the two show together | a paint of `at` |
+  | something over it reads its backdrop (grayscale, a half-covered clip edge) | where the two show together | a paint of `at` |
+  | the last two, one of them showing nothing or of unknown bounds | the same | a full paint |
+  | a drag ghost that reads its backdrop | the window | any paint: each draws it |
+  | the memory cap | the split surfaces and what is over them | a full paint |
+
+  Whatever ends one of the first three damages all of `at`, so that very frame shows it.
+- *Doubt.* Damage is never grown for a reason, or a page with a lasting one would repaint the window
+  for every change of a HUD. When something is in doubt, `BaseFallback` builds the next frame in
+  full, which judges every reason, **at most once in `BASE_FALLBACK_FRAMES` (120) frames** a window,
+  however many reasons and changes there are. So a lasting cap costs one full paint in 120 frames
+  and only while something over the game changes, and a cap that ended is noticed at most 120 frames
+  later. Two things damage nothing and are a doubt too (`BaseFallback::note_games`): a game that
+  comes or goes, and frames of another size while a reason stands that may depend on it.
+  A viewport that shows nothing in the window refuses nothing (`base_reasons::refuses`).
+- *What one refusal can hide.* A viewport that is refused has no region, so what lies over it is not
+  asked about. If a second reason was under the first, the split is tried and refused once more
+  after the first ends, and the second stands from then on.
+- *Idle.* Only frames count; nothing asks for one.
+- *Coming back.* `BASE_SETTLE_FRAMES` (10) frames after a paint shows that nothing refuses, the split is tried. If it
+  is refused again within `BASE_FALLBACK_FRAMES` (120) frames, the next wait is twice as long, up to
+  120, and the log does not repeat it.
+- *Not a refusal:* a viewport cleared in a copy the frame draws something from
+  (`viewport_frames::SecondPaint`: what is behind a `backdrop-filter`, the shadow raster of a
+  `drop-shadow`). The frame paints and splits that viewport itself. Glass over a game used to
+  refuse every split whose frame repainted its backdrop.
+- *Still a refusal:* a kept `filter` raster with a viewport cleared in it, drawn again without
+  painting the viewport (`viewport_frames::ViewportInRaster`).
+
+Pins: `app/tests/base_fallback_3929_tests.rs` (which frames are layered, no GPU) and
+`gpu_game_under_glass_or_in_a_filter_shows_on_every_frame_3929` (the pictures).
 
 **Web (canvas viewport, issue #91):** the **same** `RenderSurface` + `create_render_surface()` API works on `rinch-web`, but the model is inverted — the **browser** composites, so rinch only creates and manages a `<canvas>` "viewport hole". With the `web-gpu` feature the GPU render callback draws it on rinch's WebGPU device (above, #1768); without it the **app owns the GPU context** and rinch links **no wgpu** on web.
 
@@ -1004,12 +1070,12 @@ build with `"gpu"` or `"gpu-renderer"`.
 |------|---------|
 | `RinchContext` | Main handle — `new()`, `update()`, `scene()`. Stays on the thread that made it, which becomes an interface thread with its own queue, timers and wakers (`set_waker`, #3895; `state-and-threading.md` "Interface threads"). Multiple contexts can coexist on one thread (#134): each holds its own `subscribe_signal_change` guard, and bounds signals / editor registrations / focus requests are scoped per document via `DomTree::doc_key()`. Stores/contexts are namespaced per context with a thread-global fallback (#136): `create_store` inside a context lands in that context's namespace (cleared on drop), its effects/handlers resolve it first, and lookups fall back to stores created outside any context. |
 | `RinchContextConfig` | Width, height, scale factor, optional theme, and `fonts: Vec<FontData>` registered before the mount (owned or `'static`, #2101; font data, so it fills only empty generic slots, #2102). After the mount: `register_font(impl Into<FontData>)`, and `register_app_font(AppFont)` for a face that claims a generic |
-| `RinchOverlayRenderer` | Renders a context's UI to a texture: `render(device, queue, &mut ctx)` (since #1866; it took `ctx.scene()` before). Its `GameViewport`s are cut out by the split compositor, exactly; a host rendering `ctx.scene()` with its own Vello gets an in-scene erase (#3927). A renderer that does not hold the context's last sliced frame (new after a device loss, or another renderer or context took a turn) has the frame painted again: the stamp check below (#1976) |
-| `OverlayCheck` | From `RinchOverlayRenderer::check_frames(device)`, never waiting (#2071). `render` calls it, so a host rendering every frame can ignore it; an event-driven host must call it, because a lost frame is the renderer's and `needs_update` belongs to the context, of which several renderers may take turns. `needs_render` stays true until a `render`; `check_again_at` until Vello's counters are in. On a lost frame `fed` goes to 0, which repaints the slices. Pin: `gpu_an_event_driven_host_gets_a_lost_overlay_frame_back_2071` |
+| `RinchOverlayRenderer` | Renders a context's UI to a texture: `render(device, queue, &mut ctx)` (since #1866; it took `ctx.scene()` before). Its `GameViewport`s are cut out by the split compositor, exactly; a host rendering `ctx.scene()` with its own Vello gets an in-scene erase (#3927). A renderer that does not hold the context's last sliced frame (new after a device loss, or another renderer or context took a turn) has the frame painted again: the stamp check below (#1976). Draws only what changed (#3933) into a texture of its own, and writes the host's whole one from it, unless the host promised `set_texture_read_only(true)`; `repaint_all()` for one that promised and wrote |
+| `OverlayCheck` | From `RinchOverlayRenderer::check_frames(device)`, never waiting (#2071). `render` calls it, so a host rendering every frame can ignore it; an event-driven host must call it, because a lost frame is the renderer's and `needs_update` belongs to the context, of which several renderers may take turns. `needs_render` stays true until a `render` succeeds (a failed slice counts, #3916); `check_again_at` until Vello's counters are in. On a lost frame `fed` goes to 0, which repaints the slices. Pin: `gpu_an_event_driven_host_gets_a_lost_overlay_frame_back_2071` |
 | `GameViewport` | Component marking a transparent hole for game rendering. **Hittable by default** (#207): `wants_mouse` routes input by hit-testing the hole and walking up to `data-viewport`, so an unhittable hole makes the UI claim the mouse *everywhere*. `pointer-events: auto; background: transparent;` come from the UA stylesheet rule for `[data-viewport]` — not an inline style — so restyling the hole can't strip them, and a HUD root's inherited `pointer-events: none` can't reach it. Your own HUD controls under such a root still need `pointer-events: auto`. It also stamps **no** `data-viewport-ready`, and absence means ready, so its hole is unconditional (#186) — see the **Viewport holes** note under Rendering Backends. |
 | `LayoutRect` | `{x, y, width, height}` in logical pixels |
 
-**Host textures** (#2082, `crates/rinch/src/host_texture.rs`). `RinchContext::register_texture(_with)` stores the host's `wgpu::Texture` (a clone of the handle), its `HostTextureOptions` and its route (`Direct`: `Rgba8Unorm` + `COPY_SRC`; `Convert(view format)`: the other three 8-bit formats, or `Rgba8Unorm` without `COPY_SRC`, which need `TEXTURE_BINDING`) in `HostTextures`, by name, with a version bumped on every registration and `texture_changed`. Each Vello renderer keeps a `HostTextureImages` (the overlay renderer's own, or one the host keeps beside its Vello for `scene_with_textures`), which keeps **each context's registrations apart** (`per_context`, keyed by the context's `HostTextures::token`, an `Arc<()>` held as a `Weak`; a dropped context's images are unregistered at the next sync), so one renderer drawing several contexts in turn (#1976) registers nothing again. The context records which `HostTextureImages` its scene was painted with (`painted_with`, a per-value id) and repaints for another one, since the cached scene names that renderer's images. Before the paint, `RinchContext::install_host_textures` syncs it — a name whose texture has the same size, alpha and route keeps its `ImageData` (a swapped texture is pointed at with `vello::Renderer::override_image`, the same blob id, so the cached scene stays valid; a converted one is converted again into the same target), anything else is re-registered, a gone name unregistered, and any of those `mark_scene_dirty`s the context (one repaint); an `EveryRender` texture, or one whose version moved, is marked dirty for Vello's atlas (`mark_override_image_dirty`) or converted (a texel-for-texel `textureLoad` pass into an `Rgba8Unorm` texture that allows an `Rgba8UnormSrgb` view, written through that view for an sRGB source so the bytes survive the decode). The map goes to rinch-dom's `HOST_TEXTURE_IMAGES` (`paint::set_host_texture_images`) for the paint and is cleared after; `paint_host_texture` draws a `data-host-texture` element's image in its content box by its `object-fit` (initial `fill`), clipped by the inner radius, never split (#1865's `split_surface` is not offered it). `scene()` installs nothing, so it draws none. Cost with no host texture: two `is_empty` checks a render. Pins: `crates/rinch/tests/main_thread/embed_host_texture_2082.rs` (5 `#[ignore]`d GPU tests: draw-into / swap / resize / `OnChange` / unregister with `paint_frames` counts; the converted formats and both alphas on four-quadrant textures sampled at eight points; refusals and the `scene_with_textures` route; `HostTexture`'s children over the texture; one overlay renderer taking turns on two contexts with a constant `host_texture_registrations`, and two Vello renderers taking turns on one context).
+**Host textures** (#2082, `crates/rinch/src/host_texture.rs`). `RinchContext::register_texture(_with)` stores the host's `wgpu::Texture` (a clone of the handle), its `HostTextureOptions` and its route (`Direct`: `Rgba8Unorm` + `COPY_SRC`; `Convert(view format)`: the other three 8-bit formats, or `Rgba8Unorm` without `COPY_SRC`, which need `TEXTURE_BINDING`) in `HostTextures`, by name, with a version bumped on every registration and `texture_changed`. Each Vello renderer keeps a `HostTextureImages` (the overlay renderer's own, or one the host keeps beside its Vello for `scene_with_textures`), which keeps **each context's registrations apart** (`per_context`, keyed by the context's `HostTextures::token`, an `Arc<()>` held as a `Weak`; a dropped context's images are unregistered at the next sync), so one renderer drawing several contexts in turn (#1976) registers nothing again. The context records which `HostTextureImages` its scene was painted with (`painted_with`, a per-value id) and repaints for another one, since the cached scene names that renderer's images. Before the paint, `RinchContext::install_host_textures` syncs it — a name whose texture has the same size, alpha and route keeps its `ImageData` (a swapped texture is pointed at with `vello::Renderer::override_image`, the same blob id, so the cached scene stays valid; a converted one is converted again into the same target), anything else is re-registered, a gone name unregistered, and any of those makes the next frame a full one; an `EveryRender` texture, or one whose version moved, is marked dirty for Vello's atlas (`mark_override_image_dirty`) or converted (a texel-for-texel `textureLoad` pass into an `Rgba8Unorm` texture that allows an `Rgba8UnormSrgb` view, written through that view for an sRGB source so the bytes survive the decode). The map goes to rinch-dom's `HOST_TEXTURE_IMAGES` (`paint::set_host_texture_images`) for the paint and is cleared after; `paint_host_texture` draws a `data-host-texture` element's image in its content box by its `object-fit` (initial `fill`), clipped by the inner radius, never split (#1865's `split_surface` is not offered it). `scene()` installs nothing, so it draws none. Cost with no host texture: two `is_empty` checks a render. Pins: `crates/rinch/tests/main_thread/embed_host_texture_2082.rs` (5 `#[ignore]`d GPU tests: draw-into / swap / resize / `OnChange` / unregister with `paint_frames` counts; the converted formats and both alphas on four-quadrant textures sampled at eight points; refusals and the `scene_with_textures` route; `HostTexture`'s children over the texture; one overlay renderer taking turns on two contexts with a constant `host_texture_registrations`, and two Vello renderers taking turns on one context).
 
 **Typical game loop:**
 ```rust
@@ -1025,19 +1091,39 @@ loop {
 ```
 
 **Overlay renderer ↔ context frame stamps (#1976).** The overlay's slices live in the renderer
-(`SplitFrame`), the scene in the context, and `RinchContext::sliced_frame` paints only when the
-scene is dirty, so a renderer that missed the context's last sliced frame would draw the cached
-scene with nothing it split out: everything painted after a `GameViewport` missing. Each sliced
+(`SplitFrame`) with the texture, the damage in the context, and `RinchContext::overlay_frame` paints
+only what changed since its last frame (#3933, `paint-and-damage.md`), so a renderer that missed
+that frame would miss what it changed. Each
 frame a context paints takes a stamp from one process-wide counter (`NEXT_SLICED_STAMP`, so a
-stamp names one frame of one context; `0` is "none"); the renderer keeps the stamp of the slices
-it holds (`fed`) and passes it in, and a mismatch calls `request_repaint` first. That covers a new
+stamp names one frame of one context; `0` is "none"); the renderer keeps the stamp of the frame
+it holds (`fed`) and passes it in, and a mismatch paints a full frame. That covers a new
 renderer (a host's device loss: the host used to call `mark_scene_dirty` itself), two renderers taking
 turns on one context, and one renderer on several contexts. A failed `SplitFrame::apply` clears
-the split and resets `fed`, so the next frame asks again. Pins:
+the split and resets `fed`, so the next frame is full, and sets `render_owed`, so `check_frames`
+answers `needs_render` until a `render` succeeds (#3916). Pins:
 `gpu_a_new_overlay_renderer_on_an_existing_context_draws_the_hud_1976` and
 `gpu_overlay_renderers_taking_turns_draw_their_contexts_current_frame_1976` in
 `crates/rinch/tests/main_thread/embed_game_viewport_base_layer_1866.rs` (the second kills "repaint only a
 never-fed renderer" and "a per-context counter").
+
+**`update()` runs outside any open batch** (#3962). The desktop loop calls its frame
+step with no batch open; a host may call `update()` from a timer or task, which rinch
+runs as one. `rinch_core::reactive::outside_batch` (hidden) ends the open batch first
+(effects run, hosts told, before the perf frame turns over and before `InContext`, so they
+count as the caller's work), runs the step with the flag lowered, and restarts the batch
+with a fresh write count, so its exit does not mark the context dirty again for the step's
+own writes. `flush_pending_effects` at a few points would not do: the step's handlers and
+queued callbacks would still join the outer batch, and `dirty` would be set only at its
+exit. A host's own `batch` gets the same: it cannot hold effects back across an `update()`.
+In an effect body or memo computation of an open batch the step stays inside it, as
+`flush_pending_effects` does. `needs_update()` also asks `batch_wrote()`, for a write made
+in the still open batch (not where the flush is barred: a `while needs_update()` loop
+there would never end). The effects of the caller's earlier writes run inside the step,
+under whatever it borrowed to call it: in a timer or batch
+`n.set(1); ctx.borrow_mut().update(&[])` panics with `BorrowMutError` if an effect of `n`
+borrows `ctx`. The host calls `flush_pending_effects()` before borrowing.
+`scene()` does no reactive work of its own. Pin:
+`crates/rinch/tests/main_thread/embed_update_in_batch_3962.rs`.
 
 **`update()` runs the desktop loop's per-frame housekeeping** (#172, #141, #331):
 the cross-thread queue, `drain_polls`, the deferred-work inbox, the events, the

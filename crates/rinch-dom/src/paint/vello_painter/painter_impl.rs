@@ -363,7 +363,15 @@ impl Painter for VelloPainter {
     /// Erased from what is beneath the open clips too: see the `erase` module.
     fn erase(&mut self, fill: Fill, transform: Affine, shape: &PaintShape) {
         self.erase_beneath(fill, transform, shape);
+        // A split frame has no erase, so a probe does not judge one: it would
+        // be over the surface it was made for.
+        let probe = self.slicing.take_if(|s| s.probe);
+        let routing = probe.is_some() && std::mem::replace(&mut self.routing, false);
         crate::paint::painter::erase_in_layer(self, fill, transform, shape);
+        if probe.is_some() {
+            self.slicing = probe;
+            self.routing = routing;
+        }
     }
 
     fn split_surface(
@@ -376,14 +384,22 @@ impl Painter for VelloPainter {
                 crate::paint::painter::Refusal::Unsupported,
             ),
         };
+        let probe = self.slicing.as_ref().is_some_and(|s| s.probe);
         if let crate::paint::painter::SplitVerdict::InScene(why) = verdict {
+            // A probe splits nothing, whatever it would have done.
+            let why = if probe {
+                crate::paint::painter::Refusal::Unsupported
+            } else {
+                why
+            };
             self.refused.push(crate::paint::painter::RefusedSplit {
                 surface_id: split.surface_id,
                 ink: split.ink,
                 why,
             });
         }
-        self.routing |= verdict == crate::paint::painter::SplitVerdict::Split;
+        let splits = |s: &crate::paint::slicing::Slicing| !s.slices.is_empty();
+        self.routing |= self.slicing.as_ref().is_some_and(splits);
         verdict
     }
 

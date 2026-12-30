@@ -175,7 +175,8 @@ a no-op outside a batch and inside any effect body or memo computation
 (`REACTIVE_DEPTH`), whose queue is the running flush's own — except that an
 **outermost** `batch()` (a handler dispatched from inside an effect) sets that
 depth aside and is its own flush context — and under
-`rinch_core::suppress_effect_flush()`. **Library code that touches the DOM while
+`rinch_core::suppress_effect_flush()`. An embed host's `RinchContext::update()` steps
+out of the open batch altogether (`outside_batch`, #3962; `game-engine.md` "Embed API"). **Library code that touches the DOM while
 holding a `RefCell` borrow of its own must hold that guard with the borrow** (and
 call `flush_pending_effects()` just before borrowing, for program order), or a
 user effect run by its own `NodeHandle` call re-enters it: `BorrowMutError`. The
@@ -557,6 +558,8 @@ same, so such an app behaves as it did.
   `rinch_http`, `rinch_ws`, `rinch::worker`, clipboard reads, dropped files, file
   dialogs, spellcheck, picture loads. **New code that answers from a worker does
   the same**; `run_on_main_thread` there is a bug on a context's thread.
+  `rinch_http` and `rinch-rtc`'s peers, tracks and device events take a `Home`
+  instead, which names a worker's loop as well (`rtc.md`, "Which thread answers").
 - **Process-wide changes** (the system's colour scheme, reduced motion, newly
   installed fonts, a word added to the dictionary) go to every interface thread:
   `HostThread::run_on_all`, or `run_on_others` where the calling thread applied
@@ -574,16 +577,16 @@ same, so such an app behaves as it did.
 
 **What stays on the main interface thread:** the window's own services, whose
 callbacks are kept there: menus, the tray, hotkeys, notifications, activation
-tokens, `rinch-rtc` peers and media, and `post_remote_delta`. Use them from that
-thread.
+tokens, and `post_remote_delta`. Use them from that thread.
 
 **For an interface in a web worker** (not built; the browser services it needs,
 timers, tasks, HTTP and storage, work there since #3896): the context's `update`
 is one step that returns, timers there fire on the thread that armed them, and
-nothing above waits. The picture store, the render-surface registry's shared
-parts and the image-scheme table still use mutexes, held briefly and never
-contended while a page has one thread; a build with shared memory has to look at
-those first.
+nothing above waits. The picture store, a surface's frame and the image-scheme
+table still use mutexes, never contended while a page has one thread or its
+workers have memory of their own. With shared memory a contended one throws on
+Chrome's page and stalls Firefox's, and a worker's sends and frames don't reach
+the page: `web-shared-memory.md`.
 
 What an app with one interface thread pays: a `send` reads two atomics more and
 allocates one queue entry; a surface's frame tries an empty waker slot. Pins:
@@ -735,7 +738,8 @@ taken where the task or timer starts. The rules:
   over on a worker's thread.
 - **Requests** (`rinch_http::fetch`, `fetch_async`) park their callback with
   `park_answer`, which takes a `Home`: the loop resumes it as a turn
-  (`Work::Answer`). `HostThread` was not made to name a worker: it is public, and
+  (`Work::Answer`). `rinch-rtc` sends its events to a `Home` too, so a peer made in
+  a handler lives there. `HostThread` was not made to name a worker: it is public, and
   one taken in a handler means "the interface thread" to those who use it so.
 - **What answers through a `HostThread`** taken in the handler (`rinch_ws`, a
   caller's own `park_main_callback`) therefore does not come back to a worker.

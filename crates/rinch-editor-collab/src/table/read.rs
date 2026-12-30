@@ -489,6 +489,43 @@ pub(crate) fn changed_cells(paths: &[&[yrs::types::PathSegment]]) -> Option<Vec<
     Some(cells)
 }
 
+/// The cell map a path from the table node map `node` down leads into (as
+/// [`changed_cells`] has it), and the path on from there. `None` when it leads to
+/// anything else of the table.
+pub(crate) fn cell_on_path<'p, T: ReadTxn>(
+    txn: &T,
+    node: &MapRef,
+    path: &'p [yrs::types::PathSegment],
+) -> Option<(MapRef, &'p [yrs::types::PathSegment])> {
+    use yrs::types::PathSegment::{Index, Key};
+    let [
+        Key(rows_key),
+        Index(row),
+        Key(cells_key),
+        Key(col),
+        rest @ ..,
+    ] = path
+    else {
+        return None;
+    };
+    if &**rows_key != ROWS || &**cells_key != CELLS {
+        return None;
+    }
+    let Some(Out::YArray(rows)) = node.get(txn, ROWS) else {
+        return None;
+    };
+    let Some(Out::YMap(row)) = rows.get(txn, *row) else {
+        return None;
+    };
+    let Some(Out::YMap(cells)) = row.get(txn, CELLS) else {
+        return None;
+    };
+    match cells.get(txn, col) {
+        Some(Out::YMap(cell)) => Some((cell, rest)),
+        _ => None,
+    }
+}
+
 /// Whether a table node map is void: no live row, or no live column. Read off the
 /// tombstones alone.
 pub(crate) fn table_map_is_void<T: ReadTxn>(txn: &T, node: &MapRef) -> bool {

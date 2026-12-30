@@ -152,13 +152,15 @@ fn the_own_value_follows_the_style_after_the_end() {
     assert_eq!(opacity(&doc, id), (0.0, 0.0, Own), "taken away");
 }
 
-/// rinch draws an animation's value over an `!important` declaration, and
-/// the answer is what it draws; the own value is the `!important` one.
+/// An `!important` declaration wins over an animation (#3958), so the own
+/// value is the one drawn.
 #[test]
-fn an_important_declaration_is_the_own_value() {
+fn an_important_declaration_decides_over_an_animation() {
     let (mut doc, id) = page("animation: out 100ms linear forwards; opacity: 0.75 !important");
-    frame(&mut doc, 200.0);
-    assert_eq!(opacity(&doc, id), (0.75, 0.0, EndedAnimation));
+    for at in [50.0, 200.0] {
+        frame(&mut doc, at);
+        assert_eq!(opacity(&doc, id), (0.75, 0.75, Own));
+    }
 }
 
 #[test]

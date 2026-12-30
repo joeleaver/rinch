@@ -69,7 +69,7 @@ fn handle(message: ToWorker, replies: &Replies<FromWorker>, start: Start) {
     match message {
         ToWorker::Probe => {
             REPLIES.with(|r| *r.borrow_mut() = Some(replies.clone()));
-            crate::web_gpu::set_on_settled(device_settled);
+            crate::web_gpu::set_worker_hooks(device_settled, wants_device);
             answer_probe();
         }
         ToWorker::Start(init) => match start(init, Arc::new(InstanceLink)) {
@@ -91,11 +91,18 @@ fn handle(message: ToWorker, replies: &Replies<FromWorker>, start: Start) {
             CANVAS_GPU.with(|g| g.borrow_mut().take());
             CANVAS.with(|c| *c.borrow_mut() = canvas);
             SIZE.set((w, h));
+            if has_canvas() {
+                // Ask again: a loss or a wait may have passed without one.
+                crate::web_gpu::device_for_frame();
+            } else {
+                crate::web_gpu::surfaces_gone();
+            }
             frame_due();
         }
         ToWorker::NoCanvas => {
             CANVAS_GPU.with(|g| g.borrow_mut().take());
             CANVAS.with(|c| c.borrow_mut().take());
+            crate::web_gpu::surfaces_gone();
         }
         ToWorker::Frame => frame_due(),
         ToWorker::Size(w, h) => {
@@ -128,11 +135,28 @@ fn answer_probe() {
 
 const NO_WEBGPU: &str = "there is no WebGPU device: the surface worker draws no frames";
 
+fn has_canvas() -> bool {
+    CANVAS.with(|c| c.borrow().is_some())
+}
+
+/// Whether a device is to be requested unasked: for the page's probe, or to
+/// draw into a canvas.
+fn wants_device() -> bool {
+    !ANSWERED.get() || has_canvas()
+}
+
 /// The device arrived, was replaced, or will not come.
 fn device_settled() {
     if !ANSWERED.get() {
-        answer_probe();
-    } else if matches!(crate::web_gpu::device_for_frame(), DeviceFor::Unavailable) {
+        return answer_probe();
+    }
+    // Asking sets a wait's timer and requests after it: not without a canvas.
+    let unavailable = if has_canvas() {
+        matches!(crate::web_gpu::device_for_frame(), DeviceFor::Unavailable)
+    } else {
+        crate::web_gpu::device_unavailable()
+    };
+    if unavailable {
         TOLD_NO_GPU.set(true);
         say(FromWorker::NoGpu(NO_WEBGPU.into()));
     } else {
@@ -151,11 +175,7 @@ fn frame_due() {
 
 fn schedule() {
     let (w, h) = SIZE.get();
-    let ready = DUE.get()
-        && w > 0
-        && h > 0
-        && CANVAS.with(|c| c.borrow().is_some())
-        && crate::web_gpu::device_ready();
+    let ready = DUE.get() && w > 0 && h > 0 && has_canvas() && crate::web_gpu::device_ready();
     if !ready || COMING.replace(true) {
         return;
     }

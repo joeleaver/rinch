@@ -160,17 +160,20 @@ impl RinchApp {
     /// handler — a disabled control mutating application state. Refusing only
     /// the commit would have left the popup opening.
     ///
-    /// The click is still **consumed** by Phase 0.5, deliberately: a browser
-    /// does not dispatch a click on a disabled form control at all, so an
-    /// enclosing card's `data-rid` must not run either. Same rule
-    /// `found_input_focus` follows for a disabled `<input>`.
-    pub(super) fn open_select_popup(&mut self, select_id: u64, vp_w: f32, vp_h: f32) {
+    /// The press goes on past Phase 0.5, to blur the field that had the
+    /// keyboard or focus what is around the control. Its click does not: a
+    /// browser dispatches none on a disabled form control, so an enclosing
+    /// card's `data-rid` does not run either (`rinch_dom::click_is_kept_from`).
+    ///
+    /// Answers whether the control took it: `false` for a disabled one. An
+    /// empty list opens nothing, but the key or press was still the control's.
+    pub(super) fn open_select_popup(&mut self, select_id: u64, vp_w: f32, vp_h: f32) -> bool {
         let disabled = self
             .doc
             .as_ref()
             .is_some_and(|doc| Self::node_is_disabled_in_tree(&doc.borrow().tree, select_id));
         if disabled {
-            return;
+            return false;
         }
 
         // Start from a clean slate (also tears down any prior popup / focus).
@@ -186,7 +189,9 @@ impl RinchApp {
         // popup opens.
         self.set_focus_target(FocusTarget::Select(select_id));
 
-        let Some(doc) = self.doc.clone() else { return };
+        let Some(doc) = self.doc.clone() else {
+            return false;
+        };
 
         let (rect, model, still_select) = {
             let d = doc.borrow();
@@ -201,9 +206,14 @@ impl RinchApp {
             // slab slots), or there is nothing to pop up: don't leave Select
             // focus pointing at a phantom popup.
             self.set_focus_target(FocusTarget::None);
-            return;
+            return true;
         }
         let (sx, sy, sw, sh) = rect;
+
+        // The control keeps CSS `:focus` while its list is open, as in Chrome.
+        // If it had the keyboard already (a press on a draggable around it, or
+        // Tab), the move above has just cleared it.
+        doc.borrow_mut().update_focus(Some(select_id));
 
         if !self.select_css_injected {
             doc.borrow_mut().load_css(NATIVE_SELECT_CSS);
@@ -387,6 +397,7 @@ impl RinchApp {
         self.scene_dirty = true;
         self.resolve_and_repaint(vp_w, vp_h);
         self.scroll_highlight_into_view(vp_w, vp_h);
+        true
     }
 
     /// Remove the popup DOM nodes (idempotent). Called from the focus arbiter's
@@ -433,12 +444,10 @@ impl RinchApp {
     /// Without this the keyboard route stranded Tab (issue #437, and a
     /// regression that route introduced). `focus_element` sets both
     /// `focus_target` and the DOM `focused_node` to the select; opening the
-    /// popup runs the `Node` teardown, which clears `focused_node`; and the
-    /// plain close leaves `FocusTarget::None` behind while the `Select`
-    /// teardown restores nothing. `handle_tab`'s fallback then found neither
-    /// anchor and restarted at the top of the document. The **mouse** route
-    /// never showed it: its mousedown claim leaves `focused_node` on the
-    /// select, so the ancestor-walk fallback still had something to find.
+    /// popup ran the `Node` teardown, which cleared `focused_node`; and the
+    /// plain close left `FocusTarget::None` behind. `handle_tab`'s fallback
+    /// then found neither anchor and restarted at the top of the document.
+    /// (Opening the list now keeps `focused_node` on the select.)
     pub(super) fn close_select_popup_returning_focus(&mut self) {
         let select_id = self.open_select.as_ref().map(|o| o.select_id);
         self.close_select_popup();

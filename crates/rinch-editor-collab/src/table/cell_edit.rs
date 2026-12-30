@@ -2,6 +2,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use yrs::{MapRef, ReadTxn};
 
@@ -81,7 +82,7 @@ struct CellIndex {
     /// The table's node map.
     map: MapRef,
     /// Per row, per cell in model order, its cell map (`None` for a filler).
-    cells: Vec<Vec<Option<MapRef>>>,
+    cells: Grid,
     /// The other way round: the place of each cell the read shows, by where it is
     /// keyed in the CRDT — the index of its anchor row's line in the `rows` array and
     /// its anchor column's id — which is how yrs names a change inside it.
@@ -102,11 +103,17 @@ impl CellIndex {
             epoch,
             table,
             map,
-            cells: cells.cells,
+            cells: Rc::new(cells.cells),
             places: cells.places,
         }
     }
 }
+
+/// The cell map of every cell of a table, per row, in model order (`None` for a filler).
+pub(crate) type Grid = Rc<Vec<Vec<Option<MapRef>>>>;
+
+/// An epoch, and the grids of the tables read at it.
+type KnownGrids = (u64, Vec<(MapRef, Grid)>);
 
 /// How many tables' indexes one document keeps: the tables its last keystrokes (and
 /// its peers') were in. The oldest goes first.
@@ -120,6 +127,8 @@ thread_local! {
     /// the drop does), never used again (its uid is unique) and holding its tables
     /// until that thread ends — as the atom cache does (`crate::atom_cache`).
     static CELL_INDEX: RefCell<HashMap<u64, Vec<CellIndex>>> = RefCell::new(HashMap::new());
+    /// The grids of each document that [`grid`] read, and the epoch they are true at.
+    static GRIDS: RefCell<HashMap<u64, KnownGrids>> = RefCell::new(HashMap::new());
     /// How many times [`locate_cell`] read a whole table to build an index, and how
     /// many cell edits it located; see [`crate::testing::table_cell_edits`].
     static CELL_INDEX_COUNTS: std::cell::Cell<(u64, u64)> = const { std::cell::Cell::new((0, 0)) };
@@ -148,6 +157,60 @@ pub(crate) fn cell_index_counts() -> (u64, u64) {
 /// Forget document `uid`'s indexes (it is dropped).
 pub(crate) fn forget_cell_index(uid: u64) {
     let _ = CELL_INDEX.try_with(|c| c.borrow_mut().remove(&uid));
+    let _ = GRIDS.try_with(|c| c.borrow_mut().remove(&uid));
+}
+
+/// The cells of the table node map `node` of document `uid`, if they are known at `epoch`.
+/// As for an index, the epoch is compared first: a map known at another may be gone.
+fn known_grid(uid: u64, epoch: u64, node: &MapRef) -> Option<Grid> {
+    let indexed = CELL_INDEX.try_with(|c| {
+        let c = c.borrow();
+        let mut list = c.get(&uid)?.iter();
+        let index = list.find(|x| x.epoch == epoch && same_map(&x.map, node))?;
+        Some(index.cells.clone())
+    });
+    let read = || {
+        GRIDS.try_with(|c| {
+            let c = c.borrow();
+            let (_, grids) = c.get(&uid).filter(|(at, _)| *at == epoch)?;
+            let (_, cells) = grids.iter().find(|(map, _)| same_map(map, node))?;
+            Some(cells.clone())
+        })
+    };
+    indexed.ok().flatten().or_else(|| read().ok().flatten())
+}
+
+fn keep_grid(uid: u64, epoch: u64, node: &MapRef, cells: Grid) {
+    let _ = GRIDS.try_with(|c| {
+        let mut c = c.borrow_mut();
+        let (at, grids) = c.entry(uid).or_insert((epoch, Vec::new()));
+        if *at != epoch || grids.len() >= CELL_INDEXES {
+            grids.clear();
+            *at = epoch;
+        }
+        grids.push((node.clone(), cells));
+    });
+}
+
+/// [`cell_maps`] of the table node map `node` of document `uid`, read once per `epoch`, and
+/// not at all while an index of the table is true. One update asks for it several times: both
+/// ends of a selection in the table before it and after it, and what it did to their cell.
+pub(crate) fn grid<T: ReadTxn>(txn: &T, uid: u64, epoch: u64, node: &MapRef) -> Result<Grid> {
+    if let Some(cells) = known_grid(uid, epoch, node) {
+        return Ok(cells);
+    }
+    let cells: Grid = Rc::new(cell_maps(txn, node)?);
+    keep_grid(uid, epoch, node, cells.clone());
+    Ok(cells)
+}
+
+/// The update that took the document from epoch `from` to `to` changed nothing of the table
+/// node map `node` but its cells' blocks: its cells are the ones known before. (Its index
+/// follows once the model has the table, [`carry_cell_indexes`].)
+pub(crate) fn carry_grid(uid: u64, from: u64, to: u64, node: &MapRef) {
+    if let Some(cells) = known_grid(uid, from, node) {
+        keep_grid(uid, to, node, cells);
+    }
 }
 
 /// Keep `index` for document `uid`, in place of any index of the same table map. An
@@ -200,21 +263,50 @@ pub(crate) fn locate_cell<T: ReadTxn>(
         Some(found) => found,
         None => {
             CELL_INDEX_COUNTS.with(|c| c.set((c.get().0 + 1, c.get().1)));
-            let read = read_table(txn, node).ok()?;
-            if read.data != read_model_table(table).ok()? {
-                return None;
-            }
-            let cells = indexable_cells(txn, read)?;
-            let found = cells.cells.get(e.row)?.get(e.cell)?.clone();
-            keep_index(
-                uid,
-                CellIndex::new(epoch, table.clone(), node.clone(), cells),
-            );
-            found
+            let cells = index_table(txn, uid, epoch, node, table)?;
+            cells.get(e.row)?.get(e.cell)?.clone()
         }
     };
     CELL_INDEX_COUNTS.with(|c| c.set((c.get().0, c.get().1 + 1)));
     found
+}
+
+/// Read the table node map `node` and index it as `table`, if that is how it reads.
+fn index_table<T: ReadTxn>(
+    txn: &T,
+    uid: u64,
+    epoch: u64,
+    node: &MapRef,
+    table: &Node,
+) -> Option<Grid> {
+    let read = read_table(txn, node).ok()?;
+    if read.data != read_model_table(table).ok()? {
+        return None;
+    }
+    let index = CellIndex::new(
+        epoch,
+        table.clone(),
+        node.clone(),
+        indexable_cells(txn, read)?,
+    );
+    let cells = index.cells.clone();
+    keep_index(uid, index);
+    Some(cells)
+}
+
+/// Have an index of the table node map `node` of the top level, which the model has as
+/// `table`, for as long as no update changes its grid: a selection in it is looked for at
+/// every update.
+pub(crate) fn have_cell_index<T: ReadTxn>(
+    txn: &T,
+    uid: u64,
+    epoch: u64,
+    node: &MapRef,
+    table: &Node,
+) {
+    if known_grid(uid, epoch, node).is_none() {
+        index_table(txn, uid, epoch, node, table);
+    }
 }
 
 /// The cells of a table `read` an index holds, when the table may be indexed: when

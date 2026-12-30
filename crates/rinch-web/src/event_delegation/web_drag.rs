@@ -34,9 +34,10 @@ use super::*;
 pub(super) struct WebDragState {
     /// The `draggable="true"` source element.
     pub(super) source: web_sys::Element,
-    /// The element the press landed on: the source or a descendant. A press
-    /// that never becomes a drag clicks here, so a child's own `data-rid` runs
-    /// (#2133), as desktop clicks at the press point.
+    /// The element the press landed on: the source or a descendant. What a
+    /// press that never becomes a drag clicks, a child's own `data-rid`
+    /// included (#2133), follows from it and the release
+    /// ([`release_click_target`]).
     pub(super) pressed: web_sys::Element,
     /// The `PointerEvent.pointerId` that owns this drag. Only events carrying this
     /// id drive it (the multi-touch guard — secondary contacts are ignored).
@@ -73,7 +74,8 @@ pub(super) struct WebDragState {
 /// timing. Fired by pointerup if the contact never crossed the scroll slop;
 /// abandoned by pointermove (past slop) or pointercancel (the browser took over).
 pub(super) struct PendingClick {
-    /// The pointerdown target; the click re-resolves its nearest `[data-rid]`.
+    /// The pointerdown target; what is clicked follows from it and the
+    /// release ([`release_click_target`]).
     pub(super) target: web_sys::Element,
     /// The owning pointer id — secondary contacts don't drive or fire it.
     pub(super) pointer_id: i32,
@@ -324,6 +326,41 @@ pub(super) fn process_drag_target(
 /// retargeted to the capturing source element.
 pub(super) fn element_from_point(x: f32, y: f32) -> Option<web_sys::Element> {
     web_sys::window()?.document()?.element_from_point(x, y)
+}
+
+/// The element the release `event` of a press on `pressed` clicks, where the
+/// click waited for the release; `None` when it is no click. Chrome 158's
+/// rule, as on desktop (`rinch/src/app/click_target.rs`):
+///
+/// - Mouse and pen: the nearest common ancestor of the element pressed and
+///   the one released on, and no click once the pressed element has left the
+///   document.
+/// - Touch: the element under the finger as it lifts, whatever was pressed.
+///
+/// Chrome also sends no click for a pressed element that was moved, or taken
+/// out and put back. That leaves no trace to ask for here, so it still clicks.
+pub(super) fn release_click_target(
+    pressed: &web_sys::Element,
+    event: &web_sys::PointerEvent,
+) -> Option<web_sys::Element> {
+    // Not `event.target()`: a finger's pointer events all go to what it
+    // landed on.
+    let released = element_from_point(event.client_x() as f32, event.client_y() as f32);
+    if PointerKind::from_type(&event.pointer_type()) == PointerKind::Touch {
+        return released;
+    }
+    if !pressed.is_connected() {
+        return None;
+    }
+    let released = released?;
+    let mut common = Some(pressed.clone());
+    while let Some(el) = common {
+        if el.contains(Some(&released)) {
+            return Some(el);
+        }
+        common = el.parent_element();
+    }
+    None
 }
 
 /// The element under the pointer for `data-onmouse*` dispatch. While a captured

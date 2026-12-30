@@ -41,12 +41,22 @@ pub(super) fn mount() -> Fixture {
 /// Press and release; answers `key_down_unused` read after the press, and
 /// checks that the release leaves it.
 pub(super) fn press(app: &mut RinchApp, key: KeyCode, text: Option<&str>) -> bool {
+    press_with(app, key, text, Modifiers::default())
+}
+
+/// [`press`] with `modifiers` held.
+pub(super) fn press_with(
+    app: &mut RinchApp,
+    key: KeyCode,
+    text: Option<&str>,
+    modifiers: Modifiers,
+) -> bool {
     app.handle_event(
         PlatformEvent::KeyDown {
             key,
             logical_key: None,
             text: text.map(str::to_string),
-            modifiers: Modifiers::default(),
+            modifiers,
             repeat: KeyRepeat::Fresh,
         },
         VP,
@@ -57,7 +67,7 @@ pub(super) fn press(app: &mut RinchApp, key: KeyCode, text: Option<&str>) -> boo
         PlatformEvent::KeyUp {
             key,
             logical_key: None,
-            modifiers: Modifiers::default(),
+            modifiers,
         },
         VP,
         1.0,

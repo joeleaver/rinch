@@ -110,9 +110,10 @@ fn compile_node_types(
         .iter()
         .map(|(name, spec)| {
             let cm = ContentMatch::compile(spec.content.as_deref(), groups);
+            let inline_content = nodes.iter().any(|(n, s)| s.inline && cm.accepts(n));
             (
                 name.as_str().into(),
-                NodeType::new(name.as_str().into(), spec.clone(), cm),
+                NodeType::new(name.as_str().into(), spec.clone(), cm, inline_content),
             )
         })
         .collect()

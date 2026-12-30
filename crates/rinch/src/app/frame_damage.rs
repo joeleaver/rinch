@@ -4,7 +4,7 @@
 use super::*;
 
 /// What [`RinchApp::frame_damage`] decided a frame repaints.
-#[cfg(software_shell)]
+#[cfg(damage_frames)]
 pub(super) struct FrameDamage {
     /// Why it repaints in full, or `None` for a frame limited to `damage`.
     pub(super) full: Option<rinch_dom::perf::FullRepaintReason>,
@@ -16,11 +16,32 @@ pub(super) struct FrameDamage {
     /// Each change's rects with the node that paints them (#1865 S4), when
     /// asked for and the frame is partial; `None` otherwise, or when a change
     /// was not attributed to any rect (`repaint_unattributed`).
-    #[cfg_attr(not(all(feature = "gpu-renderer", software_shell)), allow(dead_code))]
+    #[cfg_attr(not(gpu_frames), allow(dead_code))]
     pub(super) by_node: Option<Vec<rinch_dom::paint::NodeDamage>>,
 }
 
 impl RinchApp {
+    /// The size in device pixels of the frame a paint at `scale` and the
+    /// logical `size` draws, on either renderer (#2786): the window's surface's
+    /// ([`Self::set_surface_size`]) when `size` is that surface's logical
+    /// size, as every shell takes it; else (no surface, or a caller painting
+    /// at another size: a window prepared hidden, a test) `size` times
+    /// `scale`, rounded. Not that product alone: at a fractional scale it
+    /// can be a pixel off the surface (571 × 1.75 rounds to 999 for a
+    /// 1000-pixel surface), which left the surface's last column unpainted
+    /// or the buffer stretched by the compositor. The GPU renderer is
+    /// configured at the surface's size too.
+    #[cfg(damage_frames)]
+    pub(super) fn frame_pixel_size(&self, scale: f64, size: (u32, u32)) -> (u32, u32) {
+        match self.surface_size {
+            Some(surface) if rinch_platform::to_logical(surface, scale) == size => surface,
+            _ => (
+                (size.0 as f64 * scale).round() as u32,
+                (size.1 as f64 * scale).round() as u32,
+            ),
+        }
+    }
+
     /// What this frame repaints, decided once for both renderers: the
     /// reason it repaints in full (`fresh` — a first frame or a resize the
     /// caller saw — wins, then an invalidation recorded before the paint,
@@ -28,7 +49,7 @@ impl RinchApp {
     /// restyle), or else the damage the document and the overlays name.
     /// Consumes the paint-dirty lists, so their nodes' pixels are recorded
     /// where this frame draws them.
-    #[cfg(software_shell)]
+    #[cfg(damage_frames)]
     pub(super) fn frame_damage(
         &mut self,
         scale: f64,
@@ -51,10 +72,13 @@ impl RinchApp {
             }
             let (tx, ty) = drag.ghost_translate(scale);
             // A GPU frame draws the scene and no pixmap, painted or not.
+            #[cfg(software_shell)]
             let pixmap = match (self.presents_gpu_frames, drag.snapshot_software.painted()) {
                 (true, _) => None,
                 (false, ghost) => Some(ghost.map_or(peniko::kurbo::Rect::ZERO, |g| g.rect())),
             };
+            #[cfg(not(software_shell))]
+            let pixmap = None;
             Self::ghost_overlay_rect(tx, ty, pixmap, drag.snapshot_bounds, w, h)
         });
         let inspect_now = self
@@ -78,11 +102,14 @@ impl RinchApp {
             .is_some_and(|doc| doc.borrow().tree.damage.whole_document_damaged);
         // A software frame paints each rect in a pass of its own, so it keeps
         // more of them apart than the GPU's one render does (#3312).
+        #[cfg(software_shell)]
         let max_rects = if self.presents_gpu_frames {
             rinch_dom::paint::MAX_DAMAGE_RECTS
         } else {
             rinch_dom::paint::MAX_SOFTWARE_DAMAGE_RECTS
         };
+        #[cfg(not(software_shell))]
+        let max_rects = rinch_dom::paint::MAX_DAMAGE_RECTS;
         let mut damage =
             rinch_dom::paint::DamageRegion::with_max_rects(w as f64, h as f64, max_rects);
         let mut by_node = None;
@@ -171,7 +198,7 @@ impl RinchApp {
     /// Both are rounded out to whole pixels. A rect cut to the truncated
     /// translate left a column of the ghost's right edge and a row of its
     /// bottom edge on screen at every place it moved from.
-    #[cfg(software_shell)]
+    #[cfg(damage_frames)]
     pub(super) fn ghost_overlay_rect(
         tx: f64,
         ty: f64,
@@ -275,12 +302,15 @@ impl RinchApp {
         self.scene_dirty = true;
     }
 
-    /// Throw the software renderer's previous frame away, so the next frame
-    /// repaints in full, and remember `reason` for the `repaint_full_*`
+    /// Throw the previous frame away, whichever renderer it is for, so the
+    /// next frame repaints in full, and remember `reason` for the `repaint_full_*`
     /// counter. The first reason recorded before a paint wins.
-    #[cfg(software_shell)]
+    #[cfg(damage_frames)]
     pub(crate) fn invalidate_previous_frame(&mut self, reason: rinch_dom::perf::FullRepaintReason) {
-        self.has_previous_frame = false;
+        #[cfg(software_shell)]
+        {
+            self.has_previous_frame = false;
+        }
         self.full_repaint_reason.get_or_insert(reason);
     }
 }

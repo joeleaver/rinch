@@ -250,14 +250,9 @@ impl TestWindow<'_> {
             self.app.window_by_id(menu).key_up(key);
             return;
         }
-        let code = crate::app::key_names::keyname_to_keycode(key)
+        let release = crate::app::key_names::named_key_up(key, self.child().modifiers())
             .unwrap_or_else(|| panic!("unknown key name {key:?}"));
-        let modifiers = self.child().modifiers();
-        self.send(PlatformEvent::KeyUp {
-            key: code,
-            logical_key: crate::app::key_names::named_logical_key(key, modifiers.shift),
-            modifiers,
-        });
+        self.send(release);
     }
 
     /// A keystroke: down, then up unless the window closed.

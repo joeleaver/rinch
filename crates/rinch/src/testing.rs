@@ -403,7 +403,7 @@ use rinch_dom::RinchDocument;
 use rinch_platform::{AppAction, ImeEvent, Modifiers, PlatformEvent};
 
 use crate::app::RinchApp;
-use crate::app::key_names::{NamedKeyDown, keyname_to_keycode, named_logical_key};
+use crate::app::key_names::{NamedKeyDown, named_key_up};
 use crate::font::AppFont;
 use crate::shell::rinch_runtime::{EventFor, RinchNativeEvent};
 use crate::shell::softbuffer_renderer::{IdleTrimmed, PresentTarget, Presenter};

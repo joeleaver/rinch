@@ -37,7 +37,7 @@ impl RinchApp {
             self.set_owned_theme(Some(theme));
         }
         self.scene_dirty = true;
-        #[cfg(software_shell)]
+        #[cfg(damage_frames)]
         self.invalidate_previous_frame(rinch_dom::perf::FullRepaintReason::Invalidated);
         true
     }

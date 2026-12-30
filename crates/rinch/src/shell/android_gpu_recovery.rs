@@ -3,9 +3,10 @@
 //! from `android_runtime` because that compiles only for Android and this is
 //! tested on the host.
 //!
-//! A new window is not asked about here: it replaces a lost device at once
-//! (`GpuContext::attach`) and starts the count again. So after giving up, Home
-//! and back is another chance.
+//! A new window replaces a lost device at once itself (`GpuContext::attach`)
+//! and starts the count again, so after giving up, Home and back is another
+//! chance. Whether more tries follow when its own fails is decided here
+//! ([`GpuRecovery::window_attached`]).
 
 use std::time::{Duration, Instant};
 
@@ -35,6 +36,9 @@ enum State {
 pub(crate) struct GpuRecovery {
     losses: QuickLosses,
     state: State,
+    /// Some window has had a device: kept across [`reset`](Self::reset). One
+    /// that never started is not tried for again.
+    made: bool,
 }
 
 impl GpuRecovery {
@@ -66,7 +70,8 @@ impl GpuRecovery {
         self.state = State::Idle;
     }
 
-    /// The try begun at `now` made no surface.
+    /// A try made no surface. `now` is when it ended, not when it began, so
+    /// that the wait lies between a slow try and the next.
     pub(crate) fn failed(&mut self, now: Instant) {
         let State::Trying {
             next,
@@ -92,12 +97,21 @@ impl GpuRecovery {
     /// The window is gone, or another came: nothing is owed to the old one, and
     /// the count starts again.
     pub(crate) fn reset(&mut self) {
-        *self = Self::default();
+        *self = Self {
+            made: self.made,
+            ..Self::default()
+        };
     }
 
-    /// The new window's own try at `now` found the device lost and could make
-    /// no other: go on trying.
-    pub(crate) fn window_without_device(&mut self, now: Instant) {
+    /// A new window's own try ended at `now`, with a `surface` or not.
+    /// `lost`: whether the device there now is lost, `None` without one. With
+    /// no surface for want of a working device, after some window had one: go
+    /// on trying.
+    pub(crate) fn window_attached(&mut self, surface: bool, lost: Option<bool>, now: Instant) {
+        self.made |= lost.is_some();
+        if surface || lost == Some(false) || !self.made {
+            return;
+        }
         self.state = State::Trying {
             next: now + GPU_REBUILD_FIRST_DELAY,
             delay: GPU_REBUILD_FIRST_DELAY * 2,
@@ -185,8 +199,33 @@ mod tests {
         assert!(r.active(), "the window still has input and no surface");
 
         r.reset();
-        r.window_without_device(now);
-        assert!(!r.due(None, now) && r.due(None, now + ms(100)));
-        assert_eq!(r.due_in(false, now), Some(ms(100)));
+        r.window_attached(false, None, now);
+        assert!(!r.active(), "no window has had a device: not tried for");
+
+        r.window_attached(true, Some(false), now);
+        r.reset();
+        r.window_attached(false, Some(false), now);
+        assert!(
+            !r.active(),
+            "the device works: the surface failed otherwise"
+        );
+        // Twice over: `reset` keeps that a device was made, also once a
+        // failed try has left none.
+        for lost in [Some(true), None] {
+            r.reset();
+            r.window_attached(false, lost, now);
+            assert!(!r.due(None, now) && r.due(None, now + ms(100)));
+            assert_eq!(r.due_in(false, now), Some(ms(100)));
+        }
+
+        // A try that took long: the wait counts from its end, and the limit
+        // stays where it was.
+        let ended = now + ms(3000);
+        r.failed(ended);
+        assert_eq!(r.due_in(false, ended), Some(ms(200)));
+        r.failed(now + ms(4900));
+        assert_eq!(r.due_in(false, now + ms(4900)), Some(ms(100)));
+        r.failed(now + ms(7000));
+        assert_eq!(r.due_in(false, now + ms(7000)), None);
     }
 }

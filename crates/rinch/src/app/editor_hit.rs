@@ -315,6 +315,30 @@ impl RinchApp {
         None
     }
 
+    /// Whether `(x, y)` is in editor `container`, the components its node views
+    /// draw included: a press on one of those that focuses nothing of its own
+    /// leaves the keyboard with the editor, as Chrome's does in a
+    /// `contenteditable="false"` island. An editor inside a view is another
+    /// editor.
+    #[cfg(feature = "windowing")]
+    pub(super) fn point_is_in_editor(&self, x: f32, y: f32, container: u64) -> bool {
+        let Some(doc) = &self.doc else {
+            return false;
+        };
+        let d = doc.borrow();
+        let mut cur = self.shared_hit(&d, x, y);
+        while let Some(id) = cur {
+            let Some(node) = d.tree.get(id) else {
+                return false;
+            };
+            if node.attributes().get("data-pm-editor") == Some("true") {
+                return id == container;
+            }
+            cur = node.parent;
+        }
+        false
+    }
+
     /// The host id of the innermost editor node element (one carrying
     /// `data-pm-type`) under logical point `(x, y)`, if the press landed inside an
     /// editor container and not inside a node view's component. Whether it names a

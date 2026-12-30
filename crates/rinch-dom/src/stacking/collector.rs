@@ -352,7 +352,7 @@ impl<'a, const BARS: bool> Collector<'a, BARS> {
         // opens that bracket itself when it enters the entry, and hit
         // testing gates on it there.
         let clips = self.span(child);
-        let z_index = child.computed_style.z_index.unwrap_or(0);
+        let z_index = child.stack_level();
         if BARS && z_index >= 0 && !self.open_bars.is_empty() {
             self.note_contained(clips.len(), (z_index, dom_order));
         }
@@ -366,10 +366,10 @@ impl<'a, const BARS: bool> Collector<'a, BARS> {
         // border-box chain or every tap on a hoisted inline-block lands one
         // padding+border off (the offset double-added).
         // `a_hoisted_inline_block_is_tapped_where_its_ifc_paints_it` in that
-        // file pins it. Paint, for its part, never positions such a box
-        // through this entry: with a live IFC it is skipped by
-        // `drawn_by_its_ifc`, and with a virtualized one (`estimated_height`)
-        // it is not painted at all.
+        // file pins it. Paint, for its part, adds it when it draws the
+        // atomic inline from this entry (#3956,
+        // `sequence_entry::own_entry_origin`); one with a virtualized IFC
+        // (`estimated_height`) is not painted at all.
         self.hoisted.push((
             dom_order,
             PaintEntry {

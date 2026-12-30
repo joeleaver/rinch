@@ -90,6 +90,7 @@ impl Transform<'_> {
         to: usize,
         slice: Slice,
     ) -> Result<usize, StepError> {
+        let slice = fit::trim_empty_edges(slice);
         if slice.size() == 0 {
             self.fit_delete(from, to)?;
             return Ok(from);

@@ -3,7 +3,14 @@
 //!
 //! Remote audio plays on one output for the whole process (desktop: the
 //! mixer's one stream; web: every remote `<audio>` element's sink), so the
-//! choice and its events are global, not per peer.
+//! choice and its events are global, not per peer: whichever thread chose the
+//! output, every thread's listeners hear that it was lost, each on its own
+//! thread (#3903).
+
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::thread::ThreadId;
+
+use rinch_core::worker_loop::Home;
 
 use super::*;
 
@@ -67,15 +74,10 @@ pub(crate) fn default_first(mut list: Vec<DeviceInfo>) -> Vec<DeviceInfo> {
 pub fn set_audio_output(device: Option<&str>) -> impl Future<Output = Result<(), MediaError>> {
     let device = device.map(str::to_owned);
     async move {
-        let watched = device.is_some();
         backend::set_audio_output(device).await?;
-        if watched {
-            // Noticing the device go away needs the watcher on (a device
-            // that is chosen but not open yet reports nothing itself).
-            backend::watch_devices(true);
-        } else {
-            stop_watching_if_idle();
-        }
+        // Noticing a chosen device go away needs the watcher on (one that is
+        // chosen but not open yet reports nothing itself).
+        watch_if_needed();
         Ok(())
     }
 }
@@ -85,22 +87,78 @@ pub fn audio_output() -> Option<String> {
     backend::audio_output()
 }
 
-thread_local! {
-    static CHANGED: RefCell<Vec<Slot<()>>> = const { RefCell::new(Vec::new()) };
-    static OUTPUT_LOST: RefCell<Vec<Slot<String>>> = const { RefCell::new(Vec::new()) };
+/// The threads that listen for one of the events, each as the place its
+/// callbacks run. The callbacks themselves stay on their threads.
+type Homes = Mutex<Vec<(ThreadId, Home)>>;
+
+static CHANGED_HOMES: Homes = Mutex::new(Vec::new());
+static LOST_HOMES: Homes = Mutex::new(Vec::new());
+
+fn lock(homes: &'static Homes) -> MutexGuard<'static, Vec<(ThreadId, Home)>> {
+    homes.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Call `cb` when the chosen output (see [`set_audio_output`]) goes away.
-/// It gets the lost device's id; by then [`audio_output`] is `None`, and
-/// remote audio that was playing has moved to the default output (if the
-/// default opens). A device chosen but not playing yet just stops being
-/// chosen: the next remote audio plays on the default.
+/// One thread's callbacks for one of the events, each with where it runs: a
+/// `rinch::worker`'s handler and a `RinchContext` on its thread are two places.
+struct Listeners<T> {
+    slots: Vec<(Home, Slot<T>)>,
+    homes: &'static Homes,
+    thread: ThreadId,
+}
+
+impl<T> Listeners<T> {
+    fn new(homes: &'static Homes) -> Self {
+        Self {
+            slots: Vec::new(),
+            homes,
+            thread: std::thread::current().id(),
+        }
+    }
+
+    fn add(&mut self, slot: Slot<T>) {
+        let home = Home::current();
+        let here = (self.thread, home.clone());
+        let mut homes = lock(self.homes);
+        if !homes.contains(&here) {
+            homes.push(here);
+        }
+        drop(homes);
+        self.slots.push((home, slot));
+    }
+
+    /// Nothing at `home` listens any more: it is told no more.
+    fn forget_if_idle(&self, home: &Home) {
+        if !self.slots.iter().any(|(h, _)| h == home) {
+            lock(self.homes).retain(|(t, h)| !(*t == self.thread && h == home));
+        }
+    }
+}
+
+/// The thread ends: its callbacks go unrun.
+impl<T> Drop for Listeners<T> {
+    fn drop(&mut self) {
+        lock(self.homes).retain(|(t, _)| *t != self.thread);
+        watch_if_needed();
+    }
+}
+
+thread_local! {
+    static CHANGED: RefCell<Listeners<()>> = RefCell::new(Listeners::new(&CHANGED_HOMES));
+    static OUTPUT_LOST: RefCell<Listeners<String>> = RefCell::new(Listeners::new(&LOST_HOMES));
+}
+
+/// Call `cb` when the chosen output (see [`set_audio_output`]) goes away,
+/// whichever thread chose it. It gets the lost device's id; by then
+/// [`audio_output`] is `None`, and remote audio that was playing has moved to
+/// the default output (if the default opens). A device chosen but not playing
+/// yet just stops being chosen: the next remote audio plays on the default.
 ///
-/// Callbacks are kept until the component that registered them unmounts
-/// (one registered outside a component, for the life of the process).
+/// `cb` runs on the thread that registered it. Callbacks are kept until the
+/// component that registered them unmounts (one registered outside a
+/// component, for the life of its thread).
 pub fn on_audio_output_lost(cb: impl FnMut(String) + 'static) {
     let slot = Slot::new(Box::new(cb));
-    OUTPUT_LOST.with(|l| l.borrow_mut().push(slot));
+    OUTPUT_LOST.with(|l| l.borrow_mut().add(slot));
 }
 
 /// Call `cb` when a microphone, camera or audio output is plugged in or
@@ -108,58 +166,84 @@ pub fn on_audio_output_lost(cb: impl FnMut(String) + 'static) {
 ///
 /// Desktop has no device notification that covers every system, so rinch
 /// lists the devices every 2 seconds while anything listens (or an output
-/// is chosen). Listing opens no device. Callbacks are kept until the
-/// component that registered them unmounts.
+/// is chosen). Listing opens no device. `cb` runs on the thread that
+/// registered it, and is kept until the component that registered it unmounts
+/// or its thread ends.
 pub fn on_devices_changed(mut cb: impl FnMut() + 'static) {
     let slot = Slot::new(Box::new(move |()| cb()));
-    CHANGED.with(|l| l.borrow_mut().push(slot));
+    CHANGED.with(|l| l.borrow_mut().add(slot));
     backend::watch_devices(true);
 }
 
-/// Run every slot in `list` with `arg`, dropping those whose owner is
-/// gone. Slots registered while they run are kept. Returns how many are
-/// left.
+/// Run this thread's callbacks in `list` that belong to `home` with `arg`,
+/// dropping those whose owner is gone. Callbacks registered while they run are
+/// kept.
 fn run_all<T: Clone + 'static>(
-    list: &'static std::thread::LocalKey<RefCell<Vec<Slot<T>>>>,
+    list: &'static std::thread::LocalKey<RefCell<Listeners<T>>>,
+    home: &Home,
     arg: T,
-) -> usize {
-    let taken: Vec<Slot<T>> = list.with(|l| std::mem::take(&mut *l.borrow_mut()));
-    let kept: Vec<Slot<T>> = taken
+) {
+    let taken: Vec<_> = list.with(|l| {
+        let slots = &mut l.borrow_mut().slots;
+        slots.extract_if(.., |(h, _)| h == home).collect()
+    });
+    let kept: Vec<_> = taken
         .into_iter()
-        .filter_map(|s| registry::run_slot(s, arg.clone()))
+        .filter_map(|(h, s)| Some((h, registry::run_slot(s, arg.clone())?)))
         .collect();
     list.with(|l| {
         let mut l = l.borrow_mut();
-        let added = std::mem::replace(&mut *l, kept);
-        l.extend(added);
-        l.len()
-    })
+        l.slots.splice(0..0, kept);
+        l.forget_if_idle(home);
+    });
+    // Both ways: a handler that cleared the output may have stopped the
+    // watcher, and this may have been the last listener.
+    watch_if_needed();
 }
 
-/// The backend saw the device lists change (main thread).
-pub(crate) fn devices_changed() {
-    if run_all(&CHANGED, ()) > 0 {
-        // A handler that cleared the output ran while the list was taken
-        // out, and may have stopped the watcher: its listeners still need it.
-        backend::watch_devices(true);
-    } else {
-        stop_watching_if_idle();
+/// Send `f` to every place in `homes`: on the web, the one thread there is, it
+/// runs now.
+fn tell(homes: &'static Homes, f: impl Fn(&Home) + Clone + Send + 'static) {
+    let homes: Vec<Home> = lock(homes).iter().map(|(_, h)| h.clone()).collect();
+    for home in homes {
+        #[cfg(target_arch = "wasm32")]
+        f(&home);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let (f, here) = (f.clone(), home.clone());
+            home.run(move || f(&here));
+        }
     }
 }
 
-/// Stop the watcher when nothing needs it: no listener and no chosen
-/// output. (A listener whose owner unmounted is found at the next change.)
-fn stop_watching_if_idle() {
-    let listeners = CHANGED.with(|l| !l.borrow().is_empty());
-    if !listeners && backend::audio_output().is_none() {
-        backend::watch_devices(false);
-    }
+/// The backend saw the device lists change (any thread).
+pub(crate) fn tell_devices_changed() {
+    tell(&CHANGED_HOMES, |home| run_all(&CHANGED, home, ()));
 }
 
-/// The chosen output `id` went away and playback moved to the default
-/// (main thread).
-pub(crate) fn output_lost(id: String) {
+/// Run the watcher while something needs it: a listener on any thread, or a
+/// chosen output. (A listener whose owner unmounted is found at the next
+/// change.)
+fn watch_if_needed() {
+    // Held until the watcher is told, so two threads' answers cannot cross.
+    let homes = lock(&CHANGED_HOMES);
+    backend::watch_devices(!homes.is_empty() || backend::audio_output().is_some());
+}
+
+/// The chosen output `id` went away and playback moved to the default (any
+/// thread).
+pub(crate) fn tell_output_lost(id: String) {
     tracing::info!("audio output {id:?} went away; remote audio plays on the default");
-    run_all(&OUTPUT_LOST, id);
-    stop_watching_if_idle();
+    tell(&LOST_HOMES, move |home| {
+        run_all(&OUTPUT_LOST, home, id.clone())
+    });
+    watch_if_needed();
+}
+
+/// Test hook: no thread listens (an earlier test's thread may not have ended
+/// yet).
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn forget_listeners() {
+    lock(&CHANGED_HOMES).clear();
+    lock(&LOST_HOMES).clear();
 }

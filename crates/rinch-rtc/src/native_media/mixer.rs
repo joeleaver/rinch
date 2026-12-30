@@ -22,7 +22,7 @@ const DRIFT_TARGET: usize = 48 * 80 * 2;
 pub(super) enum Output {
     /// Nothing opened yet.
     None,
-    /// A device, opened on the main thread.
+    /// A device, opened (or being opened) on the output's own thread.
     Device,
     /// The device could not be opened: decode on, play nothing.
     Failed,
@@ -72,9 +72,9 @@ pub(crate) fn mixer_push(peer: u64, key: u64, sink: &Arc<RemoteSink>, pcm: &[f32
         }
     });
     if open {
-        // Open the device on the main thread; failure (no device, as on a
-        // CI runner) is said once and leaves decoding running.
-        rinch_core::dispatch_main_callback(Box::new(move || super::output::open_output(peer)));
+        // Failure (no device, as on a CI runner) is said once and leaves
+        // decoding running.
+        super::output::open_output(peer);
     }
 }
 

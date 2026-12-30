@@ -367,6 +367,21 @@ impl ComputedStyle {
             && (!inline_level || self.same_inline_background_inputs(other))
             && (!inline_level || self.same_relative_offset_inputs(other))
             && self.same_atomic_line_margins(other)
+            && self.same_atomic_relative(other)
+    }
+
+    /// Whether an atomic inline is `position: relative` before and after, or
+    /// neither (#3956): a relative one records an `InlineRelativeSpan` with
+    /// its line, as a relative inline element does, so a change rebuilds the
+    /// lines. Its insets are Taffy properties, whose change runs a layout
+    /// that keeps the lines and resolves the offset on them again. (A
+    /// replaced element at `display: inline` is compared by
+    /// [`Self::same_relative_offset_inputs`].)
+    fn same_atomic_relative(&self, other: &ComputedStyle) -> bool {
+        use super::values::{DisplayValue as D, PositionValue::Relative};
+        let atomic = |d| matches!(d, D::InlineBlock | D::InlineFlex | D::InlineGrid);
+        !(atomic(self.display) || atomic(other.display))
+            || (self.position == Relative) == (other.position == Relative)
     }
 
     /// Whether a `display: inline` element's `position` is the same (#1425,

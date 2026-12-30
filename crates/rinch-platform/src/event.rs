@@ -185,6 +185,25 @@ pub enum PlatformEvent {
         logical_key: Option<String>,
         modifiers: Modifiers,
     },
+    /// A [`KeyDown`](Self::KeyDown) or [`KeyUp`](Self::KeyUp) with the name of
+    /// its physical key, spelled as a browser spells [`KeyboardEvent.code`]
+    /// (#3876). Built with [`with_code`](Self::with_code).
+    ///
+    /// [`KeyCode`] holds the keys rinch acts on; every other key is
+    /// [`KeyCode::Other`], and the numpad's Enter is `Enter`. The name tells
+    /// them all apart, so an app can track a held key by it: `","` pressed and
+    /// `"<"` released are both `"Comma"`. It is what
+    /// `KeyEventData::code`, `SurfaceKeyData::code` and a raw key's `code`
+    /// report; a bare event reports [`KeyCode::code_name`].
+    ///
+    /// [`KeyboardEvent.code`]: https://w3c.github.io/uievents-code/
+    KeyWithCode {
+        /// The `KeyDown` or `KeyUp`.
+        event: Box<PlatformEvent>,
+        /// The W3C code name (`"Comma"`, `"NumpadEnter"`, `"MetaLeft"`), or
+        /// `""` for a key the platform cannot identify, as in a browser.
+        code: String,
+    },
     /// Modifier keys changed.
     ModifiersChanged(Modifiers),
     /// The window gained (`true`) or lost (`false`) **OS** focus.
@@ -241,6 +260,52 @@ pub enum PlatformEvent {
     /// the event loop. A native embed host forwards its own (winit's device
     /// event, SDL's relative motion); nothing else produces it.
     PointerMotion { dx: f64, dy: f64 },
+}
+
+impl PlatformEvent {
+    /// This key event with the W3C `KeyboardEvent.code` name of its physical
+    /// key ([`KeyWithCode`](Self::KeyWithCode)). A name it already had is
+    /// replaced, and an event that is no key is returned as it is.
+    ///
+    /// ```
+    /// use rinch_platform::{KeyCode, KeyRepeat, Modifiers, PlatformEvent};
+    ///
+    /// let press = PlatformEvent::KeyDown {
+    ///     key: KeyCode::Other,
+    ///     logical_key: Some(",".into()),
+    ///     text: Some(",".into()),
+    ///     modifiers: Modifiers::default(),
+    ///     repeat: KeyRepeat::Fresh,
+    /// }
+    /// .with_code("Comma");
+    /// assert!(matches!(press.without_code(), PlatformEvent::KeyDown { .. }));
+    /// ```
+    pub fn with_code(self, code: impl Into<String>) -> Self {
+        match self.split_code().0 {
+            event @ (Self::KeyDown { .. } | Self::KeyUp { .. }) => Self::KeyWithCode {
+                event: Box::new(event),
+                code: code.into(),
+            },
+            event => event,
+        }
+    }
+
+    /// The event itself: what a [`KeyWithCode`](Self::KeyWithCode) wraps, or
+    /// `self`. Match on this to recognise a key whether or not it is named.
+    pub fn without_code(&self) -> &Self {
+        match self {
+            Self::KeyWithCode { event, .. } => event.without_code(),
+            event => event,
+        }
+    }
+
+    /// The event itself and the name [`with_code`](Self::with_code) gave it.
+    pub fn split_code(self) -> (Self, Option<String>) {
+        match self {
+            Self::KeyWithCode { event, code } => (event.split_code().0, Some(code)),
+            event => (event, None),
+        }
+    }
 }
 
 /// A platform-agnostic IME (input method editor) composition event.

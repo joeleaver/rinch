@@ -342,9 +342,12 @@ impl RinchDocument {
         };
         // A transition that goes on where nothing changed is not among the
         // `transitioning` above, and the style assigned beside samples is not
-        // the one compared: its lengths are at the animated `font-size`.
-        if sampled
-            && let Some(running) = self.tree.animations.active_transitions.get(&node_id)
+        // the one compared: its lengths are at the animated `font-size`. Nor
+        // is one that an animation hid until this cascade, behind its own
+        // samples or an `!important` value (#3958): the style compared says
+        // nothing of it. `sync_animations` hides it again if one still does.
+        if let Some(running) = self.tree.animations.active_transitions.get(&node_id)
+            && (sampled || self.tree.animations.has_animation(node_id))
             && Self::is_rendered_for_transition(
                 &self.tree,
                 node_id,
@@ -356,6 +359,58 @@ impl RinchDocument {
             apply_running(running, current_time_ms, &mut assigned_style);
         }
         self.assign_shared_style(node_id, assigned_style);
+    }
+
+    /// Send `node_id`'s running transitions that no animation hides any more
+    /// to its own values in `new_style`. Answers whether one cancelled here
+    /// changes how text is measured.
+    ///
+    /// A change of the own value under an animation retargets nothing: the
+    /// animation decides the value before and after it (#2059). Once this
+    /// cascade has taken the animation away, or back into its delay, the
+    /// transition shows, still on its way to the value given up, and it
+    /// would end there for good (#3958). css-transitions-1 §3 item 4 asks
+    /// about its end value now; Chrome 159 at the element's next style change.
+    pub(super) fn retarget_uncovered(
+        &mut self,
+        node_id: RawNodeId,
+        new_style: &ComputedStyle,
+        current_time_ms: f64,
+    ) -> bool {
+        let animations = &mut self.tree.animations;
+        let Some(running) = animations.active_transitions.get_mut(&node_id) else {
+            return false;
+        };
+        let mut changes = Vec::new();
+        add_retargeted(running, new_style, &mut changes);
+        if let Some(anims) = animations.active_animations.get(&node_id) {
+            changes.retain(|c| {
+                !anims.iter().any(|a| {
+                    a.animates(c.property)
+                        && matches!(
+                            a.values_at(current_time_ms),
+                            crate::animation::AnimationResult::Values(_)
+                        )
+                })
+            });
+        }
+        if changes.is_empty() {
+            return false;
+        }
+        let specs = self.tree.nodes[node_id].transition_specs();
+        let goes_on = start_transitions(running, specs, &changes, current_time_ms);
+        if running.is_empty() {
+            animations.active_transitions.remove(&node_id);
+        }
+        let cancelled: Vec<TransitionProperty> = changes
+            .iter()
+            .map(|c| c.property)
+            .filter(|p| !goes_on.contains(p))
+            .collect();
+        if !cancelled.is_empty() {
+            self.show_own_values(node_id, &cancelled);
+        }
+        cancelled.iter().any(|p| p.changes_text_measure())
     }
 
     /// The before-change style (css-transitions-1 §3) of a node cascaded with

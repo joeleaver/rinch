@@ -37,6 +37,22 @@ impl LayoutTree {
         Ok(())
     }
 
+    /// The nodes whose left or top padding or border may have changed since
+    /// the last call: a style written here, a box made or removed, or
+    /// [`Self::note_moved_origin`].
+    pub(crate) fn take_moved_origins(&mut self) -> rustc_hash::FxHashSet<crate::node::RawNodeId> {
+        std::mem::take(&mut self.boxes.moved_origins)
+            .into_iter()
+            .collect()
+    }
+
+    /// Note that `node`'s computed left or top padding or border changed with
+    /// no style written: a cell's `vertical-align` shift is in its computed
+    /// padding alone (`table_layout::vertical_align`).
+    pub(crate) fn note_moved_origin(&mut self, node: crate::node::RawNodeId) {
+        self.boxes.moved_origins.push(node);
+    }
+
     /// The overrides box `node` holds, if it holds any.
     pub fn style_overrides(&self, node: taffy::NodeId) -> Option<&StyleOverrides> {
         let id = self.box_of(node)?;

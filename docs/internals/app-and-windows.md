@@ -1811,8 +1811,12 @@ winit cannot make at creation is created hidden, adjusted, and then shown:
   `DragResizeWindow` (`data-drag-window`, `resize_inset`,
   `start_window_drag` / `start_window_resize`) start a `layer_shell::Gesture`
   that the shell's `PointerMoved` intercept follows (consuming the moves) and
-  any press or release ends, and that starts only while the primary button is
-  held (so does a `start_window_*` call on any window); the fork commits a
+  that starts only while the primary button is held (so does a
+  `start_window_*` call on any window). It belongs to the pointer whose press
+  asked for it (`Gesture::pointer`, #3951): only that pointer's moves drive
+  it, and only its press, its release or its being taken away ends it; the
+  events of other pointers go to the page, and none of them takes the gesture
+  over while the first is down (pinned in `rinch_runtime::touch_cancel_tests`); the fork commits a
   margin change at once and sends only requests the bound layer-shell version
   has. **A move is confirmed in the event stream** (PR #1597): after a
   margin commit the fork sends a `wl_display.sync` and, when its callback is
@@ -3466,8 +3470,8 @@ about it.
      to the renderer's pool once read, so later frames reuse it (#3299,
      joeleaver/vello-fork#23). One dropped unread, pushed out of the queue or
      failed to map, is freed.
-   - `RinchOverlayRenderer::check_frames` sets `fed` to 0, which repaints the
-     slices. `render` calls it, which is enough for a host rendering every
+   - `RinchOverlayRenderer::check_frames` sets `fed` to 0 and tells its
+     `UiTextureState`, so the next frame is full. `render` calls it, which is enough for a host rendering every
      frame; an event-driven host calls it itself (`game-engine.md`). Android's
      loop asks for a redraw and has a timed wake as the
      desktop does.

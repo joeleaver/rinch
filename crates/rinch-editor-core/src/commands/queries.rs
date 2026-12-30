@@ -35,9 +35,52 @@ pub fn range_has_mark(doc: &Node, from: usize, to: usize, mark_type: &MarkType) 
     found
 }
 
+/// Whether `mark_type` can be **added** to the selection (PM's `markApplies`):
+/// some node with inline content that a range touches (the document itself, or a
+/// selected cell, included), or the cursor's own, allows it. Removing asks
+/// [`is_mark_active`] instead: a mark that is there can always go.
+pub(super) fn mark_applies(state: &EditorState, mark_type: &MarkType) -> bool {
+    let allows = |n: &Node| {
+        let typ = n.node_type();
+        typ.has_inline_content() && typ.allows_mark_type(mark_type)
+    };
+    if state.selection.is_empty() {
+        return state
+            .doc
+            .resolve(state.selection.head())
+            .is_ok_and(|r| allows(r.parent()));
+    }
+    // `nodes_between` visits only what is inside `node`, so ask `node` first.
+    let any_in = |node: &Node, from: usize, to: usize| {
+        let mut found = allows(node);
+        if found {
+            return true;
+        }
+        node.nodes_between(from, to, &mut |n, _pos, _parent| {
+            found |= allows(n);
+            !found
+        });
+        found
+    };
+    // A cell selection reads each cell as its own node, as `ranges_have_mark`
+    // does.
+    if let crate::selection::Selection::Cell(c) = &state.selection {
+        return crate::tables::selected_cells(&state.doc, c.anchor_cell.0, c.head_cell.0)
+            .iter()
+            .any(|(_, cell)| any_in(cell, 0, cell.content_size()));
+    }
+    sel_ranges(state)
+        .into_iter()
+        .any(|(from, to)| any_in(&state.doc, from, to))
+}
+
 /// Whether `mark_type` is active for the current selection — for a collapsed cursor,
 /// whether it is in the stored/inherited marks; for a range, whether the range has
-/// the mark. Drives a toolbar button's "on" state.
+/// the mark. Drives a toolbar button's "on" state, and whether a toggle removes.
+///
+/// Where the block does not allow the mark (a code block), only a mark the text
+/// at the cursor really has is active (an older document may hold one): a stored
+/// one would never be typed there.
 pub fn is_mark_active(state: &EditorState, mark_type: &MarkType) -> bool {
     let sel = &state.selection;
     if sel.is_empty() {
@@ -45,7 +88,8 @@ pub fn is_mark_active(state: &EditorState, mark_type: &MarkType) -> bool {
             .stored_marks
             .clone()
             .unwrap_or_else(|| marks_at(state, sel.from().0));
-        marks.iter().any(|m| &m.typ == mark_type)
+        let has = |marks: &[Mark]| marks.iter().any(|m| &m.typ == mark_type);
+        has(&marks) && (mark_applies(state, mark_type) || has(&marks_at(state, sel.from().0)))
     } else {
         ranges_have_mark(state, mark_type)
     }

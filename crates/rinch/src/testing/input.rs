@@ -216,12 +216,9 @@ impl TestApp {
 
     /// Release the key `key` names (see [`Self::key_down`]).
     pub fn key_up(&mut self, key: &str) {
-        let code = keyname_to_keycode(key).unwrap_or_else(|| panic!("unknown key name {key:?}"));
-        self.send(PlatformEvent::KeyUp {
-            key: code,
-            logical_key: named_logical_key(key, self.modifiers.shift),
-            modifiers: self.modifiers,
-        });
+        let release =
+            named_key_up(key, self.modifiers).unwrap_or_else(|| panic!("unknown key name {key:?}"));
+        self.send(release);
     }
 
     /// A keystroke: [`Self::key_down`] then [`Self::key_up`].

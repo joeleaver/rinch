@@ -56,7 +56,7 @@ fn raw_key(event: &winit::event::KeyEvent, mods: Modifiers) -> Option<KeyInput> 
         unmodified,
     );
     Some(KeyInput {
-        code: format!("{code:?}"),
+        code: RinchRuntime::code_name(code),
         key: raw_host::key_str(RinchRuntime::translate_key(code), text, logical.as_deref()),
         text: raw_host::typed_text(text),
         pressed,

@@ -30,10 +30,11 @@ impl RinchApp {
     /// below both of its consumers: this focus machinery and CSS
     /// `:disabled`/`:enabled` matching (issue #429). Two hand-rolled copies is
     /// how a control comes to refuse input while still *styling* itself as
-    /// enabled. Note CSS is deliberately **narrower** — it applies this rule
-    /// only to the elements HTML lets be disabled, while focus applies it to
-    /// any node, since rinch lets any `tabindex` node opt out of the Tab
-    /// order.
+    /// enabled. HTML `disabled` counts only on the elements HTML lets be
+    /// disabled (`<div disabled>` is enabled, as in Chrome, #3874); rinch's
+    /// `data-disabled` counts on any node, since rinch lets any `tabindex`
+    /// node opt out of the Tab order, and CSS `:disabled` is the narrower
+    /// one there, matching form controls only.
     pub(crate) fn node_is_disabled(node: &rinch_dom::Node) -> bool {
         rinch_dom::node_is_disabled(node)
     }
@@ -185,7 +186,7 @@ impl RinchApp {
     ///    focusable test on the same node, so a `tabindex` toolbar button can
     ///    carry it, and it is checked all the way to the root, so a whole
     ///    toolbar can carry it once instead of every button in it.
-    /// 2. **A text field or a `<select>`** ([`Self::node_takes_text_focus`])
+    /// 2. **A text field or an enabled `<select>`** ([`Self::node_takes_text_focus`])
     ///    ⇒ [`PressFocus::Release`]. A text `<input>` inside a focusable
     ///    wrapper belongs to the text engine, which claims it on the click
     ///    path; announcing a gain-then-loss on the wrapper for a press that
@@ -223,7 +224,11 @@ impl RinchApp {
             // carries (`node_takes_text_focus`, #3714), so nothing on the
             // click path claims it: it is a generic focusable, and a press
             // focuses it as Chrome's does (#3730).
-            if node.tag() == Some("select") || Self::node_takes_text_focus(node) {
+            // A disabled `<select>` opens no popup and claims nothing, so the
+            // walk goes on past it, as past a disabled `<button>`.
+            if (node.tag() == Some("select") && !Self::node_is_disabled_in_tree(tree, nid))
+                || Self::node_takes_text_focus(node)
+            {
                 return PressFocus::Release;
             }
             // `node_is_disabled_in_tree`, **not** `node_is_disabled`: a control

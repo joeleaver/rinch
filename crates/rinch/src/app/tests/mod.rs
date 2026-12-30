@@ -32,6 +32,8 @@ mod background_blend_damage_2221_tests;
 #[cfg(software_shell)]
 mod background_tile_phase_tests;
 mod bare_text_field_2585_tests;
+#[cfg(feature = "gpu-renderer")]
+mod base_fallback_3929_tests;
 mod batched_handler_focus_tests;
 mod blink_and_click_focus_tests;
 #[cfg(any(feature = "gpu-renderer", feature = "android-gpu", feature = "embed"))]
@@ -360,8 +362,14 @@ mod popover_select_2149_tests;
 mod popover_widen_3743_tests;
 mod popup_backdrop_hit_tests;
 mod range_pointer_3730_tests;
+#[cfg(feature = "windowing")]
+mod rebuilt_draggable_tests;
 #[cfg(all(software_shell, feature = "windowing"))]
 mod rehover_2766_tests;
+#[cfg(feature = "windowing")]
+mod release_click_target_tests;
+#[cfg(feature = "windowing")]
+mod release_focus_tests;
 #[cfg(feature = "windowing")]
 mod render_surface_pacing_1768_tests;
 #[cfg(software_shell)]
@@ -458,6 +466,8 @@ mod surface_bind_element_2219_tests;
 mod surface_key_fallthrough_tests;
 #[cfg(feature = "windowing")]
 mod surface_pointer_tests;
+#[cfg(feature = "windowing")]
+mod surface_release_3951_tests;
 mod tab_focus_tests;
 mod tab_order_tests;
 mod text_action_word_tests;

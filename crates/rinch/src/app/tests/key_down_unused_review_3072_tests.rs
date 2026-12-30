@@ -11,7 +11,7 @@
 //! Each "used" case is paired with an "unused" one, so a flag stuck at either
 //! answer fails one of the pair.
 
-use super::key_down_unused_3062_tests::{VP, mount, press};
+use super::key_down_unused_3062_tests::{VP, mount, press, press_with};
 use super::*;
 use rinch_macros::rsx;
 use std::cell::Cell;
@@ -157,31 +157,161 @@ fn an_arrow_that_scrolls_is_used() {
     assert!(!press(&mut app, KeyCode::ArrowDown, None), "scrolled");
 }
 
-/// Enter activates a focused button once per physical press (#228): the
-/// fresh press is used, an auto-repeat does nothing and is unused.
+/// Enter and Space on a focused node are used when they click something
+/// (#3075): a button's handler, or one above it, runs. A node with nothing to
+/// click, and a disabled button inside a card that has a handler, leave them.
+///
+/// A handler runs once per physical press (#228), but the auto-repeats of a
+/// press rinch used are its too, until the release, even once the handler has
+/// moved the focus away: a host must not give its game that Enter.
 #[test]
-fn a_repeated_enter_on_a_focused_node_is_unused() {
-    let clicks = Rc::new(Cell::new(0));
-    let clicks_in = clicks.clone();
-    let slot: Rc<RefCell<Option<NodeHandle>>> = Rc::new(RefCell::new(None));
-    let slot_in = slot.clone();
-    let mut app = mount_app(move |__scope: &mut RenderScope| {
-        let clicks_in = clicks_in.clone();
-        let root = rsx! {
-            div {
-                button { onclick: move || clicks_in.set(clicks_in.get() + 1), "go" }
-            }
-        };
-        *slot_in.borrow_mut() = Some(root.children()[0].clone());
+fn enter_and_space_on_a_focused_node_are_used_only_when_they_click() {
+    for (id, clicks_something) in [
+        ("button", true),
+        ("in-card", true),
+        ("inert", false),
+        ("bare-button", false),
+    ] {
+        for key in [KeyCode::Enter, KeyCode::Space] {
+            let clicks = Rc::new(Cell::new(0));
+            let clicks_in = clicks.clone();
+            let slot: Rc<RefCell<Vec<NodeHandle>>> = Rc::default();
+            let slot_in = slot.clone();
+            let mut app = mount_app(move |__scope: &mut RenderScope| {
+                let (one, two) = (clicks_in.clone(), clicks_in.clone());
+                let root = rsx! {
+                    div {
+                        button { id: "button", onclick: move || one.set(one.get() + 1), "go" }
+                        div { id: "inert", tabindex: "0", "nothing" }
+                        button { id: "bare-button", "nothing" }
+                        div { onclick: move || two.set(two.get() + 1),
+                            div { id: "in-card", tabindex: "0", "card" }
+                        }
+                    }
+                };
+                let children = root.children();
+                *slot_in.borrow_mut() = vec![
+                    children[0].clone(),
+                    children[1].clone(),
+                    children[2].clone(),
+                    children[3].children()[0].clone(),
+                ];
+                root
+            });
+            let node = slot
+                .borrow()
+                .iter()
+                .find(|n| n.get_attribute("id").as_deref() == Some(id))
+                .cloned()
+                .expect("the node");
+            focus(&mut app, &node);
+            assert!(matches!(app.focus_target, FocusTarget::Node(_)), "{id}");
+            let case = format!("{key:?} on {id}");
+            let unused = press_repeat(&mut app, key, KeyRepeat::Fresh);
+            assert_eq!(unused, !clicks_something, "{case}");
+            assert_eq!(clicks.get(), i32::from(clicks_something), "{case}");
+            app.set_focus_target(FocusTarget::None);
+            let unused = press_repeat(&mut app, key, KeyRepeat::Repeat);
+            assert_eq!(unused, !clicks_something, "{case}, repeated");
+            assert_eq!(clicks.get(), i32::from(clicks_something), "{case}");
+            // The next press is judged afresh, its release seen or not.
+            assert!(press_repeat(&mut app, key, KeyRepeat::Fresh), "{case}");
+            assert!(press_repeat(&mut app, key, KeyRepeat::Repeat), "{case}");
+        }
+    }
+}
+
+/// The clipboard, select-all and undo chords (#3075). A focused field owns
+/// them. With none, Chrome 159's copy, cut and paste with nothing selected do
+/// nothing, and rinch's do too: unused, except copy and select-all where there
+/// is selected read-only text.
+#[test]
+fn a_chord_is_used_by_a_field_or_by_selected_text() {
+    let ctrl = Modifiers {
+        ctrl: true,
+        meta: cfg!(target_os = "macos"),
+        ..Modifiers::default()
+    };
+    let chords = [
+        KeyCode::KeyA,
+        KeyCode::KeyC,
+        KeyCode::KeyX,
+        KeyCode::KeyV,
+        KeyCode::KeyZ,
+        KeyCode::KeyY,
+    ];
+    #[cfg(feature = "clipboard")]
+    let _clipboard = super::text_context_menu_tests::clipboard_lock();
+    let mut f = mount();
+    f.app.text_keymap = TextKeymap::Standard;
+    for key in chords {
+        assert!(press_with(&mut f.app, key, None, ctrl), "{key:?}: no field");
+    }
+    f.focus_input();
+    for key in chords {
+        assert!(
+            !press_with(&mut f.app, key, None, ctrl),
+            "{key:?}: the empty field's"
+        );
+    }
+
+    use super::text_selection_across_tests as selection;
+    let mut app = selection::mount(
+        selection::THREE,
+        "user-select: text; font: 16px/20px sans-serif; width: 600px",
+    );
+    app.text_keymap = TextKeymap::Standard;
+    let (from, to) = (selection::at(&app, "a", 0.0), selection::at(&app, "b", 0.5));
+    selection::press(&mut app, from);
+    selection::drag(&mut app, to);
+    selection::release(&mut app, to);
+    assert!(app.text_selection_text().is_some());
+    for key in chords {
+        let copied = key == KeyCode::KeyC && cfg!(feature = "clipboard");
+        let used = key == KeyCode::KeyA || copied;
+        assert_eq!(!press_with(&mut app, key, None, ctrl), used, "{key:?}");
+    }
+}
+
+/// Tab in an open `trap_focus` overlay with nothing to focus goes nowhere, but
+/// the overlay kept it (#3075); the same document without the trap has no use
+/// for it (`keys_with_nothing_to_act_on_are_unused`).
+#[test]
+fn tab_in_an_empty_focus_trap_is_used() {
+    let mut app = mount_app(|scope: &mut RenderScope| {
+        let root = scope.create_element("div");
+        root.set_attribute("data-trap-focus", "true");
+        root.set_attribute("style", "width: 100px; height: 100px");
         root
     });
-    let button = slot.borrow_mut().take().expect("button");
-    focus(&mut app, &button);
-    assert!(matches!(app.focus_target, FocusTarget::Node(_)));
-    assert!(!press_repeat(&mut app, KeyCode::Enter, KeyRepeat::Fresh));
-    assert_eq!(clicks.get(), 1);
-    assert!(press_repeat(&mut app, KeyCode::Enter, KeyRepeat::Repeat));
-    assert_eq!(clicks.get(), 1, "the repeat did not click");
+    assert!(!press(&mut app, KeyCode::Tab, None));
+    assert_eq!(app.focus_target, FocusTarget::None);
+}
+
+/// Enter in a `<textarea>` breaks the line; a read-only one refuses it, and
+/// has no use for the key (#3075).
+#[test]
+fn enter_in_a_textarea_is_used_unless_it_is_read_only() {
+    for read_only in [false, true] {
+        let slot: Rc<RefCell<Option<NodeHandle>>> = Rc::default();
+        let slot_in = slot.clone();
+        let mut app = mount_app(move |scope: &mut RenderScope| {
+            let root = scope.create_element("div");
+            let area = scope.create_element("textarea");
+            if read_only {
+                area.set_attribute("readonly", "");
+            }
+            root.append_child(&area);
+            *slot_in.borrow_mut() = Some(area);
+            root
+        });
+        let area = slot.borrow_mut().take().expect("textarea");
+        focus(&mut app, &area);
+        assert!(matches!(app.focus_target, FocusTarget::Input(_)));
+        assert_eq!(press(&mut app, KeyCode::Enter, None), read_only);
+        let breaks = app.focused_input_value.matches('\n').count();
+        assert_eq!(breaks, usize::from(!read_only));
+    }
 }
 
 // ── The arbiter's arms ───────────────────────────────────────────────
@@ -272,4 +402,32 @@ fn a_surface_uses_a_key_only_by_claiming_it() {
     surface.set_key_handler(|k| k.code == "Escape");
     assert!(!press(&mut app, KeyCode::Escape, None), "claimed");
     assert_eq!(heard.get(), 2);
+}
+
+/// A read-only editor lets Tab go (#833): used when it moves the focus, unused
+/// with nowhere to go (#3075). An editable one's Tab, with no list to nest and
+/// nothing else to focus, is the same.
+#[test]
+#[cfg(feature = "windowing")]
+fn tab_in_a_read_only_editor_is_used_only_when_it_moves_the_focus() {
+    for with_button in [true, false] {
+        let handle = crate::editor::create_editor();
+        assert!(handle.load_html("<p>hello</p>"));
+        let handle_in = handle.clone();
+        let mut app = mount_app(move |scope: &mut RenderScope| {
+            let root = scope.create_element("div");
+            root.append_child(&handle_in.mount(scope));
+            if with_button {
+                let button = scope.create_element("button");
+                button.set_attribute("style", "width: 80px; height: 24px");
+                root.append_child(&button);
+            }
+            root
+        });
+        handle.focus();
+        app.handle_event(PlatformEvent::AboutToWait, VP, 1.0);
+        handle.set_read_only(true);
+        assert!(matches!(app.focus_target, FocusTarget::Editor(_)));
+        assert_eq!(!press(&mut app, KeyCode::Tab, None), with_button);
+    }
 }

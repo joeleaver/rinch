@@ -45,6 +45,26 @@ fn a_disabled_fieldset_disables_its_controls_not_itself() {
     assert!(!h.node("#i").data().supports_action(Action::Focus));
 }
 
+/// HTML `disabled` on an element that cannot be disabled does nothing
+/// (#3874): measured in Chrome 159, whose tree marks none of these disabled
+/// and focuses each. rinch's own `data-disabled` still disables a `<div>`.
+#[test]
+fn disabled_off_a_form_control_disables_nothing() {
+    let h = Harness::new(
+        r##"<div id="d" disabled tabindex="0">d</div>
+           <span id="s" disabled tabindex="0">s</span>
+           <a id="a" href="#" disabled>a</a>
+           <x-el id="x" disabled tabindex="0">x</x-el>
+           <div id="dd" data-disabled tabindex="0">dd</div>"##,
+    );
+    for sel in ["#d", "#s", "#a", "#x"] {
+        assert!(!disabled(&h, sel), "{sel}");
+        assert!(h.node(sel).data().supports_action(Action::Focus), "{sel}");
+    }
+    assert!(disabled(&h, "#dd"));
+    assert!(!h.node("#dd").data().supports_action(Action::Focus));
+}
+
 #[test]
 fn aria_disabled_disables_the_focusable_elements_inside_it() {
     let h = Harness::new(
@@ -130,6 +150,7 @@ fn a_click_is_live_where_the_tree_offers_it() {
              <fieldset disabled><span id="fs">Body</span><button id="fb"><span id="fbs">x</span></button></fieldset>
              <div aria-disabled="true"><span id="as">Aria</span></div>
              <button id="b" aria-disabled="true">x</button>
+             <button disabled><a id="l" href="/x">x</a><b data-rid="7" id="h"><i id="hi">x</i></b></button>
            </div>"#,
     );
     let tree = &h.doc.tree;
@@ -139,6 +160,9 @@ fn a_click_is_live_where_the_tree_offers_it() {
         ("#fb", false),
         ("#fbs", false),
         ("#b", false),
+        ("#l", false),
+        ("#h", true),
+        ("#hi", true),
     ] {
         assert_eq!(
             rinch_a11y::click_is_live(tree, h.by_selector(sel)),

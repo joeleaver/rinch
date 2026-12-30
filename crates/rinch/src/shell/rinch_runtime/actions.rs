@@ -183,7 +183,29 @@ impl ShellWindow {
             && self.pending_pointer_move.is_none()
         {
             self.pending_pointer_move = Some(held);
+            self.note_mouse_pos(held);
         }
+    }
+
+    /// A move of `pointer` to `(x, y)` is on its way to the app.
+    fn note_mouse_pos(&mut self, (x, y, pointer): (f32, f32, SurfacePointer)) {
+        if pointer.kind == SurfacePointerKind::Mouse {
+            self.mouse_pos = Some((x, y));
+        }
+    }
+
+    /// The position the app has, or is about to be handed: the last one of
+    /// any pointer.
+    pub(super) fn last_pointer_pos(&self) -> Option<(f32, f32)> {
+        self.pending_pointer_move
+            .map(|(x, y, _)| (x, y))
+            .or(self.app.cursor_pos)
+    }
+
+    /// Where a press or release of the mouse is judged: where the mouse was
+    /// last, whatever pointer has moved since (#3951).
+    pub(super) fn mouse_button_pos(&self) -> Option<(f32, f32)> {
+        self.mouse_pos.or_else(|| self.last_pointer_pos())
     }
 
     /// The motion [`RinchRuntime::flush_pointer_motion`] hands the app, taken.
@@ -228,7 +250,9 @@ impl RinchRuntime {
         {
             self.flush_pointer_move(role, event_loop);
         }
-        self.w(role).pending_pointer_move = Some((x, y, pointer));
+        let w = self.w(role);
+        w.pending_pointer_move = Some((x, y, pointer));
+        w.note_mouse_pos((x, y, pointer));
     }
 
     /// [`Self::dispatch_event`] for a move or motion held back since its

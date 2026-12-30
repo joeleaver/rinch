@@ -77,9 +77,9 @@ impl SoftwareSnapshot {
 #[cfg(any(feature = "gpu-renderer", feature = "android-gpu", feature = "embed"))]
 impl super::RinchApp {
     /// Note that a frame is being built for the GPU (`gpu_frame_kind`, and
-    /// `build_scene_with`, which an embedded `RinchContext` presents through
-    /// too), so the window presents GPU frames: a drag that starts now owes
-    /// its software ghost rather than painting it, and a drag's painted
+    /// `repaint_scene`, which an embedded `RinchContext::scene` paints
+    /// through), so the window presents GPU frames: a drag that starts now
+    /// owes its software ghost rather than painting it, and a drag's painted
     /// pixmap is dropped, owed again, as no GPU frame draws it (#3065).
     pub(super) fn note_gpu_frame(&mut self) {
         self.presents_gpu_frames = true;

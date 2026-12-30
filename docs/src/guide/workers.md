@@ -105,9 +105,12 @@ Three things differ on the desktop:
     handler or an `update()`. So a timer may borrow the context and call `update()`
     on it. It also means a handler that loops over `update()` without returning gets
     none of them: return, and drive the context from a `set_interval`.
-    A timer or task is one `batch`, so effects of what is written during such an
-    `update()` may run only when the timer returns: a `scene()` taken in the same
-    tick can be one tick behind.
+    An `update()` there does what it does in a loop of your own: effects have run
+    when it returns, and a `scene()` taken in the same tick shows them.
+    One difference: in a timer or a batch those effects run inside `update()`, so
+    if one of them borrows the context, `n.set(1); ctx.borrow_mut().update(&[])`
+    panics with `BorrowMutError`. Call `rinch_core::flush_pending_effects()` after
+    the writes and before the borrow.
   - `run_on_main_thread` keeps its closure on the worker: `rinch::run_on_main_thread`
     queues it for the next `update()`, `rinch_core::run_on_main_thread` runs it at
     once. What is sent to the thread by name (a `HostThread` taken there,
@@ -215,7 +218,9 @@ module**: no second build, no extra file. What that requires and implies:
 - A worker has no `window` and no document. What needs the page stays there: the
   DOM, message dialogs and file pickers, the clipboard, notifications, opening
   a URL, the color scheme, render surfaces, sound, camera, screen capture, video
-  and WebRTC. HTTP, storage, WebSockets, timers and tasks work in a worker.
+  and WebRTC. HTTP, storage, WebSockets, timers and tasks work in a worker. (On the
+  desktop, [`rinch-rtc`](./rtc.md#threads) peers made in a handler work too, and
+  their callbacks run between its messages.)
 - Storage is the page's own: `open_app_store` opens the same IndexedDB database
   on both, so each reads what the other saved ([Storage](./platform.md#storage)).
 - A relative URL given to `rinch_http` (`/api/projects`) is read against the

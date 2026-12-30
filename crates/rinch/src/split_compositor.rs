@@ -428,12 +428,13 @@ impl SplitCompositor {
         size: (u32, u32),
         draws: &[SurfaceDraw<'_>],
     ) {
-        self.composite_into(device, encoder, below, target, size, draws, false);
+        self.composite_into(device, encoder, below, target, size, draws, false, None);
     }
 
     /// [`Self::composite`], with `target` left in **straight** alpha, as
     /// Vello's own output is: the embed overlay's texture, which hosts blend
     /// straight (#1866).
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn composite_straight(
         &self,
         device: &Device,
@@ -442,8 +443,9 @@ impl SplitCompositor {
         target: &TextureView,
         size: (u32, u32),
         draws: &[SurfaceDraw<'_>],
+        only: Option<&[(u32, u32, u32, u32)]>,
     ) {
-        self.composite_into(device, encoder, below, target, size, draws, true);
+        self.composite_into(device, encoder, below, target, size, draws, true, only);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -456,6 +458,7 @@ impl SplitCompositor {
         size: (u32, u32),
         draws: &[SurfaceDraw<'_>],
         straight: bool,
+        only: Option<&[(u32, u32, u32, u32)]>,
     ) {
         let clamp = |(x, y, w, h): (u32, u32, u32, u32)| {
             let (x, y) = (x.min(size.0), y.min(size.1));
@@ -475,7 +478,10 @@ impl SplitCompositor {
                 view: target,
                 resolve_target: None,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    load: match only {
+                        None => wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        Some(_) => wgpu::LoadOp::Load,
+                    },
                     store: wgpu::StoreOp::Store,
                 },
                 depth_slice: None,
@@ -488,18 +494,27 @@ impl SplitCompositor {
         // Below, around the regions: each pixel is written once.
         pass.set_pipeline(&self.below);
         pass.set_bind_group(0, &groups[0], &[]);
-        for (x, y, w, h) in subtract((0, 0, size.0, size.1), &regions) {
-            pass.set_scissor_rect(x, y, w, h);
-            pass.draw(0..3, 0..1);
+        // Nothing is blended, so drawing under a scissor replaces the pixels
+        // there and needs no clear.
+        let whole = [(0, 0, size.0, size.1)];
+        let only = only.unwrap_or(&whole);
+        let draw = |pass: &mut wgpu::RenderPass<'_>, (x, y, w, h): (u32, u32, u32, u32)| {
+            for &(ox, oy, ow, oh) in only {
+                let (x0, y0) = (x.max(ox), y.max(oy));
+                let (x1, y1) = ((x + w).min(ox + ow), (y + h).min(oy + oh));
+                if x0 < x1 && y0 < y1 {
+                    pass.set_scissor_rect(x0, y0, x1 - x0, y1 - y0);
+                    pass.draw(0..3, 0..1);
+                }
+            }
+        };
+        for piece in subtract((0, 0, size.0, size.1), &regions) {
+            draw(&mut pass, piece);
         }
         pass.set_pipeline(&self.surface);
-        for (&(x, y, w, h), group) in regions.iter().zip(&groups[1..]) {
-            if w == 0 || h == 0 {
-                continue;
-            }
-            pass.set_scissor_rect(x, y, w, h);
+        for (&region, group) in regions.iter().zip(&groups[1..]) {
             pass.set_bind_group(0, group, &[]);
-            pass.draw(0..3, 0..1);
+            draw(&mut pass, region);
         }
     }
 

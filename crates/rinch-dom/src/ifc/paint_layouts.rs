@@ -11,6 +11,7 @@ impl RinchDocument {
         // Every kept root with a relative span is refreshed below, so the
         // roots an inset change named (#2412) need no list of their own.
         self.tree.invalidation.relative_offset_roots.clear();
+        let moved_origins = self.tree.taffy.take_moved_origins();
         // Discover all IFC roots. From `IfcState::ifc_root_registry` rather
         // than the slab (layout audit F12): every node the structural passes
         // made a root is registered, and the test below — the one this walk
@@ -171,6 +172,9 @@ impl RinchDocument {
                             || !existing.relative_spans_resting.is_empty()
                         {
                             self.refresh_relative_spans(root_id);
+                        }
+                        if !moved_origins.is_empty() && moved_origins.contains(&root_id) {
+                            self.mark_boxes_of_a_moved_origin(root_id);
                         }
                         continue; // Skip — text_layout is still valid
                     }

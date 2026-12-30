@@ -143,6 +143,8 @@ pub use batching::{
     EffectFlushSuppressed, batch, flush_pending_effects, note_host_change, suppress_effect_flush,
 };
 pub(crate) use batching::{ReactiveDepthGuard, flush_effects_and_notify};
+#[doc(hidden)]
+pub use batching::{batch_wrote, outside_batch};
 pub use counters::{
     ReactiveCounters, count_doc_reactive_work, counted_doc_count, doc_reactive_counters,
     reactive_counters, unattributed_reactive_counters,
