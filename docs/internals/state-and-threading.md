@@ -580,10 +580,11 @@ thread.
 **For an interface in a web worker** (not built; the browser services it needs,
 timers, tasks, HTTP and storage, work there since #3896): the context's `update`
 is one step that returns, timers there fire on the thread that armed them, and
-nothing above waits. The picture store, the render-surface registry's shared
-parts and the image-scheme table still use mutexes, held briefly and never
-contended while a page has one thread; a build with shared memory has to look at
-those first.
+nothing above waits. The picture store, a surface's frame and the image-scheme
+table still use mutexes, never contended while a page has one thread or its
+workers have memory of their own. With shared memory a contended one throws on
+Chrome's page and stalls Firefox's, and a worker's sends and frames don't reach
+the page: `web-shared-memory.md`.
 
 What an app with one interface thread pays: a `send` reads two atomics more and
 allocates one queue entry; a surface's frame tries an empty waker slot. Pins:
