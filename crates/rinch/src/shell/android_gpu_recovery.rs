@@ -3,9 +3,10 @@
 //! from `android_runtime` because that compiles only for Android and this is
 //! tested on the host.
 //!
-//! A new window is not asked about here: it replaces a lost device at once
-//! (`GpuContext::attach`) and starts the count again. So after giving up, Home
-//! and back is another chance.
+//! A new window replaces a lost device at once itself (`GpuContext::attach`)
+//! and starts the count again, so after giving up, Home and back is another
+//! chance. Whether more tries follow when its own fails is decided here
+//! ([`GpuRecovery::window_attached`]).
 
 use std::time::{Duration, Instant};
 

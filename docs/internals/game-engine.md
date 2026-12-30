@@ -676,8 +676,9 @@ desktop, the CPU callback's rAF loop unchanged (D6).
   asking sets the one timer (`WaitTimer`), so a page whose last GPU surface was unmounted
   (`surfaces_gone`) has no timer and requests nothing, and a later mount goes on with the rest of
   the wait. A surface worker without a canvas is the same (#3959): it takes its timer back, asks
-  for nothing, not even the replacement made at once, and asks again when a canvas comes. A request that fails is still final, with no retries as on the desktop. An app's
-  device is not watched or counted. Pin: `rinch-web/tests/it/render_surface_gpu_lost_again_3886.rs`,
+  for nothing, not even the replacement made at once, and asks again when a canvas comes. A
+  request that fails is still final, with no retries as on the desktop. An app's device is not
+  watched or counted. Pin: `rinch-web/tests/it/render_surface_gpu_lost_again_3886.rs`,
   which needs no adapter.
 - **The frame** (`web_gpu::draw_frame`, from `run_web_frame`, the rAF loop's body): the
   surface's `web_gpu_canvas` (`CanvasGpu::Ready { surface, config, generation }`, or

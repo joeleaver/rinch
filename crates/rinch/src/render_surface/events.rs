@@ -31,7 +31,9 @@
 /// another place in the document, and on a platform `PointerCancel`; on the
 /// web, on the browser's `pointercancel` and when the surface's canvas is
 /// renewed after its WebGPU device is lost for good. A surface that unmounts
-/// just stops holding it.
+/// just stops holding it. The exception is a canvas an app takes out of the
+/// page during a press while its surface stays mounted: the browser sends it no
+/// release, and the press ends only when that pointer presses the surface again.
 ///
 /// **Pointer events are opt-in.** A surface that calls
 /// [`RenderSurfaceHandle::set_pointer_events`](super::RenderSurfaceHandle::set_pointer_events)

@@ -812,7 +812,9 @@ that started it, every move of that pointer and that release go to the surface w
 then; a `MouseLeave` follows a release off the surface. A press of another button on it
 meanwhile is a chord: the surface hears it and its release, and keeps the pointer (the
 browser reports no chord). Every press ends once, and a surface hears no release of a
-press it did not hear: one that started elsewhere, or another finger's. The browser backend does
+press it did not hear: one that started elsewhere, or another finger's. (In a browser,
+a canvas you take out of the page during a press while its surface stays mounted hears no
+end until that pointer presses it again.) The browser backend does
 this with `setPointerCapture`. Desktop routes the *surface's* events the same way, but
 not the document's: DOM hover (`:hover`, `onmouseenter` / `onmouseleave`) and the cursor
 still follow the element under the pointer during the press, where a browser routes them
@@ -1495,10 +1497,28 @@ others are unused.
 
 The auto-repeats of a press rinch used are used too, until the key's release,
 even after the press closed the dialog it was for: a held Enter never reaches
-the game. That needs `repeat: KeyRepeat::Repeat` on them. A focused `RenderSurface` uses a key only by
-claiming it with `set_key_handler` (see [Surface Events](#surface-events)). The
-answer is for the last `KeyDown` only; a `KeyUp` leaves it, and it is `false`
+the game. That needs `repeat: KeyRepeat::Repeat` on them. A focused
+`RenderSurface` uses a key only by claiming it with `set_key_handler` (see
+[Surface Events](#surface-events)). The answer is for the last `KeyDown` only; a `KeyUp` leaves it, and it is `false`
 before any key.
+
+So never ask it about a release: **send a key's release to whoever got its
+press.** With W held in the game, an Enter the interface uses makes the answer
+`false`, and it is still `false` at W's `KeyUp`: a host that asked again there
+would keep the release from the game, and W would stick. Give rinch every
+release, and the game those of the keys whose press you gave it:
+
+```rust
+ctx.update(&[key_event]);
+if pressed {
+    if ctx.app().key_down_unused() {
+        held_by_game.insert(key);
+        game.key_down(key);
+    }
+} else if held_by_game.remove(&key) {
+    game.key_up(key);
+}
+```
 
 > **A mouse-clicked plain button does not claim `wants_keyboard()` —
 > a Tab-focused one still does** (issue #548). A `<button>`/`<a href>` is

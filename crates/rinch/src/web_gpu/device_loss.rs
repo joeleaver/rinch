@@ -56,9 +56,17 @@ pub(super) fn watch_for_loss(device: &wgpu::Device, generation: u64) {
                     Next::Request
                 }
                 AfterLoss::Replace(wait) => {
-                    tracing::warn!(
-                        "the WebGPU device was lost ({message}); requesting a new one in {wait:?}"
-                    );
+                    if wait.is_zero() {
+                        tracing::warn!(
+                            "the WebGPU device was lost ({message}); requesting a new one when \
+                             there is a canvas again"
+                        );
+                    } else {
+                        tracing::warn!(
+                            "the WebGPU device was lost ({message}); requesting a new one in \
+                             {wait:?}"
+                        );
+                    }
                     s.phase = Phase::Waiting(Instant::now() + wait);
                     Next::Wake
                 }
@@ -109,7 +117,8 @@ thread_local! {
 }
 
 /// The last surface with a GPU render callback was unmounted, or a surface
-/// worker's canvas is gone: nothing waits any more. One mounted later goes on with what is left of the wait.
+/// worker's canvas is gone: nothing waits any more. One mounted later goes on
+/// with what is left of the wait.
 pub(crate) fn surfaces_gone() {
     STATE.with(|s| s.borrow_mut().timer = None);
 }

@@ -953,8 +953,9 @@ half is shut down, so there nothing is read after that.
 Where only the sending half was shut down, the close first reads what came, up to
 512 KiB, without waiting; past that it is a reset. On Windows the receiving half is
 what ends a blocked send, and input there or coming resets the connection. macOS and
-the BSDs discard the input. Only Linux has been run; the rest is from
-documentation and sources.
+the BSDs discard the input, and by their sources announce no room from then on, so a
+server that waits for room there may still wait for a minute or longer (#3972, open).
+Only Linux has been run; the rest is from documentation and sources.
 
 Nothing guarantees that an upload arrives after a drop: whatever the server sends
 once the connection is closed is answered with a reset, which discards the rest of

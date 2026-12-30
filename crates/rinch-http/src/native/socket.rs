@@ -22,8 +22,11 @@ use super::interrupt::{GivenUp, Interrupt};
 ///
 /// So on Linux **nothing is read once the receiving half is shut down**, and it
 /// is shut down only to end a wait for input with none there. At any other time
-/// the sending half alone is, and the close first takes what came (`Drop`). The
-/// other systems have no such fault, and both halves are shut down at once.
+/// the sending half alone is, and the close first takes what came (`Drop`).
+/// Elsewhere both halves are shut down at once. That is right on Windows. On
+/// macOS and the BSDs a server that waits for room may still wait for a minute
+/// or longer: by their sources a shutdown receiving half announces no room
+/// either (#3972).
 /// `docs/internals/state-and-threading.md` has the table of every case.
 pub(super) struct Socket {
     stream: TcpStream,
