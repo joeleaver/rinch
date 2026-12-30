@@ -565,8 +565,8 @@ fn decorations(&self, state: &EditorState) -> DecorationSet {
   `style` declarations are written after the element's own (an indent, an
   alignment, a table's columns) and after those of earlier decorations, so per
   property the later one wins, by CSS's rule (an earlier `!important` still
-  beats a later plain one); a declaration with an unclosed quote or bracket is
-  left out. For any other attribute the decoration's value replaces the
+  beats a later plain one); a declaration with an unclosed quote, brackets that
+  do not pair up or a line break inside quotes is left out. For any other attribute the decoration's value replaces the
   element's own, and the last decoration's wins. When the decoration goes, the
   element has its own value back, the one the node has by then.
 - **Changes.** Classes and attributes follow the node when its element is rebuilt (a

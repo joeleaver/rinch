@@ -63,6 +63,9 @@
 //! itself reads or writes
 //! ([`is_reserved_data_attr`](crate::schema::is_reserved_data_attr)), so a
 //! decoration can never switch on something the view or the runtime acts on.
+//! Two of the names allowed do have an effect of their own, as on any element:
+//! assistive technology reads `role` and `aria-*` (`aria-hidden`,
+//! `aria-disabled`), and `title` gives a tooltip.
 //! There is no `nodeName`: a decoration does not change the element's tag.
 //!
 //! While the decoration is there:

@@ -140,16 +140,15 @@ pub(crate) fn replace_track(
 }
 
 pub(crate) fn set_max_bitrate(p: u64, s: u64, bps: Option<u32>) {
-    // The local track outlives a `shutdown()`, and nothing would take a shut
-    // peer's cap off it again.
-    if is_shut(p) {
-        return;
-    }
     let Some(l) = SENDING.with(|m| m.borrow().get(&(p, s)).copied()) else {
         return;
     };
     if let Some(src) = local_source(l)
         && let Ok(mut c) = src.caps.lock()
+        // The local track outlives a `shutdown()`, and nothing would take a
+        // shut peer's cap off it again. Asked under the lock: the worker
+        // takes a peer's caps off under it once the peer is shut.
+        && !is_shut(p)
     {
         match bps {
             Some(b) => c.insert((p, s), b.max(30_000)),

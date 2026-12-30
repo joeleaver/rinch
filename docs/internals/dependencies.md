@@ -491,7 +491,7 @@ Likewise an IFC's measure is `InlineLayout::measured_width`, not
 
 **Carried since #2080** (floats). rinch-dom depends on `taffy` from
 https://github.com/joeleaver/taffy-fork, pinned by rev
-(`38e7ce47b785766db01958436836ff68aeb6d428`, the head of fork branch `sizing-3944` (item 47), on fork PR joeleaver/taffy-fork#48 (item 46) on branch `rinch-patch`, with fork PRs #43 (item 46), #42 (item 45), #41 (item 44), #40 (item 43), #39 (items 41 and 42), #38 (item 41), #37 (item 40), #36 (item 40's gentest fix), #35 (item 39), #33 (item 38), #31 (item 37), #30 (item 36), #29 (item 35), #27 (item 34), joeleaver/taffy-fork#14 (#2541's two, `a319a29e` and `37899060`), #15 (`99d66827`, #2403 #2395 #2328), #16 (`f85df4be`, #2333), #17 (`4a6a6e73` and `20e46064`, #2392, item 29) and #18 (`1a9fe737`, `f1a3c1a1`, `31be5276`, `b76ecd84` and `4fe4d315`, #2596 #2598, item 30), #19 (`d93e6685`, #2377, item 31), #21 (`bab141f8`, `1553ab1c` and `6e4523b9`, #2700 #1280, item 32) and #22 (`6b6efe5d` and `c1b43f9a`, #2717, item 33) merged): one hundred commits on the taffy `v0.14.0` tag (two of them aspect-ratio's, `77ed3108` and `85244a41`, #1561 #1562 #1570 #1571 #2536)
+(`38e7ce47b785766db01958436836ff68aeb6d428`, the head of joeleaver/taffy-fork#49 (item 47), merged into `rinch-patch`, on fork PR joeleaver/taffy-fork#48 (item 46), with fork PRs #43 (item 46), #42 (item 45), #41 (item 44), #40 (item 43), #39 (items 41 and 42), #38 (item 41), #37 (item 40), #36 (item 40's gentest fix), #35 (item 39), #33 (item 38), #31 (item 37), #30 (item 36), #29 (item 35), #27 (item 34), joeleaver/taffy-fork#14 (#2541's two, `a319a29e` and `37899060`), #15 (`99d66827`, #2403 #2395 #2328), #16 (`f85df4be`, #2333), #17 (`4a6a6e73` and `20e46064`, #2392, item 29) and #18 (`1a9fe737`, `f1a3c1a1`, `31be5276`, `b76ecd84` and `4fe4d315`, #2596 #2598, item 30), #19 (`d93e6685`, #2377, item 31), #21 (`bab141f8`, `1553ab1c` and `6e4523b9`, #2700 #1280, item 32) and #22 (`6b6efe5d` and `c1b43f9a`, #2717, item 33) merged): one hundred commits on the taffy `v0.14.0` tag (two of them aspect-ratio's, `77ed3108` and `85244a41`, #1561 #1562 #1570 #1571 #2536)
 (item 10 is two of them, item 15 three, item 18 four, item 19 three: two and a comment, `5fd0f954`, #2403; item 47 four). It is a dependency, not a
 `[patch.crates-io]` entry, so an app on rinch gets it with nothing to copy, and
 Taffy's types never reach an app (nothing re-exports them). The rev is pinned
@@ -1430,8 +1430,8 @@ passed with the defaults, 6,412 with all features, `tests/deep_nesting_stack.rs`
 
 **Carried since the parley 0.12 upgrade.** The workspace depends on `parley` from
 https://github.com/joeleaver/parley-fork, pinned by rev
-(`1d49df6892bbe1370999bad233e474925e29cf03`, fork branch `rinch-3870`, item 35, on
-`rinch-patch` at `350b78f6`).
+(`1d49df6892bbe1370999bad233e474925e29cf03`, the head of joeleaver/parley-fork#31, item 35, merged into
+`rinch-patch`, which was at `350b78f6`).
 `rinch-patch` has fork PRs joeleaver/parley-fork#6 and #8 (items 7 and 8), #7 (item 9), #9 (item
 10), #10 (items 11 and 12), #12 (`BreakLines::line_indent`, #2628), #13 (items 14 and 15), #14
 (items 16 and 17), #15 (item 18), #16 (items 19 and 20, rinch #2940 and #2950), #17 (item 22,
@@ -2125,7 +2125,7 @@ commit here; a parley bump rebases these commits onto the new tag. Nothing is fi
     Pinned by the fork's `unadjusted_text_is_shaped_at_chromes_drawn_size` and
     `metrics_are_read_at_the_effective_size`, and rinch's `font_sizes_chrome_3860_tests.rs`.
 35. **An inline element's edge boxes stand at its physical sides** (`005bf263` to `1d49df68`,
-    `parley/src/inline_edges.rs`, `layout/line_break.rs`; fork branch `rinch-3870`, rinch #3870).
+    `parley/src/inline_edges.rs`, `layout/line_break.rs`; joeleaver/parley-fork#31, rinch #3870).
     rinch pushes an inline element's margin, border and padding as inline boxes, and item 7 made
     each a neutral: in a right-to-left paragraph the end edge of `a<span padded>b</span>` went to
     the far side of the Latin run. `TreeBuilder::set_inline_edges` names, per element, what it
@@ -2482,8 +2482,8 @@ fork of `resvg` too; a tiny-skia bump rebases the fork's commits onto the new ta
 
 **Carried since #3267 (screen share's far-end end, #3207).** `rinch-rtc`'s native backend
 depends on `webrtc` and `rtc` (webrtc-rs 0.21.1) from https://github.com/joeleaver/webrtc-fork,
-pinned by rev (`3e42767a54b36d47df7a460c77832dbfb0074c43`, on branch `rinch-3974`:
-`rinch-patch` at its merge of joeleaver/webrtc-fork#3, `6c5663ef`, plus the `rtc` move of #3974). Both lines in `crates/rinch-rtc/Cargo.toml` name that repository and
+pinned by rev (`3e42767a54b36d47df7a460c77832dbfb0074c43`, the head of joeleaver/webrtc-fork#4,
+merged into `rinch-patch` at `7fdff697`: `rinch-patch` at its merge of #3, `6c5663ef`, plus the `rtc` move of #3974). Both lines in `crates/rinch-rtc/Cargo.toml` name that repository and
 rev, and they are the only place either crate is named. Like the other forks it is a dependency,
 not a `[patch]` entry. Nothing is filed upstream to webrtc-rs.
 
@@ -2514,7 +2514,7 @@ submodule** (path `rtc`, a workspace of `rtc-*` crates), and its `Cargo.toml` na
   receiver and the track never surfaced. An undeclared SSRC still binds only to a transceiver
   whose direction receives. It also adds `RTCRtpTransceiver::kind`. Tests: rtc-fork's
   `tests/receive_after_direction_gains_recv.rs` and the `bind_undeclared_ssrc` unit tests.
-  Branch `rinch-3974` (`0601ed0e`, #3974) binds an undeclared SSRC only once `start_rtp` has
+  joeleaver/rtc-fork#4 (`0601ed0e`, merged at `f138483e`, #3974) binds an undeclared SSRC only once `start_rtp` has
   applied a description in which the far side sends on that section (the receiver's `receiving`
   flag). The direction alone gains `recv` with the offer, before the receiver has its track, and
   a packet in between opened a stream with no id and no kind. The flag, not "the track is
@@ -2523,7 +2523,7 @@ submodule** (path `rtc`, a workspace of `rtc-*` crates), and its `Cargo.toml` na
   `media_before_the_answer_opens_no_stream_and_media_after_it_opens_the_offered_one`.
 - **joeleaver/webrtc-fork**, `rinch-patch`: upstream `webrtc` at its v0.21.1 rev
   (`d658b5a8`, the release rinch took from crates.io before), with `.gitmodules` and the `rtc` gitlink pointed at rtc-fork's `f7d98a20`
-  (joeleaver/webrtc-fork#1, #2), then at `3edf00f1` (#3), then at `0601ed0e` (branch `rinch-3974`). #3 also adds
+  (joeleaver/webrtc-fork#1, #2), then at `3edf00f1` (#3), then at `0601ed0e` (#4). #3 also adds
   `RtpTransceiver::kind`: a transceiver a remote offer made has no sender track and no receiver
   until media flows, so nothing else tells its kind (`tests/transceiver_kind.rs`).
 

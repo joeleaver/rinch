@@ -191,16 +191,76 @@ fn after_own(own: &str, later: &str) -> String {
 }
 
 /// The declarations of one decoration's `style`, in the form
-/// [`serialize_declarations`] writes. One with an unclosed quote or bracket is
-/// left out: it would swallow the declarations written after it, which may be
-/// another plugin's.
+/// [`serialize_declarations`] writes. One that is not [`closed`] is left out:
+/// it would swallow the declarations written after it, which may be another
+/// plugin's.
 fn declarations(style: &str) -> String {
     let mut decls = split_declarations_keeping_duplicates(style);
-    decls.retain(|(name, value)| {
-        let followed = format!("{name}: {value}; {name}: 0");
-        split_declarations_keeping_duplicates(&followed).len() == 2
-    });
+    decls.retain(|(name, value)| closed(name) && closed(value));
     serialize_declarations(&decls)
+}
+
+/// Whether `css` ends all it starts: every bracket by its own kind, every
+/// string on its line, every comment and escape.
+fn closed(css: &str) -> bool {
+    let css = css.as_bytes();
+    let mut open = Vec::new();
+    let mut at = 0;
+    while let Some(&c) = css.get(at) {
+        at += 1;
+        let end = match c {
+            b'\\' => (at < css.len()).then_some(at + 1),
+            b'"' | b'\'' => end_of(css, at, c),
+            b'/' if css.get(at) == Some(&b'*') => {
+                let text = &css[at + 1..];
+                let end = text.windows(2).position(|w| w == b"*/");
+                end.map(|end| at + 1 + end + 2)
+            }
+            b'(' if starts_bare_url(css, at) => end_of(css, at, b')'),
+            b'(' | b'[' | b'{' => {
+                open.push(match c {
+                    b'(' => b')',
+                    b'[' => b']',
+                    _ => b'}',
+                });
+                Some(at)
+            }
+            b')' | b']' | b'}' => (open.pop() == Some(c)).then_some(at),
+            _ => Some(at),
+        };
+        match end {
+            Some(end) => at = end,
+            None => return false,
+        }
+    }
+    open.is_empty()
+}
+
+/// Past the `close` that ends what starts at `at`: a quoted string, which a
+/// line break ends as an error (`None`), or a `url(…)` without quotes.
+fn end_of(css: &[u8], mut at: usize, close: u8) -> Option<usize> {
+    loop {
+        match *css.get(at)? {
+            b'\\' => at += 2,
+            b'\n' | b'\r' | b'\x0c' if close != b')' => return None,
+            c if c == close => return Some(at + 1),
+            _ => at += 1,
+        }
+    }
+}
+
+/// Whether the bracket before `at` opens a `url(…)` without quotes, in which
+/// brackets and quotes mean nothing.
+fn starts_bare_url(css: &[u8], at: usize) -> bool {
+    let before = &css[..at - 1];
+    let word = before
+        .iter()
+        .rev()
+        .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'\\' | 0x80..))
+        .count();
+    let first = css[at..].iter().find(|c| !c.is_ascii_whitespace());
+    before[before.len() - word..].eq_ignore_ascii_case(b"url")
+        && !matches!(first, Some(b'"' | b'\''))
 }
 
 #[cfg(test)]
@@ -241,6 +301,29 @@ mod tests {
                     ("style", "color: red"),
                 ],
                 &[("style", "margin: 0; color: red")],
+            ),
+            // Nor one whose brackets do not pair up, or whose string breaks.
+            (
+                &[
+                    ("style", "margin: ([)]; top: 0"),
+                    ("style", "content: \"a\nb\""),
+                    ("style", "left: 0\\"),
+                    ("style", "color: red"),
+                ],
+                &[("style", "top: 0; color: red")],
+            ),
+            // What only looks like that stays.
+            (
+                &[
+                    ("style", "background: url(a[b'c)"),
+                    ("style", "content: \")\\\"\"; width: calc((1px + 2px) * 2)"),
+                    ("style", "--x: { a: [1] } /* ( */ 2px"),
+                ],
+                &[(
+                    "style",
+                    "background: url(a[b'c); content: \")\\\"\"; \
+                     width: calc((1px + 2px) * 2); --x: { a: [1] } /* ( */ 2px",
+                )],
             ),
             (
                 &[("style", "content: \"a;b\"; color: red")],
