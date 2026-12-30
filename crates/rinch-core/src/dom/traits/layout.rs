@@ -238,6 +238,14 @@ pub trait DomLayout {
         None
     }
 
+    /// The computed `flex-direction` of `node_id`, as CSS writes it, when it
+    /// is a flex container: which way its items run where their boxes cannot
+    /// say (one item, #3084). `None` for any other node, one not yet styled,
+    /// or a host that cannot read computed styles. Default `None`.
+    fn computed_flex_direction(&self, _node_id: u64) -> Option<String> {
+        None
+    }
+
     /// How many bytes a `<br>` element occupies in the flat byte offsets this
     /// backend's text queries take and its hit tests answer
     /// ([`Self::query_caret_position`], [`Self::query_caret_rect`],

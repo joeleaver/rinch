@@ -244,7 +244,12 @@ group.
   boxes either backend gives); the midpoint rule is stable under the shifts
   because opening a gap before an item moves its midpoint away from the
   pointer (pinned by a sweep in `sortable_2154_tests`). `Active.over` is the
-  place under the pointer, no-op included; a pointer drag starts over its home
+  place under the pointer, no-op included. **Which way a list runs** has one
+  answer, `axis_box::forward_of` (#3084): the laid-out boxes of the first two
+  items sharing a line, else (one item) the computed `flex-direction` and
+  `direction`. Shifts and the slot are counted along it, the pointer's
+  before/after and the arrows are read along it, and a backward list's caret
+  takes `--drop-reversed`; a pointer drag starts over its home
   place, and a `data-ondragmove` with no `data-ondragover` since the last one
   (`Active.hovered`) withdraws it — a drag that leaves its list before any
   target was entered has no leave to hear. `sortable_drag()` /

@@ -113,7 +113,7 @@ pub(super) fn slot_at(
         .iter()
         .map(|(n, _)| Some(AxisBox::of(&n.layout_box_in(&cfg.node)?, axis)))
         .collect::<Option<Vec<_>>>()?;
-    let forward = flows_forward(&boxes);
+    let forward = forward_of(cfg, &boxes);
     // Where `node` would be without the gap: its box moved by its collapse
     // shift, a translate already drawn the way the list runs.
     let shifted = |node: &NodeHandle| {

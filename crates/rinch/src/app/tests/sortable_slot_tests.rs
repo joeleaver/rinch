@@ -108,7 +108,7 @@ fn fixture(setup: Setup) -> Fixture {
                     SortableList {
                         key: id.clone(), group: "cards", id: id.clone(),
                         style: list_style.clone(), axis: s.axis, slot: s.slot,
-                        preview: SortPreview::None, indicator: s.indicator,
+                        preview: SortPreview::None, indicator: s.indicator, keyboard: true,
                         source: SortSource::Collapse,
                         ondrop: move |m: SortMove| board.update(|b| apply(b, &m)),
                         for card in cards.clone() {
@@ -480,7 +480,7 @@ fn right_to_left_puts_it_where_the_card_lands() {
     grab(&mut f, "b");
     let keys = cards(&f, "c1");
     let last = item(&f, keys.last().unwrap());
-    let over = point(&f, last, 0.8, 0.5);
+    let over = point(&f, last, 0.2, 0.5);
     let (list, (x, _, _, _)) = lands_in_its_slot(&mut f, "b", over);
     assert_eq!(cards(&f, "c1"), ["a", "e", "c", "d", "b"]);
     let (lx, _, _, _) = box_of(&f, lists(&f)[list]);
@@ -520,6 +520,92 @@ fn right_to_left_no_card_is_drawn_over_the_slot() {
             assert!(!overlaps(at, b), "{key} at {b:?} is over the slot {at:?}");
         }
         lands_in_its_slot(&mut f, k, over);
+    }
+}
+
+/// Press and release a key on whatever is focused.
+fn key(f: &mut Fixture, key: KeyCode) {
+    send(
+        f,
+        PlatformEvent::KeyDown {
+            key,
+            logical_key: None,
+            text: (key == KeyCode::Space).then(|| " ".to_string()),
+            modifiers: Modifiers::default(),
+            repeat: KeyRepeat::Unknown,
+        },
+    );
+}
+
+/// The lists that run backward, and one reversed twice, so forward: each with
+/// where an item's start is (fx, fy) and the arrow along its flow.
+const WAYS: [(SortAxis, &str, (f32, f32), KeyCode); 4] = [
+    (
+        SortAxis::Horizontal,
+        "width: 190px; direction: rtl",
+        (0.8, 0.5),
+        KeyCode::ArrowLeft,
+    ),
+    (
+        SortAxis::Horizontal,
+        "width: 190px; flex-direction: row-reverse",
+        (0.8, 0.5),
+        KeyCode::ArrowLeft,
+    ),
+    (
+        SortAxis::Horizontal,
+        "width: 190px; direction: rtl; flex-direction: row-reverse",
+        (0.2, 0.5),
+        KeyCode::ArrowRight,
+    ),
+    (
+        SortAxis::Vertical,
+        "width: 150px; height: 190px; flex-direction: column-reverse",
+        (0.5, 0.8),
+        KeyCode::ArrowUp,
+    ),
+];
+
+fn running(axis: SortAxis, list: &'static str, c2: &'static [&'static str]) -> Setup {
+    let base = match axis {
+        SortAxis::Vertical => Setup {
+            list,
+            ..Setup::column()
+        },
+        SortAxis::Horizontal => Setup::row(list),
+    };
+    Setup { c2, ..base }
+}
+
+/// Over a list's one card (no neighbour to tell the direction by), its half
+/// nearer the flow's start is before it, the other after it; the card makes
+/// room, and the drop lands in the slot (#3084).
+#[test]
+fn over_one_card_before_and_after_are_read_along_the_flow() {
+    for (axis, list, (fx, fy), _) in WAYS {
+        for (at, want) in [((fx, fy), ["a", "g"]), ((1.0 - fx, 1.0 - fy), ["g", "a"])] {
+            let mut f = fixture(running(axis, list, &["g"]));
+            grab(&mut f, "a");
+            let over = point(&f, item(&f, "g"), at.0, at.1);
+            lands_in_its_slot(&mut f, "a", over);
+            assert_eq!(cards(&f, "c2"), want, "{list} at {at:?}");
+        }
+    }
+}
+
+/// The arrow along the flow moves the lifted card on, and into the next list
+/// at the end it enters by; the caret and the gap are where it drops.
+#[test]
+fn the_arrows_follow_the_flow() {
+    for (axis, list, _, on) in WAYS {
+        let mut f = fixture(running(axis, list, &["g", "h"]));
+        let at = point(&f, item(&f, "b"), 0.5, 0.5);
+        press_at(&mut f, at);
+        release_at(&mut f, at);
+        key(&mut f, KeyCode::Space);
+        key(&mut f, on);
+        key(&mut f, KeyCode::Space);
+        assert_eq!(cards(&f, "c1"), ["a", "c", "b", "d"], "{list}");
     }
 }
 

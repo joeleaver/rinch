@@ -1,5 +1,5 @@
 //! Items' boxes along a list's axis: the spacing beside an item, and which
-//! way a list runs as laid out (#3065).
+//! way a list runs (#3065, #3084).
 
 use super::*;
 
@@ -87,24 +87,41 @@ pub(super) fn spacing_beside(boxes: &[Option<AxisBox>], i: usize) -> f32 {
         .max(0.0)
 }
 
-/// Whether a list's items run toward larger coordinates along its axis, as
-/// laid out: the first two neighbours on one line say (a right-to-left row
-/// or a `*-reverse` flex direction runs the other way). Forward when no two
-/// share a line.
-pub(super) fn flows_forward(boxes: &[AxisBox]) -> bool {
+/// Whether `boxes` run toward larger coordinates along their axis: the first
+/// two neighbours on one line say. `None` when no two share a line.
+fn flows_forward(boxes: &[AxisBox]) -> Option<bool> {
     boxes
         .windows(2)
         .find(|w| w[0].same_line(&w[1]) && (w[1].at - w[0].at).abs() > 0.5)
-        .is_none_or(|w| w[1].at > w[0].at)
+        .map(|w| w[1].at > w[0].at)
 }
 
-/// [`flows_forward`] for `cfg`'s items as laid out in it
-/// ([`NodeHandle::layout_box_in`]). Forward where the host has no layout to
-/// tell by, or the list is not positioned.
+/// Whether `cfg`'s items, laid out as `boxes`, run toward larger coordinates
+/// along its axis (a right-to-left row or a `*-reverse` flex direction runs
+/// the other way): the one answer for shifts, the slot, the pointer, the
+/// caret and the arrows. From the boxes where two share a line, else (one
+/// item, or one to a line) from the list's computed `flex-direction` and, for
+/// a row, `direction`. Forward where the host has neither.
+pub(super) fn forward_of(cfg: &ListConfig, boxes: &[AxisBox]) -> bool {
+    flows_forward(boxes).unwrap_or_else(|| {
+        let flex = cfg.node.computed_flex_direction();
+        match cfg.axis {
+            SortAxis::Vertical => flex.as_deref() != Some("column-reverse"),
+            SortAxis::Horizontal => {
+                let reversed = flex.as_deref() == Some("row-reverse");
+                cfg.node.computed_rtl().unwrap_or(false) == reversed
+            }
+        }
+    })
+}
+
+/// [`forward_of`] for `cfg`'s items as laid out in it
+/// ([`NodeHandle::layout_box_in`]; no boxes where the host has no layout, or
+/// the list is not positioned).
 pub(super) fn runs_forward(cfg: &ListConfig) -> bool {
-    items_of(&cfg.node)
+    let boxes = items_of(&cfg.node)
         .iter()
         .map(|(n, _)| Some(AxisBox::of(&n.layout_box_in(&cfg.node)?, cfg.axis)))
-        .collect::<Option<Vec<_>>>()
-        .is_none_or(|boxes| flows_forward(&boxes))
+        .collect::<Option<Vec<_>>>();
+    forward_of(cfg, &boxes.unwrap_or_default())
 }

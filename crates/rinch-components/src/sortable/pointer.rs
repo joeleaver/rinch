@@ -78,6 +78,18 @@ pub(super) fn drag_over(target: &NodeHandle) {
         }
     }
     let all = items_of(&cfg.node);
+    // Past an item's middle along the list's flow: toward smaller coordinates
+    // in a list that runs backward.
+    let forward = runs_forward(&cfg);
+    let past = |b: &ElementBounds| {
+        let (start, len) = span(b, cfg.axis);
+        let middle = start + len / 2.0;
+        if forward {
+            pointer >= middle
+        } else {
+            pointer <= middle
+        }
+    };
     let mut slot = 0;
     match item {
         Some((node, key)) => {
@@ -94,10 +106,7 @@ pub(super) fn drag_over(target: &NodeHandle) {
             }
             if !keys.contains(&key) {
                 let past_middle = match bounds_of(&node) {
-                    Some(b) => {
-                        let (start, len) = span(&b, cfg.axis);
-                        pointer >= start + len / 2.0
-                    }
+                    Some(b) => past(&b),
                     // No box to measure by (a host that cannot answer
                     // `bounding_rect`): over an item the carried ones are
                     // before, after it — the drag is moving forward past it —
@@ -116,8 +125,7 @@ pub(super) fn drag_over(target: &NodeHandle) {
                 }
                 match node.bounding_rect() {
                     Some(b) => {
-                        let (start, len) = span(&b, cfg.axis);
-                        if pointer >= start + len / 2.0 {
+                        if past(&b) {
                             slot += 1;
                         }
                     }

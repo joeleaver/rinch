@@ -198,7 +198,7 @@ a `keyboard` list focused:
 | Key | Does |
 |-----|------|
 | A lift key: Space or Enter | Lift the item (and what `drag_keys` carries) |
-| Arrow along the list | Move the caret one place; past either end, into the next list of the group that way |
+| Arrow along the list | Move the caret one place the way the arrow points; past either end, into the next list of the group that way |
 | Arrow across the list | Move to the nearest list of the group that way, at the same position |
 | A lift key (lifted) | Drop where the caret is, settled and judged again; the moved item gets the focus back once your re-render draws it in its new list, now or later |
 | Escape | Cancel |
@@ -351,10 +351,15 @@ SortableList {
   drawn at the place), draw none. The list's own `::before` and `::after` are
   taken while a slot is on, and the list must stay `position: relative` (the
   stylesheet's default) for the `::before` to be placed against it and for the
-  items to be measured in it (`layout_box_in`). In a right-to-left or reversed
-  row the items make room toward the row's end, so none is drawn over the
-  slot; which place the pointer picks there is still worked out as if the row
-  ran left to right (#3084).
+  items to be measured in it (`layout_box_in`).
+- **A list that runs backward** — a row under `direction: rtl` or
+  `flex-direction: row-reverse`, a column under `column-reverse` — is read
+  along its flow: items make room toward its end, "before" an item is its right
+  (or bottom) half and the caret's edge there (the item also wears
+  `rinch-sortable__item--drop-reversed`), and the arrow pointing along the flow
+  moves a lift on. Which way it runs is read from the items as laid out, and
+  where no two share a line, from the list's computed `flex-direction` and
+  `direction`.
 - **In the source's own list**, unless it collapses, a gap is the list laid out
   again in the order the drop would give: the items between the place and the
   source make room and the source itself is drawn at the place, so nothing is
@@ -424,7 +429,7 @@ hide it):
 | `rinch-sortable__ghost` | the preview's wrapper on `<body>` (`display: contents`) |
 | `rinch-sortable__ghost-body` (`--clone`, `--custom`) | the preview's one box |
 | `rinch-sortable__item--lifted` | the carried items during a keyboard lift |
-| `rinch-sortable__item--drop-before` / `--drop-after` | the item the caret is drawn at (`--drop-horizontal` in a horizontal list) |
+| `rinch-sortable__item--drop-before` / `--drop-after` | the item the caret is drawn at (`--drop-horizontal` in a horizontal list, `--drop-reversed` in one that runs backward) |
 | `rinch-sortable__item--refused`, `rinch-sortable--refused` | a refused place |
 | `rinch-sortable--drop-into` | an empty list on offer |
 | `rinch-sortable__reason--shown` (`--above`) | the refusal reason |
