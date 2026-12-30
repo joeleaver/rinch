@@ -3,7 +3,7 @@
 //!
 //! `ShellWindow::paint_gpu` builds each frame through [`BaseFallback::build`]:
 //! with the viewports named to paint as base layers, the frame is built once;
-//! if paint refused one of them (`rinch_dom::paint::take_base_refused`: a
+//! if paint refused one of them (`RinchApp::take_base_split_refused`: a
 //! group effect, a rotation or skew, an overlap, the memory cap, a taint),
 //! the window switches to the layered path (`fall_back`: the games as layers
 //! under the UI) and the frame is built again, **in full**, with nothing
@@ -51,6 +51,8 @@ pub(crate) struct BaseFallback {
     /// The last frame split its base viewports (named them and none was
     /// refused).
     based: bool,
+    /// The viewports the last layered frame asked about.
+    asked: Option<HashMap<String, BaseViewport>>,
 }
 
 impl BaseFallback {
@@ -96,11 +98,15 @@ impl BaseFallback {
         let probe = bases.is_some() && self.layered;
         // Entering the split path: every viewport must be painted, and split,
         // this frame (D2).
-        let target = if use_base && !self.based {
+        let target = if (use_base && !self.based) || (probe && self.in_doubt(app, &bases)) {
             Some(FullRepaintReason::Invalidated)
         } else {
             target
         };
+        // What a layered frame, or one that is refused below, asks about.
+        if bases != self.asked {
+            self.asked.clone_from(&bases);
+        }
         rinch_dom::paint::set_base_viewports(bases);
         rinch_dom::paint::set_bases_probed(probe);
         app.set_base_probe(probe);
@@ -108,7 +114,7 @@ impl BaseFallback {
         app.set_split_enabled(split);
         let mut change = app.build_gpu_frame_split(scale, size, target).1;
         self.based = use_base;
-        if use_base && rinch_dom::paint::take_base_refused() {
+        if use_base && app.take_base_split_refused(scale, size) {
             self.based = false;
             fall_back();
             app.set_split_enabled(false);
@@ -122,6 +128,20 @@ impl BaseFallback {
         rinch_dom::paint::set_base_viewports(None);
         rinch_dom::paint::set_bases_probed(false);
         change
+    }
+
+    /// Whether what a layered frame is to ask about changed with no damage to
+    /// say so, and with it what stands in the split's way: a game that came or
+    /// went, or one whose frames have another size.
+    fn in_doubt(&self, app: &RinchApp, bases: &Option<HashMap<String, BaseViewport>>) -> bool {
+        let (Some(was), Some(now)) = (&self.asked, bases) else {
+            return self.asked.is_some() != bases.is_some();
+        };
+        let same_games = was.len() == now.len() && was.keys().all(|name| now.contains_key(name));
+        let sizes = |v: &BaseViewport| (v.extents, v.letterbox);
+        !same_games
+            || (app.base_split_blocked_by_size()
+                && was.iter().any(|(name, v)| sizes(v) != sizes(&now[name])))
     }
 
     /// The split was refused, for the reason `why` as the layered paint found

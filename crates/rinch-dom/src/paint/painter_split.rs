@@ -87,7 +87,4 @@ pub enum Refusal {
     /// the runtime names the surfaces that do not fit
     /// ([`super::super::vello_painter::VelloPainter::refuse_split`]).
     MemoryCap,
-    /// Nothing refuses it: the frame draws every surface in its scene and
-    /// only asks ([`super::super::vello_painter::VelloPainter::begin_probe`]).
-    Probed,
 }

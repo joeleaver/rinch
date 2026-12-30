@@ -242,6 +242,16 @@ impl RinchApp {
             }
         }
 
+        // A layered frame judges whole each reason it meets that keeps its
+        // `GameViewport`s from being split (#3929).
+        if self.split.base_probe
+            && full.is_none()
+            && !damage.is_empty()
+            && self.split.base_reasons.grow(&mut damage)
+        {
+            full = Some(rinch_dom::perf::FullRepaintReason::RegionTooLarge);
+        }
+
         let mut partial = full.is_none() && !damage.is_empty();
         // The kept regions below is not re-rendered over this frame (S4).
         let mut below_kept: Vec<(u32, u32, u32, u32)> = Vec::new();

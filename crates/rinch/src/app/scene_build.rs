@@ -216,12 +216,7 @@ impl RinchApp {
             self.painter.begin_slicing(window);
             self.painter.refuse_split(&self.split.capped);
         } else if self.split.base_probe {
-            self.painter.begin_probe(peniko::kurbo::Rect::new(
-                0.0,
-                0.0,
-                (size.0 as f64 * scale).round(),
-                (size.1 as f64 * scale).round(),
-            ));
+            self.painter.begin_probe(self.split_window(scale, size));
         }
         // The target a partial frame is rendered to reaches the damage's far
         // corner (`build_gpu_frame_split`); `S4` can shrink it after this paint.
@@ -281,11 +276,13 @@ impl RinchApp {
         Self::paint_title_tooltip(self.title_tooltip.shown.as_ref(), &mut self.painter, scale);
         let slices = self.painter.take_slices();
         if slicing.is_none() && self.split.base_probe {
+            let window = self.split_window(scale, size);
             self.split.base_reasons.note_pass(
                 rects,
+                window,
                 &rinch_dom::paint::take_base_refusals(),
                 &self.painter.take_probe(),
-                crate::split_frame::split_memory_cap((w as u32, h as u32)),
+                crate::split_frame::split_memory_cap(self.frame_pixel_size(scale, size)),
             );
         }
         self.split.refused.note_pass(
@@ -303,6 +300,23 @@ impl RinchApp {
             );
         }
         slices
+    }
+
+    /// The render target of a frame, in device pixels: what a split is cut to.
+    #[cfg(gpu_frames)]
+    fn split_window(&self, scale: f64, size: (u32, u32)) -> peniko::kurbo::Rect {
+        let (w, h) = self.frame_pixel_size(scale, size);
+        peniko::kurbo::Rect::new(0.0, 0.0, w as f64, h as f64)
+    }
+
+    /// Whether the frame built last refused to split a `GameViewport` that
+    /// shows in the window.
+    #[cfg(all(feature = "gpu-renderer", software_shell))]
+    pub(crate) fn take_base_split_refused(&self, scale: f64, size: (u32, u32)) -> bool {
+        let window = self.split_window(scale, size);
+        rinch_dom::paint::take_base_refusals()
+            .iter()
+            .any(|r| base_reasons::refuses(r, window))
     }
 
     /// Why the last paint that reached surface `id` left it in the scene;
@@ -365,6 +379,13 @@ impl RinchApp {
     #[cfg(all(feature = "gpu-renderer", software_shell))]
     pub(crate) fn base_split_blocked(&self) -> Option<&'static str> {
         self.split.base_reasons.standing()
+    }
+
+    /// Whether [`Self::base_split_blocked`] may depend on the size of the
+    /// games' frames.
+    #[cfg(all(feature = "gpu-renderer", software_shell))]
+    pub(crate) fn base_split_blocked_by_size(&self) -> bool {
+        self.split.base_reasons.sized()
     }
 
     /// The desktop GPU renderer's frame (#1718): like [`Self::build_scene`],

@@ -30,9 +30,11 @@ mod snapshot;
 pub(crate) use cost::CAP_OVERRIDE;
 pub use cost::SliceCost;
 use cost::scratch_size;
-pub use cost::{cap_grew, over_cap, split_memory_cap};
 #[cfg(test)]
-use cost::{scratch_step, split_bytes};
+use cost::scratch_step;
+#[cfg(test)]
+pub(crate) use cost::split_bytes;
+pub use cost::{cap_grew, over_cap, split_memory_cap};
 use render::render_slice;
 #[cfg(feature = "gpu-renderer")]
 pub(crate) use snapshot::LiveTextures;

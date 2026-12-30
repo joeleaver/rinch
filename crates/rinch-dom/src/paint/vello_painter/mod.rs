@@ -389,7 +389,8 @@ impl VelloPainter {
 
     /// Open this frame to ask what [`Self::begin_slicing`] would split and
     /// refuse, while every surface stays in the scene, whose encoding is that
-    /// of a frame not opened at all (#3929). Collect with
+    /// of a frame not opened at all (#3929). Each surface is then answered
+    /// [`super::painter::Refusal::Unsupported`], as on such a frame. Collect with
     /// [`Self::take_slices`], which then answers none, and
     /// [`Self::take_probe`].
     pub fn begin_probe(&mut self, window: Rect) {
@@ -418,14 +419,10 @@ impl VelloPainter {
     pub fn take_slices(&mut self) -> Vec<SurfaceSlice> {
         self.routing = false;
         match self.slicing.take() {
-            Some(mut slicing) if slicing.probe => {
+            Some(slicing) if slicing.probe => {
                 self.node_starts.clear();
                 self.blocked.clear();
-                let tainted = std::mem::take(&mut slicing.tainted_at);
-                self.probe = super::slicing::SplitProbe {
-                    slices: slicing.finish(&mut self.scene),
-                    tainted,
-                };
+                self.probe = slicing.finish_probe(&mut self.scene);
                 Vec::new()
             }
             Some(mut slicing) => {

@@ -398,13 +398,8 @@ impl Painter for VelloPainter {
                 why,
             });
         }
-        self.routing |= matches!(
-            verdict,
-            crate::paint::painter::SplitVerdict::Split
-                | crate::paint::painter::SplitVerdict::InScene(
-                    crate::paint::painter::Refusal::Probed
-                )
-        );
+        let splits = |s: &crate::paint::slicing::Slicing| !s.slices.is_empty();
+        self.routing |= self.slicing.as_ref().is_some_and(splits);
         verdict
     }
 

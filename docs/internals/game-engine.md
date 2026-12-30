@@ -808,12 +808,30 @@ the second time in full, so it must not be tried again while it would be refused
 - *Asking.* Every paint of a layered window asks in the paint it makes anyway:
   `set_bases_probed` and `VelloPainter::begin_probe` run the split's own checks (stack, transform,
   overlap, taint, slice cost) while every surface stays in the scene, whose encoding does not
-  change; a viewport nothing refuses answers `Refusal::Probed`.
-- *Remembering.* `app/base_reasons.rs` keeps each reason with its place
-  (`take_base_refusals`, `SplitProbe::tainted`) until a paint reaches that place and does not find
-  it: whatever ends a reason damages where it was seen. The memory cap depends on all of the
-  window, so only a full paint judges it, and a cap that would fit again after a partial paint is
-  noticed at the next full one (a resize is one).
+  change. `SplitProbe` (`slicing/probe.rs`) names what would be split, with where it shows and
+  what is over it; a surface's own frame, drawn in the scene and not in a split, is not counted.
+- *Remembering.* A partial paint sees part of the page, so "not found" proves nothing by itself.
+  `app/base_reasons.rs` keeps each reason with the places whose damage can end it (`at`) and the
+  places a paint must hold to find it if it is there (`judge`). Damage that meets `at` is grown to
+  `judge` (`BaseReasons::grow`), so the same frame decides; other damage leaves the reason standing.
+
+  | Reason | Judged by a frame that damages | grown by | It ends when |
+  |---|---|---|---|
+  | opacity, blend, mask; rotation, skew; a `filter`; no frame that fits | what shows of the viewport | a pixel of it | the viewport is painted without it, or not at all |
+  | overlap, one for each surface under it | where the two show together | a pixel of each | both are painted apart, or one is gone |
+  | something over it reads its backdrop (grayscale, a half-covered clip edge) | that thing | all of it | its place is painted without it |
+  | the same, bounds unknown | anything | the window | a full paint does not find it |
+  | a drag ghost that reads its backdrop | anything | nothing: every paint draws it | a paint without the ghost |
+  | the memory cap | the split surfaces and what is over them | the window | a full paint finds that it fits |
+
+  While the cap refuses, a change over the game therefore repaints the window, as it does when the
+  game is split. Two things damage nothing and make the next frame a full one (`BaseFallback::in_doubt`):
+  a game that comes or goes, and frames of another size while a reason stands that may depend on it.
+  A viewport that shows nothing in the window refuses nothing (`base_reasons::refuses`).
+- *What one refusal can hide.* A viewport that is refused has no region, so what lies over it is not
+  asked about. If a second reason was under the first, the split is tried and refused once more
+  after the first ends, and the second stands from then on.
+- *Idle.* Only frames count; nothing asks for one.
 - *Coming back.* `BASE_SETTLE_FRAMES` (10) frames after nothing refuses, the split is tried. If it
   is refused again within `BASE_FALLBACK_FRAMES` (120) frames, the next wait is twice as long, up to
   120, and the log does not repeat it.

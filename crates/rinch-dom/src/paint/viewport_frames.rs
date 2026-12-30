@@ -150,9 +150,10 @@ pub(super) fn offer_base_split(
     });
     match verdict {
         Some(painter::SplitVerdict::Split) => return true,
-        Some(painter::SplitVerdict::InScene(painter::Refusal::Probed)) => {}
-        Some(painter::SplitVerdict::InScene(why)) => note_base_refused(why, ink),
-        None => note_base_refused(painter::Refusal::Unsupported, ink),
+        Some(painter::SplitVerdict::InScene(why)) => {
+            note_base_refused(why, Some(base.surface_id), ink)
+        }
+        None => note_base_refused(painter::Refusal::Unsupported, None, ink),
     }
     false
 }
@@ -162,12 +163,18 @@ pub(super) fn offer_base_split(
 /// Not said while a [`SecondPaint`] is made: that is not where the viewport
 /// is shown. What is behind a `backdrop-filter` is painted into a raster,
 /// which splits nothing, and refused every base under one (#3929).
-fn note_base_refused(why: painter::Refusal, at: Rect) {
+fn note_base_refused(why: painter::Refusal, surface_id: Option<usize>, at: Rect) {
     if SECOND_PAINTS.with(Cell::get) > 0 {
         return;
     }
     let at = filter::visible_now(false).map_or(at, |v| v.intersect(at));
-    BASE_REFUSALS.with(|r| r.borrow_mut().push(BaseRefusal { why, at }));
+    BASE_REFUSALS.with(|r| {
+        r.borrow_mut().push(BaseRefusal {
+            why,
+            surface_id,
+            at,
+        })
+    });
 }
 
 /// While alive, what is painted is a copy the frame draws something from (a
@@ -225,7 +232,7 @@ pub(super) fn raster_with_viewport_drawn(at: Rect) {
     if BASES_WITHOUT_GAME.with(Cell::get)
         || BASE_VIEWPORTS.with(|v| v.borrow().as_ref().is_some_and(|v| !v.is_empty()))
     {
-        note_base_refused(painter::Refusal::Unsupported, at);
+        note_base_refused(painter::Refusal::Unsupported, None, at);
     }
 }
 
@@ -546,8 +553,12 @@ pub fn take_base_refused() -> bool {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BaseRefusal {
     pub why: painter::Refusal,
+    /// The [`BaseViewport`] offered to the painter. `None` for one that was
+    /// not: it has no frame that fits its box, or it is in a kept raster.
+    pub surface_id: Option<usize>,
     /// What shows of the viewport, or of the filtered box it is in, in device
-    /// pixels: whatever ends the refusal repaints some of it.
+    /// pixels, inside the clips around it: whatever ends the refusal repaints
+    /// all of it that is in the window.
     pub at: Rect,
 }
 
@@ -559,7 +570,9 @@ pub fn take_base_refusals() -> Vec<BaseRefusal> {
 
 /// The next paints offer the viewports of [`set_base_viewports`] only to ask
 /// whether they would be split (`VelloPainter::begin_probe`), and clear them
-/// all in the scene (#3929).
+/// all in the scene (#3929). [`take_base_refusals`] then names every one, with
+/// [`painter::Refusal::Unsupported`] for those that `VelloPainter::take_probe`
+/// says would be split.
 pub fn set_bases_probed(on: bool) {
     BASES_PROBED.with(|p| p.set(on));
 }
