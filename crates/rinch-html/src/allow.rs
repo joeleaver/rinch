@@ -27,11 +27,6 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
-use html5ever::tendril::TendrilSink;
-use html5ever::{LocalName, QualName, local_name, ns};
-
-use crate::depth::{Arena, Kind};
-
 /// The prefix a carried attribute comes out under:
 /// `data-attachment` on an `img` comes out as
 /// `data-rinch-carried-data-attachment`.
@@ -200,46 +195,43 @@ impl AllowList {
     }
 }
 
-/// `cleaned`, ammonia's output, with the carried attributes renamed: one
-/// parse of it (as ammonia parsed its input, a fragment in a `div`) and one
-/// walk over its elements. Borrowed when nothing is carried.
+/// `cleaned`, ammonia's output, with the carried attributes renamed. Borrowed
+/// when nothing is carried.
+///
+/// It isn't parsed for that. Ammonia keeps no element whose text is raw, so
+/// html5ever wrote every `<` in a text or a value as `&lt;`: each `<` is a tag,
+/// ` name="value"` for each attribute, and no value holds a `"`.
 pub(crate) fn carry<'a>(cleaned: &'a str, allow: &AllowList) -> Cow<'a, str> {
-    if allow.carried_attributes().next().is_none() {
+    let carried: Vec<_> = allow.carried_attributes().collect();
+    if carried.is_empty() {
         return Cow::Borrowed(cleaned);
     }
-    let arena = html5ever::parse_fragment(
-        Arena::default(),
-        Default::default(),
-        QualName::new(None, ns!(html), local_name!("div")),
-        Vec::new(),
-        false,
-    )
-    .one(cleaned);
-    let mut nodes = arena.nodes.borrow_mut();
-    for node in nodes.iter_mut() {
-        let Kind::Element { name, attrs, .. } = &mut node.kind else {
-            continue;
-        };
-        for (tag, attribute) in allow.carried_attributes() {
-            if tag != "*" && tag != &*name.local {
-                continue;
+    let mut out = String::with_capacity(cleaned.len());
+    let mut rest = cleaned;
+    while let Some(at) = rest.find('<') {
+        let start = at + 1;
+        let name = rest[start..].find([' ', '>']).unwrap_or(0);
+        let tag = &rest[start..start + name];
+        out.push_str(&rest[..start + name]);
+        rest = &rest[start + name..];
+        while let Some(attribute) = rest.strip_prefix(' ') {
+            let Some((name, value)) = attribute.split_once("=\"") else {
+                break;
+            };
+            let Some((value, after)) = value.split_once('"') else {
+                break;
+            };
+            out.push(' ');
+            if carried
+                .iter()
+                .any(|&(on, carried)| carried == name && (on == "*" || on == tag))
+            {
+                out.push_str(CARRIED);
             }
-            for found in attrs.iter_mut() {
-                if found.name.ns == ns!() && &*found.name.local == attribute {
-                    found.name = QualName::new(
-                        None,
-                        ns!(),
-                        LocalName::from(format!("{CARRIED}{attribute}")),
-                    );
-                }
-            }
+            out.extend([name, "=\"", value, "\""]);
+            rest = after;
         }
     }
-    // A fragment is parsed into an `html` element of its own.
-    let root = nodes[0].children.first().copied();
-    drop(nodes);
-    match root {
-        Some(root) => Cow::Owned(crate::depth::write_children(&arena, root, cleaned.len())),
-        None => Cow::Owned(String::new()),
-    }
+    out.push_str(rest);
+    Cow::Owned(out)
 }

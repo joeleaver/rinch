@@ -5595,7 +5595,9 @@ dependencies = [
  "psl",
  "rinch-core",
  "rinch-dom",
+ "rustc-hash 2.1.1",
  "selectors",
+ "sha2",
  "url",
 ]
 
