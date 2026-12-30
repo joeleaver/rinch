@@ -385,6 +385,8 @@ impl RinchDocument {
                 self.nth_of_siblings_to_restyle(id, snapshot)
             })
             .collect();
+        // And the ones a `:has()` reads such an index of.
+        self.note_relative_of_s_changes(&ids);
         let mut outcomes: Vec<(RawNodeId, bool, bool, bool)> = Vec::with_capacity(ids.len());
         // Snapshotted elements whose style was dropped before this resolve —
         // a resize restyling a viewport-unit user, a re-insertion. Stylo

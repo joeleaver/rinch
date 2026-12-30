@@ -194,6 +194,28 @@ fn a_subtree_whose_top_matches_what_is_inside() {
     }
 }
 
+/// The same with the top a `.b` too, around an element that needs one above
+/// it: only the one inside completes the anchor.
+#[test]
+fn a_subtree_whose_top_is_all_of_what_is_inside() {
+    for rule in [
+        ".a:has(.b .c) { color: red }",
+        ".a:has(.b > .c) { color: red }",
+    ] {
+        check(
+            rule,
+            r#"<div class="a" id="x"><div class="b"></div></div>"#,
+            |d| {
+                let (x, top, inner) = (by_id(d, "x"), element(d, "b c"), element(d, "b c"));
+                d.append_child(top, inner);
+                d.append_child(x, top);
+            },
+            r#"<div class="a" id="x"><div class="b"></div><div class="b c"><div class="b c"></div></div></div>"#,
+            RED,
+        );
+    }
+}
+
 /// A class changes and the tree is edited in one frame: the change is run
 /// where the element was, not where the edit left it.
 #[test]

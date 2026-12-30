@@ -420,7 +420,13 @@ pub fn scrolls_from_right(tree: &NodeTree, node_id: RawNodeId) -> bool {
 /// content extent less the visible one (never negative). Not snapped to the
 /// device grid: a writer snaps each end with `NodeTree::snap_scroll_offset`,
 /// which rounds toward 0 on both sides, so a snapped end stays in range.
+///
+/// `(0, 0)` for an element that is no scroll container
+/// ([`Node::is_scroll_container`](crate::Node::is_scroll_container)).
 pub fn scroll_bounds(tree: &NodeTree, node_id: RawNodeId, axis: ScrollbarAxis) -> (f64, f64) {
+    if !tree.get(node_id).is_some_and(|n| n.is_scroll_container()) {
+        return (0.0, 0.0);
+    }
     let (content_w, content_h) = content_extents(tree, node_id);
     let (visible_w, visible_h) = visible_extents(tree, node_id);
     match axis {

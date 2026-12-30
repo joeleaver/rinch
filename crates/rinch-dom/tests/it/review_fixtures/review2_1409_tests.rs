@@ -551,13 +551,9 @@ fn d1_chain_flags_follow_structure() {
         s0,
         "static, scrolls after the flip back"
     );
-    // cb's own scroll (set_scroll_top on a non-scroller writes an offset)
+    // cb is no scroll container, so a write to it moves nothing (#4001)
     doc.set_scroll_top(cb, 4.0);
-    assert_eq!(
-        rel(&doc, "a", "cb"),
-        [a0[0], a0[1] - 4.0],
-        "cb's own scroll carries"
-    );
+    assert_eq!(rel(&doc, "a", "cb"), a0, "cb takes no scroll");
 }
 
 /// A scroll between a change that makes the scroller "between" and the layout

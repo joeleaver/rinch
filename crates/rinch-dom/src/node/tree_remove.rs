@@ -222,6 +222,7 @@ impl NodeTree {
             |write| gone(&write.node),
             &mut steps,
         );
+        prune(&mut self.scroll.put_by, |(x, _)| gone(x), &mut steps);
         let stale_extents = self.scroll.stale_extents.get_mut();
         steps += stale_extents.len() as u64;
         stale_extents.retain(|(x, _), _| !gone(x));

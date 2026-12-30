@@ -40,7 +40,13 @@ fn mark_scrolled_invalidates_flow_extent_for_a_box_clipping_only_one_axis() {
     doc.append_child(container, child);
     doc.resolve_layout(800.0, 600.0);
 
-    doc.set_scroll_top(container, 300.0);
+    // Written past `set_scroll_top`, which gives a box that is no scroll
+    // container no offset (#4001).
+    let scroll = |doc: &mut RinchDocument, y: f64| {
+        doc.tree.nodes[container.0].scroll_offset.1 = y;
+        doc.tree.mark_scrolled(container.0);
+    };
+    scroll(&mut doc, 300.0);
     let fits = flow_extent(&doc.tree, container.0);
     assert_eq!(
         fits,
@@ -49,7 +55,7 @@ fn mark_scrolled_invalidates_flow_extent_for_a_box_clipping_only_one_axis() {
          (the child's bottom at 50 doesn't exceed it): {fits:?}"
     );
 
-    doc.set_scroll_top(container, 0.0);
+    scroll(&mut doc, 0.0);
     let after = flow_extent(&doc.tree, container.0);
     assert_eq!(
         after,

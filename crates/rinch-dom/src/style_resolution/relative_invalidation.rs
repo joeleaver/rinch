@@ -47,9 +47,11 @@ use std::cell::RefCell;
 
 use selectors::Element as _;
 use selectors::matching::ElementSelectorFlags;
+use selectors::parser::Combinator;
 use style::dom::{TElement, TNode};
 use style::invalidation::element::invalidation_map::{
-    AdditionalRelativeSelectorInvalidationMap, TSStateDependency, TSStateForInvalidation,
+    AdditionalRelativeSelectorInvalidationMap, Dependency, DependencyInvalidationKind,
+    RelativeDependencyInvalidationKind, TSStateDependency, TSStateForInvalidation,
 };
 use style::invalidation::element::invalidator::{InvalidationResult, SiblingTraversalMap};
 use style::invalidation::element::relative_selector::{
@@ -57,7 +59,7 @@ use style::invalidation::element::relative_selector::{
 };
 use stylo_dom::ElementState;
 
-use super::relative_adjacency::{is_anchor, searches_siblings};
+use super::relative_adjacency::{each_own_dependency, is_anchor, searches_siblings};
 use crate::RinchDocument;
 use crate::node::{DirtyFlags, Node, RawNodeId};
 use crate::stylo_impl::RinchNode;
@@ -196,8 +198,8 @@ impl RinchDocument {
                 inherited,
                 DomMutationOperation::Insert,
             );
+        self.relative_without_shortcuts(element, SiblingTraversalMap::default());
         self.take_relative_anchors();
-        self.restyle_anchors_before_subtree(child, at);
     }
 
     /// `child` is about to leave its parent: restyle the anchors whose
@@ -237,8 +239,8 @@ impl RinchDocument {
             ElementSelectorFlags::empty(),
             DomMutationOperation::Remove,
         );
+        self.relative_without_shortcuts(element, SiblingTraversalMap::new(element, prev, next));
         self.take_relative_anchors();
-        self.restyle_anchors_before_subtree(child, at);
     }
 
     /// The side effect of `child`, at `at` in its parent's list, arriving
@@ -277,23 +279,96 @@ impl RinchDocument {
         self.restyle_anchors(parent, &anchors);
     }
 
-    /// `child`, at `at` in its parent's list, arrived or is leaving with its
-    /// subtree, and an element in it can be the end of an anchor's
-    /// `:has(+ .b .c)`. Stylo takes that anchor up from the subtree's top,
-    /// but not when the top matches the same compound (`.b.c` around a `.c`):
-    /// it folds the two into the top's, which looks only above it (#4002).
-    fn restyle_anchors_before_subtree(&mut self, child: RawNodeId, at: usize) {
-        let element = RinchNode::new(child, &self.tree);
-        let Some(prev) = element
-            .prev_sibling_element_at(at)
-            .filter(|p| searches_siblings(*p))
-        else {
-            return;
-        };
-        let anchors = self.anchors_before_subtree(prev, element);
-        if let Some(parent) = element.node().parent {
-            self.restyle_anchors(parent, &anchors);
+    /// `top` arrived or is leaving with its subtree: run the `:has()`
+    /// dependencies Stylo's shortcuts for such a change lose (#4002).
+    ///
+    /// - An element below `top` that can end the same argument as `top`
+    ///   itself: `.b.c` around a `.b.c`, for `.a:has(.b .c)`. Stylo folds the
+    ///   two into `top`'s (`insert_invalidation`), then judges the pair by
+    ///   `top` alone: `top` has no `.b` above it, so neither counts.
+    /// - `top` itself, in a chain of siblings (`+ .b ~ .c`). Stylo lets the
+    ///   sibling before it stand in for it if that one matches the same part,
+    ///   though the anchor can be one it does not serve (`can_be_ignored`).
+    ///
+    /// Here each is run for itself, with no shortcut. `siblings` are `top`'s
+    /// after the change. An argument of a single compound needs neither: it
+    /// matches `top` whenever it matches what is below or before it. Run
+    /// before [`Self::take_relative_anchors`].
+    fn relative_without_shortcuts<'a>(
+        &'a self,
+        top: RinchNode<'a>,
+        siblings: SiblingTraversalMap<RinchNode<'a>>,
+    ) {
+        let quirks_mode = self.stylist.quirks_mode();
+        let mut ends: Vec<*const Dependency> = Vec::new();
+        let mut chained: Vec<*const Dependency> = Vec::new();
+        self.stylist
+            .for_each_cascade_data_with_scope(top, |data, _| {
+                if !data.relative_invalidation_map_attributes().used {
+                    return;
+                }
+                each_own_dependency(top, data, quirks_mode, |dep| {
+                    let argument = Argument::of(dep);
+                    if argument.compounds > 1 && dep.selector_offset == 0 {
+                        ends.push(dep);
+                    }
+                    if argument.sibling_chain {
+                        chained.push(dep);
+                    }
+                });
+            });
+        if top.first_element_child().is_none() {
+            ends.clear();
         }
+        if ends.is_empty() && chained.is_empty() {
+            return;
+        }
+        self.relative_invalidator(top, false, siblings)
+            .invalidate_relative_selectors_for_this(
+                &self.stylist,
+                |top, scope, data, quirks_mode, collector| {
+                    let mut add = |element: RinchNode<'a>, wanted: &[*const Dependency]| {
+                        each_own_dependency(element, data, quirks_mode, |dep| {
+                            if wanted.contains(&std::ptr::from_ref(dep)) {
+                                collector.add_dependency(dep, element, scope);
+                            }
+                        });
+                    };
+                    if !chained.is_empty() {
+                        add(*top, &chained);
+                    }
+                    if !ends.is_empty() {
+                        for node in top.as_node().dom_descendants() {
+                            if let Some(below) = node.as_element() {
+                                add(below, &ends);
+                            }
+                        }
+                    }
+                },
+            );
+    }
+
+    /// Whether Stylo's bloom filter may reject a `:has()`: none that it could
+    /// reject looks among the anchor's siblings
+    /// (`RinchNode::add_element_unique_hashes`). It rejects by an id, class,
+    /// attribute name, type or namespace of the last compound, so by one the
+    /// maps read here hold. A `:has()` that looks at the next sibling alone
+    /// (`+ .b`) is never tried against it.
+    pub(super) fn has_filter_allowed(&self) -> bool {
+        self.stylist.iter_origins().all(|(data, _)| {
+            let extra = data.relative_invalidation_map_attributes();
+            if !extra.used {
+                return true;
+            }
+            let map = data.relative_selector_invalidation_map();
+            let ids = map.id_to_selector.iter().flat_map(|(_, deps)| deps);
+            let classes = map.class_to_selector.iter().flat_map(|(_, deps)| deps);
+            !ids.chain(classes)
+                .chain(map.other_attribute_affecting_selectors.values().flatten())
+                .chain(extra.type_to_selector.values().flatten())
+                .chain(&extra.any_to_selector)
+                .any(searches_among_siblings)
+        })
     }
 
     /// Restyle `anchors`, children of `parent`, and what a rule reaches from
@@ -444,6 +519,59 @@ impl RinchDocument {
         for id in hidden {
             self.mark_restyle(id, true);
         }
+    }
+}
+
+/// The shape of a `:has()` argument.
+#[derive(Default)]
+struct Argument {
+    /// How many compounds it has: 2 in `+ .b .c`.
+    compounds: usize,
+    /// Whether two of them are joined as siblings, as in `.b + .c`.
+    sibling_chain: bool,
+}
+
+impl Argument {
+    /// The argument `dep` is a part of, or nothing for one of a selector
+    /// nested in an argument.
+    fn of(dep: &Dependency) -> Self {
+        let mut argument = Self::default();
+        if !matches!(
+            dep.invalidation_kind(),
+            DependencyInvalidationKind::Relative(_)
+        ) {
+            return argument;
+        }
+        // From the last compound to the anchor, whose combinator is the one
+        // the argument starts with.
+        let mut compounds = dep.selector.iter();
+        let mut before = None;
+        loop {
+            while compounds.next().is_some() {}
+            let Some(combinator) = compounds.next_sequence() else {
+                return argument;
+            };
+            argument.compounds += 1;
+            argument.sibling_chain |= before.is_some_and(|c: Combinator| c.is_sibling());
+            before = Some(combinator);
+        }
+    }
+}
+
+/// Whether `dep` is of a `:has()` argument that looks at the anchor's later
+/// siblings, or below one of them: itself, or as part of a selector nested in
+/// the argument (`~ :is(.b)`).
+fn searches_among_siblings(dep: &Dependency) -> bool {
+    use RelativeDependencyInvalidationKind as Kind;
+    match dep.invalidation_kind() {
+        DependencyInvalidationKind::Relative(kind) => matches!(
+            kind,
+            Kind::EarlierSibling | Kind::AncestorPrevSibling | Kind::AncestorEarlierSibling
+        ),
+        _ => dep
+            .next
+            .as_ref()
+            .is_some_and(|next| next.slice().iter().any(searches_among_siblings)),
     }
 }
 

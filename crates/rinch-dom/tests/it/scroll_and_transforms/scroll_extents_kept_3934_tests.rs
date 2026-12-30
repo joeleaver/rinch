@@ -259,10 +259,10 @@ fn the_overflow_of_a_box_below_and_of_the_scroller() {
         doc.layout();
         assert_eq!(doc.end(), 200.0, "{overflow}");
     }
-    // No scroll container has no range: the offset stands as written.
+    // No scroll container, no offset: a write does nothing (#4001).
     doc.style("s", "overflow", "visible");
     doc.layout();
-    assert_eq!(doc.end(), FAR);
+    assert_eq!(doc.end(), 0.0);
 }
 
 #[test]
@@ -440,15 +440,15 @@ fn a_viewport_resized() {
     assert_eq!(doc.end(), 300.0);
 }
 
-/// A box that does not clip its content holds whatever offset it is given,
-/// and that moves what is measured below it, with no layout.
+/// A box that does not clip its content takes no offset (#4001), so a write
+/// to it moves nothing that is measured below it.
 #[test]
 fn a_scroll_of_a_box_below_that_does_not_clip() {
     let mut doc = Doc::primed("#g { transform: translateY(40px) }", "", DEEP);
     assert_eq!(doc.end(), 240.0);
     let c = doc.id("c");
     doc.d.set_scroll_top(c, 50.0);
-    assert_eq!(doc.end(), 190.0);
+    assert_eq!(doc.end(), 240.0);
 }
 
 /// A box at the identity is not one a measure notes a transform of; the

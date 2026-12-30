@@ -337,19 +337,34 @@ impl<'a> Element for RinchNode<'a> {
         false
     }
 
-    /// No hashes, so Stylo keeps no filter of an element's descendants to
-    /// reject a `:has()` with ([`RelativeSelectorFilterMap`]; nothing else
-    /// asks). A `:has()` rejected that way was never searched for, so the
-    /// elements it would have visited carry no search flags
-    /// (`RELATIVE_SELECTOR_SEARCH_DIRECTION_*`), and what is inserted or
-    /// changed there later finds no way back to the anchor: with
-    /// `.card:has(.icon)` and `.card:has(.badge)` in a sheet, a card kept
-    /// looking as if it had no badge when one was added past its icon
-    /// (#4002). The filter would save little here: its life is one element's
-    /// matching, and building it walks the same subtree a search does.
+    /// Called for each element below one that several `:has()` are tried on,
+    /// to build the filter Stylo rejects them with
+    /// ([`RelativeSelectorFilterMap`]; nothing else asks).
+    ///
+    /// A `:has()` rejected that way is not searched for, so the elements the
+    /// search would have visited get no search flags from it, and what is
+    /// inserted or changed there later finds no way back to the anchor
+    /// (#4002). They are the elements this is called on, so each gets the
+    /// flag here; the anchor has its own from the search before the filter
+    /// was built.
+    ///
+    /// That holds for a search below the anchor. The filter for one among its
+    /// siblings is their parent's, which a search below the parent may have
+    /// built already: nothing is called then, and the flags differ. So while
+    /// a stylesheet has such a `:has()` there is no filter
+    /// (`NodeTree::has_filter_allowed`).
     ///
     /// [`RelativeSelectorFilterMap`]: selectors::relative_selector::filter::RelativeSelectorFilterMap
-    fn add_element_unique_hashes(&self, _filter: &mut selectors::bloom::BloomFilter) -> bool {
-        false
+    fn add_element_unique_hashes(&self, filter: &mut selectors::bloom::BloomFilter) -> bool {
+        use selectors::bloom::BLOOM_HASH_MASK;
+        use style::bloom::each_relevant_element_hash;
+        if !self.tree.has_filter_allowed {
+            return false;
+        }
+        self.apply_selector_flags(
+            ElementSelectorFlags::RELATIVE_SELECTOR_SEARCH_DIRECTION_ANCESTOR,
+        );
+        each_relevant_element_hash(*self, |hash| filter.insert_hash(hash & BLOOM_HASH_MASK));
+        true
     }
 }

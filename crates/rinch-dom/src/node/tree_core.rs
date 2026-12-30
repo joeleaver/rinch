@@ -128,6 +128,7 @@ impl NodeTree {
             cell_hints: Default::default(),
             declaration_blocks: Default::default(),
             cascade_sharing: Default::default(),
+            has_filter_allowed: false,
             dir_auto_seen: Default::default(),
             taffy,
             viewport: crate::layout::Viewport::default(),

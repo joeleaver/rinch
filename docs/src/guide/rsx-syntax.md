@@ -555,6 +555,10 @@ the write: an effect that scrolls before the effect that adds the row has run
 stops at the old end, in a browser too.
 A write that ends where the box already was fires no `onscroll`.
 
+An element whose `overflow` does not apply or does not scroll (`display: inline`,
+`display: contents`, `overflow: visible`) is at 0 and ignores a write. One that
+was scrolled before it became so is back where it was once it scrolls again.
+
 **`scroll-behavior: smooth`** (issue #2291) animates a *programmatic* scroll of
 the box it is on, as a browser does: a `set_scroll_top`/`set_scroll_left`, a
 `scroll_into_view()` / `scroll_to_fraction()` (the editor's caret reveal as you

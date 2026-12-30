@@ -15,7 +15,7 @@
 //! a style they had lost, or never got it.
 
 use style::context::QuirksMode;
-use style::dom::{TElement, TNode};
+use style::dom::TElement;
 use style::invalidation::element::invalidation_map::{
     Dependency, DependencyInvalidationKind, RelativeDependencyInvalidationKind,
 };
@@ -88,55 +88,6 @@ impl RinchDocument {
         );
         anchors_from(prev, at_prev, before)
     }
-
-    /// The anchors among `prev` and those before it that something below
-    /// `top`, the element after it, can complete, if `top` ends such a
-    /// `:has()` argument itself.
-    pub(super) fn anchors_before_subtree(
-        &self,
-        prev: RinchNode<'_>,
-        top: RinchNode<'_>,
-    ) -> Vec<RawNodeId> {
-        let own = self.ancestor_sibling_kinds(top);
-        let (mut at_prev, mut before) = (false, false);
-        if own != (false, false) {
-            for node in top.as_node().dom_descendants() {
-                if let Some(e) = node.as_element() {
-                    let below = self.ancestor_sibling_kinds(e);
-                    at_prev |= own.0 && below.0;
-                    before |= own.1 && below.1;
-                    if (at_prev, before) == own {
-                        break;
-                    }
-                }
-            }
-        }
-        anchors_from(prev, at_prev, before)
-    }
-
-    /// Whether `element` can end a `:has()` argument that goes down from the
-    /// anchor's next sibling (`+ .b .c`), and from any later one (`~ .b .c`).
-    fn ancestor_sibling_kinds(&self, element: RinchNode<'_>) -> (bool, bool) {
-        let (mut next, mut later) = (false, false);
-        self.stylist
-            .for_each_cascade_data_with_scope(element, |data, _| {
-                if !data.relative_invalidation_map_attributes().used {
-                    return;
-                }
-                each_own_dependency(element, data, self.stylist.quirks_mode(), |dep| {
-                    match dep.invalidation_kind() {
-                        DependencyInvalidationKind::Relative(
-                            RelativeDependencyInvalidationKind::AncestorPrevSibling,
-                        ) => next = true,
-                        DependencyInvalidationKind::Relative(
-                            RelativeDependencyInvalidationKind::AncestorEarlierSibling,
-                        ) => later = true,
-                        _ => {}
-                    }
-                });
-            });
-        (next, later)
-    }
 }
 
 /// The anchors of a sibling search: `prev`, if `at_prev`, and with `before`
@@ -187,7 +138,7 @@ fn behind_next_sibling(dep: &Dependency) -> Option<RelativeDependencyInvalidatio
 /// classes, custom states, attribute names, state, tree-structural state,
 /// type, and the universal ones. Stylo's
 /// `collect_all_dependencies_for_element`, with no dependency skipped.
-fn each_own_dependency<'a>(
+pub(super) fn each_own_dependency<'a>(
     element: RinchNode<'_>,
     data: &'a CascadeData,
     quirks_mode: QuirksMode,

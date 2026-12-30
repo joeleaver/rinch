@@ -533,22 +533,28 @@ went stale on class toggles, insertions and removals. Now:
     - *An anchor moved within its parent* keeps its style (#914), so one that
       reads its siblings is marked by `note_relative_insertion`.
     - *A subtree whose top matches what is inside it too* (`.b.c` around a
-      `.c`, for `:has(+ .b .c)`): Stylo folds the two and looks only above the
-      top; `anchors_before_subtree` finds the anchors before it.
+      `.b.c`, for `:has(.b .c)`): Stylo folds the two and looks only above the
+      top. `relative_without_shortcuts` runs those inside for themselves, and
+      the top itself when the argument has a sibling chain (`+ .b ~ .c`), which
+      `can_be_ignored` would leave to the sibling before it.
+    - *An `of S` index a class change moves* (`:has(+ :nth-child(2 of .b))`)
+      tells the anchors from `process_snapshots`, as a swap does.
     - *Hidden elements a rule reaches from the anchor* (`body:has(.a) .b`):
       Stylo enters no `display: none` subtree; `restyle_hidden_reached_from`
       restyles each whole.
-    - *No `:has()` bloom filter* (`add_element_unique_hashes` answers
-      `false`): a `:has()` it rejects leaves no search flags.
+    - *The `:has()` bloom filter flags what it covers.* A `:has()` it rejects
+      is not searched for and would leave no search flags, so
+      `add_element_unique_hashes`, called on every element the filter is built
+      from, sets them. While some `:has()` looks among siblings (`~ .b`,
+      `+ .b .c`) there is no filter (`NodeTree::has_filter_allowed`): theirs is
+      the parent's, which may be built already with other flags.
     - *`:empty` on an element never matched against it* still tells the
       anchors (`note_unread_empty_flipped`).
-    - Two gaps are left, both inside Stylo's `relative_selector.rs` and for
-      the fork to fix. `:has(~ .b .c)`: `invalidate_upwards` *returns* from
+    - A gap is left inside Stylo's `relative_selector.rs`, for the fork to fix.
+      `:has(~ .b .c)`: `invalidate_upwards` *returns* from
       the whole climb (`AncestorEarlierSibling`) at the first sibling no
       search visited, so a `.c` below an element with such a sibling before
-      it does not reach the anchor. `:has(+ .b ~ .c)`, `:has(+ .b + .c)` and
-      `:has(~ .b ~ .c)`: `can_be_ignored` lets the previous sibling stand in
-      for a new `.c`, though the anchor can be one it does not serve.
+      it does not reach the anchor.
 - **Stylesheet changes use Stylo's stylesheet invalidation** (#884,
   `style_resolution/sheets.rs`). `load_css`, `set_theme_css` and a `<style>`
   element's sheet coming, going or changing text record the sheet on the

@@ -252,12 +252,24 @@ impl Node {
     /// walk of that block as if it were its scroller, and the real scroller
     /// above it was never told the block had grown (#4001).
     pub fn scrolls_y(&self) -> bool {
-        self.has_scrollable_box() && scrolls(self.computed_style.overflow_y)
+        scrolls(self.computed_style.overflow_y) && self.has_scrollable_box()
     }
 
     /// [`Self::scrolls_y`] on the horizontal axis.
     pub fn scrolls_x(&self) -> bool {
-        self.has_scrollable_box() && scrolls(self.computed_style.overflow_x)
+        scrolls(self.computed_style.overflow_x) && self.has_scrollable_box()
+    }
+
+    /// Whether this element is a **scroll container**: `overflow` is
+    /// `hidden`, `scroll` or `auto` on either axis and applies to it, by the
+    /// rule of [`Self::scrolls_y`]. A `hidden` one has no bars and takes no
+    /// wheel, but a write scrolls it. Anything else has no scroll offset
+    /// (`NodeTree::put_offset_by`).
+    pub fn is_scroll_container(&self) -> bool {
+        use crate::computed_style::OverflowValue as O;
+        let holds = |v: O| matches!(v, O::Hidden | O::Scroll | O::Auto);
+        let cs = &self.computed_style;
+        (holds(cs.overflow_x) || holds(cs.overflow_y)) && self.has_scrollable_box()
     }
 
     /// Whether `overflow` applies to this element: it generates a box, and

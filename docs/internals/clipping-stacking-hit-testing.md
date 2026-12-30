@@ -889,8 +889,18 @@ rules; its module docs are the reference. In short:
 - A smooth write is aimed the same way, and the animator starts it after
   the owed layout (`start_smooth_scroll_requests`, from `after_layout`), in the
   same frame, so an animation that dirties layout every turn cannot starve it.
-- A box that is no scroll container keeps whatever offset it is given, as
-  before. A paint-only change that shrinks a range (a `transform` on a
+- "Is this a scroll container?" has one answer: `Node::is_scroll_container`
+  (`overflow` `hidden`, `scroll` or `auto`, on a box it applies to, so not on a
+  non-atomic inline or a `display: contents` element); `scrolls_x`/`scrolls_y`
+  are the same less `hidden`. Read no raw `overflow` for it.
+- A rendered element that is no scroll container is at 0 after its layout and
+  takes no write. Where it was is put by (`ScrollState::put_by`) and given back,
+  held to its range and with no `onscroll`, when it scrolls again, as Chrome
+  159 does: before that a scrolled block made `display: inline` painted its
+  content shifted for good. A detached or hidden element keeps an offset
+  written to it, for the box it will have; one shown again after `display:
+  none` starts at 0, where Chrome gives the old offset back.
+- A paint-only change that shrinks a range (a `transform` on a
   descendant) clamps nothing until the next layout or write.
 
 Pins: `rinch-dom/tests/it/scroll_and_transforms/scroll_range_3928_tests.rs`,

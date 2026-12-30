@@ -85,12 +85,8 @@ impl RelativeChange {
         if snapshot.class_changed() {
             add(&mut self.classes, changed_classes(element, snapshot));
         }
-        let (class, id) = (LocalName::from("class"), LocalName::from("id"));
-        let others = snapshot.changed_attrs.iter();
-        add(
-            &mut self.attrs,
-            others.filter(|n| **n != class && **n != id).cloned(),
-        );
+        // `class` and `id` too: `[class=b]` is filed by the name.
+        add(&mut self.attrs, snapshot.changed_attrs.iter().cloned());
     }
 }
 
@@ -126,8 +122,10 @@ impl RinchDocument {
     /// those no edit has run.
     pub(super) fn take_relative_pending(&mut self, ids: &[RawNodeId]) {
         let mut waiting = std::mem::take(&mut self.relative_pending.again);
-        waiting.extend_from_slice(&ids[self.relative_pending.done..]);
-        self.invalidate_relative_for_snapshots(&waiting, false);
+        if self.any_relative_map(|map| map.used) {
+            waiting.extend_from_slice(&ids[self.relative_pending.done..]);
+            self.invalidate_relative_for_snapshots(&waiting, false);
+        }
         self.relative_pending.done = 0;
         self.relative_pending.seen.clear();
     }
@@ -155,6 +153,13 @@ impl RinchDocument {
                 continue;
             }
             let element = RinchNode::new(id, &self.tree);
+            // An element no `:has()` search ever visited cannot reach an
+            // anchor. An edit still to come can put it on a search's way, so
+            // what changed is kept for that (`keep`).
+            let unvisited = element.relative_selector_search_direction().is_empty();
+            if unvisited && !keep {
+                continue;
+            }
             let Some(snapshot) = self.snapshots.get(&element) else {
                 continue;
             };
@@ -165,13 +170,8 @@ impl RinchDocument {
                 .unwrap_or_else(RelativeChange::new);
             change.waiting = false;
             change.add(element, snapshot);
-            // An element no `:has()` search ever visited cannot reach an
-            // anchor; nor can one whose relative maps are empty (checked by
-            // the invalidator per cascade data).
-            if element.relative_selector_search_direction().is_empty() {
-                if keep {
-                    self.relative_pending.seen.insert(id, change);
-                }
+            if unvisited {
+                self.relative_pending.seen.insert(id, change);
                 continue;
             }
             self.relative_invalidator(element, true, SiblingTraversalMap::default())
