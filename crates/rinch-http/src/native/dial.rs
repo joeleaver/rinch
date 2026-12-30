@@ -182,9 +182,10 @@ const MAX_ADDRESSES: usize = 16;
 
 pub(super) type Lookup = Box<dyn FnOnce() -> io::Result<Vec<SocketAddr>> + Send>;
 
-/// The system's answer for a name. It also reads an IPv4 address in every
-/// spelling (`0x7f.1`, `2130706433`, `0177.0.0.1`), so what the check sees is
-/// the address and never the text.
+/// The system's answer for a name. It also reads an IPv4 address in the
+/// spellings the system knows (`0x7f.1`, `2130706433`, `0177.0.0.1`), which
+/// macOS and Windows read otherwise or not at all. What the check sees is the
+/// address answered, the one connected to, and never the text.
 fn lookup(host_and_port: String) -> Lookup {
     #[cfg(test)]
     if let Some(scripted) = super::test_net::lookup(&host_and_port) {

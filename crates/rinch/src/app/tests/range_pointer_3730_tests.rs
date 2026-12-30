@@ -281,6 +281,7 @@ fn an_unsized_range_takes_a_press_on_its_default_track() {
     }
 }
 
+#[cfg(software_shell)]
 impl Page {
     /// The software renderer's next frame, and its counters.
     fn frame(&mut self) -> (Vec<u8>, rinch_dom::perf::FrameStats) {
@@ -297,6 +298,7 @@ impl Page {
     }
 }
 
+#[cfg(software_shell)]
 fn rgb_at(px: &[u8], x: u32, y: u32) -> [u8; 3] {
     let i = ((y * VP.0 + x) * 4) as usize;
     [px[i], px[i + 1], px[i + 2]]
@@ -304,6 +306,7 @@ fn rgb_at(px: &[u8], x: u32, y: u32) -> [u8; 3] {
 
 /// A range draws its thumb and track (#3774), and a new value repaints it
 /// alone.
+#[cfg(software_shell)]
 #[test]
 fn a_range_is_painted_and_a_new_value_damages_it_alone() {
     use rinch_dom::perf::Counter;
