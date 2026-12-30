@@ -145,7 +145,7 @@ pub(super) fn carried_position(
 /// keeps its place when a peer types in that paragraph — the remote change replaces
 /// the whole top-level quote, and the step mapping alone would carry the caret to its
 /// end. Anything else (a block that changed kind) is `None`.
-fn carried_into(
+pub(super) fn carried_into(
     old_block: &Node,
     new_block: &Node,
     old_at: usize,
@@ -239,7 +239,7 @@ fn carried_in_children(
 /// A textblock's inline content, one entry per model position: a text node's
 /// characters, and a placeholder for an inline leaf (which is one position
 /// wide). `None` for inline content with positions inside it.
-fn flat_units(block: &Node) -> Option<Vec<char>> {
+pub(super) fn flat_units(block: &Node) -> Option<Vec<char>> {
     let mut units = Vec::with_capacity(block.content_size());
     for i in 0..block.child_count() {
         let child = block.child(i);
@@ -252,9 +252,8 @@ fn flat_units(block: &Node) -> Option<Vec<char>> {
     Some(units)
 }
 
-/// `offset` into `old` carried over to `new`, by the text the two share at
-/// their start and at their end.
-fn carried_offset(old: &[char], new: &[char], offset: usize) -> usize {
+/// How many units `old` and `new` share at their start, and at their end past those.
+fn shared_ends(old: &[char], new: &[char]) -> (usize, usize) {
     let shortest = old.len().min(new.len());
     let mut shared_start = 0;
     while shared_start < shortest && old[shared_start] == new[shared_start] {
@@ -266,6 +265,13 @@ fn carried_offset(old: &[char], new: &[char], offset: usize) -> usize {
     {
         shared_end += 1;
     }
+    (shared_start, shared_end)
+}
+
+/// `offset` into `old` carried over to `new`, by the text the two share at
+/// their start and at their end.
+fn carried_offset(old: &[char], new: &[char], offset: usize) -> usize {
+    let (shared_start, shared_end) = shared_ends(old, new);
     if offset <= shared_start {
         offset
     } else if offset >= old.len() - shared_end {
@@ -273,4 +279,42 @@ fn carried_offset(old: &[char], new: &[char], offset: usize) -> usize {
     } else {
         new.len() - shared_end
     }
+}
+
+/// Whether [`carried_position`]'s answer for `at`, an offset into the content of `old`,
+/// is where the text itself says it is in `new`: after a character the two share, in a block that
+/// is the only one changed among its siblings, at every level. Otherwise it is a guess
+/// (blocks paired by index, or the end of a changed stretch).
+pub(super) fn text_tells(old: &Node, new: &Node, at: usize) -> bool {
+    if old.is_textblock() && new.is_textblock() {
+        let (Some(old), Some(new)) = (flat_units(old), flat_units(new)) else {
+            return false;
+        };
+        let (shared_start, shared_end) = shared_ends(&old, &new);
+        return at <= shared_start || at > old.len() - shared_end;
+    }
+    if old.is_textblock()
+        || new.is_textblock()
+        || old.is_leaf()
+        || old.type_name() != new.type_name()
+    {
+        return false;
+    }
+    let (on, nn) = (old.child_count(), new.child_count());
+    let shortest = on.min(nn);
+    let prefix = (0..shortest)
+        .take_while(|&i| old.child(i) == new.child(i))
+        .count();
+    let suffix = (0..shortest - prefix)
+        .take_while(|&i| old.child(on - 1 - i) == new.child(nn - 1 - i))
+        .count();
+    let size = |children: std::ops::Range<usize>| -> usize {
+        children.map(|i| old.child(i).node_size()).sum()
+    };
+    let start = size(0..prefix);
+    if at <= start || at >= start + size(prefix..on - suffix) {
+        return true;
+    }
+    (on - prefix - suffix, nn - prefix - suffix) == (1, 1)
+        && text_tells(old.child(prefix), new.child(prefix), at - start - 1)
 }

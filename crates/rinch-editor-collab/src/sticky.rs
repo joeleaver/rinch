@@ -95,12 +95,14 @@
 //! The one block with no CRDT behind it is the starter paragraph of a CRDT holding
 //! zero blocks (see [`CollabDoc::to_doc`]): positions in it have no sticky index.
 
-use crate::table::{cell_maps, is_table_map};
+use crate::table::{Grid, is_table_map};
 
 use yrs::updates::encoder::Encode;
-use yrs::{ArrayRef, Assoc, IndexedSequence, MapRef, StickyIndex, TextRef, Transact};
+use yrs::{
+    Array, ArrayRef, Assoc, IndexedSequence, MapRef, Out, ReadTxn, StickyIndex, TextRef, Transact,
+};
 
-use rinch_editor_core::{Node, Pos, Schema};
+use rinch_editor_core::{Node, Pos, ResolvedPos, Schema};
 
 use crate::error::Result;
 use crate::projection::{CollabDoc, block_text, model_view, node_content, node_type, u16_offset};
@@ -110,6 +112,8 @@ mod locate;
 #[cfg(test)]
 mod tests;
 mod walk;
+
+pub(crate) use walk::{char_offset, textblock_ranges};
 
 use format::{
     TRAILER_MAGIC, TRAILER_VERSION, decode_yrs_index, fnv1a, parse_anchor, write_uvarint,
@@ -154,6 +158,24 @@ pub struct StickyLocation {
     /// Never `true` for a block still in the CRDT that the model cannot show (a table
     /// too large to read): that index is not located at all.
     pub displaced: bool,
+}
+
+/// The bytes of [`CollabDoc::sticky_index_with`]: `sticky`, then the trailer naming the
+/// `entries` of its block and the containers around it in their parent arrays, outermost
+/// first.
+pub(crate) fn anchor_bytes(sticky: &StickyIndex, entries: &[StickyIndex]) -> Vec<u8> {
+    let mut bytes = sticky.encode_v1();
+    bytes.extend_from_slice(&TRAILER_MAGIC);
+    bytes.push(TRAILER_VERSION);
+    write_uvarint(&mut bytes, entries.len() as u64);
+    for entry in entries.iter().rev() {
+        let encoded = entry.encode_v1();
+        write_uvarint(&mut bytes, encoded.len() as u64);
+        bytes.extend_from_slice(&encoded);
+    }
+    let hash = fnv1a(&bytes);
+    bytes.extend_from_slice(&hash.to_be_bytes());
+    bytes
 }
 
 impl CollabDoc {
@@ -246,64 +268,11 @@ impl CollabDoc {
         trailer: bool,
     ) -> Option<Vec<u8>> {
         let rp = doc.resolve(pos).ok()?;
-        let block = rp.parent();
-        if !block.is_textblock() {
-            return None;
-        }
-
         let txn = self.doc.transact();
-        // Walk the child indices from the root to the textblock, which name the same
-        // nodes in the projection.
-        //
-        // A table is the one node whose children are not a content array: its rows and
-        // cells are read off the table's grid (`table::cell_maps`), and a filler cell
-        // (one the CRDT does not hold) has no text to stick to.
-        enum Level {
-            List(ArrayRef),
-            Table(Vec<Vec<Option<MapRef>>>),
-            Row(Vec<Option<MapRef>>),
-        }
-        let mut level = Level::List(self.content.clone());
-        let mut text: Option<TextRef> = None;
-        // The entries in their parent arrays, outermost first.
-        let mut entries: Vec<StickyIndex> = Vec::new();
-        for depth in 0..rp.depth() {
-            let index = rp.index(depth);
-            let model_node = rp.node(depth + 1);
-            let map = match level {
-                Level::List(list) => {
-                    let (map, raw) = visible_child_at(&txn, &list, index)?;
-                    if trailer {
-                        entries.push(list.sticky_index(&txn, raw, Assoc::After)?);
-                    }
-                    map
-                }
-                Level::Table(rows) => {
-                    if model_node.type_name() != "table_row" {
-                        return None;
-                    }
-                    level = Level::Row(rows.into_iter().nth(index)?);
-                    continue;
-                }
-                Level::Row(cells) => cells.into_iter().nth(index)??,
-            };
-            if node_type(&txn, &map)? != model_node.type_name() {
-                return None;
-            }
-            if depth + 1 == rp.depth() {
-                text = Some(block_text(&txn, &map)?);
-                break;
-            }
-            level = if is_table_map(&txn, &map) {
-                Level::Table(cell_maps(&txn, &map).ok()?)
-            } else {
-                Level::List(node_content(&txn, &map)?)
-            };
-        }
-        let text = text?;
+        let (text, entries) = self.stored_text(&txn, &rp, trailer)?;
         // The block as the model reads it: a converted break or a dropped atom (#1227)
         // makes a model offset name another stored offset.
-        let (crdt_text, view) = model_view(&txn, &text, block)?;
+        let (crdt_text, view) = model_view(&txn, &text, rp.parent())?;
         let at = u16_offset(&crdt_text, view.stored_at(rp.parent_offset()));
         let sticky = match assoc {
             // At the end of a text (including the only offset of an empty one) there
@@ -318,20 +287,87 @@ impl CollabDoc {
             // `Before` at offset 0 names the `Text` itself (its start).
             StickyAssoc::Before => text.sticky_index(&txn, at, Assoc::Before)?,
         };
-        let mut bytes = sticky.encode_v1();
-        if trailer {
-            bytes.extend_from_slice(&TRAILER_MAGIC);
-            bytes.push(TRAILER_VERSION);
-            write_uvarint(&mut bytes, entries.len() as u64);
-            for entry in entries.iter().rev() {
-                let encoded = entry.encode_v1();
-                write_uvarint(&mut bytes, encoded.len() as u64);
-                bytes.extend_from_slice(&encoded);
-            }
-            let hash = fnv1a(&bytes);
-            bytes.extend_from_slice(&hash.to_be_bytes());
+        Some(match trailer {
+            true => anchor_bytes(&sticky, &entries),
+            false => sticky.encode_v1(),
+        })
+    }
+
+    /// The cell maps of the table node map `table` ([`crate::table::grid`]).
+    pub(crate) fn grid<T: ReadTxn>(&self, txn: &T, table: &MapRef) -> Result<Grid> {
+        crate::table::grid(txn, self.uid, self.epoch(), table)
+    }
+
+    /// The CRDT text of the textblock the model position `rp` is in, and with `trailer`
+    /// the block's entries in their parent arrays, outermost first. `None` outside a
+    /// textblock, or where the CRDT does not hold what the model shows.
+    pub(crate) fn stored_text<T: ReadTxn>(
+        &self,
+        txn: &T,
+        rp: &ResolvedPos,
+        trailer: bool,
+    ) -> Option<(TextRef, Vec<StickyIndex>)> {
+        if !rp.parent().is_textblock() {
+            return None;
         }
-        Some(bytes)
+        // Walk the child indices from the root to the textblock, which name the same
+        // nodes in the projection.
+        //
+        // A table is the one node whose children are not a content array: its rows and
+        // cells are read off the table's grid (`table::cell_maps`), and a filler cell
+        // (one the CRDT does not hold) has no text to stick to.
+        enum Level {
+            List(ArrayRef),
+            Table(Grid),
+            Row(Grid, usize),
+        }
+        let mut level = Level::List(self.content.clone());
+        let mut text: Option<TextRef> = None;
+        // The entries in their parent arrays, outermost first.
+        let mut entries: Vec<StickyIndex> = Vec::new();
+        for depth in 0..rp.depth() {
+            let index = rp.index(depth);
+            let model_node = rp.node(depth + 1);
+            let map = match level {
+                Level::List(list) => {
+                    // As many children as the model shows: none is void, and only the
+                    // one asked for is read.
+                    let (map, raw) = if list.len(txn) as usize == rp.node(depth).child_count() {
+                        let Out::YMap(map) = list.get(txn, index as u32)? else {
+                            return None;
+                        };
+                        (map, index as u32)
+                    } else {
+                        visible_child_at(txn, &list, index)?
+                    };
+                    if trailer {
+                        entries.push(list.sticky_index(txn, raw, Assoc::After)?);
+                    }
+                    map
+                }
+                Level::Table(rows) => {
+                    if model_node.type_name() != "table_row" {
+                        return None;
+                    }
+                    level = Level::Row(rows, index);
+                    continue;
+                }
+                Level::Row(rows, row) => rows.get(row)?.get(index)?.clone()?,
+            };
+            if node_type(txn, &map)? != model_node.type_name() {
+                return None;
+            }
+            if depth + 1 == rp.depth() {
+                text = Some(block_text(txn, &map)?);
+                break;
+            }
+            level = if is_table_map(txn, &map) {
+                Level::Table(self.grid(txn, &map).ok()?)
+            } else {
+                Level::List(node_content(txn, &map)?)
+            };
+        }
+        Some((text?, entries))
     }
 
     /// Where the sticky index `bytes` (from [`Self::sticky_index`], on this replica or
@@ -346,7 +382,7 @@ impl CollabDoc {
     pub fn resolve_sticky(&self, doc: &Node, bytes: &[u8]) -> Option<Pos> {
         let (sticky, _) = decode_yrs_index(bytes)?;
         let txn = self.doc.transact();
-        resolve_text_index(&txn, &self.content, doc, &sticky).map(|(pos, _)| pos)
+        resolve_text_index(&txn, self, doc, &sticky).map(|(pos, _)| pos)
     }
 
     /// Where the sticky index `bytes` (from [`Self::sticky_index_with`] or
@@ -381,17 +417,21 @@ impl CollabDoc {
     /// the block is gone; [`Self::locate_sticky_many`] locates any number of indexes
     /// in one read.
     pub fn locate_sticky(&self, doc: &Node, bytes: &[u8]) -> Option<StickyLocation> {
-        // The common case first, with no index of the whole CRDT: the character is in
-        // a block the model shows, found by a search that stops there.
+        self.locate_with_place(doc, bytes).map(|(at, _)| at)
+    }
+
+    /// The common case of [`Self::locate_sticky`], with no index of the whole CRDT: the
+    /// character is in a block the model shows, found by a search that stops there.
+    /// `Some(None)` when it is not; `None` when the bytes are not an index of this
+    /// document.
+    fn locate_live(&self, doc: &Node, bytes: &[u8]) -> Option<Option<StickyLocation>> {
         let (primary, entries) = parse_anchor(bytes)?;
-        {
-            let txn = self.doc.transact();
-            if let Some((pos, owner)) = resolve_text_index(&txn, &self.content, doc, &primary) {
-                let chained = entries.first().is_none_or(|e| e.id().copied() == owner);
-                return chained.then(|| location(doc, pos, false));
-            }
-        }
-        self.locate_sticky_many(doc, &[bytes]).pop().flatten()
+        let txn = self.doc.transact();
+        let Some((pos, owner)) = resolve_text_index(&txn, self, doc, &primary) else {
+            return Some(None);
+        };
+        let chained = entries.first().is_none_or(|e| e.id().copied() == owner);
+        chained.then(|| Some(location(doc, pos, false)))
     }
 
     /// [`Self::locate_sticky`] for every index of `anchors`, in order, in one walk of
@@ -404,7 +444,23 @@ impl CollabDoc {
         anchors
             .iter()
             .map(|bytes| locate_one(&txn, &index, doc, &mut textblocks, bytes))
+            .map(|found| found.map(|(at, _)| at))
             .collect()
+    }
+
+    /// [`Self::locate_sticky`], and for an index whose block is gone the position between
+    /// nodes where that block stood.
+    pub(crate) fn locate_with_place(
+        &self,
+        doc: &Node,
+        bytes: &[u8],
+    ) -> Option<(StickyLocation, Option<usize>)> {
+        if let Some(found) = self.locate_live(doc, bytes)? {
+            return Some((found, None));
+        }
+        let txn = self.doc.transact();
+        let index = LiveIndex::build(&txn, &self.content);
+        locate_one(&txn, &index, doc, &mut None, bytes)
     }
 
     /// [`Self::locate_sticky`] without an editor: reads this replica's model document
