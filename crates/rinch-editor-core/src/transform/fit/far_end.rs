@@ -36,8 +36,8 @@
 
 use super::far_end_slice::{
     after_rule, apart_from, append_at, carried, continuing, end_closes, end_text, joins_end,
-    last_textblock, one_textblock, open_start_is_textblock, shared_levels, start_alone,
-    textblock_alone,
+    last_textblock, one_textblock, open_start_is_textblock, shared_levels, stand_ins_hold,
+    start_alone, textblock_alone,
 };
 use super::*;
 
@@ -188,7 +188,31 @@ fn far_end(
         });
         aligned.then_some(top)
     };
-    let slice = match fits(slice) {
+    let lined_up = fits(slice);
+    // Out of a cell, a quote can line up with the cell itself or with a list
+    // item in it, and what the slice has after that quote, or the text after
+    // the range, would then get a cell or an item of its own (#3957).
+    let lined_up = lined_up.filter(|top| {
+        !cell_from
+            || stand_ins_hold(
+                slice,
+                |k| (r_from.node(top + k - 1), r_from.node(top + k)),
+                target.node_type(),
+                carry && text_after,
+            )
+    });
+    // From the start of the cell's text, the quote goes in whole before the
+    // text after the range, which keeps its block, as outside a table.
+    if lined_up.is_none() && at_start && fits(slice).is_some() {
+        if !start_closes(slice.content.child(0), slice.open_start) {
+            return None;
+        }
+        let whole = Slice::new(slice.content.clone(), 0, slice.open_end);
+        let before = doc.resolve(Pos(r_from.before(depth_f)?)).ok()?;
+        let depths = (shared, depth_f - 1);
+        return carry_step(schema, doc, (&before, &r_to), depths, &whole, apart);
+    }
+    let slice = match lined_up {
         Some(_) => slice.clone(),
         None => start_alone(slice).or_else(|| cell_from.then(|| textblock_alone(slice))?)?,
     };
@@ -287,6 +311,8 @@ fn far_end(
 /// (`<blockquote><p>c]d</p><p>e</p></blockquote>` keeps `<p>e</p>` in its
 /// quote). One `ReplaceAroundStep` whose gap is that text, so positions in
 /// it map to where it goes.
+/// `r_from` is in the textblock the range starts in, or, for a slice closed
+/// at its start, right before it: the slice then takes its place.
 fn carry_step(
     schema: &crate::schema::Schema,
     doc: &Node,
@@ -345,7 +371,7 @@ fn carry_step(
             (own, 1)
         } else {
             let item = top + levels + 1;
-            if item >= depth_f {
+            if item >= depth_f || r_from.node(item).node_type().is_isolating() {
                 return None;
             }
             let wrapped = schema

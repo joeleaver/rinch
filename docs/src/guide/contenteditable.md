@@ -201,7 +201,10 @@ it go, and the cells before it in its row are emptied. A range out of a cell to
 text after the table empties the cells after its start in its row and drops the rows
 after it (#3705), also when it ends at the end of a quote or list there (#3725); a
 deletion joins the text after the range to the cell's, also from a quote or list after
-the table, which goes if nothing else is left in it. A cell that held only a rule is emptied to an empty paragraph (#3707). The repair runs in the `Transaction` methods that replace the selection
+the table, which goes if nothing else is left in it. A cell that held only a rule is emptied to an empty paragraph (#3707). A slice an app cut inside a
+table (`Node::slice`) and passes to `replace_selection` puts its cells' blocks into the cell
+the selection starts in, one after the other, whole rows' too, so the row keeps its number
+of cells (#3966). The repair runs in the `Transaction` methods that replace the selection
 (`delete_selection`, `replace_selection`, `insert_text`, `replace_selection_with`,
 `insert_block`), which every built-in command and the handle's typing and paste use.
 **A transaction an app builds from the position methods (`delete`, `replace`,
