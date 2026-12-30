@@ -336,7 +336,7 @@ fn the_press_resolution_reports_preserve() {
     );
     assert_eq!(
         RinchApp::resolve_click_focus(&d.tree, Some(ids.toolbar_input)),
-        PressFocus::Release,
+        PressFocus::Control(ids.toolbar_input),
         "a field is the text engine's, claimed on the click path"
     );
 }

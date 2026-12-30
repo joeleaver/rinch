@@ -151,7 +151,8 @@ impl RinchApp {
         if focus_waits {
             self.press_active(x, y);
         } else if !self.is_select_open() {
-            self.claim_press_focus(x, y, true);
+            let bar = scrollbar_hit.as_ref().map(|hit| hit.node_id);
+            self.claim_press_focus(x, y, true, bar);
         }
 
         // On a draggable the click waits for the release, and what to drag is
@@ -310,6 +311,28 @@ impl RinchApp {
             vp_h,
         );
 
+        // A press on a scrollbar is the scroller's for every button: it moves
+        // the focus as one on the scroller does, a right one offers the
+        // scroller's `data-oncontextmenu`, and the content under the bar hears
+        // no click and gets no text menu, as in Chrome 159.
+        let bar = self
+            .doc
+            .as_ref()
+            .and_then(|doc| find_scrollbar_hit(&doc.borrow().tree, x, y));
+        if let Some(ScrollbarHit { node_id, .. }) = bar {
+            self.claim_press_focus(x, y, false, Some(node_id));
+            if button == MouseButton::Right
+                && let Some(claim) = self
+                    .doc
+                    .as_ref()
+                    .and_then(|doc| Self::oncontextmenu_handler_at(doc, node_id))
+            {
+                Self::fire_oncontextmenu(claim, x, y, vp_w, vp_h, self.modifier_state());
+            }
+            actions.push(AppAction::RequestRedraw);
+            return;
+        }
+
         let mut handled = false;
         // An editor press is resolved on the tree as it was pressed, and
         // the app's `data-oncontextmenu` claim is looked up on it too —
@@ -350,7 +373,7 @@ impl RinchApp {
         #[cfg(not(feature = "windowing"))]
         let editor_owns_press = false;
         if !editor_owns_press {
-            self.claim_press_focus(x, y, false);
+            self.claim_press_focus(x, y, false, None);
         }
         if button == MouseButton::Right {
             let mods = self.modifier_state();

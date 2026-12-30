@@ -187,7 +187,7 @@ impl RinchApp {
     ///    carry it, and it is checked all the way to the root, so a whole
     ///    toolbar can carry it once instead of every button in it.
     /// 2. **An enabled text field or `<select>`** ([`Self::node_takes_text_focus`])
-    ///    ⇒ [`PressFocus::Release`]. A text `<input>` inside a focusable
+    ///    ⇒ [`PressFocus::Control`]. A text `<input>` inside a focusable
     ///    wrapper belongs to the text engine, which claims it on the click
     ///    path; announcing a gain-then-loss on the wrapper for a press that
     ///    was never the wrapper's would be wrong. An `<input>` that takes no
@@ -232,7 +232,7 @@ impl RinchApp {
             if (node.tag() == Some("select") || Self::node_takes_text_focus(node))
                 && !Self::node_is_disabled_in_tree(tree, nid)
             {
-                return PressFocus::Release;
+                return PressFocus::Control(nid);
             }
             // `node_is_disabled_in_tree`, **not** `node_is_disabled`: a control
             // inside a `<fieldset disabled>` takes no claim from a press either

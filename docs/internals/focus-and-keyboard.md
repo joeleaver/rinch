@@ -442,8 +442,14 @@ same moment, and its release moves none; only a finger's waits for the lift
 (`docs/internals/pointer-drag-tooltips.md`, "The press settles the focus"; also
 a press on a disabled `<select>` or text field, which goes on to a focusable
 around it, and one inside an editor's node view, which is the editor's).
-A press on a scrollbar focuses what a press on the scroller itself does, never
-content the bar is painted over (Chrome 159; `press_focus_at`).
+**A press on a scrollbar, with any button, is on its scroller, never on content
+the bar is painted over** (`press_focus_at`, Chrome 159, classic and overlay
+scrollbars). It focuses the scroller (a `tabindex` box, a `<textarea>` by its own
+bar) or the nearest focusable around it. With none it moves no focus: what has the
+keyboard keeps it, a text field with its edit uncommitted, where a press on a plain
+part of the scroller would blur it. A right press offers the scroller's
+`data-oncontextmenu`; no button's press clicks the content, opens its text menu or
+makes it `:active`. The caller looks the bar up once per press and passes it on.
 An open native `<select>` keeps CSS `:focus` while its list has the keyboard,
 however the list was opened (`open_select_popup`).
 The right/middle path

@@ -32,6 +32,8 @@ struct Page {
     field: NodeHandle,
     select: NodeHandle,
     surface: NodeHandle,
+    button: NodeHandle,
+    area: NodeHandle,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,6 +96,8 @@ fn mount() -> (RinchApp, Page, Rc<Cell<u32>>) {
         select.append_child(&option);
         let surface_node = boxed(scope, "div", 100);
         surface_node.set_attribute("data-render-surface", &surface.id().to_string());
+        let area = boxed(scope, "textarea", 300);
+        area.append_child(&scope.create_text(&"line\n".repeat(40)));
         for node in [&search, &other, &ed, &row] {
             root.append_child(node);
         }
@@ -107,6 +111,8 @@ fn mount() -> (RinchApp, Page, Rc<Cell<u32>>) {
             field: boxed(scope, "input", 100),
             select,
             surface: surface_node,
+            button: boxed(scope, "button", 100),
+            area,
         });
         root
     });
@@ -426,4 +432,159 @@ fn a_mouse_press_on_a_draggable_blurs_at_once() {
     button(&mut app, true, at);
     assert_eq!(owner(&app, &page), Nothing);
     assert!(app.pending_drag.is_some());
+}
+
+/// A press on a scrollbar is on its scroller, not on the content the bar is
+/// painted over: the claim, `:focus`, the focus events and the commit all say
+/// so, and the bar still scrolls. Chrome 159's answers for every button: a
+/// scroller with nothing focusable around it leaves the focus where it was.
+#[test]
+fn a_press_on_a_scrollbar_focuses_as_its_scroller_does() {
+    use rinch_dom::paint::scrollbar::{MARGIN, THICKNESS};
+    const LEFT: MouseButton = MouseButton::Left;
+    type Content = (&'static str, fn(&Page) -> NodeHandle, bool);
+    // The content under the bar, and whether the scroller is focusable. The
+    // text area is its own scroller, in the row's place.
+    let rows: [Content; 9] = [
+        ("button", |p| p.button.clone(), false),
+        ("field", |p| p.field.clone(), false),
+        ("select", |p| p.select.clone(), false),
+        ("div", |p| p.label.clone(), false),
+        ("button, focusable row", |p| p.button.clone(), true),
+        ("field, focusable row", |p| p.field.clone(), true),
+        ("select, focusable row", |p| p.select.clone(), true),
+        ("nofocus, focusable row", |p| p.label.clone(), true),
+        ("text area", |p| p.area.clone(), true),
+    ];
+    let mut wrong = Vec::new();
+    for ((name, content, takes), before) in rows
+        .into_iter()
+        .flat_map(|row| [Nothing, Search, Editor].map(|before| (row, before)))
+    {
+        for pressed in [LEFT, MouseButton::Right, MouseButton::Middle] {
+            let (mut app, page, changes) = mount();
+            let content = content(&page);
+            let own_bar = name == "text area";
+            page.row.remove_attribute("draggable");
+            let scroller = if own_bar {
+                page.row.replace_with(&content);
+                let style = "display: block; width: 300px; height: 90px; overflow-y: auto";
+                content.set_attribute("style", style);
+                content.clone()
+            } else {
+                let style = "width: 300px; height: 90px; overflow-y: auto";
+                page.row.set_attribute("style", style);
+                content.set_attribute("style", "display: block; width: 100%; height: 400px");
+                if name != "div" && !name.starts_with("nofocus") {
+                    page.label.replace_with(&content);
+                }
+                if name.starts_with("nofocus") {
+                    content.set_attribute("data-nofocus", "");
+                }
+                if takes {
+                    page.row.set_attribute("tabindex", "0");
+                }
+                page.row.clone()
+            };
+            let log: Rc<RefCell<Vec<&str>>> = Rc::default();
+            for (node, focus, blur) in [
+                (&page.search, "search focus", "search blur"),
+                (&scroller, "scroller focus", "scroller blur"),
+                (&content, "content focus", "content blur"),
+            ] {
+                if own_bar && node.node_id() == content.node_id() && focus != "scroller focus" {
+                    continue;
+                }
+                for (attr, entry) in [("data-onfocus", focus), ("data-onblur", blur)] {
+                    let log = log.clone();
+                    let id = register_handler(Rc::new(move || log.borrow_mut().push(entry)));
+                    node.set_attribute(attr, &id.to_string());
+                }
+            }
+            frame(&mut app);
+            if before != Nothing {
+                let first = if before == Search {
+                    &page.search
+                } else {
+                    &page.editor
+                };
+                let at = in_node(&app, first);
+                button(&mut app, true, at);
+                button(&mut app, false, at);
+            }
+            if before == Search {
+                send(
+                    &mut app,
+                    PlatformEvent::KeyDown {
+                        key: KeyCode::KeyA,
+                        logical_key: None,
+                        text: Some("a".into()),
+                        modifiers: Modifiers::default(),
+                        repeat: KeyRepeat::Unknown,
+                    },
+                );
+            }
+            frame(&mut app);
+            log.borrow_mut().clear();
+            let held = app.focus_target;
+
+            let id = scroller.node_id().0;
+            let (x, y) = {
+                let d = app.doc.as_ref().unwrap().borrow();
+                let (x, y, w, _) = painted_element_box(&d.tree, id);
+                let at = (x + w - (MARGIN + THICKNESS / 2.0) as f32, y + 30.0);
+                let bar = super::hit_testing::find_scrollbar_hit(&d.tree, at.0, at.1);
+                assert_eq!(bar.map(|b| b.node_id), Some(id), "{name}: the bar");
+                let under = hit_test(&d.tree, at.0, at.1);
+                assert_eq!(under, Some(content.node_id().0), "{name}: under it");
+                at
+            };
+            let button = pressed;
+            send(&mut app, PlatformEvent::MouseDown { x, y, button });
+            frame(&mut app);
+            send(&mut app, PlatformEvent::MouseMove { x, y: y + 20.0 });
+            let offset = |app: &RinchApp| {
+                let d = app.doc.as_ref().unwrap().borrow();
+                d.tree.get(id).unwrap().scroll_offset.1
+            };
+            let scrolled = offset(&app) > 0.0;
+            let y = y + 20.0;
+            send(&mut app, PlatformEvent::MouseUp { x, y, button });
+            frame(&mut app);
+
+            let claim = match (takes, own_bar) {
+                (false, _) => held,
+                (true, false) => FocusTarget::Node(id),
+                (true, true) => FocusTarget::Input(id),
+            };
+            let style = match claim {
+                FocusTarget::Input(id) | FocusTarget::Node(id) => Some(id),
+                _ => None,
+            };
+            let mut events = Vec::new();
+            if takes && before == Search {
+                events.push("search blur");
+            }
+            if takes {
+                events.push("scroller focus");
+            }
+            let commits = u32::from(takes && before == Search);
+            let focused = app.doc.as_ref().unwrap().borrow();
+            let focused = focused.tree.interaction.focused_node;
+            let got = (
+                app.focus_target,
+                focused,
+                log.take(),
+                changes.get(),
+                scrolled,
+            );
+            let want = (claim, style, events, commits, pressed == LEFT);
+            if got != want {
+                wrong.push(format!(
+                    "{name}, {before:?}, {pressed:?}: {got:?}, want {want:?}"
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

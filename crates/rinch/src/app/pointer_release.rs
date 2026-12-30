@@ -68,7 +68,8 @@ impl RinchApp {
             let settles_focus = pending.focus_waits;
             let point = if settles_focus { (x, y) } else { press };
             if settles_focus && target.is_some() {
-                self.claim_press_focus(x, y, false);
+                // On no scrollbar: a press on one arms no drag.
+                self.claim_press_focus(x, y, false, None);
                 // The handlers of the focus it moved may have taken the
                 // target out: that is no click on what is behind it.
                 target = target.filter(|_| self.release_click_target(press, (x, y)) == target);

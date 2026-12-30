@@ -41,9 +41,11 @@ pub(crate) enum FocusTarget {
 pub(crate) enum PressFocus {
     /// The press focuses this node.
     Node(u64),
-    /// The press focuses nothing of its own, so a generic node's claim is
-    /// released. (An `<input>` under the press is claimed separately, on the
-    /// click path, by the text engine.)
+    /// The press is on this enabled text field or `<select>`, which has focus
+    /// machinery of its own: the click path claims it, so a generic node's claim
+    /// is released.
+    Control(u64),
+    /// The press focuses nothing, so a generic node's claim is released.
     Release,
     /// The press declines to move focus at all (`data-nofocus`): whatever holds
     /// the keyboard keeps it — editor, input, surface or node — and the click

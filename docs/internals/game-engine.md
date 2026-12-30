@@ -204,7 +204,10 @@ press (a `PointerCancel` that names its pointer, desktop's for a touch or a pen 
 only that pointer's), a left press only the pressing pointer's (another finger's press proves nothing,
 and two fingers holding a surface is a pinch), and the OS's confirmed "no mouse button
 held" (#381, see `pointer-drag-tooltips.md`) only the mouse's, a chord that outlived its
-capture included (#3981);
+capture included (#3981). Where the OS cannot be asked (Wayland), a lost release of any
+button keeps `pointer_captured` true until the next press of that button, a blur or a cancel:
+until then leaving the window clears no hover and a still pointer is not hovered again.
+Compositors grab the pointer while a button is held, so this should be rare. At its end
 the surface hears one `PointerCancel` or, without
 pointer events, a `MouseUp` per button, where that pointer was last (`SurfaceCapture::at`).
 A surface whose node leaves the document while it is registered hears the same; an
