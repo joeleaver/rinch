@@ -16,9 +16,10 @@
 //! - Mute is [`LocalTrack::set_enabled`]`(false)`: black frames or silence,
 //!   and the far side sees `on_mute`.
 //!
-//! Threading, callbacks and lifetime are the data-channel rules: call on
-//! the UI thread; callbacks run there, in a batch, and are dropped when the
-//! component that registered them unmounts.
+//! Threading, callbacks and lifetime are the data-channel rules (the [crate
+//! docs](crate#threading)): callbacks run on the thread that made the peer or
+//! opened the track, in a batch, and are dropped when the component that
+//! registered them unmounts. A track open when its thread ends is closed.
 
 mod devices;
 pub(crate) mod level;

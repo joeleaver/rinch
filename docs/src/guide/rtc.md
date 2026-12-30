@@ -129,8 +129,8 @@ a host opens one per player.
 | `downgrade()` | a `WeakPeer`, for callbacks that need their own peer |
 | `on_ice_candidate`, `on_connection_state`, `on_data_channel`, `on_error` | callbacks |
 
-`Peer` is cheap to clone (an `Rc`) and `!Send`. Create and use it on the UI
-thread. **Keep a handle:** a peer closes when its last clone drops. A local
+`Peer` is cheap to clone (an `Rc`) and `!Send`: it lives on the thread that made
+it (see [Threads](#threads)). **Keep a handle:** a peer closes when its last clone drops. A local
 that goes out of scope at the end of the component function, or an `async`
 task that finishes, takes the peer with it. Keep it in a store, or in
 something that lives as long as the component:
@@ -258,11 +258,43 @@ a second.
   before `std::process::exit`.
 - A process killed outright closes nothing.
 
-`shutdown()` closes every peer on demand, on both backends.
+`shutdown()` closes every peer on demand, on both backends and on every thread.
+
+## Threads
+
+A peer, its channels and its tracks belong to the thread that made the peer, and
+answer there: callbacks run on it, futures resume on it, and signals may be
+written from both directly. That thread is one of:
+
+- the window's thread, in an ordinary app;
+- a [`RinchContext`](./game-engine.md)'s own thread: callbacks run in its next
+  `update()`;
+- a [`rinch::worker`](./workers.md) handler, on the desktop: callbacks run
+  between its messages. Keep the peer somewhere that outlives the handler's call,
+  such as a variable of the worker. A web worker has no WebRTC.
+
+A plain `std::thread` is none of these. A peer made there gets no callbacks, and
+its futures do not finish; the log says so.
+
+**On another thread**, a `Channel`, `RemoteTrack`, `Sender` or `Transceiver` you
+send there reads as closed or ended: `send` answers `SendError::NotOpen`,
+`replace_track` answers `RtcError::Closed`, and callbacks registered there never
+run. The log warns once per peer. To send from elsewhere, post to the peer's
+thread (`HostThread::run`, or a message to the worker). A few calls do work from
+any thread: a remote track's `set_volume`, `set_playing` and `on_frame`, a
+`MediaView` of it, and a transceiver's `mid`, `direction`, `set_direction`,
+`current_direction` and `stop`.
+
+**When the thread ends**, or the worker stops, its open peers close and its
+devices are released: the other side sees them go, and no callback runs.
+
+`on_devices_changed` and `on_audio_output_lost` run on the thread that registered
+them; every thread that listens hears each event. The chosen audio output is the
+whole app's, whichever thread chooses it.
 
 ## Without `App::run`
 
-Events reach the UI thread through rinch-core's main-callback queue, and a
+Events reach the peer's thread through rinch-core's main-callback queue, and a
 rinch app's event loop drains it. A program without one, such as a CLI tool,
 drives it itself on the thread that made the peers:
 
@@ -403,7 +435,8 @@ media::on_devices_changed(|| {
   while a listener is registered or an output is chosen.
 - A microphone unplugged during a call ends its `LocalTrack`: `on_ended`
   fires, as it does in a browser.
-- Both callbacks live until the component that registered them unmounts.
+- Both callbacks live until the component that registered them unmounts, or their
+  thread ends.
 - On the web Firefox lists no `audiooutput` devices until the page has had
   microphone permission, and some versions never list them.
 - `examples/video-call`'s speaker picker (`src/speaker.rs`) uses all of it.
@@ -583,7 +616,7 @@ carries `data-viewport`, the compositor's key for a video surface, and
 `data-viewport-ready="true"` once a frame has arrived.
 
 The usual signalling, callback and lifetime rules apply. Media callbacks run
-on the UI thread and are dropped when the component that registered them
+on the thread that made the peer or the track, and are dropped when the component that registered them
 unmounts. Closing the peer ends its remote tracks.
 
 **Autoplay.** Browsers let audio play and an `AudioContext` run only after

@@ -4,7 +4,7 @@
 //! reaches `MediaView` through rinch-core's named video sink (M6).
 //!
 //! Threads:
-//! - **The main thread** keeps the local tracks' sources (`LOCALS`), the
+//! - **The thread that opened a track** keeps the local tracks' sources (`LOCALS`), the
 //!   capture handles, and the view elements.
 //! - **One pump thread per local track** (`rinch-rtc-enc-<key>`): video at
 //!   the track's fps (latest frame, RGBA→I420, then one encode per codec the
@@ -29,6 +29,7 @@ use std::time::{Duration, Instant};
 
 use rinch_core::dom::{NodeHandle, RenderScope};
 use rinch_core::video_sink::VideoFrameSink;
+use rinch_core::worker_loop::Home;
 
 use crate::RtcError;
 use crate::media::{
@@ -47,7 +48,7 @@ use level_tap::LevelTap;
 mod output;
 mod watch;
 use mixer::*;
-pub(crate) use output::{audio_output, set_audio_output};
+pub(crate) use output::{audio_output, close_output_at_exit, set_audio_output};
 pub(crate) use watch::watch_devices;
 
 mod h264;
@@ -208,12 +209,17 @@ impl LocalSource {
         (!self.stopped.load(Ordering::Acquire)).then_some(turn)
     }
 
+    /// Have the pump end by itself, at its next tick.
+    fn end(&self) {
+        self.stopped.store(true, Ordering::Release);
+    }
+
     /// End the source. Waits for a tick the pump is in the middle of (one
     /// encode, or making an encoder), then closes the senders' queues and
     /// drops the self-views: after this returns, no frame or sample is
     /// taken from the source, encoded, sent or shown (#3288).
     fn stop(&self) {
-        self.stopped.store(true, Ordering::Release);
+        self.end();
         let _turn = self
             .pump_turn
             .lock()
@@ -330,9 +336,7 @@ impl LocalSource {
                 "local video track {}: the {codec:?} {what}; it sends no video in {codec:?} until that recovers",
                 self.id
             );
-            rinch_core::dispatch_main_callback(Box::new(move || {
-                crate::registry::dispatch(peer, crate::registry::Event::Error(RtcError::Media(msg)))
-            }));
+            crate::native::emit(peer, crate::registry::Event::Error(RtcError::Media(msg)));
         }
     }
 
@@ -372,16 +376,16 @@ impl LocalSource {
 // ============================================================ remote tracks
 
 /// A remote track's outputs, shared by the worker, its decoder and the
-/// main thread.
+/// app's threads.
 pub(crate) struct RemoteSink {
     frame_cb: Mutex<Option<media::FrameCallback>>,
     views: Views,
     /// f32 bits.
     volume: AtomicU32,
     playing: AtomicBool,
-    /// The app's `on_track` has run for this track (set on the main thread
+    /// The app's `on_track` has run for this track (set on the peer's thread
     /// right after it). Until then the mixer plays it silent: decoding
-    /// starts on the reader thread a main-thread hop before the app can
+    /// starts on the reader thread a hop to that thread before the app can
     /// pause the track, and audio arriving in that hop must not be heard
     /// (#2649).
     announced: AtomicBool,

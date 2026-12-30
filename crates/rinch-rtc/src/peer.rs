@@ -25,7 +25,8 @@ impl Drop for PeerInner {
 /// One peer connection (`RTCPeerConnection`): one per remote party, any
 /// number per app.
 ///
-/// `!Send`: it lives on the main thread with its callbacks. Cheap to clone;
+/// `!Send`: it lives on the thread that made it, with its callbacks (see the
+/// [crate docs](crate#threading)). Cheap to clone;
 /// it closes when [`close`](Self::close) is called, when the last clone
 /// drops, or, for a peer created during a render, when that component
 /// unmounts (see the [crate docs](crate#lifetime-cancel-on-unmount-with-an-opt-out)).
@@ -298,7 +299,7 @@ impl Peer {
     }
 }
 
-/// Close every peer now and wait (at most about half a second) until the
+/// Close every peer now, on every thread, and wait (at most about half a second) until the
 /// far ends have been told, closes already under way included. On the web
 /// it closes every peer at once (the browser sends the closes; there is
 /// nothing to wait for). Done
@@ -306,11 +307,11 @@ impl Peer {
 /// docs](crate#process-exit)); call it before `std::process::exit` on
 /// Windows, or whenever the program is about to stop without returning
 /// from `main`. Every peer then reads as `Closed`, silently (no callbacks
-/// run for these closes), and a peer used after it does nothing.
+/// run for these closes), and a peer used after it does nothing. Another
+/// thread's peers read so once that thread next runs its queued callbacks.
 pub fn shutdown() {
-    backend::shutdown();
     // Every peer reads as Closed from here, as after a drop: no callbacks.
-    registry::remove_all_peers();
+    backend::shutdown_all();
 }
 
 fn expect_description(r: Result<Option<Description>, RtcError>) -> Result<Description, RtcError> {

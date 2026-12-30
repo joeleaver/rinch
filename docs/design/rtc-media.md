@@ -133,7 +133,8 @@ drives it through web-sys, and the same trick works here.
 
 All of this sits under `rinch_rtc::media`, behind the `media` feature. The
 threading and lifetime rules are the data-channel ones: everything is called
-on the UI thread, callbacks run there in a batch, and a track or peer made
+on the thread that made the peer (the UI thread, or since #3903 another interface
+thread), callbacks run there in a batch, and a track or peer made
 during a render is cancelled when that component unmounts.
 
 ### 1.1 Local tracks

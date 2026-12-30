@@ -1,9 +1,9 @@
-//! Local tracks on the main thread: the devices they hold open, opening
+//! Local tracks on the thread that opened them: the devices they hold open, opening
 //! cameras, microphones and app-fed sources, and stopping them.
 
 use super::*;
 
-/// A device a local track holds open (main thread only: a cpal stream is
+/// A device a local track holds open (on that thread only: a cpal stream is
 /// not `Send` everywhere).
 pub(super) enum Capture {
     /// The open camera (a drop guard, from `host::Host::open_camera`).
@@ -14,8 +14,21 @@ pub(super) enum Capture {
     Screen(#[allow(dead_code)] Box<dyn std::any::Any + Send>),
 }
 
+/// The thread's open tracks. Dropped at its end, with the tracks still open
+/// there (a handle leaked, or dropped after this table): their pumps end too.
+#[derive(Default)]
+struct Sources(HashMap<u64, Arc<LocalSource>>);
+
+impl Drop for Sources {
+    fn drop(&mut self) {
+        for s in self.0.values() {
+            s.end();
+        }
+    }
+}
+
 thread_local! {
-    static LOCALS: RefCell<HashMap<u64, Arc<LocalSource>>> = RefCell::new(HashMap::new());
+    static LOCALS: RefCell<Sources> = RefCell::default();
     pub(super) static CAPTURES: RefCell<HashMap<u64, Capture>> = RefCell::new(HashMap::new());
 }
 
@@ -23,7 +36,7 @@ pub(crate) fn local_source(key: u64) -> Option<Arc<LocalSource>> {
     // `try_with`: reached from a `LocalTrack` dropped during thread exit
     // (`level::forget`), when the table may be gone.
     LOCALS
-        .try_with(|l| l.borrow().get(&key).cloned())
+        .try_with(|l| l.borrow().0.get(&key).cloned())
         .ok()
         .flatten()
 }
@@ -37,7 +50,7 @@ pub(super) fn start_local(key: u64, source: Arc<LocalSource>) -> Result<(), Medi
             MediaKind::Audio => audio_pump(s),
         })
         .map_err(|e| MediaError::Backend(format!("encoder thread: {e}")))?;
-    LOCALS.with(|l| l.borrow_mut().insert(key, source));
+    LOCALS.with(|l| l.borrow_mut().0.insert(key, source));
     Ok(())
 }
 
@@ -97,11 +110,12 @@ pub(crate) fn open_microphone(
             }
         });
         // Unplugged mid-call: the track ends, as a browser's does.
+        let home = Home::current();
         let lost = Box::new(move || {
-            rinch_core::dispatch_main_callback(Box::new(move || {
+            home.run(move || {
                 stop_local(key);
                 media::local_ended(key);
-            }))
+            })
         });
         let stream = host::host()
             .open_input(o.device.as_deref(), on_data, lost)
@@ -199,7 +213,7 @@ pub(crate) fn stop_local(key: u64) {
     // (held in a signal at exit) finds these tables gone, and has nothing
     // left to stop. `with` panicked there, which aborts the process.
     let gone = LOCALS
-        .try_with(|l| l.borrow_mut().remove(&key))
+        .try_with(|l| l.borrow_mut().0.remove(&key))
         .ok()
         .flatten();
     if let Some(s) = gone {

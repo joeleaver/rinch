@@ -1,11 +1,11 @@
-//! The main thread's mirror of each peer's transceivers, and the track
+//! The app's mirror of each peer's transceivers, and the track
 //! and transceiver calls answered from it.
 
 use super::*;
 
-/// What the main thread knows of a peer's transceivers. The worker fills
-/// in what negotiation decides (mid, current direction); the main thread
-/// answers from here without a round trip.
+/// What the app's side knows of a peer's transceivers. The worker fills
+/// in what negotiation decides (mid, current direction); the app's calls
+/// are answered from here without a round trip.
 #[derive(Debug, Clone)]
 pub(crate) struct TxMirror {
     pub(crate) key: u64,
@@ -104,6 +104,9 @@ pub(crate) fn replace_track(
     l: Option<u64>,
 ) -> impl std::future::Future<Output = Result<(), RtcError>> + 'static {
     let started = (|| {
+        // On a thread that does not have the peer nothing could answer: refused
+        // before the worker is told anything.
+        crate::registry::with_peer(p, |_| ()).ok_or(RtcError::Closed)?;
         let source = match l {
             Some(l) => Some(
                 local_source(l)
@@ -202,8 +205,8 @@ pub(crate) fn transceiver_sender(p: u64, t: u64) -> Option<u64> {
     with_mirror(p, |m| m.iter().find(|x| x.key == t).map(|x| x.sender))
 }
 
-/// The main thread's part of a peer closing.
-pub(crate) fn peer_closed_main(p: u64) {
+/// The app side's part of a peer closing (on the peer's thread).
+pub(crate) fn peer_closed_here(p: u64) {
     drop_mirror(p);
     let _ = SENDING.try_with(|m| m.borrow_mut().retain(|(peer, _), _| *peer != p));
 }

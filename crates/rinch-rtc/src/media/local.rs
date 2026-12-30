@@ -16,6 +16,15 @@ thread_local! {
     static LOCALS: RefCell<HashMap<u64, LocalEntry>> = RefCell::new(HashMap::new());
 }
 
+impl Drop for LocalEntry {
+    fn drop(&mut self) {
+        // The last handle went, or the thread ended with the track open.
+        if let Some(w) = &self.writer_ended {
+            w.store(true, Ordering::Release);
+        }
+    }
+}
+
 pub(crate) struct LocalInner {
     key: u64,
 }
@@ -29,9 +38,6 @@ impl Drop for LocalInner {
             .try_with(|l| l.borrow_mut().remove(&self.key))
             .ok()
             .flatten();
-        if let Some(w) = gone.as_ref().and_then(|e| e.writer_ended.as_ref()) {
-            w.store(true, Ordering::Release);
-        }
         drop(gone);
     }
 }

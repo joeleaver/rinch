@@ -4,7 +4,7 @@
 //! - The backend measures: the desktop in `native_media/level_tap.rs` (a
 //!   local track's samples as its pump sends them, a remote track's after
 //!   decode), the web with an `AnalyserNode` (`wasm_media/level.rs`). Either hands one dBov
-//!   value per 50 ms window to [`deliver`] on the main thread.
+//!   value per 50 ms window to [`deliver`] on the thread that listens.
 //! - The voice-activity decision is made here, from those values, so it is
 //!   the same on every backend: over the threshold is speech, and speech
 //!   lasts until the level has stayed under it for the hang time.
@@ -70,7 +70,7 @@ pub(crate) fn dbov(mean_square: f64) -> f32 {
     ((10.0 * mean_square.log10()) as f32).clamp(SILENCE_DBOV, 0.0)
 }
 
-/// A track's listeners and detector state (main thread).
+/// A track's listeners and detector state (this thread's).
 struct Listening {
     slots: Vec<Slot<AudioLevel>>,
     vad: VadOptions,
@@ -148,7 +148,7 @@ pub(crate) fn forget(target: Target) {
     }
 }
 
-/// One window's level for `target` (main thread, from the backend).
+/// One window's level for `target`, from the backend, on the listeners' thread.
 pub(crate) fn deliver(target: Target, dbov: f32) {
     let taken = LEVELS.with(|l| {
         let mut l = l.borrow_mut();

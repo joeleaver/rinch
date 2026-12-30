@@ -1361,12 +1361,12 @@ std::thread::spawn(move || {
 });
 ```
 
-- Timers, `spawn_local`, `rinch-http`, `rinch-ws`, `rinch::worker`, the clipboard
-  and pictures answer on the thread that asked, with nothing to do.
+- Timers, `spawn_local`, `rinch-http`, `rinch-ws`, `rinch-rtc`, `rinch::worker`, the
+  clipboard and pictures answer on the thread that asked, with nothing to do.
 - Font defaults set once (`rinch::font::set_font_defaults`) hold on every thread
   that starts laying out afterwards.
-- Menus, the tray, hotkeys, notifications and `rinch-rtc` are the main interface
-  thread's: use them there.
+- Menus, the tray, hotkeys and notifications are the main interface thread's: use
+  them there.
 
 Beside `App::run`, start timers, tasks and `run_on_main_thread` work in the root
 component, not in `main()` before `run()`: until the app starts, that work goes to

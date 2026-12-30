@@ -46,6 +46,7 @@ use super::{
 };
 use crate::RtcError;
 use crate::media::{Direction, MediaEvent, MediaKind};
+use crate::native::emit;
 use crate::native_codec::VideoCodec;
 use crate::registry::Event;
 
@@ -107,10 +108,6 @@ pub(crate) struct PeerWorker {
     remote_state: HashMap<u64, (RTCRtpTransceiverId, Arc<std::sync::atomic::AtomicBool>)>,
     /// Each remote track's reader task, by remote track key.
     readers: Vec<(u64, tokio::task::JoinHandle<()>)>,
-}
-
-fn emit(id: u64, event: Event) {
-    rinch_core::dispatch_main_callback(Box::new(move || crate::registry::dispatch(id, event)));
 }
 
 /// One sender's lasting state.
@@ -386,9 +383,9 @@ impl PeerWorker {
         }
     }
 
-    /// Bring the main thread's mirror up to date: new transceivers (a
+    /// Bring the app's mirror up to date: new transceivers (a
     /// remote offer's), mids, negotiated directions. The direction
-    /// asked for is the main thread's own and is left alone.
+    /// asked for is the app's own and is left alone.
     pub(crate) async fn refresh(&mut self, pc: &Arc<dyn PeerConnection>) {
         let mut fresh: Vec<TxMirror> = Vec::new();
         for t in pc.get_transceivers().await {

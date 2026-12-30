@@ -30,7 +30,7 @@ pub(crate) fn drop_remotes(peer: u64) {
     }
     mixer_remove_peer(peer);
     // The sinks (and the app's on_frame callback in them) drop here, off
-    // the main thread: a callback is Send.
+    // the app's thread: a callback is Send.
     drop(gone);
 }
 
@@ -106,12 +106,10 @@ pub(crate) fn start_video_decoder(
                     let msg = format!(
                         "remote video track {track_id}: the {codec:?} decoder failed: {e}; it shows no video in {codec:?}"
                     );
-                    rinch_core::dispatch_main_callback(Box::new(move || {
-                        crate::registry::dispatch(
-                            peer,
-                            crate::registry::Event::Error(crate::RtcError::Media(msg)),
-                        )
-                    }));
+                    crate::native::emit(
+                        peer,
+                        crate::registry::Event::Error(crate::RtcError::Media(msg)),
+                    );
                     return;
                 }
             };

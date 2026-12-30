@@ -1,11 +1,13 @@
-//! The main-thread half shared by both backends: every peer's state, its
+//! The app's half, shared by both backends: every peer's state, its
 //! channels' state, the (`!Send`) callbacks, and the replies the async
 //! signalling calls wait for.
 //!
-//! A backend reports what happened as an [`Event`] for a peer id and calls
-//! [`dispatch`] on the main thread: directly from a JS closure on the web,
-//! through `rinch_core::run_on_main_thread` from the native worker. Only ids
-//! and `Send` payloads cross a thread.
+//! It is thread-local: a peer is the thread's that made it (#3903). A backend
+//! reports what happened as an [`Event`] for a peer id and calls [`dispatch`]
+//! on that thread: directly from a JS closure on the web, through
+//! `native::emit` from the native worker. Only ids and `Send` payloads cross a
+//! thread. On any other thread a peer's id finds nothing, and the peer reads as
+//! closed.
 //!
 //! The callback slots are rinch-ws's (`crates/rinch-ws/src/lib.rs`): each
 //! records its registering owner and `CallbackFrame`, is taken out of the
@@ -118,7 +120,7 @@ pub(crate) struct ChannelCallbacks {
     pub(crate) buffered_amount_low: Option<Slot<()>>,
 }
 
-/// A channel as the main thread knows it.
+/// A channel as its peer's thread knows it.
 pub(crate) struct ChannelEntry {
     pub(crate) label: String,
     pub(crate) id: Option<u16>,
@@ -160,8 +162,12 @@ struct Reply {
     waker: Option<Waker>,
 }
 
-/// A peer as the main thread knows it.
+/// A peer as its thread knows it.
 pub(crate) struct PeerEntry {
+    /// Where the worker's events for it go. Dropped with the entry, it closes
+    /// the peer.
+    #[cfg(not(target_arch = "wasm32"))]
+    _route: crate::native::Route,
     pub(crate) state: PeerState,
     /// A remote description has been applied. Until then remote candidates
     /// wait in `early`.
@@ -225,8 +231,10 @@ pub(crate) fn signaling_state(id: u64) -> SignalingState {
 }
 
 impl PeerEntry {
-    pub(crate) fn new() -> Self {
+    fn new(#[cfg_attr(target_arch = "wasm32", allow(unused_variables))] id: u64) -> Self {
         Self {
+            #[cfg(not(target_arch = "wasm32"))]
+            _route: crate::native::Route::here(id),
             state: PeerState::New,
             has_remote: false,
             remote_max_message_size: None,
@@ -249,13 +257,22 @@ thread_local! {
     static PEERS: RefCell<HashMap<u64, PeerEntry>> = RefCell::new(HashMap::new());
 }
 
-/// Read or change peer `id`'s entry; `None` once it is gone.
+/// Read or change peer `id`'s entry; `None` once it is gone, and on a thread
+/// that did not make it.
 pub(crate) fn with_peer<R>(id: u64, f: impl FnOnce(&mut PeerEntry) -> R) -> Option<R> {
-    PEERS.with(|p| p.borrow_mut().get_mut(&id).map(f))
+    // `try_with`: a handle used by a destructor as the thread ends finds the
+    // table gone, and the peer with it.
+    let found = PEERS.try_with(|p| p.borrow_mut().get_mut(&id).map(f));
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Ok(None) = found {
+        crate::native::misplaced(id);
+    }
+    found.ok().flatten()
 }
 
 pub(crate) fn insert_peer(id: u64) {
-    PEERS.with(|p| p.borrow_mut().insert(id, PeerEntry::new()));
+    let entry = PeerEntry::new(id);
+    PEERS.with(|p| p.borrow_mut().insert(id, entry));
 }
 
 /// Remove peer `id`: its callbacks are dropped (outside the borrow: they are
@@ -278,9 +295,11 @@ pub(crate) fn remove_peer(id: u64) {
     }
 }
 
-/// Remove every peer, as [`remove_peer`] does one.
+/// Remove every peer of this thread, as [`remove_peer`] does one.
 pub(crate) fn remove_all_peers() {
-    let ids: Vec<u64> = PEERS.with(|p| p.borrow().keys().copied().collect());
+    let ids: Vec<u64> = PEERS
+        .try_with(|p| p.borrow().keys().copied().collect())
+        .unwrap_or_default();
     for id in ids {
         remove_peer(id);
     }
@@ -324,7 +343,7 @@ pub(crate) async fn reply(id: u64, req: u64) -> Result<Option<Description>, RtcE
     .await
 }
 
-/// Deliver `event` to peer `id`. Main thread only.
+/// Deliver `event` to peer `id`, on its thread.
 pub(crate) fn dispatch(id: u64, event: Event) {
     match event {
         Event::Reply { req, result } => {

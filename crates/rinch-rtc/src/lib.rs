@@ -1,5 +1,5 @@
 //! Cross-platform WebRTC **data channels** for rinch, with the shape of
-//! `rinch-ws`: callbacks on the UI thread, bytes in and out, one API on web
+//! `rinch-ws`: callbacks on the thread that asked, bytes in and out, one API on web
 //! and desktop. Design record: `docs/design/webrtc-data-channels.md`
 //! (issue #1896).
 //!
@@ -50,11 +50,18 @@
 //!
 //! # Threading
 //!
-//! Call everything on the main (UI) thread. The callbacks live in a
-//! main-thread registry, may be `!Send`, and are invoked on the main thread
+//! A peer, its channels and its tracks belong to the thread that made the
+//! peer, and answer there. The callbacks may be `!Send`, and run on that thread
 //! in a reactive batch, under the document and context root that registered
-//! them. On native, delivery relies on the rinch runtime's cross-thread
-//! dispatcher; outside a running app, install one (see the crate's tests).
+//! them. It is an interface thread (the main one, or a `RinchContext`'s own) or,
+//! on native, the thread of a `rinch::worker`, whose callbacks run between its
+//! messages. On any other thread nothing would run them.
+//!
+//! - **Used on another thread**, a [`Channel`] (or a remote track, a sender)
+//!   reads as closed, [`Channel::send`] answers [`SendError::NotOpen`], and a
+//!   callback is dropped; a warning is logged once per peer.
+//! - **When its thread ends**, a peer still open is closed: the far side sees
+//!   it go, and its callbacks are dropped unrun.
 //!
 //! # Lifetime: cancel on unmount, with an opt-out
 //!
@@ -92,7 +99,7 @@
 //!
 //! # Without `App::run` (headless)
 //!
-//! Events reach the main thread through rinch-core's main-callback queue. A
+//! Events reach the peer's thread through rinch-core's main-callback queue. A
 //! rinch app's event loop drains it; a program that never runs one (a CLI
 //! tool, a test) must drive it itself, on the thread that made the peers:
 //!

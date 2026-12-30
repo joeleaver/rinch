@@ -215,7 +215,9 @@ module**: no second build, no extra file. What that requires and implies:
 - A worker has no `window` and no document. What needs the page stays there: the
   DOM, message dialogs and file pickers, the clipboard, notifications, opening
   a URL, the color scheme, render surfaces, sound, camera, screen capture, video
-  and WebRTC. HTTP, storage, WebSockets, timers and tasks work in a worker.
+  and WebRTC. HTTP, storage, WebSockets, timers and tasks work in a worker. (On the
+  desktop, [`rinch-rtc`](./rtc.md#threads) peers made in a handler work too, and
+  their callbacks run between its messages.)
 - Storage is the page's own: `open_app_store` opens the same IndexedDB database
   on both, so each reads what the other saved ([Storage](./platform.md#storage)).
 - A relative URL given to `rinch_http` (`/api/projects`) is read against the

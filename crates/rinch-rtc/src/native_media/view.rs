@@ -4,8 +4,16 @@
 use super::*;
 
 thread_local! {
-    /// View id → its element and what it shows (main thread).
+    /// View id → its element and what it shows (this thread's views).
     static VIEWS: RefCell<HashMap<String, NodeHandle>> = RefCell::new(HashMap::new());
+}
+
+/// One view: its id, its sink, and the thread its element is on. A remote
+/// track may be shown by a view of another thread than its peer's.
+struct View {
+    id: String,
+    sink: VideoFrameSink,
+    home: Home,
 }
 
 /// The views of one track (a local track's self-views, or a remote
@@ -19,21 +27,25 @@ thread_local! {
 /// and set `shown`, leaving the new one black for good.
 #[derive(Default)]
 pub(crate) struct Views {
-    list: Mutex<Vec<(String, VideoFrameSink)>>,
+    list: Mutex<Vec<View>>,
     shown: AtomicBool,
 }
 
 impl Views {
     pub(crate) fn add(&self, id: String, sink: VideoFrameSink) {
         if let Ok(mut v) = self.list.lock() {
-            v.push((id, sink));
+            v.push(View {
+                id,
+                sink,
+                home: Home::current(),
+            });
             self.shown.store(false, Ordering::Release);
         }
     }
 
     pub(crate) fn remove(&self, id: &str) {
         if let Ok(mut v) = self.list.lock() {
-            v.retain(|(vid, _)| vid != id);
+            v.retain(|view| view.id != id);
         }
     }
 
@@ -50,26 +62,26 @@ impl Views {
     }
 
     /// A frame to every view. The first since a view was added readies
-    /// them, on the main thread, where the elements are.
+    /// them, each on the thread where its element is.
     pub(crate) fn deliver(&self, rgba: &[u8], w: u32, h: u32) {
         let Ok(v) = self.list.lock() else { return };
-        for (_, sink) in v.iter() {
-            sink(rgba, w, h);
+        for view in v.iter() {
+            (view.sink)(rgba, w, h);
         }
         if !v.is_empty() && !self.shown.swap(true, Ordering::AcqRel) {
-            let ids: Vec<String> = v.iter().map(|(id, _)| id.clone()).collect();
-            rinch_core::dispatch_main_callback(Box::new(move || view_ready(&ids)));
+            for view in v.iter() {
+                let id = view.id.clone();
+                view.home.run(move || view_ready(&id));
+            }
         }
     }
 }
 
-pub(super) fn view_ready(ids: &[String]) {
+fn view_ready(id: &str) {
     VIEWS.with(|v| {
-        for id in ids {
-            if let Some(el) = v.borrow().get(id) {
-                el.set_attribute("data-viewport-ready", "true");
-                el.set_style("background-color", "transparent");
-            }
+        if let Some(el) = v.borrow().get(id) {
+            el.set_attribute("data-viewport-ready", "true");
+            el.set_style("background-color", "transparent");
         }
     });
 }
@@ -103,7 +115,9 @@ pub(crate) fn create_view(scope: &mut RenderScope, view_id: &str, t: &MediaTrack
     VIEWS.with(|v| v.borrow_mut().insert(id.clone(), el.clone()));
     let track = t.clone();
     scope.on_cleanup(move || {
-        VIEWS.with(|v| v.borrow_mut().remove(&id));
+        // `try_with`: a scope torn down as its thread ends finds no table.
+        let el = VIEWS.try_with(|v| v.borrow_mut().remove(&id));
+        drop(el);
         // The sink goes with its last clone, which unregisters the surface.
         match &track {
             MediaTrack::Local(l) => {
