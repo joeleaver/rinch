@@ -456,7 +456,7 @@ fn without_an_exit_the_loop_runs_and_its_leftovers_end_with_it() {
     );
 }
 
-/// Issue #3033: a panic while the runtime is made (the component, the debug
+/// Issue #3033: a panic while the runtime is made (its fonts, the debug
 /// attach), which an app catches, ends that run too: the queue does not stay
 /// a running runtime's, and the dead run's exit does not end the next one.
 #[test]
@@ -466,12 +466,12 @@ fn a_panic_while_the_runtime_is_made_ends_the_run() {
         run_unless_exit_asked_in(
             &queue,
             || {
-                // `RinchRuntime::with_app`, then the component.
+                // `RinchRuntime::with_app`, then the debug attach.
                 let mut q = queue.lock().unwrap();
                 q.note_runtime();
                 q.push(EventFor::Sender(None), RinchNativeEvent::Exit);
                 drop(q);
-                panic!("the component");
+                panic!("the debug attach");
             },
             |()| Ok(()),
         )

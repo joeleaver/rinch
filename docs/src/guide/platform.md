@@ -900,7 +900,9 @@ height, rgba }`.
 - **Shown in the frame that names it.** An element given a registered name
   (a new `src`, a new `background-image`) draws the picture in the frame that
   applies the change: the registry answers at once, not from a load thread.
-  An unknown or unregistered name fails in that frame too. An app that
+  An unknown or unregistered name fails in that frame too, and is logged at
+  `debug` level only: a mistyped name shows as an `<img>`'s broken-image state
+  and `onerror`, and as nothing at all for a background. An app that
   registers its own loader for the `rinch-image` scheme takes this over, and
   its loader is asked on the load thread like any other.
 - **It is checked, never decoded.** A buffer of the wrong length, a width or

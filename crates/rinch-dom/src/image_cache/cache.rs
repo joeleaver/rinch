@@ -116,7 +116,8 @@ impl ImageCache {
         }
     }
 
-    /// How many load answers this cache has taken in ([`Self::drain_pending`]).
+    /// How many load answers this cache has taken in ([`Self::drain_pending`]),
+    /// a shown picture taken away by `unregister_rgba` counted as one.
     pub fn answers_taken(&self) -> u64 {
         self.answers_taken
     }
@@ -355,6 +356,8 @@ impl ImageCache {
         self.retrying_failed.remove(src);
         self.regrowing.remove(src);
         if named {
+            // What was painted with the picture is stale, as after an answer.
+            self.answers_taken += 1;
             self.newly_failed.push(src.to_string());
             let error = "the image was unregistered".to_string();
             self.put(src.to_string(), ImageState::Failed(error));

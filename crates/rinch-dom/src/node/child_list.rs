@@ -36,6 +36,13 @@ impl<T> ChildList<T> {
     }
 }
 
+impl<T> ChildList<T> {
+    /// The children, as `Vec::as_slice` answers.
+    pub fn as_slice(&self) -> &[T] {
+        self
+    }
+}
+
 impl<T: Copy> ChildList<T> {
     /// Add `child` at the end.
     #[inline]
@@ -181,6 +188,39 @@ impl<T: std::fmt::Debug> std::fmt::Debug for ChildList<T> {
     }
 }
 
+impl<T: PartialEq> PartialEq for ChildList<T> {
+    fn eq(&self, other: &Self) -> bool {
+        **self == **other
+    }
+}
+
+impl<T: Eq> Eq for ChildList<T> {}
+
+/// Equal to anything that is the same children as a slice.
+macro_rules! equal_to_slices {
+    ($([$($n:tt)*] $other:ty),* $(,)?) => {$(
+        impl<T: PartialEq, $($n)*> PartialEq<$other> for ChildList<T> {
+            fn eq(&self, other: &$other) -> bool {
+                **self == other[..]
+            }
+        }
+        impl<T: PartialEq, $($n)*> PartialEq<ChildList<T>> for $other {
+            fn eq(&self, other: &ChildList<T>) -> bool {
+                self[..] == **other
+            }
+        }
+    )*};
+}
+
+equal_to_slices!([] Vec<T>, [] [T], [] &[T], [const N: usize] [T; N]);
+
+/// As a sequence, as a `Vec` is written.
+impl<T: serde::Serialize> serde::Serialize for ChildList<T> {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        (**self).serialize(s)
+    }
+}
+
 /// Where the last child was taken out, and of which list: the next one out
 /// of the same list is looked for from there. Rows go in order, whichever
 /// order that is, so each is found beside the one before it; looked for from
@@ -289,8 +329,10 @@ mod tests {
                 }
                 _ => {}
             }
-            assert_eq!(*list, *vec, "step {step}");
+            assert_eq!(list, vec, "step {step}");
         }
+        assert_eq!(list, list.clone());
+        assert_eq!(serde_json::json!(list), serde_json::json!(vec));
         assert_eq!(
             std::mem::size_of::<ChildList<u64>>(),
             std::mem::size_of::<Vec<u64>>()

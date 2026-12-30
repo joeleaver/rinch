@@ -166,8 +166,8 @@ impl Drop for StepsScope {
 /// projection of that change. A keystroke's is one segment, and is only read where the
 /// prefix/suffix diff has more than one answer ([`step_hunks`]).
 ///
-/// Nor does a mapping holding an inverted map ([`StepMap::is_inverted`], one from
-/// `Mapping::invert`): [`map_segments`] reads a map's ranges as its own steps' are
+/// Holds nothing for a mapping that changes nothing, or for one with an inverted map in
+/// it ([`StepMap::is_inverted`], one from `Mapping::invert`): [`map_segments`] reads a map's ranges as its own steps' are
 /// read, so such a change is diffed the usual way. A transaction's own mapping holds
 /// none; `record_local_mapped` is public, and a caller may hand it any mapping.
 pub(crate) fn steps_scope(before: &Node, after: &Node, mapping: &Mapping) -> StepsScope {

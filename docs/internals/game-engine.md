@@ -674,7 +674,8 @@ desktop, the CPU callback's rAF loop unchanged (D6).
 - **A lost device** (`web_gpu/device_loss.rs`): the lost callback of a device rinch made requests
   another. A device lost right after every request used to be requested again without end (#3886,
   shown with a stand-in `navigator.gpu`); now `QuickLosses` decides, as on the desktop: at once
-  after the first loss or a device that ran 10 s, then after 500 ms, 1 s and 2 s, and at the fifth
+  after the first loss or a device that ran 10 s (if a surface with a GPU callback is mounted; with
+  none, when one next asks, #3986), then after 500 ms, 1 s and 2 s, and at the fifth
   quick loss `Unavailable`, with one error in the log. During a wait the phase is `Waiting(until)`,
   which surfaces see as pending; the first to ask after it starts the request, and a surface's
   asking sets the one timer (`WaitTimer`), so a page whose last GPU surface was unmounted

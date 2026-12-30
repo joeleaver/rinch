@@ -372,6 +372,10 @@ fn logged(f: impl FnOnce()) -> Vec<(tracing::Level, String)> {
         fn exit(&self, _: &Id) {}
     }
     let log = Log::default();
+    // While one subscriber is alive, a callsite first reached on another
+    // thread asks only that thread's, and is then off for this one too. With
+    // two alive it asks both.
+    let _second = tracing::Dispatch::new(log.clone());
     tracing::subscriber::with_default(log.clone(), f);
     log.0.lock().unwrap().clone()
 }

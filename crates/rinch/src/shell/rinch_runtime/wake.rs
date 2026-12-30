@@ -78,8 +78,8 @@ pub(crate) fn take_exit_before_run() -> bool {
 
 /// Make the runtime (`build`) and run its event loop (`run`), unless an exit
 /// was asked for since [`App::try_run`](crate::App::try_run) looked — sent
-/// from another thread while the display was being connected to and the app
-/// mounted, #3015 — in which case the runtime is dropped and the run ends
+/// from another thread while the display was being connected to and the runtime
+/// made, #3015 — in which case the runtime is dropped and the run ends
 /// with `Ok(())` before any window is made. However the run ends, a panic out
 /// of `build` or `run` included (#3033: `build` is what sets the queue to a
 /// running runtime's), the queue is then as it was before any run
