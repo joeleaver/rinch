@@ -92,19 +92,26 @@ fn neighbours_by_two_removals_in_a_frame() {
     );
 }
 
-/// The anchor itself moves among its siblings, which keeps its style (#914).
+/// The anchor itself moves among its siblings, which keeps its style (#914),
+/// to where its `:has()` matches. Where it was, nothing matched, so no flag
+/// on the parent says a sibling selector reads the list.
 #[test]
 fn an_anchor_moved_within_its_parent() {
-    check(
-        ".a:has(+ .b) { color: red }",
-        r#"<p class="a" id="x"></p><p class="b"></p>"#,
-        |d| {
-            let (body, x) = (d.body(), by_id(d, "x"));
-            d.append_child(body, x);
-        },
-        r#"<p class="b"></p><p class="a" id="x"></p>"#,
-        BLACK,
-    );
+    for rule in [
+        ".a:has(~ .b) { color: red }",
+        ".a:has(+ .b .c) { color: red }",
+    ] {
+        check(
+            rule,
+            r#"<div class="b" id="b"><i class="c"></i></div><p class="a" id="x"></p>"#,
+            |d| {
+                let (body, b, x) = (d.body(), by_id(d, "b"), by_id(d, "x"));
+                d.insert_before(body, x, b);
+            },
+            r#"<p class="a" id="x"></p><div class="b"><i class="c"></i></div>"#,
+            RED,
+        );
+    }
 }
 
 /// Two `:has()` on one element: the second used to be ruled out by a filter,
