@@ -1274,6 +1274,43 @@ under the animation, and the frame that ends an animation without a fill shows
 it again where it has got to: its property stays in the diff that frame, which
 otherwise leaves out what the ended animation drove (#783).
 
+An element's own `!important` declaration wins over an animation (#3958), and
+only the drawing of the sample knows it: the animation keeps its clock, its
+entry in `active_animations` and what `values_at` answers. Each cascade of an
+animated node asks Stylo's rule chain which properties its `!important` rules
+hold (`get_properties_overriding_animations`, logical ones mapped to their
+side) and keeps those the animation sets in `ActiveAnimation::overridden`
+(`animation/important.rs`). **Everything that writes, inherits, draws or
+schedules by a sample reads `applied_values_at` / `applies_any`, not
+`values_at` / `animates_any`**, so such a sample costs no paint, no cascade and
+no wake-up. Two questions still read the unfiltered pair, as Chrome 159 does: a
+property an animation has a value for starts no transition, and a running one
+stays hidden under it, though what shows is then the `!important` value and
+not the animation's (`Animations::held_by_important`). So "transitions win over
+`!important`" holds only where no animation has a value for the property. A
+transition hidden that way, or behind the animation's own samples, shows again
+on the frame the animation ends or goes; the style diff sees no change there, so
+`assign_cascaded_style` applies the running transitions of a node that has an
+animation (`has_animation`).
+
+**A change of source needs a cascade when no sample is written for it.** A tick
+writes samples; the own value is only in the cascade. Most changes of source
+come with a cascade (a class, a pause, a new `animation-name`) or with a sample
+to write (a plain animation's delay ends). An animation that ends without a fill
+asks for one (`ended_animations`). The one left is a delay that ends over a
+running transition of an `!important` property: from then on nothing writes the
+property. So each cascade notes whether the animation hid transitions
+(`ActiveAnimation::hid_transitions`), and `RinchDocument::tick_transitions`
+restyles a node where that is no longer so
+(`Animations::transition_sources_changed`). Until #3958's review the tick only
+stopped writing, and the box kept the transition's last sample for good.
+
+An own value that changes under an animation retargets no transition, since the
+animation decides the property before and after. `retarget_uncovered` does it
+on the cascade that uncovers the transition; without it the transition ran to
+the value given up and stayed there. Chrome 159 waits for the element's next
+style change, so for that while it still moves to the old value.
+
 A change taken back while its transition waits out its delay moves nothing the
 node shows, so the diff that starts and cancels transitions does not see it.
 `add_retargeted` (`taffy_sync/transitions.rs`) adds the properties whose running
@@ -1302,7 +1339,8 @@ frame put it right, at the cost of a pass for each level.
 
 `RinchDocument::property_value` (`dom_impl/property_value.rs`, #3921) answers
 for one property what the node's own value is, what it is now, and whether a
-transition, an animation or one that is over decides it. `current` is read from
+transition, an animation or one that is over decides it (`Own` under an
+animation when an `!important` declaration wins over it). `current` is read from
 `computed_style`, which layout and paint read (`animation::visible::presented`),
 so it is the last frame's and never a second calculation; the table in
 `dom_impl/property_value_tests.rs` has a row for every property in

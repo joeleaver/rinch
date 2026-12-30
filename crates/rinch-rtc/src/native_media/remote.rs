@@ -12,7 +12,11 @@ pub(crate) fn insert_remote(peer: u64, key: u64, sink: Arc<RemoteSink>) {
     r.get_or_insert_with(HashMap::new).insert((peer, key), sink);
 }
 
+/// `None` too for a peer that is shut.
 pub(crate) fn remote(peer: u64, key: u64) -> Option<Arc<RemoteSink>> {
+    if is_shut(peer) {
+        return None;
+    }
     let r = REMOTES.lock().unwrap_or_else(|e| e.into_inner());
     r.as_ref().and_then(|m| m.get(&(peer, key)).cloned())
 }
@@ -30,7 +34,7 @@ pub(crate) fn drop_remotes(peer: u64) {
     }
     mixer_remove_peer(peer);
     // The sinks (and the app's on_frame callback in them) drop here, off
-    // the main thread: a callback is Send.
+    // the app's thread: a callback is Send.
     drop(gone);
 }
 
@@ -106,12 +110,10 @@ pub(crate) fn start_video_decoder(
                     let msg = format!(
                         "remote video track {track_id}: the {codec:?} decoder failed: {e}; it shows no video in {codec:?}"
                     );
-                    rinch_core::dispatch_main_callback(Box::new(move || {
-                        crate::registry::dispatch(
-                            peer,
-                            crate::registry::Event::Error(crate::RtcError::Media(msg)),
-                        )
-                    }));
+                    crate::native::emit(
+                        peer,
+                        crate::registry::Event::Error(crate::RtcError::Media(msg)),
+                    );
                     return;
                 }
             };

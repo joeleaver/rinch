@@ -1,5 +1,5 @@
 //! #2719 review: the kept backdrops (`paint::raster_cache`,
-//! `paint::backdrop::invalidate`) never show a stale picture. Each probe
+//! `paint::backdrop::spread`) never show a stale picture. Each probe
 //! paints twice (warm), applies a change, paints again, and compares with a
 //! fresh document painted in the same state, every frame in the shell's
 //! order (the change lists drained, then the paint). Adopted from the
@@ -224,8 +224,7 @@ body { width: 360px; height: 260px; position: relative; }
     assert_eq!(n, 0);
 }
 
-/// `paints_after` reads `z-index` on a non-positioned stacking context,
-/// where it does not apply: `s` paints at layer 0, before `a` at layer 2.
+/// `z-index` on a non-positioned stacking context, where it does not apply: `s` paints at layer 0, before `a` at layer 2.
 #[test]
 fn b12_ignored_z_index_on_later_sibling() {
     let page = r#"<!doctype html><html><head><style>
@@ -268,4 +267,111 @@ fn b13_glass_hidden_while_behind_changes() {
     let want = frame(&mut fresh, 1.0);
     let n = diff(&got, &want);
     assert_eq!(n, 0);
+}
+
+/// Glass with a `filter` of its own: the filter's kept raster holds the
+/// backdrop, and must go when the backdrop does.
+#[test]
+fn b14_glass_with_its_own_filter() {
+    let page = GLASS.replace(
+        "backdrop-filter: blur(4px);",
+        "backdrop-filter: blur(4px); filter: blur(2px);",
+    );
+    let n = probe(&page, 1.0, |doc| {
+        let m = by_id(doc, "mover");
+        doc.set_attribute(m, "style", "left: 96px; top: 108px");
+    });
+    assert_eq!(n, 0);
+}
+
+/// How many backdrops a frame painted.
+fn rasters_of(doc: &mut RinchDocument) -> u64 {
+    use rinch_dom::perf::Counter::BackdropRasters;
+    let before = doc.tree.perf.get(BackdropRasters);
+    frame(doc, 1.0);
+    doc.tree.perf.get(BackdropRasters) - before
+}
+
+/// Glass chips beside one another, closer than their blur reaches: a filter
+/// reads nothing past its own box, so a change of one chip is behind none of
+/// them, and a change behind one is behind that one alone (#3933).
+#[test]
+fn a_change_under_one_of_many_chips_repaints_that_ones_backdrop() {
+    let chips: String = (0..24)
+        .map(|i| format!("<div class='g' id='c{i}'></div>"))
+        .collect();
+    let page = format!(
+        "<style>html, body {{ margin: 0; background: #fff; }} \
+         body {{ width: 360px; height: 260px; position: relative; }} \
+         #m {{ position: absolute; left: 74px; top: 14px; width: 6px; height: 6px; }} \
+         #l {{ position: relative; display: flex; flex-wrap: wrap; gap: 6px; padding: 10px; }} \
+         .g {{ width: 24px; height: 24px; background: rgba(200, 0, 0, 0.2); \
+         backdrop-filter: blur(8px); }}</style>\
+         <body><div id='m'></div><div id='l'>{chips}</div></body>"
+    );
+    let mut doc = document(&page);
+    assert_eq!(rasters_of(&mut doc), 24);
+    for (id, want) in [("c2", 0), ("m", 1)] {
+        let n = by_id(&doc, id);
+        doc.set_attribute(n, "style", "background: rgba(0, 200, 0, 0.5)");
+        doc.resolve_layout(W, H);
+        assert_eq!(rasters_of(&mut doc), want, "a change of #{id}");
+    }
+}
+
+/// Five glass boxes over one another, one more than are painted inside each
+/// other. A small repaint keeps none of them for itself, and paints more of
+/// each the deeper it is in the others, enough of the second to be kept, with
+/// the lowest box's left out: the next whole frame must not draw that (#3933).
+#[test]
+fn a_backdrop_cut_short_by_the_depth_limit_is_not_kept() {
+    let boxes: String = [
+        "invert(1)",
+        "blur(3px)",
+        "blur(3px)",
+        "blur(3px)",
+        "blur(1px)",
+    ]
+    .map(|f| format!("<div class='g' style='backdrop-filter: {f}'></div>"))
+    .concat();
+    let page = format!(
+        "<style>html, body {{ margin: 0; background: #fff; }} \
+         body {{ width: 360px; height: 260px; position: relative; }} \
+         .g {{ position: absolute; left: 10px; top: 10px; width: 340px; height: 240px; }} \
+         .m {{ position: absolute; left: 170px; top: 120px; background: #e11; }}</style>\
+         <body><div class='m' id='m'></div>{boxes}</body>"
+    );
+    for size in [24, 32, 40, 48] {
+        let style =
+            |colour: &str| format!("width: {size}px; height: {size}px; background: {colour}");
+        let mut doc = document(&page);
+        let m = by_id(&doc, "m");
+        doc.set_attribute(m, "style", &style("#e11"));
+        doc.resolve_layout(W, H);
+        frame(&mut doc, 1.0);
+        doc.set_attribute(m, "style", &style("#1e1"));
+        doc.resolve_layout(W, H);
+        partial_frame(&mut doc);
+        let got = frame(&mut doc, 1.0);
+        let mut fresh = document(&page);
+        let m = by_id(&fresh, "m");
+        fresh.set_attribute(m, "style", &style("#1e1"));
+        fresh.resolve_layout(W, H);
+        let want = frame(&mut fresh, 1.0);
+        assert_eq!(diff(&got, &want), 0, "a {size}px change");
+    }
+}
+
+/// Repaint only what the changes damage, as the software window does, to a
+/// surface nothing reads.
+fn partial_frame(doc: &mut RinchDocument) {
+    let damage = rinch_dom::paint::compute_damage(&doc.tree, 1.0, W as f64, H as f64);
+    assert!(!damage.is_full());
+    doc.tree.consume_paint_dirty();
+    let mut p = TinySkiaPainter::new(W as u32, H as u32);
+    p.push_damage_clip(&damage);
+    rinch_dom::paint::set_dirty_rects(Some(damage.rects()));
+    let mut lcx: parley::LayoutContext<Brush> = parley::LayoutContext::new();
+    rinch_dom::paint::paint_document(&doc.tree, &mut p, 1.0, (W, H), &mut doc.font_cx, &mut lcx);
+    rinch_dom::paint::set_dirty_region(None);
 }

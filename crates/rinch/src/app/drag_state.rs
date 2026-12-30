@@ -3,32 +3,50 @@
 
 use super::*;
 
-/// A render surface holding a pointer's press — see
-/// [`RinchApp::surface_captures`].
+/// A press a render surface heard and is owed the end of — see
+/// [`RinchApp::surface_captures`] and [`RinchApp::surface_chords`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct SurfaceCapture {
     /// The pointer (`SurfacePointer::id`).
     pub pointer: u64,
     /// The pointer as its press reported it (device kind, primary), for the
-    /// `PointerCancel` that ends a capture without a release.
+    /// `PointerCancel` that ends it without a release.
     pub device: crate::render_surface::SurfacePointer,
-    /// The button whose press armed it: only that button's release ends it
-    /// (#1087 — a release of another button while it is held is a chord).
+    /// The button pressed: only its release ends it (#1087).
     pub button: MouseButton,
     /// The surface's id.
     pub surface: usize,
     /// The surface's DOM node, for local coordinates.
     pub node: u64,
+    /// Where the pointer was last, in the window.
+    pub at: (f32, f32),
+}
+
+impl SurfaceCapture {
+    /// The pointer as it is once the press is over.
+    pub(super) fn lifted(&self) -> crate::render_surface::SurfacePointer {
+        crate::render_surface::SurfacePointer {
+            pressure: 0.0,
+            ..self.device
+        }
+    }
 }
 
 /// Pending drag: mousedown happened on a draggable element but the movement
-/// threshold has not yet been crossed.
+/// threshold has not yet been crossed, or was with nothing left to drag.
+///
+/// It names no element: the page may be rebuilt before the drag starts, so
+/// what is dragged is what is at `mousedown_pos` then
+/// ([`RinchApp::start_dom_drag`]).
 pub(crate) struct PendingDrag {
-    /// The DOM node with `draggable="true"`.
-    pub node_id: u64,
     /// Mouse position at mousedown, in **logical** (CSS) pixels — the space
     /// every `PlatformEvent` pointer coordinate arrives in (#299).
     pub mousedown_pos: (f32, f32),
+    /// A finger's press: its focus is settled as it lifts (`click_target.rs`).
+    pub focus_waits: bool,
+    /// Cleared once the pointer moved far enough and nothing draggable was at
+    /// `mousedown_pos`: the press is then a click's alone, as in Chrome.
+    pub may_drag: bool,
 }
 
 /// An OS file drag over the window (#1649), from its first
@@ -93,7 +111,7 @@ pub(crate) struct ActiveDrag {
     /// `sticky` descendant) is drawn clipped to its box through its own
     /// transform (the bounding box of the box as drawn), and this is that
     /// box (#3065).
-    #[cfg(software_shell)]
+    #[cfg(damage_frames)]
     pub snapshot_bounds: peniko::kurbo::Rect,
     /// Offset within the element where the grab happened, relative to its
     /// top-left, in **logical** pixels: it is `mousedown_pos` minus the node's

@@ -30,14 +30,15 @@ pub(super) fn location(doc: &Node, pos: Pos, displaced: bool) -> StickyLocation 
 }
 
 /// Locate one index against the live index of the CRDT. `textblocks` is the model's
-/// textblock ranges, built on first need and shared by a batch.
+/// textblock ranges, built on first need and shared by a batch. With a displaced location
+/// comes the position between nodes where the index's block stood.
 pub(super) fn locate_one<T: ReadTxn>(
     txn: &T,
     index: &LiveIndex,
     doc: &Node,
     textblocks: &mut Option<Vec<(usize, usize)>>,
     bytes: &[u8],
-) -> Option<StickyLocation> {
+) -> Option<(StickyLocation, Option<usize>)> {
     let (primary, entries) = parse_anchor(bytes)?;
     let state = txn.state_vector();
     // An item this replica has not merged yet is not a deleted one: wait for it.
@@ -70,7 +71,7 @@ pub(super) fn locate_one<T: ReadTxn>(
                 .map(|(n, s)| (n, start + s))?;
             let (crdt_text, view) = model_view(txn, &found.text, node)?;
             let pos = Pos(start + view.before[char_offset(&crdt_text, offset.index)]);
-            return Some(location(doc, pos, false));
+            return Some((location(doc, pos, false), None));
         }
     }
 
@@ -123,7 +124,7 @@ pub(super) fn locate_one<T: ReadTxn>(
                         .sum::<usize>();
                 let blocks = textblocks.get_or_insert_with(|| textblock_ranges(doc));
                 let pos = snap_to_textblock(blocks, boundary, alive)?;
-                return Some(location(doc, pos, true));
+                return Some((location(doc, pos, true), Some(boundary)));
             }
         }
     }

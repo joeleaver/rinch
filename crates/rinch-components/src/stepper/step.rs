@@ -53,9 +53,14 @@ pub struct StepperStep {
     /// uses the app's [`LoaderDefaults`](crate::LoaderDefaults) (which can
     /// also supply a custom loader), then oval.
     pub loader_type: String,
-    /// Never clickable, never focusable, whatever else grants it — the plain
-    /// HTML `disabled` attribute (issue #737), read the way rinch's own focus
-    /// arbiter reads it on any tag, not only the ones a browser does.
+    /// Never clickable, never focusable, whatever else grants it (issue
+    /// #737). Its icon, `label` and `description` say so to assistive
+    /// technology with `aria-disabled="true"`: a step is a `<div>`, on which
+    /// HTML `disabled` does nothing (#3874). Its content, and an
+    /// `icon_section`, `label_section` or `description_section`, are the
+    /// app's own: a button there stays enabled. The icon box says it again
+    /// while it draws the loader or the completed or progress icon in place
+    /// of the `icon_section`.
     pub disabled: bool,
     /// Step state — `"completed"`, `"progress"`, or anything else for inactive.
     ///
@@ -131,9 +136,8 @@ impl Component for StepperStep {
         if own_clickable {
             step_el.set_attribute(OWN_CLICKABLE_ATTR, "");
         }
-        // The plain HTML boolean attribute, read tag-agnostically by rinch's
-        // own focus arbiter and by `settle_step_clickability` alike — never
-        // clickable, never focusable, whatever else grants it.
+        // `settle_step_clickability` reads it back and never wires the step,
+        // so it is never clickable or focusable, whatever else grants it.
         if self.disabled {
             step_el.set_attribute(DISABLED_ATTR, "");
         }
@@ -169,6 +173,17 @@ impl Component for StepperStep {
             StepState::Progress if self.progress_icon.is_some() => Some(KEY_PROGRESS),
             _ => Some(KEY_BASE),
         };
+
+        // The box says it is disabled, but not over the app's own nodes. A
+        // parent `Stepper` that changes the glyph settles this again.
+        if self.disabled {
+            if self.icon_section.is_some() {
+                icon_container.set_attribute(ICON_SECTION_ATTR, "");
+            }
+            if self.icon_section.is_none() || live_key != Some(KEY_BASE) {
+                say_disabled(&icon_container);
+            }
+        }
 
         let icon_content = match live_key {
             None => {
@@ -247,6 +262,9 @@ impl Component for StepperStep {
             body.append_child(&label_span);
         } else if !self.label.is_empty() {
             let label_span = rinch_macros::rsx! { span { class: "rinch-stepper__step-label", {self.label.clone()} } };
+            if self.disabled {
+                say_disabled(&label_span);
+            }
             body.append_child(&label_span);
         }
 
@@ -260,6 +278,9 @@ impl Component for StepperStep {
                 rinch_macros::rsx! { span { class: "rinch-stepper__step-description" } };
             let desc_text = rinch_core::IntoNode::into_node(self.description.clone(), __scope);
             desc_span.append_child(&desc_text);
+            if self.disabled {
+                say_disabled(&desc_span);
+            }
             body.append_child(&desc_span);
         }
 

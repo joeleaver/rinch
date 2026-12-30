@@ -128,7 +128,12 @@ impl RinchApp {
     /// still in the document), nor when the mouse is not in the window (a
     /// leave cleared hover, #2672), its last move was a finger's or a pen's,
     /// or a press holds the pointer ([`Self::pointer_captured`]: Chrome sends
-    /// no boundary events to others while the pointer is captured). After the
+    /// no boundary events to others while the pointer is captured). A press
+    /// that may yet drag its draggable (`PendingDrag`) captures nothing in
+    /// Chrome 159, which hovers what replaced the pressed row while the button
+    /// is down; hover is then asked at the press point, where the drag will
+    /// look for its draggable ([`Self::settle_hover_for_drag`]) — but not at
+    /// a finger's (`PendingDrag::focus_waits`), which hovers nothing. After the
     /// release, the next `AboutToWait` looks again only if the geometry moved
     /// meanwhile, or a gesture showed a cursor of its own (a drag's grabbing
     /// hand, the text I-beam and a resize arrow clear `hover_cursor`, so
@@ -144,24 +149,21 @@ impl RinchApp {
         vp_h: f32,
         actions: &mut Vec<AppAction>,
     ) -> bool {
-        if !self.mouse_in_window || self.left_while_captured || self.pointer_captured() {
+        if !self.mouse_in_window || self.left_while_captured {
             return false;
         }
-        let (Some((x, y)), Some(doc)) = (self.cursor_pos, self.doc.clone()) else {
+        let at = match &self.pending_drag {
+            Some(pending) if pending.focus_waits => return false,
+            Some(pending) if pending.may_drag => Some(pending.mousedown_pos),
+            _ if self.pointer_captured() => return false,
+            _ => self.cursor_pos,
+        };
+        let (Some((x, y)), Some(doc)) = (at, self.doc.clone()) else {
             return false;
         };
-        let moved = {
-            let d = doc.borrow();
-            d.tree.geometry_epoch() != self.hover_epoch
-                || self
-                    .hover_chain
-                    .first()
-                    .is_some_and(|&id| !d.is_in_document(id))
-                // A drag, a text-selection drag or a resize handle showed a
-                // cursor of its own: hover's is owed again.
-                || self.hover_cursor.is_none()
-        };
-        if !moved {
+        // A drag, a text-selection drag or a resize handle showed a cursor of
+        // its own: hover's is owed again.
+        if !self.hover_is_stale(&doc.borrow()) && self.hover_cursor.is_some() {
             return false;
         }
         // On a borderless window's resize handle the pointer is over no
@@ -192,6 +194,46 @@ impl RinchApp {
         self.note_title_tooltip_move(h.target, x, y, rinch_core::timer::now());
         let tooltip_hidden = tooltip_up && self.title_tooltip.shown.is_none();
         (self.has_dirty_nodes() && self.resolve_and_repaint(vp_w, vp_h)) || tooltip_hidden
+    }
+
+    /// Whether what is under a resting pointer may have changed since hover
+    /// last hit-tested: a box moved, or the hovered element left the document.
+    fn hover_is_stale(&self, d: &RinchDocument) -> bool {
+        d.tree.geometry_epoch() != self.hover_epoch
+            || self
+                .hover_chain
+                .first()
+                .is_some_and(|&id| !d.is_in_document(id))
+    }
+
+    /// Before a drag looks for its draggable at the press point `(x, y)`, on a
+    /// laid-out document: hover what is there now, if the page changed since
+    /// hover last looked. The press's `onchange` may have rebuilt the row
+    /// under the pointer, and a grip shown only on `.row:hover` is not there
+    /// to be found until the new row is hovered. Lays out at most once more,
+    /// for what the new `:hover` changed. An ordinary drag start finds nothing
+    /// moved, or the same element there by the hit test the drag needs anyway.
+    /// Not for a finger, which hovers nothing.
+    pub(super) fn settle_hover_for_drag(
+        &mut self,
+        (x, y): (f32, f32),
+        (vp_w, vp_h): (f32, f32),
+        actions: &mut Vec<AppAction>,
+    ) {
+        let Some(doc) = self.doc.clone() else {
+            return;
+        };
+        if crate::render_surface::current_pointer(false).kind
+            == crate::render_surface::SurfacePointerKind::Touch
+            || !self.hover_is_stale(&doc.borrow())
+        {
+            return;
+        }
+        self.hover_at(&doc, x, y);
+        if self.has_pending_layout() {
+            self.resolve_and_repaint(vp_w, vp_h);
+            actions.push(AppAction::RequestRedraw);
+        }
     }
 
     /// The mouse left the window ([`PlatformEvent::MouseLeft`], #2672):

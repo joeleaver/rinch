@@ -7,7 +7,7 @@ impl RinchApp {
     /// (logical x, y, w, h), in device pixels and clamped to the `w` x `h`
     /// surface: the box grown by its 1px stroke plus a pixel of anti-aliasing.
     /// `None` when that lands entirely off the surface.
-    #[cfg(software_shell)]
+    #[cfg(damage_frames)]
     pub(super) fn inspect_overlay_rect(
         scale: f64,
         highlight: (f32, f32, f32, f32),

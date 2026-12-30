@@ -122,7 +122,7 @@ impl RinchApp {
                 .set_prefers_reduced_motion(rinch_dom::reduced_motion::prefers_reduced_motion());
         }
         self.scene_dirty = true;
-        #[cfg(software_shell)]
+        #[cfg(damage_frames)]
         self.invalidate_previous_frame(rinch_dom::perf::FullRepaintReason::Invalidated);
         true
     }
@@ -165,7 +165,7 @@ impl RinchApp {
         }
         // A face can change with no box moving; repaint everything.
         self.scene_dirty = true;
-        #[cfg(software_shell)]
+        #[cfg(damage_frames)]
         self.invalidate_previous_frame(rinch_dom::perf::FullRepaintReason::Invalidated);
         true
     }

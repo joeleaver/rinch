@@ -47,6 +47,7 @@ pub(super) use draw::draw_text;
 pub use hit_test::{inline_box_reach, inline_element_at, inline_element_at_where};
 pub(super) use ink_reach::line_reach;
 pub(crate) use ink_reach::{inline_ink_past_lines, take_held_box_visits, take_span_line_visits};
+pub(crate) use layered::atomic_paints_in_own_entry;
 #[cfg(feature = "filter-raster")]
 pub(crate) use layered::layered_span_extent;
 pub use layered::paints_in_own_entry;
@@ -65,7 +66,7 @@ pub(super) use passes::{
 use backgrounds::paint_inline_backgrounds;
 use decorations::{WavyBrush, paint_wavy_decorations};
 use fragments::{ShadowGroup, TextFragment};
-use layered::touches;
+use layered::{line_bytes, touches};
 use live_colours::LiveColours;
 use outlines::paint_inline_outlines;
 use passes::{render_text_shadows, text_passes};
@@ -346,8 +347,9 @@ pub(super) fn paint_inline_layout(
         Some(inline_layout.layout.lines())
     };
     let window = scope.window();
+    let mut text_end = 0;
     for line in lines.into_iter().flatten() {
-        let lr = line.text_range();
+        let lr = line_bytes(&line, &mut text_end);
         if !touches(window, lr.start, lr.end) {
             continue;
         }
@@ -358,8 +360,14 @@ pub(super) fn paint_inline_layout(
                 }
                 let child_id = positioned_box.id as RawNodeId;
                 // An atomic inline past an ellipsis cut is hidden whole; one
-                // in a layered span is drawn by the span's entry (#2819).
-                if hidden_boxes.contains(&child_id) || !scope.shows(tree, child_id) {
+                // in a layered span is drawn by the span's entry (#2819), and
+                // a positioned one or a stacking context by its own (#3956).
+                if hidden_boxes.contains(&child_id)
+                    || !scope.shows(tree, child_id)
+                    || tree
+                        .get_live(child_id)
+                        .is_some_and(|n| atomic_paints_in_own_entry(tree, n))
+                {
                     continue;
                 }
                 paint_node(

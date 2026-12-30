@@ -58,8 +58,9 @@ pub enum InSceneReason {
     MemoryCap,
     /// The window draws every `RenderSurface` with the interface for now,
     /// because of another element: one with a CSS `filter` over a surface, or a
-    /// `GameViewport` that is itself in a group or rotated. It tries again after
-    /// some frames.
+    /// `GameViewport` that cannot be shown apart from the interface (it is in
+    /// a group or rotated, say). It tries again after some frames, and with a
+    /// `GameViewport` soon after nothing stands in its way.
     Suspended,
 }
 

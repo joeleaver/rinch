@@ -90,6 +90,9 @@ pub(super) struct Fitter<'a> {
     /// The shallowest frontier depth content may be placed at: the innermost
     /// isolating ancestor of `from`.
     floor: usize,
+    /// Whether what follows the range joined the textblock the placed content
+    /// ends in, rather than keeping a block of its own. Set by `close`.
+    joined: bool,
 }
 
 struct Fittable {
@@ -125,6 +128,7 @@ impl<'a> Fitter<'a> {
             frontier,
             placed,
             floor,
+            joined: false,
         }
     }
 
@@ -132,7 +136,9 @@ impl<'a> Fitter<'a> {
         self.frontier.len() - 1
     }
 
-    pub(super) fn fit(mut self) -> Option<Fit> {
+    /// The fit, and whether what follows the range joined the textblock the
+    /// placed content ends in.
+    pub(super) fn fit(mut self) -> Option<(Fit, bool)> {
         // Each turn places content, opens the slice one node further, or
         // drops a node: all three shrink what is left, so this ends. The
         // bound is a guard against a mistake in that argument, not a limit a
@@ -176,7 +182,7 @@ impl<'a> Fitter<'a> {
         let from = self.from.pos().0;
         if let Some(outer) = move_inline {
             let (gap_from, gap_to) = (self.to.pos().0, self.to.end(self.to.depth()));
-            return Some(Fit {
+            let fit = Fit {
                 step: Box::new(ReplaceAroundStep::new(
                     from,
                     outer,
@@ -187,15 +193,17 @@ impl<'a> Fitter<'a> {
                     false,
                 )),
                 end: from + placed_size,
-            });
+            };
+            return Some((fit, true));
         }
         if slice.size() == 0 && from == self.to.pos().0 {
             return None;
         }
-        Some(Fit {
+        let fit = Fit {
             end: from + slice.size(),
             step: Box::new(ReplaceStep::new(from, to.pos().0, slice)),
-        })
+        };
+        Some((fit, self.joined))
     }
 
     /// The deepest content of the slice's open start that some frontier node
@@ -322,8 +330,10 @@ impl<'a> Fitter<'a> {
                 break;
             }
             taken += 1;
-            // An open node with nothing in it is dropped.
-            last_added = taken > 1 || open_start == 0 || next.content().size() > 0;
+            // An open node with nothing in it is dropped: the wrappers of
+            // content that has been placed (a table whose one cell's text
+            // continued the text before the range).
+            last_added = taken > 1 || open_start == 0 || !holds_nothing(next, open_start);
             if last_added {
                 // Placed whole, a node that was open at its start is closed
                 // there.
@@ -346,13 +356,15 @@ impl<'a> Fitter<'a> {
         self.placed = add_to_fragment(&self.placed, frontier_depth, &Fragment::from_children(add));
 
         // The whole of a closed node of the frontier's own type went in:
-        // that frontier node is done.
+        // that frontier node is done. Not the cell the range starts in: past
+        // it nothing can be placed, and the rest of the slice was dropped
+        // (#3966). What follows a pasted cell goes on in that cell.
         if to_end
             && open_end_count < 0
             && parent
                 .as_ref()
                 .is_some_and(|p| *p.node_type() == self.frontier[self.depth()].typ)
-            && self.frontier.len() > 1
+            && self.depth() > self.floor
         {
             self.close_frontier_node()?;
         }
@@ -454,6 +466,7 @@ impl<'a> Fitter<'a> {
     /// ends.
     fn close(&mut self, to: &ResolvedPos) -> Option<ResolvedPos> {
         let (depth, drop_inner) = self.find_close_level(to)?;
+        self.joined = depth == to.depth() && to.parent().is_textblock();
         while self.depth() > depth {
             self.close_frontier_node()?;
         }

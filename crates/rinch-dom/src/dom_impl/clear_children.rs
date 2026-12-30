@@ -62,6 +62,7 @@ impl RinchDocument {
             }
             self.tree.nodes[parent].children.remove(at);
             self.tree.note_a11y_children(parent);
+            self.tree.forget_press_in(child);
             self.tree.nodes[child].parent = None;
             match then {
                 Cleared::Freed => self.free_subtree(child),

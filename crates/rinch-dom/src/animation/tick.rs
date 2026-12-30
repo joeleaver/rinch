@@ -104,7 +104,8 @@ fn depth(tree: &NodeTree, node_id: RawNodeId) -> usize {
 /// running animation of it is still active.
 ///
 /// The node's samples are merged first (the last animation to write a
-/// property wins, as when they are applied in order) and judged against what
+/// property wins, as when they are applied in order; one the node's own
+/// `!important` value holds is left out, #3958) and judged against what
 /// `computed_style` holds (`Judge::differs`, #3318). When none would be
 /// drawn differently, and nothing else forces the write (a fill reached on
 /// this tick, an animation ending, stops rebased), the running samples are
@@ -146,7 +147,7 @@ fn tick_node(tree: &mut NodeTree, node_id: RawNodeId, current_time_ms: f64) -> b
 
     for anim in &animations {
         if anim.is_paused() {
-            if let AnimationResult::Values(values) = anim.values_at(current_time_ms) {
+            if let AnimationResult::Values(values) = anim.applied_values_at(current_time_ms) {
                 push(&mut writes, values, true);
             }
             kept_animations.push(anim.clone());
@@ -161,7 +162,7 @@ fn tick_node(tree: &mut NodeTree, node_id: RawNodeId, current_time_ms: f64) -> b
         // tick" guard, as a finishing animation without a fill is.
         if anim.is_filling(current_time_ms) {
             let newly_finished = !anim.settled;
-            if let AnimationResult::Values(values) = anim.values_at(current_time_ms) {
+            if let AnimationResult::Values(values) = anim.applied_values_at(current_time_ms) {
                 if newly_finished && !values.is_empty() {
                     forced = true;
                     needs_layout |= values
@@ -176,7 +177,7 @@ fn tick_node(tree: &mut NodeTree, node_id: RawNodeId, current_time_ms: f64) -> b
             continue;
         }
 
-        match anim.values_at(current_time_ms) {
+        match anim.applied_values_at(current_time_ms) {
             AnimationResult::Values(values) => {
                 needs_layout |= values
                     .iter()
@@ -223,16 +224,12 @@ fn tick_node(tree: &mut NodeTree, node_id: RawNodeId, current_time_ms: f64) -> b
     let moves = moving
         && animations
             .iter()
-            .any(|a| a.animates(crate::transition::TransitionProperty::Transform));
+            .any(|a| a.applies(TransitionProperty::Transform));
     let needs_paint = moving;
     if rebased {
-        needs_layout |= animations.iter().any(|a| {
-            a.keyframe_stops.iter().any(|k| {
-                k.values
-                    .iter()
-                    .any(|(p, _)| p.affects_layout_of(&tree.nodes[node_id]))
-            })
-        });
+        needs_layout |= animations
+            .iter()
+            .any(|a| a.applies_any(|p| p.affects_layout_of(&tree.nodes[node_id])));
     }
     let needs_layout = needs_layout && (moving || rebased);
     for (prop, value, constant) in &writes {

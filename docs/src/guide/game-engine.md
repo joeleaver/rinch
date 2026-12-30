@@ -807,20 +807,25 @@ Events are dispatched to the handler set via `set_event_handler()`. Coordinates 
 | `PointerMotion` | `dx, dy` | Raw mouse motion while the surface holds the pointer lock (below) |
 
 **A press keeps the pointer.** From a press on the surface until the release of the button
-that started it, every move and release of that pointer go to the surface wherever it is
+that started it, every move of that pointer and that release go to the surface wherever it is
 (coordinates then fall outside the surface's size), and it hears no `MouseLeave` until
-then; a `MouseLeave` follows a release off the surface. A press or release of another button
-meanwhile is a chord: the surface hears it and keeps the pointer. The browser backend does
+then; a `MouseLeave` follows a release off the surface. A press of another button on it
+meanwhile is a chord: the surface hears it and its release, and keeps the pointer (the
+browser reports no chord). Every press ends once, and a surface hears no release of a
+press it did not hear: one that started elsewhere, or another finger's. (In a browser,
+a canvas you take out of the page during a press while its surface stays mounted hears no
+end until that pointer presses it again.) The browser backend does
 this with `setPointerCapture`. Desktop routes the *surface's* events the same way, but
 not the document's: DOM hover (`:hover`, `onmouseenter` / `onmouseleave`) and the cursor
 still follow the element under the pointer during the press, where a browser routes them
 to the capturing canvas.
 
 A press whose release never arrives is ended without one, and the surface hears it ended —
-`PointerCancel` with pointer events, else a `MouseUp` where the cursor is: on desktop when
+one `PointerCancel` with pointer events, else a `MouseUp` for each button it held, where
+that pointer was last: on desktop when
 the window loses focus, when the same pointer presses the left button again (another
-finger's press proves nothing), on a platform `PointerCancel` (Android's touch-scroll
-takeover), and silently when the surface unmounts; in the browser on `pointercancel`.
+finger's press proves nothing) or another button it already holds, on a platform
+`PointerCancel` (Android's touch-scroll takeover), and silently when the surface unmounts; in the browser on `pointercancel`.
 
 **Pen, touch and pinch: pointer events (opt-in).** A drawing surface wants to know which
 device pressed and how hard. `surface.set_pointer_events(true)` replaces `MouseDown` /
@@ -854,7 +859,7 @@ reports:
 - **Embed** (`RinchContext`): the host feeds plain mouse events, so every pointer is the
   mouse (`Mouse`, id `1`); Ctrl+wheel still pinches.
 
-`SurfaceKeyData` contains `key`, `code`, `ctrl`, `shift`, `alt`, `meta`. `key` is spelled like the browser's `KeyboardEvent.key` on both backends, so the space bar is `key == " "` and `code == "Space"`.
+`SurfaceKeyData` contains `key`, `code`, `ctrl`, `shift`, `alt`, `meta`. `key` is spelled like the browser's `KeyboardEvent.key` on both backends, so the space bar is `key == " "` and `code == "Space"`. `code` is the physical key's `KeyboardEvent.code` name, the same on a press and its release whatever modifier changed in between: track held keys by it.
 
 **A focused surface only swallows the keys it claims (issue #482).** `set_event_handler`
 keeps receiving every `KeyDown`/`KeyUp` exactly as above — that delivery is unaffected.
@@ -1232,8 +1237,30 @@ the new renderer's first `render` draws the whole UI, the HUD over a
 mark dirty (#1976). The same holds for two renderers taking turns on one
 context, and for one renderer drawing several contexts in turn: a renderer
 that does not hold the context's last painted frame has that frame painted
-again for it. Steady state (one renderer, one context) paints only when the
-document changes.
+again for it.
+
+**Only what changed is drawn** (#3933). A `render` redraws the parts of the
+interface that changed since the last one: a counter ticking over a full-window
+game costs the counter, and nothing changed costs no drawing of the interface.
+The pixels are the ones a whole redraw gives. You need do nothing for it, and
+you may skip renders or not show one: what changed waits for the next `render`.
+A resize, a scale change or a new renderer redraws everything, and so does the
+first `render` after that.
+
+From then on the overlay keeps the interface in a texture of its own and copies
+all of it to `overlay.texture()` at every `render`, so your engine may draw into
+that texture as it likes. If it only ever reads the texture, say so once and
+save the copy and the second whole redraw too:
+
+```rust
+let mut overlay = RinchOverlayRenderer::new(&device, width, height, format);
+overlay.set_texture_read_only(true);
+```
+
+A `render` then writes only the pixels that changed, and none when nothing did.
+Without a `GameViewport` the overlay also needs one texture of the surface's
+size less. If you made that promise and did write to the texture, call
+`overlay.repaint_all()` before the next `render`.
 
 **Frames in flight.** `render` waits for the GPU only to keep the overlay's
 frames in flight at `rinch::gpu_frames_in_flight()` (two by default, #2688): it
@@ -1258,7 +1285,8 @@ frame gets this from the next `render`. A host that renders only when
 `needs_update` says so does not: a lost frame is about the renderer's buffers,
 and the context cannot know of it. After each `render`, call
 `overlay.check_frames(&device)`, again at `check_again_at` until that is `None`,
-and `render` when `needs_render` is true. It never waits. (A lost device is
+and `render` when `needs_render` is true. It also says so when what is painted
+over a `GameViewport` could not be drawn, until a `render` succeeds (#3916). It never waits. (A lost device is
 different: wgpu's `Device::poll` panics on one rather than returning an error,
 so a call that polls cannot be your way of finding out. `set_device_lost_callback`
 is; stop calling into the renderer once it fires.)
@@ -1361,12 +1389,12 @@ std::thread::spawn(move || {
 });
 ```
 
-- Timers, `spawn_local`, `rinch-http`, `rinch-ws`, `rinch::worker`, the clipboard
-  and pictures answer on the thread that asked, with nothing to do.
+- Timers, `spawn_local`, `rinch-http`, `rinch-ws`, `rinch-rtc`, `rinch::worker`, the
+  clipboard and pictures answer on the thread that asked, with nothing to do.
 - Font defaults set once (`rinch::font::set_font_defaults`) hold on every thread
   that starts laying out afterwards.
-- Menus, the tray, hotkeys, notifications and `rinch-rtc` are the main interface
-  thread's: use them there.
+- Menus, the tray, hotkeys and notifications are the main interface thread's: use
+  them there.
 
 Beside `App::run`, start timers, tasks and `run_on_main_thread` work in the root
 component, not in `main()` before `run()`: until the app starts, that work goes to
@@ -1459,14 +1487,38 @@ if ctx.app().key_down_unused() {
 
 A default action counts only when it did something: an arrow with nothing
 focused and nothing to scroll is unused (so it can steer a camera), as are
-Enter with no field to commit or button to press, a held Enter's auto-repeats
-on a button, Tab with nothing focusable, and a character with no field to type
-into. An arrow in a focused text field, a scroll, a Tab that moves the focus
-and Enter that submits are used. The clipboard, select-all and undo chords are
-reported used whatever they found. A focused `RenderSurface` uses a key only by
-claiming it with `set_key_handler` (see [Surface Events](#surface-events)). The
-answer is for the last `KeyDown` only; a `KeyUp` leaves it, and it is `false`
+Enter with no field to commit, Enter or Space on a focused element with nothing
+to click (no `onclick` on it or around it), Tab with nothing focusable, and a
+character with no field to type into. An arrow in a focused text field, a
+scroll, a Tab that moves the focus and Enter that submits are used. A focused
+field owns the clipboard, select-all and undo chords; with no field focused,
+copy and select-all are used when there is selected text for them, and the
+others are unused.
+
+The auto-repeats of a press rinch used are used too, until the key's release,
+even after the press closed the dialog it was for: a held Enter never reaches
+the game. That needs `repeat: KeyRepeat::Repeat` on them. A focused
+`RenderSurface` uses a key only by claiming it with `set_key_handler` (see
+[Surface Events](#surface-events)). The answer is for the last `KeyDown` only; a `KeyUp` leaves it, and it is `false`
 before any key.
+
+So never ask it about a release: **send a key's release to whoever got its
+press.** With W held in the game, an Enter the interface uses makes the answer
+`false`, and it is still `false` at W's `KeyUp`: a host that asked again there
+would keep the release from the game, and W would stick. Give rinch every
+release, and the game those of the keys whose press you gave it:
+
+```rust
+ctx.update(&[key_event]);
+if pressed {
+    if ctx.app().key_down_unused() {
+        held_by_game.insert(key);
+        game.key_down(key);
+    }
+} else if held_by_game.remove(&key) {
+    game.key_up(key);
+}
+```
 
 > **A mouse-clicked plain button does not claim `wants_keyboard()` —
 > a Tab-focused one still does** (issue #548). A `<button>`/`<a href>` is
@@ -2123,8 +2175,23 @@ PlatformEvent::KeyUp {
     logical_key: Some("a".into()),
     modifiers: Modifiers::default(),
 }
+// `KeyCode` holds the keys rinch acts on; any other is `KeyCode::Other`. Give
+// every press and release its physical key's name too, spelled as
+// `KeyboardEvent.code`, and handlers hear it as `code`. Without it they hear
+// the `KeyCode`'s own name, and `""` for `Other`.
+PlatformEvent::KeyUp {
+    key: KeyCode::Other,
+    logical_key: Some(",".into()),
+    modifiers: Modifiers::default(),
+}
+.with_code("Comma")
 PlatformEvent::Resized { width: 1920, height: 1080 }
 ```
+
+From winit, the name is its physical `KeyCode`'s: rinch's fork displays it as
+the W3C name (`code.to_string()`). Upstream winit 0.30's `format!("{code:?}")`
+is the same name except `SuperLeft` and `SuperRight`, which are `MetaLeft` and
+`MetaRight`.
 
 > **Pointer coordinates are logical (CSS) pixels, not physical ones** (issue
 > #299). `MouseMove`/`MouseDown`/`MouseUp`/`MouseWheel`, `MouseWheel`'s
@@ -2153,7 +2220,7 @@ PlatformEvent::Resized { width: 1920, height: 1080 }
 | Method | Description |
 |--------|-------------|
 | `new(config, component)` | Create and mount a rinch UI |
-| `update(&events) -> Vec<AppAction>` | Process events, update layout, return actions |
+| `update(&events) -> Vec<AppAction>` | Process events, update layout, return actions. The same from a loop, a timer, a task or a handler: see [Event handlers run as batches](./reactivity.md#event-handlers-run-as-batches) |
 | `scene() -> &Scene` | Get the Vello scene (lazy rebuild). Draws no host texture |
 | `scene_with_textures(device, queue, &mut vello, &mut images) -> &Scene` | `scene()` with the host textures drawn, for a host rendering with its own Vello (one `HostTextureImages` per Vello renderer) — see [Showing the host's own GPU textures](#showing-the-hosts-own-gpu-textures) |
 | `register_texture(name, &texture)` / `register_texture_with(name, &texture, options)` | Show a host-owned texture in every `data-host-texture="<name>"` element (`HostTexture` component); again under the name replaces it. `Err(HostTextureError)` for an unsupported format or usage |
@@ -2181,6 +2248,9 @@ PlatformEvent::Resized { width: 1920, height: 1080 }
 |--------|-------------|
 | `new(device, w, h, format)` | Create from game's wgpu device |
 | `render(device, queue, &mut ctx) -> TextureView` | Render the context's UI to a texture, transparent inside each `GameViewport` (straight alpha), with its host textures drawn. Call it in place of `ctx.scene()`. Before #1866 it took `ctx.scene()`. A new renderer on an existing context (after a device loss) draws the whole UI on its first call (#1976) |
+| `check_frames(device) -> OverlayCheck` | Whether another `render` is owed (a frame that did not fit, slices that failed), and when to ask again. Never waits |
+| `set_texture_read_only(bool)` | Promise that only the overlay writes `texture()`: each `render` then writes only the pixels that changed (#3933). Off by default |
+| `repaint_all()` | Draw the next `render` whole. Only for a host that made that promise and wrote into the texture |
 | `resize(device, w, h)` | Resize render target |
 | `texture()` | Get the underlying wgpu Texture |
 

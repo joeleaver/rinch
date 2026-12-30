@@ -1,28 +1,13 @@
 //! Click handling: processes mouse clicks with hit testing.
 
+use super::click_target::{ClickAt, ClickClaim, click_claim};
 use super::*;
 
 impl RinchApp {
     // ── Click handling ───────────────────────────────────────────────────
 
-    pub(super) fn handle_click(
-        &mut self,
-        x: f32,
-        y: f32,
-        scale_factor: f64,
-        viewport_width: f32,
-        viewport_height: f32,
-    ) -> Vec<AppAction> {
-        self.handle_click_with_button(
-            x,
-            y,
-            scale_factor,
-            MouseButton::Left,
-            viewport_width,
-            viewport_height,
-        )
-    }
-
+    /// A right press's click: focus and the caret; no `data-rid` but a
+    /// backdrop's.
     pub(super) fn handle_click_with_button(
         &mut self,
         x: f32,
@@ -31,6 +16,26 @@ impl RinchApp {
         button: MouseButton,
         viewport_width: f32,
         viewport_height: f32,
+    ) -> Vec<AppAction> {
+        self.handle_click(
+            (x, y),
+            button,
+            (viewport_width, viewport_height),
+            ClickAt::Press,
+        )
+    }
+
+    /// A press at `(x, y)` that nothing before it took: focus, the caret, a
+    /// text selection, then the click. A press on a draggable runs it in two
+    /// parts, and `at` says which this is: the focus is settled in one of them
+    /// (`ClickAt::settles_focus`), here and nowhere else but
+    /// `claim_press_focus`, which ran just before it.
+    pub(super) fn handle_click(
+        &mut self,
+        (x, y): (f32, f32),
+        button: MouseButton,
+        (viewport_width, viewport_height): (f32, f32),
+        at: ClickAt,
     ) -> Vec<AppAction> {
         let mut actions = Vec::new();
         let Some(doc) = self.doc.clone() else {
@@ -42,10 +47,15 @@ impl RinchApp {
         // `handle_event` (`handle_open_select_press`): a press on the list
         // never gets here, and one elsewhere closed it before coming on.
 
+        let settles_focus = at.settles_focus();
+        let press_stands = self.press_work_stands(at, (x, y));
+
         // ── Phase 0: render surface detection ────────────────────────
         // Check if the click lands on a render surface. If so, dispatch
         // the event, set focus, and return early.
-        if self.press_render_surface(doc, x, y, button) {
+        if (press_stands || settles_focus)
+            && self.press_render_surface(doc, x, y, button, (press_stands, settles_focus))
+        {
             actions.push(AppAction::RequestRedraw);
             return actions;
         }
@@ -61,20 +71,30 @@ impl RinchApp {
         // (the right one's `contextmenu` was offered before this path runs),
         // and the press that closed this control's open list (#3457) —
         // Chrome cancels a popup that its dismissing press re-opened. A
-        // disabled control takes neither (`focus_select_control`). Returning
+        // disabled control takes neither: a press on it goes on below like one
+        // on any element that takes no focus, and blurs what had it, or
+        // focuses a focusable element around it (Chrome 159). Returning
         // skips nothing these presses need: the focus move below has already
         // blurred an editor or committed a field, as phase 2 and 3 would,
         // and a right or middle press dispatches no `data-rid` (#1093).
-        {
+        //
+        // In a draggable a mouse's press focuses the control and its release
+        // opens the list, if the control still has the keyboard.
+        if press_stands || settles_focus {
             let select_hit = {
                 let d = doc.borrow();
                 self.shared_hit(&d, x, y)
                     .and_then(|hid| Self::select_ancestor(&d.tree, hid))
+                    .filter(|&id| !Self::node_is_disabled_in_tree(&d.tree, id))
             };
             if let Some(select_id) = select_hit {
-                if button == MouseButton::Left && self.select_closed_by_press != Some(select_id) {
+                let opens = press_stands
+                    && button == MouseButton::Left
+                    && self.select_closed_by_press != Some(select_id)
+                    && (settles_focus || self.focus_target == FocusTarget::Node(select_id));
+                if opens {
                     self.open_select_popup(select_id, viewport_width, viewport_height);
-                } else {
+                } else if settles_focus {
                     self.focus_select_control(select_id);
                 }
                 actions.push(AppAction::RequestRedraw);
@@ -101,11 +121,15 @@ impl RinchApp {
             Blur,
             /// No hit at all.
             NoHit,
+            /// The press settled the focus already.
+            Settled,
         }
 
         let click_focus = {
             let d = doc.borrow();
-            if let Some(hit_id) = self.shared_hit(&d, x, y) {
+            if !settles_focus {
+                ClickFocus::Settled
+            } else if let Some(hit_id) = self.shared_hit(&d, x, y) {
                 let mut preserves = false;
                 // From where the click walk starts (an inline handler in a
                 // paragraph is on the way: phase 3 runs it), up to the hit.
@@ -157,17 +181,20 @@ impl RinchApp {
         match click_focus {
             ClickFocus::Blur => {
                 // A click on the focused editor's OWN chrome (padding / empty
-                // area) is not a blur — only blur when the click landed outside
-                // its container. (Left clicks inside the editor never reach here:
-                // they short-circuit in `try_new_editor_click`. This covers
-                // right-click and clicks elsewhere in the window.)
+                // area) is not a blur, nor is one in a component its node views
+                // draw — only blur when the click landed outside its container.
+                // A field, button or surface in such a component has taken the
+                // keyboard by now, or takes it below. (Left clicks in the
+                // editor's own content never reach here: they short-circuit in
+                // `try_new_editor_click`.)
                 #[cfg(feature = "windowing")]
                 if let FocusTarget::Editor(focused) = self.focus_target
-                    && self.editor_container_at(x, y) != Some(focused)
+                    && !self.point_is_in_editor(x, y, focused)
                 {
                     self.set_focus_target(FocusTarget::None);
                 }
             }
+            ClickFocus::Settled => {}
             ClickFocus::PreserveEditor => {
                 // Editor focus preserved — fall through to Phase 3 for the
                 // `data-rid` dispatch (the toolbar-button case).
@@ -190,7 +217,7 @@ impl RinchApp {
         // leaves the selection, and a selection drag in progress, alone.
         let mut started_selection = false;
         self.held_link_click = None;
-        let text_sel_action = if button != MouseButton::Left {
+        let text_sel_action = if button != MouseButton::Left || at == ClickAt::HeldPress {
             TextSelAction::Keep
         } else {
             let d = doc.borrow();
@@ -202,7 +229,8 @@ impl RinchApp {
                         .get(hit)
                         .is_some_and(|n| matches!(n.tag(), Some("img")))
             };
-            if let Some(hit_id) = self.shared_hit(&d, x, y)
+            if press_stands
+                && let Some(hit_id) = self.shared_hit(&d, x, y)
                 && !on_picture(hit_id)
             {
                 if let Some(ifc_node_id) = Self::selectable_at(&d.tree, hit_id, x, y) {
@@ -245,7 +273,7 @@ impl RinchApp {
         // custom control carrying `data-oninput`. This must happen before the
         // data-rid walk which may return early.
         let mut found_input_focus: Option<(u64, Option<usize>, String)> = None; // (node_id, handler_id, value)
-        {
+        if settles_focus {
             let mut check = Some(hit_id);
             while let Some(nid) = check {
                 if let Some(node) = d.tree.get(nid) {
@@ -327,70 +355,27 @@ impl RinchApp {
         // #244 review's empirical probe. The claim is re-verified against the
         // post-commit tree before dispatching.
         //
-        // The liveness probe is what keeps a *stale* `data-rid` from swallowing
-        // the click. Disposing a scope frees its handlers (issue #141) but
-        // nothing strips the attribute from a node that outlives them, and this
-        // walk commits to the first node carrying one — so without the probe a
-        // dead button would consume clicks that belong to the row, backdrop or
-        // modal wrapping it, silently and permanently.
-        enum ClickClaim {
-            /// (node_id, handler_id, the node is a `BACKDROP_ATTRIBUTE` backdrop)
-            Rid(u64, usize, bool),
-            DragWindow,
-        }
-        // The link the press went through on its way to the claim
-        // (`events::click_link`): the nearest `<a href>` from the hit up.
-        // An IFC's text is hit as its root, so the walk starts at the text
-        // node under the point (`text_node_at`): an inline `<a>` or `onclick`
-        // span in a paragraph is on the way, as in a browser.
-        let mut click_link: Option<String> = None;
-        let click_start = self.shared_event_target(&d, x, y).unwrap_or(hit_id);
-        // A disabled form control swallows the click: a press on it or on
-        // anything inside it reaches no handler, below or above it (#3772,
-        // Chrome 159). The rule is `rinch_dom::click_is_blocked`, which
-        // keyboard activation and the accessibility tree's `Click` ask of
-        // their start node too. A `data-drag-window` does not take such a
-        // press either: the press was on the control.
-        let click_claim = if rinch_dom::click_is_blocked(&d.tree, click_start) {
-            None
-        } else {
-            let mut claim = None;
-            let mut cur = Some(click_start);
-            while let Some(node_id) = cur {
-                let Some(node) = d.tree.get(node_id) else {
-                    break;
-                };
-                if click_link.is_none()
-                    && node.tag() == Some("a")
-                    && let Some(href) = node.attributes().get("href")
-                {
-                    click_link = Some(href.to_string());
-                }
-                if let Some(events::EventHandlerId(handler_id)) =
-                    rinch_dom::live_click_handler(node)
-                {
-                    let backdrop = node
-                        .attributes()
-                        .get(events::BACKDROP_ATTRIBUTE)
-                        .is_some_and(rinch_core::dom::data_attr_is_on);
-                    claim = Some(ClickClaim::Rid(node_id, handler_id, backdrop));
-                    break;
-                }
-                if node.attributes().contains_key("data-drag-window") {
-                    claim = Some(ClickClaim::DragWindow);
-                    break;
-                }
-                cur = node.parent;
-            }
-            claim
+        // `click_target.rs` has the walk. A click held for the release starts
+        // from the element the release clicks, which may be none.
+        let click_start = match at {
+            ClickAt::Press => Some(self.shared_event_target(&d, x, y).unwrap_or(hit_id)),
+            ClickAt::HeldPress => None,
+            ClickAt::Release { target, .. } => target,
         };
+        let (click_claim, click_link) =
+            click_start.map_or((None, None), |start| click_claim(&d.tree, start, at));
 
         // A left press on a `<label>` (issue #866) activates the label's
         // control once the press's own click has run — resolved here, on the
         // tree as pressed, and re-checked after that click
         // (`activate_label_control`).
         let label_press = if button == MouseButton::Left {
-            Self::pressed_label(&d.tree, hit_id)
+            let on = match at {
+                ClickAt::Press => Some(hit_id),
+                ClickAt::HeldPress => None,
+                ClickAt::Release { target, .. } => target,
+            };
+            on.and_then(|on| Self::pressed_label(&d.tree, on))
                 .and_then(|label| Some((label, Self::labeled_control(&d.tree, label)?)))
         } else {
             None
@@ -481,7 +466,8 @@ impl RinchApp {
             if self.focused_input_node_id == Some(nid) {
                 self.spell_user_focus(nid);
             }
-        } else if !press_keeps_claim
+        } else if settles_focus
+            && !press_keeps_claim
             && matches!(
                 self.focus_target,
                 FocusTarget::Input(_) | FocusTarget::Surface(_) | FocusTarget::Node(_)
@@ -492,6 +478,13 @@ impl RinchApp {
             // dispatched below) keep working; an empty/non-toolbar click already
             // blurred the editor in Phase 2 (`ClickFocus::Blur`).
             self.set_focus_target(FocusTarget::None);
+        }
+
+        if at == ClickAt::HeldPress {
+            // The pointer is the draggable's: a field focused in it starts no
+            // drag-select.
+            self.release_field_select();
+            return actions;
         }
 
         // A `data-rid` is a `click`, and a browser clicks for the primary
@@ -509,7 +502,9 @@ impl RinchApp {
         // overlay on a press outside it is a `mousedown` of any button, so its
         // `data-rid` runs for every button.
         let click_claim = match click_claim {
-            Some(ClickClaim::Rid(_, _, false)) if button != MouseButton::Left => return actions,
+            Some(ClickClaim::Rid {
+                backdrop: false, ..
+            }) if button != MouseButton::Left => return actions,
             claim => claim,
         };
 
@@ -520,7 +515,11 @@ impl RinchApp {
         // like a browser click on an element that was removed under the
         // pointer.
         match click_claim {
-            Some(ClickClaim::Rid(node_id, handler_id, _)) => {
+            Some(ClickClaim::Rid {
+                node: node_id,
+                handler: handler_id,
+                ..
+            }) => {
                 let d = doc.borrow();
                 let still_valid = d
                     .tree
@@ -533,9 +532,9 @@ impl RinchApp {
                     })
                     // The commit may have disabled the control the press
                     // was on (a submit button a field's `onchange`
-                    // disables), whether or not the handler is its own.
-                    && !rinch_dom::click_is_blocked(&d.tree, click_start)
-                    && !rinch_dom::click_is_blocked(&d.tree, node_id);
+                    // disables), or one between it and the handler.
+                    && !click_start
+                        .is_some_and(|s| rinch_dom::click_is_kept_from(&d.tree, s, node_id));
                 if !still_valid {
                     return actions;
                 }
@@ -548,12 +547,9 @@ impl RinchApp {
                 if started_selection && click_link.is_some() {
                     if self.click_count == 1 {
                         self.held_link_click = Some(HeldLinkClick {
-                            node_id,
-                            handler_id,
                             text_hit,
                             at: (x, y),
                             viewport: (viewport_width, viewport_height),
-                            link: click_link,
                         });
                     }
                     actions.push(AppAction::RequestRedraw);

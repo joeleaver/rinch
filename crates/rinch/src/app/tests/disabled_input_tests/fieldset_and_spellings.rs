@@ -406,3 +406,62 @@ fn readonly_false_on_a_textarea_refuses_text_and_is_inert_on_a_select() {
         "and the pick still commits"
     );
 }
+
+/// HTML `disabled` on an element that cannot be disabled does nothing
+/// (#3874): a `<div disabled tabindex=0>`, a `<span disabled tabindex=0>`
+/// and an `<a href disabled>` are Tab stops and take a press's claim, as in
+/// Chrome 159 and Firefox 162. A `data-disabled` div, rinch's own attribute,
+/// is neither (the positive control: the same walk does skip a disabled
+/// node).
+#[test]
+fn disabled_off_a_form_control_leaves_the_element_focusable() {
+    let ids: Rc<std::cell::Cell<[u64; 4]>> = Rc::new(std::cell::Cell::new([0; 4]));
+    let ids_in = ids.clone();
+    let mut app = RinchApp::new(move |scope: &mut RenderScope| {
+        let root = scope.create_element("div");
+        let block = "display: block; width: 120px; height: 24px";
+        let mut made = [0; 4];
+        for (i, (tag, attr)) in [
+            ("div", "disabled"),
+            ("span", "disabled"),
+            ("a", "disabled"),
+            ("div", "data-disabled"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let el = scope.create_element(tag);
+            el.set_attribute("style", block);
+            el.set_attribute(attr, "");
+            if tag == "a" {
+                el.set_attribute("href", "#x");
+            } else {
+                el.set_attribute("tabindex", "0");
+            }
+            root.append_child(&el);
+            made[i] = el.node_id().0;
+        }
+        ids_in.set(made);
+        root
+    });
+    app.mount_component(800.0, 600.0);
+    app.resolve_and_repaint(800.0, 600.0);
+    let [div, span, link, data_disabled] = ids.get();
+
+    let order = app.collect_focusable_nodes();
+    assert_eq!(order, vec![div, span, link], "Tab stops");
+    for node in [div, span, link] {
+        click_center(&mut app, node);
+        assert_eq!(
+            app.focus_target,
+            FocusTarget::Node(node),
+            "a press focuses it"
+        );
+    }
+    click_center(&mut app, data_disabled);
+    assert_eq!(
+        app.focus_target,
+        FocusTarget::None,
+        "data-disabled is disabled"
+    );
+}

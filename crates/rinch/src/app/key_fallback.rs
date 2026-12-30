@@ -38,14 +38,15 @@ impl RinchApp {
         //
         // The `key` string matches the document-level interceptor's spelling
         // (`hook_key_str`), which names every key rinch has a `KeyCode` for
-        // regardless of the modifiers held (issue #336). The physical-code
-        // fallback is left in for the one remaining hole — a `KeyCode::Other`
-        // carrying no printable text — so a widget always sees a non-empty
-        // key.
+        // regardless of the modifiers held (issue #336). A key nothing names
+        // is `"Unidentified"`, as in a browser, so a widget always sees a
+        // non-empty key.
         if let FocusTarget::Node(id) = self.focus_target {
             let key_data = events::KeyEventData::new(
-                key_str.cloned().unwrap_or_else(|| format!("{:?}", key)),
-                format!("{:?}", key),
+                key_str
+                    .cloned()
+                    .unwrap_or_else(|| "Unidentified".to_string()),
+                self.code_of(key),
             )
             .with_modifiers(ctrl, shift, alt, meta);
             if crate::focus_registry::offer_key(self.doc_key(), id, &key_data) {
@@ -82,7 +83,8 @@ impl RinchApp {
     /// Each default action below answers whether it did anything, and a key
     /// none of them used sets `key_down_unused` (#3062): Tab with nowhere to
     /// go, a caret key with no field or selection, Enter with no field to
-    /// commit or a repeat on a focused node, a character with no field.
+    /// commit or on a focused node with nothing to click, a chord with no field
+    /// or selected text to act on, a character with no field.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn handle_unclaimed_key_fallback(
         &mut self,
@@ -164,50 +166,36 @@ impl RinchApp {
             // characters on some layouts (Polish `ć`, `ź`, `ą`, `ż`; #934) —
             // the `_` arm below inserts them.
             //
-            // The chords are rinch's whether or not there was anything to copy
-            // or undo: they are reported used.
-            KeyCode::KeyA if ctrl && !alt => {
-                self.handle_select_all();
-                true
-            }
-            KeyCode::KeyC if ctrl && !alt => {
-                self.handle_copy();
-                true
-            }
+            // A focused field owns them, whether or not there was anything to
+            // copy or undo; with none, only copy and select-all can act, on
+            // selected read-only text (#3075).
+            KeyCode::KeyA if ctrl && !alt => self.handle_select_all(),
+            KeyCode::KeyC if ctrl && !alt => self.handle_copy(),
             KeyCode::KeyV if ctrl && !alt => {
+                let field = self.live_focused_input_handler().is_some();
                 self.handle_paste();
-                true
+                field
             }
-            KeyCode::KeyX if ctrl && !alt => {
-                self.handle_cut();
-                true
-            }
-            KeyCode::KeyZ if ctrl && !alt && shift => {
-                self.handle_redo();
-                true
-            }
-            KeyCode::KeyZ if ctrl && !alt => {
-                self.handle_undo();
-                true
-            }
+            KeyCode::KeyX if ctrl && !alt => self.handle_cut(),
+            KeyCode::KeyZ if ctrl && !alt && shift => self.handle_redo(),
+            KeyCode::KeyZ if ctrl && !alt => self.handle_undo(),
             KeyCode::KeyY if ctrl && !alt && self.text_keymap != TextKeymap::MacOs => {
-                self.handle_redo();
-                true
+                self.handle_redo()
             }
-            // A repeat of the key that activated the node does nothing
-            // (issue #228), so it is unused.
+            // Once per physical press (issue #228): a repeat does nothing, and
+            // is used or not as its press was (`note_key_use`).
             KeyCode::Enter | KeyCode::Space
                 if !ctrl && matches!(self.focus_target, FocusTarget::Node(_)) =>
             {
-                let fresh = self.press_is_fresh(key, repeat);
+                let mut activated = false;
                 if let FocusTarget::Node(id) = self.focus_target
-                    && fresh
+                    && self.press_is_fresh(key, repeat)
                 {
                     self.node_activation_held = Some(key);
-                    self.activate_focused_node(id, vp_w, vp_h);
+                    activated = self.activate_focused_node(id, vp_w, vp_h);
                     actions.push(AppAction::RequestRedraw);
                 }
-                fresh
+                activated
             }
             KeyCode::Enter if !ctrl => self.handle_enter(shift),
             // Space with no Node target falls through to the `_` arm below —
@@ -220,11 +208,12 @@ impl RinchApp {
                     && matches!(self.focus_target, FocusTarget::Node(_))
                     && self.focused_node_is_select() =>
             {
+                let mut opened = false;
                 if let FocusTarget::Node(id) = self.focus_target {
-                    self.open_select_popup(id, vp_w, vp_h);
+                    opened = self.open_select_popup(id, vp_w, vp_h);
                     actions.push(AppAction::RequestRedraw);
                 }
-                true
+                opened
             }
             // A number input steps its value on ArrowUp / ArrowDown (#3714);
             // a key it does not take moves no caret either.

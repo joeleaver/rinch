@@ -120,9 +120,9 @@ pub fn batch<R>(f: impl FnOnce() -> R) -> R {
     // legitimately open one while holding a guard), so its exit can check that
     // nothing taken inside it outlived it.
     let suppressed_at_entry = outermost.then(|| FLUSH_SUPPRESSED.with(|s| s.get()));
-    // How many signal writes this thread had made when the outermost batch
-    // opened, so its exit can tell a batch that wrote nothing (issue #234).
-    let writes_at_entry = outermost.then(|| SIGNAL_NOTIFIES.with(|c| c.get()));
+    // So the exit can tell a batch that wrote nothing (issue #234).
+    let writes_told =
+        outermost.then(|| restore::RestoreCell::<WritesTold>::replace(signal_writes()));
 
     let result = f();
 
@@ -138,6 +138,9 @@ pub fn batch<R>(f: impl FnOnce() -> R) -> R {
              mid-batch flushing would stay off on this thread"
         );
     }
+
+    let wrote = outermost && signal_writes() != WRITES_TOLD.with(|c| c.get());
+    drop(writes_told);
 
     // Restore the flag *before* flushing: `Signal::set` inside a flushed
     // effect must see `batching = false` again, and a `batch()` opened there
@@ -158,14 +161,97 @@ pub fn batch<R>(f: impl FnOnce() -> R) -> R {
     // one) that no notification has delivered yet is owed too, whether it was
     // made inside this batch or outside any: the hosts pick it up only from
     // this notification.
-    if let Some(at_entry) = writes_at_entry {
-        let wrote = SIGNAL_NOTIFIES.with(|c| c.get()) != at_entry;
-        if wrote || host_change_owed() || has_pending_effects() {
-            flush_effects_and_notify();
-        }
+    if outermost {
+        flush_and_notify_if_owed(wrote);
     }
 
     result
+}
+
+/// The end of a [`batch`] that `wrote` a signal or not: run what it left, and
+/// tell the hosts if they are owed it.
+fn flush_and_notify_if_owed(wrote: bool) {
+    if wrote || host_change_owed() || has_pending_effects() {
+        flush_effects_and_notify();
+    }
+}
+
+/// How many signal writes this thread has made.
+fn signal_writes() -> u64 {
+    SIGNAL_NOTIFIES.with(|c| c.get())
+}
+
+thread_local! {
+    /// [`signal_writes`] when the open outermost [`batch`] began, or when
+    /// [`outside_batch`] last ended inside it: writes since then are the
+    /// batch's to tell the hosts of. Means nothing while no batch is open.
+    static WRITES_TOLD: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+restore::restore_slot!(WritesTold: u64 = WRITES_TOLD);
+
+/// Whether a [`batch`] is open that wrote a signal the hosts have not been told
+/// of. For a host's "is a frame owed?" (`RinchContext::needs_update`), which
+/// outside a batch learns of a write at once from its signal-change callback.
+///
+/// False where [`outside_batch`] cannot end the batch (effect flushing barred):
+/// no `update()` there can settle the write, so a host looping until no frame
+/// is owed would never leave. The batch's end tells the hosts.
+#[doc(hidden)]
+pub fn batch_wrote() -> bool {
+    let open = RUNTIME.with(|rt| rt.try_borrow().map(|rt| rt.batching).unwrap_or(false));
+    open && !effect_flush_barred() && signal_writes() != WRITES_TOLD.with(|c| c.get())
+}
+
+/// Run `f` as if no [`batch`] were open: the open one ends here (its effects
+/// run, the hosts are told of its writes) and another begins when `f` returns.
+///
+/// For a host's frame step (`RinchContext::update`) called from code rinch runs
+/// as a batch, such as a timer or a task (#3962). [`flush_pending_effects`]
+/// before the step is not enough: every handler, queued callback and poll the
+/// step runs would still join the open batch, so none would see the effects of
+/// the one before it, and no host would hear of their writes until it closed.
+///
+/// Where [`flush_pending_effects`] must not run effects (inside an effect body
+/// or memo computation of an open batch, under [`suppress_effect_flush`]) this
+/// only calls `f`, inside the batch.
+#[doc(hidden)]
+pub fn outside_batch<R>(f: impl FnOnce() -> R) -> R {
+    let batching = RUNTIME.with(|rt| rt.try_borrow().map(|rt| rt.batching).unwrap_or(false));
+    if !batching || effect_flush_barred() {
+        return f();
+    }
+    let wrote = batch_wrote();
+    let _raise = Lowered::lower();
+    flush_and_notify_if_owed(wrote);
+    let result = f();
+    // Each write in `f` told the hosts itself: the batch that begins now owes
+    // them only its own.
+    WRITES_TOLD.with(|c| c.set(signal_writes()));
+    result
+}
+
+/// Lowers the batching flag of the open batch and raises it again on drop, on
+/// unwind too.
+struct Lowered;
+
+impl Lowered {
+    fn lower() -> Self {
+        RUNTIME.with(|rt| rt.borrow_mut().batching = false);
+        Lowered
+    }
+}
+
+impl Drop for Lowered {
+    fn drop(&mut self) {
+        let _ = restore::with_runtime_on_drop("the batching flag", |rt| rt.batching = true);
+    }
+}
+
+/// Whether [`flush_pending_effects`] must leave the queue alone: an effect body
+/// or memo computation is running, or [`suppress_effect_flush`] is held.
+fn effect_flush_barred() -> bool {
+    REACTIVE_DEPTH.with(|d| d.get()) > 0 || FLUSH_SUPPRESSED.with(|s| s.get()) > 0
 }
 
 thread_local! {
@@ -321,7 +407,7 @@ impl Drop for ReactiveDepthGuard {
 /// host's re-render request) are not called here; the batch's own exit calls
 /// them once.
 pub fn flush_pending_effects() {
-    if REACTIVE_DEPTH.with(|d| d.get()) > 0 || FLUSH_SUPPRESSED.with(|s| s.get()) > 0 {
+    if effect_flush_barred() {
         return;
     }
     let pending = RUNTIME.with(|rt| {
@@ -332,15 +418,7 @@ pub fn flush_pending_effects() {
     if !pending {
         return;
     }
-    /// Lowers the flag for the flush and raises it again — on unwind too.
-    struct Lowered;
-    impl Drop for Lowered {
-        fn drop(&mut self) {
-            let _ = restore::with_runtime_on_drop("the batching flag", |rt| rt.batching = true);
-        }
-    }
-    RUNTIME.with(|rt| rt.borrow_mut().batching = false);
-    let _raise = Lowered;
+    let _raise = Lowered::lower();
     flush_effects();
 }
 

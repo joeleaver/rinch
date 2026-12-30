@@ -75,7 +75,7 @@ impl RinchApp {
 
     /// Which side of the in-flow atomic inlines standing at `offset` in
     /// `root` the window point `(x, y)` is on: after one when it is past the
-    /// box's middle toward its after edge (`inline_box_caret`: the right
+    /// drawn box's middle toward its after edge (`inline_box_caret`: the right
     /// edge left to right, the left on a right-to-left line, #2259). Never
     /// after a float (it is on no line).
     pub(super) fn side_at(
@@ -96,8 +96,10 @@ impl RinchApp {
                 .filter(|&(_, at)| at == offset)
                 .any(|(id, _)| {
                     let edge = |after| {
-                        rinch_dom::text_query::inline_box_caret(&layout.layout, id, after)
-                            .map(|c| c.0)
+                        rinch_dom::text_query::inline_box_caret_in_inline(layout, id, after, |n| {
+                            tree.get(n)
+                        })
+                        .map(|c| c.0)
                     };
                     edge(false)
                         .zip(edge(true))
@@ -388,38 +390,6 @@ impl RinchApp {
         true
     }
 
-    /// The release of the press that started a selection: a link click held
-    /// for it ([`HeldLinkClick`]) runs now, if nothing was selected.
-    pub(super) fn release_held_link_click(&mut self) {
-        let Some(held) = self.held_link_click.take() else {
-            return;
-        };
-        if self.text_selection.as_ref().is_some_and(|s| !s.is_empty()) {
-            return;
-        }
-        let live = self.doc.as_ref().is_some_and(|doc| {
-            doc.borrow()
-                .tree
-                .get(held.node_id)
-                .and_then(|n| n.attributes().get("data-rid"))
-                .and_then(|s| s.parse::<usize>().ok())
-                .is_some_and(|h| {
-                    h == held.handler_id && events::has_click_handler(events::EventHandlerId(h))
-                })
-        });
-        if live {
-            self.dispatch_rid_click(
-                held.node_id,
-                held.handler_id,
-                held.text_hit,
-                held.at,
-                MouseButton::Left,
-                held.viewport,
-                held.link,
-            );
-        }
-    }
-
     /// Clear the current text selection state and DOM attributes.
     pub(super) fn clear_text_selection(&mut self) {
         if let Some(sel) = self.text_selection.take() {
@@ -451,10 +421,11 @@ impl RinchApp {
         (!out.is_empty()).then_some(out)
     }
 
-    /// Copy the currently selected text to the clipboard.
-    pub(super) fn copy_text_selection(&mut self) {
+    /// Copy the currently selected text to the clipboard. Answers whether
+    /// there was any, and a clipboard to put it on.
+    pub(super) fn copy_text_selection(&mut self) -> bool {
         let Some(selected) = self.text_selection_text() else {
-            return;
+            return false;
         };
         #[cfg(feature = "clipboard")]
         {
@@ -462,5 +433,6 @@ impl RinchApp {
         }
         #[cfg(not(feature = "clipboard"))]
         let _ = selected;
+        cfg!(feature = "clipboard")
     }
 }

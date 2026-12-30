@@ -32,6 +32,7 @@ mod parked;
 mod poison;
 mod projection_cost;
 mod remote_attr_steps;
+mod remote_caret;
 mod replace_all_2526;
 mod review3_1595_plain;
 mod review4_1595_plain;

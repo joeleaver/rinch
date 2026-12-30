@@ -2,7 +2,7 @@
 //! `PeerConnection` and works through the peer's commands in order, the
 //! handler that turns webrtc-rs's callbacks into [`Event`]s, and a task per
 //! channel forwarding its messages. The worker thread itself, its commands
-//! and the main-thread surface are in the parent module.
+//! and the app's surface are in the parent module.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -117,7 +117,7 @@ impl PeerConnectionEventHandler for Handler {
         let key = crate::next_id();
         let label = dc.label().await.unwrap_or_default();
         // The peer's task keeps it and starts its pump (not awaited here:
-        // that would stall the driver). Adopted *before* the main thread hears
+        // that would stall the driver). Adopted *before* the app hears
         // of it, so a call the app makes from inside on_data_channel (close,
         // a low-water threshold) finds the channel already there.
         let _ = self.me.send(PeerCmd::Adopt { key, dc });
@@ -185,7 +185,7 @@ async fn build(
         .with_handler(Arc::new(handler))
         .with_udp_addrs(bind)
         // The backstop behind rinch's own per-channel limit (design record
-        // 5): should the main thread's mirror ever undercount, sends wait on
+        // 5): should the app side's mirror ever undercount, sends wait on
         // the worker instead of growing without bound.
         .with_data_channel_send_buffer_limit(crate::MAX_SEND_BUFFER_LIMIT)
         .build()
@@ -459,7 +459,7 @@ pub(super) async fn peer_task(
             }
         }
     }
-    // Every sender is gone: the main thread can no longer reach this peer.
+    // Every sender is gone: the app can no longer reach this peer.
     #[cfg(feature = "media-core")]
     media.close();
     let _ = pc.close().await;
@@ -547,7 +547,7 @@ async fn describe(
     Ok(Description { kind, sdp })
 }
 
-/// Forward one channel's events to the main thread until it closes.
+/// Forward one channel's events to the peer's thread until it closes.
 async fn pump(id: u64, key: u64, dc: Arc<dyn DataChannel>, pc: Arc<dyn PeerConnection>) {
     while let Some(event) = dc.poll().await {
         match event {

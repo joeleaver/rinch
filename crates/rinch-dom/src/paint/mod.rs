@@ -48,7 +48,7 @@ pub mod pixel_snap;
 mod position_cache;
 pub mod radii;
 pub(crate) mod raster_cache;
-pub use raster_cache::BUDGET_BYTES as RASTER_CACHE_BUDGET_BYTES;
+pub use raster_cache::{BUDGET_BYTES as RASTER_CACHE_BUDGET_BYTES, set_whole_rasters};
 mod recomposited;
 pub mod scrollbar;
 mod select;
@@ -94,9 +94,9 @@ pub(crate) use svg::{
     UserUnits as SvgUserUnits, content_root as svg_content_root, max_stretch as affine_max_stretch,
     record_content_inks as record_svg_content_inks, user_units as svg_user_units,
 };
-pub(crate) use text::LayeredSpans;
 pub use text::paints_in_own_entry;
 use text::*;
+pub(crate) use text::{LayeredSpans, atomic_paints_in_own_entry};
 pub use text::{inline_box_reach, inline_element_at, inline_element_at_where};
 pub use text::{set_reference_text_walk, take_text_glyphs_collected, take_text_line_walks};
 pub(crate) use text::{take_held_box_visits, take_span_line_visits};
@@ -127,6 +127,8 @@ pub use escaping_boxes::{
     holds_escaping_absolute, holds_escaping_fixed,
 };
 use held_highlights::*;
+use ifc_placement::painted_content_box_offset;
+pub(crate) use ifc_placement::{content_origin_moved, ifc_content_box_offset_in};
 pub use ifc_placement::{
     drawn_by_its_ifc, ifc_content_box_offset, ifc_root_content_origin, is_float_box,
     run_paints_in_phases,
@@ -153,9 +155,9 @@ pub(crate) use transform_compose::compose_transform_parts;
 use transform_compose::*;
 use viewport_frames::*;
 pub use viewport_frames::{
-    BASE_WITHOUT_GAME_IDS, BaseViewport, set_active_viewports, set_base_viewports,
-    set_bases_without_game, set_viewport_pixels, set_viewport_split_ids, take_base_refused,
-    take_viewport_warnings, viewport_ready,
+    BASE_WITHOUT_GAME_IDS, BaseRefusal, BaseViewport, set_active_viewports, set_base_viewports,
+    set_bases_probed, set_bases_without_game, set_viewport_pixels, set_viewport_split_ids,
+    take_base_refusals, take_base_refused, take_viewport_warnings, viewport_ready,
 };
 use zero_box::*;
 
@@ -231,9 +233,15 @@ thread_local! {
     /// The `GameViewport`s this paint may split out of the scene as base
     /// layers (#1866, the GPU window), by `data-viewport` name.
     static BASE_VIEWPORTS: RefCell<Option<HashMap<String, BaseViewport>>> = const { RefCell::new(None) };
-    /// A base viewport in [`BASE_VIEWPORTS`] was cleared in the scene this
-    /// paint instead (its split refused): see [`take_base_refused`].
-    static BASE_REFUSED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The base viewports in [`BASE_VIEWPORTS`] cleared in the scene this
+    /// paint instead (their split refused): see [`take_base_refusals`].
+    static BASE_REFUSALS: RefCell<Vec<BaseRefusal>> = const { RefCell::new(Vec::new()) };
+    /// See [`set_bases_probed`].
+    static BASES_PROBED: Cell<bool> = const { Cell::new(false) };
+    /// How many [`viewport_frames::SecondPaint`]s paint is inside.
+    static SECOND_PAINTS: Cell<u32> = const { Cell::new(0) };
+    /// See [`viewport_frames::ViewportInRaster`].
+    static CLEARED_VIEWPORT: Cell<bool> = const { Cell::new(false) };
     /// This paint may erase a viewport's box in the scene: see
     /// [`viewport_frames::erases_expected`].
     static ERASES_EXPECTED: Cell<bool> = const { Cell::new(false) };

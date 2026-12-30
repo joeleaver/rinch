@@ -216,6 +216,7 @@ fn a_disabled_step_is_never_clickable_whatever_else_grants_it() {
         let steps: Vec<NodeHandle> = vec![
             StepperStep::default().render(scope, &[]),
             StepperStep {
+                label: "Payment".into(),
                 disabled: true,
                 allow_step_click: true,
                 ..Default::default()
@@ -244,6 +245,26 @@ fn a_disabled_step_is_never_clickable_whatever_else_grants_it() {
         !has_class(&steps[1], "rinch-stepper__step--clickable"),
         "no cursor either — a disabled step must not even look clickable"
     );
+    // A step is a `<div>`, on which HTML `disabled` does nothing (#3874): its
+    // own parts say it is disabled through ARIA, and it is no Tab stop. The
+    // step itself does not say it: it holds the app's content, which
+    // `aria-disabled` would cover too.
+    fn saying_so(node: &NodeHandle, out: &mut Vec<String>) {
+        if node.get_attribute("aria-disabled").as_deref() == Some("true") {
+            out.push(node.get_attribute("class").unwrap_or_default());
+        }
+        for child in node.children() {
+            saying_so(&child, out);
+        }
+    }
+    let mut said = Vec::new();
+    saying_so(&steps[1], &mut said);
+    assert_eq!(
+        said,
+        ["rinch-stepper__step-icon", "rinch-stepper__step-label"]
+    );
+    assert_eq!(steps[1].get_attribute("disabled"), None);
+    assert_eq!(steps[1].get_attribute("tabindex"), None);
 }
 
 // --------------------------------------- (d) a late-arriving step (#716/#745)

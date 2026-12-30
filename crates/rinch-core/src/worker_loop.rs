@@ -74,6 +74,13 @@ struct Shared {
 #[derive(Clone)]
 pub struct WorkerLoop(Arc<Shared>);
 
+/// The same loop, not one like it.
+impl PartialEq for WorkerLoop {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
 impl WorkerLoop {
     /// A loop for a worker the calling thread makes.
     #[allow(clippy::new_without_default)]
@@ -262,9 +269,10 @@ impl Drop for InContext {
 }
 
 /// The thread a task, a timer or a request lives on, where its polls and its
-/// callback are sent.
-#[derive(Clone)]
-pub(crate) enum Home {
+/// callback are sent. Public for the crates whose requests answer there
+/// (rinch-rtc's peers).
+#[derive(Clone, PartialEq)]
+pub enum Home {
     Host(HostThread),
     Worker(WorkerLoop),
 }
@@ -275,7 +283,7 @@ impl Home {
     /// runs in the context's root or document, or in neither but inside its
     /// `update()` (a closure another thread sent, a `poll_signal`'s source) or
     /// `scene()` (a surface's render callback).
-    pub(crate) fn current() -> Self {
+    pub fn current() -> Self {
         let Some(worker) = current() else {
             return Self::Host(HostThread::current());
         };
@@ -292,8 +300,9 @@ impl Home {
         matches!(self, Self::Worker(_))
     }
 
-    /// Queue `f` to run there.
-    pub(crate) fn run(&self, f: impl FnOnce() + Send + 'static) {
+    /// Queue `f` to run there. Dropped unrun once that thread, or the worker's
+    /// loop, has ended.
+    pub fn run(&self, f: impl FnOnce() + Send + 'static) {
         match self {
             Self::Host(host) => host.run(f),
             Self::Worker(worker) => worker.post(Work::Answer(Box::new(f))),

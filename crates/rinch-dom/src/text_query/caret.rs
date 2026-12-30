@@ -455,6 +455,25 @@ pub fn glyph_bounds_for_offset_layout(
     })
 }
 
+/// [`inline_box_caret`] over an IFC root's lines, beside the box where it is
+/// drawn: moved with the box by the relative inline elements around it
+/// (#1425), and sideways only by the box's own `position: relative` offset
+/// (#3956), which leaves the line where it is. Chrome 159: beside an `<img>`
+/// at `left: 60px; top: 40px` the caret is at the image's drawn edge and
+/// covers its line's rows, not the image's. `get` looks a node up.
+#[doc(hidden)]
+pub fn inline_box_caret_in_inline<'a>(
+    inline: &crate::node::InlineLayout,
+    box_id: u64,
+    after: bool,
+    get: impl Fn(crate::node::RawNodeId) -> Option<&'a crate::node::Node>,
+) -> Option<(f32, f32, f32)> {
+    let (x, y, h) = inline_box_caret(&inline.layout, box_id, after)?;
+    let (dx, dy) = inline.inline_box_relative_offset(box_id, get);
+    let own_dy = inline.own_box_offset(box_id).map_or(0.0, |o| o.1);
+    Some((x + dx, y + dy - own_dy, h))
+}
+
 /// The caret beside the inline box `box_id` in `layout`, as `(x, y, height)`
 /// layout-local: on the box's left edge, or its right edge when `after`, at the
 /// top of the box's line and one line high — the line box a text caret on that

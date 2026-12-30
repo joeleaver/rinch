@@ -57,7 +57,7 @@ pub(crate) fn is_open(doc: u64) -> bool {
 #[cfg(any(test, feature = "windowing"))]
 pub(crate) fn drops(doc: u64, event: &PlatformEvent) -> bool {
     let input = matches!(
-        event,
+        event.without_code(),
         PlatformEvent::MouseMove { .. }
             | PlatformEvent::MouseDown { .. }
             | PlatformEvent::MouseWheel { .. }

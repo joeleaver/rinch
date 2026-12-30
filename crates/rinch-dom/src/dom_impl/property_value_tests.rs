@@ -304,5 +304,15 @@ fn every_property_answers_with_the_value_that_is_used() {
         check(&doc, id, row, n0, half, Animation, "in its animation");
         frame(&mut doc, 200.0);
         check(&doc, id, row, n0, n1, EndedAnimation, "after its animation");
+
+        // The element's own `!important` value wins over them (#3958).
+        let (mut doc, id) = page(row, &keyframes);
+        let style = format!("{BOX}{css}: {from} !important; animation: k 100ms linear forwards");
+        doc.set_attribute(id, "style", &style);
+        doc.resolve_layout(800.0, 600.0);
+        for at in [50.0, 200.0] {
+            frame(&mut doc, at);
+            check(&doc, id, row, n0, n0, Own, "important, under its animation");
+        }
     }
 }

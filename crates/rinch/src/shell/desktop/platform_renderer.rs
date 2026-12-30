@@ -20,8 +20,12 @@ impl PlatformRenderer for WgpuRenderer {
         {
             thread.mailbox().set_size(width, height);
         }
-        self.render_texture =
-            Self::create_render_texture(&self.device, TextureFormat::Rgba8Unorm, width, height);
+        self.render_texture = crate::partial_frame::create_render_texture(
+            &self.device,
+            TextureFormat::Rgba8Unorm,
+            width,
+            height,
+        );
         self.ui_state.resized();
     }
 

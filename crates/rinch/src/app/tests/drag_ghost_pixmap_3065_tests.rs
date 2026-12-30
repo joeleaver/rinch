@@ -384,11 +384,11 @@ fn a_gpu_frame_drops_a_painted_software_ghost() {
 /// that writes a signal from its own thread.
 ///
 /// What ties this to the context is that every way it presents reaches
-/// `RinchApp::build_scene_with`, which notes the GPU frame: `scene` and
-/// `scene_with_textures` call `RinchContext::paint_scene`, which calls
-/// `build_scene` (`embed/scene.rs`), and the overlay's `RinchContext::sliced_frame`
-/// calls `build_scene_with` itself. A context call site that painted some
-/// other way, past `build_scene_with`, would not be covered here.
+/// `RinchApp::repaint_scene` or `gpu_frame_kind`, which note the GPU frame:
+/// `scene` and `scene_with_textures` call `RinchContext::paint_scene`, which
+/// calls `build_scene` (`embed/scene.rs`), and `RinchContext::overlay_frame`
+/// calls `build_overlay_frame`. A context call site that painted some other
+/// way would not be covered here.
 #[cfg(any(feature = "embed", feature = "gpu-renderer"))]
 #[test]
 fn a_scene_built_for_an_embedded_context_paints_no_software_ghost() {

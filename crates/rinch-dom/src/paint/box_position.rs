@@ -56,7 +56,8 @@ pub fn compute_absolute_position(tree: &NodeTree, node_id: RawNodeId, scale: f64
 ///
 /// [`Frame::Current`] is the tree as laid out now — what the next paint draws.
 /// [`Frame::Painted`] is the tree as the **last paint drew it**: each node's
-/// `prev_layout` and [`crate::node::PaintedState`] where it has one, and its
+/// `prev_layout`, [`crate::node::PaintedState`] and content origin
+/// (`painted_content_box_offset`) where it has one, and its
 /// current values where it has not been painted (a node created since). An
 /// anonymous box the last IFC pass minted adds nothing: its children were
 /// painted from the box around it.
@@ -170,7 +171,11 @@ pub(super) fn painted_origin_step(
     if frame == Frame::Painted && node.is_anonymous_block_box && node.painted.is_none() {
         return (off_x, off_y);
     }
-    let (dx, dy) = ifc_content_box_offset(tree, node);
+    let (dx, dy) = match frame {
+        Frame::Current => None,
+        Frame::Painted => painted_content_box_offset(tree, node),
+    }
+    .unwrap_or_else(|| ifc_content_box_offset(tree, node));
     let layout = frame.layout(node);
     (
         off_x + (layout.x + dx) as f64 * scale,

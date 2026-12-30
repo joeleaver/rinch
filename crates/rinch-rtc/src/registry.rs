@@ -1,11 +1,13 @@
-//! The main-thread half shared by both backends: every peer's state, its
+//! The app's half, shared by both backends: every peer's state, its
 //! channels' state, the (`!Send`) callbacks, and the replies the async
 //! signalling calls wait for.
 //!
-//! A backend reports what happened as an [`Event`] for a peer id and calls
-//! [`dispatch`] on the main thread: directly from a JS closure on the web,
-//! through `rinch_core::run_on_main_thread` from the native worker. Only ids
-//! and `Send` payloads cross a thread.
+//! It is thread-local: a peer is the thread's that made it (#3903). A backend
+//! reports what happened as an [`Event`] for a peer id and calls [`dispatch`]
+//! on that thread: directly from a JS closure on the web, through
+//! `native::emit` from the native worker. Only ids and `Send` payloads cross a
+//! thread. On any other thread a peer's id finds nothing, and the peer reads as
+//! closed.
 //!
 //! The callback slots are rinch-ws's (`crates/rinch-ws/src/lib.rs`): each
 //! records its registering owner and `CallbackFrame`, is taken out of the
@@ -19,6 +21,7 @@ use std::task::{Poll, Waker};
 
 use rinch_core::reactive::{Owner, current_owner, unowned};
 
+use crate::shutdown::{self, is_shut, or_shut};
 use crate::{
     Channel, ChannelState, Description, IceCandidate, PeerState, RtcError, SdpKind, SignalingState,
 };
@@ -118,7 +121,7 @@ pub(crate) struct ChannelCallbacks {
     pub(crate) buffered_amount_low: Option<Slot<()>>,
 }
 
-/// A channel as the main thread knows it.
+/// A channel as its peer's thread knows it.
 pub(crate) struct ChannelEntry {
     pub(crate) label: String,
     pub(crate) id: Option<u16>,
@@ -160,8 +163,12 @@ struct Reply {
     waker: Option<Waker>,
 }
 
-/// A peer as the main thread knows it.
+/// A peer as its thread knows it.
 pub(crate) struct PeerEntry {
+    /// Where the worker's events for it go. Dropped with the entry, it closes
+    /// the peer.
+    #[cfg(not(target_arch = "wasm32"))]
+    _route: crate::native::Route,
     pub(crate) state: PeerState,
     /// A remote description has been applied. Until then remote candidates
     /// wait in `early`.
@@ -225,8 +232,10 @@ pub(crate) fn signaling_state(id: u64) -> SignalingState {
 }
 
 impl PeerEntry {
-    pub(crate) fn new() -> Self {
+    fn new(#[cfg_attr(target_arch = "wasm32", allow(unused_variables))] id: u64) -> Self {
         Self {
+            #[cfg(not(target_arch = "wasm32"))]
+            _route: crate::native::Route::here(id),
             state: PeerState::New,
             has_remote: false,
             remote_max_message_size: None,
@@ -249,13 +258,34 @@ thread_local! {
     static PEERS: RefCell<HashMap<u64, PeerEntry>> = RefCell::new(HashMap::new());
 }
 
-/// Read or change peer `id`'s entry; `None` once it is gone.
+/// Read or change peer `id`'s entry; `None` once it is gone or shut, and on a
+/// thread that did not make it.
 pub(crate) fn with_peer<R>(id: u64, f: impl FnOnce(&mut PeerEntry) -> R) -> Option<R> {
-    PEERS.with(|p| p.borrow_mut().get_mut(&id).map(f))
+    // The entry may still be there: its thread drops it when it next can.
+    if is_shut(id) {
+        return None;
+    }
+    // Unused, `f` is dropped here, outside the borrow: a callback it holds may
+    // be the last to hold a peer.
+    let mut f = Some(f);
+    // `try_with`: a handle used by a destructor as the thread ends finds the
+    // table gone, and the peer with it.
+    let found = PEERS.try_with(|p| {
+        let mut peers = p.borrow_mut();
+        let entry = peers.get_mut(&id)?;
+        f.take().map(|f| f(entry))
+    });
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Ok(None) = found {
+        crate::native::misplaced(id);
+    }
+    found.ok().flatten()
 }
 
 pub(crate) fn insert_peer(id: u64) {
-    PEERS.with(|p| p.borrow_mut().insert(id, PeerEntry::new()));
+    let entry = PeerEntry::new(id);
+    PEERS.with(|p| p.borrow_mut().insert(id, entry));
+    shutdown::made_here(id);
 }
 
 /// Remove peer `id`: its callbacks are dropped (outside the borrow: they are
@@ -278,10 +308,19 @@ pub(crate) fn remove_peer(id: u64) {
     }
 }
 
-/// Remove every peer, as [`remove_peer`] does one.
-pub(crate) fn remove_all_peers() {
-    let ids: Vec<u64> = PEERS.with(|p| p.borrow().keys().copied().collect());
+/// Close and remove this thread's peers that are shut, silently.
+pub(crate) fn sweep_shut() {
+    let ids: Vec<u64> = PEERS
+        .try_with(|p| {
+            p.borrow()
+                .keys()
+                .copied()
+                .filter(|id| is_shut(*id))
+                .collect()
+        })
+        .unwrap_or_default();
     for id in ids {
+        crate::backend::close(id, false);
         remove_peer(id);
     }
 }
@@ -303,9 +342,9 @@ pub(crate) fn new_request(id: u64) -> u64 {
 }
 
 /// Wait for request `req`'s reply. A peer that is closed or dropped first
-/// answers [`RtcError::Closed`].
+/// answers [`RtcError::Closed`], as does a `shutdown()`.
 pub(crate) async fn reply(id: u64, req: u64) -> Result<Option<Description>, RtcError> {
-    poll_fn(|cx| {
+    let replied = poll_fn(|cx| {
         let polled = with_peer(id, |e| match e.replies.get_mut(&req) {
             Some(r) => match r.result.take() {
                 Some(result) => {
@@ -320,11 +359,11 @@ pub(crate) async fn reply(id: u64, req: u64) -> Result<Option<Description>, RtcE
             None => Poll::Ready(Err(RtcError::Closed)),
         });
         polled.unwrap_or(Poll::Ready(Err(RtcError::Closed)))
-    })
-    .await
+    });
+    or_shut(req, replied).await.unwrap_or(Err(RtcError::Closed))
 }
 
-/// Deliver `event` to peer `id`. Main thread only.
+/// Deliver `event` to peer `id`, on its thread.
 pub(crate) fn dispatch(id: u64, event: Event) {
     match event {
         Event::Reply { req, result } => {
@@ -561,24 +600,25 @@ pub(crate) fn invoke<T: 'static>(
             *slot = Some(Slot { owner, frame, cb });
             None
         }
-        _ => Some(Slot { owner, frame, cb }),
+        _ => Some(cb),
     });
     drop(leftover);
 }
 
 /// Run a slot that lives outside a peer (a local track's `on_ended`) the way
 /// [`invoke`] runs one: dropped, not run, once its owner is gone; otherwise
-/// run in a batch under its owner and frame and handed back.
+/// run in a batch under its owner and frame and handed back. A `shutdown()` does
+/// not stop it: the caller asks, for a slot that hangs on a peer.
 #[cfg(feature = "media-core")]
 pub(crate) fn run_slot<T: 'static>(slot: Slot<T>, arg: T) -> Option<Slot<T>> {
+    if slot.is_dead() {
+        return None;
+    }
     let Slot {
         owner,
         frame,
         mut cb,
     } = slot;
-    if owner.as_ref().is_some_and(|o| !o.is_alive()) {
-        return None;
-    }
     {
         let _frame = frame.enter();
         match &owner {

@@ -97,7 +97,7 @@ impl RinchApp {
 /// The nearest node that is `a` or an ancestor of it and also `b` or an
 /// ancestor of `b`, or `None` when they share no ancestor (two documents'
 /// worth of overlay roots).
-fn common_inclusive_ancestor(tree: &rinch_dom::NodeTree, a: u64, b: u64) -> Option<u64> {
+pub(super) fn common_inclusive_ancestor(tree: &rinch_dom::NodeTree, a: u64, b: u64) -> Option<u64> {
     let mut chain_a = Vec::new();
     let mut cur = Some(a);
     while let Some(id) = cur {

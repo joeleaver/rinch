@@ -89,6 +89,9 @@ impl NodeTree {
             if !self.damage.painted_image_tints.is_empty() {
                 self.damage.painted_image_tints.remove(node_id);
             }
+            if !self.damage.painted_content_origins.is_empty() {
+                self.damage.painted_content_origins.remove(node_id);
+            }
             if !self.damage.painted_effects.is_empty() {
                 self.damage.painted_effects.remove(node_id);
             }
@@ -124,6 +127,7 @@ impl NodeTree {
                 &mut self.interaction.focused_node,
                 &mut self.interaction.keyboard_editor,
                 &mut self.interaction.active_node,
+                &mut self.interaction.press_target,
             ] {
                 if *slot == Some(*node_id) {
                     *slot = None;

@@ -142,7 +142,9 @@ impl RinchApp {
                 actions.push(AppAction::RequestRedraw);
                 return;
             }
-            if self.pending_drag.take().is_some() {
+            // Not a press that found nothing to drag: it is a click's alone,
+            // and the key is the app's.
+            if self.pending_drag.take_if(|p| p.may_drag).is_some() {
                 return;
             }
         }
@@ -157,7 +159,9 @@ impl RinchApp {
         rinch_editor_core::keymap::set_host_is_macos(self.text_keymap == TextKeymap::MacOs);
 
         // Build key string for the user keyboard hook + global fallback.
-        let key_str: Option<String> = hook_key_str(key, text.as_deref(), logical_key.as_deref());
+        let code = self.code_of(key);
+        let key_str: Option<String> = hook_key_str(key, text.as_deref(), logical_key.as_deref())
+            .or_else(|| key_code::unidentified_key(&code));
 
         tracing::trace!(?key, ?text, ?key_str, shift, ctrl, alt, "KeyDown event");
 
@@ -179,7 +183,7 @@ impl RinchApp {
         }
 
         let key_data = key_str.as_ref().map(|ks| {
-            events::KeyEventData::new(ks.clone(), format!("{:?}", key)).with_modifiers(
+            events::KeyEventData::new(ks.clone(), code.clone()).with_modifiers(
                 ctrl,
                 shift,
                 alt,
@@ -382,7 +386,7 @@ impl RinchApp {
             FocusTarget::Surface(surface_id) => {
                 let surface_key_data = crate::render_surface::SurfaceKeyData {
                     key: key_str.clone().unwrap_or_default(),
-                    code: format!("{:?}", key),
+                    code: code.clone(),
                     ctrl,
                     shift,
                     alt,
@@ -519,7 +523,9 @@ impl RinchApp {
         // coincidence: a consumer pairing them by `key` (the whole
         // point of hearing releases — "is W still held") cannot be
         // handed `"a"` down and `"q"` up on a non-QWERTY layout.
-        let key_str: Option<String> = hook_key_str(key, None, logical_key.as_deref());
+        let code = self.code_of(key);
+        let key_str: Option<String> = hook_key_str(key, None, logical_key.as_deref())
+            .or_else(|| key_code::unidentified_key(&code));
 
         tracing::trace!(?key, ?key_str, shift, ctrl, alt, "KeyUp event");
 
@@ -538,7 +544,7 @@ impl RinchApp {
         //    fallback, and named damage marks a node dirty with no
         //    way to ask the shell to paint a frame at all.
         if let Some(ref ks) = key_str {
-            let key_data = events::KeyEventData::new(ks.clone(), format!("{:?}", key))
+            let key_data = events::KeyEventData::new(ks.clone(), code.clone())
                 .with_modifiers(ctrl, shift, alt, modifiers.meta)
                 .with_kind(events::KeyEventKind::Up);
             // The interceptor hears every release, before the element's
@@ -568,7 +574,7 @@ impl RinchApp {
                     crate::render_surface::SurfaceEvent::KeyUp(
                         crate::render_surface::SurfaceKeyData {
                             key: key_str.clone().unwrap_or_default(),
-                            code: format!("{:?}", key),
+                            code,
                             ctrl,
                             shift,
                             alt,
@@ -586,8 +592,8 @@ impl RinchApp {
                     self.set_focus_target(FocusTarget::None);
                 } else {
                     let key_data = events::KeyEventData::new(
-                        key_str.clone().unwrap_or_else(|| format!("{:?}", key)),
-                        format!("{:?}", key),
+                        key_str.unwrap_or_else(|| "Unidentified".to_string()),
+                        code,
                     )
                     .with_modifiers(ctrl, shift, alt, modifiers.meta)
                     .with_kind(events::KeyEventKind::Up);

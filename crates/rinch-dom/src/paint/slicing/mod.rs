@@ -39,11 +39,13 @@ use vello::Scene;
 use super::painter::{BlendMode, PaintShape, Refusal, SplitVerdict, SurfaceSplit};
 
 mod geometry;
+mod probe;
 #[cfg(test)]
 mod tests;
 
 pub(crate) use geometry::push_open;
 use geometry::*;
+pub use probe::{ProbedSurface, SplitProbe};
 
 use super::vello_painter::{centre_sampling, shape_bounds, tile_cost};
 
@@ -160,6 +162,8 @@ pub(crate) struct Slice {
     /// ([`Slicing::kept_tiles`]).
     above_in_tiles: u64,
     above_out_tiles: u64,
+    /// On a probe.
+    places: probe::Places,
 }
 
 impl Slice {
@@ -210,6 +214,21 @@ pub(crate) struct Slicing {
     /// Tiles of the inverse clip each time it opened, and of the mask scenes:
     /// see [`Self::kept_tiles`].
     tiles: u64,
+    /// Nothing leaves the scene: the frame only asks what a split would
+    /// refuse ([`SplitProbe`]).
+    pub(crate) probe: bool,
+    /// On a probe, where the surface just offered draws its own frame: the
+    /// next draw, if it draws one.
+    own_frame: Option<Rect>,
+    /// See [`SplitProbe::ghost_reads_backdrop`].
+    ghost_reads_backdrop: bool,
+}
+
+/// Whether a clip that was open around a surface, `remaining` of which still
+/// are, has an edge that covers pixels in part: what is drawn over the surface
+/// now would have that coverage applied apart from the surface's.
+fn ring_open(open: &[Open], remaining: usize) -> bool {
+    open[..remaining].iter().any(|o| !whole_pixel_clip(o))
 }
 
 impl Slicing {
@@ -224,6 +243,9 @@ impl Slicing {
             starts: Default::default(),
             tile_target: window,
             tiles: 0,
+            probe: false,
+            own_frame: None,
+            ghost_reads_backdrop: false,
         }
     }
 
@@ -295,6 +317,10 @@ impl Slicing {
         bounds: Option<Rect>,
         op: &dyn Fn(&mut Scene),
     ) {
+        if self.probe {
+            op(below);
+            return self.draw_probed(bounds);
+        }
         let bounds = bounds.map(spill);
         let mut to_below = true;
         let mut across = false;
@@ -307,14 +333,7 @@ impl Slicing {
                 continue;
             }
             if s.above_out.is_some() {
-                if self.open[..s.remaining]
-                    .iter()
-                    .any(|o| !whole_pixel_clip(o))
-                {
-                    // A ring still open over R: its coverage would be applied
-                    // to this draw separately from the surface's.
-                    s.out.tainted = true;
-                }
+                s.out.tainted |= ring_open(&self.open, s.remaining);
                 s.above_out_draws += 1;
             } else {
                 s.above_in_draws += 1;
@@ -354,19 +373,22 @@ impl Slicing {
             // layer opened after the split holds it, the frame must be
             // painted in-scene.
             let b = spill(transform.transform_rect_bbox(bounds.bounding_box()));
-            for s in &mut self.slices {
+            for i in 0..self.slices.len() {
+                let s = &self.slices[i];
                 // Opened after the split, or after the last of the entries
                 // open at it closed: what `s` is drawn into now.
                 let isolated = self.open[s.remaining.min(self.open.len())..]
                     .iter()
                     .any(|o| matches!(o, Open::Isolated { .. }));
                 if !isolated && !s.r.is_zero_area() && overlaps(b, s.r) {
-                    s.out.tainted = true;
+                    self.taint(i, b);
                 }
             }
         }
-        for s in &mut self.slices {
-            s.push(&entry);
+        if !self.probe {
+            for s in &mut self.slices {
+                s.push(&entry);
+            }
         }
         self.open.push(entry);
     }
@@ -378,6 +400,14 @@ impl Slicing {
         }
         let index = self.open.len().saturating_sub(1);
         for s in &mut self.slices {
+            if self.probe {
+                // As below, with nothing mirrored.
+                if index < s.remaining {
+                    s.remaining = index;
+                    s.above_out.get_or_insert_with(Scene::new);
+                }
+                continue;
+            }
             if index >= s.remaining {
                 // Pushed after the split (or after the last close): mirrored.
                 s.current().pop_layer();
@@ -442,21 +472,23 @@ impl Slicing {
         } else {
             Rect::ZERO
         };
-        if !r.is_zero_area()
-            && let Some(by) = self
-                .slices
-                .iter()
-                .find(|s| !s.r.is_zero_area() && overlaps(s.r, r))
-        {
+        let over = |s: &&Slice| !r.is_zero_area() && !s.r.is_zero_area() && overlaps(s.r, r);
+        // The first is enough to refuse it; a probe names them all, as it is
+        // refused until the last of them is out of its way.
+        let named = if self.probe { usize::MAX } else { 1 };
+        let blockers = self.slices.iter().filter(over).take(named);
+        let blockers: Vec<usize> = blockers.map(|s| s.out.surface_id).collect();
+        if !blockers.is_empty() {
             // Read by the desktop window's split paint (#2511); the embed
             // overlay's sliced paint records it too and does not read it.
             let [x0, y0, x1, y1] = rect_u32(r);
-            self.blocked.push(BlockedSplit {
-                surface_id: split.surface_id,
-                region: (x0, y0, x1 - x0, y1 - y0),
-                ink: split.ink,
-                by: by.out.surface_id,
-            });
+            self.blocked
+                .extend(blockers.into_iter().map(|by| BlockedSplit {
+                    surface_id: split.surface_id,
+                    region: (x0, y0, x1 - x0, y1 - y0),
+                    ink: split.ink,
+                    by,
+                }));
             return SplitVerdict::InScene(Refusal::Overlap);
         }
         // Slices are encoded where the window's scene draws them, not moved to
@@ -561,6 +593,7 @@ impl Slicing {
             }
         }
 
+        let places = self.places(split);
         let t = split.image_transform;
         self.slices.push(Slice {
             out: SurfaceSlice {
@@ -590,7 +623,12 @@ impl Slicing {
             remaining: self.open.len(),
             above_in_tiles: 0,
             above_out_tiles: 0,
+            places,
         });
+        if self.probe {
+            self.own_frame = split.base.is_none().then_some(image);
+            return SplitVerdict::InScene(Refusal::Unsupported);
+        }
         SplitVerdict::Split
     }
 
@@ -600,6 +638,8 @@ impl Slicing {
         for s in &mut self.slices {
             s.out.tainted = true;
         }
+        // Also when this paint reached no surface: a split one would be tainted.
+        self.ghost_reads_backdrop = true;
     }
 
     /// The frame's slices; below's inverse clip closed.

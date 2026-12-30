@@ -262,6 +262,8 @@ impl RinchContext {
     /// timer that came due, a [`Signal::send`](rinch_core::Signal::send).
     pub fn needs_update(&self) -> bool {
         self.dirty.load(Ordering::Acquire)
+            // `dirty` is set when a batch ends; one still open owes a frame too.
+            || rinch_core::reactive::batch_wrote()
             || rinch_core::main_callbacks_pending()
             || self.app.has_dirty_nodes()
             || self.app.has_deferred_work()

@@ -40,8 +40,8 @@ pub fn installs_on_this_thread() -> usize {
 }
 
 /// A sink showing frames in the element with `data-viewport = viewport`,
-/// when a shell has installed the factory. Call it on the main thread: the
-/// surface registry it registers with is the main thread's.
+/// when a shell has installed the factory. Call it on the interface
+/// thread of that element's document: the surface registry is per thread.
 pub fn create_video_sink(viewport: &str) -> Option<VideoFrameSink> {
     FACTORY.get().map(|f| f(viewport))
 }

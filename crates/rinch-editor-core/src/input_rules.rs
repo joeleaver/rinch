@@ -225,7 +225,9 @@ pub fn mark_input_rule(pattern: &str, mark_type: &'static str) -> InputRule {
         let whole_chars = caps.get(0)?.as_str().chars().count();
         let markup_chars = caps.get(1)?.as_str().chars().count();
         let inner = caps.get(2)?.as_str();
-        if inner.is_empty() {
+        // The text stays as typed where the block does not allow the mark.
+        let block = state.doc.resolve(Pos(end)).ok()?;
+        if inner.is_empty() || !block.parent().node_type().allows_mark_type(&mt) {
             return None;
         }
         // `start` is the doc position of the whole match (group 0); the delimited

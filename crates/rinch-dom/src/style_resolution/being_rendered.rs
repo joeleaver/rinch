@@ -307,12 +307,15 @@ impl RinchDocument {
             // the frame that shows the box shows it at the animation's t=0
             // rather than at its base style for one tick.
             if let Some(animations) = active_animations.get(&id) {
-                if animations.iter().any(|a| a.changes_text_measure()) {
+                if animations
+                    .iter()
+                    .any(|a| a.applies_any(|p| p.changes_text_measure()))
+                {
                     remeasure.push(id);
                 }
                 for anim in animations {
                     if let crate::animation::AnimationResult::Values(values) =
-                        anim.values_at(current_time_ms)
+                        anim.applied_values_at(current_time_ms)
                     {
                         for (prop, value) in &values {
                             crate::transition::apply_value_to_style(

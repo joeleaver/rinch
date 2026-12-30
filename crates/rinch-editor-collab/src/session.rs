@@ -117,7 +117,7 @@ use rinch_editor_core::{EditorState, Node, Pos, Schema};
 use crate::atom_cache;
 use crate::error::{CollabError, Result};
 use crate::projection::CollabDoc;
-use crate::remote::{block_atoms, build_remote_transaction, inline_atoms};
+use crate::remote::{HeldEnds, block_atoms, build_remote_transaction, inline_atoms};
 use crate::sticky::{StickyAssoc, StickyLocation};
 use crate::table::OversizedTable;
 
@@ -144,6 +144,10 @@ pub struct CollabSession {
     /// large to read arrived) leaves the model the CRDT's read, so sticky indexes keep
     /// working through it; an edit refused during it does not.
     model_ahead: bool,
+    /// The selection's ends as they were before the first update the model was not read from
+    /// ([`CollabDoc::has_unread_updates`]). They cannot be found out later: the CRDT has moved
+    /// on, and the model's positions name nothing in it.
+    held: Option<HeldEnds>,
     /// This session's key in [`atom_cache`].
     uid: u64,
     /// Bumped by every call that can change the CRDT, so an [`atom_cache`] entry is
@@ -166,6 +170,7 @@ impl CollabSession {
             poisoned: None,
             stalled: None,
             model_ahead: false,
+            held: None,
             uid: atom_cache::next_uid(),
             generation: 0,
         }
@@ -228,6 +233,7 @@ impl CollabSession {
             poisoned: None,
             stalled: None,
             model_ahead: false,
+            held: None,
             uid: atom_cache::next_uid(),
             generation: 0,
         }
@@ -272,6 +278,7 @@ impl CollabSession {
             poisoned: None,
             stalled: None,
             model_ahead: false,
+            held: None,
             uid: atom_cache::next_uid(),
             generation: 0,
         }
@@ -305,9 +312,15 @@ impl CollabSession {
     }
 
     /// Whether the editor's model is the CRDT's projection, which sticky indexes rely
-    /// on: not while poisoned, stalled by a refused edit, or holding edits refused
-    /// during a freeze. A freeze on its own keeps it.
+    /// on: not while poisoned, stalled by a refused edit, holding edits refused
+    /// during a freeze, or behind updates it could not be read from yet. A freeze on its
+    /// own keeps it.
     fn model_matches_crdt(&self) -> bool {
+        self.crdt_has_every_edit() && !self.cdoc.has_unread_updates()
+    }
+
+    /// Whether every local edit of the model is in the CRDT, which may be ahead of it.
+    fn crdt_has_every_edit(&self) -> bool {
         self.poisoned.is_none()
             && !self.model_ahead
             && matches!(self.stalled, None | Some(CollabError::OversizedTable(_)))
@@ -356,6 +369,7 @@ impl CollabSession {
             Some(tr) => state.apply(tr),
             None => state.clone(),
         };
+        self.cdoc.model_was_read();
         self.stalled = self.frozen();
         self.model_ahead = false;
         Ok(Some(next))
@@ -444,7 +458,9 @@ impl CollabSession {
     ///
     /// Also `None` while the session is [poisoned](Self::is_poisoned) or outbound is
     /// [stalled](Self::outbound_stall): then the editor document holds content the CRDT
-    /// does not, so its positions cannot be trusted to name the CRDT's blocks.
+    /// does not, so its positions cannot be trusted to name the CRDT's blocks. So it is,
+    /// the other way round, from an update that could not be read yet
+    /// ([`Self::integrate_incremental`] failed: it waits for another peer's) until one can.
     pub fn sticky_index(&self, doc: &Node, pos: Pos) -> Option<Vec<u8>> {
         if !self.model_matches_crdt() {
             return None;
@@ -454,8 +470,8 @@ impl CollabSession {
 
     /// Where the sticky index `bytes` points now, as a position of `doc` (this
     /// session's editor document). See [`CollabDoc::resolve_sticky`] for when it is
-    /// `None`; also `None` while the session is poisoned or outbound is stalled, as
-    /// for [`Self::sticky_index`].
+    /// `None`; also `None` while the session is poisoned, outbound is stalled or an
+    /// update could not be read yet, as for [`Self::sticky_index`].
     pub fn resolve_sticky(&self, doc: &Node, bytes: &[u8]) -> Option<Pos> {
         if !self.model_matches_crdt() {
             return None;
@@ -475,8 +491,8 @@ impl CollabSession {
 
     /// Where the sticky index `bytes` points now in `doc` (this session's editor
     /// document), with its textblock's path and whether its block is gone: see
-    /// [`CollabDoc::locate_sticky`]. Also `None` while the session is poisoned or
-    /// outbound is stalled, as for [`Self::sticky_index`].
+    /// [`CollabDoc::locate_sticky`]. Also `None` while the session is poisoned, outbound
+    /// is stalled or an update could not be read yet, as for [`Self::sticky_index`].
     pub fn locate_sticky(&self, doc: &Node, bytes: &[u8]) -> Option<StickyLocation> {
         if !self.model_matches_crdt() {
             return None;
@@ -485,8 +501,8 @@ impl CollabSession {
     }
 
     /// [`Self::locate_sticky`] for every index of `anchors`, in order, in one walk of
-    /// the CRDT ([`CollabDoc::locate_sticky_many`]). Every answer is `None` while the
-    /// session is poisoned or outbound is stalled.
+    /// the CRDT ([`CollabDoc::locate_sticky_many`]). Every answer is `None` in the
+    /// cases of [`Self::sticky_index`].
     pub fn locate_sticky_many(&self, doc: &Node, anchors: &[&[u8]]) -> Vec<Option<StickyLocation>> {
         if !self.model_matches_crdt() {
             return vec![None; anchors.len()];

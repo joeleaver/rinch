@@ -17,6 +17,7 @@
 mod dial;
 mod exchange;
 mod interrupt;
+mod socket;
 #[cfg(test)]
 mod test_net;
 #[cfg(test)]

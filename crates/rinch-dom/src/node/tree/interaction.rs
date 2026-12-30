@@ -33,6 +33,12 @@ pub struct Interaction {
     pub keyboard_editor: Option<RawNodeId>,
     /// Currently active (mouse-pressed) node ID (for CSS :active).
     pub active_node: Option<RawNodeId>,
+    /// The element the primary button is held down on, for the click its
+    /// release makes. The runtime sets it at the press and clears it at the
+    /// release. The document clears it when the element, or one it is in,
+    /// leaves its parent: removed, or moved, even back to where it was. No
+    /// click follows then, as in Chrome 158 (#3873).
+    pub press_target: Option<RawNodeId>,
     /// `<select>` elements whose own `value` attribute is currently the
     /// *freshest* selection write — the one `resolve_selected_index`'s step 1
     /// should answer from (issue #757).
@@ -72,6 +78,21 @@ pub struct Interaction {
     pub text_selections: HashMap<RawNodeId, (usize, usize, rinch_core::dom::SelectionDirection)>,
 }
 
+impl crate::NodeTree {
+    /// `child` is leaving its parent: forget [`Interaction::press_target`] if
+    /// it is `child` or inside it.
+    pub(crate) fn forget_press_in(&mut self, child: RawNodeId) {
+        let mut at = self.interaction.press_target;
+        while let Some(id) = at {
+            if id == child {
+                self.interaction.press_target = None;
+                return;
+            }
+            at = self.get(id).and_then(|n| n.parent);
+        }
+    }
+}
+
 impl Interaction {
     /// The state of a new document.
     pub fn new() -> Self {
@@ -82,6 +103,7 @@ impl Interaction {
             focus_visible_forced: None,
             keyboard_editor: None,
             active_node: None,
+            press_target: None,
             select_value_fresh: HashSet::new(),
             text_selections: HashMap::new(),
         }

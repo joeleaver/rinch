@@ -11,6 +11,7 @@ use rinch_platform::{AppAction, KeyCode, Modifiers, PlatformEvent};
 use super::loop_state::LoopState;
 use super::process_actions;
 use crate::shell::android_key::{KeyPhase, KeyTranslator, MapChar, RawKey};
+use crate::shell::android_key_codes;
 use crate::shell::android_key_status::{KeyAnswers, KeyDelivery, KeyStatus, undelivered};
 use crate::shell::touch_gesture::{EventClock, TouchAction, TouchGesture};
 
@@ -215,13 +216,17 @@ fn key_event(
         map.as_ref()
             .and_then(|map| map.get_dead_char(accent, ch).ok().flatten())
     });
+    let named = |event: PlatformEvent| match android_key_codes::code_name(id.1) {
+        Some(code) => event.with_code(code),
+        None => event,
+    };
     let delivery = match event {
         None => undelivered(ch, phase),
         Some(event @ PlatformEvent::KeyDown { .. }) => KeyDelivery::Pressed {
-            unused: dispatch(event),
+            unused: dispatch(named(event)),
         },
         Some(event) => {
-            dispatch(event);
+            dispatch(named(event));
             KeyDelivery::Released
         }
     };

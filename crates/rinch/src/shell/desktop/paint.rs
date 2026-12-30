@@ -3,41 +3,12 @@
 use peniko::Color;
 use rinch_platform::{PlatformRenderer, RenderError};
 use vello::{RenderParams, Scene};
-use wgpu::{
-    CommandEncoderDescriptor, Device, Extent3d, Texture, TextureDescriptor, TextureDimension,
-    TextureFormat, TextureUsages,
-};
+use wgpu::CommandEncoderDescriptor;
 
 use super::{PartialFrame, WgpuRenderer, render_partial_into, ui_base_color};
 use crate::shell::presenter::{FrameWork, Outcome, Painted, UiFrame};
 
 impl WgpuRenderer {
-    pub(super) fn create_render_texture(
-        device: &Device,
-        format: TextureFormat,
-        width: u32,
-        height: u32,
-    ) -> Texture {
-        device.create_texture(&TextureDescriptor {
-            label: Some("rinch-dom render texture"),
-            size: Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: TextureDimension::D2,
-            format,
-            // COPY_DST: a partial frame's rects are copied in (#1718).
-            usage: TextureUsages::STORAGE_BINDING
-                | TextureUsages::TEXTURE_BINDING
-                | TextureUsages::COPY_SRC
-                | TextureUsages::COPY_DST,
-            view_formats: &[],
-        })
-    }
-
     /// Paint the given scene to the window surface.
     pub fn paint(&mut self, scene: &Scene, transparent: bool) -> Result<(), String> {
         let base_color = if transparent {
@@ -227,7 +198,7 @@ impl WgpuRenderer {
     #[cfg(test)]
     pub(crate) fn compose(
         &mut self,
-        target: &Texture,
+        target: &wgpu::Texture,
         base_color: Color,
     ) -> Result<(), RenderError> {
         let encoder = self

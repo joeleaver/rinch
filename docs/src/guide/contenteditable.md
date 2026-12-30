@@ -125,6 +125,14 @@ Command names are case-sensitive. The full catalogue:
 | **Deleting** | `deleteSelection`, `deleteCharBackward`, `deleteCharForward`, `deleteWordBackward`, `deleteWordForward` |
 | **History** | `undo`, `redo` |
 
+A mark command (and `toggle_link`) refuses where no block in the selection allows
+the mark, as in a code block: it returns `false`, `can_run` says so, and
+`is_mark_active` is `false` at a caret there. Over a code block and a paragraph
+together, only the paragraph is marked.
+
+Removing asks only what is there: a mark that an older document has in a code block
+shows as active, and its toggle clears it from the selected text.
+
 `addRowBefore` and `addRowAfter` shape the new row like the row beside it (the row
 below for `addRowBefore`, the row above for `addRowAfter`): under a cell two columns
 wide the new row has a cell two columns wide, and a cell that spans across the new
@@ -201,7 +209,10 @@ it go, and the cells before it in its row are emptied. A range out of a cell to
 text after the table empties the cells after its start in its row and drops the rows
 after it (#3705), also when it ends at the end of a quote or list there (#3725); a
 deletion joins the text after the range to the cell's, also from a quote or list after
-the table, which goes if nothing else is left in it. A cell that held only a rule is emptied to an empty paragraph (#3707). The repair runs in the `Transaction` methods that replace the selection
+the table, which goes if nothing else is left in it. A cell that held only a rule is emptied to an empty paragraph (#3707). A slice an app cut inside a
+table (`Node::slice`) and passes to `replace_selection` puts its cells' blocks into the cell
+the selection starts in, one after the other, whole rows' too, so the row keeps its number
+of cells (#3966). The repair runs in the `Transaction` methods that replace the selection
 (`delete_selection`, `replace_selection`, `insert_text`, `replace_selection_with`,
 `insert_block`), which every built-in command and the handle's typing and paste use.
 **A transaction an app builds from the position methods (`delete`, `replace`,
@@ -1072,7 +1083,9 @@ handle.register_node_view(view).keep();
   `ctx.select()`, `ctx.return_focus()` and `ctx.editor()` act on the node. A
   read-only editor refuses `set_attrs` and `delete`.
 - **Events.** A press or a key inside the component is the component's: an `<input>`
-  in it takes the keyboard (the editor's caret goes), a button in it clicks. A press
+  in it takes the keyboard (the editor's caret goes), a button in it clicks. On
+  desktop, a press on something in it that takes no focus, such as a label or a drag
+  handle, leaves the keyboard with an editor that has it. A press
   on the host's frame — the padding the default stylesheet gives a host with a view
   — node-selects the node, as an arrow onto it does.
 - **Keys.** While the keyboard is inside the view, `.on_key(|key| bool)` sees every

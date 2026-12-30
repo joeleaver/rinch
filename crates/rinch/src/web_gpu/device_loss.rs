@@ -5,7 +5,9 @@
 //! A device to be waited for is requested by the first surface that asks for
 //! a frame once the wait is over ([`device_for_frame`](super::device_for_frame)),
 //! and it is a surface's asking that sets the timer. So with no surface left
-//! nothing is requested, and [`surfaces_gone`] takes the timer back.
+//! nothing is requested, and [`surfaces_gone`] takes the timer back. A surface
+//! worker without a canvas is the same, and wants no replacement at once either:
+//! one is then a wait already over, requested when the canvas is back.
 
 use std::time::Duration;
 
@@ -14,7 +16,7 @@ use wasm_bindgen::prelude::*;
 use web_time::Instant;
 use wgpu::DeviceLostReason;
 
-use super::{Phase, STATE, request_device, wake_gpu_surfaces};
+use super::{Phase, STATE, request_device, wake_gpu_surfaces, wanted_at_once};
 use crate::device_recovery::{AfterLoss, gave_up_because};
 use crate::web_runtime::global::{clear_timeout, set_timeout};
 
@@ -48,15 +50,23 @@ pub(super) fn watch_for_loss(device: &wgpu::Device, generation: u64) {
                 return Next::Wake;
             }
             match s.losses.note(ready_at.elapsed()) {
-                AfterLoss::Replace(Duration::ZERO) => {
+                AfterLoss::Replace(Duration::ZERO) if wanted_at_once() => {
                     tracing::warn!("the WebGPU device was lost ({message}); requesting a new one");
                     s.phase = Phase::Pending;
                     Next::Request
                 }
                 AfterLoss::Replace(wait) => {
-                    tracing::warn!(
-                        "the WebGPU device was lost ({message}); requesting a new one in {wait:?}"
-                    );
+                    if wait.is_zero() {
+                        tracing::warn!(
+                            "the WebGPU device was lost ({message}); requesting a new one when \
+                             there is a canvas again"
+                        );
+                    } else {
+                        tracing::warn!(
+                            "the WebGPU device was lost ({message}); requesting a new one in \
+                             {wait:?}"
+                        );
+                    }
                     s.phase = Phase::Waiting(Instant::now() + wait);
                     Next::Wake
                 }
@@ -106,8 +116,9 @@ thread_local! {
     });
 }
 
-/// The last surface with a GPU render callback was unmounted: nothing waits
-/// any more. One mounted later goes on with what is left of the wait.
+/// The last surface with a GPU render callback was unmounted, or a surface
+/// worker's canvas is gone: nothing waits any more. One mounted later goes on
+/// with what is left of the wait.
 pub(crate) fn surfaces_gone() {
     STATE.with(|s| s.borrow_mut().timer = None);
 }

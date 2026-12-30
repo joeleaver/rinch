@@ -146,7 +146,7 @@ pub struct RinchContextConfig {
 
 // ── RinchContext ──────────────────────────────────────────────────────────────
 
-/// The next [`RinchContext::sliced_frame`] stamp, shared by every context so
+/// The next [`RinchContext::overlay_frame`] stamp, shared by every context so
 /// that a stamp names one frame of one context (#1976). Starts at 1: `0` is
 /// "no frame".
 static NEXT_SLICED_STAMP: AtomicU64 = AtomicU64::new(1);
@@ -177,11 +177,14 @@ pub struct RinchContext {
     /// How many `scene()` calls ran the surface pass — see
     /// [`RinchContext::surface_pass_count`].
     surface_passes: u64,
-    /// The stamp of the last frame [`sliced_frame`](Self::sliced_frame)
+    /// The stamp of the last frame [`overlay_frame`](Self::overlay_frame)
     /// painted, `0` before the first: unique across every context, so a
     /// [`RinchOverlayRenderer`] that holds a different one holds another
-    /// frame's slices, or none (#1976).
+    /// frame, or none (#1976).
     sliced_stamp: u64,
+    /// The scale, logical size and surface size of the last overlay frame: a
+    /// partial frame is one of the same three (#3933).
+    overlay_geometry: Option<scene::OverlayGeometry>,
     /// The GPU textures the host registered for `data-host-texture`
     /// elements, by name (#2082).
     host_textures: crate::host_texture::HostTextures,

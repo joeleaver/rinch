@@ -194,8 +194,12 @@ impl WgpuRenderer {
         // with a plain copy; otherwise (e.g. Bgra8Unorm — X11/NVIDIA surfaces
         // commonly offer nothing else) render_scene blits through the layer
         // compositor's sampling pass, which swizzles for free.
-        let render_texture =
-            Self::create_render_texture(&device, TextureFormat::Rgba8Unorm, width, height);
+        let render_texture = crate::partial_frame::create_render_texture(
+            &device,
+            TextureFormat::Rgba8Unorm,
+            width,
+            height,
+        );
 
         let renderer =
             crate::gpu_init::new_renderer(&device, crate::gpu_antialiasing::scene_aa_support());
@@ -338,8 +342,12 @@ impl WgpuRenderer {
         }
         let resized = (width, height) != self.size();
         if resized {
-            self.render_texture =
-                Self::create_render_texture(&self.device, TextureFormat::Rgba8Unorm, width, height);
+            self.render_texture = crate::partial_frame::create_render_texture(
+                &self.device,
+                TextureFormat::Rgba8Unorm,
+                width,
+                height,
+            );
         }
         // What the document changed while hidden was never painted into the
         // UI texture: the first frame on the new surface is a full one.
@@ -415,8 +423,12 @@ impl WgpuRenderer {
         };
         let out_of_memory_scope = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
         let validation_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let render_texture =
-            Self::create_render_texture(&device, TextureFormat::Rgba8Unorm, width, height);
+        let render_texture = crate::partial_frame::create_render_texture(
+            &device,
+            TextureFormat::Rgba8Unorm,
+            width,
+            height,
+        );
         let renderer =
             crate::gpu_init::new_renderer(&device, crate::gpu_antialiasing::scene_aa_support());
         let validation = pollster::block_on(validation_scope.pop());
@@ -495,8 +507,12 @@ impl WgpuRenderer {
         let renderer =
             crate::gpu_init::new_renderer(&device, crate::gpu_antialiasing::scene_aa_support())
                 .expect("vello");
-        let render_texture =
-            Self::create_render_texture(&device, TextureFormat::Rgba8Unorm, width, height);
+        let render_texture = crate::partial_frame::create_render_texture(
+            &device,
+            TextureFormat::Rgba8Unorm,
+            width,
+            height,
+        );
         let life = DeviceLife::default();
         let presenter = WindowPresenter::detached(
             device.clone(),

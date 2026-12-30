@@ -577,11 +577,3 @@ pub(crate) fn close(id: u64, notify: bool) {
         defer(id, Event::Closed);
     }
 }
-
-/// Close every peer, silently (see `crate::shutdown`).
-pub(crate) fn shutdown() {
-    let ids: Vec<u64> = PEERS.with(|p| p.borrow().keys().copied().collect());
-    for id in ids {
-        close(id, false);
-    }
-}

@@ -175,7 +175,8 @@ a no-op outside a batch and inside any effect body or memo computation
 (`REACTIVE_DEPTH`), whose queue is the running flush's own — except that an
 **outermost** `batch()` (a handler dispatched from inside an effect) sets that
 depth aside and is its own flush context — and under
-`rinch_core::suppress_effect_flush()`. **Library code that touches the DOM while
+`rinch_core::suppress_effect_flush()`. An embed host's `RinchContext::update()` steps
+out of the open batch altogether (`outside_batch`, #3962; `game-engine.md` "Embed API"). **Library code that touches the DOM while
 holding a `RefCell` borrow of its own must hold that guard with the borrow** (and
 call `flush_pending_effects()` just before borrowing, for program order), or a
 user effect run by its own `NodeHandle` call re-enters it: `BorrowMutError`. The
@@ -557,6 +558,8 @@ same, so such an app behaves as it did.
   `rinch_http`, `rinch_ws`, `rinch::worker`, clipboard reads, dropped files, file
   dialogs, spellcheck, picture loads. **New code that answers from a worker does
   the same**; `run_on_main_thread` there is a bug on a context's thread.
+  `rinch_http` and `rinch-rtc`'s peers, tracks and device events take a `Home`
+  instead, which names a worker's loop as well (`rtc.md`, "Which thread answers").
 - **Process-wide changes** (the system's colour scheme, reduced motion, newly
   installed fonts, a word added to the dictionary) go to every interface thread:
   `HostThread::run_on_all`, or `run_on_others` where the calling thread applied
@@ -574,16 +577,16 @@ same, so such an app behaves as it did.
 
 **What stays on the main interface thread:** the window's own services, whose
 callbacks are kept there: menus, the tray, hotkeys, notifications, activation
-tokens, `rinch-rtc` peers and media, and `post_remote_delta`. Use them from that
-thread.
+tokens, and `post_remote_delta`. Use them from that thread.
 
 **For an interface in a web worker** (not built; the browser services it needs,
 timers, tasks, HTTP and storage, work there since #3896): the context's `update`
 is one step that returns, timers there fire on the thread that armed them, and
-nothing above waits. The picture store, the render-surface registry's shared
-parts and the image-scheme table still use mutexes, held briefly and never
-contended while a page has one thread; a build with shared memory has to look at
-those first.
+nothing above waits. The picture store, a surface's frame and the image-scheme
+table still use mutexes, never contended while a page has one thread or its
+workers have memory of their own. With shared memory a contended one throws on
+Chrome's page and stalls Firefox's, and a worker's sends and frames don't reach
+the page: `web-shared-memory.md`.
 
 What an app with one interface thread pays: a `send` reads two atomics more and
 allocates one queue entry; a surface's frame tries an empty waker slot. Pins:
@@ -735,7 +738,8 @@ taken where the task or timer starts. The rules:
   over on a worker's thread.
 - **Requests** (`rinch_http::fetch`, `fetch_async`) park their callback with
   `park_answer`, which takes a `Home`: the loop resumes it as a turn
-  (`Work::Answer`). `HostThread` was not made to name a worker: it is public, and
+  (`Work::Answer`). `rinch-rtc` sends its events to a `Home` too, so a peer made in
+  a handler lives there. `HostThread` was not made to name a worker: it is public, and
   one taken in a handler means "the interface thread" to those who use it so.
 - **What answers through a `HostThread`** taken in the handler (`rinch_ws`, a
   caller's own `park_main_callback`) therefore does not come back to a worker.
@@ -829,7 +833,8 @@ refused, and an app leaves it out with `is_worker()`.
   `chunk` loses nothing. Native: a thread per request and a queue of four pieces
   of 64 KiB; the thread waits for room, never the reader's thread, and the waker
   is called outside the lock. The end is told by a drop guard, so a panic there is
-  an error and not a wait for ever.
+  an error and not a wait for ever. What a drop does to the connection: the table
+  at the end of this section.
 - **A request's limits** (#3937: `redirects`, `timeout`, `max_response_bytes`,
   `public_addresses_only`). Natively every request takes
   the same path, with limits or without. `public_addresses_only` is a security
@@ -927,6 +932,34 @@ function), `rinch-storage/tests/idb_worker.rs`,
 without them has in `src/native/tests/defaults.rs` (short waits through
 `test_net::set_patience`),
 `src/address/tests.rs` and `rinch-web/tests/it/document/http_limits_3937.rs`.
+
+**Dropping a native `fetch_stream`** (`rinch-http/src/native/socket.rs`, #3969) has
+to end the thread's wait, tell a server that waits for room, and leave what was
+already sent on its way. A close tells the server if something is unread (it is
+then a reset, which also discards what is on its way) or if the server knows of
+the room there is. Linux announces no room made by a read after the receiving
+half is shut down, so there nothing is read after that.
+
+| The thread is | The socket holds | Linux, Android | Windows, macOS, BSDs |
+|---|---|---|---|
+| looking up a name | (none yet) | the wait ends | the same |
+| connecting | (none yet) | goes on until its time is up, then closes with nothing sent | the same |
+| sending | anything | shuts down sending: the wait ends | shuts down both halves |
+| waiting for input | nothing | shuts down both halves: the wait ends, and what comes later is answered with a reset | shuts down both halves |
+| waiting for input | input, or its end | shuts down sending; the thread wakes by itself and takes nothing | shuts down both halves |
+| between two reads, or at a full queue | anything | shuts down sending; the next read is refused | shuts down both halves |
+| done with it (pooled, or serving another request) | anything | nothing | nothing |
+
+Where only the sending half was shut down, the close first reads what came, up to
+512 KiB, without waiting; past that it is a reset. On Windows the receiving half is
+what ends a blocked send, and input there or coming resets the connection. macOS and
+the BSDs discard the input, and by their sources announce no room from then on, so a
+server that waits for room there may still wait for a minute or longer (#3972, open).
+Only Linux has been run; the rest is from documentation and sources.
+
+Nothing guarantees that an upload arrives after a drop: whatever the server sends
+once the connection is closed is answered with a reset, which discards the rest of
+it.
 
 ## App callbacks run untracked (#285, #931, #943)
 

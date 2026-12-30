@@ -456,6 +456,9 @@ pub enum RinchNativeEvent {
 ///     repeat: KeyRepeat::Fresh,
 /// });
 /// ```
+///
+/// A key `KeyCode` has no name for is `KeyCode::Other` with its W3C name:
+/// [`PlatformEvent::with_code`](rinch_platform::PlatformEvent::with_code).
 pub fn inject_platform_event(event: PlatformEvent) {
     send_native_event(RinchNativeEvent::InjectedPlatformEvent(event));
 }

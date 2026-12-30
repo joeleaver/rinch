@@ -313,6 +313,38 @@ fn the_focusable_set_inside_a_trap_honours_disabled_and_negative_tabindex() {
     f.teardown();
 }
 
+/// HTML `disabled` on a `<div tabindex=0>` does nothing (#3874), so inside a
+/// trap it is a stop, as the browser's own Tab has it and as on desktop.
+///
+/// **Mutant: filtering on the bare attribute** as well as `:disabled`, which
+/// steps over it.
+#[page_test]
+fn a_disabled_attribute_off_a_form_control_leaves_a_trap_stop() {
+    let f = Fixture::mount(move |scope| {
+        let root = scope.create_element("div");
+        let region = scope.create_element("div");
+        region.set_attribute("data-trap-focus", "");
+        region.set_attribute("style", VISIBLE);
+        let custom = scope.create_element("div");
+        custom.set_attribute("id", "custom");
+        custom.set_attribute("tabindex", "0");
+        custom.set_attribute("disabled", "");
+        custom.set_attribute("style", "display: block; width: 100px; height: 20px");
+        region.append_child(&button(scope, "first"));
+        region.append_child(&custom);
+        region.append_child(&button(scope, "last"));
+        root.append_child(&region);
+        root
+    });
+
+    f.el("first").focus().unwrap();
+    tab(false);
+    assert_eq!(f.active(), "custom", "a <div disabled> is a Tab stop");
+    tab(false);
+    assert_eq!(f.active(), "last");
+    f.teardown();
+}
+
 // ── the browser is the authority on focusability ────────────────────────────
 
 /// A `<fieldset disabled>` inside a trap does not wedge forward Tab.

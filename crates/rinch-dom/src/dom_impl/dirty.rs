@@ -249,6 +249,9 @@ impl RinchDocument {
             if !damage.painted_image_tints.is_empty() {
                 damage.painted_image_tints.remove(&node_id);
             }
+            if !damage.painted_content_origins.is_empty() {
+                damage.painted_content_origins.remove(&node_id);
+            }
             if !damage.painted_effects.is_empty() {
                 damage.painted_effects.remove(&node_id);
             }

@@ -4,6 +4,7 @@
 //! interpolating over time, and writing animated values into ComputedStyle.
 
 pub(crate) mod extract;
+mod important;
 pub mod keyframes;
 pub mod schedule;
 mod stop_values;
@@ -208,9 +209,18 @@ pub fn start_animations(
                 base: base.for_stops(&stops),
                 keyframe_stops: stops,
                 stop_inputs,
+                overridden: Vec::new(),
+                hid_transitions: false,
                 position,
             });
         }
+    }
+
+    // What the node's own `!important` declarations hold (#3958), asked on
+    // every cascade: a class, an inline write or a media query changes it.
+    let important = important::important_properties(tree, node_id, guard);
+    for anim in &mut new_active {
+        anim.set_overridden(&important);
     }
 
     // A settled animation that holds no fill writes nothing, on a tick or in a
@@ -221,6 +231,9 @@ pub fn start_animations(
         .partition(|a| a.settled && !a.fills_forwards());
     // The caller samples these next: bring their stops to this sample.
     rebase_node_stops(&mut running, tree, node_id, guard, current_time_ms);
+    for anim in &mut running {
+        anim.hid_transitions = anim.hides_transitions(current_time_ms);
+    }
     if !running.is_empty() {
         active_animations.insert(node_id, running);
     }
@@ -398,8 +411,8 @@ pub(crate) fn rebase_node_stops(
             changed = true;
         }
         if needs_own
-            && (a.animates(P::FontSize) || a.animates(P::Color))
-            && let AnimationResult::Values(values) = a.values_at(current_time_ms)
+            && (a.applies(P::FontSize) || a.applies(P::Color))
+            && let AnimationResult::Values(values) = a.applied_values_at(current_time_ms)
         {
             for (p, v) in values {
                 match (p, v) {

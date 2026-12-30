@@ -144,29 +144,14 @@ impl RinchApp {
             if !still_labels || Self::node_is_disabled_in_tree(&d.tree, control) {
                 return;
             }
-            let mut rid = None;
-            let mut cur = Some(control);
-            while let Some(nid) = cur {
-                let Some(node) = d.tree.get(nid) else { break };
-                if let Some(handler_id) = node
-                    .attributes()
-                    .get("data-rid")
-                    .and_then(|s| s.parse::<usize>().ok())
-                    .filter(|&h| events::has_click_handler(events::EventHandlerId(h)))
-                {
-                    rid = Some((nid, handler_id));
-                    break;
-                }
-                cur = node.parent;
-            }
-            rid
+            rinch_dom::click_handler_from(&d.tree, control)
         };
         self.try_focus_input(control);
         // A press on a label that focused its text field (#2862).
         if self.focus_target == FocusTarget::Input(control) {
             self.spell_user_focus(control);
         }
-        if let Some((node_id, handler_id)) = rid
+        if let Some((node_id, events::EventHandlerId(handler_id))) = rid
             && dispatched != Some(node_id)
         {
             self.dispatch_rid_click(

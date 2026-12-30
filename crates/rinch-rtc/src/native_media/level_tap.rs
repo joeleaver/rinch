@@ -16,13 +16,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
+use rinch_core::worker_loop::Home;
+
 use crate::media::level::{self, LEVEL_INTERVAL_MS, SILENCE_DBOV, Target};
 
 const WINDOW: Duration = Duration::from_millis(LEVEL_INTERVAL_MS as u64);
 
 /// A meter on an audio thread: sums squares over 50 ms windows and sends
-/// each window's level to the main thread. Off (one atomic load per call)
-/// until the main thread turns it on for a target.
+/// each window's level to the thread that listens. Off (one atomic load per
+/// call) until that thread turns it on for a target.
 #[derive(Default)]
 pub(crate) struct LevelTap {
     on: AtomicBool,
@@ -31,7 +33,8 @@ pub(crate) struct LevelTap {
 
 #[derive(Default)]
 struct TapState {
-    target: Option<Target>,
+    /// What is measured, and the thread its listeners are on.
+    target: Option<(Target, Home)>,
     sum: f64,
     frames: usize,
     /// When the meter last had samples (or last reported silence for their
@@ -47,15 +50,16 @@ impl LevelTap {
     /// Measure for `target`, or stop with `None` (a partial window is
     /// dropped).
     pub(crate) fn set(self: &Arc<Self>, target: Option<Target>) {
+        let on = target.is_some();
         if let Ok(mut s) = self.state.lock() {
             *s = TapState {
-                target,
+                target: target.map(|t| (t, Home::current())),
                 fed: Some(Instant::now()),
                 ..TapState::default()
             };
         }
-        self.on.store(target.is_some(), Ordering::Release);
-        if target.is_some() {
+        self.on.store(on, Ordering::Release);
+        if on {
             if let Ok(mut a) = ACTIVE.lock()
                 && !a
                     .iter()
@@ -82,7 +86,9 @@ impl LevelTap {
         let mut done = Vec::new();
         let target = {
             let Ok(mut s) = self.state.lock() else { return };
-            let Some(target) = s.target else { return };
+            let Some(target) = s.target.clone() else {
+                return;
+            };
             s.fed = Some(Instant::now());
             for frame in samples.chunks(ch) {
                 // The mean over the channels: a mono signal copied to two
@@ -98,7 +104,7 @@ impl LevelTap {
             target
         };
         for dbov in done {
-            send(target, dbov);
+            send(&target, dbov);
         }
     }
 
@@ -109,7 +115,7 @@ impl LevelTap {
         }
         let target = {
             let Ok(mut s) = self.state.lock() else { return };
-            let (Some(target), Some(fed)) = (s.target, s.fed) else {
+            let (Some(target), Some(fed)) = (s.target.clone(), s.fed) else {
                 return;
             };
             if now.saturating_duration_since(fed) < WINDOW * 2 {
@@ -120,12 +126,13 @@ impl LevelTap {
             (s.sum, s.frames) = (0.0, 0);
             target
         };
-        send(target, SILENCE_DBOV);
+        send(&target, SILENCE_DBOV);
     }
 }
 
-fn send(target: Target, dbov: f32) {
-    rinch_core::dispatch_main_callback(Box::new(move || level::deliver(target, dbov)));
+fn send((target, home): &(Target, Home), dbov: f32) {
+    let target = *target;
+    home.run(move || level::deliver(target, dbov));
 }
 
 /// Start the ticker if it is not running. It ends when no tap meters.

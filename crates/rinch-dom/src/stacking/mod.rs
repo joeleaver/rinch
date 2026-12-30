@@ -451,9 +451,9 @@ pub struct PaintOrderKey {
     /// [`paints_at_stacking_root`]: an entry of an ancestor's sequence, not
     /// part of its parent's tree-order run.
     pub layered: bool,
-    /// The `z-index` that entry sorts by: the box's own when it is a
-    /// stacking context, `0` otherwise (a `z-index` on anything else does
-    /// nothing).
+    /// The `z-index` that entry sorts by: [`Node::stack_level`] when the box
+    /// is a stacking context, `0` otherwise (a `z-index` on anything else
+    /// does nothing).
     pub z: i32,
     /// [`Node::creates_stacking_context`]: whether its descendants' entries
     /// are collected here rather than hoisted past it. A change of this
@@ -472,11 +472,7 @@ impl PaintOrderKey {
         let context = node.creates_stacking_context();
         Self {
             layered: context || is_positioned_z_auto(node),
-            z: if context {
-                node.computed_style.z_index.unwrap_or(0)
-            } else {
-                0
-            },
+            z: if context { node.stack_level() } else { 0 },
             context,
         }
     }

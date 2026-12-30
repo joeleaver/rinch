@@ -78,6 +78,19 @@ impl LayerState {
         self.applied.or(self.position)
     }
 
+    /// Whether a gesture follows `pointer` (`SurfacePointer::id`).
+    pub(crate) fn gesture_follows(&self, pointer: u64) -> bool {
+        self.gesture.is_some_and(|g| g.pointer == pointer)
+    }
+
+    /// `pointer` pressed, released or was taken away: a gesture of its is
+    /// over. Another pointer's goes on (#3951).
+    pub(crate) fn end_gesture_of(&mut self, pointer: u64) {
+        if self.gesture_follows(pointer) {
+            self.gesture = None;
+        }
+    }
+
     /// The position and size the gesture gives for the pointer at `local`
     /// (logical, over the surface as the compositor has it); `None` when no
     /// gesture is running.

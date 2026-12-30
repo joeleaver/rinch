@@ -27,7 +27,68 @@ pub(super) fn render_slice(
     scene: &Scene,
     (x, y, w, h): (u32, u32, u32, u32),
 ) -> Result<Texture, String> {
-    let (want_w, want_h) = (scratch_step(x + w), scratch_step(y + h));
+    render_scratch(
+        life,
+        device,
+        queue,
+        renderer,
+        scratch,
+        scene,
+        (x + w, y + h),
+    )?;
+    let target = scratch.as_ref().expect("rendered above");
+    let texture = region_texture(device, w, h);
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("split slice copy"),
+    });
+    encoder.copy_texture_to_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture: target,
+            mip_level: 0,
+            origin: wgpu::Origin3d { x, y, z: 0 },
+            aspect: wgpu::TextureAspect::All,
+        },
+        texture.as_image_copy(),
+        wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
+    );
+    crate::gpu_submit::submit(queue, Some(encoder.finish()));
+    Ok(texture)
+}
+
+/// The texture a slice's `w` x `h` region is kept in.
+pub(super) fn region_texture(device: &Device, w: u32, h: u32) -> Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("split slice"),
+        size: wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: TextureFormat::Rgba8Unorm,
+        // COPY_SRC: the runtime oracle reads the slices back for its classes.
+        usage: TextureUsages::COPY_DST | TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_SRC,
+        view_formats: &[],
+    })
+}
+
+/// Render `scene` into `scratch`, grown to reach `far`.
+pub(super) fn render_scratch(
+    life: &DeviceLife,
+    device: &Device,
+    queue: &Queue,
+    renderer: &mut Renderer,
+    scratch: &mut Option<Texture>,
+    scene: &Scene,
+    far: (u32, u32),
+) -> Result<(), String> {
+    let (want_w, want_h) = (scratch_step(far.0), scratch_step(far.1));
     let (have_w, have_h) = scratch.as_ref().map_or((0, 0), |t| (t.width(), t.height()));
     if have_w < want_w || have_h < want_h {
         *scratch = Some(device.create_texture(&wgpu::TextureDescriptor {
@@ -60,40 +121,7 @@ pub(super) fn render_slice(
         },
     )
     .map_err(|e| format!("split slice render: {e}"))?;
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("split slice"),
-        size: wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: TextureFormat::Rgba8Unorm,
-        // COPY_SRC: the runtime oracle reads the slices back for its classes.
-        usage: TextureUsages::COPY_DST | TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_SRC,
-        view_formats: &[],
-    });
-    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-        label: Some("split slice copy"),
-    });
-    encoder.copy_texture_to_texture(
-        wgpu::TexelCopyTextureInfo {
-            texture: target,
-            mip_level: 0,
-            origin: wgpu::Origin3d { x, y, z: 0 },
-            aspect: wgpu::TextureAspect::All,
-        },
-        texture.as_image_copy(),
-        wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
-    );
-    crate::gpu_submit::submit(queue, Some(encoder.finish()));
-    Ok(texture)
+    Ok(())
 }
 
 /// A kept coverage as the compositor takes it; a mask not viewed is empty.

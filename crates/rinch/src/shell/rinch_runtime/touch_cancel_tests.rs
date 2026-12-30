@@ -204,3 +204,96 @@ fn a_second_fingers_end_does_not_click_what_the_first_one_presses() {
         assert_eq!(*log.borrow(), ["click"], "cancelled {cancelled}");
     }
 }
+
+/// A mouse's press and release are judged where the mouse is, not where a
+/// finger resting on the screen last was (#3951).
+#[test]
+fn a_mouse_button_is_judged_at_the_mouses_own_position() {
+    const BLANK: (f64, f64) = (50.0, 250.0);
+    let mouse = |runtime: &mut RinchRuntime, state| {
+        send(
+            runtime,
+            WindowEvent::PointerButton {
+                device_id: None,
+                state,
+                position: ROW.into(),
+                primary: true,
+                button: ButtonSource::Mouse(winit::event::MouseButton::Left),
+                is_macos_activation_click: false,
+            },
+        );
+    };
+    // The finger is the last to report before the press, or before the
+    // release alone.
+    for before_press in [true, false] {
+        let (mut runtime, log) = mount();
+        if !before_press {
+            button(&mut runtime, 0, ElementState::Pressed, BLANK);
+        }
+        send(
+            &mut runtime,
+            WindowEvent::PointerMoved {
+                device_id: None,
+                position: ROW.into(),
+                primary: true,
+                source: PointerSource::Mouse,
+            },
+        );
+        if before_press {
+            button(&mut runtime, 0, ElementState::Pressed, BLANK);
+        }
+        mouse(&mut runtime, ElementState::Pressed);
+        if !before_press {
+            moved(&mut runtime, 0, (120.0, 230.0));
+        }
+        mouse(&mut runtime, ElementState::Released);
+        assert_eq!(*log.borrow(), ["click"], "before the press: {before_press}");
+    }
+}
+
+/// Moving a layer surface follows the finger that started it (#3951): a second
+/// finger's touch, moves and end leave the move alone and are the page's, and
+/// it takes no move over. Only the first finger's own end ends it.
+#[test]
+fn a_layer_move_follows_the_finger_that_started_it() {
+    use super::fake_os_window::FakeOsWindow;
+    let gesture = |runtime: &RinchRuntime| runtime.main.layer.as_ref().unwrap().gesture;
+    // The app asks. Its window is there for that alone: it takes no cursor.
+    let ask = |runtime: &mut RinchRuntime| {
+        runtime.main.window = Some(FakeOsWindow::new(1.0, (400, 300)).into_window());
+        assert!(runtime.main.start_layer_gesture(GestureKind::Move));
+        runtime.main.window = None;
+    };
+    let place = |runtime: &RinchRuntime| runtime.main.layer.as_ref().unwrap().position;
+    for cancelled in [false, true] {
+        let (mut runtime, log) = mount();
+        runtime.main.layer = Some(LayerState::new(Some((100.0, 100.0))));
+        button(&mut runtime, 0, ElementState::Pressed, (50.0, 250.0));
+        // Another pointer reports before the app asks for the move.
+        moved(&mut runtime, 1, (200.0, 290.0));
+        ask(&mut runtime);
+        let started = gesture(&runtime).expect("a move");
+
+        button(&mut runtime, 1, ElementState::Pressed, ROW);
+        ask(&mut runtime);
+        assert_eq!(gesture(&runtime), Some(started), "not taken over");
+        moved(&mut runtime, 1, (51.0, 151.0));
+        assert_eq!(place(&runtime), Some((100.0, 100.0)));
+        if cancelled {
+            left(&mut runtime, 1);
+        } else {
+            button(&mut runtime, 1, ElementState::Released, ROW);
+            assert_eq!(*log.borrow(), ["click"], "the page's own finger");
+        }
+        assert_eq!(gesture(&runtime), Some(started), "cancelled {cancelled}");
+
+        moved(&mut runtime, 0, (60.0, 255.0));
+        assert_eq!(place(&runtime), Some((110.0, 105.0)));
+        if cancelled {
+            left(&mut runtime, 0);
+        } else {
+            button(&mut runtime, 0, ElementState::Released, (60.0, 255.0));
+        }
+        assert_eq!(gesture(&runtime), None, "cancelled {cancelled}");
+    }
+}

@@ -113,6 +113,14 @@ impl RinchApp {
         }
     }
 
+    /// The `:active` half alone, for a primary press whose focus waits.
+    pub(super) fn press_active(&mut self, x: f32, y: f32) {
+        if let Some(doc) = &self.doc {
+            let hit = self.shared_target(&doc.borrow(), x, y);
+            doc.borrow_mut().update_active(hit);
+        }
+    }
+
     /// The live `data-oncontextmenu` nearest `hit_id` on its ancestor chain:
     /// its handler id and the box it is painted in. The walk stops at the first
     /// element carrying the attribute; a stale one claims nothing.

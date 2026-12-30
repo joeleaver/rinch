@@ -1,6 +1,6 @@
 //! The device watcher (#3206): lists microphones, cameras and outputs
 //! every `POLL_MS` on its own thread while anything needs it, and tells the
-//! main thread when a list changed: a device came or went, or the system's
+//! threads that listen when a list changed: a device came or went, or the system's
 //! default moved (a browser fires `devicechange` for both).
 //!
 //! cpal and nokhwa have no hot-plug notification that covers every system
@@ -105,18 +105,13 @@ fn run() {
             continue;
         }
         if !now.same_devices(&last) {
-            let outputs = now.outputs.clone();
             last = now;
-            rinch_core::dispatch_main_callback(Box::new(move || changed(outputs)));
+            // The output first: a lost chosen device fires its event before
+            // the app re-lists.
+            super::output::outputs_changed(&last.outputs);
+            crate::media::tell_devices_changed();
         }
     }
-}
-
-/// On the main thread: the output first (a lost chosen device fires its
-/// event before the app re-lists), then the app's callbacks.
-fn changed(outputs: Vec<DeviceInfo>) {
-    super::output::outputs_changed(&outputs);
-    crate::media::devices_changed();
 }
 
 /// Test hook: whether the watcher thread is running.
@@ -129,8 +124,7 @@ static BASELINE: AtomicU64 = AtomicU64::new(NONE);
 /// chosen output missing from it went away before the watcher could see
 /// it go, so the output side checks it.
 fn baseline(s: &Snapshot, g: u64) {
-    let outputs = s.outputs.clone();
-    rinch_core::dispatch_main_callback(Box::new(move || super::output::outputs_changed(&outputs)));
+    super::output::outputs_changed(&s.outputs);
     BASELINE.store(g, Ordering::Release);
 }
 

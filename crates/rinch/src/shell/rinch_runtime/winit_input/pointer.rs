@@ -249,6 +249,12 @@ impl PressedButtons {
         self.0.iter().any(|(_, b)| *b == Some(MouseButton::Left))
     }
 
+    /// The pointer whose primary button went down last of those down.
+    pub(in crate::shell::rinch_runtime) fn primary_pointer(&self) -> Option<u64> {
+        let left = |(_, b): &&(u64, Option<MouseButton>)| *b == Some(MouseButton::Left);
+        self.0.iter().rev().find(left).map(|(id, _)| *id)
+    }
+
     /// Forget every button of pointer `id`; answers whether it had any down.
     pub(in crate::shell::rinch_runtime) fn lift(&mut self, id: u64) -> bool {
         let was = self.is_down(id);

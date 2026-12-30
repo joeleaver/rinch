@@ -7,6 +7,7 @@
 //! [`AppAction`]s.
 
 mod click_handling;
+mod click_target;
 mod dblclick;
 mod field_select;
 mod input_text_geometry;
@@ -47,6 +48,10 @@ mod text_keymap;
 pub(crate) use text_keymap::{TextKeyAction, TextKeymap, TextMotion, text_key_action};
 mod about_to_wait;
 mod animation_clock;
+#[cfg(gpu_frames)]
+// Only the GPU window has a fallback that asks.
+#[cfg_attr(not(all(feature = "gpu-renderer", software_shell)), allow(dead_code))]
+mod base_reasons;
 mod content_size;
 mod dom_drag;
 mod dom_file_drop;
@@ -75,6 +80,7 @@ mod focus_modality;
 pub(crate) mod hit_testing;
 mod hover;
 mod ime_dispatch;
+mod key_code;
 mod key_events;
 mod key_fallback;
 mod key_naming;
@@ -100,7 +106,7 @@ mod scroll_snap_fling;
 mod select_keys;
 mod select_widget;
 mod smooth_wheel;
-#[cfg(all(feature = "gpu-renderer", software_shell))]
+#[cfg(gpu_frames)]
 mod split_seen;
 mod text_context_menu;
 mod text_menu_input;
@@ -142,7 +148,7 @@ mod focus_target;
 mod focusability;
 mod fonts_and_theme;
 mod frame_damage;
-#[cfg(all(feature = "gpu-renderer", software_shell))]
+#[cfg(gpu_frames)]
 mod gpu_frame;
 mod hit_memo;
 mod input_caret_motion;
@@ -153,6 +159,8 @@ mod inspect_overlay;
 mod keyboard_activation;
 mod layout_pass;
 mod numeric_input;
+#[cfg(gpu_frames)]
+mod overlay_frame;
 mod pending_work;
 mod perf_frame;
 mod range_drag;
@@ -174,7 +182,7 @@ pub(crate) use drag_state::{DropCaret, FileDrag};
 pub(crate) use focus_target::{FocusTarget, PressFocus};
 #[cfg(feature = "theme")]
 pub(crate) use fonts_and_theme::ThemeKey;
-#[cfg(software_shell)]
+#[cfg(damage_frames)]
 use frame_damage::FrameDamage;
 pub(crate) use hit_memo::HitMemo;
 pub(crate) use input_commands::word_around;
@@ -188,12 +196,14 @@ pub(crate) use perf_frame::count_doc_rerender;
 use perf_frame::count_doc_rerenders;
 pub(crate) use perf_frame::take_unattributed_perf;
 pub use rinch_app::RinchApp;
-#[cfg(all(feature = "gpu-renderer", software_shell))]
+#[cfg(gpu_frames)]
 pub use scene_build::GpuFrame;
-#[cfg(all(feature = "gpu-renderer", software_shell))]
+#[cfg(gpu_frames)]
+pub(crate) use scene_build::GpuFrameKind;
+#[cfg(gpu_frames)]
 pub(crate) use scene_build::SPLIT_TAINT_FRAMES;
-#[cfg(all(feature = "gpu-renderer", software_shell))]
-use scene_build::{GpuFrameKind, SPLIT_CAP_RETRY_FRAMES, SplitPaint};
+#[cfg(gpu_frames)]
+use scene_build::{SPLIT_CAP_RETRY_FRAMES, SplitPaint};
 pub(crate) use scrollbar_drag::{ScrollAxis, ScrollbarDrag};
 pub(crate) use text_selection_state::{
     EndSide, HeldLinkClick, SelectionEnd, SelectionUnit, TextSelection,

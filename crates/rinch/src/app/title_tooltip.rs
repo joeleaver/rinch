@@ -64,7 +64,7 @@ pub(crate) struct TitleTooltipState {
     over: Option<u64>,
     /// The framebuffer rect the tooltip covered in the frame on screen, in
     /// device px — the inspect highlight's twin.
-    #[cfg(software_shell)]
+    #[cfg(damage_frames)]
     pub(crate) last_rect: Option<peniko::kurbo::Rect>,
 }
 
@@ -92,7 +92,7 @@ impl Default for TitleTooltipState {
             shown: None,
             suppressed: None,
             over: None,
-            #[cfg(software_shell)]
+            #[cfg(damage_frames)]
             last_rect: None,
         }
     }

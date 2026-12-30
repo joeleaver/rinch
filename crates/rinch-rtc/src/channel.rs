@@ -127,7 +127,7 @@ impl Channel {
             .unwrap_or(DEFAULT_MAX_MESSAGE_SIZE)
     }
 
-    /// Bytes queued and not yet sent. On native this is kept on the main
+    /// Bytes queued and not yet sent. On native this is kept on the peer's
     /// thread, counted up by `send` and corrected by the worker after each
     /// write and at the low-water mark, so it can overstate, never
     /// understate.

@@ -5607,6 +5607,7 @@ dependencies = [
  "js-sys",
  "rcgen",
  "rinch-core",
+ "rustix 1.1.6",
  "rustls",
  "ureq",
  "url",

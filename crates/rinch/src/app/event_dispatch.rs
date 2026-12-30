@@ -162,14 +162,9 @@ impl RinchApp {
         }
     }
 
-    /// Process a platform event and return a list of actions for the shell.
-    ///
-    /// `window_size` is in **physical** pixels; the logical layout viewport is
-    /// derived from it by `Self::layout_viewport`. The pointer coordinates
-    /// carried by the mouse and file-drag events are **logical**, on every host
-    /// — see [`rinch_platform::PlatformEvent`]'s *Coordinate space* note — so
-    /// they compare directly against the layout tree `hit_test` probes.
-    pub fn handle_event(
+    /// [`Self::handle_event`] once the event is a bare one: its physical key's
+    /// name, if it had one, is `code_of`'s.
+    pub(super) fn handle_unwrapped_event(
         &mut self,
         event: PlatformEvent,
         window_size: (u32, u32),
@@ -218,11 +213,6 @@ impl RinchApp {
         ) && self.doc.is_some()
         {
             crate::window_handle::note_press(self.doc_key());
-        }
-        // Each press answers `key_down_unused` afresh; only the places where
-        // a key ends with nothing done set it (#3062).
-        if matches!(event, PlatformEvent::KeyDown { .. }) {
-            self.key_down_unused = false;
         }
         self.note_input_modality(&event);
         // Only a secondary press repeats: a primary press delivered twice
@@ -319,9 +309,15 @@ impl RinchApp {
     /// nowhere to go is unused; inside a `trap_focus` overlay it is used),
     /// no caret, selection or edit in a field (an arrow with nothing focused
     /// is unused), no change, submit or line break on Enter, no activation
-    /// (a repeated Enter or Space on a focused node is unused), no character
-    /// typed into a field, and not F12 with DevTools on. The clipboard,
-    /// select-all and undo chords are reported used whatever they found.
+    /// (Enter or Space on a focused node with nothing to click is unused), no
+    /// character typed into a field, and not F12 with DevTools on. A focused
+    /// field owns the clipboard, select-all and undo chords, as it does its
+    /// caret keys; with no field focused, copy and select-all are used when
+    /// they acted on selected text, and the others are unused (#3075).
+    ///
+    /// The auto-repeats ([`KeyRepeat::Repeat`]) of a press rinch used are used,
+    /// whatever they do, until the key's release: a held Enter that pressed a
+    /// button never reaches a game under it.
     ///
     /// **A focused `RenderSurface` uses a key only by claiming it** with
     /// `RenderSurfaceHandle::set_key_handler`. Its event handler still

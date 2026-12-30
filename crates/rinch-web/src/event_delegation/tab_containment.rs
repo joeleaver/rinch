@@ -91,13 +91,11 @@ fn trap_root_from(
 ///
 /// **This is not desktop's collector, and cannot be.** It is a CSS selector
 /// plus a filter where desktop walks its own tree, so the two sets are computed
-/// by different code and agree only as far as they are each written to. Known
-/// differences include: `:disabled` reaches the descendants of a
-/// `<fieldset disabled>` for form controls only, where desktop's
-/// `node_is_disabled` is tag-agnostic and would also take a `tabindex` div out;
+/// by different code and agree only as far as they are each written to.
 /// rinch's own `data-disabled` is honoured here explicitly because no browser
-/// knows the attribute; `<a href="">` is a stop here (matched by presence) and
-/// not on desktop, which trims the href. (`tabindex` is read by one parser on
+/// knows the attribute. Known differences include: `<a href="">` is a stop
+/// here (matched by presence) and not on desktop, which trims the href.
+/// (`tabindex` is read by one parser on
 /// both, `rinch_core::dom::parse_html_integer` — HTML's rules, as the browser's
 /// own `tabIndex` reads it (#1138); this used `trim().parse::<i32>()`, which
 /// kept `"-1.5"` here while the browser answered `-1`.) That list is open
@@ -125,11 +123,11 @@ pub(crate) fn trap_focusables(root: &web_sys::Element) -> Vec<web_sys::HtmlEleme
         // `:disabled` is the browser's own rule, and it is the one that reaches
         // *down* from a `<fieldset disabled>` — which `Fieldset { disabled }`
         // ships, and which a form section disabled mid-save inside a `Modal`
-        // reaches every time. The explicit `has_attribute("disabled")` stays
-        // beside it because `:disabled` matches form controls only, while
-        // desktop's `node_is_disabled` is tag-agnostic.
+        // reaches every time. It is also the whole of HTML `disabled`: on an
+        // element that cannot be disabled (`<div disabled tabindex=0>`) the
+        // attribute does nothing, and the element is a stop, as on desktop
+        // (#3874).
         if el.matches(":disabled").unwrap_or(false)
-            || el.has_attribute("disabled")
             || el
                 .get_attribute("data-disabled")
                 .is_some_and(|v| rinch_core::dom::data_attr_is_on(&v))

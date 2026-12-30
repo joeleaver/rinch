@@ -21,13 +21,40 @@ use super::*;
 /// of them outside a text flow — and for a box an **anonymous** IFC root
 /// positions, whose content-box origin *is* its layout origin (#319).
 pub fn ifc_content_box_offset(tree: &NodeTree, node: &Node) -> (f32, f32) {
+    ifc_content_box_offset_in(node, |id| tree.get_live(id))
+}
+
+/// [`ifc_content_box_offset`], the IFC root looked up by `get`.
+pub(crate) fn ifc_content_box_offset_in<'a>(
+    node: &Node,
+    get: impl FnOnce(RawNodeId) -> Option<&'a Node>,
+) -> (f32, f32) {
     if !node.display_mode.is_atomic_inline() {
         return (0.0, 0.0);
     }
-    let Some(root) = node.ifc_root.and_then(|id| tree.get_live(id)) else {
-        return (0.0, 0.0);
-    };
-    ifc_root_content_origin(root)
+    node.ifc_root
+        .and_then(get)
+        .map_or((0.0, 0.0), ifc_root_content_origin)
+}
+
+/// The offset `node` was last painted with: what [`ifc_content_box_offset`]
+/// answered for that paint, which today's tree cannot say. The box may be on
+/// no line now, or its paragraph's padding another (#3956).
+/// `None` for a box not painted yet.
+pub(crate) fn painted_content_box_offset(tree: &NodeTree, node: &Node) -> Option<(f32, f32)> {
+    node.painted.as_ref()?;
+    let origins = &tree.damage.painted_content_origins;
+    if origins.is_empty() {
+        return Some((0.0, 0.0));
+    }
+    Some(origins.get(&node.id).copied().unwrap_or_default())
+}
+
+/// Whether the content origin `node` is placed from has moved since it was
+/// last painted: it is drawn elsewhere, with the same `layout`.
+pub(crate) fn content_origin_moved(tree: &NodeTree, node: &Node) -> bool {
+    painted_content_box_offset(tree, node)
+        .is_some_and(|painted| painted != ifc_content_box_offset(tree, node))
 }
 
 /// Where an IFC root starts drawing its inline content, relative to its
@@ -97,20 +124,16 @@ pub fn is_float_box(node: &Node) -> bool {
 /// double. That is what the old `skip_ifc_children` flag was standing in for,
 /// positionally and only at the sites that happened to pass it.
 ///
-/// **A relative inline element is the exception that is not skipped**
-/// (#2819): it is no box, its entry is where its runs are drawn
-/// ([`paints_in_own_entry`], `paint_layered_span`), and its IFC root leaves
-/// them out of its own paint. `paint_sequence_entry` asks this predicate
-/// first and that one inside it.
-///
-/// **Known divergence.** The IFC's draw is the survivor, so an inline-level
-/// box paints in *inline order* rather than at its `z-index` — visible for
-/// something like `<button style="position: relative; z-index: -1">` inside
-/// text. Preserving z-order instead means making the hoisted entry the
-/// survivor and having `paint_inline_layout` skip boxes that
-/// `paints_at_stacking_root`, which needs the offset correction below to be
-/// exactly right first. Tracked separately; the simple rule is correct about
-/// *where* and *how many*, which is what was broken.
+/// **Two kinds are drawn in their own entry instead**, their IFC root
+/// leaving them out: an inline element that is a layer (#2819: positioned, or
+/// a stacking context), which is no box, so
+/// its entry is where its runs are drawn ([`paints_in_own_entry`],
+/// `paint_layered_span`), and an atomic inline that is an entry of a stacking
+/// sequence (#3956: positioned, or a stacking context), a box entered at its
+/// entry with the root's content origin added
+/// (`text::atomic_paints_in_own_entry`). `paint_sequence_entry` asks this
+/// predicate first and those inside it. The IFC's draw is what is left: the
+/// static boxes on its lines that are no stacking context.
 ///
 /// **#513 is fixed, and this predicate is no longer asked about that shape.**
 /// It used to be the second half of the defect: an inline element holding a

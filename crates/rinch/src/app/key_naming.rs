@@ -67,10 +67,8 @@ pub(crate) enum Motion {
 /// folds at the comparison site, as [`editor_key_binding`] does.
 ///
 /// Returns `None` only for a key rinch has no `KeyCode` for — `KeyCode::Other`
-/// — carrying no printable text and no logical key value. Under a modifier
-/// that is every punctuation key except `-` and `=` when the event's source
-/// supplies no `logical_key` (the debug channel); a real winit event names
-/// them through step 3.
+/// — carrying no printable text and no logical key value. The hooks then hear
+/// `"Unidentified"` if its physical key is known (`key_code::unidentified_key`).
 pub(crate) fn hook_key_str(
     key: KeyCode,
     text: Option<&str>,

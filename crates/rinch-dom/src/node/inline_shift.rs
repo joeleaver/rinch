@@ -113,10 +113,10 @@ impl InlineLayout {
     }
 
     /// The `position: relative` offset (#1425, #2346) of inline box `box_id`
-    /// of these lines: an atomic inline's (that of the relative inline
-    /// elements around it, as `write_inline_positions` moves it), or an edge
-    /// box's (its element's, as its background moves). `(0, 0)` when nothing
-    /// is relatively positioned. `get` looks a node up.
+    /// of these lines: an atomic inline's (its own, #3956, and that of the
+    /// relative inline elements around it: `write_inline_positions` moves it
+    /// by this), or an edge box's (its element's, as its background moves).
+    /// `(0, 0)` when nothing is relatively positioned. `get` looks a node up.
     pub(crate) fn inline_box_relative_offset<'a>(
         &self,
         box_id: u64,
@@ -128,9 +128,21 @@ impl InlineLayout {
         let owner = match crate::ifc::edge_box_owner(box_id) {
             Some((element, _)) => Some(element),
             None if crate::ifc::is_edge_box(box_id) => None,
-            None => get(box_id).and_then(|n| n.parent),
+            None => Some(box_id),
         };
         owner.map_or((0.0, 0.0), |o| self.element_relative_offset(o, get))
+    }
+
+    /// The part of [`Self::inline_box_relative_offset`] that is atomic inline
+    /// `box_id`'s **own** `position: relative` offset (#3956), `None` when it
+    /// has none. It moves the box and leaves its line where it is, so what
+    /// stands on the line beside the box (a caret, a selection's rows) goes
+    /// with the box sideways and not up or down.
+    pub(crate) fn own_box_offset(&self, box_id: u64) -> Option<(f32, f32)> {
+        self.relative_spans
+            .iter()
+            .find(|s| s.owner == box_id)
+            .map(|s| (s.dx, s.dy))
     }
 
     /// The `position: relative` offset (#1425, #2346) of the glyph at layout

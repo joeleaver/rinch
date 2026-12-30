@@ -367,6 +367,7 @@ pub(crate) fn oracle(html: &str, frames: &[Frame]) -> Outcome {
                 drop: Vec::new(),
                 all: true,
                 add: slices,
+                ..Default::default()
             },
         )
         .expect("apply");

@@ -29,6 +29,9 @@ pub(crate) enum GestureKind {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Gesture {
     pub kind: GestureKind,
+    /// The pointer whose press started it (`SurfacePointer::id`): it follows
+    /// that one alone, and only that one's press or release ends it (#3951).
+    pub pointer: u64,
     /// The pointer on the output at the start.
     start_pointer: (f64, f64),
     start_position: (f64, f64),
@@ -41,16 +44,18 @@ pub(crate) struct Gesture {
 }
 
 impl Gesture {
-    /// Start at the pointer's `local` position over a surface at `position`
+    /// Start at `pointer`'s `local` position over a surface at `position`
     /// of `size`.
     pub(crate) fn start(
         kind: GestureKind,
+        pointer: u64,
         local: (f64, f64),
         position: (f64, f64),
         size: (f64, f64),
     ) -> Self {
         Gesture {
             kind,
+            pointer,
             start_pointer: (position.0 + local.0, position.1 + local.1),
             start_position: position,
             start_size: size,
@@ -126,7 +131,13 @@ mod tests {
     /// (+33, -12) — reported against the surface as last applied.
     #[test]
     fn a_move_follows_the_pointer_against_the_applied_position() {
-        let g = Gesture::start(GestureKind::Move, (10.0, 7.0), (100.0, 50.0), (200.0, 80.0));
+        let g = Gesture::start(
+            GestureKind::Move,
+            1,
+            (10.0, 7.0),
+            (100.0, 50.0),
+            (200.0, 80.0),
+        );
         // Not applied yet: the surface is still at (100, 50).
         assert_eq!(
             g.update((43.0, -5.0), (100.0, 50.0)),
@@ -146,6 +157,7 @@ mod tests {
         let start = |d| {
             Gesture::start(
                 GestureKind::Resize(d),
+                1,
                 (0.0, 0.0),
                 (100.0, 50.0),
                 (200.0, 80.0),
@@ -190,6 +202,7 @@ mod tests {
         let start = |d| {
             Gesture::start(
                 GestureKind::Resize(d),
+                1,
                 (0.0, 0.0),
                 (100.0, 50.0),
                 (200.0, 80.0),
@@ -219,7 +232,7 @@ mod tests {
             ((100.0, 50.0), (225.0, 89.0))
         );
         // A move ignores them.
-        let moved = Gesture::start(GestureKind::Move, (0.0, 0.0), at, (200.0, 80.0))
+        let moved = Gesture::start(GestureKind::Move, 1, (0.0, 0.0), at, (200.0, 80.0))
             .within(limits)
             .update((500.0, 0.0), at);
         assert_eq!(moved, ((600.0, 50.0), (200.0, 80.0)));
@@ -232,6 +245,7 @@ mod tests {
         use ResizeDirection as D;
         let g = Gesture::start(
             GestureKind::Resize(D::SouthEast),
+            1,
             (0.0, 0.0),
             (0.0, 0.0),
             (100.0, 100.0),
