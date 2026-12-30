@@ -197,6 +197,9 @@ pub(crate) fn close_shut_peers() {
 // --------------------------------------------- what the peers' threads call
 
 pub(crate) fn new_peer(id: u64, config: &RtcConfig) -> Result<(), RtcError> {
+    // Dropped by `close`, which the registry entry's end calls on every path.
+    #[cfg(feature = "media-core")]
+    crate::native_media::peer_made_here(id);
     worker()?
         .send(Cmd::New {
             id,

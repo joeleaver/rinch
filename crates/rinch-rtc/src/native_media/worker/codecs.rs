@@ -282,11 +282,25 @@ pub(crate) fn media_engine() -> Result<(MediaEngine, Registry), RtcError> {
         .map_err(err)?;
     }
     let registry = register_default_interceptors(Registry::new(), &mut me).map_err(err)?;
+    // webrtc-rs asks for the MID only on video. Browsers send it on audio too
+    // when asked, and it alone says which of two audio sections a stream with
+    // no `a=ssrc` is on (RFC 8843 9.2, #3989).
+    me.register_header_extension(
+        RTCRtpHeaderExtensionCapability {
+            uri: MID_EXTENSION.into(),
+        },
+        RtpCodecKind::Audio,
+        None,
+    )
+    .map_err(err)?;
     // Last in the chain: pass the far side's keyframe requests (PLI,
     // FIR) to the sender, which the default chain stops.
     let registry = registry.with(Slot::from(14_000), KeyframeRequests::default());
     Ok((me, registry))
 }
+
+/// The RTP header extension that names a packet's section (RFC 8843 15).
+const MID_EXTENSION: &str = "urn:ietf:params:rtp-hdrext:sdes:mid";
 
 /// Marks inbound PLI and FIR for the application (webrtc-rs's
 /// `rtcp-processing` example); everything else inbound stops here, as

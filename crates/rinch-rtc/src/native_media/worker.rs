@@ -27,7 +27,7 @@ use rtc::rtp::packetizer::{Packetizer, new_packetizer};
 use rtc::rtp::sequence::{Sequencer, new_random_sequencer};
 use rtc::rtp_transceiver::rtp_sender::{
     RTCPFeedback, RTCRtpCodec, RTCRtpCodecParameters, RTCRtpCodingParameters,
-    RTCRtpEncodingParameters, RtpCodecKind,
+    RTCRtpEncodingParameters, RTCRtpHeaderExtensionCapability, RtpCodecKind,
 };
 use rtc::rtp_transceiver::{
     RTCRtpTransceiverDirection, RTCRtpTransceiverId, RTCRtpTransceiverInit,
@@ -489,34 +489,6 @@ impl PeerWorker {
         });
     }
 
-    /// What a remote track is. The stack gives a track no kind when the far
-    /// side's description names none for its section (no `a=msid`, no
-    /// `a=ssrc`): its transceiver's kind, which is the section's, then says.
-    /// `None` when that does not either: never a guess, which showed an app an
-    /// empty video for someone's microphone (#3974).
-    async fn remote_kind(
-        pc: &Arc<dyn PeerConnection>,
-        track: &Arc<dyn TrackRemote>,
-        track_id: &str,
-    ) -> Option<MediaKind> {
-        let known = |kind| match kind {
-            RtpCodecKind::Audio => Some(MediaKind::Audio),
-            RtpCodecKind::Video => Some(MediaKind::Video),
-            _ => None,
-        };
-        if let Some(kind) = known(track.kind().await) {
-            return Some(kind);
-        }
-        for t in pc.get_transceivers().await {
-            if let Ok(Some(r)) = t.receiver().await
-                && r.track().track_id().await == track_id
-            {
-                return t.kind().await.ok().and_then(known);
-            }
-        }
-        None
-    }
-
     /// A remote track arrived (webrtc-rs's `on_track`).
     pub(crate) async fn remote_track(
         &mut self,
@@ -525,7 +497,15 @@ impl PeerWorker {
     ) {
         let peer = self.peer;
         let track_id = track.track_id().await;
-        let Some(kind) = Self::remote_kind(pc, &track, &track_id).await else {
+        // Its section's kind, whatever the far side's description says of the
+        // track. Never a guess: that showed an app an empty video for someone's
+        // microphone (#3974).
+        let kind = match track.kind().await {
+            RtpCodecKind::Audio => Some(MediaKind::Audio),
+            RtpCodecKind::Video => Some(MediaKind::Video),
+            _ => None,
+        };
+        let Some(kind) = kind else {
             emit(
                 peer,
                 Event::Error(RtcError::Media(format!(
@@ -534,8 +514,9 @@ impl PeerWorker {
             );
             return;
         };
-        // The same track again: one RemoteTrack (B1's rule, keyed here
-        // on the stack's track id). A new reader takes over.
+        // The same track again: one RemoteTrack (B1's rule, keyed here on the
+        // stack's track id, which no two of a peer's sections share). A new
+        // reader takes over.
         let known = self
             .remote_keys
             .get(&track_id)

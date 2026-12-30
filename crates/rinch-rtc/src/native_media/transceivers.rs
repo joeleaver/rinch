@@ -19,17 +19,24 @@ pub(crate) struct TxMirror {
 
 static MIRRORS: Mutex<Option<HashMap<u64, Vec<TxMirror>>>> = Mutex::new(None);
 
-/// Read or change `peer`'s mirror: an empty one for a peer that is shut.
-pub(crate) fn with_mirror<R>(peer: u64, f: impl FnOnce(&mut Vec<TxMirror>) -> R) -> R {
+/// Read or change `peer`'s mirror; `None` for a peer that is closed or shut.
+pub(crate) fn with_mirror<R>(peer: u64, f: impl FnOnce(&mut Vec<TxMirror>) -> R) -> Option<R> {
     if is_shut(peer) {
-        return f(&mut Vec::new());
+        return None;
     }
     let mut m = MIRRORS.lock().unwrap_or_else(|e| e.into_inner());
-    let map = m.get_or_insert_with(HashMap::new);
-    f(map.entry(peer).or_default())
+    m.as_mut()?.get_mut(&peer).map(f)
 }
 
-pub(crate) fn drop_mirror(peer: u64) {
+/// The app side's part of a peer being made: its mirror, from now until
+/// [`peer_closed_here`]. Made nowhere else, so nothing that comes after the
+/// close (a call on a handle, the worker's last look) brings it back.
+pub(crate) fn peer_made_here(peer: u64) {
+    let mut m = MIRRORS.lock().unwrap_or_else(|e| e.into_inner());
+    m.get_or_insert_with(HashMap::new).insert(peer, Vec::new());
+}
+
+fn drop_mirror(peer: u64) {
     let mut m = MIRRORS.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(map) = m.as_mut() {
         map.remove(&peer);
@@ -45,7 +52,7 @@ pub(crate) fn add_track(p: u64, l: u64, s: u64, t: u64) -> Result<(), RtcError> 
     let source =
         local_source(l).ok_or_else(|| RtcError::InvalidState("the track is not open".into()))?;
     let kind = source.kind;
-    with_mirror(p, |m| {
+    let open = with_mirror(p, |m| {
         m.push(TxMirror {
             key: t,
             sender: s,
@@ -56,7 +63,9 @@ pub(crate) fn add_track(p: u64, l: u64, s: u64, t: u64) -> Result<(), RtcError> 
             stopped: false,
         })
     });
-    SENDING.with(|m| m.borrow_mut().insert((p, s), l));
+    if open.is_some() {
+        SENDING.with(|m| m.borrow_mut().insert((p, s), l));
+    }
     crate::native::post_media(
         p,
         MediaCmd::AddTrack {
@@ -99,7 +108,7 @@ pub(crate) fn add_transceiver(
 }
 
 pub(crate) fn transceivers(p: u64) -> Vec<(u64, u64, MediaKind)> {
-    with_mirror(p, |m| m.iter().map(|t| (t.key, t.sender, t.kind)).collect())
+    with_mirror(p, |m| m.iter().map(|t| (t.key, t.sender, t.kind)).collect()).unwrap_or_default()
 }
 
 pub(crate) fn replace_track(
@@ -119,10 +128,13 @@ pub(crate) fn replace_track(
             None => None,
         };
         let req = crate::registry::new_request(p);
-        match l {
-            Some(l) => SENDING.with(|m| m.borrow_mut().insert((p, s), l)),
-            None => SENDING.with(|m| m.borrow_mut().remove(&(p, s))),
-        };
+        // Not for a peer that is closing: `peer_closed_here` has been.
+        if with_mirror(p, |_| ()).is_some() {
+            match l {
+                Some(l) => SENDING.with(|m| m.borrow_mut().insert((p, s), l)),
+                None => SENDING.with(|m| m.borrow_mut().remove(&(p, s))),
+            };
+        }
         crate::native::post_media(
             p,
             MediaCmd::ReplaceTrack {
@@ -161,21 +173,17 @@ pub(crate) fn transceiver_mid(p: u64, t: u64) -> Option<String> {
     with_mirror(p, |m| {
         m.iter().find(|x| x.key == t).and_then(|x| x.mid.clone())
     })
+    .flatten()
 }
 
 pub(crate) fn transceiver_direction(p: u64, t: u64) -> Direction {
     with_mirror(p, |m| {
         m.iter()
-            .find(|x| x.key == t)
-            .map(|x| {
-                if x.stopped {
-                    Direction::Inactive
-                } else {
-                    x.direction
-                }
-            })
-            .unwrap_or(Direction::Inactive)
+            .find(|x| x.key == t && !x.stopped)
+            .map(|x| x.direction)
     })
+    .flatten()
+    .unwrap_or(Direction::Inactive)
 }
 
 pub(crate) fn set_transceiver_direction(p: u64, t: u64, d: Direction) {
@@ -183,9 +191,9 @@ pub(crate) fn set_transceiver_direction(p: u64, t: u64, d: Direction) {
         m.iter_mut()
             .find(|x| x.key == t && !x.stopped)
             .map(|x| x.direction = d)
-            .is_some()
-    });
-    if ok {
+    })
+    .flatten();
+    if ok.is_some() {
         crate::native::post_media(
             p,
             MediaCmd::SetDirection {
@@ -197,7 +205,7 @@ pub(crate) fn set_transceiver_direction(p: u64, t: u64, d: Direction) {
 }
 
 pub(crate) fn transceiver_current_direction(p: u64, t: u64) -> Option<Direction> {
-    with_mirror(p, |m| m.iter().find(|x| x.key == t).and_then(|x| x.current))
+    with_mirror(p, |m| m.iter().find(|x| x.key == t).and_then(|x| x.current)).flatten()
 }
 
 pub(crate) fn stop_transceiver(p: u64, t: u64) {
@@ -210,7 +218,7 @@ pub(crate) fn stop_transceiver(p: u64, t: u64) {
 }
 
 pub(crate) fn transceiver_sender(p: u64, t: u64) -> Option<u64> {
-    with_mirror(p, |m| m.iter().find(|x| x.key == t).map(|x| x.sender))
+    with_mirror(p, |m| m.iter().find(|x| x.key == t).map(|x| x.sender)).flatten()
 }
 
 /// The app side's part of a peer closing (on the peer's thread).

@@ -557,11 +557,22 @@ valid combinations (without that, `media-core` alone fails with E0599 on
     remote offer made has neither a sender track nor a receiver until media
     flows, and read from those an answerer's audio transceiver was called
     video (#3276; `tests/it/media_answerer_section.rs`).
-  - **A remote track's kind** is the stack track's. That one has none when
-    the far side's description names no track for the section (neither
-    `a=msid` nor `a=ssrc`); `remote_kind` then takes the transceiver's. A
-    track with no kind either way is not handed over, and `on_error` says so
-    (`RtcError::Media`): it is never guessed to be video (#3974).
+  - **A remote track's kind and id** are the stack track's. Its kind is the
+    section's, whatever the far side's description says; a track with none is
+    not handed over, and `on_error` says so (`RtcError::Media`): it is never
+    guessed to be video (#3974). Its id is the far side's `a=msid`, and one of
+    its own when there is none or another section being received has the same
+    (#3989). The stack delivers packets by track id and the worker keys tracks
+    on it (`remote_keys`), so two sections with one id were one track. Chrome
+    159 and Firefox 161 make up an id for a section with no `a=msid`; for the
+    same one twice Firefox does too, and Chrome refuses the description.
+  - **A stream the description does not declare** (no `a=ssrc`, no rids) is
+    allowed on any number of sections, as in both browsers (#3989). Its
+    packets go to the section their MID header extension names, else to the
+    only one that receives their payload type, else nowhere (RFC 8843 9.2;
+    measured: neither browser plays two audio sections with neither SSRC nor
+    MID). `media_engine` therefore asks for the MID on audio too. A section
+    takes one such stream, and a retransmission (RTX) or FEC packet never opens one.
   - **Media that beats the answer** opens no track. A section turns to
     receiving with the remote offer, or with our own `set_direction`, but
     its receiver gets the far side's track only when the answer is set, and
@@ -1004,7 +1015,8 @@ on the other side; `a=inactive` is a direction (it mutes, and can come back), no
 answer's direction is intersected with the offer's; and every transceiver has a receiver, so a
 section the answerer made while it did not receive gets the far track once the offerer sends on
 it, and a transceiver knows its own kind (#3276); and a stream the description does not declare
-opens no track before the answer is set (#3974). Between two desktops, stopping the transceiver now ends the far track
+opens no track before the answer is set (#3974), finds its section among several, and every
+section's track has an id of its own (#3989). Between two desktops, stopping the transceiver now ends the far track
 (`worker/rejected.rs` ends it, as it does for a browser's offer; #3267). Why there are two
 forks, the revs, how to move a fix in, and how to check there is one `rtc`:
 `dependencies.md` "webrtc-rs Forks".
