@@ -8,7 +8,7 @@
 //!
 //! **What it pins.** Ten such frames allocate exactly
 //! [`STEADY_FRAME_ALLOCATIONS`] times each, counted on this thread (about
-//! 10,420); and the live heap they leave does not grow. Before #3316 it allocated 16,494 times
+//! 10,419); and the live heap they leave does not grow. Before #3316 it allocated 16,494 times
 //! (debug build, 2026-12-11); a glyph drawn at a whole-pixel offset built a
 //! path of its own in tiny-skia, a signal write boxed its value and copied its
 //! subscriber list, and text paint and layout read-back copied vectors per
@@ -33,7 +33,8 @@
 //! restyle-root list: 10,900 → 10,423. Finding the boxes over what changed
 //! (#3955) grew its list push by push, and so did the list of boxes to
 //! measure after the paint, which raw text joined: 8 more. Both now take
-//! their room at once: 10,423 → 10,420.
+//! their room at once: 10,423 → 10,420. Raw text left the second list, as its
+//! ink holds its lines (#3979): 10,420 → 10,419.
 //!
 //! **Most of what is left is shaping.** Every value's text is shaped again
 //! each frame, several times (Taffy measures a flex item's text more than
@@ -66,7 +67,7 @@ use rinch::testing::TestApp;
 /// not the same for every frame: the two states differ by about fifteen, and
 /// hash tables and buffers growing and being reused follow a longer cycle.
 const STEADY_FRAME_ALLOCATIONS: [usize; 10] = [
-    10420, 10423, 10416, 10418, 10420, 10423, 10420, 10419, 10415, 10423,
+    10419, 10422, 10415, 10417, 10419, 10422, 10419, 10418, 10414, 10422,
 ];
 
 /// The system allocator, counting this thread's allocations and live bytes.
