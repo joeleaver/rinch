@@ -164,9 +164,9 @@ async fn changed() {
         if let Err(e) = apply("").await {
             tracing::warn!("rinch-rtc: resetting the audio output: {e}");
         }
-        crate::media::output_lost(id);
+        crate::media::tell_output_lost(id);
     }
-    crate::media::devices_changed();
+    crate::media::tell_devices_changed();
 }
 
 pub(crate) fn watch_devices(on: bool) {

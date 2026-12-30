@@ -558,6 +558,8 @@ same, so such an app behaves as it did.
   `rinch_http`, `rinch_ws`, `rinch::worker`, clipboard reads, dropped files, file
   dialogs, spellcheck, picture loads. **New code that answers from a worker does
   the same**; `run_on_main_thread` there is a bug on a context's thread.
+  `rinch_http` and `rinch-rtc`'s peers, tracks and device events take a `Home`
+  instead, which names a worker's loop as well (`rtc.md`, "Which thread answers").
 - **Process-wide changes** (the system's colour scheme, reduced motion, newly
   installed fonts, a word added to the dictionary) go to every interface thread:
   `HostThread::run_on_all`, or `run_on_others` where the calling thread applied
@@ -575,8 +577,7 @@ same, so such an app behaves as it did.
 
 **What stays on the main interface thread:** the window's own services, whose
 callbacks are kept there: menus, the tray, hotkeys, notifications, activation
-tokens, `rinch-rtc` peers and media, and `post_remote_delta`. Use them from that
-thread.
+tokens, and `post_remote_delta`. Use them from that thread.
 
 **For an interface in a web worker** (not built; the browser services it needs,
 timers, tasks, HTTP and storage, work there since #3896): the context's `update`
@@ -736,7 +737,8 @@ taken where the task or timer starts. The rules:
   over on a worker's thread.
 - **Requests** (`rinch_http::fetch`, `fetch_async`) park their callback with
   `park_answer`, which takes a `Home`: the loop resumes it as a turn
-  (`Work::Answer`). `HostThread` was not made to name a worker: it is public, and
+  (`Work::Answer`). `rinch-rtc` sends its events to a `Home` too, so a peer made in
+  a handler lives there. `HostThread` was not made to name a worker: it is public, and
   one taken in a handler means "the interface thread" to those who use it so.
 - **What answers through a `HostThread`** taken in the handler (`rinch_ws`, a
   caller's own `park_main_callback`) therefore does not come back to a worker.

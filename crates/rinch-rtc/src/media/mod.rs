@@ -16,9 +16,10 @@
 //! - Mute is [`LocalTrack::set_enabled`]`(false)`: black frames or silence,
 //!   and the far side sees `on_mute`.
 //!
-//! Threading, callbacks and lifetime are the data-channel rules: call on
-//! the UI thread; callbacks run there, in a batch, and are dropped when the
-//! component that registered them unmounts.
+//! Threading, callbacks and lifetime are the data-channel rules (the [crate
+//! docs](crate#threading)): callbacks run on the thread that made the peer or
+//! opened the track, in a batch, and are dropped when the component that
+//! registered them unmounts. A track open when its thread ends is closed.
 
 mod devices;
 pub(crate) mod level;
@@ -48,6 +49,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::registry::{self, Slot, with_peer};
+use crate::shutdown::{is_shut, or_shut};
 use crate::{Peer, RtcError, next_id};
 
 #[cfg(not(target_arch = "wasm32"))]

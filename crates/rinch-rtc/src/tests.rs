@@ -1,4 +1,4 @@
-//! Unit tests for the main-thread half: the registry, the callback slots and
+//! Unit tests for the app's half: the registry, the callback slots and
 //! `send`'s refusals, driven with events by hand (no backend, no network).
 
 use std::cell::{Cell, RefCell};
@@ -371,7 +371,7 @@ fn signaling_state_follows_the_exchange_and_counts_an_offer_in_flight() {
     assert_eq!(signaling_state(id), SignalingState::Closed);
 }
 
-/// The `media` feature's main-thread half: remote-track events dispatched
+/// The `media` feature's app half: remote-track events dispatched
 /// by hand, as a backend reports them.
 #[cfg(feature = "media-core")]
 mod media_events {

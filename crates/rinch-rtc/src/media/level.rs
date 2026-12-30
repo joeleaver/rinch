@@ -4,7 +4,7 @@
 //! - The backend measures: the desktop in `native_media/level_tap.rs` (a
 //!   local track's samples as its pump sends them, a remote track's after
 //!   decode), the web with an `AnalyserNode` (`wasm_media/level.rs`). Either hands one dBov
-//!   value per 50 ms window to [`deliver`] on the main thread.
+//!   value per 50 ms window to [`deliver`] on the thread that listens.
 //! - The voice-activity decision is made here, from those values, so it is
 //!   the same on every backend: over the threshold is speech, and speech
 //!   lasts until the level has stayed under it for the hang time.
@@ -62,6 +62,17 @@ pub(crate) enum Target {
     Remote { peer: u64, key: u64 },
 }
 
+impl Target {
+    /// Whether a `shutdown()` closed the peer it hangs on. A local track hangs on
+    /// none.
+    fn is_shut(self) -> bool {
+        match self {
+            Target::Local(_) => false,
+            Target::Remote { peer, .. } => is_shut(peer),
+        }
+    }
+}
+
 /// The dBov of a mean square (`SILENCE_DBOV` for silence).
 pub(crate) fn dbov(mean_square: f64) -> f32 {
     if mean_square <= 0.0 {
@@ -70,7 +81,7 @@ pub(crate) fn dbov(mean_square: f64) -> f32 {
     ((10.0 * mean_square.log10()) as f32).clamp(SILENCE_DBOV, 0.0)
 }
 
-/// A track's listeners and detector state (main thread).
+/// A track's listeners and detector state (this thread's).
 struct Listening {
     slots: Vec<Slot<AudioLevel>>,
     vad: VadOptions,
@@ -148,7 +159,17 @@ pub(crate) fn forget(target: Target) {
     }
 }
 
-/// One window's level for `target` (main thread, from the backend).
+/// Drop this thread's listeners of the remote tracks whose peers are shut.
+pub(crate) fn sweep_shut() {
+    let targets: Vec<Target> = LEVELS
+        .try_with(|l| l.borrow().keys().copied().filter(|t| t.is_shut()).collect())
+        .unwrap_or_default();
+    for target in targets {
+        forget(target);
+    }
+}
+
+/// One window's level for `target`, from the backend, on the listeners' thread.
 pub(crate) fn deliver(target: Target, dbov: f32) {
     let taken = LEVELS.with(|l| {
         let mut l = l.borrow_mut();
@@ -171,7 +192,14 @@ pub(crate) fn deliver(target: Target, dbov: f32) {
     let Some((slots, level)) = taken else { return };
     let kept: Vec<Slot<AudioLevel>> = slots
         .into_iter()
-        .filter_map(|s| registry::run_slot(s, level))
+        // Asked before each: a listener may call `shutdown()`.
+        .filter_map(|s| {
+            if target.is_shut() {
+                None
+            } else {
+                registry::run_slot(s, level)
+            }
+        })
         .collect();
     let left = LEVELS.with(|l| {
         let mut l = l.borrow_mut();

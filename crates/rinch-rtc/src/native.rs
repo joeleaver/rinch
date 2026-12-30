@@ -8,29 +8,33 @@
 //! gathering) holds up only that peer. Each channel has a task forwarding its
 //! events.
 //!
-//! Everything reaches the main thread as a [`registry::Event`] through
-//! `rinch_core::dispatch_main_callback`; only ids and `Send` payloads cross. The
-//! design (and the spike it rests on) is in
+//! Everything reaches the thread that made the peer as a
+//! [`registry::Event`](crate::registry::Event), through [`route`]; only ids and
+//! `Send` payloads cross. The design (and the spike it rests on) is in
 //! `docs/design/webrtc-data-channels.md`, section 3.3.
 //!
-//! This module holds the worker thread, its commands and the main-thread
-//! surface; a peer's own task is in `peer`.
+//! This module holds the worker thread, its commands and the surface the
+//! peers' threads call; a peer's own task is in `peer`.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use tokio::sync::mpsc;
 use webrtc::data_channel::DataChannel;
 
 mod peer;
+mod route;
 
 use peer::peer_task;
 
-use crate::registry::{self, Event};
+pub(crate) use route::{Route, emit, misplaced};
+
+use crate::registry::Event;
+use crate::shutdown::is_shut;
 use crate::{ChannelOptions, Description, IceCandidate, RtcConfig, RtcError};
 
-/// Commands from the main thread.
+/// Commands from the threads that have peers.
 enum Cmd {
     New {
         id: u64,
@@ -40,9 +44,10 @@ enum Cmd {
         id: u64,
         cmd: PeerCmd,
     },
-    /// The process is exiting (an `atexit` handler): close every peer, so
-    /// the far ends see the association end rather than waiting for ICE to
-    /// time out, and TURN allocations are released. `ack` once done.
+    /// `shutdown()`, or the process is exiting (an `atexit` handler): close
+    /// every peer that is shut, so the far ends see the association end rather
+    /// than waiting for ICE to time out, and TURN allocations are released.
+    /// `ack` once done.
     Shutdown {
         ack: std::sync::mpsc::Sender<()>,
     },
@@ -113,12 +118,17 @@ fn worker() -> Result<&'static mpsc::UnboundedSender<Cmd>, RtcError> {
     if let Some(tx) = WORKER.get() {
         return Ok(tx);
     }
+    // Peers may be made on several threads at once: one of them starts it.
+    static STARTING: Mutex<()> = Mutex::new(());
+    let _starting = STARTING.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(tx) = WORKER.get() {
+        return Ok(tx);
+    }
     let (tx, rx) = mpsc::unbounded_channel();
     let spawned = std::thread::Builder::new()
         .name("rinch-rtc".into())
         .spawn(move || run(rx));
     match spawned {
-        // Another thread cannot race this: peers are made on the main thread.
         Ok(_) => {
             let tx = WORKER.get_or_init(|| tx);
             // SAFETY: registering a plain `extern "C" fn` with no captures.
@@ -141,15 +151,13 @@ fn post(id: u64, cmd: PeerCmd) {
         // The worker is gone (it does not exit, so it panicked): say so
         // rather than hang. Deferred, so no callback runs inside the call
         // that posted.
-        rinch_core::dispatch_main_callback(Box::new(move || {
-            registry::dispatch(
-                id,
-                Event::Error(RtcError::Internal(
-                    "the rinch-rtc worker has stopped".into(),
-                )),
-            );
-            registry::dispatch(id, Event::Closed);
-        }));
+        emit(
+            id,
+            Event::Error(RtcError::Internal(
+                "the rinch-rtc worker has stopped".into(),
+            )),
+        );
+        emit(id, Event::Closed);
     }
 }
 
@@ -167,13 +175,17 @@ const EXIT_GRACE: Duration = Duration::from_millis(500);
 /// its ICE consent checks time out. A process killed outright (SIGKILL, a
 /// crash) still closes nothing.
 extern "C" fn shut_down_at_exit() {
-    shutdown();
+    crate::shutdown::raise();
+    close_shut_peers();
+    #[cfg(feature = "media-core")]
+    crate::native_media::close_output_at_exit();
 }
 
-/// Close every peer, including closes already on their way, and wait for
-/// the worker to have sent them (at most [`EXIT_GRACE`] plus a little). A
-/// no-op when no peer was ever made.
-pub(crate) fn shutdown() {
+/// Have the worker close every peer that is shut, and wait until it has sent
+/// the closes, those already on their way included (at most [`EXIT_GRACE`] plus
+/// a little). The worker waits for none of the app's threads. A no-op when no
+/// peer was ever made.
+pub(crate) fn close_shut_peers() {
     if let Some(tx) = WORKER.get() {
         let (ack, done) = std::sync::mpsc::channel();
         if tx.send(Cmd::Shutdown { ack }).is_ok() {
@@ -182,16 +194,7 @@ pub(crate) fn shutdown() {
     }
 }
 
-/// Report `event` for peer `id` on the main thread. Through
-/// `dispatch_main_callback`, not `run_on_main_thread`: a peer made before
-/// the host has installed its dispatcher (before `App::run`) has its events
-/// queued until the host drains them, where `run_on_main_thread` would panic
-/// the worker.
-fn emit(id: u64, event: Event) {
-    rinch_core::dispatch_main_callback(Box::new(move || registry::dispatch(id, event)));
-}
-
-// ------------------------------------------------- the main-thread surface
+// --------------------------------------------- what the peers' threads call
 
 pub(crate) fn new_peer(id: u64, config: &RtcConfig) -> Result<(), RtcError> {
     worker()?
@@ -255,7 +258,7 @@ pub(crate) fn close_channel(id: u64, key: u64) {
 /// (a drop, an unmount) and nothing is reported.
 pub(crate) fn close(id: u64, notify: bool) {
     #[cfg(feature = "media-core")]
-    crate::native_media::peer_closed_main(id);
+    crate::native_media::peer_closed_here(id);
     if let Some(tx) = WORKER.get() {
         let _ = tx.send(Cmd::Peer {
             id,
@@ -313,7 +316,7 @@ pub mod testing {
     }
 
     /// The channel's settings as webrtc-rs holds them, asked of the worker
-    /// directly (blocks up to 5 s; no main-thread pumping needed).
+    /// directly (blocks up to 5 s; no pumping needed).
     pub fn channel_settings(channel: &crate::Channel) -> Option<ChannelSettings> {
         let (reply, rx) = std::sync::mpsc::channel();
         super::post(
@@ -348,6 +351,8 @@ fn run(mut rx: mpsc::UnboundedReceiver<Cmd>) {
         let mut closing: Vec<tokio::sync::oneshot::Receiver<()>> = Vec::new();
         while let Some(cmd) = rx.recv().await {
             match cmd {
+                // Its thread was still making it as `shutdown()` was called.
+                Cmd::New { id, .. } if is_shut(id) => {}
                 Cmd::New { id, config } => {
                     let (tx, prx) = mpsc::unbounded_channel();
                     let task = tokio::spawn(peer_task(id, config, prx, tx.clone()));
@@ -369,7 +374,7 @@ fn run(mut rx: mpsc::UnboundedReceiver<Cmd>) {
                 }
                 Cmd::Shutdown { ack } => {
                     let mut waits = std::mem::take(&mut closing);
-                    for (_, tx) in peers.drain() {
+                    for (_, tx) in peers.extract_if(|id, _| is_shut(*id)) {
                         let (done, wait) = tokio::sync::oneshot::channel();
                         if tx
                             .send(PeerCmd::Close {

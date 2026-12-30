@@ -3,10 +3,9 @@
 //! - A stand-in for the rinch runtime, as in rinch-ws's tests: a registered
 //!   main thread, and a dispatcher that parks main-thread work in a global
 //!   queue for the test thread to pump. The registration, the dispatcher and
-//!   the queue are process-wide, and a worker's event names no thread, while
-//!   each peer's callbacks live on the thread that made it: a test pumping
-//!   beside another would run (and so lose) the other's events. So a test
-//!   takes its turn: [`init`] returns a [`MainThread`] the test holds for its
+//!   the queue are process-wide, while each peer's callbacks live on the
+//!   thread that made it: a test pumping beside another would run (and so
+//!   lose) the other's events. So a test takes its turn: [`init`] returns a [`MainThread`] the test holds for its
 //!   whole body, makes the test thread a host of its own
 //!   ([`rinch_core::claim_main_thread`]), and puts back what an earlier test
 //!   may have changed about new peers (the `testing` overrides).
@@ -23,7 +22,7 @@ use std::task::{Context, Poll, Waker};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use rinch_core::{claim_main_thread, set_cross_thread_dispatcher};
+use rinch_core::{HostThread, claim_main_thread, set_cross_thread_dispatcher};
 
 pub type MainJob = Box<dyn FnOnce() + Send>;
 
@@ -77,7 +76,17 @@ fn reset_hooks() {
     }
 }
 
+/// How many closures wait for the main thread.
+pub fn main_queue_len() -> usize {
+    PUMP.lock().unwrap().len()
+}
+
+/// Run what waits for this thread: the main thread's queue, or, on another
+/// interface thread (`mark_host_thread`), its own.
 pub fn drain_pump() {
+    if !HostThread::current().is_main() {
+        return rinch_core::drain_main_callbacks();
+    }
     loop {
         let jobs: Vec<_> = PUMP.lock().unwrap().drain(..).collect();
         if jobs.is_empty() {

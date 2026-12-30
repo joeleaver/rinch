@@ -6,7 +6,7 @@
 //!
 //! `open_screen` runs the picker on its own thread (`rinch-rtc-screen-<key>`:
 //! the portal's dialog blocks until the person picks), and the track's
-//! future finishes on the main thread, where the capture handle is kept
+//! future finishes on the thread that asked, where the capture handle is kept
 //! with the other devices (`CAPTURES`). A share the person stops from the
 //! desktop's own controls ends the track there, as an unplugged microphone
 //! does.
@@ -14,6 +14,8 @@
 use std::any::Any;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+
+use rinch_core::worker_loop::Home;
 
 use super::{CAPTURES, Capture, LocalSource, start_local, stop_local};
 use crate::media::{self, MediaError, MediaKind, ScreenOptions, VideoSourceWriter};
@@ -240,24 +242,25 @@ fn frame_feed(writer: VideoSourceWriter, options: ScreenOptions) -> OnFrame {
 
 /// [`LocalTrack::screen`](crate::media::LocalTrack::screen) on the
 /// desktop: the picker on its own thread, then the track's source and
-/// pump, on the main thread, where the future finishes.
+/// pump, on the thread that asked, where the future finishes.
 pub(crate) fn open_screen(
     key: u64,
     options: ScreenOptions,
 ) -> impl std::future::Future<Output = Result<(), MediaError>> + 'static {
     let writer = VideoSourceWriter::new();
     let slot = writer.slot.clone();
-    // Set if the share ends before the future finishes on the main thread.
+    // Set if the share ends before the future finishes on that thread.
     let ended_early = Arc::new(AtomicBool::new(false));
     let (tx, rx) = tokio::sync::oneshot::channel();
     let early = ended_early.clone();
+    let home = Home::current();
     let on_ended: OnEnded = Box::new(move || {
         early.store(true, Ordering::Release);
-        // As an unplugged microphone: the track ends on the main thread.
-        rinch_core::dispatch_main_callback(Box::new(move || {
+        // As an unplugged microphone: the track ends on its own thread.
+        home.run(move || {
             stop_local(key);
             media::local_ended(key);
-        }));
+        });
     });
     let feed = frame_feed(writer, options);
     let picker = std::thread::Builder::new()

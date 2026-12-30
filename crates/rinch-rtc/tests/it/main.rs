@@ -23,6 +23,8 @@ wasm_bindgen_test::wasm_bindgen_test_configure!(run_in_browser);
 #[cfg(not(target_arch = "wasm32"))]
 mod exit_closes;
 #[cfg(not(target_arch = "wasm32"))]
+mod interface_threads_3903;
+#[cfg(not(target_arch = "wasm32"))]
 mod interop_lite;
 #[cfg(not(target_arch = "wasm32"))]
 mod lifetime;
@@ -104,5 +106,5 @@ mod web_voice_processing;
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn every_file_is_a_module() {
-    rinch_core::test_program::assert_every_file_is_a_module(".", 35);
+    rinch_core::test_program::assert_every_file_is_a_module(".", 36);
 }

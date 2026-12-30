@@ -12,7 +12,7 @@
 //!   feeds that queue to the canceller ahead of each capture frame. AEC3
 //!   finds the delay between the two itself (its delay estimator), so the
 //!   output and input devices' latencies need not be known.
-//! - The switches are a [`Switch`] shared with the main thread
+//! - The switches are a [`Switch`] shared with the app's thread
 //!   (`LocalTrack::set_audio_processing`); the pump sees a change before
 //!   its next frame and reconfigures in place.
 
@@ -72,7 +72,7 @@ pub(super) fn played(stereo: &[f32]) {
     });
 }
 
-/// A microphone track's switches, shared by the main thread and its pump.
+/// A microphone track's switches, shared by the app's thread and its pump.
 pub(crate) struct Switch {
     want: Mutex<AudioProcessing>,
     /// Bumped by each `set`: the pump reconfigures when it moves.

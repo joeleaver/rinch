@@ -2,7 +2,8 @@
 
 use super::*;
 
-/// A track the other side sends (`!Send`, UI thread).
+/// A track the other side sends. Its callbacks and state are its peer's
+/// thread's.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RemoteTrack {
     pub(crate) peer: u64,

@@ -60,10 +60,11 @@ pub fn playing_on() -> Option<Option<String>> {
 /// opens no real speaker), the default poll, no watcher, and remote
 /// audio not yet opened anywhere.
 pub fn reset_devices() {
+    crate::media::forget_listeners();
     super::watch::watch_devices(false);
     device_poll_ms(2000);
     fake_devices().add_audio_output("default");
-    super::output::retire_streams();
+    super::output::reset();
     super::with_mixer(|m| m.output = super::Output::None);
     fake_screen();
 }
