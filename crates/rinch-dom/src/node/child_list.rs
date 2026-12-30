@@ -44,6 +44,19 @@ impl<T> ChildList<T> {
 }
 
 impl<T: Copy> ChildList<T> {
+    /// The child at `index`, or `None` past the end: `get(index)` without
+    /// making the slice first, for a loop that reads the list by index
+    /// because it changes the tree around it.
+    #[inline(always)]
+    pub(crate) fn at(&self, index: usize) -> Option<T> {
+        let at = self.start as usize + index;
+        if at < self.end as usize {
+            self.buf.get(at).copied()
+        } else {
+            None
+        }
+    }
+
     /// Add `child` at the end.
     #[inline]
     pub fn push(&mut self, child: T) {

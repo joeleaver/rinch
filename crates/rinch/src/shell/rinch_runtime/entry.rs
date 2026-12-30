@@ -74,8 +74,8 @@ where
 
 /// Assemble the runtime from everything that is **not** the event loop.
 ///
-/// Extracted so this assembly can be unit-tested: [`RinchRuntime::new`] opens
-/// no window, so window props, the native menu and the bundled faces can all be
+/// Extracted so this assembly can be unit-tested: [`RinchRuntime::with_app`]
+/// opens no window, so window props, the native menu and the bundled faces can all be
 /// pinned without a display. Its caller cannot be tested at all — it creates the
 /// winit event loop and then never returns — which is exactly why as little as
 /// possible happens there.
