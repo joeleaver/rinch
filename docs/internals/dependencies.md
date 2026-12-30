@@ -486,12 +486,12 @@ Likewise an IFC's measure is `InlineLayout::measured_width`, not
 
 **Carried since #2080** (floats). rinch-dom depends on `taffy` from
 https://github.com/joeleaver/taffy-fork, pinned by rev
-(`03a01c57757b79149e189ebf5dc37d2a395a4f07`, the head of fork branch `sizing-3944` (item 47), on fork PR joeleaver/taffy-fork#48 (item 46) on branch `rinch-patch`, with fork PRs #43 (item 46), #42 (item 45), #41 (item 44), #40 (item 43), #39 (items 41 and 42), #38 (item 41), #37 (item 40), #36 (item 40's gentest fix), #35 (item 39), #33 (item 38), #31 (item 37), #30 (item 36), #29 (item 35), #27 (item 34), joeleaver/taffy-fork#14 (#2541's two, `a319a29e` and `37899060`), #15 (`99d66827`, #2403 #2395 #2328), #16 (`f85df4be`, #2333), #17 (`4a6a6e73` and `20e46064`, #2392, item 29) and #18 (`1a9fe737`, `f1a3c1a1`, `31be5276`, `b76ecd84` and `4fe4d315`, #2596 #2598, item 30), #19 (`d93e6685`, #2377, item 31), #21 (`bab141f8`, `1553ab1c` and `6e4523b9`, #2700 #1280, item 32) and #22 (`6b6efe5d` and `c1b43f9a`, #2717, item 33) merged): ninety-seven commits on the taffy `v0.14.0` tag (two of them aspect-ratio's, `77ed3108` and `85244a41`, #1561 #1562 #1570 #1571 #2536)
-(item 10 is two of them, item 15 three, item 18 four, item 19 three: two and a comment, `5fd0f954`, #2403; item 47 three). It is a dependency, not a
+(`38e7ce47b785766db01958436836ff68aeb6d428`, the head of fork branch `sizing-3944` (item 47), on fork PR joeleaver/taffy-fork#48 (item 46) on branch `rinch-patch`, with fork PRs #43 (item 46), #42 (item 45), #41 (item 44), #40 (item 43), #39 (items 41 and 42), #38 (item 41), #37 (item 40), #36 (item 40's gentest fix), #35 (item 39), #33 (item 38), #31 (item 37), #30 (item 36), #29 (item 35), #27 (item 34), joeleaver/taffy-fork#14 (#2541's two, `a319a29e` and `37899060`), #15 (`99d66827`, #2403 #2395 #2328), #16 (`f85df4be`, #2333), #17 (`4a6a6e73` and `20e46064`, #2392, item 29) and #18 (`1a9fe737`, `f1a3c1a1`, `31be5276`, `b76ecd84` and `4fe4d315`, #2596 #2598, item 30), #19 (`d93e6685`, #2377, item 31), #21 (`bab141f8`, `1553ab1c` and `6e4523b9`, #2700 #1280, item 32) and #22 (`6b6efe5d` and `c1b43f9a`, #2717, item 33) merged): one hundred commits on the taffy `v0.14.0` tag (two of them aspect-ratio's, `77ed3108` and `85244a41`, #1561 #1562 #1570 #1571 #2536)
+(item 10 is two of them, item 15 three, item 18 four, item 19 three: two and a comment, `5fd0f954`, #2403; item 47 four). It is a dependency, not a
 `[patch.crates-io]` entry, so an app on rinch gets it with nothing to copy, and
 Taffy's types never reach an app (nothing re-exports them). The rev is pinned
 so a push to the fork's branch never changes rinch; moving it is a commit here,
-and a Taffy bump rebases the ninety-nine commits onto the new tag. All are upstream
+and a Taffy bump rebases the one hundred commits onto the new tag. All are upstream
 candidates.
 
 Since stage 4 of `docs/design/taffy-own-storage.md`, rinch-dom builds Taffy
@@ -1376,16 +1376,34 @@ describe `TaffyTree`, which only the test oracle builds now.
      height is not simply their content's: where a row or row gap is a percentage; where `fr` rows
      depend on it (a `max-height` less than the rows, or flex factors that sum to less than 1); where
      the parent gave the grid another height than its content's; and where the height is definite.
-     A `max-height` that only holds the grid's own content is no such height, and the rows overflow
+     A `max-height` that only holds the grid's own content is such a height only where the width of an
+     item, as the columns measure it, depends on its row's height (next point); else the rows overflow
      it: the parent says so by `LayoutInput::known_dimensions_are_definite`, which a grid now reads.
      An absolute box's height is definite if it comes from `height`, insets or its `aspect-ratio`
      (`absolute_height_is_definite`), else its content's.
+   - *Whether an item's width depends on its row's height* (`grid/height_dependence.rs`; found by
+     measuring Chrome). It does where the item, or a box in it, has an `aspect-ratio` or is a picture
+     or the like, and its height comes from the row: stretched, or a percentage or `stretch` height,
+     min height or max height, and so has every box between it and the grid (a plain block's child is
+     not stretched, so a ratio box in one does not count). A width of a fixed length on the way ends
+     it, but not a picture's own. The columns must measure the item (not fixed ones, nor `1fr` ones
+     under an item with a `min-width`), and one of its rows must not be of a fixed length. So a dialog
+     of a stretched 16:9 box over a scrolling body shrinks the body to its `max-height`, and one of a
+     picture at its own height does not. `CoreStyle::child_stretch` says which boxes stretch their
+     children, and `LayoutGridContainer::inline_boxes` which inline boxes a paragraph holds, which are
+     no children of it: rinch answers from its nodes (`ifc::IfcLeaves`).
    - *A flex item measured before its line has a cross size* is stretched to its row's height only
      where the row has one, not to the room around it (`stretched_cross_size`), in which it is not
      measured either (it would miss the cache); and in a column has
      the height it has at its own `min-`, `max-` or `fit-content` width (`content_cross_space`). The
      automatic minimum width of an item with an `aspect-ratio` is its content's, not the one a
      height gives it through the ratio (§4.5), and a row sized by its content holds it.
+     The item's `min-height` and `max-height` hold it too, through the ratio (css-sizing-4 §5.1,
+     `FlexItem::main_limits`): an empty `16/9` item of `min-height: 50px` makes its row 89 wide.
+     The ratio is of the `box-sizing` box, and the item's own `max-width` holds what comes through it.
+   - *A picture's percentage height* no longer takes its height out of its row's minimum, only a
+     percentage width out of its column's (`clamp_content_based_minimum`): in rows sized again under a
+     `max-height`, a `width: 100%; height: 100%` picture keeps the height its width gives it.
    - *`min-*`/`max-*: stretch` on a flex container*: `compute_constants` resolved them to nothing,
      so only a size known beforehand was held by them.
 

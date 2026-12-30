@@ -41,15 +41,34 @@ fn box_of(node: NodeId) -> LayoutBoxId {
     LayoutBoxId::of_view_node(node)
 }
 
+/// What the layout tree does not know of an inline formatting context: which
+/// boxes its lines hold. A closure answers for the floats alone.
+pub(crate) trait LeafFacts {
+    /// Whether `leaf` places the floats right before it.
+    fn places_floats(&self, leaf: NodeId, context: Option<&NodeContext>) -> bool;
+
+    /// The boxes of the atomic inlines on `root`'s lines, if it is an IFC
+    /// root.
+    fn atomic_inlines(&self, _root: LayoutBoxId) -> Vec<NodeId> {
+        Vec::new()
+    }
+}
+
+impl<F: Fn(NodeId, Option<&NodeContext>) -> bool> LeafFacts for F {
+    fn places_floats(&self, leaf: NodeId, context: Option<&NodeContext>) -> bool {
+        self(leaf, context)
+    }
+}
+
 /// Taffy's layout traits over rinch's layout tree, with the measure and
-/// `places_floats` closures of `compute_layout_with_block_measure`.
+/// leaf facts of `compute_layout_with_leaf_facts`.
 pub(super) struct LayoutView<'t, M, P> {
     /// The boxes: shape, contexts and layout state.
     pub(super) boxes: &'t mut LayoutBoxes,
     /// Measures a childless box.
     pub(super) measure: M,
-    /// Whether a childless box places the floats right before it.
-    pub(super) places_floats: P,
+    /// What the lines of a box hold.
+    pub(super) leaf_facts: P,
     /// Whether this compute's measures may be logged (#3313): the root
     /// compute's, whose measure function a text write's check runs again.
     /// A measure of an armed box by any other compute spoils its log.
@@ -72,7 +91,7 @@ where
         &Style,
         Option<&mut BlockContext<'_>>,
     ) -> LayoutOutput,
-    P: Fn(NodeId, Option<&NodeContext>) -> bool,
+    P: LeafFacts,
 {
     #[inline(always)]
     fn state_mut(&mut self, node: NodeId) -> &mut BoxLayoutState {
@@ -246,7 +265,7 @@ where
         &Style,
         Option<&mut BlockContext<'_>>,
     ) -> LayoutOutput,
-    P: Fn(NodeId, Option<&NodeContext>) -> bool,
+    P: LeafFacts,
 {
     type CoreContainerStyle<'a>
         = &'a Style
@@ -338,7 +357,7 @@ where
         &Style,
         Option<&mut BlockContext<'_>>,
     ) -> LayoutOutput,
-    P: Fn(NodeId, Option<&NodeContext>) -> bool,
+    P: LeafFacts,
 {
     type BlockContainerStyle<'a>
         = &'a Style
@@ -364,7 +383,7 @@ where
     /// not at their lines).
     fn leaf_places_preceding_floats(&self, leaf: NodeId) -> bool {
         let b = self.boxes.expect(box_of(leaf));
-        (self.places_floats)(leaf, b.context.as_ref())
+        self.leaf_facts.places_floats(leaf, b.context.as_ref())
     }
 
     /// With the block context handed on to a leaf's measure (the default
@@ -389,7 +408,7 @@ where
         &Style,
         Option<&mut BlockContext<'_>>,
     ) -> LayoutOutput,
-    P: Fn(NodeId, Option<&NodeContext>) -> bool,
+    P: LeafFacts,
 {
     type FlexboxContainerStyle<'a>
         = &'a Style
@@ -420,7 +439,7 @@ where
         &Style,
         Option<&mut BlockContext<'_>>,
     ) -> LayoutOutput,
-    P: Fn(NodeId, Option<&NodeContext>) -> bool,
+    P: LeafFacts,
 {
     type GridContainerStyle<'a>
         = &'a Style
@@ -439,5 +458,14 @@ where
     #[inline(always)]
     fn get_grid_child_style(&self, child: NodeId) -> Self::GridItemStyle<'_> {
         style_of(self.boxes, child)
+    }
+
+    /// The atomic inlines on the lines of an IFC root (the default says it
+    /// has none, so a dialog of a `height: 100%` inline picture would not
+    /// shrink its rows to its `max-height`, #3944).
+    fn inline_boxes(&self, node: NodeId) -> Vec<NodeId> {
+        let mut boxes = self.leaf_facts.atomic_inlines(box_of(node));
+        boxes.retain(|&inline_box| self.boxes.get(box_of(inline_box)).is_some());
+        boxes
     }
 }

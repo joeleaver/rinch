@@ -172,7 +172,8 @@ fn a_min_height_keyword_is_no_minimum_contribution() {
 }
 
 /// The height a grid's content gives it is not one its rows are sized to fit,
-/// even where a `max-height` holds it; a height from outside is. Eight rows of
+/// even where a `max-height` holds it, unless the width of an item depends on
+/// its row's height; a height from outside is. Eight rows of
 /// 40px content with `min` as their minimum, in a grid 200px tall: (parent,
 /// grid, whether Chrome 159's rows overflow it at 40px rather than fit at 25).
 #[test]
@@ -236,6 +237,72 @@ fn rows_fit_a_height_from_outside_the_grid_only() {
                 "{grid} in {parent}, min {min}"
             );
         }
+    }
+
+    // A dialog of `media` over a scrolling body and a 40px footer, 480px at
+    // most: (the body's height, the footer's top). An item whose width
+    // depends on its row's height has the rows sized again in the 480px, so
+    // the body shrinks; any other leaves it at its 700px, out of the dialog.
+    // A picture's row keeps the height its width gives it, 225px.
+    let pixels = std::sync::Arc::<[u8]>::from(vec![255u8; 320 * 180 * 4]);
+    rinch_core::image::register_rgba("picture-3944", 320, 180, pixels).unwrap();
+    for (media, body, footer) in [
+        ("<div style='aspect-ratio:2'></div>", 240.0, 500.0),
+        (
+            "<img src='rinch-image:picture-3944' style='display:block;width:100%;height:100%'>",
+            215.0,
+            500.0,
+        ),
+        (
+            "<div style='display:flex'><div style='aspect-ratio:2;flex:1'></div></div>",
+            240.0,
+            500.0,
+        ),
+        (
+            "<div><div style='aspect-ratio:2;height:100%'></div></div>",
+            240.0,
+            500.0,
+        ),
+        (
+            "<div style='line-height:0'><div style='display:inline-block;aspect-ratio:2;height:100%'>\
+             <div style='width:100px;height:50px'></div></div></div>",
+            390.0,
+            500.0,
+        ),
+        (
+            "<div style='aspect-ratio:2;align-self:start'></div>",
+            700.0,
+            960.0,
+        ),
+        (
+            "<div style='aspect-ratio:2;width:400px'></div>",
+            700.0,
+            960.0,
+        ),
+        (
+            "<div><div style='aspect-ratio:2'></div></div>",
+            700.0,
+            960.0,
+        ),
+        (
+            "<div style='line-height:0'><div style='display:inline-block;aspect-ratio:2'>\
+             <div style='width:100px;height:50px'></div></div></div>",
+            700.0,
+            810.0,
+        ),
+    ] {
+        let d = doc(&format!(
+            "<div style='width:800px;height:600px;display:flex;align-items:center;justify-content:center'>\
+             <div id=t style='display:grid;width:400px;max-height:480px'>{media}\
+             <div id=b style='min-height:0;overflow:auto'><div style='height:700px'></div></div>\
+             <div id=f style='height:40px'></div></div></div>"
+        ));
+        assert_eq!(rect(&d, "t"), (200.0, 60.0, 400.0, 480.0), "{media}");
+        assert_eq!(
+            (rect(&d, "b").3, rect(&d, "f").1),
+            (body, footer),
+            "{media}"
+        );
     }
 }
 
