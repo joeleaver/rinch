@@ -189,6 +189,12 @@ fn a_slow_upload_that_keeps_moving_arrives_whole() {
     }
 }
 
+/// How late an upload that stopped may be given up: before the second silence
+/// is over. On Windows before the third: it has been seen there to take one
+/// more part a second or more after the server stopped reading, which starts
+/// the silence anew.
+const STALLED: Duration = SILENCE.saturating_mul(if cfg!(windows) { 3 } else { 2 });
+
 /// After one silence, not after one for each part that the system took before.
 #[test]
 fn an_upload_that_stops_is_given_up() {
@@ -204,7 +210,7 @@ fn an_upload_that_stops_is_given_up() {
                     if why.contains("could be sent") || why.contains("timed out")),
                 "{address}: {e:?}"
             );
-            assert!(took >= SILENCE && took < SILENCE * 2, "{address}: {took:?}");
+            assert!(took >= SILENCE && took < STALLED, "{address}: {took:?}");
         }
     }
 }

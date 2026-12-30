@@ -475,7 +475,9 @@ const WRITE_AT_ONCE: usize = if cfg!(any(windows, target_os = "linux", target_os
 /// a few looks late.
 ///
 /// On Windows a write waits until all of it is taken, and the connection is of
-/// no use once its limit has passed: it has the whole silence at once.
+/// no use once its limit has passed: it has the whole silence at once. A server
+/// that stops may be given up one silence late there: the system has been seen to
+/// take one more part a second or more after the server stopped reading.
 const LOOKS: u32 = if cfg!(windows) { 1 } else { 20 };
 
 struct OwnStream {
