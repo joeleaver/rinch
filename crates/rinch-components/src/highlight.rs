@@ -35,7 +35,8 @@ pub struct Highlight {
     pub highlight: String,
     /// More substrings to highlight, alongside `highlight`.
     pub highlights: Vec<String>,
-    /// Background color for highlighted parts.
+    /// Background color for highlighted parts: a raw CSS colour, or a theme colour name or
+    /// `"primary"` (its shade 2 in the light scheme, a 25% tint in the dark).
     pub color: String,
     /// Whether to do case-insensitive matching (default `true`, as a browser's
     /// find-in-page is). The comparison is per character, by full Unicode
@@ -135,11 +136,10 @@ impl Component for Highlight {
         // Color style
         if !self.color.is_empty() {
             let c = &self.color;
-            let style = if c.starts_with('#') || c.starts_with("rgb") || c.starts_with("hsl") {
-                format!("--rinch-highlight-color: {}", c)
-            } else {
-                format!("--rinch-highlight-color: var(--rinch-color-{}-2)", c)
-            };
+            let style = format!(
+                "--rinch-highlight-color: {}",
+                crate::color_utils::mark_value(c)
+            );
             container.set_attribute("style", &style);
         }
 

@@ -326,6 +326,7 @@ Blockquote { cite: "— Albert Einstein",
 
 // Mark (highlight)
 Text { "This has " Mark { "marked text" } " inline." }
+Mark { color: "teal", "teal" }  // teal-2 in the light scheme, a 25% teal tint in the dark
 
 // Highlight (search highlighting)
 Highlight { highlight: "quick brown", "The quick brown fox jumps" }

@@ -644,6 +644,13 @@ Every variant's rule reads the component's custom properties
   An unknown Alert name used to fall back to blue; it now reads undefined
   tokens and paints no fill, as Button's does.
 
+**One place names the family** (#3036): a component that turns a `color` name
+into a variable goes through `color_utils`' `color_family`, or `fill_value` /
+`shade_value` built on it, never a `format!("--rinch-color-{c}-…")` of its own.
+`"primary"` has no `--rinch-color-primary-*`: its family is
+`--rinch-primary-color`, and its fill is that variable itself (the theme's
+primary shade, not shade 6).
+
 **Every colour sets every variable** (review of #2960). Custom properties
 inherit, so a variable one colour left unset came from the enclosing
 component: a filled blue Alert inside a yellow one took the yellow's
