@@ -20,6 +20,10 @@
 //! describe (a block it cannot find, a run whose text moved to another block, stored
 //! text the model reads differently) is diffed the old way.
 //!
+//! A block changed at **one** place needs the steps only where the diff finds more than one
+//! answer: `ha ` typed in front of `ha ha` reads the same as ` ha` typed behind it, and the
+//! place written is what every peer's caret goes by (#3965).
+//!
 //! # Cost (#2526)
 //!
 //! The scope folds the transaction's maps into one list of [`Segment`]s when it is
@@ -159,22 +163,20 @@ impl Drop for StepsScope {
 }
 
 /// Hold `mapping`, the steps of the transaction from `before` to `after`, for the
-/// projection of that change. A transaction whose changes are one place in `after`
-/// sets nothing: no block can hold two of its places, and the prefix/suffix diff is
-/// already exact (every keystroke takes this branch).
+/// projection of that change. A keystroke's is one segment, and is only read where the
+/// prefix/suffix diff has more than one answer ([`step_hunks`]).
 ///
-/// Nor does a mapping holding an inverted map ([`StepMap::is_inverted`], one from
-/// `Mapping::invert`): [`map_segments`] reads a map's ranges as its own steps' are
+/// Holds nothing for a mapping that changes nothing, or for one with an inverted map in
+/// it ([`StepMap::is_inverted`], one from `Mapping::invert`): [`map_segments`] reads a map's ranges as its own steps' are
 /// read, so such a change is diffed the usual way. A transaction's own mapping holds
 /// none; `record_local_mapped` is public, and a caller may hand it any mapping.
 pub(crate) fn steps_scope(before: &Node, after: &Node, mapping: &Mapping) -> StepsScope {
     let maps = mapping.maps();
-    let triples: usize = maps.iter().map(|m| m.ranges().len() / 3).sum();
-    if triples < 2 || maps.iter().any(StepMap::is_inverted) {
+    if maps.iter().any(StepMap::is_inverted) {
         return StepsScope(None);
     }
     let segments = compose_all(maps);
-    if segments.len() < 2 {
+    if segments.is_empty() {
         return StepsScope(None);
     }
     let steps = Steps {
@@ -321,16 +323,20 @@ fn index_blocks(doc: &Node) -> Blocks {
 
 /// The changed places of the textblock the model had as `before` and has as `after`
 /// (stored text `o_len` chars, model text `n_len`), when the transaction in scope
-/// changed it at **two or more** places that are each bounded by text no step touched.
-/// `None` — diff it the usual way — when no scope is held, the block is not found in
-/// the scope's documents, or the steps changed it at one place at most.
+/// changed it at **`at_least`** places or more that are each bounded by text no step
+/// touched. `None` — diff it the usual way — when no scope is held, the block is not found
+/// in the scope's documents, or the steps changed it at fewer places.
 pub(crate) fn step_hunks(
     before: &Node,
     after: &Node,
     o_len: usize,
     n_len: usize,
+    at_least: usize,
 ) -> Option<Vec<Hunk>> {
     let steps = STEPS.with(|s| s.borrow().clone())?;
+    if at_least > 1 && steps.segments.len() < 2 {
+        return None;
+    }
     if before.content_size() != o_len || after.content_size() != n_len {
         return None;
     }
@@ -399,7 +405,7 @@ pub(crate) fn step_hunks(
         po = ao + len;
         pn = an + len;
     }
-    (hunks.len() >= 2).then_some(hunks)
+    (hunks.len() >= at_least).then_some(hunks)
 }
 
 #[cfg(test)]

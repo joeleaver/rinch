@@ -183,10 +183,13 @@ fn move_lift(dir: (i32, i32)) {
     let keys = active_keys();
     let len = rest_of(&cfg.node, &keys).0.len();
     let slot = slot.min(len);
-    let (forward, along) = match cfg.axis {
+    // Whether the arrow points toward larger coordinates, and along the list;
+    // `forward`, whether it points along the list's flow.
+    let (positive, along) = match cfg.axis {
         SortAxis::Vertical => (dir.1 > 0, dir.0 == 0),
         SortAxis::Horizontal => (dir.0 > 0, dir.1 == 0),
     };
+    let forward = positive == runs_forward(&cfg);
     let (cfg, slot) = if along && forward && slot < len {
         (cfg, slot + 1)
     } else if along && !forward && slot > 0 {
@@ -194,7 +197,10 @@ fn move_lift(dir: (i32, i32)) {
     } else if let Some(next) = neighbour(&cfg, dir, &keys) {
         let next_len = rest_of(&next.node, &keys).0.len();
         let slot = if along {
-            if forward { 0 } else { next_len }
+            // Entered at the edge the arrow crosses: the next list's start or
+            // end, whichever way it runs.
+            let enters_forward = positive == (next.axis != cfg.axis || runs_forward(&next));
+            if enters_forward { 0 } else { next_len }
         } else {
             slot.min(next_len)
         };

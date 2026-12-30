@@ -180,6 +180,7 @@ impl Default for ComputedStyle {
             word_break: WordBreakValue::default(),
             word_break_break_word: false,
             hyphens_none: false,
+            control: ControlStyle::default(),
             line_break: LineBreakValue::default(),
             text_indent: TextIndentValue::default(),
             text_overflow: TextOverflowValue::default(),

@@ -7,7 +7,7 @@ use super::deep_walk::WalkSnap;
 use super::extents::Reach;
 use super::measure::border_box_in;
 use crate::NodeTree;
-use crate::node::RawNodeId;
+use crate::node::{ChildList, LastRemoved, RawNodeId};
 
 /// One container's kept walk.
 #[derive(Debug, Clone)]
@@ -15,7 +15,7 @@ pub(super) struct DeepEntry {
     pub(super) reach: Reach,
     /// The transformed boxes the walk met, not entered: measured on each
     /// read, where they are drawn ([`border_box_in`]).
-    pub(super) live: Vec<RawNodeId>,
+    pub(super) live: ChildList,
     /// What the walk read of the container itself: whether it is the
     /// containing block of an absolute or a fixed box below it decides
     /// whether that box is its overflow.
@@ -85,6 +85,9 @@ pub(super) struct DeepOverflowState {
     /// ([`Self::forget`]): each lost a child the next check sums them
     /// without.
     lost: Vec<RawNodeId>,
+    /// Where the last transformed box left a walk's list of them
+    /// ([`DeepEntry::live`]), which the next one is looked for from (#3995).
+    last_live: LastRemoved<RawNodeId>,
     /// The current check, counted from 1: what a record's marks belong to
     /// (`deep_record::Rec::epoch`).
     pub(super) epoch: u64,
@@ -98,7 +101,8 @@ pub(super) struct DeepOverflowState {
     /// Boxes measured, walked or brought up to date.
     measured: u64,
     /// Nodes looked at to drop walks and records: by
-    /// [`DeepOverflow::forget_detached`]'s walk, and by every purge.
+    /// [`DeepOverflow::forget_detached`]'s walk, and by each purge of a box
+    /// that moved or a walk to be taken again.
     forget_steps: u64,
 }
 
@@ -127,7 +131,7 @@ impl DeepOverflow {
 
     /// Walk `container_id`'s subtree and record it.
     fn walk(tree: &NodeTree, state: &mut DeepOverflowState, container_id: RawNodeId) {
-        let mut live = Vec::new();
+        let mut live = ChildList::new();
         let DeepOverflowState { recs, epoch, .. } = state;
         let mut walker = Walker {
             tree,
@@ -214,13 +218,23 @@ impl DeepOverflow {
     /// Found by walking the subtree, not by asking each kept walk whether its
     /// container is in it: that climbed from every container on every
     /// removal, so taking out N rows that each held a scroller cost
-    /// O(N² · depth). This costs the subtree's nodes plus the records
-    /// dropped (`testing::deep_overflow_forget_steps` counts both). The walk follows the
-    /// element tree, which holds every scroll container below `root` (an
-    /// anonymous block box never scrolls, `ComputedStyle::for_anonymous_box`),
-    /// and with it each out-of-flow box hoisted past `root` to a host above
-    /// it (`Node::hoisted_out_of_flow_to`), which the box tree under `root`
-    /// does not hold: its records are purged from it.
+    /// O(N² · depth). This costs one look at each node of the subtree
+    /// (`testing::deep_overflow_forget_steps` counts them), and nothing where
+    /// no walk is kept. Each box's record is dropped by its id, not reached
+    /// from the record above it: a box can have a record under one with none
+    /// (a block in a split inline, a box in a `display: contents` wrapper,
+    /// #3044). The walk follows the element tree and the anonymous block
+    /// boxes beside it, which hold every box the box tree has below `root`,
+    /// and also each out-of-flow box hoisted past `root` to a host above it
+    /// (`Node::hoisted_out_of_flow_to`), which the box tree under `root` does
+    /// not. An anonymous box above `root` whose whole run is under it (the
+    /// text of a `display: contents` wrapper) stands for nothing once it is
+    /// gone, and its record goes too. Not where its members are met with
+    /// another run between them, nor where the caller has already taken them
+    /// out of their runs (a move, `replace_node`): that record waits for the
+    /// structural pass, which frees the box and drops it (`forget_freed`).
+    /// Nothing reads it before: the box holds no run, so no walk meets it, and
+    /// the parent it was under is summed again.
     pub(crate) fn forget_detached(&self, tree: &NodeTree, root: RawNodeId) {
         let mut state = self.state.borrow_mut();
         let state = &mut *state;
@@ -228,29 +242,30 @@ impl DeepOverflow {
             // Nothing is kept: the next check drops any records left.
             return;
         }
-        let mut hoisted = Vec::new();
+        // The anonymous box of the last run member met, and how many of its
+        // members have been: a run's members are met one after another.
+        let mut run = (None, 0);
         let mut stack = vec![root];
         while let Some(id) = stack.pop() {
             let Some(node) = tree.get(id) else {
                 continue;
             };
             state.forget_steps += 1;
-            // The walks first: `purge` below then notes no container whose
-            // walk is gone as one that lost a child.
-            if state.entries.contains_key(&id) {
-                state.drop_entry(tree, id);
+            if let Some(b) = node.run_box {
+                let met = if run.0 == Some(b) { run.1 + 1 } else { 1 };
+                run = (Some(b), met);
+                if tree.get(b).is_some_and(|b| b.run_members.len() == met) {
+                    state.forget(b);
+                }
             }
-            if id != root && node.hoisted_out_of_flow_to().is_some() {
-                hoisted.push(id);
-            }
+            // The box's walk and record go before those of the boxes below
+            // it (an anonymous box's before its run's), so `forget` notes as
+            // one that lost a child only a parent that stays. The walk's
+            // records are all below its container, so they go one by one.
+            state.entries.remove(&id);
+            state.forget(id);
             stack.extend_from_slice(&node.children);
-        }
-        state.purge(tree, root);
-        // A hoisted box whose host is under `root` went with it (`purge`
-        // finds no record); one whose host is above it is purged here, and
-        // its host noted as one that lost a child.
-        for id in hoisted {
-            state.purge(tree, id);
+            stack.extend_from_slice(&node.run_boxes);
         }
     }
 
@@ -406,6 +421,12 @@ impl DeepOverflow {
         self.state.borrow().forget_steps
     }
 
+    /// What finding and taking out the transformed boxes that left a walk's
+    /// list of them cost (`testing::child_removal_steps`).
+    pub(crate) fn live_removal_steps(&self) -> u64 {
+        self.state.borrow().last_live.steps
+    }
+
     /// How many walks and records the memo holds
     /// (`testing::deep_overflow_held`).
     pub(crate) fn held(&self) -> (usize, usize) {
@@ -430,15 +451,21 @@ impl DeepOverflowState {
     /// boxes; the record.
     fn drop_rec(&mut self, id: RawNodeId) -> Option<Rec> {
         let rec = self.recs.remove(&id)?;
+        // One right under its container (a top box) is in no such list.
         if rec.snap.transformed
+            && rec.parent != rec.owner
             && let Some(entry) = self.entries.get_mut(&rec.owner)
         {
-            entry.live.retain(|&l| l != id);
+            self.last_live.remove(rec.owner, &mut entry.live, id);
         }
         Some(rec)
     }
 
-    /// Drop the records of box `id` and of every recorded box below it.
+    /// Drop the records of box `id`, met under another parent than it has
+    /// now, and of the boxes below it, down to the first with no record (what
+    /// is recorded under such a one is met again where it is). Nothing, if
+    /// `id` has none; a subtree taken out goes through
+    /// [`DeepOverflow::forget_detached`], which needs no such chain.
     /// `id`'s parent is noted as one that lost a child, and so is a scroll
     /// container below it whose walk's records go (moved with it, its walk is
     /// kept, and its children are recorded again); the other parents below
@@ -462,9 +489,7 @@ impl DeepOverflowState {
             };
             // A kept walk below `id` lost the records of its children: it
             // sums them again. Reached only from a box that moved since it
-            // was met (`deep_mark::Marker::note`): `forget_detached` drops
-            // the walks below its root before it purges, so `entries` no
-            // longer holds this owner there. On a DOM move the insertion
+            // was met (`deep_mark::Marker::note`). On a DOM move the insertion
             // also pushes every node of the moved subtree paint-dirty
             // (`mark_subtree_paint_dirty_ids`), whose climbs reach this walk
             // anyway, so no move test fails without this noting. A box whose

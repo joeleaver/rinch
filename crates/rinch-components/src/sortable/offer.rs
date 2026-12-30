@@ -138,6 +138,7 @@ pub(super) fn offer_slot(cfg: &ListConfig, slot: usize) {
         mark: placed.mark,
         reason: Some(placed.reason),
         horizontal: cfg.axis == SortAxis::Horizontal,
+        reversed: !runs_forward(cfg),
         caret,
     }));
 }
@@ -199,6 +200,9 @@ pub(super) fn draw(offer: &Offer) {
             if offer.horizontal {
                 item.add_class(DROP_ACROSS_CLASS);
             }
+            if offer.reversed {
+                item.add_class(DROP_REVERSED_CLASS);
+            }
             if refused {
                 item.add_class(ITEM_REFUSED_CLASS);
             }
@@ -217,7 +221,10 @@ pub(super) fn draw(offer: &Offer) {
         slot.set_text(reason);
         slot.add_class(REASON_SHOWN_CLASS);
         slot.set_style("display", "block");
-        if matches!(offer.mark, Mark::Before(_)) {
+        // At the top unless the caret is there: a column that runs upward has
+        // "before" at the bottom.
+        let upward = offer.reversed && !offer.horizontal;
+        if matches!(offer.mark, Mark::Before(_)) != upward {
             slot.add_class(REASON_ABOVE_CLASS);
         }
     }
@@ -230,6 +237,7 @@ fn erase(offer: &Offer) {
                 DROP_BEFORE_CLASS,
                 DROP_AFTER_CLASS,
                 DROP_ACROSS_CLASS,
+                DROP_REVERSED_CLASS,
                 ITEM_REFUSED_CLASS,
             ] {
                 item.remove_class(class);

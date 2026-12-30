@@ -644,6 +644,13 @@ Every variant's rule reads the component's custom properties
   An unknown Alert name used to fall back to blue; it now reads undefined
   tokens and paints no fill, as Button's does.
 
+**One place names the family** (#3036): a component that turns a `color` name
+into a variable goes through `color_utils`' `color_family`, or `fill_value` /
+`shade_value` built on it, never a `format!("--rinch-color-{c}-…")` of its own.
+`"primary"` has no `--rinch-color-primary-*`: its family is
+`--rinch-primary-color`, and its fill is that variable itself (the theme's
+primary shade, not shade 6).
+
 **Every colour sets every variable** (review of #2960). Custom properties
 inherit, so a variable one colour left unset came from the enclosing
 component: a filled blue Alert inside a yellow one took the yellow's
@@ -707,7 +714,7 @@ unless the list is on the item's offsetParent chain, so the list must stay
 positioned or otherwise a containing block for absolutes, the set the trait
 doc lists as measured in Chrome 158 and Firefox 160). `bounding_rect` would
 not do: on the web it includes the shift transforms. The flow direction comes
-from the geometry (`flows_forward`, the first two items on one line), so
+from the computed style (`runs_forward`, #3084; `pointer-drag-tooltips.md`), so
 right-to-left and `*-reverse` rows work.
 The rule: the box of the item after the gap, plus its collapse shift, at its
 leading edge; if that falls before every line's start (a gap at a line break
@@ -717,8 +724,8 @@ instead. Every shift is written **along the flow** (`reflow` negates it in a
 backward list, `runs_forward`), so in a right-to-left or reversed row the
 items make room toward the flow's end and none is drawn over the slot (#3065
 review: they were shifted toward larger x there, over it); `slot_at` adds the
-translate as written. The pointer's mapping to a place is still forward-only
-(#3084). The spacing a gap opens by (`carried_extent`, `spacing_beside`) is
+translate as written. The pointer's mapping to a place reads the same
+direction. The spacing a gap opens by (`carried_extent`, `spacing_beside`) is
 measured between the facing edges of the pressed item and a neighbour **on
 its own line**: the next item, else the previous one, else (alone on its
 line) the first two items sharing any line, else 0. Measured against the next

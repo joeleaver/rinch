@@ -89,14 +89,10 @@ impl Component for LoadingOverlay {
         }
         if !self.loader_color.is_empty() {
             let color = &self.loader_color;
-            if color.starts_with('#') || color.starts_with("rgb") || color.starts_with("hsl") {
-                style_parts.push(format!("--rinch-loading-overlay-loader-color: {}", color));
-            } else {
-                style_parts.push(format!(
-                    "--rinch-loading-overlay-loader-color: var(--rinch-color-{}-6)",
-                    color
-                ));
-            }
+            style_parts.push(format!(
+                "--rinch-loading-overlay-loader-color: {}",
+                crate::color_utils::fill_value(color)
+            ));
         }
         if let Some(z) = self.z_index {
             style_parts.push(format!("z-index: {}", z));

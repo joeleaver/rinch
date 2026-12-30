@@ -616,21 +616,41 @@ pub(super) fn same_end(units: &[LineUnit], a: usize, b: usize) -> bool {
 pub(super) fn any_line_split_at_edge(layout: &parley::Layout<Brush>) -> bool {
     use parley::PositionedLayoutItem;
     use parley::layout::BreakReason;
-    let edge = |item: Option<PositionedLayoutItem<'_, Brush>>| matches!(item, Some(PositionedLayoutItem::InlineBox(b)) if is_edge_box(b.id));
-    if !layout.inline_boxes().any(|b| is_edge_box(b.id)) {
-        return false;
-    }
-    // Items are in visual order: on a right-to-left line the logical end is
-    // the first item, so both ends of every line next to a soft wrap are
-    // looked at.
-    let mut prev_soft = false;
-    for line in layout.lines() {
-        let soft = matches!(
+    let soft = |line: &parley::layout::Line<'_, Brush>| {
+        matches!(
             line.break_reason(),
             BreakReason::Regular | BreakReason::Emergency
-        );
-        if (prev_soft || soft) && (edge(line.items().next()) || edge(line.items().last())) {
-            return true;
+        )
+    };
+    if !layout.inline_boxes().any(|b| is_edge_box(b.id)) || !layout.lines().any(|l| soft(&l)) {
+        return false;
+    }
+    // Items are in visual order, and an edge box is on its side of what its
+    // element holds (#3870), so the item a line starts or ends with is found
+    // by its place in the text: a box is before the text at its byte.
+    let place: rustc_hash::FxHashMap<u64, (usize, usize)> = layout
+        .inline_boxes()
+        .enumerate()
+        .map(|(n, b)| (b.id, (b.index, n)))
+        .collect();
+    let mut prev_soft = false;
+    for line in layout.lines() {
+        let soft = soft(&line);
+        if prev_soft || soft {
+            let items = || {
+                line.items().map(|item| match item {
+                    PositionedLayoutItem::GlyphRun(g) => {
+                        ((g.run().text_range().start, usize::MAX), false)
+                    }
+                    PositionedLayoutItem::InlineBox(b) => (
+                        place.get(&b.id).copied().unwrap_or_default(),
+                        is_edge_box(b.id),
+                    ),
+                })
+            };
+            if [items().min(), items().max()].iter().flatten().any(|i| i.1) {
+                return true;
+            }
         }
         prev_soft = soft;
     }

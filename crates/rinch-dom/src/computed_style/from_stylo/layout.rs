@@ -259,7 +259,7 @@ pub(super) fn flex_wrap_from_stylo(
 pub(super) fn flex_basis_from_stylo(basis: &style::values::computed::FlexBasis) -> DimensionValue {
     use style::values::computed::FlexBasis;
     match basis {
-        FlexBasis::Content => DimensionValue::Auto,
+        FlexBasis::Content => DimensionValue::Intrinsic(IntrinsicSize::Content),
         FlexBasis::Size(size) => size_from_stylo("flex-basis", size),
     }
 }

@@ -152,7 +152,7 @@ fn copy_node(src: &RinchDocument, id: u64, dst: &mut RinchDocument) -> Option<No
 fn fresh(src: &RinchDocument) -> Vec<String> {
     let mut doc = new_doc();
     let body = doc.body();
-    let kids: Vec<u64> = src.tree.get(src.tree.body_id).unwrap().children.clone();
+    let kids: Vec<u64> = src.tree.get(src.tree.body_id).unwrap().children.to_vec();
     for c in kids {
         if let Some(n) = copy_node(src, c, &mut doc) {
             doc.append_child(body, n);

@@ -10,12 +10,12 @@
 //! Chrome 159 on a 200px input from 0 to 100: a press 50px in sets 23,
 //! 150px in sets 77, 192px in and beyond sets 100.
 //!
-//! rinch paints no native thumb; the geometry is the one a press and a drag
-//! are measured against, so a page that draws its own slider over a native
-//! range (or none) gets Chrome's values.
+//! This geometry is where `paint::range_control` draws the thumb, and what a
+//! press and a drag are measured against, so a page that draws its own
+//! slider over an `appearance: none` range lines up with it.
 
 use super::step::StepRange;
-use crate::node::{Node, NodeTree};
+use crate::node::{LayoutTree, Node, NodeTree};
 
 /// The side of a range input's thumb, in CSS px (Chrome's default thumb).
 pub const RANGE_THUMB_SIZE: f32 = 16.0;
@@ -63,7 +63,12 @@ pub struct RangeTrack {
 impl RangeTrack {
     /// The track of `node` as layout placed it.
     pub fn of(tree: &NodeTree, node: &Node) -> Self {
-        let (l, t, r, b) = crate::paint::content_box_insets_in(tree, node);
+        Self::laid_out(&tree.taffy, node)
+    }
+
+    /// [`RangeTrack::of`], for a caller that holds only the layout.
+    pub(crate) fn laid_out(taffy: &LayoutTree, node: &Node) -> Self {
+        let (l, t, r, b) = crate::paint::content_box_insets_laid_out(taffy, node);
         Self {
             left: l,
             top: t,

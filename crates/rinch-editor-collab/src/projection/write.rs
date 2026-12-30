@@ -124,16 +124,22 @@ pub(crate) fn reconcile_node(
     // insertion lands in a node that is gone, and its edit is the one thing lost rather
     // than the whole document's projectability.
     //
-    // Stated over the target's *text* rather than its atom-ness because this layer has
-    // no schema to ask (the type name is all the CRDT carries). The cost is that
-    // retyping a block that is *also* empty — an empty paragraph made a heading —
-    // replaces rather than reconciles; there is no text in it to preserve, so all that
-    // is given up is the merge of a peer's concurrent typing into an empty block.
+    // The type name is all the CRDT carries, so what a type holds is asked of the model: a
+    // textblock that stays one is retyped in place however empty it is, or what a peer
+    // types in it meanwhile would go with it (#3968). Where the model does not describe the
+    // node, any empty target of another type counts as an atom.
+    let stays_a_textblock = |current: Option<&str>| {
+        model.is_some_and(|(before, after)| {
+            before.is_textblock() && after.is_textblock() && current == Some(before.type_name())
+        })
+    };
     let retyped_to_empty = match target {
-        NodeData::Block(b) => {
-            b.text.is_empty() && node_type(txn, &node).as_deref() != Some(b.type_name.as_str())
+        NodeData::Block(b) if b.text.is_empty() => {
+            let current = node_type(txn, &node);
+            current.as_deref() != Some(b.type_name.as_str())
+                && !stays_a_textblock(current.as_deref())
         }
-        NodeData::Container { .. } | NodeData::Table(_) => false,
+        _ => false,
     };
     if crdt_kind != target_kind
         || retyped_to_empty
@@ -249,21 +255,26 @@ pub(super) fn reconcile_text(
     }
     // The changed places: each place the transaction's steps changed, when they changed
     // this block at two or more (#1885, `crate::steps`); else the one middle between a
-    // common prefix and suffix.
-    let hunks = match model.and_then(|(before, after)| step_hunks_fitting(before, after, &o, &n)) {
-        Some(hunks) => hunks,
-        None => {
-            let (prefix, suffix) = text_splice_bounds(&o, &old_marks, &n, &target_marks, model);
-            if prefix + suffix < o.len() || prefix + suffix < n.len() {
-                vec![Hunk {
-                    old: prefix..o.len() - suffix,
-                    new: prefix..n.len() - suffix,
-                }]
-            } else {
-                Vec::new()
-            }
-        }
+    // common prefix and suffix, at the place the steps name where it could as well be
+    // further left (#3965).
+    let by_steps = |at_least| {
+        let (before, after) = model?;
+        step_hunks_fitting(before, after, &o, &n, at_least)
     };
+    let hunks = by_steps(2).unwrap_or_else(|| {
+        let (prefix, suffix) = text_splice_bounds(&o, &old_marks, &n, &target_marks, model);
+        let (o_end, n_end) = (o.len() - suffix, n.len() - suffix);
+        if prefix == o_end && prefix == n_end {
+            return Vec::new();
+        }
+        let slides = prefix > 0 && o[o_end - 1] == n[n_end - 1];
+        slides.then(|| by_steps(1)).flatten().unwrap_or_else(|| {
+            vec![Hunk {
+                old: prefix..o_end,
+                new: prefix..n_end,
+            }]
+        })
+    });
     let spliced = !hunks.is_empty();
     // Last to first, so each hunk's old offsets are still the stored text's.
     for hunk in hunks.iter().rev() {
@@ -346,8 +357,14 @@ fn inserts_an_atom(target: &[SpanMark], inserted: &[std::ops::Range<usize>]) -> 
 /// `n`, when the text it leaves between the hunks is the same on both sides, each hunk
 /// trimmed to what it changes. A hunk's chars are compared as text only: an atom's
 /// placeholder in one is never kept, since the step replaced the node it stood for.
-fn step_hunks_fitting(before: &Node, after: &Node, o: &[char], n: &[char]) -> Option<Vec<Hunk>> {
-    let hunks = crate::steps::step_hunks(before, after, o.len(), n.len())?;
+fn step_hunks_fitting(
+    before: &Node,
+    after: &Node,
+    o: &[char],
+    n: &[char],
+    at_least: usize,
+) -> Option<Vec<Hunk>> {
+    let hunks = crate::steps::step_hunks(before, after, o.len(), n.len(), at_least)?;
     let (mut po, mut pn) = (0, 0);
     let mut out = Vec::with_capacity(hunks.len());
     for h in hunks.iter().chain(std::iter::once(&Hunk {

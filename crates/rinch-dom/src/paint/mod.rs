@@ -47,6 +47,7 @@ use phases::Phase;
 pub mod pixel_snap;
 mod position_cache;
 pub mod radii;
+mod range_control;
 pub(crate) mod raster_cache;
 pub use raster_cache::{BUDGET_BYTES as RASTER_CACHE_BUDGET_BYTES, set_whole_rasters};
 mod recomposited;
@@ -105,6 +106,7 @@ pub use text_shadow::{
     text_shadow_scratch_size,
 };
 
+pub(crate) use box_position::content_box_insets_laid_out;
 use box_position::*;
 pub use box_position::{
     compute_absolute_position, compute_absolute_position_and_transform, content_box_insets,
@@ -142,6 +144,7 @@ pub(crate) use ink_outsets::{
 use paint_cull::*;
 pub use paint_cull::{set_dirty_rects, set_dirty_region};
 pub use position_cache::PositionCache;
+pub(crate) use range_control::{grow_by_thumb, range_outsets};
 use recomposited::*;
 use sequence_entry::*;
 use sequence_scopes::*;

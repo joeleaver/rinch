@@ -2,12 +2,13 @@
 //! this machine's (`test_net.rs`). The limits that a server on this machine
 //! shows are in `tests/it/limits_3937.rs`.
 
-use std::net::SocketAddr;
+use std::net::{SocketAddr, ToSocketAddrs};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
 use super::test_net::{
-    answers_left, dialled, name, no_answer_from, public_server, reached_from, stuck_name,
+    answers_left, dialled, dialled_at_port, name, no_answer_from, public_server, reached_from,
+    stuck_name,
 };
 use super::*;
 use crate::{Redirects, fetch_async, fetch_stream};
@@ -256,7 +257,12 @@ fn this_machine_reaches_itself_from_its_own_address() {
     assert_eq!(dial::source_address(&here).unwrap(), here.ip());
 }
 
-/// However an address is written, it is the address that is checked.
+/// However an address is written, it is the address that is checked, and no
+/// spelling of a private one is connected to. Every system reads an address
+/// parsed by `std` and `localhost` the same way, so those are refused. The other
+/// spellings are the system's to read: one may be refused, or not be found
+/// (Windows does not read `127.1`), or be a public address that the system
+/// really reads there (macOS reads `0177.0.0.1` as 177.0.0.1).
 #[test]
 fn no_spelling_of_a_private_address_is_allowed() {
     let server = Server::answering(|_| ok("private"));
@@ -265,15 +271,9 @@ fn no_spelling_of_a_private_address_is_allowed() {
     for host in ["localhost.", "127.0.0.1."] {
         name(&format!("{host}:{port}"), &[&[server.address]]);
     }
-    for host in [
+    let everywhere = [
         "127.0.0.1",
         "127.0.0.1.",
-        "127.1",
-        "2130706433",
-        "0x7f000001",
-        "0x7f.0.0.1",
-        "0177.0.0.1",
-        "0",
         "localhost",
         "localhost.",
         "LOCALHOST",
@@ -287,10 +287,56 @@ fn no_spelling_of_a_private_address_is_allowed() {
         "169.254.169.254",
         "10.0.0.1",
         "user:secret@127.0.0.1",
-    ] {
-        let url = format!("http://{host}:{port}/");
-        assert_eq!(body(public_only(&url)), NOT_ALLOWED, "{host}");
+    ];
+    // With the one public reading a system may have of each.
+    let the_systems = [
+        ("127.1", None),
+        ("2130706433", None),
+        ("0x7f000001", None),
+        ("0x7f.0.0.1", None),
+        ("0177.0.0.1", Some("177.0.0.1")),
+        ("0", None),
+    ];
+    let mut wrong = Vec::new();
+    let mut public_readings = Vec::new();
+    for host in everywhere {
+        let got = body(public_only(&format!("http://{host}:{port}/")));
+        if got != NOT_ALLOWED {
+            wrong.push(format!("{host}: {got:?}"));
+        }
     }
+    for (host, public) in the_systems {
+        let got = body(public_only(&format!("http://{host}:{port}/")));
+        let read: Vec<_> = (host, port)
+            .to_socket_addrs()
+            .map(Iterator::collect)
+            .unwrap_or_default();
+        let public = public
+            .map(|ip| SocketAddr::new(ip.parse().unwrap(), port))
+            .filter(|address| read.contains(address));
+        let right = match (&got, public) {
+            // Passed on to that address, where the tests' network ends it.
+            (Err(HttpError::Network(_)), Some(address)) => {
+                public_readings.push(address);
+                true
+            }
+            (Err(HttpError::Network(_)), None) => read.is_empty(),
+            _ => got == NOT_ALLOWED && public.is_none(),
+        };
+        if !right {
+            wrong.push(format!(
+                "{host}: {got:?}, which the system reads as {read:?}"
+            ));
+        }
+    }
+    // Whatever each request said: nothing else was so much as tried.
+    let tried = dialled_at_port(port);
+    if tried != public_readings {
+        wrong.push(format!(
+            "connected to {tried:?}, not only {public_readings:?}"
+        ));
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     assert_eq!(server.connections(), 0);
 }
 

@@ -31,6 +31,11 @@ pub struct Interaction {
     /// `DomFocus::active_element` answers for it, so an overlay opened from
     /// an editor remembers the editor as its opener.
     pub keyboard_editor: Option<RawNodeId>,
+    /// The id (`data-render-surface`) of the render surface holding the
+    /// keyboard, when one does. Kept as [`Self::keyboard_editor`] is, and like
+    /// an editor it takes no `:focus`. `DomFocus::keyboard_holder` answers its
+    /// element (#3090); `active_element` does not name it.
+    pub keyboard_surface: Option<usize>,
     /// Currently active (mouse-pressed) node ID (for CSS :active).
     pub active_node: Option<RawNodeId>,
     /// The element the primary button is held down on, for the click its
@@ -108,6 +113,7 @@ impl Interaction {
             focused_editable: false,
             focus_visible_forced: None,
             keyboard_editor: None,
+            keyboard_surface: None,
             active_node: None,
             press_target: None,
             tab_start: None,

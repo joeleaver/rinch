@@ -237,7 +237,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 # docs/internals/dependencies.md "Parley Fork". A dependency, not a patch; its
 # workspace's `parlance` is the one `rinch` names too (crates/rinch/Cargo.toml),
 # so the two pins move together.
-parley = { version = "0.12.0", git = "https://github.com/joeleaver/parley-fork", rev = "350b78f6db6d117142b6add5abbac30805f5dc1d", features = ["complex-scripts", "bytemuck"] }
+parley = { version = "0.12.0", git = "https://github.com/joeleaver/parley-fork", rev = "1d49df6892bbe1370999bad233e474925e29cf03", features = ["complex-scripts", "bytemuck"] }
 
 # CSS engine: Stylo 0.22.0 (selectors 0.41.0, servo_arc 0.5.0) from
 # joeleaver/stylo-fork, branch `rinch-patch`, pinned to one commit: upstream's
@@ -253,13 +253,14 @@ servo_arc = { version = "0.5.0", git = "https://github.com/joeleaver/stylo-fork"
 selectors = { version = "0.41.0", git = "https://github.com/joeleaver/stylo-fork", rev = "c3b58809d90405690b014169dbecfd930699be19" }
 
 # CRDT for collaborative editing (rinch-editor-collab, and rinch-editor-view's
-# tests): yrs 0.28.2 from joeleaver/yrs-fork, branch `rinch-patch`, pinned to one
-# commit: upstream's v0.28.2 tag plus the commits listed in
+# tests): yrs 0.28.2 from joeleaver/yrs-fork, branch `sparing-deletes`, pinned to
+# one commit: upstream's v0.28.2 tag plus the commits listed in
 # docs/internals/dependencies.md "yrs Fork" (#3485: deleting and collecting
 # nested shared types without recursing; #3640: nested `Any` values capped at
-# 256 levels when decoded). A dependency, not a patch; both crates name it
+# 256 levels when decoded; #3964: a caller can keep some of an update's
+# deletions from being made). A dependency, not a patch; both crates name it
 # from here, so `Cargo.lock` holds one yrs.
-yrs = { version = "0.28.2", git = "https://github.com/joeleaver/yrs-fork", rev = "6c272c93a8d9349d2037158dcd32b74784b3ffb7" }
+yrs = { version = "0.28.2", git = "https://github.com/joeleaver/yrs-fork", rev = "7f8b7b9eba98958353a10e34130013d01f65b428" }
 
 # Utilities
 thiserror = "1"

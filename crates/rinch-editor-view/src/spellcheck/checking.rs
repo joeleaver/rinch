@@ -91,20 +91,20 @@ impl EditorHandle {
     fn spell_config_changed(&self) {
         if self.spell_peek(|_| ()).is_none() {
             // The web: the app's dictionaries have arrived (or checking was
-            // turned on). The plugin joins the state as it is, history kept;
-            // an editor the user already pressed in or typed into is checked
-            // now.
-            if wanted()
-                && self.install_plugin(Rc::new(SpellcheckPlugin::new()), true, |plugins| {
+            // turned on). The plugin joins the state as it is, history kept.
+            if !wanted()
+                || !self.install_plugin(Rc::new(SpellcheckPlugin::new()), true, |plugins| {
                     plugins.len()
                 })
-                && self.spell_driver(|d| d.interacted) == Some(true)
             {
-                self.spell_user_focus();
+                return;
             }
-            return;
+        } else {
+            self.spell_meta(SpellMeta::Reset);
         }
-        self.spell_meta(SpellMeta::Reset);
+        // An editor the user already pressed in or typed into, whatever there
+        // was to check it with then, is checked now (#3068).
+        self.spell_activate();
         if let Some(session) = self.spell_session() {
             self.spell_check(&session);
         }

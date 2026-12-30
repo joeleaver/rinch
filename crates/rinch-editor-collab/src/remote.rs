@@ -78,8 +78,7 @@ pub fn build_remote_transaction(state: &EditorState, target: &Node) -> Result<Op
 /// Without `ids` it is the one block-level replace of the changed middle.
 ///
 /// `applied` is the CRDT the update was applied to and the selection held in it before, for
-/// a caller that has one. Asking where a held caret is costs a search of the document, so
-/// that is done only where the text alone cannot tell ([`text_tells`]).
+/// a caller that has one.
 ///
 /// Where the selection goes: a **caret** where the held one is now ([`HeldEnds::caret`]),
 /// else where the text rule puts it ([`carried_position`]), else to the text nearest to
@@ -138,7 +137,6 @@ pub(crate) fn build_remote_transaction_with(
         old,
         target,
         diff: &diff,
-        applied,
     };
     let selection = &state.selection;
     let (anchor, head) = (selection.anchor().0, selection.head().0);
@@ -174,7 +172,15 @@ pub(crate) fn build_remote_transaction_with(
         })
         .flatten();
     // A node or a cell selection has no characters to be found by.
-    let caret = is_text.then(|| carried.caret(head)).flatten();
+    let caret = (is_text && range.is_none())
+        .then(|| {
+            let by_text = match carried.is_inside(head) {
+                true => carried.by_text(head),
+                false => Some(tr.mapping().map(head, 1)),
+            };
+            change.held_caret(head, by_text).or(by_text)
+        })
+        .flatten();
     let now = match (range, caret) {
         (Some((anchor, head)), _) => Selection::text(Pos(anchor), Pos(head)),
         (None, Some(at)) => change.near(Pos(at)),
@@ -201,7 +207,6 @@ struct Carried<'a> {
     diff: &'a block_diff::BlockDiff,
     /// One top-level block changed, into one.
     one_for_one: bool,
-    applied: Option<Applied<'a>>,
 }
 
 impl Carried<'_> {
@@ -224,22 +229,6 @@ impl Carried<'_> {
                 self.target.child(block),
                 pos - self.diff.start - 1,
             )
-    }
-
-    /// Where a caret at `head` goes; `None` where the step mapping decides.
-    fn caret(&self, head: usize) -> Option<usize> {
-        if !self.is_inside(head) {
-            return None;
-        }
-        let held = || {
-            let applied = self.applied?;
-            let docs = (self.old, self.target);
-            applied.held?.caret(head, applied.cdoc, docs)
-        };
-        (!self.text_tells(head))
-            .then(held)
-            .flatten()
-            .or_else(|| self.by_text(head))
     }
 }
 

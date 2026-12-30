@@ -54,6 +54,8 @@ fn a_track_arrives_on_a_section_the_answerer_made() {
     });
     let remote = pair.remotes.borrow()[0].clone();
     assert_eq!(remote.kind(), MediaKind::Audio);
+    // Audio that beat the answer must not hand over a track with no id (#3974).
+    assert_eq!(remote.id(), track.id());
     assert_eq!(
         remote.transceiver().and_then(|t| t.mid()),
         made[0].mid(),

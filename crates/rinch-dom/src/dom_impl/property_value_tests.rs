@@ -292,7 +292,7 @@ fn every_property_answers_with_the_value_that_is_used() {
         check(&doc, id, row, n1, n1, Own, "after its transition");
 
         // Keyframes move every property but these.
-        if css.ends_with("-radius") || css == "visibility" {
+        if css.ends_with("-radius") {
             continue;
         }
         let keyframes = format!("@keyframes k {{ from {{ {css}: {from} }} to {{ {css}: {to} }} }}");

@@ -35,7 +35,7 @@ mod auto_scroll;
 mod checkable;
 mod click;
 mod click_listeners;
-mod clipboard;
+pub(crate) mod clipboard;
 mod context_menu;
 mod dblclick;
 mod file_drop;
@@ -78,7 +78,7 @@ use gesture::{
     dispatch_rid, is_new_label_forward, mark_gesture_acted, note_gesture_label_forward,
     note_gesture_ran, rid_in_flight, schedule_gesture_end,
 };
-pub(crate) use keys::{ensure_window_key_capture, offer_popup_and_app_keys};
+pub(crate) use keys::{ensure_window_key_capture, offer_popup_and_app_keys, surface_canvas};
 pub(crate) use press_focus::PRESS_FOCUSABLE_SELECTOR;
 use press_focus::{
     PressFocus, active_in, apply_pending_press_focus, clear_pending_press_focus, defer_press_focus,

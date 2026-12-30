@@ -19,7 +19,7 @@ use super::box_id::{LayoutBoxId, LayoutBoxKind};
 use super::measure_log::MeasureLog;
 use super::results::BoxLayoutState;
 use super::stored_style::{StoredStyle, StyleTable};
-use crate::node::{NodeContext, RawNodeId};
+use crate::node::{ChildList, LastRemoved, NodeContext, RawNodeId};
 use crate::node_slab::slot_of;
 
 /// One box of the layout tree.
@@ -31,7 +31,7 @@ pub(crate) struct LayoutBox {
     /// Its layout parent, [`LayoutBoxId::NONE`] for none.
     pub(crate) parent: LayoutBoxId,
     /// Its layout children, in order.
-    pub(crate) children: Vec<LayoutBoxId>,
+    pub(crate) children: ChildList<LayoutBoxId>,
     /// What it is measured with, if it is measured.
     pub(crate) context: Option<NodeContext>,
     /// Its Taffy style: its base with its overrides (`super::styles`),
@@ -76,6 +76,9 @@ pub(crate) struct LayoutBoxes {
     /// content origin on kept lines (#3956). A node once per write. Emptied
     /// by `build_ifc_layouts`.
     pub(crate) moved_origins: Vec<RawNodeId>,
+    /// Where the last child left a box's list, which the next one is looked
+    /// for from (#3045).
+    pub(crate) last_removed: LastRemoved<LayoutBoxId>,
 }
 
 /// What of `style` places its content: the left and top padding and border.
@@ -266,7 +269,7 @@ impl LayoutBoxes {
             id,
             style: StoredStyle::new(style, &mut self.styles),
             parent: LayoutBoxId::NONE,
-            children: Vec::new(),
+            children: ChildList::new(),
             context,
             layout: BoxLayoutState::new(),
         };
@@ -331,21 +334,23 @@ impl LayoutBoxes {
             }
             self.expect_mut(child).parent = parent;
         }
-        let list = &mut self.expect_mut(parent).children;
-        list.clear();
-        list.extend_from_slice(children);
+        self.expect_mut(parent).children.replace(children);
         self.mark_dirty(parent);
     }
 
-    /// `TaffyTree::remove_child`: `child` leaves `parent`'s list (its first
-    /// place in it) and has no parent; `parent` is dirty.
+    /// `TaffyTree::remove_child`: `child` leaves `parent`'s list and has
+    /// no parent; `parent` is dirty. A child is listed once (`LastRemoved`
+    /// finds one of its places, not always the first).
     #[track_caller]
     pub(crate) fn remove_child(&mut self, parent: LayoutBoxId, child: LayoutBoxId) {
-        let list = &mut self.expect_mut(parent).children;
-        let Some(index) = list.iter().position(|&c| c == child) else {
-            panic!("{child:?} is not a layout child of {parent:?}");
-        };
-        list.remove(index);
+        // Out of the box while `last_removed`, beside it, edits it.
+        let mut list = std::mem::take(&mut self.expect_mut(parent).children);
+        let removed = self.last_removed.remove(parent, &mut list, child);
+        self.expect_mut(parent).children = list;
+        assert!(
+            removed.is_some(),
+            "{child:?} is not a layout child of {parent:?}"
+        );
         self.expect_mut(child).parent = LayoutBoxId::NONE;
         self.mark_dirty(parent);
     }
@@ -364,7 +369,7 @@ impl LayoutBoxes {
             p.children.retain(|&c| c != id);
             self.mark_dirty(parent);
         }
-        for child in children {
+        for &child in &children {
             self.expect_mut(child).parent = LayoutBoxId::NONE;
         }
         let removed = match id.kind() {

@@ -11,7 +11,9 @@
 //!
 //! ## What it checks
 //!
-//! For every struct with an `impl Component for S`, every `pub` field `f` of
+//! For every struct `S` with an impl of a trait whose path ends in `Component`
+//! (`impl Component for S`, `impl rinch_core::Component for S`, #3054),
+//! every `pub` field `f` of
 //! `S` must appear as `self.f` somewhere in an `impl` **of `S`** other than its
 //! `Debug` and `Default` impls. Reading a field only in `Default` is exactly
 //! the trap that hid `TextInput::radius`: `close_on_escape: true` in a `Default`
@@ -40,21 +42,20 @@
 //!   could not;
 //! - a prop reached through a binding rather than `self` (`let me = self; …
 //!   me.radius`) — that reports a false *positive*, which errs safe;
-//! - a `self.field` inside a **comment or a string literal**, which counts as a
-//!   read. Measured; no component does it today.
+//! - a `self.field` inside a **doc comment or a string literal**, which counts
+//!   as a read. Measured; no component does it today.
+//! - a struct or impl a macro expands to, and an impl of `Component` renamed
+//!   by a `use … as`.
 //!
 //! A field read by *any* impl of its own struct counts as read, including one
 //! only a `class_string()` helper touches — which is right, since that helper's
 //! output is what `render` applies.
-//!
-//! One latent hazard in the parser rather than the rule: [`top_level_items`]
-//! ends an item at a column-0 `}` or `;`, so a raw string containing column-0
-//! CSS in a scanned file (any `.rs` under `src/` outside `styles/`, child
-//! module directories included) would corrupt the item ranges. None does
-//! today — the CSS all lives in `src/styles/`, which this scan does not read.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+
+use quote::ToTokens;
+use syn::{Item, ItemImpl, ItemStruct, Type, Visibility};
 
 /// Props that are declared, documented, and still not wired — the debt #474
 /// catalogued, with the sub-cluster each belongs to. Every entry must name a
@@ -78,72 +79,38 @@ use std::path::{Path, PathBuf};
 /// wired for real — the list is empty again.
 const ALLOWLIST: &[(&str, &str)] = &[];
 
-/// One top-level item: the header line that opens it plus its whole text.
-struct Item {
-    header: String,
-    text: String,
-}
-
-/// Split a source file into top-level items.
-///
-/// Ranges come from column-0 headers and column-0 terminators rather than brace
-/// matching, which would be wrong anyway — these render bodies are full of
-/// braces inside string literals and `rsx!` blocks. A terminator is a column-0
-/// `}` (a braced item) or a column-0 line ending in `;` (a `use`, a unit
-/// struct, a `type`, the `];` closing a const array). Statements inside an item
-/// are always indented, this crate being rustfmt-clean — so a column-0 `;`
-/// cannot be one.
-fn top_level_items(src: &str) -> Vec<Item> {
-    let mut items = Vec::new();
-    let mut current: Option<Vec<&str>> = None;
-
-    for line in src.lines() {
-        let starts_at_column_0 = !line.is_empty() && !line.starts_with(char::is_whitespace);
-
-        match current.as_mut() {
-            Some(buf) => buf.push(line),
-            None if starts_at_column_0 => current = Some(vec![line]),
-            None => continue,
-        }
-
-        let trimmed = line.trim_end();
-        if starts_at_column_0 && (trimmed == "}" || trimmed.ends_with(';')) {
-            let lines = current.take().expect("an item is open");
-            let header = lines
-                .iter()
-                .find(|l| {
-                    let t = l.trim_start();
-                    !t.starts_with("//") && !t.starts_with("#[") && !t.is_empty()
-                })
-                .unwrap_or(&"")
-                .to_string();
-            items.push(Item {
-                header,
-                text: lines.join("\n"),
-            });
+/// The items of a source file, those of its inline modules included (a
+/// `#[cfg(test)]` module's are not).
+fn items_of(items: Vec<Item>, out: &mut Vec<Item>) {
+    for item in items {
+        match item {
+            Item::Mod(module) => {
+                let test = module.attrs.iter().any(|a| {
+                    a.path().is_ident("cfg")
+                        && a.parse_args::<syn::Ident>().is_ok_and(|i| i == "test")
+                });
+                if let Some((_, inner)) = module.content.filter(|_| !test) {
+                    items_of(inner, out);
+                }
+            }
+            item => out.push(item),
         }
     }
-
-    items
 }
 
-/// The name a `struct`/`impl` header declares or implements for, i.e. the last
-/// path segment before a `{`, `<`, or `(`.
-fn type_name_after(header: &str, keyword: &str) -> Option<String> {
-    let rest = header.split_once(keyword)?.1.trim_start();
-    let name: String = rest
-        .chars()
-        .take_while(|c| c.is_alphanumeric() || *c == '_')
-        .collect();
-    (!name.is_empty()).then_some(name)
+/// The last segment of the trait an impl implements, however its path is
+/// written. `None` for an inherent impl.
+fn trait_name(item: &ItemImpl) -> Option<String> {
+    let (_, path, _) = item.trait_.as_ref()?;
+    Some(path.segments.last()?.ident.to_string())
 }
 
-/// Is `impl … for <name>` (or `impl <name>`) an impl of `name` whose body may
-/// legitimately read fields for display purposes only?
-fn is_boilerplate_impl(header: &str) -> bool {
-    header.contains("fmt::Debug for")
-        || header.contains(" Debug for")
-        || header.contains("Default for")
+/// The name of the type an impl is for.
+fn self_name(item: &ItemImpl) -> Option<String> {
+    let Type::Path(ty) = item.self_ty.as_ref() else {
+        return None;
+    };
+    Some(ty.path.segments.last()?.ident.to_string())
 }
 
 /// Does `text` mention `self . <field>` as a whole field name?
@@ -182,20 +149,12 @@ fn reads_field(text: &str, field: &str) -> bool {
     false
 }
 
-/// `pub <name>:` field names declared inside a struct item.
-fn pub_fields(item: &Item) -> Vec<String> {
-    item.text
-        .lines()
-        .skip(1)
-        .filter_map(|l| {
-            let t = l.trim_start();
-            let rest = t.strip_prefix("pub ")?;
-            let (name, _) = rest.split_once(':')?;
-            let name = name.trim();
-            name.chars()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
-                .then(|| name.to_string())
-        })
+/// The names of a struct's `pub` fields.
+fn pub_fields(item: &ItemStruct) -> Vec<String> {
+    item.fields
+        .iter()
+        .filter(|f| matches!(f.vis, Visibility::Public(_)))
+        .filter_map(|f| f.ident.as_ref().map(ToString::to_string))
         .collect()
 }
 
@@ -221,8 +180,8 @@ fn rs_files_under(dir: &Path) -> Vec<PathBuf> {
 /// together with everything under `foo/` (its child modules, such as
 /// `color_input/classes.rs`), or a `foo/` directory module on its own
 /// (`stepper/mod.rs` and its children). A component's impls may sit in any
-/// file of its module. `styles/` is not read: the CSS lives there (see the
-/// parser hazard in the module docs), and it declares no component.
+/// file of its module. `styles/` is not read: the CSS lives there, and it
+/// declares no component.
 fn module_sources(src_dir: &Path) -> Vec<Vec<PathBuf>> {
     let mut entries: Vec<_> = std::fs::read_dir(src_dir)
         .expect("the crate has a src/ directory")
@@ -251,6 +210,64 @@ fn module_sources(src_dir: &Path) -> Vec<Vec<PathBuf>> {
     modules
 }
 
+/// Adds to `unread` every `<Struct>::<field>` of a component among one
+/// module's `sources` that no impl of `<Struct>` there reads, and returns how
+/// many component structs it found.
+fn scan_module(sources: &[String], unread: &mut BTreeSet<String>) -> usize {
+    // Each file is parsed on its own; the items of a module and its child
+    // modules are then scanned as one, so a field read in
+    // `color_input/classes.rs` counts as read.
+    let mut items = Vec::new();
+    for src in sources {
+        let file = syn::parse_file(src).expect("a source file that parses");
+        items_of(file.items, &mut items);
+    }
+    let impls: Vec<&ItemImpl> = items
+        .iter()
+        .filter_map(|i| match i {
+            Item::Impl(i) => Some(i),
+            _ => None,
+        })
+        .collect();
+
+    let component_names: BTreeSet<String> = impls
+        .iter()
+        .filter(|i| trait_name(i).as_deref() == Some("Component"))
+        .filter_map(|i| self_name(i))
+        .collect();
+
+    let mut components_seen = 0;
+    for name in &component_names {
+        let Some(decl) = items.iter().find_map(|i| match i {
+            Item::Struct(s) if s.ident == name.as_str() => Some(s),
+            _ => None,
+        }) else {
+            continue;
+        };
+        components_seen += 1;
+
+        // Every impl of this struct that is not Debug/Default. As tokens, so
+        // a macro body (`rsx!`) is read and a plain comment is not.
+        let reading_text: String = impls
+            .iter()
+            .filter(|i| self_name(i).as_deref() == Some(name.as_str()))
+            .filter(|i| !matches!(trait_name(i).as_deref(), Some("Debug" | "Default")))
+            .map(|i| i.to_token_stream().to_string())
+            .collect::<Vec<_>>()
+            .join("\n");
+
+        for field in pub_fields(decl) {
+            if field.starts_with('_') {
+                continue; // an internal channel, not a prop
+            }
+            if !reads_field(&reading_text, &field) {
+                unread.insert(format!("{name}::{field}"));
+            }
+        }
+    }
+    components_seen
+}
+
 /// Every `<Struct>::<field>` in this crate that no impl of `<Struct>` reads.
 fn unread_props() -> BTreeSet<String> {
     let src_dir = rinch_core::test_program::manifest_dir().join("src");
@@ -258,57 +275,11 @@ fn unread_props() -> BTreeSet<String> {
     let mut components_seen = 0usize;
 
     for files in module_sources(&src_dir) {
-        // Each file is split on its own, since an item cannot span two files;
-        // the items of a module and its child modules are then scanned as one,
-        // so a field read in `color_input/classes.rs` counts as read.
-        let items: Vec<Item> = files
+        let sources: Vec<String> = files
             .iter()
-            .flat_map(|path| {
-                let src = std::fs::read_to_string(path).expect("a readable source file");
-                top_level_items(&src)
-            })
+            .map(|path| std::fs::read_to_string(path).expect("a readable source file"))
             .collect();
-
-        // Structs with an `impl Component for S`.
-        let component_names: BTreeSet<String> = items
-            .iter()
-            .filter_map(|i| type_name_after(&i.header, "impl Component for "))
-            .collect();
-
-        for name in &component_names {
-            let Some(decl) = items
-                .iter()
-                .find(|i| type_name_after(&i.header, "struct ").as_deref() == Some(name.as_str()))
-            else {
-                continue;
-            };
-            components_seen += 1;
-
-            // Every impl of this struct that is not Debug/Default.
-            let reading_text: String = items
-                .iter()
-                .filter(|i| i.header.starts_with("impl"))
-                .filter(|i| !is_boilerplate_impl(&i.header))
-                .filter(|i| {
-                    let target = match i.header.split_once(" for ") {
-                        Some((_, tail)) => type_name_after(&format!("for {tail}"), "for "),
-                        None => type_name_after(&i.header, "impl "),
-                    };
-                    target.as_deref() == Some(name.as_str())
-                })
-                .map(|i| i.text.as_str())
-                .collect::<Vec<_>>()
-                .join("\n");
-
-            for field in pub_fields(decl) {
-                if field.starts_with('_') {
-                    continue; // an internal channel, not a prop
-                }
-                if !reads_field(&reading_text, &field) {
-                    unread.insert(format!("{name}::{field}"));
-                }
-            }
-        }
+        components_seen += scan_module(&sources, &mut unread);
     }
 
     // Positive control: the scan found components at all. A parser that matched
@@ -320,6 +291,25 @@ fn unread_props() -> BTreeSet<String> {
     );
 
     unread
+}
+
+/// A dead field is found whichever way the impl names the trait (#3054).
+#[test]
+fn a_component_impl_is_found_by_any_path_to_the_trait() {
+    let source = r#"
+        pub struct Bare { pub read: u8, pub dead: u8 }
+        impl Component for Bare { fn render(&self) { self.read; } }
+        pub struct Pathed { pub dead: u8 }
+        impl rinch_core::Component for Pathed {}
+        mod inner {
+            pub struct Rooted<T> { pub dead: T }
+            impl<T> ::rinch_core::dom::Component for Rooted<T> {}
+        }
+    "#;
+    let mut unread = BTreeSet::new();
+    assert_eq!(scan_module(&[source.to_string()], &mut unread), 3);
+    let unread: Vec<&str> = unread.iter().map(String::as_str).collect();
+    assert_eq!(unread, ["Bare::dead", "Pathed::dead", "Rooted::dead"]);
 }
 
 #[test]

@@ -8,13 +8,14 @@
 
 use super::layer_bounds::{GroupBudget, group_reach, placed_subtree_reach};
 use super::*;
-use crate::node::{ReachApart, SubtreeReach};
 
 /// The boxes with a paint-dirty node (or a removed subtree's parent) under
 /// them, built the first time it is asked: such a box's recorded subtree
 /// reach describes its old subtree only (#2222).
 pub(super) struct DirtyAncestors<'a> {
     tree: &'a NodeTree,
+    // The paint-dirty nodes themselves, sorted.
+    dirty: std::cell::OnceCell<Vec<RawNodeId>>,
     // Sorted, for a binary search: a reflow's moved rows share a parent, so
     // the list is a handful of ids however many rows moved, and hashing each
     // row was most of what the check cost.
@@ -25,6 +26,7 @@ impl<'a> DirtyAncestors<'a> {
     pub(super) fn new(tree: &'a NodeTree) -> Self {
         Self {
             tree,
+            dirty: std::cell::OnceCell::new(),
             ids: std::cell::OnceCell::new(),
         }
     }
@@ -37,28 +39,23 @@ impl<'a> DirtyAncestors<'a> {
             .is_ok()
     }
 
+    /// Whether neither `id` nor anything under it changed since the last
+    /// paint: what that recorded of its subtree still stands. Every push to
+    /// the paint-dirty list unsettles it, whatever it was for.
+    pub(super) fn untouched(&self, id: RawNodeId) -> bool {
+        self.dirty
+            .get_or_init(|| {
+                let mut dirty = self.tree.damage.paint_dirty_nodes.clone();
+                dirty.sort_unstable();
+                dirty
+            })
+            .binary_search(&id)
+            .is_err()
+            && !self.contains(id)
+    }
+
     fn collect(&self) -> Vec<RawNodeId> {
-        let tree = self.tree;
-        let mut above = Vec::new();
-        let mut last = None;
-        let starts = tree
-            .damage
-            .paint_dirty_nodes
-            .iter()
-            .map(|&d| tree.get(d).and_then(|n| n.parent))
-            .chain(tree.damage.bar_check_parents.iter().map(|&p| Some(p)));
-        for start in starts {
-            // A sibling of the last one: its chain is in already.
-            if start.is_none() || start == last {
-                continue;
-            }
-            last = start;
-            let mut cur = start;
-            while let Some(a) = cur {
-                above.push(a);
-                cur = tree.get(a).and_then(|n| n.parent);
-            }
-        }
+        let mut above = self.tree.boxes_over(&self.tree.damage.paint_dirty_nodes);
         above.sort_unstable();
         above.dedup();
         above
@@ -99,8 +96,7 @@ pub(super) fn measure_group(
     let filtered =
         painted.is_some_and(|p| p.filter_reach > 0.0) || node.computed_style.has_raster_filter();
     if let Some(p) = painted
-        && let Some(SubtreeReach::Within { rect, snap_gain }) = p.subtree_reach
-        && p.reach_apart == ReachApart::Nothing
+        && let Some((rect, snap_gain)) = node.whole_kept_reach()
         && contained == contains
         && !clip_changed
         && !filtered
@@ -116,6 +112,7 @@ pub(super) fn measure_group(
     }
     let reach = group_reach(
         tree,
+        dirty,
         node_id,
         scale,
         (ax, ay),
@@ -204,7 +201,7 @@ pub(super) fn add_groups(
 /// button, an icon) is such a box, and has a rect and a subtree of its own.
 pub(super) fn boxes_in_inline(tree: &NodeTree, node: &Node) -> Vec<RawNodeId> {
     let mut boxes = Vec::new();
-    let mut stack = node.children.clone();
+    let mut stack = node.children.to_vec();
     while let Some(id) = stack.pop() {
         let Some(child) = tree.get_live(id) else {
             continue;

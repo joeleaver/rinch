@@ -54,6 +54,25 @@ impl Change<'_> {
         (in_order && one_cell && !self.reaches_into(&was, &is)).then_some(now)
     }
 
+    /// Where the held caret, or the head of a held range, is by the ids of the CRDT
+    /// ([`HeldEnds::caret`]). It was at `head`, and the text puts it at `paired`.
+    pub(super) fn held_caret(&self, head: usize, paired: Option<usize>) -> Option<usize> {
+        let applied = self.applied?;
+        let held = applied.held?;
+        // An update that adds and removes no top-level block leaves those it does not touch
+        // the very same nodes (`CollabDoc::read_changed`).
+        let index = self.old.resolve(Pos(head)).ok()?.index(0);
+        let (was, is) = (self.old.content(), self.target.content());
+        if paired.is_some()
+            && let Some((was, is)) = was.maybe_child(index).zip(is.maybe_child(index))
+            && was.same_ref(is)
+        {
+            return paired;
+        }
+        let docs = (self.old, self.target);
+        held.caret((head, paired), applied.cdoc, docs)
+    }
+
     /// Both ends, each in a top-level block the update left alone, or beside its character.
     fn ends(&self, applied: Applied, anchor: usize, head: usize) -> Option<(usize, usize)> {
         let held = applied.held?;
@@ -101,19 +120,24 @@ impl Change<'_> {
     }
 
     /// What becomes of `selection` when no position moves (nothing changed by value, or
-    /// only attributes of atoms did): `None` if it stands as it is.
+    /// only attributes of atoms did): `None` if it stands as it is. A caret can move all the
+    /// same: with one of two equal words deleted and written again on its other side.
     ///
     /// A selected **node** always does, also one with another attribute now: the user chose
     /// that object, whatever it says, and its node view stays in use.
     pub(super) fn where_nothing_moves(&self, selection: &Selection) -> Option<Selection> {
         let (anchor, head) = (selection.anchor().0, selection.head().0);
+        let caret = || self.held_caret(head, Some(head)).unwrap_or(head);
         match selection {
             Selection::Text(_) if anchor != head => match self.range(anchor, head, Some) {
                 Some(now) if now == (anchor, head) => None,
                 Some((anchor, head)) => Some(Selection::text(Pos(anchor), Pos(head))),
-                None => Some(Selection::cursor(Pos(head))),
+                None => Some(Selection::cursor(Pos(caret()))),
             },
-            Selection::Text(_) | Selection::Node(_) => None,
+            Selection::Text(_) => Some(caret())
+                .filter(|now| *now != head)
+                .map(|now| Selection::cursor(Pos(now))),
+            Selection::Node(_) => None,
             Selection::Cell(_) => {
                 // Any cell of the table may be among the selected ones.
                 let row = self.old.resolve(Pos(head)).ok()?;

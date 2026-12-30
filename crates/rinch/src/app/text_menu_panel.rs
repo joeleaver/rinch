@@ -1,6 +1,6 @@
 //! The text context menu's DOM panel: built once per app and kept, opened at
-//! a point with the rows' states at that moment, the spelling rows shown above
-//! the edit rows, and hidden again on close.
+//! a point with the rows' states at that moment, and hidden again on close.
+//! What the panel is made of is `crate::text_menu`, shared with rinch-web.
 
 use super::text_context_menu::*;
 use super::*;
@@ -44,44 +44,31 @@ impl RinchApp {
             self.text_menu_css_injected = true;
         }
         if self.text_menu_panel.is_none() {
-            self.text_menu_panel = Some(Self::build_text_menu_panel(&mut doc.borrow_mut()));
+            self.text_menu_panel = {
+                let mut d = doc.borrow_mut();
+                let body = d.body();
+                Some(TextMenuPanel::build(
+                    &mut *d,
+                    body,
+                    cfg!(target_os = "macos"),
+                ))
+            };
         }
-        let (panel_id, rows) = {
-            let p = self.text_menu_panel.as_ref().expect("built above");
-            (p.panel_id, p.rows.clone())
-        };
-        let panel = NodeId(panel_id);
-
-        let mut d = doc.borrow_mut();
-        d.set_style(panel, "left", &format!("{x}px"));
-        d.set_style(panel, "top", &format!("{y}px"));
-        let mut items = Vec::with_capacity(rows.len());
         // The spelling rows first (#2862), when the selection is a
         // misspelled word; hidden again when it is not.
         let spell_request = state
             .spelling
             .as_ref()
             .and_then(|_| self.text_spell.as_ref().map(|t| t.request));
-        if let Some(p) = self.text_menu_panel.as_mut() {
-            Self::show_spell_rows(&mut d, p, state.spelling.as_ref(), &mut items);
-        }
-        for (action, node_id) in rows {
-            let enabled = action.enabled_in(&state);
-            let row = NodeId(node_id);
-            if enabled {
-                d.remove_attribute(row, "data-disabled");
-            } else {
-                d.set_attribute(row, "data-disabled", "");
-            }
-            d.remove_attribute(row, "data-highlighted");
-            items.push(TextMenuRow {
-                action,
-                node_id,
-                enabled,
-            });
-        }
-        d.set_style(panel, "display", "block");
-        drop(d);
+        let p = self.text_menu_panel.as_mut().expect("built above");
+        let panel_id = p.panel_id;
+        let panel = NodeId(panel_id);
+        let items = p.show(
+            &mut *doc.borrow_mut(),
+            (x, y),
+            |action| state.allows(action),
+            state.spelling.as_ref(),
+        );
 
         self.open_text_menu = Some(OpenTextMenu {
             target,
@@ -120,8 +107,7 @@ impl RinchApp {
                 .map(|n| (n.layout.width, n.layout.height))
         };
         if let Some((w, h)) = placed {
-            let left = if x + w > vp_w { (vp_w - w).max(0.0) } else { x };
-            let top = if y + h > vp_h { (vp_h - h).max(0.0) } else { y };
+            let (left, top) = keep_inside((x, y), (w, h), (vp_w, vp_h));
             if left != x || top != y {
                 let mut d = doc.borrow_mut();
                 d.set_style(panel, "left", &format!("{left}px"));
@@ -149,230 +135,4 @@ impl RinchApp {
         }
         self.scene_dirty = true;
     }
-
-    /// Build the panel once: rows with their labels and chord hints, hidden
-    /// until the first open shows it.
-    pub(super) fn build_text_menu_panel(d: &mut RinchDocument) -> TextMenuPanel {
-        let chord_prefix = if cfg!(target_os = "macos") {
-            "\u{2318}"
-        } else {
-            "Ctrl+"
-        };
-        let body = d.body();
-        let panel = d.create_element("div");
-        d.set_attribute(panel, "class", "rinch-tcm-panel");
-        d.set_style(panel, "display", "none");
-        let mut rows = Vec::with_capacity(TextEditAction::ALL.len());
-        for (i, action) in TextEditAction::ALL.into_iter().enumerate() {
-            if action == TextEditAction::SelectAll {
-                let sep = d.create_element("div");
-                d.set_attribute(sep, "class", "rinch-tcm-sep");
-                let line = d.create_element("div");
-                d.set_attribute(line, "class", "rinch-tcm-sep-line");
-                d.append_child(sep, line);
-                d.append_child(panel, sep);
-            }
-            let row = d.create_element("div");
-            d.set_attribute(row, "class", "rinch-tcm-item");
-            d.set_attribute(row, "data-tcm-item", &i.to_string());
-            let label = d.create_element("span");
-            d.set_attribute(label, "class", "rinch-tcm-label");
-            let label_text = d.create_text(action.label());
-            d.append_child(label, label_text);
-            d.append_child(row, label);
-            let hint = d.create_element("span");
-            d.set_attribute(hint, "class", "rinch-tcm-hint");
-            let hint_text = d.create_text(&format!("{chord_prefix}{}", action.chord_letter()));
-            d.append_child(hint, hint_text);
-            d.append_child(row, hint);
-            d.append_child(panel, row);
-            rows.push((action, row.0));
-        }
-        d.append_child(body, panel);
-        TextMenuPanel {
-            panel_id: panel.0,
-            rows,
-            spell: None,
-        }
-    }
-
-    /// One plain row, `label` in a `rinch-tcm-label`, hidden.
-    pub(super) fn build_spell_row(
-        d: &mut RinchDocument,
-        class: &str,
-        label: &str,
-    ) -> (NodeId, NodeId) {
-        let row = d.create_element("div");
-        d.set_attribute(row, "class", class);
-        d.set_style(row, "display", "none");
-        let span = d.create_element("span");
-        d.set_attribute(span, "class", "rinch-tcm-label");
-        let text = d.create_text(label);
-        d.append_child(span, text);
-        d.append_child(row, span);
-        (row, text)
-    }
-
-    pub(super) fn build_spell_sep(d: &mut RinchDocument) -> NodeId {
-        let sep = d.create_element("div");
-        d.set_attribute(sep, "class", "rinch-tcm-sep");
-        d.set_style(sep, "display", "none");
-        let line = d.create_element("div");
-        d.set_attribute(line, "class", "rinch-tcm-sep-line");
-        d.append_child(sep, line);
-        sep
-    }
-
-    /// Show the spelling rows for `spelling` (or hide them for `None`), adding
-    /// the enabled ones to `items` in menu order. Built at the first word
-    /// that needs them; a suggestion row is added when a list is longer than
-    /// any before it, and kept.
-    pub(super) fn show_spell_rows(
-        d: &mut RinchDocument,
-        panel: &mut TextMenuPanel,
-        spelling: Option<&TextSpelling>,
-        items: &mut Vec<TextMenuRow>,
-    ) {
-        let Some(spelling) = spelling else {
-            if let Some(rows) = panel.spell.as_mut().filter(|r| r.shown) {
-                let all = rows.suggestions.iter().map(|&(row, _)| row).chain([
-                    rows.none_row,
-                    rows.sep_top,
-                    rows.add_row,
-                    rows.sep_bottom,
-                ]);
-                for id in all {
-                    d.set_style(NodeId(id), "display", "none");
-                }
-                rows.shown = false;
-            }
-            return;
-        };
-        let pid = NodeId(panel.panel_id);
-        let first_edit = NodeId(panel.rows[0].1);
-        let rows = panel.spell.get_or_insert_with(|| {
-            let (none_row, _) = Self::build_spell_row(
-                d,
-                "rinch-tcm-item rinch-tcm-no-suggestions",
-                NO_SUGGESTIONS_LABEL,
-            );
-            d.set_attribute(none_row, "data-disabled", "");
-            let sep_top = Self::build_spell_sep(d);
-            let (add_row, _) = Self::build_spell_row(
-                d,
-                "rinch-tcm-item rinch-tcm-add-to-dictionary",
-                ADD_TO_DICTIONARY_LABEL,
-            );
-            d.set_attribute(add_row, "data-tcm-item", "add");
-            let sep_bottom = Self::build_spell_sep(d);
-            for id in [none_row, sep_top, add_row, sep_bottom] {
-                d.insert_before(pid, id, first_edit);
-            }
-            SpellRows {
-                suggestions: Vec::new(),
-                none_row: none_row.0,
-                sep_top: sep_top.0,
-                add_row: add_row.0,
-                sep_bottom: sep_bottom.0,
-                shown: false,
-            }
-        });
-        while rows.suggestions.len() < spelling.suggestions.len() {
-            let (row, text) = Self::build_spell_row(d, "rinch-tcm-item rinch-tcm-suggestion", "");
-            d.set_attribute(row, "data-tcm-item", "suggestion");
-            d.insert_before(pid, row, NodeId(rows.none_row));
-            rows.suggestions.push((row.0, text.0));
-        }
-        let show = |d: &mut RinchDocument, id: u64, on: bool, display: &str| {
-            d.set_style(NodeId(id), "display", if on { display } else { "none" });
-        };
-        for (i, &(row, text)) in rows.suggestions.iter().enumerate() {
-            match spelling.suggestions.get(i) {
-                Some(word) => {
-                    d.set_text_content(NodeId(text), word);
-                    d.remove_attribute(NodeId(row), "data-highlighted");
-                    show(d, row, true, "flex");
-                    items.push(TextMenuRow {
-                        action: TextEditAction::Suggestion(i),
-                        node_id: row,
-                        enabled: true,
-                    });
-                }
-                None => show(d, row, false, "flex"),
-            }
-        }
-        let none = spelling.suggestions.is_empty()
-            && !spelling.suggestions_pending
-            && spelling.show_no_suggestions;
-        show(d, rows.none_row, none, "flex");
-        let above = none || !spelling.suggestions.is_empty();
-        let add = spelling.can_add_to_dictionary;
-        show(d, rows.sep_top, above && add, "block");
-        show(d, rows.add_row, add, "flex");
-        if add {
-            d.remove_attribute(NodeId(rows.add_row), "data-highlighted");
-            items.push(TextMenuRow {
-                action: TextEditAction::AddToDictionary,
-                node_id: rows.add_row,
-                enabled: true,
-            });
-        }
-        show(d, rows.sep_bottom, above || add, "block");
-        rows.shown = true;
-    }
 }
-
-/// Menu stylesheet, injected once. Theme variables with light fallbacks, like
-/// the `<select>` popup's, so it looks right with or without the theme feature
-/// and follows the palette when there is one.
-const TEXT_CONTEXT_MENU_CSS: &str = r#"
-.rinch-tcm-panel {
-    position: fixed;
-    z-index: 9999;
-    box-sizing: border-box;
-    /* Explicit (the `<select>` popup sizes itself the same way): a `width:
-       auto` fixed block shrinks to fit its rows since #893, and the fixed
-       width is kept so the panel does not change size. */
-    width: 200px;
-    padding: 4px;
-    background: var(--rinch-color-body, #ffffff);
-    border: 1px solid var(--rinch-color-gray-3, #dee2e6);
-    border-radius: 6px;
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.15);
-}
-.rinch-tcm-item {
-    display: flex;
-    justify-content: space-between;
-    gap: 24px;
-    padding: 6px 10px;
-    border-radius: 4px;
-    font-size: 14px;
-    line-height: 1.4;
-    color: var(--rinch-color-text, #212529);
-    white-space: nowrap;
-    cursor: default;
-}
-.rinch-tcm-hint {
-    color: var(--rinch-color-dimmed, #868e96);
-}
-.rinch-tcm-item[data-highlighted] {
-    background: var(--rinch-primary-color, #228be6);
-    color: #ffffff;
-}
-.rinch-tcm-item[data-highlighted] .rinch-tcm-hint {
-    color: #ffffff;
-}
-.rinch-tcm-item[data-disabled] {
-    color: var(--rinch-color-gray-5, #adb5bd);
-}
-.rinch-tcm-item[data-disabled] .rinch-tcm-hint {
-    color: var(--rinch-color-gray-5, #adb5bd);
-}
-.rinch-tcm-sep {
-    padding: 4px 0;
-}
-.rinch-tcm-sep-line {
-    height: 1px;
-    background: var(--rinch-color-gray-3, #dee2e6);
-}
-"#;

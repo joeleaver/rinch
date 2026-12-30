@@ -149,6 +149,12 @@ impl CollabSession {
 
     fn record_local_inner(&mut self, schema: &Schema, before: &Node, after: &Node) -> Result<()> {
         self.guard()?;
+        self.adopt_merged(schema, before)?;
+        self.project_local(schema, before, after)?;
+        self.wrote()
+    }
+
+    fn project_local(&mut self, schema: &Schema, before: &Node, after: &Node) -> Result<()> {
         let was_matching = self.model_matches_crdt();
         let cached = atom_cache::lookup(self.uid, self.touch(), before);
         // Whether `before` is what the CRDT reads as now (`atom_cache::synced`): then
@@ -262,7 +268,6 @@ impl CollabSession {
             Ok(()) => {
                 self.stalled = None;
                 self.model_ahead = false;
-                self.cdoc.model_was_read();
                 self.settle_rebased_atoms(schema, before, after, before_ids, base_ids)
             }
             Err(e) => {

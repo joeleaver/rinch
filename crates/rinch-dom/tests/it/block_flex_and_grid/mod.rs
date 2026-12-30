@@ -27,6 +27,7 @@ mod grid_contents_and_min_size_2138_2139_tests;
 #[cfg(feature = "software-renderer")]
 mod grid_flex_text_items_2443_2411_tests;
 mod grid_named_lines_2704_tests;
+mod grid_track_sizing_3944_tests;
 mod intrinsic_sizing_twin_tests;
 mod justify_items_1511_tests;
 mod layout_tests;

@@ -124,6 +124,13 @@ impl DomTree for RinchDocument {
         if !self.tree.nodes.contains(parent.0) || !self.tree.nodes.contains(child.0) {
             return;
         }
+        // Nor does another node's child go: a browser's `removeChild` throws
+        // `NotFoundError` and changes nothing. Its parent forgotten here while
+        // that node still listed it, the next insertion listed it twice
+        // (#3995).
+        if self.tree.nodes[child.0].parent != Some(parent.0) {
+            return;
+        }
         // Anything this can move invalidates the hit tester's memo.
         self.tree.hit_cache.invalidate();
         let p = parent.0;
@@ -311,15 +318,15 @@ impl DomTree for RinchDocument {
                 // of #1737).
                 self.note_select_content_changed(old_parent);
             }
-            // While `old` is still in the list: the `:has()` anchors it can
-            // be completing (`relative_invalidation.rs`).
-            self.note_relative_removal(old.0);
             // Replace old with new in parent's children
             let at = self.tree.nodes[parent_id]
                 .children
                 .iter()
                 .position(|&x| x == old.0);
             if let Some(pos) = at {
+                // While `old` is still in the list: the `:has()` anchors it
+                // can be completing (`relative_invalidation.rs`).
+                self.note_relative_removal(old.0, pos);
                 self.tree.nodes[parent_id].children[pos] = new.0;
                 self.tree.note_a11y_children(parent_id);
                 // Sync taffy: remove old's contribution (for a spliced

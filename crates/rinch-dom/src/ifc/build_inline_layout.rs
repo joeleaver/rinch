@@ -421,10 +421,12 @@ impl RinchDocument {
             .iter()
             .map(|&(start, end, _)| start..end)
             .collect();
+        let inline_edges = ifc_text.inline_edges();
         let (text_layout, text_content) = loop {
             let mut builder = layout_cx.tree_builder(font_cx, scale, true, &root_text_style);
             builder.set_line_break_override(Some(CHROME_LINE_BREAKS));
             builder.set_reopened_bidi_controls(&reopened_controls);
+            builder.set_inline_edges(&inline_edges);
             // A block's paragraph runs in the block's `direction` whatever
             // its text (parley 0.12 takes a base direction): an rtl one's
             // trailing spaces are at its visual left, inside the box (Chrome

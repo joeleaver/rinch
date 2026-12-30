@@ -5,14 +5,15 @@ use std::sync::{Arc, Mutex};
 
 use yrs::updates::decoder::Decode;
 use yrs::{
-    Any, Array, ClientID, Doc, Map, OffsetKind, Options, Origin, Out, ReadTxn, StateVector,
-    Transact, Update,
+    Any, Array, ClientID, Doc, IdSet, Map, OffsetKind, Options, Origin, Out, ReadTxn, StateVector,
+    Transact, TransactionMut, Update,
 };
 
 use rinch_editor_core::{Fragment, Node, Schema};
 
 use crate::atoms::{ATOMS, OverlayCache, invalidate, overlay_scope};
 use crate::error::{CollabError, Result};
+use crate::sync::{Missing, Spared};
 use crate::table::{lock_oversized, placeholder_reads};
 
 use super::*;
@@ -111,7 +112,6 @@ impl CollabDoc {
         }
 
         let (ydoc, outbox, overlay, epoch) = CollabDoc::blank(client_id);
-        let clocks_seen = StateVector::default();
         // Both roots are resolved before the write transaction opens: resolving one takes
         // exclusive store access and panics if a transaction is already live.
         let content = ydoc.get_or_insert_array(CONTENT);
@@ -129,22 +129,44 @@ impl CollabDoc {
                 insert_node(&mut txn, &content, i as u32, node)?;
             }
         }
-        Ok(CollabDoc {
-            doc: ydoc,
+        // A projection of a model holds no void container: the model cannot. Nor a table
+        // too large to read: the model's own tables are bounded the same way on write.
+        let blank = (ydoc, outbox, overlay, epoch);
+        Ok(CollabDoc::with(blank, content, (false, Vec::new())))
+    }
+
+    /// The document of `blank`, whose root is `content`, with whether that holds a void
+    /// container and which tables too large to read.
+    fn with(
+        (doc, outbox, overlay, epoch): Blank,
+        content: ArrayRef,
+        (top_void, oversized): (bool, Vec<crate::table::OversizedTable>),
+    ) -> CollabDoc {
+        CollabDoc {
+            doc,
             content,
             outbox,
-            // A projection of a model holds no void container: the model cannot.
-            top_void: false,
-            // Nor a table too large to read: the model's own tables are bounded the
-            // same way on write.
-            oversized: Mutex::new(Vec::new()),
+            top_void,
+            oversized: Mutex::new(oversized),
             overlay,
             epoch,
             uid: crate::atom_cache::next_uid(),
             last_apply: None,
             touched_atoms: true,
-            clocks_seen,
-        })
+            clocks_seen: StateVector::default(),
+        }
+    }
+
+    /// Another document with all this one has, what [waits](Self::waits) in it included, to
+    /// try an update on. Nothing may be written to it: it has a client id of its own, which
+    /// is no peer's.
+    pub(crate) fn fork(&self) -> Result<CollabDoc> {
+        let blank = CollabDoc::blank(None);
+        let content = blank.0.get_or_insert_array(CONTENT);
+        let mut fork = CollabDoc::with(blank, content, (false, Vec::new()));
+        fork.apply_update(&self.save())?;
+        fork.clocks_seen.merge(self.clocks_seen.clone());
+        Ok(fork)
     }
 
     /// Load a projection from a peer's saved CRDT bytes (see [`CollabDoc::save`]).
@@ -184,12 +206,38 @@ impl CollabDoc {
         bytes: &[u8],
         client_id: Option<ClientID>,
     ) -> Result<CollabDoc> {
+        CollabDoc::load_choosing(bytes, client_id, |_, _| ())
+    }
+
+    /// [`CollabDoc::load_with_client_id`] of bytes that can have something parked: without
+    /// the deletions that wait for it ([`Spared`]), which come with the answer.
+    pub(crate) fn load_sparing(
+        bytes: &[u8],
+        client_id: Option<ClientID>,
+    ) -> Result<(CollabDoc, Spared)> {
+        // What is parked is not known here, so any of it could be.
+        let missing = Missing {
+            replaces: |_, _| false,
+            atom_marks: true,
+        };
+        let mut spared = Spared::default();
+        let cdoc = CollabDoc::load_choosing(bytes, client_id, |txn, deletes| {
+            spared = Spared::take_from(txn, deletes, &missing);
+        })?;
+        Ok((cdoc, spared))
+    }
+
+    fn load_choosing(
+        bytes: &[u8],
+        client_id: Option<ClientID>,
+        choose: impl FnOnce(&TransactionMut, &mut IdSet),
+    ) -> Result<CollabDoc> {
         let update = Update::decode_v1(bytes)?;
         let clocks_seen = crate::sync::clocks_inserted(&update);
         let (ydoc, outbox, overlay, epoch) = CollabDoc::blank(client_id);
         {
             let mut txn = ydoc.transact_mut_with(Origin::from(ENGINE_APPLY_ORIGIN));
-            txn.apply_update(update)?;
+            txn.apply_update_with(update, choose)?;
         }
         // Root handles first (each takes exclusive store access), then one read
         // transaction for both gates.
@@ -214,19 +262,17 @@ impl CollabDoc {
             }
             (holds_void(&txn, &content), placeholders.finish())
         };
-        Ok(CollabDoc {
-            doc: ydoc,
-            content,
-            outbox,
-            top_void,
-            oversized: Mutex::new(oversized),
-            overlay,
-            epoch,
-            uid: crate::atom_cache::next_uid(),
-            last_apply: None,
-            touched_atoms: true,
-            clocks_seen,
-        })
+        let blank = (ydoc, outbox, overlay, epoch);
+        let mut cdoc = CollabDoc::with(blank, content, (top_void, oversized));
+        cdoc.clocks_seen = clocks_seen;
+        Ok(cdoc)
+    }
+
+    /// Whether the content can be read, as [`CollabDoc::load`] judges it.
+    pub(crate) fn reads(&self) -> bool {
+        let txn = self.doc.transact();
+        let _placeholders = placeholder_reads();
+        (self.content.iter(&txn)).all(|child| read_out_data(&txn, child).is_ok())
     }
 
     /// How many transactions have changed the CRDT so far ([`CollabDoc::epoch`]).

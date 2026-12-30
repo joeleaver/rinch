@@ -674,7 +674,8 @@ desktop, the CPU callback's rAF loop unchanged (D6).
 - **A lost device** (`web_gpu/device_loss.rs`): the lost callback of a device rinch made requests
   another. A device lost right after every request used to be requested again without end (#3886,
   shown with a stand-in `navigator.gpu`); now `QuickLosses` decides, as on the desktop: at once
-  after the first loss or a device that ran 10 s, then after 500 ms, 1 s and 2 s, and at the fifth
+  after the first loss or a device that ran 10 s (if a surface with a GPU callback is mounted; with
+  none, when one next asks, #3986), then after 500 ms, 1 s and 2 s, and at the fifth
   quick loss `Unavailable`, with one error in the log. During a wait the phase is `Waiting(until)`,
   which surfaces see as pending; the first to ask after it starts the request, and a surface's
   asking sets the one timer (`WaitTimer`), so a page whose last GPU surface was unmounted
@@ -890,7 +891,8 @@ the second time in full, so it must not be tried again while it would be refused
 - *Doubt.* Damage is never grown for a reason, or a page with a lasting one would repaint the window
   for every change of a HUD. When something is in doubt, `BaseFallback` builds the next frame in
   full, which judges every reason, **at most once in `BASE_FALLBACK_FRAMES` (120) frames** a window,
-  however many reasons and changes there are. So a lasting cap costs one full paint in 120 frames
+  however many reasons and changes there are; the full build of a refused frame counts as one
+  (#3986). So a lasting cap costs one full paint in 120 frames
   and only while something over the game changes, and a cap that ended is noticed at most 120 frames
   later. Two things damage nothing and are a doubt too (`BaseFallback::note_games`): a game that
   comes or goes, and frames of another size while a reason stands that may depend on it.
@@ -1126,7 +1128,10 @@ there would never end). The effects of the caller's earlier writes run inside th
 under whatever it borrowed to call it: in a timer or batch
 `n.set(1); ctx.borrow_mut().update(&[])` panics with `BorrowMutError` if an effect of `n`
 borrows `ctx`. The host calls `flush_pending_effects()` before borrowing.
-`scene()` does no reactive work of its own. Pin:
+`scene()` does no reactive work of its own. `new()` (mount and first layout), `resize()` (a
+layout) and a `process_debug_commands()` that has commands do the same (#3987): each would
+otherwise lay out before the effects of writes made in it had run. `set_scale_factor`,
+`set_theme` and the font calls lay nothing out, and leave that to the next `update()`. Pin:
 `crates/rinch/tests/main_thread/embed_update_in_batch_3962.rs`.
 
 **`update()` runs the desktop loop's per-frame housekeeping** (#172, #141, #331):

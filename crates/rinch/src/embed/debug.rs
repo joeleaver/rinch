@@ -57,9 +57,11 @@ impl RinchContext {
     /// [`ScreenshotRequest::respond`].
     ///
     /// Call this once per frame, after rendering but before presenting.
+    ///
+    /// Inside a batch, one that has commands to run ends the batch so far, as
+    /// [`update`](Self::update) does: a command sees what the one before it
+    /// wrote (#3987).
     pub fn process_debug_commands(&mut self) -> Vec<ScreenshotRequest> {
-        use rinch_debug::DebugCommandKind;
-
         let Some(rx) = self.app.debug_cmd_rx.take() else {
             return Vec::new();
         };
@@ -70,6 +72,21 @@ impl RinchContext {
         }
 
         let mut screenshots = Vec::new();
+        if !pending.is_empty() {
+            rinch_core::reactive::outside_batch(|| self.run_commands(pending, &mut screenshots));
+        }
+
+        self.app.debug_cmd_rx = Some(rx);
+        screenshots
+    }
+
+    /// Run `pending`, leaving the screenshots to the host.
+    fn run_commands(
+        &mut self,
+        pending: Vec<rinch_debug::DebugCommand>,
+        screenshots: &mut Vec<ScreenshotRequest>,
+    ) {
+        use rinch_debug::DebugCommandKind;
 
         for cmd in pending {
             match cmd.kind {
@@ -93,8 +110,5 @@ impl RinchContext {
                 }
             }
         }
-
-        self.app.debug_cmd_rx = Some(rx);
-        screenshots
     }
 }

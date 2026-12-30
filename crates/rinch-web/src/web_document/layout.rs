@@ -506,6 +506,23 @@ impl DomLayout for WebDocument {
         crate::bounds::computed_rtl(&el)
     }
 
+    /// `getComputedStyle(el).flexDirection` of a flex container, or of the one
+    /// a `display: contents` element's children are laid out by. A detached
+    /// element's computed style is empty: `None`.
+    fn computed_flex_direction(&self, node_id: u64) -> Option<String> {
+        let window = web_sys::window()?;
+        let node = self.nodes.get(&node_id)?;
+        let mut el = node.dyn_ref::<web_sys::Element>()?.clone();
+        loop {
+            let cs = window.get_computed_style(&el).ok().flatten()?;
+            match cs.get_property_value("display").ok()?.as_str() {
+                "contents" => el = el.parent_element()?,
+                "flex" | "inline-flex" => return cs.get_property_value("flex-direction").ok(),
+                _ => return None,
+            }
+        }
+    }
+
     fn node_font(&self, node_id: u64) -> Option<rinch_core::dom::NodeFont> {
         // `getComputedStyle` so the IME preedit overlay (an absolutely-positioned span
         // in the editor container, which inherits only the container's default font)

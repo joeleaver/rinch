@@ -38,7 +38,7 @@ rinch-editable = { workspace = true }
 wasm-bindgen = "0.2"
 js-sys = "0.3"
 web-sys = { version = "0.3", features = [
-    "Window", "Document", "Element", "HtmlElement", "HtmlInputElement",
+    "Window", "Document", "HtmlDocument", "Element", "HtmlElement", "HtmlInputElement",
     # `register_rgba` pixels become a PNG `data:` URL through a canvas.
     "HtmlCanvasElement", "CanvasRenderingContext2d", "ImageData",
     "HtmlTextAreaElement", "HtmlSelectElement", "HtmlOptionElement", "HtmlHeadElement",

@@ -348,7 +348,7 @@ impl RinchDocument {
         cascade: ChildCascade,
         visit_all: bool,
     ) {
-        let children: Vec<RawNodeId> = self.tree.nodes[node_id].children.clone();
+        let children: Vec<RawNodeId> = self.tree.nodes[node_id].children.to_vec();
         let mut pushed = false;
         for child_id in children {
             let visit = visit_all

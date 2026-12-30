@@ -17,6 +17,11 @@ fn each_of_the_four_removal_verbs_tells_the_observer() {
 
         let seen = watch_removals(&root);
 
+        // Another node's child: `root` loses nothing, so it hears nothing.
+        let elsewhere = element(&d, "span");
+        body.append_child(&elsewhere);
+        root.remove_child(&elsewhere);
+
         match verb {
             "remove_child" => root.remove_child(&doomed),
             "remove" => doomed.remove(),

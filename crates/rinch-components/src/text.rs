@@ -162,7 +162,7 @@ pub struct Text {
 }
 
 /// The CSS value a non-named `Text::color` stands for (see its doc).
-fn custom_color_value(color: &str) -> String {
+pub(crate) fn custom_color_value(color: &str) -> String {
     let c = color.trim();
     let is_word = |s: &str| {
         !s.is_empty()
@@ -171,11 +171,17 @@ fn custom_color_value(color: &str) -> String {
     };
     if let Some((name, shade)) = c.split_once('.') {
         if is_word(name) && !shade.is_empty() && shade.chars().all(|ch| ch.is_ascii_digit()) {
-            return format!("var(--rinch-color-{name}-{shade})");
+            let family = crate::color_utils::color_family(name);
+            return format!("var({family}-{shade})");
         }
     }
     if is_word(c) && c.starts_with(|ch: char| ch.is_ascii_alphabetic()) {
-        return format!("var(--rinch-color-{c}-6, {c})");
+        // `primary` alone is a class; here it was padded with spaces.
+        if c == "primary" {
+            return crate::color_utils::fill_value(c);
+        }
+        let family = crate::color_utils::color_family(c);
+        return format!("var({family}-6, {c})");
     }
     c.to_string()
 }

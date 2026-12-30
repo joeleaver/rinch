@@ -1,9 +1,9 @@
 //! Ticking CSS animations: [`tick_animations`].
 
 use crate::node::{DirtyFlags, NodeTree, RawNodeId};
-use crate::transition::apply_value_to_style;
-
-use crate::transition::{AnimatableValue, TransitionProperty};
+use crate::transition::{
+    AnimatableValue, TransitionProperty, apply_value_to_style, propagate_inherited_visibility,
+};
 
 use super::rebase_node_stops;
 use super::schedule::next_change_ms;
@@ -218,6 +218,7 @@ fn tick_node(tree: &mut NodeTree, node_id: RawNodeId, current_time_ms: f64) -> b
             .iter()
             .any(|(prop, value, constant)| !constant && judge.differs(style, *prop, value))
     };
+    let visibility_before = tree.nodes[node_id].computed_style.visibility;
     let hit_key = crate::hit_cache::HitStyleKey::of(&tree.nodes[node_id].computed_style);
     let was_identity = tree.nodes[node_id].computed_style.transform.is_identity;
     let region_key = crate::hit_cache::region_paint_key(&tree.nodes[node_id].computed_style);
@@ -301,6 +302,12 @@ fn tick_node(tree: &mut NodeTree, node_id: RawNodeId, current_time_ms: f64) -> b
         tree.animations
             .active_animations
             .insert(node_id, kept_animations);
+    }
+
+    // What inherits an animated `visibility` follows it (#3971). An end that
+    // hands the own value back is the restyle's to pass on.
+    if tree.nodes[node_id].computed_style.visibility != visibility_before {
+        propagate_inherited_visibility(tree, node_id, current_time_ms);
     }
 
     any_active

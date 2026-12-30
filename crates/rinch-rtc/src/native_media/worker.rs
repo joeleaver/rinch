@@ -489,6 +489,34 @@ impl PeerWorker {
         });
     }
 
+    /// What a remote track is. The stack gives a track no kind when the far
+    /// side's description names none for its section (no `a=msid`, no
+    /// `a=ssrc`): its transceiver's kind, which is the section's, then says.
+    /// `None` when that does not either: never a guess, which showed an app an
+    /// empty video for someone's microphone (#3974).
+    async fn remote_kind(
+        pc: &Arc<dyn PeerConnection>,
+        track: &Arc<dyn TrackRemote>,
+        track_id: &str,
+    ) -> Option<MediaKind> {
+        let known = |kind| match kind {
+            RtpCodecKind::Audio => Some(MediaKind::Audio),
+            RtpCodecKind::Video => Some(MediaKind::Video),
+            _ => None,
+        };
+        if let Some(kind) = known(track.kind().await) {
+            return Some(kind);
+        }
+        for t in pc.get_transceivers().await {
+            if let Ok(Some(r)) = t.receiver().await
+                && r.track().track_id().await == track_id
+            {
+                return t.kind().await.ok().and_then(known);
+            }
+        }
+        None
+    }
+
     /// A remote track arrived (webrtc-rs's `on_track`).
     pub(crate) async fn remote_track(
         &mut self,
@@ -497,10 +525,14 @@ impl PeerWorker {
     ) {
         let peer = self.peer;
         let track_id = track.track_id().await;
-        let kind = if track.kind().await == RtpCodecKind::Audio {
-            MediaKind::Audio
-        } else {
-            MediaKind::Video
+        let Some(kind) = Self::remote_kind(pc, &track, &track_id).await else {
+            emit(
+                peer,
+                Event::Error(RtcError::Media(format!(
+                    "remote track {track_id:?} is neither audio nor video; it is not handed over"
+                ))),
+            );
+            return;
         };
         // The same track again: one RemoteTrack (B1's rule, keyed here
         // on the stack's track id). A new reader takes over.

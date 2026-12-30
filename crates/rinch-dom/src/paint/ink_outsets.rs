@@ -1,11 +1,12 @@
 //! How far a node's ink reaches past its border box: its own `box-shadow`,
 //! `outline` and text stroke, and an IFC root's text shadows and inline
-//! content ([`own_ink_outsets`], [`ink_outsets_in`]).
+//! content, all of it spread by its `filter` ([`own_ink_outsets`],
+//! [`ink_outsets_in`]).
 
 use super::*;
 
 /// The box at `(x, y)`, `w` x `h` physical px, grown by the node's own ink
-/// ([`own_ink_outsets`], scaled): what the paint prune tests. Free for a node
+/// ([`ink_outsets_in`], scaled): what the paint prune tests. Free for a node
 /// with no shadow and no outline.
 #[inline]
 pub(super) fn ink_rect(
@@ -33,6 +34,7 @@ pub(super) fn ink_rect(
     };
     let cs = &node.computed_style;
     if cs.box_shadow.is_empty()
+        && !super::range_control::is_native_range(node)
         && cs.text_shadow.is_empty()
         && cs.outline_width <= 0.0
         && cs.filter.is_empty()
@@ -49,13 +51,11 @@ pub(super) fn ink_rect(
     {
         return r;
     }
-    Outsets::from_css(
-        ink_outsets_with_lines(node, lines, tree.walks_inline_members(), |id| {
-            tree.get_live(id)
-        }),
-        scale,
-    )
-    .grow(r)
+    let mut ink = ink_outsets_with_lines(node, lines, tree.walks_inline_members(), |id| {
+        tree.get_live(id)
+    });
+    super::range_control::grow_by_thumb(&mut ink, &tree.taffy, node);
+    Outsets::from_css(ink, scale).grow(r)
 }
 
 /// The `text-shadow` lists the text of IFC root `node` casts other than
@@ -85,7 +85,11 @@ pub(crate) fn member_text_shadows<'a>(
 /// ([`member_text_shadows`], #1048): a flowed inline owns no box, so its
 /// shadow is ink of the root that draws it. Also grown by the reach of a
 /// read-only selection highlight the root carries past its box
-/// ([`contenteditable::read_only_selection_outsets`], review of #1706).
+/// ([`contenteditable::read_only_selection_outsets`], review of #1706). The
+/// node's own `filter` spreads the whole of it.
+///
+/// Not a native range's thumb, which needs the layout: a caller whose node
+/// may be one adds `range_control::grow_by_thumb`.
 pub(crate) fn ink_outsets_in<'a>(
     node: &'a Node,
     enabled: bool,
@@ -151,6 +155,14 @@ pub(crate) fn ink_outsets_with_lines<'a>(
     if let Some((top, bottom)) = tint {
         o[1] = o[1].max(-top);
         o[3] = o[3].max(bottom - node.layout.height);
+    }
+    // Last: a `filter` that moves pixels spreads all of the above, so its
+    // reach is added to theirs, as `layer_bounds` adds it (#2719, #3955).
+    let filter = &node.computed_style.filter;
+    if !filter.is_empty() {
+        for (side, reach) in o.iter_mut().zip(filter::list_outsets(filter)) {
+            *side += reach;
+        }
     }
     o
 }
@@ -279,8 +291,8 @@ fn text_shadow_outsets(list: &[crate::computed_style::TextShadowValue]) -> [f32;
 }
 
 /// How far a node's **own** ink reaches past its border box, in CSS px:
-/// `[left, top, right, bottom]`. A `filter` that moves pixels (its
-/// `blur()`s and `drop-shadow()`s, three deviations each, #2719). Outset
+/// `[left, top, right, bottom]`, before its `filter`, which spreads what
+/// [`ink_outsets_with_lines`] adds to this too. Outset
 /// `box-shadow` (the whole blur radius
 /// plus spread, around its offset — the same slack `layer_bounds` allows),
 /// `outline` (width plus a positive offset) and `text-shadow` (one and a half
@@ -293,14 +305,8 @@ fn text_shadow_outsets(list: &[crate::computed_style::TextShadowValue]) -> [f32;
 /// text, which its IFC root draws: [`ink_outsets_in`] adds that to the root's
 /// ink, and an inline element's damage falls back to that root. Text that
 /// overflows its box casts a shadow past this reach.
-pub(super) fn own_ink_outsets(cs: &crate::computed_style::ComputedStyle) -> [f32; 4] {
+fn own_ink_outsets(cs: &crate::computed_style::ComputedStyle) -> [f32; 4] {
     let mut o = text_shadow_outsets(&cs.text_shadow);
-    // A `filter` that moves pixels spreads everything the box draws (#2719).
-    if !cs.filter.is_empty() {
-        for (side, reach) in o.iter_mut().zip(filter::list_outsets(&cs.filter)) {
-            *side = side.max(reach);
-        }
-    }
     for shadow in &cs.box_shadow {
         if shadow.inset {
             continue;

@@ -2327,8 +2327,11 @@ process; one process can also open both as windows, #2416), checked in a nested
   kept `Exit` empties the queue and the run returns `Ok(())` before the display is
   connected to. The entry point (`try_run_rinch_with_window_props_and_menu`) looks
   again just before `run_app`, after `note_runtime_made`, for an exit another thread
-  sent while the display was connected to (`wake::run_unless_exit_asked`: the
-  component is mounted by then, no window is made); one sent after that is the running
+  sent while the display was connected to (`wake::run_unless_exit_asked`, which also
+  makes the runtime, so a panic in that (the fonts, the menu handler, the debug attach) that the app
+  catches ends the run too, #3033; the deprecated `run_rinch` goes through it as
+  every entry does: the
+  component is not mounted and no window is made); one sent after that is the running
   loop's, so a window may already be open. When the run ends (its loop returns, or it
   ends at that second look) `note_run_ended` drops what the runtime left queued (a
   second exit sent as the loop stopped must not end the next run) and returns the

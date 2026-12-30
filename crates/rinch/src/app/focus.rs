@@ -49,18 +49,26 @@ impl RinchApp {
     /// Mirror an editor claim into the document's `keyboard_editor` (issue
     /// #1126), which `DomFocus::active_element` answers: an editor takes no
     /// CSS `:focus`, so `focused_node` never names it, and an overlay opened
-    /// from it remembered no opener. Called wherever `focus_target` is written.
-    pub(crate) fn sync_keyboard_editor(&self) {
+    /// from it remembered no opener. A surface claim goes into
+    /// `keyboard_surface` the same way, for `DomFocus::keyboard_holder`
+    /// (#3090). Called wherever `focus_target` is written.
+    pub(crate) fn sync_keyboard_owner(&self) {
         let editor = match self.focus_target {
             #[cfg(feature = "windowing")]
             FocusTarget::Editor(id) => Some(id),
+            _ => None,
+        };
+        let surface = match self.focus_target {
+            FocusTarget::Surface(id) => Some(id),
             _ => None,
         };
         // `borrow_mut`, not `try_`: every caller writes `focus_target` with no
         // document borrow held (the arbiter's teardown borrows it too), and a
         // skipped write would leave the mirror naming the wrong editor.
         if let Some(doc) = &self.doc {
-            doc.borrow_mut().tree.interaction.keyboard_editor = editor;
+            let interaction = &mut doc.borrow_mut().tree.interaction;
+            interaction.keyboard_editor = editor;
+            interaction.keyboard_surface = surface;
         }
     }
 
@@ -464,7 +472,7 @@ impl RinchApp {
             }
         }
         self.focus_target = target;
-        self.sync_keyboard_editor();
+        self.sync_keyboard_owner();
         crate::focus_registry::note_claim(
             self.doc_key(),
             match target {

@@ -28,6 +28,7 @@ pub(super) fn wanted(css: &str) -> bool {
         || contains_ci(css, "paint-order")
         || contains_ci(css, "background-clip")
         || contains_ci(css, "hyphens")
+        || contains_ci(css, "accent-color")
         || contains_ci(css, "word-break")
         || contains_ci(css, "text-indent")
         || contains_ci(css, "field-sizing")
@@ -74,6 +75,10 @@ pub(super) fn valid_hyphens(v: &str) -> bool {
         .any(|k| v.eq_ignore_ascii_case(k))
         || is_wide_keyword(v)
         || has_var(v)
+}
+
+pub(super) fn valid_accent_color(v: &str) -> bool {
+    v.eq_ignore_ascii_case("auto") || valid_text_color(v)
 }
 
 pub(super) fn valid_word_break(v: &str) -> bool {
@@ -163,6 +168,10 @@ pub(super) fn rewrite_list(list: &str, out: &mut String) {
                     note_var_rewrite();
                 }
                 out.push_str(&format!("{lead}--{HYPHENS}: {v}{bang}"));
+            }
+            // `accent-color` (#3774): inherits, as a custom property does.
+            "accent-color" if valid_accent_color(v) => {
+                out.push_str(&format!("{lead}--{ACCENT_COLOR}: {v}{bang}"));
             }
             // Every `word-break` is mirrored into `--rinch-word-break`, in
             // the same rule with the same importance, so its computed value
@@ -325,6 +334,10 @@ pub(super) fn supports_prelude(prelude: &str) -> Cow<'_, str> {
         Cow::Borrowed(p) => crate::transform_box::supports_prelude(p),
         Cow::Owned(p) => Cow::Owned(crate::transform_box::supports_prelude(&p).into_owned()),
     };
+    let prelude = match prelude {
+        Cow::Borrowed(p) => accent_supports(p),
+        Cow::Owned(p) => Cow::Owned(accent_supports(&p).into_owned()),
+    };
     if !contains_ci(&prelude, "-webkit-") {
         return prelude;
     }
@@ -346,6 +359,16 @@ pub(super) fn supports_prelude(prelude: &str) -> Cow<'_, str> {
             .replace("\u{0}P", &format!("--{PACK}"))
             .replace("\u{0}A", &format!("--{ALIGN}"))
             .replace("\u{0}D", &format!("--{DIRECTION}")),
+    )
+}
+
+/// `@supports (accent-color: …)` holds for a value rinch reads (#3774).
+fn accent_supports(prelude: &str) -> Cow<'_, str> {
+    crate::own_declaration::carry_supports_condition(
+        prelude,
+        "accent-color",
+        ACCENT_COLOR,
+        valid_accent_color,
     )
 }
 

@@ -309,7 +309,7 @@ fn peak_stack(f: impl FnOnce()) -> usize {
     let marker = 0u8;
     let top = std::hint::black_box(&marker as *const u8 as usize);
     // Leave this frame and the calls below it room before the filled part starts.
-    let start = top - (64 << 10);
+    let start = top - (16 << 10);
     let end = top - PROBE_FILL;
     // SAFETY: [end, start) lies inside this thread's PROBE_STACK-byte stack mapping, below
     // the stack pointer, where no live frame is. (A signal handled on this thread would
@@ -320,9 +320,11 @@ fn peak_stack(f: impl FnOnce()) -> usize {
         }
     }
     f();
+    // An operation that stayed within the unfilled 16 KiB reads as 0. A 0 at
+    // the lower depth only makes the difference per level meaningless: read
+    // the peaks too.
     // SAFETY: as above; the frames `f` pushed have returned.
-    let deepest = (end..start)
+    (end..start)
         .find(|&a| unsafe { std::ptr::read_volatile(a as *const u8) } != PATTERN)
-        .expect("the operation stayed within the unfilled 64 KiB: probe a deeper tree");
-    top - deepest
+        .map_or(0, |deepest| top - deepest)
 }

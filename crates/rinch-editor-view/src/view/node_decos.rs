@@ -1,10 +1,10 @@
-//! The view's half of [`Decoration::Node`]: a CSS class list on the host element
-//! of a whole node.
+//! The view's half of [`Decoration::Node`]: a CSS class list and attributes on
+//! the host element of a whole node.
 //!
 //! Each [`ViewDesc`] remembers what was put on its own element
-//! ([`HostClasses`]), so only the words the decorations added are ever taken
-//! off, and a host built anew starts with nothing remembered and is written by
-//! the pass that follows the document diff.
+//! ([`HostDecos`]), so only what the decorations added is ever taken off, and
+//! a host built anew starts with nothing remembered and is written by the pass
+//! that follows the document diff.
 //!
 //! [`Decoration::Node`]: rinch_editor_core::decoration::Decoration::Node
 
@@ -12,14 +12,16 @@ use rinch_core::dom::NodeHandle;
 use rinch_editor_core::decoration::DecorationSet;
 
 use super::ViewDesc;
+use super::node_deco_attrs::HostAttrs;
 
-/// One node decoration flattened for the view: the range it claims to span and
-/// its class list.
+/// One node decoration flattened for the view: the range it claims to span,
+/// its class list and its other attributes.
 #[derive(Clone, Debug)]
 pub(super) struct NodeDeco {
     from: usize,
     to: usize,
     class: String,
+    attrs: Vec<(String, String)>,
 }
 
 /// The node decorations of `set`, sorted by `from` (stable, so decorations of
@@ -28,12 +30,20 @@ pub(super) fn node_decos(set: &DecorationSet) -> Vec<NodeDeco> {
     let mut out: Vec<NodeDeco> = set
         .iter()
         .filter_map(|d| {
-            let class = d.node_class()?;
+            let class = d.node_class().unwrap_or("");
+            let attrs: Vec<(String, String)> = d
+                .node_attrs()
+                .map(|(n, v)| (n.to_string(), v.to_string()))
+                .collect();
+            if class.is_empty() && attrs.is_empty() {
+                return None;
+            }
             let (from, to) = d.range();
             Some(NodeDeco {
                 from: from.0,
                 to: to.0,
                 class: class.to_string(),
+                attrs,
             })
         })
         .collect();
@@ -41,9 +51,58 @@ pub(super) fn node_decos(set: &DecorationSet) -> Vec<NodeDeco> {
     out
 }
 
+/// What node decorations have put on one host element.
+#[derive(Debug, Default)]
+pub(super) struct HostDecos {
+    classes: HostClasses,
+    /// The other attributes; `None` while there are none, as on nearly every
+    /// host.
+    attrs: Option<Box<HostAttrs>>,
+}
+
+impl HostDecos {
+    /// Make `el` carry the classes and attributes of `own`, its node's
+    /// decorations in draw order. Returns whether the element was written.
+    fn set<'a>(
+        &mut self,
+        el: &NodeHandle,
+        own: impl Iterator<Item = &'a NodeDeco> + Clone,
+    ) -> bool {
+        let words = own.clone().flat_map(|d| d.class.split_whitespace());
+        let mut wrote = self.classes.set(el, words);
+        let asked = own.flat_map(|d| d.attrs.iter().map(|(n, v)| (n.as_str(), v.as_str())));
+        if self.attrs.is_some() || asked.clone().next().is_some() {
+            let attrs = self.attrs.get_or_insert_default();
+            wrote |= attrs.set(el, asked);
+            if attrs.is_empty() {
+                self.attrs = None;
+            }
+        }
+        wrote
+    }
+
+    /// Take the attributes off `el`, before the view writes an attribute or an
+    /// inline style of its own there. The decoration pass lays them on again.
+    /// The classes stay: the view writes none.
+    pub(super) fn lift_attrs(&mut self, el: &NodeHandle) {
+        if let Some(attrs) = &mut self.attrs {
+            attrs.lift(el);
+        }
+    }
+
+    /// The host element was replaced by `el` (a node view's inline host swap):
+    /// put the same classes and attributes on the new one.
+    pub(super) fn move_to(&mut self, el: &NodeHandle) {
+        self.classes.move_to(el);
+        if let Some(attrs) = &mut self.attrs {
+            attrs.move_to(el);
+        }
+    }
+}
+
 /// What node decorations have put on one host element's `class` attribute.
 #[derive(Debug, Default)]
-pub(super) struct HostClasses {
+struct HostClasses {
     /// The words asked for, each once, in draw order.
     wanted: Vec<String>,
     /// Those of `wanted` the element did not already have: the only words that
@@ -121,9 +180,8 @@ impl HostClasses {
         write
     }
 
-    /// The host element was replaced by `el` (a node view's inline host swap):
-    /// put the same classes on the new one.
-    pub(super) fn move_to(&mut self, el: &NodeHandle) {
+    /// The host element was replaced by `el`: put the same classes on it.
+    fn move_to(&mut self, el: &NodeHandle) {
         let wanted = std::mem::take(&mut self.wanted);
         self.added.clear();
         self.write(el, wanted);
@@ -132,13 +190,13 @@ impl HostClasses {
 
 /// Re-project the node decorations over `desc`'s descendants. `decos` is sorted
 /// by `from` and `content_start` is the position just inside `desc`'s content (0
-/// for the document). Returns whether any descendant carries a decoration class
+/// for the document). Returns whether any descendant is decorated
 /// (the caller's [`ViewDesc::has_node_deco`]); `wrote` is set when any element
 /// was written.
 ///
 /// A decoration applies to the node that starts at its `from` and ends at its
 /// `to`. A subtree is descended into only when a decoration starts inside it or
-/// it still carries a class to take off.
+/// it still carries something to take off.
 pub(super) fn sync_node_decos(
     desc: &mut ViewDesc,
     decos: &[NodeDeco],
@@ -158,16 +216,13 @@ pub(super) fn sync_node_decos(
             next += 1;
         }
         let reaching = &decos[first..next];
-        // A text run has no element of its own to carry a class.
+        // A text run has no element of its own to decorate.
         if !child.is_text && (!reaching.is_empty() || child.has_node_deco) {
             let at_start = reaching.partition_point(|d| d.from == pos);
             let (own, inside) = reaching.split_at(at_start);
-            let words = own
-                .iter()
-                .filter(|d| d.to == end)
-                .flat_map(|d| d.class.split_whitespace());
-            let decorated = words.clone().next().is_some();
-            *wrote |= child.host_classes.set(&child.dom, words);
+            let own = own.iter().filter(|d| d.to == end);
+            let decorated = own.clone().next().is_some();
+            *wrote |= child.host_decos.set(&child.dom, own);
             let below = sync_node_decos(child, inside, pos + 1, wrote);
             child.has_node_deco = decorated || below;
         }

@@ -107,6 +107,22 @@ impl ActiveAnimation {
     }
 }
 
+/// The transitions a tick does not write, by node
+/// ([`Animations::all_hidden_transitions`]).
+pub(crate) struct HiddenTransitions(HashMap<RawNodeId, Vec<TransitionProperty>>);
+
+impl HiddenTransitions {
+    /// The properties of `node_id`'s `running` transitions that show.
+    pub(crate) fn shown<'a>(
+        &'a self,
+        node_id: RawNodeId,
+        running: &'a HashMap<TransitionProperty, ActiveTransition>,
+    ) -> impl Iterator<Item = TransitionProperty> + 'a {
+        let hidden = self.0.get(&node_id).map_or(&[][..], Vec::as_slice);
+        running.keys().copied().filter(|p| !hidden.contains(p))
+    }
+}
+
 impl Animations {
     /// The properties of `node_id` that an animation has a value for at
     /// `now_ms` and an `!important` declaration holds: neither the animation
@@ -129,6 +145,76 @@ impl Animations {
             .filter(|a| a.hid_transitions)
             .flat_map(|a| a.overridden.iter().copied())
             .collect()
+    }
+
+    /// The properties of `node_id`'s running transitions that a tick at
+    /// `now_ms` leaves alone: an animation has a value for them, so the
+    /// transition runs on unseen (#3971).
+    ///
+    /// Not one that ends at `now_ms`, held by `!important`, whose node was
+    /// last cascaded before the animation hid it: the node still shows a
+    /// sample, and the end value is the own value it is about to be given.
+    pub(crate) fn hidden_transitions(
+        &self,
+        node_id: RawNodeId,
+        now_ms: f64,
+    ) -> Vec<TransitionProperty> {
+        let (Some(running), Some(anims)) = (
+            self.active_transitions.get(&node_id),
+            self.active_animations.get(&node_id),
+        ) else {
+            return Vec::new();
+        };
+        let mut hidden = Vec::new();
+        for anim in anims {
+            if !running.keys().any(|&p| anim.animates(p)) {
+                continue;
+            }
+            if let AnimationResult::Values(values) = anim.values_at(now_ms) {
+                hidden.extend(
+                    values
+                        .iter()
+                        .map(|(p, _)| *p)
+                        .filter(|p| running.contains_key(p)),
+                );
+            }
+        }
+        if hidden.iter().any(|p| running[p].is_complete(now_ms)) {
+            let held = self.held_by_important(node_id, now_ms);
+            let shows_own = self.held_at_last_cascade(node_id);
+            hidden.retain(|p| {
+                !running[p].is_complete(now_ms) || !held.contains(p) || shows_own.contains(p)
+            });
+        }
+        hidden
+    }
+
+    /// [`Self::hidden_transitions`] of every node that has some.
+    pub(crate) fn all_hidden_transitions(&self, now_ms: f64) -> HiddenTransitions {
+        let mut all = HashMap::new();
+        if !self.active_animations.is_empty() {
+            for &id in self.active_transitions.keys() {
+                let hidden = self.hidden_transitions(id, now_ms);
+                if !hidden.is_empty() {
+                    all.insert(id, hidden);
+                }
+            }
+        }
+        HiddenTransitions(all)
+    }
+
+    /// Make the next tick due at `now_ms` if `node_id` has a running
+    /// transition that shows: until this cascade an animation may have hidden
+    /// it, and the last tick then looked no further than its end (#3971).
+    pub(crate) fn wake_for_shown_transitions(&mut self, node_id: RawNodeId, now_ms: f64) {
+        let Some(running) = self.active_transitions.get(&node_id) else {
+            return;
+        };
+        let hidden = self.hidden_transitions(node_id, now_ms);
+        if running.keys().any(|p| !hidden.contains(p)) {
+            let due = self.transitions_due_ms.map_or(now_ms, |t| t.min(now_ms));
+            self.transitions_due_ms = Some(due);
+        }
     }
 
     /// The nodes with a running transition that an animation hides at

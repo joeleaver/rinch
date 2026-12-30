@@ -97,6 +97,11 @@ impl RinchDocument {
             self.tree.ifc.text_layout_epoch += 1;
             let stamp = self.tree.ifc.text_layout_epoch;
             self.tree.ifc.text_layout_stamps.insert(id, stamp);
+            // New glyphs are a paint change whether or not the leaf's box
+            // moved, as for an IFC root (`shape_ifc_root_paint_layout`): a
+            // `line-height` set on a flex box of a fixed height moves the
+            // lines of its text and restyles only the box (#3955).
+            self.tree.damage.paint_dirty_nodes.push(id);
         }
     }
 
@@ -369,7 +374,7 @@ impl RinchDocument {
         // wrapper or an inline span gets no box here at all, and a skipped
         // root never rewrites this one (#873).
         let ifc_content_height = inline_layout.layout.height();
-        let children: Vec<RawNodeId> = self.tree.nodes[root_id].children.clone();
+        let children: Vec<RawNodeId> = self.tree.nodes[root_id].children.to_vec();
         for child_id in children {
             if let Some(child) = self.tree.nodes.get_live(child_id)
                 && child.is_text()

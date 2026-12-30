@@ -145,6 +145,28 @@ impl NodeHandle {
         Some(NodeHandle::new(id, self.doc.clone()))
     }
 
+    /// Who has the keyboard that this node's document hears: the
+    /// [`active_element`](Self::active_element), a focused render surface's
+    /// element, or, on a page with several rinch roots, a node of **another
+    /// root** (its [`doc_key`](Self::doc_key) differs from this node's). For a
+    /// popup that takes keys wherever the focus is, to tell a holder inside it
+    /// from one over it or elsewhere (#3090).
+    ///
+    /// `None` as for `active_element`: nobody, or an element rinch did not
+    /// create. Runs no pending effects.
+    pub fn keyboard_holder(&self) -> Option<NodeHandle> {
+        self.doc.upgrade()?.borrow().keyboard_holder(self)
+    }
+
+    /// The node `id` of this node's document.
+    ///
+    /// `id` must be one of this document's own: ids are only unique within a
+    /// document, so another document's names an unrelated node here, or none,
+    /// and nothing checks it.
+    pub fn in_same_document(&self, id: NodeId) -> NodeHandle {
+        NodeHandle::new(id, self.doc.clone())
+    }
+
     /// Whether this node is on screen as far as CSS is concerned — connected,
     /// no `display: none` on it or an ancestor, and not `visibility: hidden` /
     /// `collapse`. See [`DomFocus::is_rendered`]; `false` once the document

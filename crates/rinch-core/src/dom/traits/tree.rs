@@ -43,7 +43,11 @@ pub trait DomTree {
     /// Append a child node to a parent element.
     fn append_child(&mut self, parent: NodeId, child: NodeId);
 
-    /// Remove a child node from a parent element.
+    /// Remove a child node from a parent element. A `child` that is not
+    /// `parent`'s is left where it is, on every backend (the browser's
+    /// `removeChild` throws and changes nothing);
+    /// [`remove_node`](Self::remove_node) takes a node out of whatever parent
+    /// it has.
     fn remove_child(&mut self, parent: NodeId, child: NodeId);
 
     /// Insert a child before a reference node.

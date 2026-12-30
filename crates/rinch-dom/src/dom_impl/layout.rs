@@ -259,8 +259,20 @@ impl DomLayout for RinchDocument {
         end: bool,
         after: bool,
     ) -> Option<(f32, f32, f32)> {
-        let boxed =
-            || self.query_inline_box_caret(node_id, crate::ifc::edge_box_id(element, end), after);
+        let boxed = || {
+            crate::text_residency::ensure_shaped(&self.tree, node_id);
+            let inline = self.tree.nodes.get(node_id)?.text_layout.as_ref()?;
+            let ltr = |element| {
+                let node = self.tree.nodes.get(element);
+                node.is_none_or(crate::ifc::element_is_ltr)
+            };
+            let (x, y, h) =
+                crate::text_query::edge_caret(&inline.layout, element, end, after, &ltr)?;
+            let id = crate::ifc::edge_box_id(element, end);
+            let (dx, dy) = inline.inline_box_relative_offset(id, |id| self.tree.nodes.get(id));
+            let (ox, oy) = self.text_layout_origin(node_id);
+            Some((ox + x + dx, oy + y + dy, h))
+        };
         let Some((start, stop)) = self.generated_edge_range(node_id, element, end) else {
             return boxed();
         };
@@ -543,6 +555,29 @@ impl DomLayout for RinchDocument {
         }
         node.has_been_styled
             .then_some(node.computed_style.direction_rtl)
+    }
+
+    /// `flex-direction` of a `flex` or `inline-flex` element, or of the one a
+    /// `display: contents` element's children are laid out by, as of the last
+    /// style pass.
+    fn computed_flex_direction(&self, node_id: u64) -> Option<String> {
+        use crate::computed_style::values::{DisplayValue, FlexDirectionValue};
+        let mut node = self.tree.nodes.get(node_id)?;
+        while node.has_been_styled && node.computed_style.display == DisplayValue::Contents {
+            node = self.tree.nodes.get(node.parent?)?;
+        }
+        let style = &node.computed_style;
+        let flex = matches!(style.display, DisplayValue::Flex | DisplayValue::InlineFlex);
+        if !(node.is_element() && node.has_been_styled && flex) {
+            return None;
+        }
+        let direction = match style.flex_direction {
+            FlexDirectionValue::Row => "row",
+            FlexDirectionValue::Column => "column",
+            FlexDirectionValue::RowReverse => "row-reverse",
+            FlexDirectionValue::ColumnReverse => "column-reverse",
+        };
+        Some(direction.to_string())
     }
 
     /// The computed `line-height` against the node's `font-size`; `normal`

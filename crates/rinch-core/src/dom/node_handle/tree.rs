@@ -21,11 +21,17 @@ impl NodeHandle {
         late_child::notify_inserted(self, child);
     }
 
-    /// Remove a child node from this element.
+    /// Remove a child node from this element. A node that is not this
+    /// element's child is left where it is; [`remove`](Self::remove) takes a
+    /// node out of whatever parent it has.
     pub fn remove_child(&self, child: &NodeHandle) {
         if let Some(doc) = self.accessed_doc() {
             let (parent, gone) = (self.node_id, child.node_id);
             release_focus_within(&doc, gone, false, |d| d.parent_node(gone) == Some(parent));
+            // Nothing left this node, so no one is told that something did.
+            if doc.borrow().parent_node(gone) != Some(parent) {
+                return;
+            }
             doc.borrow_mut().remove_child(self.node_id, child.node_id);
             // Detached as `remove()` detaches: filed under its minting scope
             // the same way (issue #1508).
@@ -36,10 +42,10 @@ impl NodeHandle {
             if detached {
                 render_scope::file_removed(child, doc_key);
             }
+            // This node *is* the parent that lost a child, so there is no
+            // parent to capture beforehand (issue #745).
+            late_child::notify_removed(self);
         }
-        // This node *is* the parent that lost a child, so there is nothing to
-        // capture beforehand (issue #745).
-        late_child::notify_removed(self);
     }
 
     /// Insert a child before a reference node.

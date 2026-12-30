@@ -3,6 +3,7 @@
 
 #[cfg(doc)]
 use crate::node::Node;
+use crate::node::{LayoutBoxId, LayoutBoxKind, LeafFacts, NodeContext, RawNodeId};
 
 /// Whether a leaf's height is **definite** for a percentage of it (CSS 2.1
 /// §10.5, CSS Sizing 3 §2.1), as Taffy lays the leaf out with `inputs`
@@ -87,4 +88,44 @@ pub(crate) fn relative_inset_offset(
         .or_else(|| vertical(o.bottom).map(|b| -b))
         .unwrap_or(0.0);
     (dx, dy)
+}
+
+/// What the layout tree asks of an IFC ([`LeafFacts`]), answered from the
+/// document's nodes.
+pub(crate) struct IfcLeaves<'a>(pub(crate) &'a crate::node_slab::NodeSlab);
+
+impl LeafFacts for IfcLeaves<'_> {
+    /// A measure leaf (an IFC root's, beside its out-of-flow children) places
+    /// the floats before it: they are the floats in its root's content,
+    /// placed at their lines (`float_wrap`).
+    fn places_floats(&self, leaf: taffy::NodeId, context: Option<&NodeContext>) -> bool {
+        crate::float_wrap::is_measure_leaf(leaf, context)
+    }
+
+    fn atomic_inlines(&self, root: LayoutBoxId) -> Vec<taffy::NodeId> {
+        let LayoutBoxKind::Node(root) = root.kind() else {
+            return Vec::new();
+        };
+        let mut boxes = Vec::new();
+        let mut parents: Vec<RawNodeId> = vec![root];
+        while let Some(parent) = parents.pop() {
+            let Some(parent) = self.0.get_live(parent) else {
+                continue;
+            };
+            for &child in parent.ifc_children() {
+                let Some(node) = self.0.get_live(child) else {
+                    continue;
+                };
+                if node.ifc_root != Some(root) {
+                    continue;
+                }
+                if node.display_mode.is_atomic_inline() {
+                    boxes.push(LayoutBoxId::node(child).view_node());
+                } else {
+                    parents.push(child);
+                }
+            }
+        }
+        boxes
+    }
 }

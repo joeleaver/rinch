@@ -290,6 +290,7 @@ fn base_style_value(
             _ => return None,
         },
         TransitionProperty::Color => AnimatableValue::Color(style.color?),
+        TransitionProperty::Visibility => AnimatableValue::Visibility(style.visibility),
         TransitionProperty::BorderTopColor => AnimatableValue::Color(style.border_top_color?),
         TransitionProperty::BorderRightColor => AnimatableValue::Color(style.border_right_color?),
         TransitionProperty::BorderBottomColor => AnimatableValue::Color(style.border_bottom_color?),

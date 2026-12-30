@@ -34,6 +34,7 @@ pub(crate) use from_stylo::color::{
     absolute_from_peniko, color_from_computed, color_from_specified, color_from_stylo,
 };
 pub(crate) use from_stylo::scrollbar::{combine as combine_scrollbar, declared_scrollbar};
+pub(crate) use from_stylo::visual::visibility_from_stylo;
 pub use shared::SharedComputedStyle;
 pub use values::*;
 
@@ -557,6 +558,8 @@ pub struct ComputedStyle {
     /// `hyphens`; it reaches the cascade as `--rinch-hyphens`
     /// (`crate::webkit_box::rewrite`).
     pub hyphens_none: bool,
+    /// What a native form control is painted by.
+    pub control: ControlStyle,
     /// CSS `line-break` (#2388).
     pub line_break: LineBreakValue,
     /// CSS `text-indent` (#2628). Inherited.
