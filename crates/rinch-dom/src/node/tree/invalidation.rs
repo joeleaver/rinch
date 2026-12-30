@@ -28,6 +28,9 @@ pub struct Invalidation {
     /// Where the last child left a node's child list, which the next one is
     /// looked for from (#3045).
     pub(crate) last_removed: crate::node::LastRemoved<RawNodeId>,
+    /// The same for an anonymous block box's run (`Node::run_members`,
+    /// #3995).
+    pub(crate) last_run_member: crate::node::LastRemoved<RawNodeId>,
     /// The next `resolve_styles()` walks the whole document from `<html>`,
     /// whatever `style_roots` holds.
     ///
@@ -101,6 +104,7 @@ impl Invalidation {
             free_prune_steps: 0,
             sibling_mark_steps: 0,
             last_removed: Default::default(),
+            last_run_member: Default::default(),
             full_style_walk: true, // The first resolve styles everything
             full_restyles_owed: 0,
             styles_dirty: true, // Initial render needs styles

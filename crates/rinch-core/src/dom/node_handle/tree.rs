@@ -21,7 +21,9 @@ impl NodeHandle {
         late_child::notify_inserted(self, child);
     }
 
-    /// Remove a child node from this element.
+    /// Remove a child node from this element. A node that is not this
+    /// element's child is left where it is; [`remove`](Self::remove) takes a
+    /// node out of whatever parent it has.
     pub fn remove_child(&self, child: &NodeHandle) {
         if let Some(doc) = self.accessed_doc() {
             let (parent, gone) = (self.node_id, child.node_id);

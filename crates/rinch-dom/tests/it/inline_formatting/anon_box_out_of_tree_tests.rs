@@ -708,7 +708,7 @@ fn the_dom_tree_invariants_all_fail_on_a_corrupt_box() {
     );
     doc.tree.nodes[member].run_box = Some(box_id);
 
-    doc.tree.nodes[box_id].run_members.clear();
+    doc.tree.nodes[box_id].run_members.retain(|_| false);
     let v = doc.dom_tree_violations();
     assert!(
         v.iter()

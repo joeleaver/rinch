@@ -77,6 +77,11 @@ impl DomTree for MockDomDocument {
     }
 
     fn remove_child(&mut self, parent: NodeId, child: NodeId) {
+        // Another node's child stays where it is, as on both real backends
+        // (#3995).
+        if self.nodes.get(&child).and_then(|n| n.parent) != Some(parent) {
+            return;
+        }
         if let Some(node) = self.nodes.get_mut(&parent) {
             node.children.retain(|&c| c != child);
         }
@@ -117,6 +122,8 @@ impl DomTree for MockDomDocument {
         }
         let parent = self.nodes.get(&old).and_then(|n| n.parent);
         if let Some(parent_id) = parent {
+            // Out of where it was first, or it is listed twice (#3995).
+            self.detach(new);
             if let Some(parent_node) = self.nodes.get_mut(&parent_id)
                 && let Some(pos) = parent_node.children.iter().position(|&c| c == old)
             {
@@ -225,6 +232,8 @@ impl DomTree for MockDomDocument {
         if !self.is_live(child) {
             return;
         }
+        // Out of where it was first, or it is listed twice (#3995).
+        self.detach(child);
         if let Some(parent_node) = self.nodes.get_mut(&parent) {
             let len = parent_node.children.len();
             let idx = index.min(len);

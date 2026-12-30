@@ -35,7 +35,7 @@ impl RinchDocument {
             let child = self.tree.nodes[parent].children[at];
             // While it is still in the list: the `:has()` anchors it can be
             // completing (`relative_invalidation.rs`).
-            self.note_relative_removal(child);
+            self.note_relative_removal(child, at);
             // Its pixels are recorded where it was painted, under the parent
             // it was painted under, and its painted state forgotten, as
             // `remove_node` does (#966). Before a free: nothing can reach its
