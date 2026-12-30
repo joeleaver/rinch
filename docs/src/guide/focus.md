@@ -107,8 +107,11 @@ control with an `onclick` of its own still runs it, and a link there is
 followed: disable or leave out such an element along with the button. A click on the text in a disabled
 fieldset's body does reach the handlers around it.
 
-A press on a disabled control also paints no DOM `:focus`, so a focus ring
-never appears on something that owns no keyboard.
+A press on a disabled control, like one on any element that is not focusable,
+takes the focus from what had it and puts `:focus` on nothing, as in a browser
+(a focusable element around it takes it, if there is one). To style a plain
+`<div>` with `:focus` after a click, give it `tabindex="-1"`. With nothing
+focused, Tab goes on from the element last pressed.
 
 The same rule drives the CSS **`:disabled`** and **`:enabled`** pseudo-classes,
 so a control that refuses input also *looks* disabled — `input:disabled { ... }`

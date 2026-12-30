@@ -100,10 +100,10 @@ fn press_on_a_row(app: &mut RinchApp) -> (bool, FrameStats) {
 /// **#3663.** With only closed popovers mounted, the press asks the light
 /// dismiss registry, which answers that nothing closed: neither the press
 /// nor the release asks for a redraw, and the parked focus work is not
-/// drained early. The frame the loop's turn paints after a press on a plain
-/// row (its `:active` restyle) is pinned whole, and is the frame of the same
-/// press on the same page with no popover registered for the press: the
-/// closed popovers add nothing to it.
+/// drained early. The frame of the loop's turn after a press on a plain row
+/// (nothing is restyled: the row takes no focus, #3996) is pinned whole, and
+/// is the frame of the same press on the same page with no popover registered
+/// for the press: the closed popovers add nothing to it.
 ///
 /// A mutant that asks for the redraw whenever a popover is registered, open
 /// or not, fails the first assertion; one that drains the focus work
@@ -124,23 +124,8 @@ fn a_press_with_only_closed_popovers_asks_for_no_frame() {
         "press_with_only_closed_popovers",
         &stats,
         &[
-            (StyleResolves, 1),
-            (ElementsCascaded, 1),
-            (StyleNodesVisited, 1),
-            (PseudoElementPasses, 2),
-            (StyleInvalidations, 1),
-            (TaffyStyleSyncs, 1),
-            (LayoutResolves, 1),
-            (LayoutSkippedPaintOnly, 1),
-            (PaintFrames, 1),
-            (RepaintPartial, 1),
-            (DamageRects, 1),
-            (RepaintedPx, 19200),
-            (SurfacePx, 480000),
-            (PaintNodesVisited, 4),
-            (StackingOrderBuilds, 3),
-            (GlyphAtlasHits, 10),
-            (ClipMasks, 1),
+            (PaintCachedFrames, 1),
+            (StackingOrderBuilds, 2),
             (HitTests, 2),
             (HitTestNodesVisited, 6),
             (HitExtentsComputed, 27),

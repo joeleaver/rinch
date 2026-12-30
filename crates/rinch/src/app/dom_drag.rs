@@ -468,7 +468,12 @@ impl RinchApp {
             return false;
         };
         pending.may_drag = false;
+        let clicked = pending.clicked;
         let Some(node_id) = self.draggable_at(press.0, press.1) else {
+            if clicked {
+                // Its release has nothing left to do.
+                self.pending_drag = None;
+            }
             return false;
         };
         self.pending_drag = None;

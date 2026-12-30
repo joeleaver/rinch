@@ -32,19 +32,23 @@ impl RinchApp {
     /// `data-onmousemove`. It never consumes the event, so it is safe to call at
     /// the top of the MouseDown/MouseUp/MouseMove arms before the existing
     /// click/drag/scroll logic (which may early-return).
+    ///
+    /// `bar` is the scroller whose scrollbar the event is on, if it is on one
+    /// ([`Self::scrollbar_at`]): the event is that scroller's then, not the
+    /// content's the bar is painted over (Chrome 159; #3996). Answers whether a
+    /// handler ran.
     pub(super) fn dispatch_mouse_attr(
         &self,
         attr: &str,
-        x: f32,
-        y: f32,
+        bar: Option<u64>,
+        (x, y): (f32, f32),
         button: events::MouseButton,
-        vp_w: f32,
-        vp_h: f32,
-    ) {
+        (vp_w, vp_h): (f32, f32),
+    ) -> bool {
         // The element under the pointer, an inline one in a paragraph's
         // text included (#2648).
-        let hit = self.move_target(x, y);
-        self.dispatch_mouse_attr_at(attr, hit, x, y, button, vp_w, vp_h);
+        let hit = bar.or_else(|| self.move_target(x, y));
+        self.dispatch_mouse_attr_at(attr, hit, x, y, button, vp_w, vp_h)
     }
 
     /// The hit test for `(x, y)` in `d`, shared by every consumer of the event
@@ -144,7 +148,29 @@ impl RinchApp {
         self.shared_hit(&doc.borrow(), x, y)
     }
 
+    /// The live handler `attr` names on `hit` or the nearest element around it
+    /// that has the attribute, and that element.
+    pub(super) fn mouse_attr_handler(&self, attr: &str, hit: Option<u64>) -> Option<(usize, u64)> {
+        let d = self.doc.as_ref()?.borrow();
+        let mut current = hit;
+        while let Some(nid) = current {
+            let node = d.tree.get(nid)?;
+            // A stale attribute must not stop the walk — see the note
+            // on the `data-onenter` walk (issue #141).
+            if let Some(val) = node.attributes().get(attr) {
+                return val
+                    .parse::<usize>()
+                    .ok()
+                    .filter(|&id| events::has_click_handler(events::EventHandlerId(id)))
+                    .map(|id| (id, nid));
+            }
+            current = node.parent;
+        }
+        None
+    }
+
     /// [`Self::dispatch_mouse_attr`] for a hit test the caller already ran.
+    /// Answers whether a handler ran.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn dispatch_mouse_attr_at(
         &self,
@@ -155,56 +181,29 @@ impl RinchApp {
         button: events::MouseButton,
         vp_w: f32,
         vp_h: f32,
-    ) {
-        let Some(doc) = &self.doc else { return };
-        let handler_info = {
-            let d = doc.borrow();
-            let Some(hit_id) = hit else {
-                return;
-            };
-            let mut current = Some(hit_id);
-            let mut found = None;
-            while let Some(nid) = current {
-                if let Some(node) = d.tree.get(nid) {
-                    // A stale attribute must not stop the walk — see the note
-                    // on the `data-onenter` walk (issue #141).
-                    if let Some(val) = node.attributes().get(attr) {
-                        if let Some(id) = val
-                            .parse::<usize>()
-                            .ok()
-                            .filter(|&id| events::has_click_handler(events::EventHandlerId(id)))
-                        {
-                            // The box the element is *painted* in, exactly as
-                            // the click path reports it — a hand-rolled
-                            // parent-chain sum composed no transform and made
-                            // no `position: fixed` exception (#203).
-                            let (ax, ay, aw, ah) = painted_element_box(&d.tree, nid);
-                            found = Some((id, ax, ay, aw, ah));
-                        }
-                        break;
-                    }
-                    current = node.parent;
-                } else {
-                    break;
-                }
-            }
-            found
+    ) -> bool {
+        let Some(doc) = &self.doc else { return false };
+        let Some((id, node)) = self.mouse_attr_handler(attr, hit) else {
+            return false;
         };
-        if let Some((id, elem_x, elem_y, elem_w, elem_h)) = handler_info {
-            events::set_click_context(events::ClickContext {
-                mouse_x: x,
-                mouse_y: y,
-                element_x: elem_x,
-                element_y: elem_y,
-                element_width: elem_w,
-                element_height: elem_h,
-                text_hit: events::TextHitInfo::default(),
-                viewport_width: vp_w,
-                viewport_height: vp_h,
-                button,
-                modifiers: self.modifier_state(),
-            });
-            events::dispatch_event(events::EventHandlerId(id));
-        }
+        // The box the element is *painted* in, exactly as the click path
+        // reports it — a hand-rolled parent-chain sum composed no transform
+        // and made no `position: fixed` exception (#203).
+        let (elem_x, elem_y, elem_w, elem_h) = painted_element_box(&doc.borrow().tree, node);
+        events::set_click_context(events::ClickContext {
+            mouse_x: x,
+            mouse_y: y,
+            element_x: elem_x,
+            element_y: elem_y,
+            element_width: elem_w,
+            element_height: elem_h,
+            text_hit: events::TextHitInfo::default(),
+            viewport_width: vp_w,
+            viewport_height: vp_h,
+            button,
+            modifiers: self.modifier_state(),
+        });
+        events::dispatch_event(events::EventHandlerId(id));
+        true
     }
 }

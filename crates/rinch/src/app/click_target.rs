@@ -158,11 +158,12 @@ pub(super) fn click_claim(
 impl RinchApp {
     /// Note the element a left press at `(x, y)` lands on, before any of the
     /// press's handlers run: one that removes it removes the click with it.
-    pub(super) fn arm_press_target(&mut self, x: f32, y: f32) {
+    /// A press on a scrollbar is on `bar`, its scroller.
+    pub(super) fn arm_press_target(&mut self, x: f32, y: f32, bar: Option<u64>) {
         let Some(doc) = &self.doc else {
             return;
         };
-        let target = self.press_element(&doc.borrow(), x, y);
+        let target = bar.or_else(|| self.press_element(&doc.borrow(), x, y));
         doc.borrow_mut().tree.interaction.press_target = target;
     }
 
@@ -223,9 +224,25 @@ impl RinchApp {
     /// Whether the element of the left press being handled was taken out of its
     /// place by a handler of that press.
     pub(super) fn press_target_is_gone(&self) -> bool {
-        self.doc
-            .as_ref()
-            .is_some_and(|d| d.borrow().tree.interaction.press_target.is_none())
+        self.doc.is_some() && self.press_target().is_none()
+    }
+
+    /// Whether the press's own `onmousedown` left something else at `(x, y)`,
+    /// where `pressed` was. An element only moved is still there: the page is
+    /// not laid out again yet.
+    pub(super) fn press_was_rebuilt(&self, pressed: Option<u64>, (x, y): (f32, f32)) -> bool {
+        pressed.is_some()
+            && self.press_target_is_gone()
+            && self
+                .doc
+                .as_ref()
+                .is_some_and(|d| self.press_element(&d.borrow(), x, y) != pressed)
+    }
+
+    /// The element of the left press in progress, unless it was taken out of
+    /// its place since.
+    pub(super) fn press_target(&self) -> Option<u64> {
+        self.doc.as_ref()?.borrow().tree.interaction.press_target
     }
 
     /// The left press is over: nothing is pressed.

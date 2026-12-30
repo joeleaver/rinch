@@ -35,20 +35,24 @@ impl RinchApp {
             // `Option` is *whether to touch it at all*: a
             // `data-nofocus` press moves no focus, so it must not
             // clear the ring either (issue #312). The inner one is
-            // where it lands — and a **disabled** control is never
-            // it (issue #315): it takes no keyboard claim, so a
-            // focus ring on it would be the style lying about who
-            // owns the keyboard. `PressFocus::Node` is already
-            // disabled-filtered by `resolve_click_focus`.
+            // where it lands: only ever on what takes the keyboard, so
+            // never on a disabled control (issue #315), which
+            // `resolve_click_focus` passes by, nor on a plain element.
             // An editor has the keyboard without `:focus`, as after a press in
             // its text.
             let dom_target = match press_focus {
                 PressFocus::Preserve => None,
                 PressFocus::Node(nid) if Self::editor_at_node(&d, nid) => Some(None),
                 PressFocus::Node(nid) | PressFocus::Control(nid) => Some(Some(nid)),
-                PressFocus::Release => {
-                    Some(pressed.filter(|&nid| !Self::node_is_disabled_in_tree(&d.tree, nid)))
-                }
+                // What had the focus is blurred and nothing takes it (#3996),
+                // but for a render surface, which takes the keyboard, and a
+                // `contenteditable` that is no rich-text editor.
+                PressFocus::Release => Some(
+                    self.shared_hit(&d, x, y)
+                        .and_then(|hit| Self::find_render_surface_at_full(&d.tree, hit, x, y))
+                        .map(|(_, surface, ..)| surface)
+                        .or_else(|| Self::editing_host_at(&d.tree, pressed)),
+                ),
             };
             (pressed, press_focus, dom_target)
         };
@@ -81,13 +85,17 @@ impl RinchApp {
             if primary {
                 d.update_active(pressed.filter(|_| bar.is_none()));
             }
-            // :focus applies to the clicked element (persists after
-            // release); anchored on the focusable ancestor for a
-            // press inside one, nowhere at all for a disabled
-            // one, and left exactly where it was for a
-            // `data-nofocus` press.
+            // :focus goes to the nearest focusable the press is in
+            // (and persists after the release), to nothing where there
+            // is none, and stays where it was for a `data-nofocus` press.
             if let Some(target) = focus_dom_target {
                 d.update_focus(target);
+            }
+            // Tab goes on from here while nothing has the keyboard. What
+            // takes it below clears this (`set_focus_target_deferred`). A
+            // `data-nofocus` press leaves it as it leaves the focus.
+            if focus_dom_target.is_some() || bar.is_some() {
+                d.tree.interaction.tab_start = pressed;
             }
         }
         // No outstanding doc borrow from here on: the arbiter's
@@ -165,6 +173,38 @@ impl RinchApp {
             focus => focus,
         };
         (focus, pressed)
+    }
+
+    /// The outermost element that makes `node` editable by `contenteditable`,
+    /// which a press inside focuses in a browser.
+    fn editing_host_at(tree: &rinch_dom::NodeTree, node: Option<u64>) -> Option<u64> {
+        let editable = |nid: &u64| {
+            tree.get(*nid)
+                .and_then(|n| n.attributes().get("contenteditable"))
+                .is_some_and(|v| !v.eq_ignore_ascii_case("false"))
+        };
+        std::iter::successors(node, |&nid| tree.get(nid)?.parent)
+            .filter(editable)
+            .last()
+    }
+
+    /// The scrollbar a pointer event at `(x, y)` is on.
+    pub(super) fn scrollbar_at(&self, x: f32, y: f32) -> Option<ScrollbarHit> {
+        find_scrollbar_hit(&self.doc.as_ref()?.borrow().tree, x, y)
+    }
+
+    /// `bar`, the scrollbar the press at `(x, y)` is on, once the press's
+    /// `data-onmousedown` ran: `None` when the handler took its scroller away.
+    /// Such a press does nothing more, neither to what is behind the bar nor to
+    /// what replaced the scroller, neither of which was pressed. A scroller the
+    /// handler only moved (a window brought to the front) is still there.
+    pub(super) fn scrollbar_after_handler(
+        &self,
+        bar: &ScrollbarHit,
+        (x, y): (f32, f32),
+    ) -> Option<ScrollbarHit> {
+        self.scrollbar_at(x, y)
+            .filter(|now| now.node_id == bar.node_id)
     }
 
     /// Whether `nid` is the container of an editor of this document.

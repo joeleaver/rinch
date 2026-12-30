@@ -17,15 +17,6 @@ impl RinchApp {
         actions: &mut Vec<AppAction>,
     ) {
         let EventCx { vp_w, vp_h, .. } = cx;
-        self.dispatch_mouse_attr(
-            "data-onmouseup",
-            x,
-            y,
-            Self::core_button(button),
-            vp_w,
-            vp_h,
-        );
-
         // A gesture ends on the release of the button that started it
         // (issue #1087). Every gesture ended below except the
         // pointer-capture `Drag` — the element drag, the scrollbar
@@ -35,12 +26,31 @@ impl RinchApp {
         // end: it used to drop a live element drag wherever the pointer
         // was. `Drag` records the button that armed it and checks it
         // itself (`finish_drag_for_button`). The release still reaches
-        // `data-onmouseup` above and the render surface that heard its
+        // `data-onmouseup` below and the render surface that heard its
         // press below, which are told which button it was.
         // Likewise another finger's lift is not the end of a gesture this
         // one's press began, nor of a `Drag` it armed (`press_pointer`).
         let primary = button == MouseButton::Left && self.event_is_the_press_pointers();
         let ends_drag = Self::event_is_the_drag_pointers();
+
+        // The release of a scrollbar's thumb is its scroller's wherever the
+        // pointer is by then, while that scroller is still where it was
+        // pressed; any other release over a scrollbar is that bar's scroller's
+        // (Chrome 159, #3996).
+        let held = self
+            .scrollbar_drag
+            .as_ref()
+            .map(|drag| drag.node_id)
+            .filter(|&id| primary && self.press_target() == Some(id));
+        // A bar's scroller is around what the bar covers: with no handler
+        // there, the scroller has none and is not looked for.
+        let attr = "data-onmouseup";
+        let bar = held.or_else(|| {
+            self.mouse_attr_handler(attr, self.move_target(x, y))?;
+            self.scrollbar_at(x, y).map(|hit| hit.node_id)
+        });
+        self.dispatch_mouse_attr(attr, bar, (x, y), Self::core_button(button), (vp_w, vp_h));
+
         // A double click's second release (#3341), read before the
         // drags below end: a press that became a drag is no click.
         let dblclick_press = if primary {
@@ -59,7 +69,7 @@ impl RinchApp {
         if !primary {
             // A chord, or another pointer's release: the element drag,
             // pending or active, stays live.
-        } else if let Some(pending) = self.pending_drag.take() {
+        } else if let Some(pending) = self.pending_drag.take_if(|p| !p.clicked) {
             // Threshold was never crossed: the click of this release, and
             // what the press put off, at the press point. A finger's whole
             // press is here, where it lifts, if that is a tap.
@@ -126,6 +136,8 @@ impl RinchApp {
         }
         if primary {
             self.scrollbar_drag = None;
+            // One whose click ran at the press is still here.
+            self.pending_drag = None;
             self.release_range_drag();
             self.text_selecting = false;
             self.release_field_select();

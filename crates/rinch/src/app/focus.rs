@@ -305,6 +305,12 @@ impl RinchApp {
         if self.focus_target == target {
             return (false, None);
         }
+        // Tab goes on from what takes the keyboard, not from an older press.
+        if target != FocusTarget::None
+            && let Some(doc) = &self.doc
+        {
+            doc.borrow_mut().tree.interaction.tab_start = None;
+        }
         // The built-in text context menu belongs to the owner being torn
         // down (#813): it goes with the claim, whoever moves it.
         self.close_text_context_menu();
