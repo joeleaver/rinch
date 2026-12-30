@@ -14,16 +14,18 @@ use super::interrupt::{GivenUp, Interrupt};
 /// - A server that waits for room to send more must hear of it. A close does
 ///   that if something is unread, for it is then a reset, or if the server knows
 ///   of the room there is: it sends more, and the system answers with a reset.
-///   But Linux announces no room that a read makes once the receiving half is
-///   shut down. A server left without would wait until the system forgets the
-///   connection, a minute or longer.
+///   But once the receiving half is shut down, Linux announces no room that a
+///   read makes, and macOS and the BSDs little or none at all: they discard the
+///   input, which also spares them the reset, and give up the buffer. A server
+///   left without would wait until the system forgets the connection, a minute
+///   or longer.
 /// - What was sent and is still on its way should arrive, and a reset discards
 ///   it: so none is forced, and what came is read before the close.
 ///
-/// So on Linux **nothing is read once the receiving half is shut down**, and it
+/// So on Unix **nothing is read once the receiving half is shut down**, and it
 /// is shut down only to end a wait for input with none there. At any other time
-/// the sending half alone is, and the close first takes what came (`Drop`). The
-/// other systems have no such fault, and both halves are shut down at once.
+/// the sending half alone is, and the close first takes what came (`Drop`).
+/// Windows has no such fault, and both halves are shut down at once.
 /// `docs/internals/state-and-threading.md` has the table of every case.
 pub(super) struct Socket {
     stream: TcpStream,
@@ -147,7 +149,7 @@ impl Drop for Socket {
 
 /// What to shut down to end a request whose thread is `waiting` for input, or
 /// not. The sending half alone ends a wait to send.
-#[cfg(any(target_os = "linux", target_os = "android"))]
+#[cfg(unix)]
 fn half_to_end(stream: &TcpStream, waiting: bool) -> Shutdown {
     use rustix::net::{RecvFlags, recv};
     // `set_nonblocking` would reach the waiting thread too.
@@ -160,9 +162,9 @@ fn half_to_end(stream: &TcpStream, waiting: bool) -> Shutdown {
     }
 }
 
-/// Windows ends a waiting send only with the receiving half, by a reset if there
-/// is input. macOS and the BSDs discard the input there is.
-#[cfg(not(any(target_os = "linux", target_os = "android")))]
+/// Windows resets the connection if there is input, or once some comes: that tells
+/// the server, and is all that ends a waiting send, for neither half does.
+#[cfg(not(unix))]
 fn half_to_end(_: &TcpStream, _waiting: bool) -> Shutdown {
     Shutdown::Both
 }

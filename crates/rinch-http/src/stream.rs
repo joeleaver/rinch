@@ -22,8 +22,10 @@ use crate::{HttpError, Request, Response};
 /// the browser it is aborted at once; natively its connection is closed at once,
 /// except while it is connecting: that goes on for up to 30 seconds, or with a
 /// [`timeout`](Request::timeout()) until that, or until the system gives the
-/// address up (about two minutes on Linux). A server that has received the
-/// request may still act on it.
+/// address up (about two minutes on Linux). On Windows a request whose body the
+/// server has stopped taking goes on until the server takes more or answers, or
+/// the request fails for its [`timeout`](Request::timeout()) or for silence. A
+/// server that has received the request may still act on it.
 ///
 /// The request starts when the future is first polled, on the page, in a web
 /// worker and natively alike; natively a thread of its own reads the body, a few
