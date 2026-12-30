@@ -336,3 +336,112 @@ fn a_name_registered_after_an_element_asked_for_it_is_shown() {
     assert_picture(&paint(&mut doc), "late");
     unregister_rgba("t2740-late");
 }
+
+/// The levels and messages of the events `f` logs on this thread.
+fn logged(f: impl FnOnce()) -> Vec<(tracing::Level, String)> {
+    use std::sync::Mutex;
+    use tracing::field::{Field, Visit};
+    use tracing::span::{Attributes, Id, Record};
+
+    #[derive(Default, Clone)]
+    struct Log(Arc<Mutex<Vec<(tracing::Level, String)>>>);
+    struct Message(String);
+    impl Visit for Message {
+        fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+            if field.name() == "message" {
+                self.0 = format!("{value:?}");
+            }
+        }
+    }
+    impl tracing::Subscriber for Log {
+        fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
+            true
+        }
+        fn new_span(&self, _: &Attributes<'_>) -> Id {
+            Id::from_u64(1)
+        }
+        fn record(&self, _: &Id, _: &Record<'_>) {}
+        fn record_follows_from(&self, _: &Id, _: &Id) {}
+        fn event(&self, event: &tracing::Event<'_>) {
+            let mut message = Message(String::new());
+            event.record(&mut message);
+            let mut log = self.0.lock().unwrap();
+            log.push((*event.metadata().level(), message.0));
+        }
+        fn enter(&self, _: &Id) {}
+        fn exit(&self, _: &Id) {}
+    }
+    let log = Log::default();
+    tracing::subscriber::with_default(log.clone(), f);
+    log.0.lock().unwrap().clone()
+}
+
+fn warnings(log: &[(tracing::Level, String)]) -> Vec<&str> {
+    log.iter()
+        .filter(|(level, _)| *level <= tracing::Level::WARN)
+        .map(|(_, message)| message.as_str())
+        .collect()
+}
+
+/// #3026: unregistering is a removal the app asked for. No load is started to
+/// find that out, nothing warns, and a picture nothing names leaves the cache.
+/// A name an element still shows reads as an unknown one at the next layout.
+#[test]
+fn unregistering_loads_nothing_and_warns_of_nothing() {
+    let _scheme = rinch_image_scheme_shared();
+    let shown = register_rgba("t3026-shown", 4, 2, picture()).unwrap();
+    let unshown = register_rgba("t3026-unshown", 4, 2, picture()).unwrap();
+    let (mut doc, img) = doc_with_img(&unshown);
+    doc.set_attribute(img, "src", &shown);
+    doc.resolve_layout(W as f32, H as f32);
+    assert!(doc.tree.image_cache.get(&unshown).is_some(), "control");
+
+    let log = logged(|| {
+        unregister_rgba("t3026-shown");
+        unregister_rgba("t3026-unshown");
+        // One layout: nothing waits for a load thread.
+        doc.resolve_layout(W as f32, H as f32);
+        assert!(!doc.tree.image_cache.contains(&unshown), "the entry goes");
+        assert!(doc.tree.image_cache.is_failed(&shown));
+        // Asked for again while unregistered: nothing to warn of either.
+        doc.set_attribute(img, "src", &unshown);
+        doc.resolve_layout(W as f32, H as f32);
+    });
+    assert_eq!(warnings(&log), Vec::<&str>::new());
+
+    // A real failure still warns.
+    let log = logged(|| {
+        doc.set_attribute(img, "src", "/no/such/t3026.png");
+        assert!(settle(&mut doc, |d| d
+            .tree
+            .image_cache
+            .is_failed("/no/such/t3026.png")));
+    });
+    assert!(
+        warnings(&log).iter().any(|m| m.contains("t3026.png")),
+        "{log:?}"
+    );
+}
+
+/// #3026: unregistering and registering again before a layout shows the new
+/// picture, and warns of nothing.
+#[test]
+fn a_name_registered_again_at_once_shows_the_new_picture() {
+    let _scheme = rinch_image_scheme_shared();
+    let src = register_rgba("t3026-again", 4, 2, picture()).unwrap();
+    let (mut doc, _img) = doc_with_img(&src);
+    let first = doc.tree.image_cache.get(&src).expect("shown").id();
+
+    let log = logged(|| {
+        unregister_rgba("t3026-again");
+        register_rgba("t3026-again", 4, 2, picture()).unwrap();
+        assert!(settle(&mut doc, |d| d
+            .tree
+            .image_cache
+            .get(&src)
+            .is_some_and(|i| i.id() != first)));
+    });
+    assert_eq!(warnings(&log), Vec::<&str>::new());
+    assert_picture(&paint(&mut doc), "registered again");
+    unregister_rgba("t3026-again");
+}

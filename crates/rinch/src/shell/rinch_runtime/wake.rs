@@ -76,25 +76,26 @@ pub(crate) fn take_exit_before_run() -> bool {
     NATIVE_EVENT_QUEUE.lock().unwrap().take_exit()
 }
 
-/// Run the event loop (`run`, given the runtime it runs) unless an exit was
-/// asked for since [`App::try_run`](crate::App::try_run) looked — sent from
-/// another thread while the display was being connected to and the app
+/// Make the runtime (`build`) and run its event loop (`run`), unless an exit
+/// was asked for since [`App::try_run`](crate::App::try_run) looked — sent
+/// from another thread while the display was being connected to and the app
 /// mounted, #3015 — in which case the runtime is dropped and the run ends
-/// with `Ok(())` before any window is made. Either way, once the run has
-/// ended the queue is as it was before any run
+/// with `Ok(())` before any window is made. However the run ends, a panic out
+/// of `build` or `run` included (#3033: `build` is what sets the queue to a
+/// running runtime's), the queue is then as it was before any run
 /// ([`NativeEventQueue::note_run_ended`]): what the ended runtime left in it
 /// is dropped, and what is sent after it is kept for the next run.
 pub(super) fn run_unless_exit_asked<R>(
-    runtime: R,
+    build: impl FnOnce() -> R,
     run: impl FnOnce(R) -> Result<(), crate::RunError>,
 ) -> Result<(), crate::RunError> {
-    run_unless_exit_asked_in(&NATIVE_EVENT_QUEUE, runtime, run)
+    run_unless_exit_asked_in(&NATIVE_EVENT_QUEUE, build, run)
 }
 
 /// [`run_unless_exit_asked`] on `queue`, which its unit tests make their own.
 fn run_unless_exit_asked_in<R>(
     queue: &Mutex<NativeEventQueue>,
-    runtime: R,
+    build: impl FnOnce() -> R,
     run: impl FnOnce(R) -> Result<(), crate::RunError>,
 ) -> Result<(), crate::RunError> {
     /// Notes the run's end however it ends, a panic out of the loop
@@ -115,7 +116,9 @@ fn run_unless_exit_asked_in<R>(
             }
         }
     }
+    // Made before the runtime, so it drops after it.
     let _ends = RunEnds(queue);
+    let runtime = build();
     if queue.lock().unwrap().take_exit() {
         drop(runtime);
         return Ok(());
