@@ -148,6 +148,21 @@ pub enum SubtreeReach {
     Escapes,
 }
 
+impl PaintedState {
+    /// The rect and snap gain of [`SubtreeReach::Within`], where they are all
+    /// the subtree draws: nothing in it is drawn apart.
+    pub(crate) fn whole_reach(&self) -> Option<([f32; 4], [f32; 2])> {
+        match self.subtree_reach {
+            Some(SubtreeReach::Within { rect, snap_gain })
+                if self.reach_apart == ReachApart::Nothing =>
+            {
+                Some((rect, snap_gain))
+            }
+            _ => None,
+        }
+    }
+}
+
 /// Whether a subtree holds a box that is drawn apart from it: at a place, or
 /// under clips, that are not the subtree's.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]

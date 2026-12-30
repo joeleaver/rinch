@@ -8,13 +8,14 @@
 
 use super::layer_bounds::{GroupBudget, group_reach, placed_subtree_reach};
 use super::*;
-use crate::node::{ReachApart, SubtreeReach};
 
 /// The boxes with a paint-dirty node (or a removed subtree's parent) under
 /// them, built the first time it is asked: such a box's recorded subtree
 /// reach describes its old subtree only (#2222).
 pub(super) struct DirtyAncestors<'a> {
     tree: &'a NodeTree,
+    // The paint-dirty nodes themselves, sorted.
+    dirty: std::cell::OnceCell<Vec<RawNodeId>>,
     // Sorted, for a binary search: a reflow's moved rows share a parent, so
     // the list is a handful of ids however many rows moved, and hashing each
     // row was most of what the check cost.
@@ -25,6 +26,7 @@ impl<'a> DirtyAncestors<'a> {
     pub(super) fn new(tree: &'a NodeTree) -> Self {
         Self {
             tree,
+            dirty: std::cell::OnceCell::new(),
             ids: std::cell::OnceCell::new(),
         }
     }
@@ -37,6 +39,23 @@ impl<'a> DirtyAncestors<'a> {
             .is_ok()
     }
 
+    /// Whether neither `id` nor anything under it changed since the last
+    /// paint: what that recorded of its subtree still stands.
+    pub(super) fn untouched(&self, id: RawNodeId) -> bool {
+        self.dirty
+            .get_or_init(|| {
+                let mut dirty = self.tree.damage.paint_dirty_nodes.clone();
+                dirty.sort_unstable();
+                dirty
+            })
+            .binary_search(&id)
+            .is_err()
+            && !self.contains(id)
+    }
+
+    // The anonymous box round a run of inline content is on no `parent`
+    // chain of what it holds: each step names its own (`Node::run_box`).
+    // `NodeTree::record_subtree_reaches` climbs the same way.
     fn collect(&self) -> Vec<RawNodeId> {
         let tree = self.tree;
         let mut above = Vec::new();
@@ -45,9 +64,15 @@ impl<'a> DirtyAncestors<'a> {
             .damage
             .paint_dirty_nodes
             .iter()
-            .map(|&d| tree.get(d).and_then(|n| n.parent))
-            .chain(tree.damage.bar_check_parents.iter().map(|&p| Some(p)));
-        for start in starts {
+            .map(|&d| tree.get(d).map_or((None, None), |n| (n.run_box, n.parent)))
+            .chain(
+                tree.damage
+                    .bar_check_parents
+                    .iter()
+                    .map(|&p| (None, Some(p))),
+            );
+        for (run_box, start) in starts {
+            above.extend(run_box);
             // A sibling of the last one: its chain is in already.
             if start.is_none() || start == last {
                 continue;
@@ -56,7 +81,9 @@ impl<'a> DirtyAncestors<'a> {
             let mut cur = start;
             while let Some(a) = cur {
                 above.push(a);
-                cur = tree.get(a).and_then(|n| n.parent);
+                let node = tree.get(a);
+                above.extend(node.and_then(|n| n.run_box));
+                cur = node.and_then(|n| n.parent);
             }
         }
         above.sort_unstable();
@@ -99,8 +126,7 @@ pub(super) fn measure_group(
     let filtered =
         painted.is_some_and(|p| p.filter_reach > 0.0) || node.computed_style.has_raster_filter();
     if let Some(p) = painted
-        && let Some(SubtreeReach::Within { rect, snap_gain }) = p.subtree_reach
-        && p.reach_apart == ReachApart::Nothing
+        && let Some((rect, snap_gain)) = p.whole_reach()
         && contained == contains
         && !clip_changed
         && !filtered
@@ -116,6 +142,7 @@ pub(super) fn measure_group(
     }
     let reach = group_reach(
         tree,
+        dirty,
         node_id,
         scale,
         (ax, ay),

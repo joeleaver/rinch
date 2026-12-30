@@ -236,6 +236,8 @@ impl NodeTree {
     /// it describes, then measure it for each box of `measure` (painted for
     /// the first time, or moved) that has none, deepest first so a box's walk
     /// reads its children's fresh reaches.
+    /// The anonymous box round a run is above what it holds too, though on no
+    /// `parent` chain (`Node::run_box`), as in `DirtyAncestors::collect`.
     /// Ancestors are measured when they next change themselves; until then a
     /// move of one walks its subtree. O(depth) per changed node, each
     /// ancestor once.
@@ -243,11 +245,28 @@ impl NodeTree {
         let mut seen: HashSet<RawNodeId> = HashSet::new();
         let starts = dirty
             .iter()
-            .map(|&id| self.nodes.get(id).and_then(|n| n.parent))
-            .chain(self.damage.bar_check_parents.iter().map(|&p| Some(p)))
+            .map(|&id| {
+                self.nodes
+                    .get(id)
+                    .map_or((None, None), |n| (n.run_box, n.parent))
+            })
+            .chain(
+                self.damage
+                    .bar_check_parents
+                    .iter()
+                    .map(|&p| (None, Some(p))),
+            )
             .collect::<Vec<_>>();
+        let forget = |nodes: &mut crate::node_slab::NodeSlab, id: RawNodeId| {
+            if let Some(p) = nodes.get_mut(id).and_then(|n| n.painted.as_mut()) {
+                p.subtree_reach = None;
+            }
+        };
         let mut last = None;
-        for start in starts {
+        for (run_box, start) in starts {
+            if let Some(b) = run_box {
+                forget(&mut self.nodes, b);
+            }
             // A sibling of the last one (a reflow's moved rows): its chain
             // is done, with no hashing per row.
             if start.is_none() || start == last {
@@ -266,6 +285,9 @@ impl NodeTree {
                     p.subtree_reach = None;
                 }
                 cur = n.parent;
+                if let Some(b) = n.run_box {
+                    forget(&mut self.nodes, b);
+                }
             }
         }
         let mut todo: Vec<(u32, RawNodeId)> = measure

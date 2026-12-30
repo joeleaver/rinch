@@ -317,6 +317,15 @@ impl Walk<'_> {
                 crate::node::SubtreeReach::Escapes => Extent::Escapes,
             };
         }
+        // Before that paint is consumed, the same of one nothing has touched.
+        if let Some(dirty) = self.untouched
+            && !is_root
+            && let Some((rect, snap_gain)) = node.painted.as_ref().and_then(|p| p.whole_reach())
+            && dirty.untouched(node_id)
+        {
+            let reach = placed_subtree_reach(rect, snap_gain, self.scale, x, y);
+            return Extent::Within(transform.transform_rect_bbox(reach));
+        }
         // The border box and its snapped self (#2368): paint draws the box
         // on the device grid, up to half a device pixel past its layout box.
         // Measuring a reach, the box as laid out, and the gain that bounds

@@ -90,14 +90,18 @@ fn what_overflows_a_recomposited_box_is_repainted() {
         ),
     ];
     for (from, property, to) in changes {
-        for size in ["width: 40px; height: 10px", "width: 40px; height: 0"] {
+        for size in [
+            "width: 40px; height: 10px",
+            "width: 40px; height: 0",
+            "display: inline-block; width: 40px; height: 0",
+        ] {
             // A box of no area is drawn without its `filter` and mask.
             if size.ends_with(" 0") && property != "opacity" {
                 continue;
             }
             repaints(
                 &format!("{from} to {property}: {to}, {size}"),
-                &format!("<div id='p' style='{size}; {from}'>{TALL}</div>"),
+                &format!("<div><div id='p' style='{size}; {from}'>{TALL}</div></div>"),
                 |doc, p| doc.set_style(p, property, to),
             );
         }
@@ -154,6 +158,38 @@ fn each_step_of_a_fade_is_repainted() {
         screen.doc.set_style(p, "opacity", opacity);
         assert_eq!(screen.frame(false), Painted::Part, "opacity {opacity}");
         assert_eq!(screen.stale(), [], "opacity {opacity}, a fixed box inside");
+    }
+}
+
+/// A fade of more than a walk may visit, unclipped, with a box in it that
+/// changes at every step: what did not change is read from its last paint, so
+/// the step stays a partial frame (#3955).
+#[test]
+fn a_fade_with_a_changing_box_in_it_is_repainted_in_part() {
+    let row = "<i style='display: block; height: 1px'></i>".repeat(60);
+    let many = format!("<div style='height: 1px'>{row}</div>").repeat(80);
+    let mut screen = Screen::new(1.25);
+    let page = screen.doc.query_selector("#page").expect("the page");
+    screen.doc.set_inner_html(
+        page,
+        &format!(
+            "<div id='p' style='width: 40px; height: 10px; opacity: 0.9'>\
+             <div><div id='c' style='width: 20px; height: 9px'>{TALL}</div></div>{many}</div>"
+        ),
+    );
+    screen.frame(true);
+    let p = screen.doc.query_selector("#p").expect("the box");
+    let c = screen.doc.query_selector("#c").expect("the changing box");
+    for (opacity, color, shadow) in [
+        ("0.7", "teal", "none"),
+        ("0.5", "navy", "90px 0 0 5px rgb(200, 40, 40)"),
+        ("0.2", "teal", "none"),
+    ] {
+        screen.doc.set_style(p, "opacity", opacity);
+        screen.doc.set_style(c, "background", color);
+        screen.doc.set_style(c, "box-shadow", shadow);
+        assert_eq!(screen.frame(false), Painted::Part, "opacity {opacity}");
+        assert_eq!(screen.stale(), [], "opacity {opacity}");
     }
 }
 
@@ -261,27 +297,49 @@ fn an_absolute_box_in_a_span_that_leaves_its_line_is_cleared() {
 }
 
 /// A box that gains a shadow in place reaches further: a fade of the box that
-/// holds it, frames later, repaints the shadow too.
+/// holds it, frames later, repaints the shadow too. In a run of text beside a
+/// block, an anonymous box is between the two.
 #[test]
 fn a_shadow_gained_in_place_fades_with_the_box_around_it() {
-    let mut screen = Screen::new(1.25);
-    let page = screen.doc.query_selector("#page").expect("the page");
-    screen.doc.set_inner_html(
-        page,
-        "<div id='p' style='margin: 40px; width: 60px; height: 50px'>\
-         <div id='c' style='width: 60px; height: 50px; background: teal'></div></div>",
-    );
-    screen.frame(true);
-    let p = screen.doc.query_selector("#p").expect("the box");
-    let c = screen.doc.query_selector("#c").expect("its child");
-    screen
-        .doc
-        .set_style(c, "box-shadow", "0 0 0 14px rgb(200, 40, 40)");
-    screen.frame(false);
-    assert_eq!(screen.stale(), [], "the shadow");
-    for opacity in ["0.7", "0.4"] {
-        screen.doc.set_style(p, "opacity", opacity);
-        assert_eq!(screen.frame(false), Painted::Part, "opacity {opacity}");
-        assert_eq!(screen.stale(), [], "opacity {opacity}");
+    let block = "<div style='width: 60px; height: 9px'></div>";
+    let size = "width: 60px; height: 50px; background: teal";
+    for (what, inner) in [
+        ("a block", format!("<div id='c' style='{size}'></div>")),
+        (
+            "an inline-block beside a block",
+            format!("<div id='c' style='display: inline-block; {size}'></div>{block}"),
+        ),
+        (
+            "an absolute box in a span beside a block",
+            format!(
+                "<span>ab <div id='c' style='position: absolute; left: 0; top: 0; {size}'></div></span>{block}"
+            ),
+        ),
+    ] {
+        let mut screen = Screen::new(1.25);
+        let page = screen.doc.query_selector("#page").expect("the page");
+        screen.doc.set_inner_html(
+            page,
+            &format!(
+                "<div id='p' style='position: relative; margin: 40px; width: 60px; height: 50px'>{inner}</div>"
+            ),
+        );
+        screen.frame(true);
+        let p = screen.doc.query_selector("#p").expect("the box");
+        let c = screen.doc.query_selector("#c").expect("its child");
+        screen
+            .doc
+            .set_style(c, "box-shadow", "0 0 0 14px rgb(200, 40, 40)");
+        screen.frame(false);
+        assert_eq!(screen.stale(), [], "{what}: the shadow");
+        for opacity in ["0.7", "0.4", "0.2"] {
+            screen.doc.set_style(p, "opacity", opacity);
+            assert_eq!(
+                screen.frame(false),
+                Painted::Part,
+                "{what}, opacity {opacity}"
+            );
+            assert_eq!(screen.stale(), [], "{what}, opacity {opacity}");
+        }
     }
 }

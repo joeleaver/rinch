@@ -431,8 +431,10 @@ pub(super) fn compute_damage_impl(
         // now and, when it has been painted before, the same subtree where it
         // was then: children that did not move relative to it are not dirty
         // themselves and would otherwise be left behind.
+        // An atomic inline of no area is such a box, on its root's line
+        // (#3955).
         if (w <= 0.0 || h <= 0.0)
-            && node.ifc_root.is_none()
+            && (node.ifc_root.is_none() || node.display_mode.is_atomic_inline())
             && !node.children.is_empty()
             && !matches!(node.computed_style.display, DisplayValue::None)
         {
