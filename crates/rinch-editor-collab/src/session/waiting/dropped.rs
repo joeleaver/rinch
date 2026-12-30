@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use yrs::{ClientID, ID, IdSet, StateVector};
+use yrs::{ClientID, Doc, ID, IdSet, StateVector};
 
 use crate::projection::CollabDoc;
 
@@ -23,10 +23,12 @@ pub(super) struct Dropped {
     since: Option<Since>,
 }
 
-/// What the document `uid` ([`CollabDoc::uid`]) deletes from some moment on.
+/// What the document `uid` ([`CollabDoc::uid`]) deletes from some moment on, for as long as
+/// this is kept: each transaction pays for the observer, so it goes with this.
 #[derive(Debug)]
 struct Since {
     uid: u64,
+    doc: Doc,
     deleted: Arc<Mutex<IdSet>>,
 }
 
@@ -34,7 +36,7 @@ impl Since {
     /// The key of the observer. Another on the same document takes its place.
     const OBSERVER: &str = "rinch-editor-collab/dropped";
 
-    /// From now on, for as long as this is kept.
+    /// From now on.
     fn now(doc: &CollabDoc) -> Option<Since> {
         let deleted = Arc::new(Mutex::new(IdSet::new()));
         let sink = Arc::downgrade(&deleted);
@@ -50,12 +52,20 @@ impl Since {
             });
         observing.ok().map(|()| Since {
             uid: doc.uid,
+            doc: doc.doc.clone(),
             deleted,
         })
     }
 
     fn take(&self) -> IdSet {
         std::mem::take(&mut *self.deleted.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+}
+
+impl Drop for Since {
+    fn drop(&mut self) {
+        // Refused only while a transaction is open, and none is where one of these is dropped.
+        let _ = self.doc.unobserve_transaction_cleanup(Self::OBSERVER);
     }
 }
 
@@ -138,6 +148,8 @@ impl Dropped {
                 }
             }
             None => {
+                // The old one first: it takes the observer of its key with it.
+                self.since = None;
                 self.since = Since::now(doc);
                 self.deletes.diff_with(&doc.deleted());
             }

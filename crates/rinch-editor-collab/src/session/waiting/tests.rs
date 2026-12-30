@@ -138,4 +138,8 @@ fn dropped_deletions_are_known_until_an_answer() {
     assert!(pair.me.waits_for_updates());
     pair.reconcile();
     assert_eq!(pair.mine.doc, pair.theirs.doc);
+    // Nothing is noted any more, so no transaction pays for noting it.
+    let doc = &pair.me.cdoc.doc;
+    let observed = doc.unobserve_transaction_cleanup("rinch-editor-collab/dropped");
+    assert_eq!(observed.ok(), Some(false));
 }
