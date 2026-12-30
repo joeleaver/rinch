@@ -2612,7 +2612,9 @@ already holds one fails the join instead.
 
 Wrapping a paragraph in a quote or a list, or lifting it out of one, replaces that
 paragraph in the shared document, so if someone else is typing in it at that moment
-their typing is lost; both editors still end up with the same document.
+their typing is lost; both editors still end up with the same document. The Paragraph command
+does this in a quote or a list too. Between paragraph, heading and code block the typing stays,
+also in a block that was emptied first.
 
 Tables keep a full grid however their structure is edited at once: a row and a column
 added by two people meet at an empty cell, two columns added at once are both there in
@@ -2756,6 +2758,8 @@ stays as it is, the user goes on typing, and a reconciliation brings all of it a
 `collab_waits_for_updates()` stays `true` until the document has all that was dropped, also after a
 reload from a snapshot. For deletions that means made, not only that the text they delete is here:
 if that text comes late it shows until the answer of a peer that has made the deletion.
+The notes hold some two million separate deletions. Past that some are forgotten, and the wait can
+then end a little early.
 
 A delta that lacks nothing and still leaves the document unreadable poisons the session, also
 while something else waits.

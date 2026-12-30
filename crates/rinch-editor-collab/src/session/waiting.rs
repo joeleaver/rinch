@@ -418,7 +418,9 @@ impl CollabSession {
     /// The whole document as bytes, and beside it what waits ([`held_bytes`]).
     pub(super) fn saved(&self) -> Vec<u8> {
         let waiting = self.waiting.updates();
-        let Dropped { blocks, deletes } = &self.waiting.dropped;
+        let Dropped {
+            blocks, deletes, ..
+        } = &self.waiting.dropped;
         held_bytes::join(self.shared().save(), &waiting, blocks, deletes)
     }
 
@@ -445,9 +447,9 @@ impl CollabSession {
         }
         if !dropped.deletes.is_empty() {
             let deletes = Parts::of(dropped.deletes)?.deletes;
-            waiting.dropped.add([], deletes);
+            waiting.dropped.add_noted([], deletes);
         }
-        waiting.dropped.add(dropped.blocks, IdSet::new());
+        waiting.dropped.add_noted(dropped.blocks, IdSet::new());
         if !waiting.is_empty() && waiting.give(&mut cdoc)? {
             cdoc = CollabDoc::load_with_client_id(&cdoc.diff_since(&StateVector::default()), id)?;
         }
@@ -460,9 +462,11 @@ impl CollabSession {
         for held in other.waiting.updates() {
             self.waiting.add(&Parts::of(&held)?);
         }
-        let Dropped { blocks, deletes } = &other.waiting.dropped;
+        let Dropped {
+            blocks, deletes, ..
+        } = &other.waiting.dropped;
         let blocks = blocks.iter().map(|(&client, &end)| (client, end));
-        self.waiting.dropped.add(blocks, deletes.clone());
+        self.waiting.dropped.add_noted(blocks, deletes.clone());
         let mut merged = match self.merged.take() {
             Some(merged) => merged,
             None => Merged {

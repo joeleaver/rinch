@@ -426,8 +426,37 @@ fn merging_a_session_brings_what_waits_in_it() {
     assert_eq!(doc, other.state.doc);
 }
 
-/// Four peers type letters nobody else types and cut some of what they see. Each gets the
-/// others' updates in any order, some twice, some in an answer meant for another. Whatever
+/// A block one peer emptied and made another kind keeps what a peer typed in it meanwhile
+/// (#3968), and each undoes only what is its own.
+#[test]
+fn an_emptied_block_of_another_kind_keeps_what_a_peer_types_in_it() {
+    let (mut me, mut them) = paragraphs(&["one", "mid"]);
+    me.cut(me.after("m") - 1, me.after("mid"));
+    run(&mut me, "setHeading1");
+    them.type_after("mid", "Z");
+    me.takes_all_of(&mut them);
+    them.takes_all_of(&mut me);
+    let is = |peer: &Peer, kind: &str, text: &str| {
+        has_what_it_shows(peer);
+        assert_eq!(peer.state.doc.child(1).type_name(), kind);
+        assert_eq!(peer.texts(), ["one", text]);
+    };
+    is(&me, "heading", "Z");
+    is(&them, "heading", "Z");
+    run(&mut me, "undo");
+    is(&me, "paragraph", "Z");
+    run(&mut me, "undo");
+    is(&me, "paragraph", "Zmid");
+    them.takes_all_of(&mut me);
+    run(&mut them, "undo");
+    is(&them, "paragraph", "mid");
+    me.takes_all_of(&mut them);
+    is(&me, "paragraph", "mid");
+}
+
+/// Four peers type letters nobody else types, cut some of what they see and change the kind
+/// of blocks, emptied ones too, in a document with a list or without. Each gets the others'
+/// updates in any order, some twice, some in an answer meant for another. Whatever
 /// was typed and never cut is in the end in everyone's document, and what was cut is not.
 fn typed_out_of_order(seeds: std::ops::RangeInclusive<u64>) -> [usize; 5] {
     let [
@@ -439,7 +468,11 @@ fn typed_out_of_order(seeds: std::ops::RangeInclusive<u64>) -> [usize; 5] {
     ] = [0; 5];
     for seed in seeds {
         let mut roll = roller(seed + 900);
-        let mut all = peers("<p>one</p><p>mid</p><p>three</p><p>last</p>", 4);
+        let html = match seed % 2 {
+            0 => "<p>one</p><p>mid</p><p>three</p><p>last</p>",
+            _ => "<p>one</p><ul><li><p>mid</p></li><li><p>three</p></li></ul><p>last</p>",
+        };
+        let mut all = peers(html, 4);
         let mut inbox: Vec<Vec<Vec<u8>>> = vec![Vec::new(); 4];
         let mut waiting = [false; 4];
         let (mut typed, mut cut) = (BTreeSet::new(), BTreeSet::new());
@@ -465,10 +498,12 @@ fn typed_out_of_order(seeds: std::ops::RangeInclusive<u64>) -> [usize; 5] {
                         cut.extend(text.chars().skip(from).take(n));
                         peer.cut(start + from, start + from + n);
                     }
-                    // (Another kind of an empty block is a new block: what a peer types in the
-                    // old one meanwhile goes with it, in whatever order updates arrive.)
-                    5.. if len > 0 => {
-                        let kind = ["setHeading1", "setCodeBlock", "setParagraph"][roll(3)];
+                    5.. => {
+                        // (`setParagraph` takes a block out of its list, which writes its text
+                        // anew in another place: that needs another stored format, #1857.)
+                        let in_list = peer.state.doc.resolve(Pos(*start)).unwrap().depth() > 1;
+                        let kinds = ["setHeading1", "setCodeBlock", "setParagraph"];
+                        let kind = kinds[roll(3 - usize::from(in_list))];
                         peer.select(at, at);
                         if let Some(next) = peer.state.run(kind) {
                             peer.commit(next);

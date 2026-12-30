@@ -124,16 +124,22 @@ pub(crate) fn reconcile_node(
     // insertion lands in a node that is gone, and its edit is the one thing lost rather
     // than the whole document's projectability.
     //
-    // Stated over the target's *text* rather than its atom-ness because this layer has
-    // no schema to ask (the type name is all the CRDT carries). The cost is that
-    // retyping a block that is *also* empty — an empty paragraph made a heading —
-    // replaces rather than reconciles; there is no text in it to preserve, so all that
-    // is given up is the merge of a peer's concurrent typing into an empty block.
+    // The type name is all the CRDT carries, so what a type holds is asked of the model: a
+    // textblock that stays one is retyped in place however empty it is, or what a peer
+    // types in it meanwhile would go with it (#3968). Where the model does not describe the
+    // node, any empty target of another type counts as an atom.
+    let stays_a_textblock = |current: Option<&str>| {
+        model.is_some_and(|(before, after)| {
+            before.is_textblock() && after.is_textblock() && current == Some(before.type_name())
+        })
+    };
     let retyped_to_empty = match target {
-        NodeData::Block(b) => {
-            b.text.is_empty() && node_type(txn, &node).as_deref() != Some(b.type_name.as_str())
+        NodeData::Block(b) if b.text.is_empty() => {
+            let current = node_type(txn, &node);
+            current.as_deref() != Some(b.type_name.as_str())
+                && !stays_a_textblock(current.as_deref())
         }
-        NodeData::Container { .. } | NodeData::Table(_) => false,
+        _ => false,
     };
     if crdt_kind != target_kind
         || retyped_to_empty
