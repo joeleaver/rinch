@@ -130,11 +130,10 @@ fn dropping_the_answer_closes_the_connection() {
         drop(answer);
     });
     let kind = server.join().unwrap();
+    // Linux and macOS say broken pipe or reset, Windows aborted.
+    use std::io::ErrorKind::{BrokenPipe, ConnectionAborted, ConnectionReset};
     assert!(
-        matches!(
-            kind,
-            std::io::ErrorKind::BrokenPipe | std::io::ErrorKind::ConnectionReset
-        ),
+        matches!(kind, BrokenPipe | ConnectionReset | ConnectionAborted),
         "{kind:?}: the connection was still open"
     );
 }
