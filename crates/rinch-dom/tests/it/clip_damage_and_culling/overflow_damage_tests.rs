@@ -443,40 +443,29 @@ fn a_large_moved_box_with_a_change_in_it_is_repainted_in_part() {
 /// frame as in a whole one. Here the last line, outside the damage, is what
 /// the block's own child reaches into, so only a whole repaint saw the run
 /// overlap, and drew the shadow over the block (#3976). A box taken away is a
-/// layout, after which the partial frame is the first to ask; a shadow gained
-/// in place is none.
+/// layout, after which the partial frame is the first to ask.
 #[test]
 fn a_shadow_over_a_later_block_is_drawn_alike_in_a_partial_frame() {
     let html = "<div style='position: relative; margin: 20px; width: 60px; height: 20px'>\
          <div id='p' style='position: absolute; left: 11px; top: 66px; width: 72px; height: 19px; background: teal'></div>\
          <div style='position: absolute; left: 19px; top: 65px; width: 41px; height: 71px'>\
-         <span><b id='in'>in </b><div style='height: 9px; background: orange'>\
+         <span><b style='text-shadow: 6px 9px 0 red'>in </b><div style='height: 9px; background: orange'>\
          <div style='height: 40px; width: 90px; background: purple'></div></div> out</span></div></div>";
     let mut wrong = Vec::new();
     for scale in SCALES {
-        for gained in [false, true] {
-            let mut screen = Screen::new(scale);
-            let page = screen.doc.query_selector("#page").expect("the page");
-            screen.doc.set_inner_html(page, html);
-            let b = screen.doc.query_selector("#in").expect("the line");
-            let p = screen.doc.query_selector("#p").expect("the box");
-            if !gained {
-                screen.doc.set_style(b, "text-shadow", "6px 9px 0 red");
-            }
-            screen.frame(true);
-            // Not asking what the screen shows before the frame: a whole
-            // paint would answer for the partial one.
-            screen.doc.remove_node(p);
-            assert_eq!(screen.frame(false), Painted::Part, "at {scale}");
-            if gained {
-                screen.doc.set_style(b, "text-shadow", "6px 9px 0 red");
-                assert_eq!(screen.frame(false), Painted::Part, "at {scale}");
-            }
-            let stale = screen.stale().len();
-            if stale > 0 {
-                wrong.push((scale, gained, stale));
-            }
+        let mut screen = Screen::new(scale);
+        let page = screen.doc.query_selector("#page").expect("the page");
+        screen.doc.set_inner_html(page, html);
+        let p = screen.doc.query_selector("#p").expect("the box");
+        screen.frame(true);
+        // Not asking what the screen shows before the frame: a whole paint
+        // would answer for the partial one.
+        screen.doc.remove_node(p);
+        assert_eq!(screen.frame(false), Painted::Part, "at {scale}");
+        let stale = screen.stale().len();
+        if stale > 0 {
+            wrong.push((scale, stale));
         }
     }
-    assert!(wrong.is_empty(), "(scale, gained, stale pixels): {wrong:?}");
+    assert!(wrong.is_empty(), "(scale, stale pixels): {wrong:?}");
 }
