@@ -134,9 +134,10 @@ fn removing_a_child_from_a_node_that_is_not_its_parent_changes_nothing() {
     doc.resolve_layout(800.0, 600.0);
 
     doc.remove_child(other, child);
-    assert_eq!(doc.parent_node(child), Some(parent));
+    let kept = doc.parent_node(child);
     doc.append_child(parent, child);
     assert_eq!(doc.get_children(parent), vec![child]);
+    assert_eq!(kept, Some(parent));
     doc.resolve_layout(800.0, 600.0);
 }
 

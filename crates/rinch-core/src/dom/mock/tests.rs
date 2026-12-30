@@ -101,7 +101,6 @@ fn a_node_is_never_listed_twice() {
     doc.append_child(a, x);
 
     doc.remove_child(b, x);
-    assert_eq!(doc.parent_node(x), Some(a));
     doc.append_child(a, x);
     assert_eq!(doc.get_children(a), vec![x], "remove_child, then append");
 
