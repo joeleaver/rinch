@@ -89,6 +89,21 @@ fn check(typ: &NodeType, children: &[Node]) -> Result<(), StepError> {
     Ok(())
 }
 
+/// [`check`] of `node`'s own child list, made once per node: a paste looks at
+/// what the fit found valid again, and an undo at what the paste checked.
+pub(crate) fn check_node(node: &Node) -> Result<(), StepError> {
+    if node.is_checked() {
+        return Ok(());
+    }
+    let children = node.content().children();
+    // A leaf with nothing in it, a text node for one, has nothing to be wrong.
+    if !(children.is_empty() && node.is_leaf()) {
+        check(node.node_type(), children)?;
+        node.set_checked();
+    }
+    Ok(())
+}
+
 /// Visit every node of `slice`, at any depth, that is whole in it: not the ones
 /// open at its edges, which a replace rebuilds. A loop, not a recursion: how
 /// deep a step may nest is checked after it is applied.
@@ -129,10 +144,10 @@ impl Faults {
 
     /// Count what is wrong with `node`'s own child list.
     pub(crate) fn add_node(&mut self, node: &Node) {
-        let (typ, children) = (node.node_type(), node.content().children());
-        if check(typ, children).is_ok() {
+        if check_node(node).is_ok() {
             return;
         }
+        let (typ, children) = (node.node_type(), node.content().children());
         let content = typ.content_match();
         let mut last = None;
         for child in children {
@@ -274,17 +289,18 @@ pub(crate) struct Gate {
 impl Gate {
     /// `node` rebuilt with `content`.
     pub(crate) fn close(&mut self, node: &Node, content: Fragment) -> Node {
+        let new = node.copy_with_content(content);
         if self.refusal.is_none() {
-            self.refusal = check(node.node_type(), content.children()).err();
+            self.refusal = check_node(&new).err();
         }
-        node.copy_with_content(content)
+        new
     }
 
     /// Look inside the nodes a step inserts with `slice`.
     pub(crate) fn insert(&mut self, slice: &Slice) {
         each_closed(slice, |node| {
             if self.refusal.is_none() {
-                self.refusal = check(node.node_type(), node.content().children()).err();
+                self.refusal = check_node(node).err();
             }
         });
     }
