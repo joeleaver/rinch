@@ -6,18 +6,17 @@
 
 use peniko::Fill;
 use peniko::color::{AlphaColor, Srgb};
-use peniko::kurbo::{Affine, Circle, Rect, RoundedRect, Stroke};
+use peniko::kurbo::{Affine, Circle, Rect, RoundedRect, Stroke, Vec2};
 
 use super::painter::{PaintShape, Painter};
 use crate::form_control::range_track::{RANGE_THUMB_SIZE, RangeTrack};
 use crate::form_control::step::{StepRange, is_range_input};
-use crate::node::{Node, NodeTree};
+use crate::node::{LayoutTree, Node, NodeTree};
 
 type Color = AlphaColor<Srgb>;
 
 /// The track's height, in CSS px, or the border box's where that is less. It
-/// is centred on the border box, and
-/// inset [`TRACK_INSET`] from its sides.
+/// is centred on the border box, and inset [`TRACK_INSET`] from its sides.
 const TRACK_HEIGHT: f64 = 8.0;
 const TRACK_INSET: f64 = 1.0;
 /// How far before the thumb's centre the accent ends, in CSS px.
@@ -149,76 +148,126 @@ fn colors(accent: Option<Color>, dark: bool, disabled: bool, pressed: bool) -> C
     }
 }
 
-/// How far a native range's thumb may reach past its border box, in CSS px:
-/// `[left, top, right, bottom]`; `None` for a box that draws no thumb. The
-/// thumb is centred in the content box, so it leaves the border box only by
-/// less than half its size, except sideways in an input narrower than it,
-/// whose travel is negative.
-pub(super) fn range_outsets(node: &Node) -> Option<[f32; 4]> {
-    if !node.computed_style.control.native || !is_range_input(node) {
-        return None;
-    }
-    let half = RANGE_THUMB_SIZE / 2.0;
-    let side = if node.layout.width < RANGE_THUMB_SIZE {
-        RANGE_THUMB_SIZE
-    } else {
-        0.0
-    };
-    let edge = if node.layout.height < RANGE_THUMB_SIZE * 2.0 {
-        half
-    } else {
-        0.0
-    };
-    Some([side, edge, side, edge])
+/// Whether `node` is a range input that draws its own track and thumb. Its
+/// author `background` and `border` are then not painted, as in Chrome, and
+/// still take their space; shadows and the outline are, with the author's
+/// `border-radius`.
+pub(super) fn is_native_range(node: &Node) -> bool {
+    node.computed_style.control.native && is_range_input(node)
 }
 
-/// Paint range input `node`'s track and thumb in its box `(x, y, w, h)`
-/// (device px).
-pub(super) fn paint_range(
-    tree: &NodeTree,
-    node: &Node,
-    painter: &mut dyn Painter,
-    scale: f64,
-    (x, y, w, h): (f64, f64, f64, f64),
-    transform: Affine,
-) {
-    let style = node.computed_style.control;
-    if !style.native {
-        return;
+/// Where a native range draws its track and its thumb, from its border box's
+/// corner. Paint and [`range_outsets`] both read it.
+struct Parts {
+    track: Rect,
+    /// The thumb's square; the circle in it is [`THUMB_RADIUS`].
+    thumb: Rect,
+}
+
+impl Parts {
+    /// The parts at `fraction` of the track (from its left end), in device
+    /// px, for a border box of `(w, h)` device px.
+    fn at(content: &RangeTrack, fraction: f32, (w, h): (f64, f64), scale: f64) -> Self {
+        let inset = TRACK_INSET * scale;
+        let height = (TRACK_HEIGHT * scale).min(h);
+        let top = (h - height) / 2.0;
+        // The thumb is in the content box, where a press looks for it, its
+        // square snapped to a whole CSS px sideways as Chrome's is.
+        let left = (content.left + fraction * (content.width - RANGE_THUMB_SIZE)).round();
+        let above = content.top + (content.height - RANGE_THUMB_SIZE) / 2.0;
+        let (left, above) = (f64::from(left) * scale, f64::from(above) * scale);
+        let side = f64::from(RANGE_THUMB_SIZE) * scale;
+        Self {
+            track: Rect::new(inset, top, w - inset, top + height),
+            thumb: Rect::new(left, above, left + side, above + side),
+        }
     }
-    let Some(range) = StepRange::of(node) else {
-        return;
-    };
-    let disabled = crate::node::node_is_disabled_in_tree(tree, node.id);
-    let colors = colors(
-        style.accent,
-        style.is_dark(tree.prefers_dark),
-        disabled,
-        node.is_active,
-    );
+}
 
-    let value = range.range_value(node.attributes().get("value"));
-    let content = RangeTrack::of(tree, node);
-    let fraction = range.range_fraction(value) as f32;
-    let fraction = if content.rtl {
-        1.0 - fraction
-    } else {
-        fraction
-    };
-    // The thumb's centre: in the content box, where a press looks for it,
-    // its square snapped to a whole CSS px as Chrome's is.
-    let left = (content.left + fraction * (content.width - RANGE_THUMB_SIZE)).round();
-    let cx = x + f64::from(left + RANGE_THUMB_SIZE / 2.0) * scale;
-    let cy = y + f64::from(content.top + content.height / 2.0) * scale;
+/// How far a native range's thumb reaches past its border box, in CSS px
+/// `[left, top, right, bottom]`, wherever on the track its value puts it;
+/// `None` when the box holds it. The half pixel the circle stays inside its
+/// square covers the box's own snapping to device pixels.
+pub(crate) fn range_outsets(taffy: &LayoutTree, node: &Node) -> Option<[f32; 4]> {
+    if !is_native_range(node) {
+        return None;
+    }
+    let content = RangeTrack::laid_out(taffy, node);
+    let (w, h) = (f64::from(node.layout.width), f64::from(node.layout.height));
+    let [a, b] = [0.0, 1.0].map(|end| Parts::at(&content, end, (w, h), 1.0).thumb);
+    let thumb = a.union(b);
+    let past = [-thumb.x0, -thumb.y0, thumb.x1 - w, thumb.y1 - h].map(|side| side.max(0.0) as f32);
+    (past != [0.0; 4]).then_some(past)
+}
 
-    let inset = TRACK_INSET * scale;
-    let height = (TRACK_HEIGHT * scale).min(h);
-    let top = y + (h - height) / 2.0;
-    let track = Rect::new(x + inset, top, x + w - inset, top + height);
-    if track.width() > 0.0 && height > 0.0 {
+/// Grow `ink` by [`range_outsets`].
+pub(crate) fn grow_by_thumb(ink: &mut [f32; 4], taffy: &LayoutTree, node: &Node) {
+    if let Some(thumb) = range_outsets(taffy, node) {
+        for (side, reach) in ink.iter_mut().zip(thumb) {
+            *side = side.max(reach);
+        }
+    }
+}
+
+/// A native range as paint draws it.
+pub(super) struct NativeRange {
+    parts: Parts,
+    colors: Colors,
+    rtl: bool,
+}
+
+impl NativeRange {
+    /// Range input `node` in its border box `(x, y, w, h)` (device px);
+    /// `None` for anything [`is_native_range`] is not true of.
+    pub(super) fn of(
+        tree: &NodeTree,
+        node: &Node,
+        scale: f64,
+        (x, y, w, h): (f64, f64, f64, f64),
+    ) -> Option<Self> {
+        if !is_native_range(node) {
+            return None;
+        }
+        let range = StepRange::of(node)?;
+        let style = node.computed_style.control;
+        let colors = colors(
+            style.accent,
+            style.is_dark(tree.prefers_dark),
+            crate::node::node_is_disabled_in_tree(tree, node.id),
+            node.is_active,
+        );
+        let value = range.range_value(node.attributes().get("value"));
+        let content = RangeTrack::of(tree, node);
+        let fraction = range.range_fraction(value) as f32;
+        let fraction = if content.rtl {
+            1.0 - fraction
+        } else {
+            fraction
+        };
+        let parts = Parts::at(&content, fraction, (w, h), scale);
+        let by = Vec2::new(x, y);
+        Some(Self {
+            parts: Parts {
+                track: parts.track + by,
+                thumb: parts.thumb + by,
+            },
+            colors,
+            rtl: content.rtl,
+        })
+    }
+
+    /// The track: drawn where the box's background would be, so an inset
+    /// shadow is over it, as in Chrome.
+    pub(super) fn paint_track(&self, painter: &mut dyn Painter, scale: f64, transform: Affine) {
+        let (track, colors) = (self.parts.track, &self.colors);
+        let height = track.height();
+        if track.width() <= 0.0 || height <= 0.0 {
+            return;
+        }
         // The fill stops short of the thumb's centre, under the thumb: seen
         // only where padding moves the thumb off the track.
-        let filled = if content.rtl {
+        let cx = self.parts.thumb.center().x;
+        let filled = if self.rtl {
             Rect::new(cx + FILL_SHORT * scale, track.y0, track.x1, track.y1)
         } else {
             Rect::new(track.x0, track.y0, cx - FILL_SHORT * scale, track.y1)
@@ -237,6 +286,10 @@ pub(super) fn paint_range(
             painter.pop_layer();
         }
     }
-    let thumb = Circle::new((cx, cy), THUMB_RADIUS * scale);
-    painter.fill_color(Fill::NonZero, transform, colors.accent, &thumb.into());
+
+    /// The thumb: content, under the outline.
+    pub(super) fn paint_thumb(&self, painter: &mut dyn Painter, scale: f64, transform: Affine) {
+        let thumb = Circle::new(self.parts.thumb.center(), THUMB_RADIUS * scale);
+        painter.fill_color(Fill::NonZero, transform, self.colors.accent, &thumb.into());
+    }
 }

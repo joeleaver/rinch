@@ -15,7 +15,7 @@
 //! slider over an `appearance: none` range lines up with it.
 
 use super::step::StepRange;
-use crate::node::{Node, NodeTree};
+use crate::node::{LayoutTree, Node, NodeTree};
 
 /// The side of a range input's thumb, in CSS px (Chrome's default thumb).
 pub const RANGE_THUMB_SIZE: f32 = 16.0;
@@ -63,7 +63,12 @@ pub struct RangeTrack {
 impl RangeTrack {
     /// The track of `node` as layout placed it.
     pub fn of(tree: &NodeTree, node: &Node) -> Self {
-        let (l, t, r, b) = crate::paint::content_box_insets_in(tree, node);
+        Self::laid_out(&tree.taffy, node)
+    }
+
+    /// [`RangeTrack::of`], for a caller that holds only the layout.
+    pub(crate) fn laid_out(taffy: &LayoutTree, node: &Node) -> Self {
+        let (l, t, r, b) = crate::paint::content_box_insets_laid_out(taffy, node);
         Self {
             left: l,
             top: t,

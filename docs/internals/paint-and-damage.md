@@ -2636,8 +2636,13 @@ in-scene image transform; `tainted`.
 
 ### Native range inputs (#3774)
 
-`paint/range_control.rs` draws a range's track and thumb as content, after the
-box's own background and border, in both painters. Sizes and colours are
+`paint/range_control.rs` draws a range's track in place of the box's own
+background and border, and its thumb as content, in both painters. As in
+Chrome, an author `background` (colour and images), `border` and
+`border-image` are not drawn under `appearance: auto` (the border still takes
+its space); `box-shadow` and `outline` are, with the author's
+`border-radius`, in the order shadow, track, inset shadow, thumb, outline.
+Sizes and colours are
 Chrome 159's, measured: an 8px track on the border box, inset 1px sideways; a
 15px circle centred where `form_control::range_track` puts the 16px thumb; no
 `:hover` change; a pressed accent is 0.11 HSL lightness lighter (darker in a
@@ -2651,11 +2656,16 @@ other scheme's track.
 - A value write damages the input as any attribute write does. `:active` has
   no style rule to notice it, so `update_active` marks a native range
   paint-dirty itself.
-- The thumb may leave a box smaller than it: `range_outsets` is its reach,
-  added to the node's ink (`ink_outsets`).
-- Not as in Chrome: an author `background` and `border` still paint under the
-  control (Chrome drops them under `appearance: auto`), and `appearance: none`
-  draws no thumb (Chrome keeps its `::-webkit-slider-thumb`).
+- The thumb is centred in the content box, so a small box or uneven padding
+  puts it past the border box. `Parts::at` places track and thumb, for paint
+  and for `range_outsets`, the reach at any value: added to the node's ink
+  (`grow_by_thumb`: the paint cull, the damage, the painted record) and to its
+  layer bounds (opacity groups, clip elision, a moved subtree). It reads the
+  layout's insets, so `ink_outsets_in`, which has no layout, leaves it out.
+- Not as in Chrome: `appearance: none` draws no thumb (Chrome keeps its
+  `::-webkit-slider-thumb`), `overflow: hidden` on the range does not clip its
+  thumb, and a range of zero width or height draws nothing (Chrome draws the
+  thumb).
 
 ### Stack depth of layout, paint and hit testing (#3177, #3554)
 

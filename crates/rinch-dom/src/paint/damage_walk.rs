@@ -100,10 +100,9 @@ pub(super) fn compute_damage_impl(
         let w = node.layout.width as f64 * scale;
         let h = node.layout.height as f64 * scale;
 
-        let mut ink = Outsets::from_css(
-            ink_outsets_in(node, tree.walks_inline_members(), |id| tree.get_live(id)),
-            scale,
-        );
+        let mut ink = ink_outsets_in(node, tree.walks_inline_members(), |id| tree.get_live(id));
+        super::range_control::grow_by_thumb(&mut ink, &tree.taffy, node);
+        let mut ink = Outsets::from_css(ink, scale);
         // A box that moved carries its whole painted subtree with it, static
         // or positioned (see the doc above, #2222). A subtree the walk cannot
         // bound answers `UNBOUNDED` and the frame repaints in full.

@@ -23,7 +23,15 @@ pub fn content_box_insets(node: &Node) -> (f32, f32, f32, f32) {
 /// Taffy gave `node`, a percentage padding included (#2311 review). Falls back
 /// to the computed style for a node with no Taffy layout.
 pub fn content_box_insets_in(tree: &NodeTree, node: &Node) -> (f32, f32, f32, f32) {
-    if let Some(l) = tree.taffy.node_layout(node) {
+    content_box_insets_laid_out(&tree.taffy, node)
+}
+
+/// [`content_box_insets_in`], for a caller that holds only the layout.
+pub(crate) fn content_box_insets_laid_out(
+    taffy: &crate::node::LayoutTree,
+    node: &Node,
+) -> (f32, f32, f32, f32) {
+    if let Some(l) = taffy.node_layout(node) {
         return (
             l.border.left + l.padding.left,
             l.border.top + l.padding.top,

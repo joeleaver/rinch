@@ -363,6 +363,17 @@ impl Walk<'_> {
             own = own.inset(reach);
         }
 
+        // A native range's thumb, past a box that does not hold it (#3774).
+        if let Some([l, t, r, b]) = crate::paint::range_outsets(&self.tree.taffy, node) {
+            let [l, t, r, b] = [l, t, r, b].map(|side| f64::from(side) * self.scale);
+            own = own.union(Rect::new(
+                rect.x0 - l,
+                rect.y0 - t,
+                rect.x1 + r,
+                rect.y1 + b,
+            ));
+        }
+
         // A selected `<img>`'s tint, its line box tall (#3866): the opacity
         // group round it (Vello clips a layer to these bounds) and the culls
         // above it have to hold it.
