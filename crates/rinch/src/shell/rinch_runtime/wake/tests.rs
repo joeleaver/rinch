@@ -408,7 +408,8 @@ fn an_exit_while_the_display_connects_ends_the_run_before_the_loop() {
 
     let dropped = Arc::new(AtomicBool::new(false));
     let mut looped = false;
-    let result = run_unless_exit_asked_in(&queue, Runtime(Arc::clone(&dropped)), |_| {
+    let build = || Runtime(Arc::clone(&dropped));
+    let result = run_unless_exit_asked_in(&queue, build, |_| {
         looped = true;
         Ok(())
     });
@@ -430,15 +431,19 @@ fn an_exit_while_the_display_connects_ends_the_run_before_the_loop() {
 fn without_an_exit_the_loop_runs_and_its_leftovers_end_with_it() {
     let queue = std::sync::Mutex::new(NativeEventQueue::with_drainer(Drainer::Coming));
     queue.lock().unwrap().note_runtime();
-    let result = run_unless_exit_asked_in(&queue, (), |()| {
-        let mut q = queue.lock().unwrap();
-        q.push(EventFor::Sender(None), RinchNativeEvent::Exit);
-        q.push(EventFor::Sender(None), RinchNativeEvent::Exit);
-        let _ = q.drain().len();
-        // The second exit, sent as the loop stopped.
-        q.push(EventFor::Sender(None), RinchNativeEvent::Exit);
-        Err(crate::RunError::DisplayLost("gone".into()))
-    });
+    let result = run_unless_exit_asked_in(
+        &queue,
+        || (),
+        |()| {
+            let mut q = queue.lock().unwrap();
+            q.push(EventFor::Sender(None), RinchNativeEvent::Exit);
+            q.push(EventFor::Sender(None), RinchNativeEvent::Exit);
+            let _ = q.drain().len();
+            // The second exit, sent as the loop stopped.
+            q.push(EventFor::Sender(None), RinchNativeEvent::Exit);
+            Err(crate::RunError::DisplayLost("gone".into()))
+        },
+    );
     assert!(
         matches!(result, Err(crate::RunError::DisplayLost(_))),
         "{result:?}"
@@ -449,6 +454,42 @@ fn without_an_exit_the_loop_runs_and_its_leftovers_end_with_it() {
         !q.take_exit(),
         "the ended run's exit would end the next run"
     );
+}
+
+/// Issue #3033: a panic while the runtime is made (the component, the debug
+/// attach), which an app catches, ends that run too: the queue does not stay
+/// a running runtime's, and the dead run's exit does not end the next one.
+#[test]
+fn a_panic_while_the_runtime_is_made_ends_the_run() {
+    let queue = std::sync::Mutex::new(NativeEventQueue::with_drainer(Drainer::Coming));
+    let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        run_unless_exit_asked_in(
+            &queue,
+            || {
+                // `RinchRuntime::with_app`, then the component.
+                let mut q = queue.lock().unwrap();
+                q.note_runtime();
+                q.push(EventFor::Sender(None), RinchNativeEvent::Exit);
+                drop(q);
+                panic!("the component");
+            },
+            |()| Ok(()),
+        )
+    }));
+    assert!(panicked.is_err());
+    assert_eq!(queue.lock().unwrap().drainer(), Drainer::Coming);
+    assert!(!queue.lock().unwrap().take_exit(), "the dead run's exit");
+
+    let mut looped = false;
+    let result = run_unless_exit_asked_in(
+        &queue,
+        || queue.lock().unwrap().note_runtime(),
+        |()| {
+            looped = true;
+            Ok(())
+        },
+    );
+    assert!(result.is_ok() && looped, "the next run did not run");
 }
 
 /// A run that ends in an embed host (a `RinchContext` was made, #2801)
@@ -466,20 +507,28 @@ fn a_run_ending_in_an_embed_host_drops_the_queued_faces() {
     let embed = std::sync::Mutex::new(NativeEventQueue::with_drainer(Drainer::Coming));
     embed.lock().unwrap().note_embed_host();
     embed.lock().unwrap().note_runtime();
-    let result = run_unless_exit_asked_in(&embed, (), |()| {
-        queue_font_for(Drainer::Coming, false, AppFont::serif(FACE));
-        Ok(())
-    });
+    let result = run_unless_exit_asked_in(
+        &embed,
+        || (),
+        |()| {
+            queue_font_for(Drainer::Coming, false, AppFont::serif(FACE));
+            Ok(())
+        },
+    );
     assert!(result.is_ok(), "{result:?}");
     assert_eq!(embed.lock().unwrap().drainer(), Drainer::EmbedHost);
     assert!(take_new_fonts(&mut Vec::new()).is_empty(), "dropped");
 
     let app = std::sync::Mutex::new(NativeEventQueue::with_drainer(Drainer::Coming));
     app.lock().unwrap().note_runtime();
-    let result = run_unless_exit_asked_in(&app, (), |()| {
-        queue_font_for(Drainer::Coming, false, AppFont::serif(FACE));
-        Ok(())
-    });
+    let result = run_unless_exit_asked_in(
+        &app,
+        || (),
+        |()| {
+            queue_font_for(Drainer::Coming, false, AppFont::serif(FACE));
+            Ok(())
+        },
+    );
     assert!(result.is_ok(), "{result:?}");
     assert_eq!(
         take_new_fonts(&mut Vec::new()).len(),
