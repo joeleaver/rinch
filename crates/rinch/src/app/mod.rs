@@ -47,6 +47,10 @@ mod text_keymap;
 pub(crate) use text_keymap::{TextKeyAction, TextKeymap, TextMotion, text_key_action};
 mod about_to_wait;
 mod animation_clock;
+#[cfg(gpu_frames)]
+// Only the GPU window has a fallback that asks.
+#[cfg_attr(not(all(feature = "gpu-renderer", software_shell)), allow(dead_code))]
+mod base_reasons;
 mod content_size;
 mod dom_drag;
 mod dom_file_drop;
@@ -91,8 +95,6 @@ mod repeat_press;
 mod scroll_by;
 mod surface_capture;
 // A window's input region (#2741): the desktop shell's alone.
-#[cfg(gpu_frames)]
-mod base_reasons;
 #[cfg(feature = "windowing")]
 pub(crate) mod input_region;
 mod keyboard_scroll;

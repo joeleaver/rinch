@@ -381,11 +381,18 @@ impl RinchApp {
         self.split.base_reasons.standing()
     }
 
-    /// Whether [`Self::base_split_blocked`] may depend on the size of the
-    /// games' frames.
+    /// Whether only a full paint can tell if [`Self::base_split_blocked`] is
+    /// still so.
     #[cfg(all(feature = "gpu-renderer", software_shell))]
-    pub(crate) fn base_split_blocked_by_size(&self) -> bool {
-        self.split.base_reasons.sized()
+    pub(crate) fn base_split_in_doubt(&self) -> bool {
+        self.split.base_reasons.in_doubt()
+    }
+
+    /// The next frame's `GameViewport`s with a game are others than the last
+    /// one's (`other`), or their frames have another size.
+    #[cfg(all(feature = "gpu-renderer", software_shell))]
+    pub(crate) fn base_games_changed(&mut self, other: bool) {
+        self.split.base_reasons.games_changed(other);
     }
 
     /// The desktop GPU renderer's frame (#1718): like [`Self::build_scene`],

@@ -12,7 +12,10 @@
 //! `Unchanged` and the change lost (#1883 review, D1). The window then stays
 //! layered for as long as something refuses the split (#3929): each layered
 //! paint asks (`RinchApp::set_base_probe`), so a reason that lasts costs one
-//! refusal, and the split is back [`BASE_SETTLE_FRAMES`] frames after it goes.
+//! refusal, and the split is back [`BASE_SETTLE_FRAMES`] frames after a paint
+//! shows that it went. A partial paint cannot always tell (the memory cap);
+//! the frame after it is then built in full, at most once in
+//! [`BASE_FALLBACK_FRAMES`] frames, whatever the reasons and the changes.
 //!
 //! The first frame that splits base viewports after one that did not (the
 //! fallback's end, or the window's first) is built in full too. On a
@@ -34,7 +37,9 @@ use rinch_dom::perf::FullRepaintReason;
 pub(crate) const BASE_SETTLE_FRAMES: u32 = 10;
 
 /// The most it stays layered then. The wait doubles up to this each time the
-/// split is refused again within this many frames of coming back.
+/// split is refused again within this many frames of coming back. Also the
+/// fewest frames between two that are built in full only to learn whether a
+/// reason still stands.
 pub(crate) const BASE_FALLBACK_FRAMES: u32 = 120;
 
 /// The fallback's state.
@@ -51,6 +56,8 @@ pub(crate) struct BaseFallback {
     /// The last frame split its base viewports (named them and none was
     /// refused).
     based: bool,
+    /// Frames until one may again be built in full to judge the reasons.
+    judge_in: u32,
     /// The viewports the last layered frame asked about.
     asked: Option<HashMap<String, BaseViewport>>,
 }
@@ -96,9 +103,17 @@ impl BaseFallback {
     ) -> Option<SplitChange> {
         let use_base = bases.is_some() && !self.layered;
         let probe = bases.is_some() && self.layered;
+        if probe {
+            self.note_games(app, &bases);
+        }
+        self.judge_in = self.judge_in.saturating_sub(1);
+        let judge = probe && target.is_none() && self.judge_in == 0 && app.base_split_in_doubt();
+        if judge {
+            self.judge_in = BASE_FALLBACK_FRAMES;
+        }
         // Entering the split path: every viewport must be painted, and split,
         // this frame (D2).
-        let target = if (use_base && !self.based) || (probe && self.in_doubt(app, &bases)) {
+        let target = if (use_base && !self.based) || judge {
             Some(FullRepaintReason::Invalidated)
         } else {
             target
@@ -130,18 +145,19 @@ impl BaseFallback {
         change
     }
 
-    /// Whether what a layered frame is to ask about changed with no damage to
-    /// say so, and with it what stands in the split's way: a game that came or
-    /// went, or one whose frames have another size.
-    fn in_doubt(&self, app: &RinchApp, bases: &Option<HashMap<String, BaseViewport>>) -> bool {
+    /// Tell `app` when what a layered frame is to ask about changed with no
+    /// damage to say so: a game that came or went, or one whose frames have
+    /// another size.
+    fn note_games(&self, app: &mut RinchApp, bases: &Option<HashMap<String, BaseViewport>>) {
         let (Some(was), Some(now)) = (&self.asked, bases) else {
-            return self.asked.is_some() != bases.is_some();
+            return app.base_games_changed(true);
         };
-        let same_games = was.len() == now.len() && was.keys().all(|name| now.contains_key(name));
         let sizes = |v: &BaseViewport| (v.extents, v.letterbox);
-        !same_games
-            || (app.base_split_blocked_by_size()
-                && was.iter().any(|(name, v)| sizes(v) != sizes(&now[name])))
+        if was.len() != now.len() || was.keys().any(|name| !now.contains_key(name)) {
+            app.base_games_changed(true);
+        } else if was.iter().any(|(name, v)| sizes(v) != sizes(&now[name])) {
+            app.base_games_changed(false);
+        }
     }
 
     /// The split was refused, for the reason `why` as the layered paint found

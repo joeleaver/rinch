@@ -18,8 +18,8 @@ pub struct SplitProbe {
     /// The surfaces it would have left in the scene for overlapping one of
     /// those: one entry for each it overlaps.
     pub blocked: Vec<BlockedSplit>,
-    /// A scene that reads its backdrop was appended over them (the drag
-    /// ghost), which every paint does while it is there.
+    /// A scene that reads its backdrop was appended (the drag ghost), which
+    /// every paint does while it is there, whether or not it reaches a surface.
     pub ghost_reads_backdrop: bool,
 }
 

@@ -12,9 +12,10 @@
 
 use super::game_viewport_base_layer_1866_tests::{H, W, page};
 use super::*;
-use crate::shell::base_fallback::{BASE_SETTLE_FRAMES, BaseFallback};
+use crate::shell::base_fallback::{BASE_FALLBACK_FRAMES, BASE_SETTLE_FRAMES, BaseFallback};
 use crate::shell::split_frame::{CAP_OVERRIDE, SliceCost, split_bytes};
 use rinch_dom::paint::BaseViewport;
+use rinch_dom::perf::Counter;
 
 const GAME: usize = 4242;
 
@@ -35,6 +36,8 @@ struct Frame {
     /// The game was split out of the scene in this frame.
     split: bool,
     painted: bool,
+    /// All of the window was.
+    whole: bool,
 }
 
 impl Page {
@@ -107,7 +110,13 @@ impl Page {
         );
     }
 
+    fn repainted(&self) -> u64 {
+        let doc = self.app.doc.as_ref().unwrap().borrow();
+        doc.tree.perf.total().get(Counter::RepaintedPx)
+    }
+
     fn frame(&mut self) -> Frame {
+        let before = self.repainted();
         let split = self.fallback.try_split(&self.app);
         let mut refused = false;
         self.app
@@ -128,6 +137,7 @@ impl Page {
             layered: !split || refused,
             split: change.is_some_and(|c| c.add.iter().any(|s| s.surface_id == GAME)),
             painted: !matches!(self.app.last_gpu_frame(), GpuFrame::Unchanged),
+            whole: self.repainted() - before >= (W * H) as u64,
         }
     }
 }
@@ -209,6 +219,15 @@ fn cases() -> Vec<Case> {
             ("#over", NO_GRAY),
         ),
         case(
+            "grayscale over all of it",
+            Page::new("f-gray-all", ""),
+            (
+                "#over",
+                "position: absolute; inset: 0; filter: grayscale(1)",
+            ),
+            ("#over", WRAP),
+        ),
+        case(
             "overlap",
             Page::of(&["f-first", "f-second"], &two),
             (
@@ -253,8 +272,10 @@ const NO_GRAY: &str = "position: absolute; left: 200px; top: 100px; width: 80px;
                         height: 60px; background: rgb(0,0,255)";
 
 /// A reason that lasts costs one refusal however long it lasts, wherever the
-/// frames paint, or if they paint nothing at all; once it goes the split is
-/// back in `BASE_SETTLE_FRAMES`, though only a partial frame shows it went.
+/// frames paint, or if they paint nothing at all, and no frame repaints more
+/// than its change. Once it goes the split is back in `BASE_SETTLE_FRAMES`,
+/// though only a partial frame shows it went. Of the memory cap only a full
+/// frame tells: one is made in `BASE_FALLBACK_FRAMES`, and may be waited for.
 #[test]
 fn a_lasting_reason_refuses_the_base_split_once() {
     for case in cases() {
@@ -272,6 +293,7 @@ fn a_lasting_reason_refuses_the_base_split_once() {
         page.tick_at(ticks[0], 0);
         let first = page.frame();
         assert!(first.refused && first.painted, "{label}: {first:?}");
+        let mut whole = 0;
         for i in 1..400 {
             // Runs of frames with a change, and runs without.
             if i % 50 < 25 {
@@ -282,13 +304,24 @@ fn a_lasting_reason_refuses_the_base_split_once() {
                 frame.layered && !frame.refused && !frame.split,
                 "{label}, frame {i}: {frame:?}"
             );
+            whole += frame.whole as u32;
         }
+        let (most, late) = match cap {
+            Some(_) => (400u32.div_ceil(BASE_FALLBACK_FRAMES), BASE_FALLBACK_FRAMES),
+            None => (0, 0),
+        };
+        assert!(whole <= most, "{label}: {whole} whole repaints");
         page.style(off.0, off.1);
         // The first paints the viewport without it, and is layered still.
         for i in 0..=BASE_SETTLE_FRAMES {
             assert!(page.frame().layered, "{label}, {i} after the reason went");
         }
-        let back = page.frame();
+        let mut back = page.frame();
+        for _ in 0..late {
+            if back.layered {
+                back = page.frame();
+            }
+        }
         assert!(
             !back.layered && back.split && back.painted,
             "{label}: {back:?}"

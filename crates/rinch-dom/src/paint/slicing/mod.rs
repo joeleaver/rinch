@@ -638,7 +638,8 @@ impl Slicing {
         for s in &mut self.slices {
             s.out.tainted = true;
         }
-        self.ghost_reads_backdrop |= !self.slices.is_empty();
+        // Also when this paint reached no surface: a split one would be tainted.
+        self.ghost_reads_backdrop = true;
     }
 
     /// The frame's slices; below's inverse clip closed.
