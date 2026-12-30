@@ -61,7 +61,7 @@ pub struct PaintedState {
     /// restyled. A box that only moved keeps it, which is what lets a reflow
     /// that shifts a long list damage each moved row without walking its
     /// subtree. What the subtree reaches *now* is asked of
-    /// [`Node::kept_reach`].
+    /// `Node::kept_reach`.
     pub subtree_reach: Option<SubtreeReach>,
     /// What [`Self::subtree_reach`] does not say of the subtree, which a
     /// change that composites all of it has to know (#1395).
