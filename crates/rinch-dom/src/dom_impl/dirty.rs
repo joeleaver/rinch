@@ -228,7 +228,7 @@ impl RinchDocument {
             let node = &self.tree.nodes[node_id];
             // Its anonymous boxes after what stands on their lines: a box is
             // no child, and its lines may reach past this node.
-            let mut below = node.children.clone();
+            let mut below = node.children.to_vec();
             below.extend(node.run_boxes.iter().copied());
             for id in below {
                 self.mark_subtree_paint_dirty_below(id);
@@ -322,7 +322,7 @@ impl RinchDocument {
             .tree
             .nodes
             .get(node_id)
-            .map(|n| n.children.clone())
+            .map(|n| n.children.to_vec())
             .unwrap_or_default();
 
         for child_id in children {

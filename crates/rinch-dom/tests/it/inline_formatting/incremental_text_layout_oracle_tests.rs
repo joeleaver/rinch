@@ -3016,7 +3016,7 @@ fn rv_seed1733_hist(contents: bool, whole: bool, name: &str) {
                 } else {
                     h.0
                 };
-                let kids: Vec<u64> = doc.tree.get(w.0).unwrap().children.clone();
+                let kids: Vec<u64> = doc.tree.get(w.0).unwrap().children.to_vec();
                 NodeId(
                     kids.into_iter()
                         .find(|&k| {

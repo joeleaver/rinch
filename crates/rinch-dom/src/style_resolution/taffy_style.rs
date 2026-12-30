@@ -21,7 +21,7 @@ impl RinchDocument {
         node_id: RawNodeId,
         out: &mut Vec<RawNodeId>,
     ) {
-        let mut stack: Vec<RawNodeId> = self.tree.nodes[node_id].children.clone();
+        let mut stack: Vec<RawNodeId> = self.tree.nodes[node_id].children.to_vec();
         while let Some(c) = stack.pop() {
             let Some(child) = self.tree.nodes.get(c) else {
                 continue;

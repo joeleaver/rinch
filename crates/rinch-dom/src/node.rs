@@ -34,6 +34,7 @@ use std::cell::Cell;
 
 mod attr_value;
 mod attributes;
+mod child_list;
 mod cold;
 mod display;
 mod focus_ring;
@@ -60,6 +61,8 @@ mod tree_remove;
 mod tree_scroll;
 
 pub use attributes::Attributes;
+pub use child_list::ChildList;
+pub(crate) use child_list::LastRemoved;
 pub use display::{DisplayMode, InlineFlowRole, is_atomic_at_display_inline};
 pub(crate) use focus_ring::editable_by_style;
 pub use focus_ring::{matches_focus_visible, rings_on_any_focus, rings_unforced};

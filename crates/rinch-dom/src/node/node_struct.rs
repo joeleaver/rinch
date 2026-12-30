@@ -49,7 +49,7 @@ pub struct Node {
     /// Parent node ID.
     pub parent: Option<RawNodeId>,
     /// Child node IDs in order.
-    pub children: Vec<RawNodeId>,
+    pub children: super::ChildList,
     /// Attributes (name → value), interned and compact ([`Attributes`]).
     ///
     /// Read through [`Node::attributes`]. Written only through

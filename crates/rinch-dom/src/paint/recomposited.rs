@@ -204,7 +204,7 @@ pub(super) fn add_groups(
 /// button, an icon) is such a box, and has a rect and a subtree of its own.
 pub(super) fn boxes_in_inline(tree: &NodeTree, node: &Node) -> Vec<RawNodeId> {
     let mut boxes = Vec::new();
-    let mut stack = node.children.clone();
+    let mut stack = node.children.to_vec();
     while let Some(id) = stack.pop() {
         let Some(child) = tree.get_live(id) else {
             continue;

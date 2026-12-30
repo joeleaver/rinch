@@ -369,7 +369,7 @@ impl RinchDocument {
         // wrapper or an inline span gets no box here at all, and a skipped
         // root never rewrites this one (#873).
         let ifc_content_height = inline_layout.layout.height();
-        let children: Vec<RawNodeId> = self.tree.nodes[root_id].children.clone();
+        let children: Vec<RawNodeId> = self.tree.nodes[root_id].children.to_vec();
         for child_id in children {
             if let Some(child) = self.tree.nodes.get_live(child_id)
                 && child.is_text()

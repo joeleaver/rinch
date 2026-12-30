@@ -169,7 +169,7 @@ fn a_runs_members_keep_their_parent_and_their_slot() {
         "and so must the second run's"
     );
     assert_eq!(
-        doc.tree.get(c.0).unwrap().children,
+        doc.tree.get(c.0).unwrap().children[..],
         vec![lead.0, blk.0, tail.0],
         "the container's children must be exactly what the author wrote"
     );
