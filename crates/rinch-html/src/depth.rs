@@ -6,7 +6,7 @@
 //! deeper than [`MAX_DEPTH`] away, and leaves its text where it was.
 //!
 //! The depth is the real one: the text is parsed with html5ever, exactly as
-//! the step that reads it next parses it ([`read`](crate::parse::read)), into
+//! the step that reads it next parses it ([`read`]), into
 //! a flat arena ([`Arena`]), and written back with html5ever's serializer
 //! from an explicit stack. Nothing here recurses on the document's depth.
 //!

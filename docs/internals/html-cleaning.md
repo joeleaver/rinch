@@ -29,7 +29,7 @@ A new one gets a row here.
 
 | Place | Its input | Its output |
 |---|---|---|
-| `depth::cap` (three times), `within_limits` | any text; the parse has a budget | elements up to 1 MB plus twice the text, and the text, escaped |
+| `depth::cap` (three times), `within_limits` | any text; the parse has a budget | elements up to 1 MB plus twice the text (their values counted before escaping), and the text, escaped |
 | `user_sheet::mark` | a capped tree | one mark per matched element, of the app's own rules |
 | `media::resolve`, `queries` | any text, one pass per level of `@media`, at most 16 | never longer than the input |
 | `chain.rs`, `lookup.rs`, `work.rs` | the sheets of a parsed tree, each selector read alone | numbers |

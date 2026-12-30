@@ -5,7 +5,7 @@
 //! call deeper for each combinator that matches, so how long one may be is
 //! bounded apart from the nesting. It also tries every selector on every
 //! element it may match, and copies the declarations onto each
-//! ([`work`](crate::work) estimates how many steps that is). No sheet people
+//! ([`work`] estimates how many steps that is). No sheet people
 //! write comes near [`MAX_CHAIN`] or [`MAX_WORK`], and a document whose sheets
 //! pass one is shown without them ([`depth::cap`](crate::depth::cap)).
 //!
@@ -13,10 +13,10 @@
 //! `<style>` elements, in the order the parser made them, joined into one
 //! text; the rules are split by the same `cssparser` rule parser, a prelude
 //! being all of the text before a rule's `{`; the prelude is split at the
-//! commas css-inline splits it at ([`selectors`], its own scan); and each
+//! commas css-inline splits it at ([`selectors()`], its own scan); and each
 //! piece is read by the same tokenizer from a fresh start, as the `selectors`
 //! crate reads it. At-rules css-inline skips are read too, which can only
-//! count more. **When you bump css-inline, compare [`selectors`] and [`Rules`]
+//! count more. **When you bump css-inline, compare [`selectors()`] and [`Rules`]
 //! with its `parser.rs`.**
 
 use std::collections::HashSet;
