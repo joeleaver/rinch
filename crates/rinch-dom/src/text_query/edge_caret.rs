@@ -30,6 +30,10 @@
 //! (`Cursor::geometry`), with the same line ends. Between characters that run
 //! on in one direction they are one place, before any edge.
 //! Downstream after text of a higher level, an edge there is not passed.
+//!
+//! **Not as Chrome.** At the end of an element of digits between Hebrew words
+//! in a left-to-right paragraph (`מחיר <b>12</b> שקל`) the rule has the caret
+//! left of `12`; Chrome draws it at the right.
 
 use super::caret::cluster_holding;
 use super::*;
