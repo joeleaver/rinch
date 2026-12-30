@@ -416,6 +416,55 @@ fn removing_every_row_costs_each_the_same_in_either_order() {
     }
 }
 
+/// The two other lists a removal takes a child out of cost each the same too
+/// (#3995): a kept walk's transformed boxes, and the run of one anonymous
+/// block box (inline children beside a block). Each was searched from end to
+/// end for every child taken out.
+#[test]
+fn removing_transformed_rows_or_a_long_run_costs_each_the_same() {
+    for (tag, style, lists) in [
+        // The list, its layout box's, and the walk's.
+        ("div", "height:4px;transform:translateX(1px)", 3),
+        // The list and the run: an inline has no box in the layout list.
+        ("span", "", 2),
+    ] {
+        for (n, back) in [(40, false), (80, false), (40, true), (80, true)] {
+            let mut d = kept_doc(LIST);
+            let l = by_id(&d, "l");
+            let mut rows: Vec<NodeId> = (0..n)
+                .map(|_| {
+                    let r = d.create_element(tag);
+                    d.set_attribute(r, "style", style);
+                    let t = d.create_text("x ");
+                    d.append_child(r, t);
+                    d.append_child(l, r);
+                    r
+                })
+                .collect();
+            frame(&mut d);
+            if back {
+                rows.reverse();
+            }
+            let steps: Vec<u64> = rows
+                .iter()
+                .map(|&r| {
+                    let before = child_removal_steps(&d.tree);
+                    d.discard_node(r);
+                    child_removal_steps(&d.tree) - before
+                })
+                .collect();
+            // The first is searched for, and at most three places are
+            // compared for each after it.
+            let most = steps[1..].iter().max().unwrap();
+            assert!(
+                (lists..=3 * lists).contains(most),
+                "<{tag}>, n = {n}, back = {back}: {steps:?}"
+            );
+            frame(&mut d);
+        }
+    }
+}
+
 /// A subtree whose root has no record of its own leaves none below it: a
 /// block in a split inline, whose `<a>` is no box, and a scroller hoisted
 /// out of a `display: contents` wrapper that also holds text. The records

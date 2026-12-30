@@ -151,6 +151,18 @@ impl<T> std::ops::DerefMut for ChildList<T> {
     }
 }
 
+impl<T> From<Vec<T>> for ChildList<T> {
+    /// Panics on more than `u32::MAX` children.
+    fn from(children: Vec<T>) -> Self {
+        let end = u32::try_from(children.len()).expect("too many children");
+        Self {
+            buf: children.into(),
+            start: 0,
+            end,
+        }
+    }
+}
+
 /// The children alone, not the room around them.
 impl<T: Copy> Clone for ChildList<T> {
     fn clone(&self) -> Self {
@@ -225,7 +237,7 @@ impl<T: serde::Serialize> serde::Serialize for ChildList<T> {
 /// of the same list is looked for from there. Rows go in order, whichever
 /// order that is, so each is found beside the one before it; looked for from
 /// the front, removing N rows from the back made N²/2 comparisons (#3045).
-/// One per document, not one per list.
+/// One per document for each kind of list, not one per list.
 #[derive(Debug)]
 pub(crate) struct LastRemoved<T> {
     list: Option<T>,
@@ -248,7 +260,8 @@ impl<T> Default for LastRemoved<T> {
 
 impl<T: Copy + PartialEq> LastRemoved<T> {
     /// Take `child` out of `children`, the list of `list`: the index it held,
-    /// or `None` if it was not there.
+    /// or `None` if it was not there. A caller that reads the index before
+    /// the child goes calls [`Self::find`] and [`Self::take`] itself.
     pub(crate) fn remove(
         &mut self,
         list: T,
@@ -256,17 +269,23 @@ impl<T: Copy + PartialEq> LastRemoved<T> {
         child: T,
     ) -> Option<usize> {
         let index = self.find(list, children, child)?;
-        self.steps += ChildList::<T>::moved_by_remove(children.len(), index) as u64;
-        children.remove(index);
-        (self.list, self.at) = (Some(list), index);
+        self.take(list, children, index);
         Some(index)
     }
 
-    /// Out of another list than the last one's, a search from the front. Out
-    /// of the same one, outwards from the last place, with the search from
-    /// the front beside it: a lone removal far from the last costs at most
-    /// three times its distance from the front, whatever the list's length.
-    fn find(&mut self, list: T, children: &[T], child: T) -> Option<usize> {
+    /// Take the child at `index` out of `children`, the list of `list`.
+    pub(crate) fn take(&mut self, list: T, children: &mut ChildList<T>, index: usize) {
+        self.steps += ChildList::<T>::moved_by_remove(children.len(), index) as u64;
+        children.remove(index);
+        (self.list, self.at) = (Some(list), index);
+    }
+
+    /// The index of `child` in `children`, the list of `list`. In another
+    /// list than the last one's, a search from the front. In the same one,
+    /// outwards from the last place, with the search from the front beside
+    /// it: a lone removal far from the last costs at most three times its
+    /// distance from the front, whatever the list's length.
+    pub(crate) fn find(&mut self, list: T, children: &[T], child: T) -> Option<usize> {
         if self.list != Some(list) {
             let found = children.iter().position(|&c| c == child);
             self.steps += found.map_or(children.len(), |i| i + 1) as u64;

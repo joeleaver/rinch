@@ -284,17 +284,19 @@ impl RinchDocument {
     /// `set_inner_html` and `set_text_content` and `replace_node`'s swap,
     /// which note it themselves.
     pub(crate) fn remove_from_children(&mut self, parent: RawNodeId, child: RawNodeId) -> usize {
-        if self.tree.nodes[child].parent == Some(parent) {
-            self.note_relative_removal(child);
-        }
-        self.tree.note_a11y_children(parent);
-        self.tree.forget_press_in(child);
-        let children = &mut self.tree.nodes[parent].children;
-        self.tree
-            .invalidation
-            .last_removed
-            .remove(parent, children, child)
-            .unwrap_or(children.len())
+        let tree = &mut self.tree;
+        let children = &tree.nodes[parent].children;
+        let last = &mut tree.invalidation.last_removed;
+        let Some(at) = last.find(parent, children, child) else {
+            return children.len();
+        };
+        self.note_relative_removal(child, at);
+        let tree = &mut self.tree;
+        tree.note_a11y_children(parent);
+        tree.forget_press_in(child);
+        let children = &mut tree.nodes[parent].children;
+        tree.invalidation.last_removed.take(parent, children, at);
+        at
     }
 
     /// [`Self::note_child_list_changed_with`] for `child`, just inserted into

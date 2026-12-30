@@ -370,11 +370,15 @@ pub fn deep_overflow_forget_steps(tree: &NodeTree) -> u64 {
 }
 
 /// How many children removals have compared to find the one to take out of
-/// its node's child list and of its layout parent's, and moved to close the
-/// lists behind it (#3045): a test reads it to see that taking out every row
-/// of a list costs each row the same, however many there are.
+/// its node's child list and of its layout parent's, out of its anonymous
+/// block box's run and of a kept scroll walk's transformed boxes, and moved to
+/// close the lists behind it (#3045, #3995): a test reads it to see that taking
+/// out every row of a list costs each row the same, however many there are.
 pub fn child_removal_steps(tree: &NodeTree) -> u64 {
-    tree.invalidation.last_removed.steps + tree.taffy.child_removal_steps()
+    tree.invalidation.last_removed.steps
+        + tree.invalidation.last_run_member.steps
+        + tree.taffy.child_removal_steps()
+        + tree.out_of_flow.deep_overflow.live_removal_steps()
 }
 
 /// How many walks, and records of the boxes they met, the scroll ranges'

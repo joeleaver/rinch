@@ -272,7 +272,7 @@ pub struct Node {
     /// element tree — paint, hit testing, stacking, the Taffy child lists —
     /// goes through [`crate::RinchDocument::box_tree_children`], which is the
     /// one place those two trees are reconciled.
-    pub run_members: Vec<RawNodeId>,
+    pub run_members: super::ChildList,
     /// The anonymous block boxes this node is the container of (#566).
     ///
     /// The **downward** half of a box's edge, and the reason invariant A in

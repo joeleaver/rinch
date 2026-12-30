@@ -296,7 +296,11 @@ impl RinchDocument {
             if let Some(b) = node.run_box.take()
                 && let Some(boxx) = self.tree.nodes.get_mut(b)
             {
-                boxx.run_members.retain(|&m| m != id);
+                // Beside the last one taken out, as in the child lists: a
+                // search from the front made taking out a long run quadratic
+                // (#3995).
+                let last = &mut self.tree.invalidation.last_run_member;
+                last.remove(b, &mut boxx.run_members, id);
             }
         }
     }

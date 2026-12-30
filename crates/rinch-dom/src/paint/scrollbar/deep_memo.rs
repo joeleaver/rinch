@@ -7,7 +7,7 @@ use super::deep_walk::WalkSnap;
 use super::extents::Reach;
 use super::measure::border_box_in;
 use crate::NodeTree;
-use crate::node::RawNodeId;
+use crate::node::{ChildList, LastRemoved, RawNodeId};
 
 /// One container's kept walk.
 #[derive(Debug, Clone)]
@@ -15,7 +15,7 @@ pub(super) struct DeepEntry {
     pub(super) reach: Reach,
     /// The transformed boxes the walk met, not entered: measured on each
     /// read, where they are drawn ([`border_box_in`]).
-    pub(super) live: Vec<RawNodeId>,
+    pub(super) live: ChildList,
     /// What the walk read of the container itself: whether it is the
     /// containing block of an absolute or a fixed box below it decides
     /// whether that box is its overflow.
@@ -85,6 +85,9 @@ pub(super) struct DeepOverflowState {
     /// ([`Self::forget`]): each lost a child the next check sums them
     /// without.
     lost: Vec<RawNodeId>,
+    /// Where the last transformed box left a walk's list of them
+    /// ([`DeepEntry::live`]), which the next one is looked for from (#3995).
+    last_live: LastRemoved<RawNodeId>,
     /// The current check, counted from 1: what a record's marks belong to
     /// (`deep_record::Rec::epoch`).
     pub(super) epoch: u64,
@@ -128,7 +131,7 @@ impl DeepOverflow {
 
     /// Walk `container_id`'s subtree and record it.
     fn walk(tree: &NodeTree, state: &mut DeepOverflowState, container_id: RawNodeId) {
-        let mut live = Vec::new();
+        let mut live = ChildList::new();
         let DeepOverflowState { recs, epoch, .. } = state;
         let mut walker = Walker {
             tree,
@@ -226,7 +229,12 @@ impl DeepOverflow {
     /// (`Node::hoisted_out_of_flow_to`), which the box tree under `root` does
     /// not. An anonymous box above `root` whose whole run is under it (the
     /// text of a `display: contents` wrapper) stands for nothing once it is
-    /// gone, and its record goes too.
+    /// gone, and its record goes too. Not where its members are met with
+    /// another run between them, nor where the caller has already taken them
+    /// out of their runs (a move, `replace_node`): that record waits for the
+    /// structural pass, which frees the box and drops it (`forget_freed`).
+    /// Nothing reads it before: the box holds no run, so no walk meets it, and
+    /// the parent it was under is summed again.
     pub(crate) fn forget_detached(&self, tree: &NodeTree, root: RawNodeId) {
         let mut state = self.state.borrow_mut();
         let state = &mut *state;
@@ -413,6 +421,12 @@ impl DeepOverflow {
         self.state.borrow().forget_steps
     }
 
+    /// What finding and taking out the transformed boxes that left a walk's
+    /// list of them cost (`testing::child_removal_steps`).
+    pub(crate) fn live_removal_steps(&self) -> u64 {
+        self.state.borrow().last_live.steps
+    }
+
     /// How many walks and records the memo holds
     /// (`testing::deep_overflow_held`).
     pub(crate) fn held(&self) -> (usize, usize) {
@@ -437,10 +451,12 @@ impl DeepOverflowState {
     /// boxes; the record.
     fn drop_rec(&mut self, id: RawNodeId) -> Option<Rec> {
         let rec = self.recs.remove(&id)?;
+        // One right under its container (a top box) is in no such list.
         if rec.snap.transformed
+            && rec.parent != rec.owner
             && let Some(entry) = self.entries.get_mut(&rec.owner)
         {
-            entry.live.retain(|&l| l != id);
+            self.last_live.remove(rec.owner, &mut entry.live, id);
         }
         Some(rec)
     }
