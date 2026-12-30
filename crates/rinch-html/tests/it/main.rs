@@ -9,6 +9,7 @@
 //! The fixtures stay in `tests/fixtures/`.
 
 mod allow;
+mod any_parse;
 mod clean;
 mod review_2213;
 mod user_sheet;

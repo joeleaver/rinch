@@ -81,6 +81,9 @@ pub(super) struct Offer {
     pub(super) mark: Mark,
     pub(super) reason: Option<NodeHandle>,
     pub(super) horizontal: bool,
+    /// The list runs backward along its axis (`axis_box::runs_forward`): the
+    /// caret's before and after edges swap.
+    pub(super) reversed: bool,
     /// Whether the caret (or the refused caret) is drawn: the target list's
     /// indicator.
     pub(super) caret: bool,

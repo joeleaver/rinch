@@ -198,10 +198,10 @@ const CELL_TYPES: [&str; 2] = ["table_cell", "table_header_cell"];
 const FILLER_CELL: &str = "table_cell";
 const FILLER_BLOCK: &str = "paragraph";
 
-const COLS: &str = "cols";
-const ROWS: &str = "rows";
-const CELLS: &str = "cells";
-const ID: &str = "id";
+pub(crate) const COLS: &str = "cols";
+pub(crate) const ROWS: &str = "rows";
+pub(crate) const CELLS: &str = "cells";
+pub(crate) const ID: &str = "id";
 const DELETED: &str = "deleted";
 const COL_END: &str = "col_end";
 const ROW_END: &str = "row_end";

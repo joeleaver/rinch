@@ -4,7 +4,7 @@
 use super::*;
 use std::cell::Cell;
 
-use rinch_core::dom::{DomFocus, NodeId};
+use rinch_core::dom::{DomFocus, NodeHandle, NodeId};
 use wasm_bindgen::JsCast;
 
 impl DomFocus for WebDocument {
@@ -511,11 +511,22 @@ impl DomFocus for WebDocument {
     /// answers the focused element there, as desktop does, not the host
     /// `document.activeElement` names.
     fn active_element(&self) -> Option<NodeId> {
-        let mut active = crate::editor_input::effective_active_element(&self.browser_doc)?;
-        while let Some(inner) = active.shadow_root().and_then(|s| s.active_element()) {
-            active = inner;
+        get_nid(self.deep_active_element()?.as_ref())
+    }
+
+    /// The page's active element, in whichever root it is, or the focused
+    /// render surface's canvas when the browser's focus is nowhere or around
+    /// it: a canvas takes no browser focus of its own (#3090).
+    fn keyboard_holder(&self, asking: &NodeHandle) -> Option<NodeHandle> {
+        let active = self.deep_active_element();
+        let surface = rinch::render_surface::focused_surface_id()
+            .and_then(crate::event_delegation::surface_canvas)
+            .filter(|canvas| active.as_ref().is_none_or(|a| a.contains(Some(canvas))));
+        let id = get_nid(surface.or(active)?.as_ref())?;
+        if self.owns_node(id) {
+            return Some(asking.in_same_document(id));
         }
-        get_nid(&active)
+        crate::roots::handle_of(id)
     }
 
     /// `showModal()`'s focusing steps (issue #695), answered on the spot —
@@ -605,5 +616,22 @@ impl DomFocus for WebDocument {
         self.after_borrow.push(Box::new(move || {
             restore_focus_now(&browser_doc, &root_el, opener)
         }));
+    }
+}
+
+impl WebDocument {
+    /// Whether this document made the node `id`, and has not discarded it.
+    pub(crate) fn owns_node(&self, id: NodeId) -> bool {
+        self.nodes.contains_key(&id.0)
+    }
+
+    /// The page's active element ([`DomFocus::active_element`]'s rules), in
+    /// whichever root it is.
+    fn deep_active_element(&self) -> Option<web_sys::Element> {
+        let mut active = crate::editor_input::effective_active_element(&self.browser_doc)?;
+        while let Some(inner) = active.shadow_root().and_then(|s| s.active_element()) {
+            active = inner;
+        }
+        Some(active)
     }
 }

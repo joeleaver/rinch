@@ -14,7 +14,7 @@ use crate::command::{Command, Dispatch};
 use crate::decoration::DecorationSet;
 use crate::input_rules::InputRule;
 use crate::keymap::Keymap;
-use crate::model::{Mark, Node};
+use crate::model::{Mark, Node, clear_forbidden};
 use crate::plugin::{PasteContent, Plugin, PluginKey};
 use crate::plugins::DATA_ATTR_SPLIT_KEY;
 use crate::schema::DataAttrSplit;
@@ -63,7 +63,15 @@ impl EditorState {
     /// Create a fresh state for `doc` with `plugins`, placing the selection at the
     /// start of the document and aggregating the plugins' commands / keymap / input
     /// rules into the shared config.
+    ///
+    /// A mark that `doc` holds where the schema does not allow it (an older
+    /// document's bold in a code block) is not taken over, and a `hard_break` in a
+    /// code block becomes the line break `"\n"` (#3973): nothing could be typed
+    /// beside either, nor an undo put it back. No text is lost, no position moves,
+    /// and there is no transaction, so no undo step and nothing a plugin sees as a
+    /// change.
     pub fn create(schema: Rc<Schema>, doc: Node, plugins: Vec<Rc<dyn Plugin>>) -> EditorState {
+        let doc = clear_forbidden(&schema, &doc);
         let mut commands: HashMap<String, Command> = HashMap::new();
         let mut selection_commands: HashSet<String> = HashSet::new();
         let mut keymap = Keymap::new();

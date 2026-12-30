@@ -171,6 +171,29 @@ pub fn styles() -> String {
 .rinch-sortable__item--drop-horizontal.rinch-sortable__item--drop-after::after {
     right: 0;
 }
+/* In a list that runs backward (right to left, `*-reverse`), before an item
+   is its right or bottom edge. The horizontal rules come last and set every
+   side. */
+.rinch-sortable__item--drop-reversed.rinch-sortable__item--drop-before::after {
+    top: auto;
+    bottom: 0;
+}
+.rinch-sortable__item--drop-reversed.rinch-sortable__item--drop-after::after {
+    top: 0;
+    bottom: auto;
+}
+.rinch-sortable__item--drop-horizontal.rinch-sortable__item--drop-reversed.rinch-sortable__item--drop-before::after {
+    top: 0;
+    bottom: 0;
+    left: auto;
+    right: 0;
+}
+.rinch-sortable__item--drop-horizontal.rinch-sortable__item--drop-reversed.rinch-sortable__item--drop-after::after {
+    top: 0;
+    bottom: 0;
+    left: 0;
+    right: auto;
+}
 .rinch-sortable__item--refused::after {
     background-color: var(--rinch-sortable-refused-color, var(--rinch-color-red-6));
 }

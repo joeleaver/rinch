@@ -260,8 +260,8 @@ pub(crate) struct Driver {
     /// The web's check in progress, and the timer that runs its next slice.
     slicer: Option<Slicer>,
     slice_timer: Option<rinch_core::timer::TimeoutHandle>,
-    /// The user pressed in or typed into the editor before it had the
-    /// plugin (the web, before the app's dictionaries arrived).
+    /// The user has pressed in or typed into the editor, whether or not it
+    /// could be checked then ([`SpellState::activated`] says it was).
     interacted: bool,
     /// The [`spell::on_words_accepted`] listener.
     words: Option<u64>,

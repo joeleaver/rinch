@@ -37,6 +37,9 @@ impl NodeTree {
         for node_id in &to_remove {
             self.animations.active_transitions.remove(node_id);
             self.animations.active_animations.remove(node_id);
+            if !self.animations.visibility_animated.is_empty() {
+                self.animations.visibility_animated.remove(node_id);
+            }
             // Guarded: `remove` hashes the key even on an empty map (#783).
             if !self.animations.finished_animations.is_empty() {
                 self.animations.finished_animations.remove(node_id);

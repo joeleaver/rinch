@@ -67,14 +67,15 @@ pub(super) fn install_pointerdown(browser_doc: &web_sys::Document) {
             // on desktop, whose claim walk meets the field before the region:
             // the press is left alone when the nearest focusable on its chain
             // is a form control or editable content strictly below the region.
-            // One above it, or the region itself, does not count.
+            // One above it, or the region itself, does not count, nor does a
+            // disabled one, which takes no focus (#3980).
             if let Some(region) = el
                 .closest("[data-nofocus]:not([data-nofocus=\"false\" i])")
                 .ok()
                 .flatten()
             {
                 let field_inside = el
-                    .closest(PRESS_FOCUSABLE_SELECTOR)
+                    .closest(&format!(":is({PRESS_FOCUSABLE_SELECTOR}):not(:disabled)"))
                     .ok()
                     .flatten()
                     .is_some_and(|t| {
@@ -94,6 +95,9 @@ pub(super) fn install_pointerdown(browser_doc: &web_sys::Document) {
                 rinch::render_surface::set_focused_surface(None);
             }
 
+            const DRAGGABLE: &str = "[draggable=\"true\"]";
+            let pressed_draggable = el.closest(DRAGGABLE).ok().flatten();
+
             // Additive: fire data-onmousedown before the click dispatch below,
             // matching DOM order (down precedes click) and the desktop arm.
             dispatch_mouse_attr(&el, "data-onmousedown", event);
@@ -103,7 +107,12 @@ pub(super) fn install_pointerdown(browser_doc: &web_sys::Document) {
             // to pointerup (and fires only if the drag never activates), matching
             // the desktop backend. A mouse arms on the movement threshold; a
             // touch/pen arms on a long-press hold (see the drag_machine module).
-            let drag_source = el.closest("[draggable=\"true\"]").ok().flatten();
+            //
+            // A draggable that `data-onmousedown` just took out still counts:
+            // what replaced it is dragged (`activate_web_drag`, #3980).
+            let drag_source = pressed_draggable
+                .filter(|s| !s.is_connected() || s.matches(DRAGGABLE).unwrap_or(false))
+                .or_else(|| el.closest(DRAGGABLE).ok().flatten());
             if let Some(source) = &drag_source
                 && event.is_primary()
             {

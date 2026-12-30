@@ -219,6 +219,10 @@ pub enum IntrinsicSize {
     /// the prefixed spelling to `stretch` (measured — `getComputedStyle` on
     /// `min-width: -webkit-fill-available` answers `stretch`).
     Stretch,
+    /// `content`, which only `flex-basis` takes (css-flexbox-1 §7.2.3): the
+    /// flex base size is of the item's content, whatever its `width` or
+    /// `height`. An `auto` basis is that size property's value (#3944).
+    Content,
 }
 
 impl IntrinsicSize {
@@ -229,6 +233,7 @@ impl IntrinsicSize {
             Self::MinContent => taffy::Dimension::min_content(),
             Self::FitContent => taffy::Dimension::fit_content(),
             Self::Stretch => taffy::Dimension::stretch(),
+            Self::Content => taffy::Dimension::content(),
         }
     }
 
@@ -239,6 +244,7 @@ impl IntrinsicSize {
             Self::MinContent => "min-content",
             Self::FitContent => "fit-content",
             Self::Stretch => "stretch",
+            Self::Content => "content",
         }
     }
 }
@@ -278,8 +284,8 @@ pub enum DimensionValue {
     ///   take `stretch` from its Taffy parent — `out_of_flow/size.rs` bakes it from
     ///   the viewport.
     ///
-    /// All four keywords reach this variant, `-webkit-fill-available` folding
-    /// into `Stretch`. `fit-content(<length-percentage>)` does not — it is
+    /// All four sizing keywords reach this variant, `-webkit-fill-available`
+    /// folding into `Stretch`, and so does `flex-basis: content` (#3944). `fit-content(<length-percentage>)` does not — it is
     /// `clamp(min-content, <lp>, max-content)`, a different value from the bare
     /// keyword, so it stays `Auto` and is reported separately.
     ///

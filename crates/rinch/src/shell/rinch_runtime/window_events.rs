@@ -397,11 +397,23 @@ impl RinchRuntime {
             // window lost focus, a palm was rejected): the press it held is
             // cancelled, in a surface and in the document alike. A finger that
             // lifted leaves too, after its release: it holds nothing by then.
+            // A pen out of the tablet's reach is the same (#3981).
             WindowEvent::PointerLeft {
-                kind: winit::event::PointerKind::Touch(finger_id),
+                kind:
+                    kind @ (winit::event::PointerKind::Touch(_)
+                    | winit::event::PointerKind::TabletTool(_)),
                 ..
             } => {
-                let id = TOUCH_POINTER_BASE + finger_id.into_raw() as u64;
+                let (id, kind) = match kind {
+                    winit::event::PointerKind::Touch(finger_id) => (
+                        TOUCH_POINTER_BASE + finger_id.into_raw() as u64,
+                        SurfacePointerKind::Touch,
+                    ),
+                    winit::event::PointerKind::TabletTool(tool) => {
+                        (TABLET_POINTER_ID, tool_kind(tool))
+                    }
+                    _ => return,
+                };
                 if let Some(layer) = self.w(role).layer.as_mut() {
                     layer.end_gesture_of(id);
                 }
@@ -410,11 +422,11 @@ impl RinchRuntime {
                 }
                 let pointer = SurfacePointer {
                     id,
-                    kind: SurfacePointerKind::Touch,
+                    kind,
                     pressure: 0.0,
                     primary: false,
                 };
-                // Named, so only this finger's surface press is ended.
+                // Named, so only this pointer's surface press is ended.
                 crate::render_surface::set_current_pointer(Some(pointer));
                 PlatformEvent::PointerCancel
             }

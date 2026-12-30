@@ -29,6 +29,7 @@ mod finished_fill_cascade_3912_tests;
 #[cfg(feature = "software-renderer")]
 mod fractional_iteration_fill_tests;
 mod full_restyle_animation_refresh_tests;
+mod hidden_transition_3971_tests;
 mod important_over_animation_3958_tests;
 mod keyframe_implicit_base_767_tests;
 mod keyframe_stop_basis_tests;

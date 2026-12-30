@@ -52,21 +52,31 @@ fn link_under_pointer(
         })
 }
 
-/// The client rect of `link`'s run: a DOM `Range` from its first character to past
-/// its last, measured by the browser (a wrapped link is the union of its lines).
-fn link_client_rect(
+/// The text from `from` to `to`, inside one textblock, as a DOM `Range`.
+pub(super) fn text_range(
     handle: &EditorHandle,
     doc: &web_sys::Document,
-    link: &LinkSpan,
-) -> Option<rinch_core::ElementBounds> {
-    let (from_nid, from_byte) = handle.caret_address(link.from)?;
-    let (to_nid, to_byte) = handle.caret_address(link.to)?;
+    from: Pos,
+    to: Pos,
+) -> Option<web_sys::Range> {
+    let (from_nid, from_byte) = handle.caret_address(from)?;
+    let (to_nid, to_byte) = handle.caret_address(to)?;
     let (start, start_off) = find_text_node_at_byte_offset(&node_by_nid(from_nid)?, from_byte)?;
     let (end, end_off) = find_text_node_at_byte_offset(&node_by_nid(to_nid)?, to_byte)?;
     let range = doc.create_range().ok()?;
     range.set_start(&start, start_off).ok()?;
     range.set_end(&end, end_off).ok()?;
-    let r = range.get_bounding_client_rect();
+    Some(range)
+}
+
+/// The client rect of `link`'s run, measured by the browser (a wrapped link is the
+/// union of its lines).
+fn link_client_rect(
+    handle: &EditorHandle,
+    doc: &web_sys::Document,
+    link: &LinkSpan,
+) -> Option<rinch_core::ElementBounds> {
+    let r = text_range(handle, doc, link.from, link.to)?.get_bounding_client_rect();
     Some(rinch_core::ElementBounds {
         x: r.x() as f32,
         y: r.y() as f32,
@@ -259,6 +269,10 @@ pub(super) fn handle_mousedown(event: &web_sys::MouseEvent, doc: &web_sys::Docum
     if is_compat_mousedown_of_serviced_tap(event, doc) {
         return true;
     }
+    // The open menu over a misspelled word takes its presses (#3067).
+    if spell_menu::handle_press(event) {
+        return true;
+    }
     // A press of any button means the browser's menu is closed: the cycle ends,
     // and the textarea is back off-screen before this press is resolved.
     end_context_menu_cycle();
@@ -273,8 +287,9 @@ pub(super) fn handle_mousedown(event: &web_sys::MouseEvent, doc: &web_sys::Docum
     // A press that landed on the capture textarea itself found it still parked
     // under the pointer from a right press moments before. It is not a press into
     // "another text field": now that the cycle has ended it is a press on whatever
-    // the editor has at that point.
-    if target.has_attribute("data-pm-capture") {
+    // the editor has at that point. So is a right press on the layer of a
+    // misspelled word's menu, which the press has just closed.
+    if target.has_attribute("data-pm-capture") || !target.is_connected() {
         let Some(beneath) = doc.element_from_point(x, y) else {
             return false;
         };
@@ -389,8 +404,14 @@ pub(super) fn handle_mousedown(event: &web_sys::MouseEvent, doc: &web_sys::Docum
             }
         }
         registry::end_drag(None);
+        // On a word the spellchecker marked, the word is selected and rinch's
+        // menu shows, with its suggestions, instead of the browser's (#3067).
+        let on_misspelling = !claimed_by_app
+            && clicked.is_some_and(|pos| {
+                spell_menu::select_word_for_menu(&handle, doc, container_nid, pos, (x, y))
+            });
         refresh_caret();
-        if !(on_link_or_image && !inside) && !claimed_by_app {
+        if !(on_link_or_image && !inside) && !claimed_by_app && !on_misspelling {
             start_context_menu_cycle(
                 &handle,
                 container_nid,
@@ -456,8 +477,12 @@ pub(super) fn handle_mousedown(event: &web_sys::MouseEvent, doc: &web_sys::Docum
     true
 }
 
-/// Handle a `mousemove` while a drag-select is active. Returns whether a drag was live.
+/// Handle a `mousemove` while a drag-select is active, or the menu over a
+/// misspelled word is open. Returns whether either was so.
 pub(super) fn handle_mousemove(event: &web_sys::MouseEvent, doc: &web_sys::Document) -> bool {
+    if spell_menu::handle_move(event) {
+        return true;
+    }
     let Some((container_nid, anchor)) = registry::drag_anchor(None) else {
         return false;
     };

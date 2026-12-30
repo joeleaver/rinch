@@ -19,12 +19,15 @@ use winit::event::{ButtonSource, ElementState, MouseButton as WinitButton, Point
 use super::layer_drain_2829_tests::NoOsLoop;
 use super::release_watch::{ASK_INTERVAL, SETTLE, clock};
 use super::*;
+use crate::render_surface::{SurfaceEvent, SurfaceMouseButton};
 use crate::shell::held_buttons::fake;
 
 /// The card's body, (100,80)-(340,240) less its corner handle.
 const BODY: (f64, f64) = (153.0, 117.0);
 /// The corner handle, (324,224)-(340,240).
 const HANDLE: (f64, f64) = (331.0, 233.0);
+/// On a render surface beside the card, (500,80)-(600,180).
+const PAD: (f64, f64) = (541.0, 127.0);
 
 /// What the card's drags did.
 #[derive(Debug, Default)]
@@ -34,6 +37,8 @@ struct Card {
     /// Every `on_end` (a commit) and `on_cancel` (a put-back).
     ends: Vec<(f32, f32)>,
     cancels: Vec<(f32, f32)>,
+    /// The presses and releases the render surface heard.
+    pad: Vec<(&'static str, SurfaceMouseButton)>,
 }
 
 /// The card, on a runtime whose release watch runs on a frozen clock that
@@ -76,6 +81,26 @@ fn mount() -> (RinchRuntime, Rc<RefCell<Card>>, clock::Frozen) {
             }
             body.append_child(&handle);
             root.append_child(&body);
+            let held = scope.create_element("div");
+            held.set_attribute(
+                "style",
+                "position: absolute; left: 500px; top: 80px; width: 100px; height: 100px",
+            );
+            let pad = crate::render_surface::create_render_surface();
+            let heard = log.clone();
+            pad.set_event_handler(move |e| match e {
+                SurfaceEvent::MouseDown { button, .. } => {
+                    heard.borrow_mut().pad.push(("down", button))
+                }
+                SurfaceEvent::MouseUp { button, .. } => heard.borrow_mut().pad.push(("up", button)),
+                _ => {}
+            });
+            let pad = crate::render_surface::RenderSurface {
+                surface: Some(pad),
+                ..Default::default()
+            };
+            held.append_child(&rinch_core::Component::render(&pad, scope, &[]));
+            root.append_child(&held);
             root
         },
         &[],
@@ -106,7 +131,16 @@ fn moved(runtime: &mut RinchRuntime, (x, y): (f64, f64)) {
     );
 }
 
-fn button(runtime: &mut RinchRuntime, state: ElementState, (x, y): (f64, f64)) {
+fn button(runtime: &mut RinchRuntime, state: ElementState, at: (f64, f64)) {
+    mouse_button(runtime, WinitButton::Left, state, at);
+}
+
+fn mouse_button(
+    runtime: &mut RinchRuntime,
+    button: WinitButton,
+    state: ElementState,
+    (x, y): (f64, f64),
+) {
     runtime.window_event_for(
         WindowRole::Main,
         &NoOsLoop,
@@ -115,7 +149,7 @@ fn button(runtime: &mut RinchRuntime, state: ElementState, (x, y): (f64, f64)) {
             state,
             position: (x, y).into(),
             primary: true,
-            button: ButtonSource::Mouse(WinitButton::Left),
+            button: ButtonSource::Mouse(button),
             is_macos_activation_click: false,
         },
     );
@@ -408,4 +442,35 @@ fn a_press_that_holds_no_pointer_never_asks() {
     }
     assert_eq!(fake::questions(), before);
     assert!(card.borrow().moves.is_empty() && card.borrow().cancels.is_empty());
+}
+
+/// A right button that joined a left press on a render surface and is held on
+/// after it: its lost release ends its press too (#3981).
+#[test]
+fn a_right_button_that_outlives_the_left_one_is_judged_too() {
+    use SurfaceMouseButton::{Left, Right};
+    let (mut runtime, card, _clock) = mount();
+    let held = fake::set(Some(true));
+    turn(&mut runtime, |rt| {
+        moved(rt, PAD);
+        mouse_button(rt, WinitButton::Left, ElementState::Pressed, PAD);
+        mouse_button(rt, WinitButton::Right, ElementState::Pressed, PAD);
+        mouse_button(rt, WinitButton::Left, ElementState::Released, PAD);
+    });
+    let mut heard = vec![("down", Left), ("down", Right), ("up", Left)];
+    assert_eq!(
+        card.borrow().pad,
+        heard,
+        "precondition: the right one is held"
+    );
+    drop(held);
+
+    let _released = fake::set(Some(false));
+    ask_again();
+    turn(&mut runtime, |rt| moved(rt, (547.0, 131.0)));
+    assert_eq!(card.borrow().pad, heard, "the first answer only suspects");
+    settle();
+    turn(&mut runtime, |rt| moved(rt, (553.0, 139.0)));
+    heard.push(("up", Right));
+    assert_eq!(card.borrow().pad, heard);
 }

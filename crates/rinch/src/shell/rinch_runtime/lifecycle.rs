@@ -9,6 +9,7 @@ impl RinchRuntime {
         self.refused.take()
     }
 
+    #[cfg(test)]
     pub(super) fn new(
         title: &str,
         width: u32,
@@ -19,7 +20,7 @@ impl RinchRuntime {
         Self::with_app(title, width, height, RinchApp::new(component), fonts)
     }
 
-    /// [`Self::new`] around an app already made: a main window sized by its
+    /// The runtime around `app`, its main window's: one sized by its
     /// content is made in that mode (`RinchApp::new_content_sized`), which is
     /// fixed at construction.
     pub(super) fn with_app(

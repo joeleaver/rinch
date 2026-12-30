@@ -339,12 +339,13 @@ impl RinchApp {
         // the clicked subtree, and node ids are recycled slab indices — this
         // `hit_id` is a *fresh* hit test, so it must be compared against a
         // resolution from the same tree, not a possibly-stale id.
-        // From the element pressed, as the claim walked (#2648).
+        // From the element pressed, as the claim walked (#2648). Never a
+        // scrollbar: a press on one does not come here.
         let pressed = self.shared_target(&d, x, y).unwrap_or(hit_id);
         let press_keeps_claim = match Self::resolve_click_focus(&d.tree, Some(pressed)) {
             PressFocus::Preserve => true,
             PressFocus::Node(nid) => self.focus_target == FocusTarget::Node(nid),
-            PressFocus::Release => false,
+            PressFocus::Control(_) | PressFocus::Release => false,
         };
 
         // Pre-resolve the click's claim (data-rid / data-drag-window) BEFORE

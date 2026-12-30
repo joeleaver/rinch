@@ -261,11 +261,7 @@ impl Component for DropdownMenuSub {
         trigger.set_attribute("aria-expanded", "false");
         if !self.color.is_empty() {
             let c = &self.color;
-            let value = if c.starts_with('#') || c.starts_with("rgb") || c.starts_with("hsl") {
-                c.clone()
-            } else {
-                format!("var(--rinch-color-{c}-6)")
-            };
+            let value = crate::color_utils::fill_value(c);
             trigger.set_attribute(
                 "style",
                 &format!("--rinch-dropdown-menu-item-color: {value}"),

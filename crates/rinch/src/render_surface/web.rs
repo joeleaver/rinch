@@ -314,6 +314,13 @@ fn gpu_surfaces() -> Vec<RenderSurfaceHandle> {
     })
 }
 
+/// Whether any surface with a GPU render callback is mounted: without one the
+/// page wants no device (#3986).
+#[cfg(web_gpu)]
+pub(crate) fn has_gpu_surfaces() -> bool {
+    !gpu_surfaces().is_empty()
+}
+
 /// Every mounted surface with a GPU render callback draws a frame (web,
 /// #1768): the page's device arrived, changed, or will not come (the render
 /// callback then draws).

@@ -13,7 +13,7 @@ pub(super) use background::*;
 pub(super) use filter::*;
 pub(super) use transform::*;
 
-pub(super) fn visibility_from_stylo(
+pub(crate) fn visibility_from_stylo(
     vis: &style::properties::longhands::visibility::computed_value::T,
 ) -> VisibilityValue {
     use style::properties::longhands::visibility::computed_value::T as Vis;

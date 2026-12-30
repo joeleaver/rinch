@@ -148,6 +148,18 @@ impl RinchDocument {
             .is_some_and(|n| n.active_sensitive.get())
     }
 
+    /// A native range paints its pressed colours itself (#3774), so it is
+    /// repainted when its `:active` flips, whatever the style sheets say.
+    fn repaint_pressed_control(&mut self, id: RawNodeId) -> bool {
+        let pressed_look = self.tree.nodes.get(id).is_some_and(|n| {
+            n.computed_style.control.native && crate::form_control::step::is_range_input(n)
+        });
+        if pressed_look {
+            self.push_dirty_flags(id, crate::node::DirtyFlags::PAINT);
+        }
+        pressed_look
+    }
+
     fn node_is_focus_sensitive(&self, id: RawNodeId) -> bool {
         // The per-node flag is set by Stylo *matching* a focus pseudo-class
         // against the node — but a rule whose rightmost compound is a bare
@@ -319,12 +331,14 @@ impl RinchDocument {
                 self.note_state_change(id);
                 needs_repaint = true;
             }
+            needs_repaint |= self.repaint_pressed_control(id);
         }
         for &id in new_chain.iter().filter(|id| !old_chain.contains(id)) {
             if self.node_is_active_sensitive(id) {
                 self.note_state_change(id);
                 needs_repaint = true;
             }
+            needs_repaint |= self.repaint_pressed_control(id);
         }
 
         // Clear old active state

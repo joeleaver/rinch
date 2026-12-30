@@ -19,3 +19,6 @@ web-time = "1"
 # The MockDomDocument the ColorPicker tests render onto — a component's effect
 # topology is driveable headlessly, with no rinch-dom.
 rinch-core = { workspace = true, features = ["test-util"] }
+# `tests/it/no_dead_props.rs` parses the crate's own sources (#3054).
+syn = { version = "2", features = ["full"] }
+quote = "1"

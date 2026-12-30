@@ -93,7 +93,9 @@ fn force_pressure(force: Option<&winit::event::Force>, down: bool) -> f32 {
 
 /// A tablet tool's kind as a surface pointer's: an eraser is an eraser, a
 /// puck or lens a mouse, a finger on the tablet a touch, every stylus a pen.
-fn tool_kind(kind: winit::event::TabletToolKind) -> SurfacePointerKind {
+pub(in crate::shell::rinch_runtime) fn tool_kind(
+    kind: winit::event::TabletToolKind,
+) -> SurfacePointerKind {
     match kind {
         winit::event::TabletToolKind::Eraser => SurfacePointerKind::Eraser,
         winit::event::TabletToolKind::Mouse | winit::event::TabletToolKind::Lens => {
@@ -105,7 +107,7 @@ fn tool_kind(kind: winit::event::TabletToolKind) -> SurfacePointerKind {
 }
 
 /// The one id a tablet tool has: winit numbers neither tools nor tablets.
-pub(super) const TABLET_POINTER_ID: u64 = 2;
+pub(in crate::shell::rinch_runtime) const TABLET_POINTER_ID: u64 = 2;
 
 /// [`SurfacePointer::id`] of the pointer a winit source describes.
 pub(in crate::shell::rinch_runtime) fn pointer_id_of(source: &winit::event::PointerSource) -> u64 {

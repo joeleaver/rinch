@@ -144,6 +144,59 @@ fn the_documents_own_marks_are_dropped() {
     assert_eq!(out.user_matches, [1]);
 }
 
+/// Only the element rinch matched comes out marked, and with its own rule,
+/// wherever the document has marks of its own (#3095).
+#[test]
+fn only_marks_rinch_wrote_are_kept() {
+    // `{}` is where the document's marks go.
+    let documents = [
+        "<form><math><mtext></form><form><mglyph><style></math>{}",
+        "<math><mtext><table><mglyph><style></math>{}",
+        "<math><mtext><table><malignmark><style></math>{}",
+        "<math><mtext><table><mglyph><xmp></math>{}",
+        "<math><mtext><table><mglyph><noscript></math>{}",
+        "<math><mtext><table><mglyph><svg><title><style></math>{}",
+        "<svg><title><math><mtext><table><mglyph><style></svg>{}",
+        "<template><math><mtext><table><mglyph><style></template>{}",
+        "<table><tr><td><form><math><mtext></form><form><mglyph><style></math>{}</td></tr></table>",
+        "<math><mtext><select><select><table><mglyph><style></math>{}",
+    ];
+    let own = format!(
+        r#"<p {USER_MARK}="0">f</p><img {USER_MARK}="0 1" alt=f><blockquote {USER_MARK}="1">f</blockquote>"#
+    );
+    let mut wrong = Vec::new();
+    for doc in documents {
+        let doc = doc.replace("{}", &own);
+        let doc = format!("<blockquote>real</blockquote>{doc}");
+        let out = with_sheet(&doc, "body > :first-child { color: red } u { color: red }");
+        // As an attribute: text that says so (`&lt;p data-…`) is no mark.
+        let marks: Vec<&str> = out
+            .html
+            .split('<')
+            .skip(1)
+            .filter(|tag| tag.split('>').next().unwrap().contains(USER_MARK))
+            .collect();
+        if marks != [format!(r#"blockquote {USER_MARK}="0">real"#)] {
+            wrong.push(format!("{doc}\n  -> {}", out.html));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A mark counts only on the kind of element it was written on.
+#[test]
+fn a_mark_is_for_one_kind_of_element() {
+    let out = with_sheet(
+        "<math><mtext><table><mglyph><style></math><b color=h x=\"</style>\" <i class=q>real</i>",
+        ".q { color: red }",
+    );
+    assert!(
+        !out.html.contains(&format!("<b color=\"h\" {USER_MARK}")),
+        "{}",
+        out.html
+    );
+}
+
 #[test]
 fn the_document_itself_is_never_marked_and_no_sheet_changes_nothing() {
     let doc = r#"<html class="x"><body class="x"><p class="x">kept</p></body></html>"#;

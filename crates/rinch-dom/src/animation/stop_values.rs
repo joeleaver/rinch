@@ -6,6 +6,7 @@ use style::values::specified::Color as SpecifiedColor;
 
 use crate::computed_style::{
     DimensionValue, LengthPercentageAutoValue, LengthPercentageValue, color_from_specified,
+    visibility_from_stylo,
 };
 use crate::transition::transform::{Affine, TransformOp};
 use crate::transition::types::{AnimatableTransform, AnimatableValue, TransitionProperty};
@@ -64,6 +65,11 @@ pub(super) fn convert_declaration(
             ))
         }
 
+        PropertyDeclaration::Visibility(v) => Some((
+            TransitionProperty::Visibility,
+            AnimatableValue::Visibility(visibility_from_stylo(v)),
+        )),
+
         PropertyDeclaration::Width(w) => Some((
             TransitionProperty::Width,
             AnimatableValue::Dimension(size(w, basis)?),
@@ -95,7 +101,9 @@ pub(super) fn convert_declaration(
         PropertyDeclaration::FlexBasis(b) => Some((
             TransitionProperty::FlexBasis,
             AnimatableValue::Dimension(match &**b {
-                style::values::generics::flex::GenericFlexBasis::Content => DimensionValue::Auto,
+                style::values::generics::flex::GenericFlexBasis::Content => {
+                    DimensionValue::Intrinsic(crate::computed_style::IntrinsicSize::Content)
+                }
                 style::values::generics::flex::GenericFlexBasis::Size(s) => size(s, basis)?,
             }),
         )),

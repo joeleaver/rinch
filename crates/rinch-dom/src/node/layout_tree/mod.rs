@@ -52,6 +52,7 @@ use boxes::LayoutBoxes;
 pub use error::{LayoutError, LayoutResult};
 pub(crate) use measure_log::MeasureLog;
 pub use overrides::{OverrideSource, StyleOverrides};
+pub(crate) use view::LeafFacts;
 
 use super::{NodeContext, RawNodeId};
 
@@ -432,11 +433,34 @@ impl LayoutTree {
         ) -> taffy::LayoutOutput,
         P: Fn(taffy::NodeId, Option<&NodeContext>) -> bool,
     {
+        self.compute_layout_with_leaf_facts(root, available_space, measure, places_floats)
+    }
+
+    /// [`Self::compute_layout_with_block_measure`], told by `leaf_facts` which
+    /// atomic inlines the leaves hold too.
+    #[track_caller]
+    pub(crate) fn compute_layout_with_leaf_facts<M, L>(
+        &mut self,
+        root: taffy::NodeId,
+        available_space: taffy::Size<taffy::AvailableSpace>,
+        measure: M,
+        leaf_facts: L,
+    ) -> LayoutResult<()>
+    where
+        M: FnMut(
+            taffy::LayoutInput,
+            taffy::NodeId,
+            Option<&NodeContext>,
+            &taffy::Style,
+            Option<&mut taffy::BlockContext<'_>>,
+        ) -> taffy::LayoutOutput,
+        L: LeafFacts,
+    {
         let root_box = self.expect_box(root);
         let mut view = view::LayoutView {
             boxes: &mut self.boxes,
             measure,
-            places_floats,
+            leaf_facts,
             logs_measures: std::mem::take(&mut self.logs_measures),
         };
         taffy::compute_root_layout(&mut view, root, available_space);

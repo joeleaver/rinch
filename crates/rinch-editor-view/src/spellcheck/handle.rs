@@ -1,5 +1,6 @@
 //! The handle's spellcheck state, its public queries, and when it checks.
 
+use rinch_editor_core::Selection;
 use rinch_editor_core::pos::Pos;
 use rinch_spell::runtime as spell;
 
@@ -63,6 +64,29 @@ impl EditorHandle {
         })
     }
 
+    /// Select the misspelled word at `pos` and answer it: what a right press
+    /// does before a menu with its suggestions opens (Chrome's rule, #2862).
+    /// Called after the press's caret rule, so a selection still standing
+    /// there that is something else (a press inside a wider selection) is
+    /// kept, and `None` answered.
+    pub fn select_misspelling(&self, pos: Pos) -> Option<Misspelling> {
+        let m = self.misspelling_at(pos)?;
+        let selection = self.selection();
+        if !selection.is_empty() && (selection.from(), selection.to()) != (m.from, m.to) {
+            return None;
+        }
+        self.set_selection(Selection::text(m.from, m.to));
+        Some(m)
+    }
+
+    /// The misspelled word the selection is, exactly: whether the word a
+    /// menu was opened for is still there to be replaced.
+    pub fn selected_misspelling(&self) -> Option<Misspelling> {
+        let selection = self.selection();
+        self.misspelling_at(selection.from())
+            .filter(|m| (m.from, m.to) == (selection.from(), selection.to()))
+    }
+
     /// Every word the spellchecker has marked, in document order. Empty when
     /// the plugin is not installed or nothing is marked.
     pub fn misspellings(&self) -> Vec<Misspelling> {
@@ -106,16 +130,10 @@ impl EditorHandle {
     /// interaction checks the whole document. The runtime calls it; nothing
     /// happens unless the app has spellcheck on (#2862).
     pub fn spell_user_focus(&self) {
-        let Some(session) = self.spell_session() else {
-            if self.spell_peek(|_| ()).is_none() {
-                // Remembered for dictionaries that arrive later (the web).
-                self.spell_driver(|d| d.interacted = true);
-            }
-            return;
-        };
-        self.spell_listen();
-        if self.spell_peek(|s| !s.activated) == Some(true) {
-            self.spell_meta(SpellMeta::Activate);
+        self.spell_touched();
+        if self.spell_activate()
+            && let Some(session) = self.spell_session()
+        {
             self.spell_check(&session);
         }
     }
@@ -127,23 +145,37 @@ impl EditorHandle {
     /// command, an undo, a picture insert or a collaborator's edit is checked
     /// too.
     pub(crate) fn spell_after_dispatch(&self, doc_changed: bool, input: bool) {
-        if !doc_changed || !input {
+        if !doc_changed || !input || self.spell_peek(|s| s.activated) == Some(true) {
             return;
         }
-        match self.spell_peek(|s| s.activated) {
-            None => {
-                // Remembered for dictionaries that arrive later (the web).
-                self.spell_driver(|d| d.interacted = true);
-                return;
-            }
-            Some(true) => return,
-            Some(false) => {}
-        }
-        if self.spell_session().is_none() {
+        self.spell_touched();
+        self.spell_activate();
+    }
+
+    /// The user interacted with the editor. Remembered whether or not it can
+    /// be checked now, and the configuration listened to: a checker that
+    /// becomes ready later (the web's dictionaries arriving, another one put
+    /// in, checking turned on) checks it then (#3068).
+    fn spell_touched(&self) {
+        if !ON {
             return;
         }
-        self.spell_listen();
-        self.spell_meta(SpellMeta::Activate);
+        self.spell_driver(|d| d.interacted = true);
+        if self.spell_peek(|_| ()).is_some() {
+            self.spell_listen();
+        }
+    }
+
+    /// Activate the checker of an editor the user has interacted with, if it
+    /// is to be checked now; answers whether this call did.
+    pub(super) fn spell_activate(&self) -> bool {
+        let owed = self.spell_driver(|d| d.interacted) == Some(true)
+            && self.spell_peek(|s| !s.activated) == Some(true)
+            && self.spell_session().is_some();
+        if owed {
+            self.spell_meta(SpellMeta::Activate);
+        }
+        owed
     }
 
     /// The core left an activated editor with newly dirty words (any path):
@@ -199,11 +231,14 @@ impl EditorHandle {
                     self.spell_meta(SpellMeta::Clear);
                 }
             }
-            Some(session) if st.activated => {
-                self.spell_meta(SpellMeta::Reset);
+            Some(session) => {
+                if st.activated {
+                    self.spell_meta(SpellMeta::Reset);
+                } else if !self.spell_activate() {
+                    return;
+                }
                 self.spell_check(&session);
             }
-            Some(_) => {}
         }
     }
 

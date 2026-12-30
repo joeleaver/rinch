@@ -38,12 +38,17 @@
 //! for them, and if they come later the open menu is filled in when they
 //! arrive.
 //!
-//! This module holds the types and the seam's state and edits. Where a press
+//! This module holds the seam's state and edits; the rows, the panel's nodes
+//! and the suggestions' lookup are `crate::text_menu`, which rinch-web uses too. Where a press
 //! lands and the caret it makes is `text_menu_target`; the DOM panel is
 //! `text_menu_panel`, its pointer and key input `text_menu_input`, and the
 //! spelling rows `text_menu_spelling`.
 
 use super::*;
+pub(crate) use crate::text_menu::{
+    TEXT_CONTEXT_MENU_CSS, TextMenuPanel, TextMenuRow, keep_inside, move_highlight, next_row,
+};
+pub use crate::text_menu::{TextEditAction, TextSpelling};
 
 /// What the text target holding the keyboard can do right now, and where a
 /// toolbar anchors.
@@ -94,37 +99,25 @@ pub struct TextEditState {
     pub spelling: Option<TextSpelling>,
 }
 
-/// A misspelled word the text context menu offers corrections for (#2862):
-/// the spelling half of [`TextEditState`].
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct TextSpelling {
-    /// The word, as the field or editor holds it.
-    pub word: String,
-    /// The corrections, best first, at most
-    /// [`SpellcheckConfig::menu_suggestions`](rinch_spell::runtime::SpellcheckConfig::menu_suggestions).
-    /// [`TextEditAction::Suggestion`]`(i)` puts `suggestions[i]` in the
-    /// word's place.
-    pub suggestions: Vec<String>,
-    /// The suggestions are still being computed: `suggestions` is empty for
-    /// now and fills in when they arrive (the DOM menu redraws itself; a
-    /// shell reads the state again).
-    pub suggestions_pending: bool,
-    /// Whether "Add to dictionary" is offered
-    /// ([`SpellcheckConfig::menu_add_to_dictionary`](rinch_spell::runtime::SpellcheckConfig::menu_add_to_dictionary)).
-    pub can_add_to_dictionary: bool,
-    /// Whether a disabled "No spelling suggestions" row stands in for an
-    /// empty list
-    /// ([`SpellcheckConfig::menu_no_suggestions_row`](rinch_spell::runtime::SpellcheckConfig::menu_no_suggestions_row)).
-    pub show_no_suggestions: bool,
+impl TextEditState {
+    /// Whether the menu's row for `action` is enabled.
+    pub(super) fn allows(&self, action: TextEditAction) -> bool {
+        match action {
+            TextEditAction::Cut => self.can_cut,
+            TextEditAction::Copy => self.can_copy,
+            TextEditAction::Paste => self.can_paste,
+            TextEditAction::SelectAll => self.can_select_all,
+            TextEditAction::Suggestion(i) => self
+                .spelling
+                .as_ref()
+                .is_some_and(|s| i < s.suggestions.len()),
+            TextEditAction::AddToDictionary => self
+                .spelling
+                .as_ref()
+                .is_some_and(|s| s.can_add_to_dictionary),
+        }
+    }
 }
-
-/// The label of the disabled row that stands in for no suggestions, Chrome's
-/// wording (`IDS_CONTENT_CONTEXT_NO_SPELLING_SUGGESTIONS`).
-pub const NO_SUGGESTIONS_LABEL: &str = "No spelling suggestions";
-
-/// The label of the "Add to dictionary" row, Chrome's.
-pub const ADD_TO_DICTIONARY_LABEL: &str = "Add to dictionary";
 
 /// The misspelled word a context gesture landed on: what
 /// [`TextEditState::spelling`] reports while the word stays selected.
@@ -133,83 +126,9 @@ pub(crate) struct SpellTarget {
     /// The word's byte range in a field's value, or its document range in
     /// the editor.
     pub range: std::ops::Range<usize>,
-    pub word: String,
-    pub suggestions: Vec<String>,
-    pub pending: bool,
     pub request: u64,
-    pub add: bool,
-    pub no_row: bool,
-}
-
-/// One of the built-in text-editing operations: the four edit rows, and the
-/// two spelling rows a misspelled word adds (#2862).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum TextEditAction {
-    Cut,
-    Copy,
-    Paste,
-    SelectAll,
-    /// Replace the misspelled word with suggestion `i` of
-    /// [`TextEditState::spelling`], as one edit the user can undo, through the
-    /// path typing takes (so `oninput` fires, and the editor's `on_change`).
-    Suggestion(usize),
-    /// Add the misspelled word to the personal dictionary
-    /// ([`rinch_spell::runtime::add_to_dictionary`]): the app's dictionary
-    /// listener hears of it, and every mark of it goes, in every field and
-    /// editor.
-    AddToDictionary,
-}
-
-impl TextEditAction {
-    /// The menu rows, in the order the menu shows them.
-    pub(super) const ALL: [TextEditAction; 4] = [
-        TextEditAction::Cut,
-        TextEditAction::Copy,
-        TextEditAction::Paste,
-        TextEditAction::SelectAll,
-    ];
-
-    /// An edit row's label (the spelling rows are labelled by
-    /// [`RinchApp::open_text_context_menu`]).
-    pub(super) fn label(self) -> &'static str {
-        match self {
-            TextEditAction::Cut => "Cut",
-            TextEditAction::Copy => "Copy",
-            TextEditAction::Paste => "Paste",
-            TextEditAction::SelectAll => "Select all",
-            TextEditAction::Suggestion(_) => "",
-            TextEditAction::AddToDictionary => ADD_TO_DICTIONARY_LABEL,
-        }
-    }
-
-    /// The letter of the item's chord, shown as its hint.
-    pub(super) fn chord_letter(self) -> &'static str {
-        match self {
-            TextEditAction::Cut => "X",
-            TextEditAction::Copy => "C",
-            TextEditAction::Paste => "V",
-            TextEditAction::SelectAll => "A",
-            TextEditAction::Suggestion(_) | TextEditAction::AddToDictionary => "",
-        }
-    }
-
-    pub(super) fn enabled_in(self, state: &TextEditState) -> bool {
-        match self {
-            TextEditAction::Cut => state.can_cut,
-            TextEditAction::Copy => state.can_copy,
-            TextEditAction::Paste => state.can_paste,
-            TextEditAction::SelectAll => state.can_select_all,
-            TextEditAction::Suggestion(i) => state
-                .spelling
-                .as_ref()
-                .is_some_and(|s| i < s.suggestions.len()),
-            TextEditAction::AddToDictionary => state
-                .spelling
-                .as_ref()
-                .is_some_and(|s| s.can_add_to_dictionary),
-        }
-    }
+    /// The word and what the menu offers for it.
+    pub spelling: TextSpelling,
 }
 
 /// Who presents the menu once a context-menu gesture has landed on a text
@@ -224,36 +143,6 @@ pub enum TextContextMenuPresentation {
     /// the shell reads [`RinchApp::text_edit_state`] and shows its own
     /// toolbar, driving each item through [`RinchApp::perform_text_edit`].
     Shell,
-}
-
-/// The menu's nodes, built once per app and kept: a trailing `<body>` child
-/// hidden with `display: none` between opens. Rebuilding per open leaked 22
-/// slab entries per right-click for the session — `rinch-dom` frees nothing on
-/// `remove_node` (#723) — and every later layout walked the dead panels
-/// (measured by #817's review: 37x on the layout pass after 1000 opens).
-pub(crate) struct TextMenuPanel {
-    pub panel_id: u64,
-    /// `(action, row node id)` in menu order.
-    pub rows: Vec<(TextEditAction, u64)>,
-    /// The spelling rows, built at the first open on a misspelled word (an
-    /// app that never has one never builds them), kept and hidden like the
-    /// panel.
-    pub spell: Option<SpellRows>,
-}
-
-/// The spelling rows above the edit rows: the suggestions (one row per
-/// suggestion, grown as needed), the "No spelling suggestions" row, a
-/// separator, "Add to dictionary", and the separator above the edit rows.
-pub(crate) struct SpellRows {
-    /// `(row, its label's text node)`, in order.
-    pub(super) suggestions: Vec<(u64, u64)>,
-    pub(super) none_row: u64,
-    pub(super) sep_top: u64,
-    pub(super) add_row: u64,
-    pub(super) sep_bottom: u64,
-    /// Whether any of them is showing (a menu with no spelling hides them
-    /// only once).
-    pub(super) shown: bool,
 }
 
 /// The open DOM menu: which target, the rows' states at open, the highlight.
@@ -274,12 +163,6 @@ pub(crate) struct OpenTextMenu {
     pub viewport: (f32, f32),
     /// The suggestion request its spelling rows show, if any.
     pub spell_request: Option<u64>,
-}
-
-pub(crate) struct TextMenuRow {
-    pub action: TextEditAction,
-    pub node_id: u64,
-    pub enabled: bool,
 }
 
 /// A text target under a press.

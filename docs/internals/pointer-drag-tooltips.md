@@ -244,7 +244,17 @@ group.
   boxes either backend gives); the midpoint rule is stable under the shifts
   because opening a gap before an item moves its midpoint away from the
   pointer (pinned by a sweep in `sortable_2154_tests`). `Active.over` is the
-  place under the pointer, no-op included; a pointer drag starts over its home
+  place under the pointer, no-op included. **Which way a list runs** has one
+  answer, `axis_box::runs_forward` (#3084): the computed `flex-direction` and
+  `direction` of what lays the items out (the nearest element holding the
+  first two; `display: contents` wrappers are looked through). Never the
+  items' boxes: on desktop those are as of the last layout, and items a
+  co-edit swapped since read as a backward list. An element not styled yet
+  answers as the nearest styled one above it. Not seen: `flex-wrap:
+  wrap-reverse` across the lines, `order`, floats, vertical writing modes.
+  Shifts and the slot are counted along it, the pointer's
+  before/after and the arrows are read along it, and a backward list's caret
+  takes `--drop-reversed`; a pointer drag starts over its home
   place, and a `data-ondragmove` with no `data-ondragover` since the last one
   (`Active.hovered`) withdraws it — a drag that leaves its list before any
   target was entered has no leave to hear. `sortable_drag()` /
@@ -1067,13 +1077,14 @@ and hides the `title` tooltip. `cursor_pos` keeps the last position, where a
 release or a cancelled surface press with no move between is placed (not at
 `(0, 0)`). **While a press holds the pointer** (`RinchApp::pointer_captured`:
 a `Drag`, an element or scrollbar drag, a text or editor drag-select, a
-surface's press) the leave waits (`left_while_captured`), as Chrome and
+surface's press, a right button's that outlives the left one's included) the leave waits (`left_while_captured`), as Chrome and
 Firefox fire no `mouseleave` while the pointer is captured, and X11 and
 Windows send `PointerLeft` with a button held: it is applied once nothing
 holds the pointer (the release, or the heal of a missed one), unless a move
 inside the window came first. Chrome applies it at the release too. Before, only the tooltip went, and
-`:hover` stayed set until the pointer came back. A touch's `PointerLeft` is
-still a cancelled press (in a surface and in the document), not this. Web: a `pointerout` whose `relatedTarget` is
+`:hover` stayed set until the pointer came back. A touch's or a pen's
+`PointerLeft` with the press still down is a cancelled press (in a surface and
+in the document), not this (#3981). Web: a `pointerout` whose `relatedTarget` is
 `null` with `pointerType` `mouse` (the pointer went to nothing in this
 document: out of the window, or into a frame) runs the same chain update with
 no target; the browser clears CSS `:hover` itself. A `pointerout` to another
@@ -1213,8 +1224,9 @@ window.
   draws, the element around it is the editor: a press there that focuses
   nothing of the component's own leaves a focused editor the keyboard
   (`RinchApp::point_is_in_editor`), whatever the button and whether or not it
-  drags. An editor that did not have the keyboard is not given it, unlike in
-  Chrome.
+  drags. An editable editor that did not have the keyboard takes it, ahead of a
+  focusable wrapper around it, its selection where it was, as in Chrome
+  (#3980).
 
 **What to drag is looked up when the drag starts (desktop).** The press's
 `onchange` may rebuild the card under the pointer, and the new one has no box
@@ -1229,6 +1241,14 @@ out and drags the draggable at the press point, as Chrome 159 does (measured):
 | disabled it | the card: `disabled` stops no drag |
 | moved the page under the pointer | what is at the press point now |
 | rebuilt a row whose grip shows only on `.row:hover` | the new grip |
+
+The press's own `onmousedown` may be what rebuilds the draggable (#3980): then
+the press still waits for a drag or a release (`was_on_draggable` in
+`on_primary_press`), and the new one is dragged. On the web
+`activate_web_drag` looks up what replaced a source that left the document. Not
+as in Chrome: a handler that puts a draggable where there was none starts no
+drag of it on desktop, and one that replaces a draggable with plain text starts
+no text selection.
 
 For the last row the new row must be `:hover` before anything is looked up in
 it, and no move has gone over it. `RinchApp::settle_hover_for_drag` hovers the

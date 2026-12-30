@@ -9,13 +9,61 @@ pub fn is_raw_css_color(color: &str) -> bool {
     color.starts_with('#') || color.starts_with("rgb") || color.starts_with("hsl")
 }
 
+/// The custom-property family of a theme colour name: `--rinch-primary-color`
+/// for `"primary"`, else `--rinch-color-{name}`. The one place a name becomes
+/// a variable name, so no helper can spell `"primary"` as a palette the theme
+/// does not define (#3036).
+pub(crate) fn color_family(name: &str) -> String {
+    if name == "primary" {
+        "--rinch-primary-color".to_string()
+    } else {
+        format!("--rinch-color-{name}")
+    }
+}
+
+/// The solid fill of a `color` prop: a raw CSS colour as it is, `"primary"`
+/// as `var(--rinch-primary-color)` (the theme's primary shade), and any other
+/// name as its shade 6.
+pub(crate) fn fill_value(color: &str) -> String {
+    if color == "primary" {
+        format!("var({})", color_family(color))
+    } else {
+        shade_value(color, 6)
+    }
+}
+
+/// One shade of a `color` prop: a raw CSS colour as it is, a name as
+/// `var({family}-{shade})`.
+pub(crate) fn shade_value(color: &str, shade: u8) -> String {
+    if is_raw_css_color(color) {
+        color.to_string()
+    } else {
+        format!("var({}-{shade})", color_family(color))
+    }
+}
+
+/// The background a `color` prop gives inherited text (Mark, Highlight): a raw
+/// CSS colour as it is, a name as its `{family}-light-active` token, which the
+/// theme declares as shade 2 in the light scheme and as the colour at 25% in
+/// the dark one, where shade 2 would leave the light text unreadable. A family
+/// an app defines with shades only falls back to its shade 2.
+pub(crate) fn mark_value(color: &str) -> String {
+    if is_raw_css_color(color) {
+        color.to_string()
+    } else {
+        let shade = shade_value(color, 2);
+        format!("var({}-light-active, {shade})", color_family(color))
+    }
+}
+
 /// The text colour that reads on a component's `color` prop when it fills
 /// (#2208): for a palette name, its theme token
-/// `var(--rinch-color-{name}-contrast)`; for a raw CSS colour,
+/// `var(--rinch-color-{name}-contrast)`, and for `"primary"`
+/// `var(--rinch-primary-color-contrast)`; for a raw CSS colour,
 /// [`rinch_theme::contrast_text`] of it (`white` or `black`; `white` for a
 /// colour it cannot read, such as `hsl(…)`).
 pub fn contrast_for(color: &str) -> String {
-    contrast_value(color, &format!("--rinch-color-{color}"), None)
+    contrast_value(color, &color_family(color), None)
 }
 
 /// The text colour that reads on `color`'s solid fill: the one rule behind
@@ -34,7 +82,8 @@ fn contrast_value(color: &str, family: &str, fallback: Option<&str>) -> String {
 }
 
 /// The inline custom properties a component writes for its `color` prop:
-/// `{prefix}-color` (the fill: the raw colour, or the palette's shade 6) and
+/// `{prefix}-color` (the fill: the raw colour, the palette's shade 6, or the
+/// theme's primary colour for `"primary"`) and
 /// `{prefix}-contrast` (the text on that fill, [`contrast_for`]).
 ///
 /// ```
@@ -50,13 +99,9 @@ fn contrast_value(color: &str, family: &str, fallback: Option<&str>) -> String {
 /// );
 /// ```
 pub fn accent_vars(prefix: &str, color: &str) -> String {
-    let fill = if is_raw_css_color(color) {
-        color.to_string()
-    } else {
-        format!("var(--rinch-color-{color}-6)")
-    };
     format!(
-        "{prefix}-color: {fill}; {prefix}-contrast: {}",
+        "{prefix}-color: {}; {prefix}-contrast: {}",
+        fill_value(color),
         contrast_for(color)
     )
 }
@@ -94,11 +139,7 @@ pub struct ColorTokens {
 /// [`ColorTokens`] for a non-empty `color` prop value.
 pub fn color_tokens(color: &str) -> ColorTokens {
     // The token family a name reads (unused for a raw colour).
-    let prefix = if color == "primary" {
-        "--rinch-primary-color".to_string()
-    } else {
-        format!("--rinch-color-{color}")
-    };
+    let prefix = color_family(color);
     let contrast = contrast_value(color, &prefix, Some("white"));
     if is_raw_css_color(color) {
         ColorTokens {
@@ -111,11 +152,7 @@ pub fn color_tokens(color: &str) -> ColorTokens {
         }
     } else {
         ColorTokens {
-            base: if color == "primary" {
-                "var(--rinch-primary-color)".to_string()
-            } else {
-                format!("var({prefix}-6)")
-            },
+            base: fill_value(color),
             light: format!("var({prefix}-light)"),
             light_color: format!("var({prefix}-light-color)"),
             light_strong: format!("var({prefix}-light-color-strong)"),

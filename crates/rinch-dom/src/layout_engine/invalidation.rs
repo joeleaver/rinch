@@ -86,20 +86,54 @@ impl RinchDocument {
         // boxes start from that style's strut (font size, line height), so a
         // `font-size` change of the container laid its text out against the
         // old strut (#663: 22px lines where a fresh layout made 20).
-        // One style for all of them, shared (`SharedComputedStyle`), made
-        // only when there is a box to take it.
-        let mut style: Option<crate::computed_style::SharedComputedStyle> = None;
+        self.inherit_to_run_boxes(node_id);
         for b in self.tree.nodes[node_id].run_boxes.clone() {
-            if self.tree.nodes.contains(b) {
-                let style = style.get_or_insert_with(|| {
-                    crate::computed_style::ComputedStyle::for_anonymous_box(
-                        &self.tree.nodes[node_id].computed_style,
-                    )
-                    .into()
-                });
-                self.tree.nodes[b].computed_style = style.clone();
-            }
             self.invalidate_ifc_root(b);
+        }
+    }
+
+    /// Give the anonymous boxes `node_id` is the container of the values they
+    /// inherit from it as it is now.
+    fn inherit_to_run_boxes(&mut self, node_id: RawNodeId) {
+        let node = &self.tree.nodes[node_id];
+        if node.run_boxes.is_empty() {
+            return;
+        }
+        // One style for all of them, shared.
+        let style: crate::computed_style::SharedComputedStyle =
+            crate::computed_style::ComputedStyle::for_anonymous_box(&node.computed_style).into();
+        for b in node.run_boxes.clone() {
+            if let Some(b) = self.tree.nodes.get_mut(b) {
+                b.computed_style = style.clone();
+            }
+        }
+    }
+
+    /// `node_id`'s `text-shadow` or text fill and stroke changed, and other
+    /// nodes draw with them: its text children, which have no style of their
+    /// own (a leaf in a flex box), or the root that lays their lines out, and
+    /// the anonymous boxes it is the container of, which inherit them. Each
+    /// is drawn anew, so each is paint-dirty (#3955).
+    ///
+    /// Not its element children: one that inherits the change is restyled
+    /// itself, and comes here itself.
+    pub(crate) fn note_text_ink_change(&mut self, node_id: RawNodeId) {
+        self.inherit_to_run_boxes(node_id);
+        let node = &self.tree.nodes[node_id];
+        let mut boxes = node.run_boxes.clone();
+        for &child in &node.children {
+            if let Some(text) = self.tree.nodes.get_live(child).filter(|c| c.is_text()) {
+                match text.ifc_root {
+                    Some(root) if root == node_id => {}
+                    Some(root) => boxes.push(root),
+                    None => self.tree.damage.paint_dirty_nodes.push(child),
+                }
+            }
+        }
+        boxes.sort_unstable();
+        boxes.dedup();
+        for b in boxes {
+            self.mark_restyled_for_paint(b);
         }
     }
 

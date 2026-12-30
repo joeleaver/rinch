@@ -56,6 +56,7 @@ mod taffy_sync;
 mod unused_styles;
 
 pub use animated_cascade::BaseStyle;
+pub(crate) use animated_cascade::BeforeChange;
 pub(crate) use author_sheets::SheetSource;
 pub(crate) use cascade_sharing::CascadeSharingCache;
 pub(crate) use child_list_invalidation::Insertion;

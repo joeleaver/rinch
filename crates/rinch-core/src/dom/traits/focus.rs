@@ -6,7 +6,7 @@
 
 use super::content::DomContent;
 use super::types::{FocusIntoPolicy, FocusOptions, SelectionDirection};
-use crate::dom::NodeId;
+use crate::dom::{NodeHandle, NodeId};
 
 /// Keyboard focus and text-control selection.
 ///
@@ -23,7 +23,7 @@ pub trait DomFocus: DomContent {
     /// # Arguments
     /// * `node_id` - The ID of the element to focus
     ///
-    /// On the web this only **queues** the browser work: [`NodeHandle`](crate::dom::NodeHandle)'s verb
+    /// On the web this only **queues** the browser work: [`NodeHandle`]'s verb
     /// runs it once its borrow is released. A direct caller must run
     /// [`take_after_borrow`](Self::take_after_borrow) after releasing its own.
     fn focus_element(&mut self, node_id: NodeId);
@@ -176,6 +176,16 @@ pub trait DomFocus: DomContent {
         None
     }
 
+    /// The node that has the keyboard this document's keys come from
+    /// ([`NodeHandle::keyboard_holder`]); `asking` is a node of this document.
+    ///
+    /// Defaulted to [`active_element`](Self::active_element). Both backends
+    /// add the focused render surface, which is not an active element, and the
+    /// web the node of another root on the page.
+    fn keyboard_holder(&self, asking: &NodeHandle) -> Option<NodeHandle> {
+        self.active_element().map(|id| asking.in_same_document(id))
+    }
+
     /// Whether `node` is on screen as far as CSS is concerned: connected to
     /// this document, neither it nor any ancestor `display: none`, and its own
     /// `visibility` not `hidden` or `collapse` (issue #802).
@@ -226,7 +236,7 @@ pub trait DomFocus: DomContent {
     /// runtime applies once layout has run, exactly as
     /// [`focus_element`](Self::focus_element) already does.
     ///
-    /// On the web this only **queues** the browser work: [`NodeHandle`](crate::dom::NodeHandle)'s verb
+    /// On the web this only **queues** the browser work: [`NodeHandle`]'s verb
     /// runs it once its borrow is released. A direct caller must run
     /// [`take_after_borrow`](Self::take_after_borrow) after releasing its own.
     ///
@@ -261,7 +271,7 @@ pub trait DomFocus: DomContent {
     /// a real answer and not a missing one: it means "there is nothing to hand
     /// back to", i.e. go straight to rule 3.
     ///
-    /// On the web this only **queues** the browser work: [`NodeHandle`](crate::dom::NodeHandle)'s verb
+    /// On the web this only **queues** the browser work: [`NodeHandle`]'s verb
     /// runs it once its borrow is released. A direct caller must run
     /// [`take_after_borrow`](Self::take_after_borrow) after releasing its own.
     ///
@@ -327,7 +337,7 @@ pub trait DomFocus: DomContent {
     /// and a node that holds no focus leaves with no event. Firefox fires
     /// nothing for a removed node; the `blur()` makes the two agree.
     ///
-    /// Every [`NodeHandle`](crate::dom::NodeHandle) verb named above asks this,
+    /// Every [`NodeHandle`] verb named above asks this,
     /// runs the answer, and asks again (a listener may put the focus back)
     /// before it borrows to mutate. It does not ask for a mutation it can see
     /// the backend will refuse (an insertion whose reference is not a child of
@@ -362,7 +372,7 @@ pub trait DomFocus: DomContent {
     /// in place**: the child and everything in it keep their state, the
     /// keyboard focus included, and no focus event is dispatched (issue #1483).
     ///
-    /// The insertion verbs of [`NodeHandle`](crate::dom::NodeHandle)
+    /// The insertion verbs of [`NodeHandle`]
     /// (`append_child`, `insert_before`, `insert_after`) ask this once
     /// [`release_focus_within`](Self::release_focus_within) has answered that
     /// there is a focus to release (so not at all while nothing in the moved

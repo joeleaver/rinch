@@ -440,7 +440,24 @@ while a `<select>` popup is open reaches the claim only once it has closed the
 popup (below). A press on a draggable moves the focus the same way and at the
 same moment, and its release moves none; only a finger's waits for the lift
 (`docs/internals/pointer-drag-tooltips.md`, "The press settles the focus"; also
-a press on a disabled `<select>` and one inside an editor's node view).
+a press on a disabled `<select>` or text field, which goes on to a focusable
+around it, and one inside an editor's node view, which is the editor's).
+**A press on a scrollbar, with any button, is on its scroller, never on content
+the bar is painted over** (`press_focus_at`, Chrome 159, classic and overlay
+scrollbars). It focuses the scroller (a `tabindex` box, a `<textarea>` by its own
+bar) or the nearest focusable around it. With none it moves no focus: what has the
+keyboard keeps it, a text field with its edit uncommitted, where a press on a plain
+part of the scroller would blur it. A right press offers the scroller's
+`data-oncontextmenu`; no button's press clicks the content, opens its text menu or
+makes it `:active`. The caller looks the bar up once per press and passes it on.
+A text control that takes the keyboard this way keeps its scroll offset
+(`focus_from_press`): the text, and the thumb with it, must not move under the
+pointer. Focus by code, Tab or a `<label>` scrolls the caret into view
+(`try_focus_input`), and so does the next key that edits or moves the caret: the
+reveal belongs to `sync_input_cursor_to_dom`, and `write_input_cursor_to_dom` is
+the same caret write without it. Chrome 159 scrolls nothing at such a press either.
+With no selection anywhere in the document it does scroll to the caret at the
+release or the first move after it; rinch does not copy that.
 An open native `<select>` keeps CSS `:focus` while its list has the keyboard,
 however the list was opened (`open_select_popup`).
 The right/middle path
@@ -524,7 +541,7 @@ for a direct `dispatch_dismiss` such as Android Back, even one made from inside
 an Escape's scan; a menu offers it to its `on_key` hook this way, #3442); `push_key_handler(owner: &NodeHandle, on_key:
 |&KeyEventData| -> bool, on_focus_leave: || ())` (in `rinch_core` and the
 `rinch` prelude, #434) hears **every key press** (never a release), ahead of the
-Escape scan, from `dispatch_popup_key` (step 4 of "The key handler order") —
+Escape scan, from `offer_popup_key` (step 4 of "The key handler order") —
 so both backends, no backend branch; a consumed key is `preventDefault`ed on the web. **Focus is part of the
 contract** (the review of #1165, where an open `Select` ate every key in the
 document — a field focused by a "/" shortcut got none, Enter there committed the
@@ -555,7 +572,7 @@ input `onBlur` does; its panel and preview swatch are `data-nofocus`, so a
 press in the picker keeps the keyboard on the field, and opening focuses the
 field when it does not already hold it. With `close_on_click_outside: false`
 an outside press reaches the page under it and still closes the dropdown by
-moving the focus. `DropdownMenu` holds the same no-key entry while open (#799, its `close_on_focus_leave` prop, default on), owned by its root (trigger and panel), so Tab past its last item, a focus move outside and a window blur close it; `ContextMenu`, opened by a right press with no focus inside it, does not (its Escape entry and app key listener — `docs/internals/menus.md`, "Rendered menus"). Push a key entry at **open** and release it at close
+moving the focus. `DropdownMenu` holds the same no-key entry while open (#799, its `close_on_focus_leave` prop, default on), owned by its root (trigger and panel), so Tab past its last item, a focus move outside and a window blur close it; `ContextMenu`, opened by a right press with no focus inside it, does not (its Escape entry and its focus-free key entry — `docs/internals/menus.md`, "Rendered menus"). Push a key entry at **open** and release it at close
 and unmount (`overlay_dismiss::arm_keys_while_open`). `MockDomDocument` now
 records `focus_element` and answers it from `active_element`, so a component
 test has to focus the owner before its keys reach an entry.
@@ -927,7 +944,7 @@ register_focus_target(
   LIFO, per document (`doc_matches`: only two differing `Some` keys are
   refused, so a backend that marks none — rinch-web — reaches every handler),
   owner-checked at dispatch, dispatched from inside
-  `dispatch_popup_key` for an Escape *press*, after the interceptor and the
+  `offer_popup_key` for an Escape *press*, after the interceptor and the
   focused element's handlers (so both backends get it with no edit;
   `dispatch_keyboard_event` is the interceptor then `dispatch_popup_key`). `Modal`/`Drawer`/`Popover`'s
   `close_on_escape` rides it, and so does the **DOM menu bar**, which is the
@@ -1066,7 +1083,7 @@ register_focus_target(
   top with no precedence special case anywhere. A dismiss handler is an
   `Fn() -> bool` and closing the popup needs `&mut RinchApp`, so the handler
   only sets a flag and consumes; `handle_key_down` drains it the moment
-  `dispatch_popup_key` returns — the `PendingFocusWork` shape. On that path
+  `offer_popup_key` returns — the `PendingFocusWork` shape. On that path
   the flag cannot be left set: only a handler that returns `true` sets it, and
   `true` is exactly when the drain site runs. That holds for the Escape path,
   not for the flag as such — `dispatch_dismiss` is public and a shell calling it
@@ -1079,7 +1096,8 @@ register_focus_target(
 all menu** (#813) — an `<input>` of a text-like type, a `<textarea>`, or the
 rich-text `Editor`; not a checkbox, a plain focusable node or a render surface.
 It is a runtime-built DOM overlay in the `<select>` popup's shape
-(`app/text_menu_panel.rs`): body-portal nodes, a dismiss-stack entry pushed at
+(`app/text_menu_panel.rs`; the panel itself is `text_menu.rs`, shared with
+rinch-web's menu over a misspelled word): body-portal nodes, a dismiss-stack entry pushed at
 *open* and released on close, closed by any outside press (swallowed), a wheel,
 a window blur, a focus move, or the field leaving the document (checked on
 every event). A live `data-oncontextmenu` on the field or an ancestor wins and
@@ -1576,7 +1594,7 @@ offered in this order, and the first party that consumes it ends the walk:
 | 1 | Escape ending an element drag (a pending one too), then an open text context menu (#813), then an open `<select>` list. Each of the popups takes every key while open. | `cancel_active_dnd`, `handle_text_menu_key`, `handle_select_key` |
 | 2 | The keyboard interceptor (`set_keyboard_interceptor`). | `events::dispatch_key_interceptor` |
 | 3 | The target phase: the focused editor's `EditorHandle::on_key`, a node view's `on_key`, or the focused element's `onkeydown` and then its ancestors'. | `offer_key`, `offer_node_view_key`, `offer_element_key` |
-| 4 | The open popups' key entries (`push_key_handler`), then for Escape the dismiss stack. | `events::dispatch_popup_key` |
+| 4 | The open popups' key entries (`push_key_handler`; an open `DropdownMenu` or `ContextMenu`, `push_popup_key_handler`, #3090), then for Escape the dismiss stack. A key a menu keeps for its default (`PopupKeyAnswer::KeepForDefault`: Enter on its focused item) skips the app-wide listeners of step 5 only. **A registered widget or render surface that has the keyboard inside the menu's panel is asked here, before the menu, instead of in step 5** (`key_holder_is_inside`; not for Escape). Who has the keyboard is `NodeHandle::keyboard_holder`: the active element, a focused surface's element, or on the web a node of another root. | `events::offer_popup_key` |
 | 5 | By the focus arbiter. Editor: the app-wide listeners (`on_app_key`), then its Tab handling and keymap (only while the editor still holds the keyboard). Surface: its `set_key_handler` claim, then the app-wide listeners. Input / Node / nothing: a registered widget's `FocusEntry::on_key` (#147), then the app-wide listeners. | `offer_app_key` |
 | 6 | Rinch's defaults: the field's editing, Tab, activation, `onsubmit`, the DevTools keys, the context-menu keys (#3342; for the editor, in its step-5 arm, after the app-wide listeners and before its keymap, which binds neither key). | `handle_unclaimed_key_fallback`, `keyboard_context_menu` |
 
@@ -1586,6 +1604,18 @@ they were offered its press (`dispatch_app_key`'s `PRESSED` record), so a key
 an earlier step took, or an input method composed with, is not theirs on the
 way up. The element's `onkeyup` is not paired: it hears every release, as a
 browser's `keyup` does.
+
+**A key the menu took is not released to the widget or surface that has the
+keyboard, unless that one was given a press of it since.** The menu notes a
+fresh press it took before the holder heard it; the note goes with the release,
+the next fresh press of the key, and any press, auto-repeat included, given to a
+holder (`rinch_core::take_popup_key`: `focus_registry::offer_key`,
+`offer_key_to_holder`, and rinch-web's `offer_key_to_surface`). So a key held
+past the menu's closing repeats into the surface behind it and is released
+there, and a key that went down in the holder before the menu opened still
+releases to it, whoever took its repeats. Without a note a release goes to
+whoever has the keyboard when it comes, as ever: a holder the focus moved to
+while the key was down hears it.
 
 Steps 0a, 0b and 1 beat the interceptor deliberately (#3062). An accelerator on
 Escape runs before Escape ends a drag because the shell asks the accelerators
@@ -1602,12 +1632,16 @@ page has taken it, and Chrome runs no default for it.
 
 | Listener | Order |
 |---|---|
-| `window`, capture (`ensure_window_key_capture`) | A surface's raw input handler (`rinch::raw_input::web::route_key`, #3893; an exclusive key is `preventDefault`ed and stopped, its release too), the menu bar's chords (`menu_bar::dispatch_menu_chord`), then Escape ending an element drag (`preventDefault` only, so every later rinch listener backs off), then the interceptor. |
+| `window`, capture (`ensure_window_key_capture`) | The editor's open menu over a misspelled word (`editor_input/spell_menu.rs`, #3067: every key is its, taken and stopped), a surface's raw input handler (`rinch::raw_input::web::route_key`, #3893; an exclusive key is `preventDefault`ed and stopped, its release too), the menu bar's chords (`menu_bar::dispatch_menu_chord`), then Escape ending an element drag (`preventDefault` only, so every later rinch listener backs off), then the interceptor. |
 | `document`, capture (`editor_input`, only for a key on the capture textarea) | A node view's `on_key`, the editor's `on_key`, then the key entries, the dismiss stack and the app-wide listeners (`offer_popup_and_app_keys`, which marks the event so they are not asked twice), then the keymap. |
-| `document`, bubble (`install_key_delegation`) | The element's `onkeydown` and its ancestors', the key entries and the dismiss stack, a focused surface, the app-wide listeners, then the Tab trap, activation and `onsubmit`. |
+| `document`, bubble (`install_key_delegation`) | The element's `onkeydown` and its ancestors', the key entries (a focused surface inside an open menu's panel just before the menu's) and the dismiss stack, a focused surface not asked yet, the app-wide listeners, then the Tab trap, activation and `onsubmit`. |
 
-The web has no step 1 popups: the browser's own `<select>` list and context
-menu take their keys before the page. A page's `window` capture listener added
+An open menu's entry is also offered a key whose target is in another root of the
+page (`shares_keyboard` in `dismiss.rs`), and runs as its own root's code. The
+other entries and the dismiss stack, so Escape, stay the target's root's.
+
+The web's one step 1 popup is that menu: the browser's own `<select>` list and
+context menu take their keys before the page. A page's `window` capture listener added
 before the first root mounted runs ahead of rinch's and can `preventDefault` a
 key away from all of it, menu chords included. One added later runs after the
 interceptor, since listeners on one node run in the order they were added.

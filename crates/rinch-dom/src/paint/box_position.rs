@@ -23,7 +23,15 @@ pub fn content_box_insets(node: &Node) -> (f32, f32, f32, f32) {
 /// Taffy gave `node`, a percentage padding included (#2311 review). Falls back
 /// to the computed style for a node with no Taffy layout.
 pub fn content_box_insets_in(tree: &NodeTree, node: &Node) -> (f32, f32, f32, f32) {
-    if let Some(l) = tree.taffy.node_layout(node) {
+    content_box_insets_laid_out(&tree.taffy, node)
+}
+
+/// [`content_box_insets_in`], for a caller that holds only the layout.
+pub(crate) fn content_box_insets_laid_out(
+    taffy: &crate::node::LayoutTree,
+    node: &Node,
+) -> (f32, f32, f32, f32) {
+    if let Some(l) = taffy.node_layout(node) {
         return (
             l.border.left + l.padding.left,
             l.border.top + l.padding.top,
@@ -158,6 +166,9 @@ fn body_transform_in(tree: &NodeTree, scale: f64, frame: Frame) -> Affine {
 /// `(0, 0)` for it. `a_fixed_inline_block_keeps_its_viewport_origin` pins the
 /// outcome, so if that ever stops being true the exemption gets added here
 /// rather than discovered in the wild.
+///
+/// Inlined: it runs once for every box of an ancestor chain.
+#[inline(always)]
 pub(super) fn painted_origin_step(
     tree: &NodeTree,
     node: &Node,

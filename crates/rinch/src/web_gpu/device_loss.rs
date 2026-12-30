@@ -6,8 +6,9 @@
 //! a frame once the wait is over ([`device_for_frame`](super::device_for_frame)),
 //! and it is a surface's asking that sets the timer. So with no surface left
 //! nothing is requested, and [`surfaces_gone`] takes the timer back. A surface
-//! worker without a canvas is the same, and wants no replacement at once either:
-//! one is then a wait already over, requested when the canvas is back.
+//! worker without a canvas is the same. Neither wants a replacement at once
+//! either (#3986): one is then a wait already over, requested when a surface or
+//! the canvas is back.
 
 use std::time::Duration;
 
@@ -59,7 +60,7 @@ pub(super) fn watch_for_loss(device: &wgpu::Device, generation: u64) {
                     if wait.is_zero() {
                         tracing::warn!(
                             "the WebGPU device was lost ({message}); requesting a new one when \
-                             there is a canvas again"
+                             there is a canvas to draw again"
                         );
                     } else {
                         tracing::warn!(

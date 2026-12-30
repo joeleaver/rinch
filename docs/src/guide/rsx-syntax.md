@@ -922,9 +922,17 @@ the primary button, moves its thumb's centre to the pointer and fires
 follows the pointer wherever it goes, outside the input and the window too,
 firing `oninput` at each change, and the release fires `onchange` once if the
 value moved. The track is the input's content box and the thumb is Chrome's
-16px square, so a 200px range from 0 to 100 reads 23 at 50px in. rinch paints
-no native thumb: give the input a size, and draw the slider you want over it
-(or use the `Slider` component). A disabled range takes no press.
+16px square, so a 200px range from 0 to 100 reads 23 at 50px in. A disabled
+range takes no press.
+
+rinch draws the range as Chrome does: a round thumb on a rounded track across
+the box, the part before the thumb in `accent-color` (inherited; `auto` is
+Chrome's blue), with Chrome's disabled, pressed and dark `color-scheme`
+colours. A `background` or `border` of your own is then not drawn, though the
+border keeps its space; `box-shadow` and `outline` are. `appearance: none`
+draws your background and border and none of the control, the thumb included
+(rinch has no `::-webkit-slider-thumb`): give the input a size and draw your
+own slider over it, or use the `Slider` component.
 
 Where a soft-wrapped line is shorter than the column aimed at, the caret goes
 to the line's wrap point — after its last character, and after the space the

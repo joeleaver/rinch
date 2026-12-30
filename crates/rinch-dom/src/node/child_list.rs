@@ -36,7 +36,27 @@ impl<T> ChildList<T> {
     }
 }
 
+impl<T> ChildList<T> {
+    /// The children, as `Vec::as_slice` answers.
+    pub fn as_slice(&self) -> &[T] {
+        self
+    }
+}
+
 impl<T: Copy> ChildList<T> {
+    /// The child at `index`, or `None` past the end: `get(index)` without
+    /// making the slice first, for a loop that reads the list by index
+    /// because it changes the tree around it.
+    #[inline(always)]
+    pub(crate) fn at(&self, index: usize) -> Option<T> {
+        let at = self.start as usize + index;
+        if at < self.end as usize {
+            self.buf.get(at).copied()
+        } else {
+            None
+        }
+    }
+
     /// Add `child` at the end.
     #[inline]
     pub fn push(&mut self, child: T) {
@@ -193,6 +213,39 @@ impl<T: std::fmt::Debug> std::fmt::Debug for ChildList<T> {
     }
 }
 
+impl<T: PartialEq> PartialEq for ChildList<T> {
+    fn eq(&self, other: &Self) -> bool {
+        **self == **other
+    }
+}
+
+impl<T: Eq> Eq for ChildList<T> {}
+
+/// Equal to anything that is the same children as a slice.
+macro_rules! equal_to_slices {
+    ($([$($n:tt)*] $other:ty),* $(,)?) => {$(
+        impl<T: PartialEq, $($n)*> PartialEq<$other> for ChildList<T> {
+            fn eq(&self, other: &$other) -> bool {
+                **self == other[..]
+            }
+        }
+        impl<T: PartialEq, $($n)*> PartialEq<ChildList<T>> for $other {
+            fn eq(&self, other: &ChildList<T>) -> bool {
+                self[..] == **other
+            }
+        }
+    )*};
+}
+
+equal_to_slices!([] Vec<T>, [] [T], [] &[T], [const N: usize] [T; N]);
+
+/// As a sequence, as a `Vec` is written.
+impl<T: serde::Serialize> serde::Serialize for ChildList<T> {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        (**self).serialize(s)
+    }
+}
+
 /// Where the last child was taken out, and of which list: the next one out
 /// of the same list is looked for from there. Rows go in order, whichever
 /// order that is, so each is found beside the one before it; looked for from
@@ -240,10 +293,11 @@ impl<T: Copy + PartialEq> LastRemoved<T> {
         (self.list, self.at) = (Some(list), index);
     }
 
-    /// The index of `child` in `children`, the list of `list`. Out of another list than the last one's, a search from the front. Out
-    /// of the same one, outwards from the last place, with the search from
-    /// the front beside it: a lone removal far from the last costs at most
-    /// three times its distance from the front, whatever the list's length.
+    /// The index of `child` in `children`, the list of `list`. In another
+    /// list than the last one's, a search from the front. In the same one,
+    /// outwards from the last place, with the search from the front beside
+    /// it: a lone removal far from the last costs at most three times its
+    /// distance from the front, whatever the list's length.
     pub(crate) fn find(&mut self, list: T, children: &[T], child: T) -> Option<usize> {
         if self.list != Some(list) {
             let found = children.iter().position(|&c| c == child);
@@ -307,8 +361,10 @@ mod tests {
                 }
                 _ => {}
             }
-            assert_eq!(*list, *vec, "step {step}");
+            assert_eq!(list, vec, "step {step}");
         }
+        assert_eq!(list, list.clone());
+        assert_eq!(serde_json::json!(list), serde_json::json!(vec));
         assert_eq!(
             std::mem::size_of::<ChildList<u64>>(),
             std::mem::size_of::<Vec<u64>>()

@@ -150,6 +150,9 @@ pub struct NodeTree {
     /// Flags that say a document has used a paint feature, so the painter can skip
     /// a pass no node needs.
     pub paint_features: PaintFeatures,
+    /// The document's preferred colour scheme, for what paint colours itself
+    /// (a native control).
+    pub(crate) prefers_dark: bool,
     /// Inline formatting context bookkeeping: which IFC roots exist, which are
     /// dirty, their measure leaves and caches, and the text-layout stamps.
     pub ifc: IfcState,

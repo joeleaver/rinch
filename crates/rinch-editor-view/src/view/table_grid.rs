@@ -219,6 +219,7 @@ impl ViewDesc {
                     continue;
                 }
                 let (column, grid_row) = placement.css();
+                cell.host_decos.lift_attrs(&cell.dom);
                 cell.dom.set_style("grid-column", &column);
                 cell.dom.set_style("grid-row", &grid_row);
                 cell.grid_placement = Some(placement);

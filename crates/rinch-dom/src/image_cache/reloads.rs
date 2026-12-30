@@ -106,7 +106,9 @@ pub(super) static LIVE_DOCUMENTS: LazyLock<Mutex<HashMap<u64, LiveDocument>>> =
 /// more load; a source no element has asked for is left alone (it loads fresh
 /// when one does) — and is not even queued for that document, so a reload
 /// wakes only the documents that hold the source (#1493). `data:` sources
-/// never change and are ignored.
+/// never change and are ignored. An unregistered
+/// `rinch-image` name is not loaded at all: its picture is let go of at that
+/// layout (#3026).
 ///
 /// `src` is the cache key: it must be the source **exactly as the element or
 /// stylesheet spelled it**, scheme case included (`MyApp:x` and `myapp:x` go

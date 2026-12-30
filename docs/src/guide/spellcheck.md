@@ -325,9 +325,28 @@ same `<span class="pm-spell-error">` and with the same
 `--rinch-spellcheck-color` / `--rinch-spellcheck-style` properties as on the
 desktop.
 
-**Not yet on the web:** spelling suggestions and "Add to dictionary" in the
-editor's context menu. rinch-web leaves the browser's own menu on editable
-targets, and the browser's menu knows nothing of rinch's marks.
+The dictionaries may arrive at any time (an app that fetches them calls
+`configure` when they are in), be replaced by another language's, or be taken
+away and put back: each time, every editor the user has pressed in or typed
+into is checked by itself. One nobody touched waits for its first press.
+
+**The context menu.** A right-click on a marked word selects it and opens the
+same menu as on the desktop, from the same settings
+(`menu_suggestions`, `menu_add_to_dictionary`, `menu_no_suggestions_row`): the
+suggestions, "Add to dictionary", then Cut, Copy, Paste and Select all. Nothing
+is asked of the app. It stands in for the browser's own menu, which a page
+cannot add entries to; a right-click anywhere else in the editor, blank space
+beside the word included, and the menu key, keep the browser's. An `oncontextmenu` on the editor or around it wins
+over both, as on the desktop; such a handler can offer the word's corrections
+itself, from `EditorHandle::misspelling_at`. A long press on a touch screen
+opens no menu of rinch's.
+
+Cut and Copy work on any page, `http` included. Paste needs a secure origin
+(`https` or `localhost`) and is greyed out elsewhere; there Ctrl+V works. It reads
+the clipboard through the browser, which may ask the user first: when the read is
+refused, nothing is pasted. It pastes text (with its formatting when that text was
+last copied in an editor on the same page), not pictures: with only a picture on
+the clipboard it does nothing.
 
 ## Testing
 

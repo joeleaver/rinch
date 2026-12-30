@@ -49,3 +49,48 @@ fn primary_tokens_read_the_primary_family() {
         }
     );
 }
+
+/// #3036: every variable a `color` helper names, for every theme colour and
+/// `"primary"`, is one the theme CSS declares.
+#[test]
+fn every_helper_names_only_variables_the_theme_declares() {
+    use crate::color_utils::{fill_value, mark_value, shade_value};
+
+    let css = rinch_theme::generate_css_variables(&rinch_theme::Theme::default());
+    let names = rinch_theme::ColorName::all()
+        .iter()
+        .map(|n| n.css_name())
+        .chain(["primary"]);
+    for name in names {
+        let tokens = color_tokens(name);
+        let button = crate::Button {
+            color: name.to_string(),
+            ..Default::default()
+        };
+        let mut written = vec![
+            contrast_for(name),
+            accent_vars("--x", name),
+            tokens.base,
+            tokens.light,
+            tokens.light_color,
+            tokens.light_strong,
+            tokens.light_text,
+            tokens.contrast,
+            fill_value(name),
+            mark_value(name),
+            button.style_string().expect("a colour writes a style"),
+            crate::text::custom_color_value(&format!(" {name} ")),
+            crate::text::custom_color_value(&format!("{name}.5")),
+        ];
+        written.extend((0..10).map(|shade| shade_value(name, shade)));
+        for value in &written {
+            for var in value.split("var(").skip(1) {
+                let var = var.split([',', ')']).next().unwrap_or_default();
+                assert!(
+                    css.contains(&format!(" {var}:")),
+                    "{name}: {value:?} names {var}, which the theme does not declare"
+                );
+            }
+        }
+    }
+}

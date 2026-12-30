@@ -592,22 +592,17 @@ impl RinchDocument {
             );
             crate::ifc::with_first_baseline(out, &inputs, style, first_baseline)
         });
-        // A measure leaf (an IFC root's, beside its out-of-flow
-        // children) places the floats before it: they are the floats
-        // in its root's content, placed at their lines (`float_wrap`).
-        let places_floats = |leaf: taffy::NodeId, context: Option<&NodeContext>| {
-            crate::float_wrap::is_measure_leaf(leaf, context)
-        };
+        let leaf_facts = crate::ifc::IfcLeaves(nodes);
         match job {
             TaffyJob::Compute(root_taffy, available_space) => {
                 self.tree.taffy.log_next_compute();
                 self.tree
                     .taffy
-                    .compute_layout_with_block_measure(
+                    .compute_layout_with_leaf_facts(
                         root_taffy,
                         available_space,
                         measure,
-                        places_floats,
+                        leaf_facts,
                     )
                     .unwrap();
             }

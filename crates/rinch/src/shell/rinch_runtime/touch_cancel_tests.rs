@@ -156,6 +156,49 @@ fn a_cancelled_touch_on_a_draggable_neither_clicks_nor_goes_on_dragging() {
     assert_eq!(*log.borrow(), ["dragstart", "dragend", "click"]);
 }
 
+/// A pen that leaves the tablet's reach without a release ends as a finger the
+/// system cancels does; one that lifted first has nothing left to end (#3981).
+#[test]
+fn a_pen_that_vanishes_cancels_its_press() {
+    use winit::event::{TabletToolButton, TabletToolKind};
+    let kind = TabletToolKind::Pen;
+    let tip = |runtime: &mut RinchRuntime, state| {
+        send(
+            runtime,
+            WindowEvent::PointerButton {
+                device_id: None,
+                state,
+                position: HANDLE.into(),
+                primary: true,
+                button: ButtonSource::TabletTool {
+                    kind,
+                    button: TabletToolButton::Contact,
+                    data: Default::default(),
+                },
+                is_macos_activation_click: false,
+            },
+        );
+    };
+    for (lifted, want) in [(false, "cancel"), (true, "end")] {
+        let (mut runtime, log) = mount();
+        tip(&mut runtime, ElementState::Pressed);
+        if lifted {
+            tip(&mut runtime, ElementState::Released);
+        }
+        send(
+            &mut runtime,
+            WindowEvent::PointerLeft {
+                device_id: None,
+                primary: true,
+                position: None,
+                kind: PointerKind::TabletTool(kind),
+            },
+        );
+        assert_eq!(*log.borrow(), [want], "lifted {lifted}");
+        assert!(!runtime.main.pressed_pointers.is_down(TABLET_POINTER_ID));
+    }
+}
+
 /// A finger that holds nothing (never pressed here) leaving cancels nothing.
 #[test]
 fn another_fingers_leave_without_a_press_cancels_nothing() {

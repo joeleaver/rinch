@@ -255,6 +255,10 @@ impl FakeDesktop {
         let mut facts = read_facts();
         facts.backend = backend;
         facts.wayland_interfaces = interfaces.iter().map(|i| i.to_string()).collect();
+        // No system theme: a `RinchRuntime` started on this desktop would set
+        // the process's colour scheme from one, which every other test in the
+        // binary reads, restyling their windows mid-run (#3991).
+        facts.system_theme = None;
         event_loop.update(facts);
         Self {
             event_loop,

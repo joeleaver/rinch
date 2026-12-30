@@ -15,7 +15,8 @@
 //!   round-trips a thing faithfully or rejects it — except a table cell's
 //!   `colspan` past [`MAX_COLSPAN`](crate::tables::MAX_COLSPAN) or `rowspan`
 //!   past [`MAX_ROWSPAN`](crate::tables::MAX_ROWSPAN), which an edit can write
-//!   and which load capped at them (#1214, #1244).
+//!   and which load capped at them (#1214, #1244), and a mark or hard break its
+//!   parent does not allow, which loads as a retype leaves it (#3973).
 //! - A `DocNode` nested more than [`MAX_DEPTH`](crate::serialize::MAX_DEPTH)
 //!   containers deep is an error too (#3475): everything that walks a document
 //!   recurses once or more per level, so a deeper one would overflow the stack
@@ -25,7 +26,7 @@
 //! are kept for familiarity and wire stability.
 
 use crate::EditorError;
-use crate::model::{AttrValue, Attrs, Mark, Node};
+use crate::model::{AttrValue, Attrs, Mark, Node, clear_forbidden};
 use crate::schema::Schema;
 use serde::de::{self, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -183,6 +184,11 @@ impl Schema {
     /// [`cap_spans`](crate::tables::cap_spans)), so this is not a lossless
     /// inverse of `to_doc` for such a cell.
     ///
+    /// Nor is it for a mark the schema knows but does not allow where it is, or a
+    /// `hard_break` in a code block, both of which older versions could write
+    /// (#3973): the text loads without the mark, the break as `"\n"`, as
+    /// [`EditorState::create`](crate::EditorState::create) has them.
+    ///
     /// A node nested more than [`MAX_DEPTH`](crate::serialize::MAX_DEPTH)
     /// containers below `doc` (lists, items, quotes, tables, rows, cells: any
     /// node that is neither a textblock nor a leaf; `doc` itself is not
@@ -190,7 +196,8 @@ impl Schema {
     /// Markdown readers never make one, and at that depth everything that
     /// walks a document fits in a 1 MiB stack.
     pub fn node_from_doc(&self, doc: &DocNode) -> Result<Node, EditorError> {
-        node_from_doc_node(self, doc).map(|node| crate::tables::cap_spans(&node))
+        let node = node_from_doc_node(self, doc)?;
+        Ok(crate::tables::cap_spans(&clear_forbidden(self, &node)))
     }
 }
 

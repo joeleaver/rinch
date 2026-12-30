@@ -426,6 +426,11 @@ Likewise an IFC's measure is `InlineLayout::measured_width`, not
     (`tests/it/inline_formatting/negative_inline_margin_tests.rs`), and a side summing to 0
     (`margin-left: -5px; padding-left: 5px`) still makes an empty element's
     line non-empty. A split inline (#513) gets no edge boxes.
+    **In mixed text an edge box stands at its element's physical side, not where a neutral
+    would** (#3870): the builder is told which boxes are an element's left and right edge
+    (`ifc/inline_edges.rs`, `TreeBuilder::set_inline_edges`, "Parley Fork" item 35). A box pushed
+    with `push_edge_box` outside `IfcText::note_edge` (an anonymous inline table's cell spacing)
+    is not an element's edge and stays a neutral.
     `tests/it/inline_edge_room_1426_tests.rs` is the pin.
 - **skrifa** - read directly by rinch-dom only to size a text control from its font's OS/2 and `head` tables (#1177). Pinned at **0.44**, the version parley 0.12.0 (and 0.11.1 before it) depends on — and Vello 0.11 too (`vello`/`vello_encoding` ^0.44; the Vello 0.7 rinch had before #1955 built a second skrifa, 0.40). parley does not re-export it, so a parley (or Vello) bump that moves skrifa silently builds a second copy unless this pin moves with it. (swash 0.2, the software painter's glyph rasteriser, still brings its own skrifa 0.37.)
 - **stylo** - the CSS engine, at **0.22.0 from rinch's fork** (see **Stylo Fork** below; servo
@@ -486,12 +491,12 @@ Likewise an IFC's measure is `InlineLayout::measured_width`, not
 
 **Carried since #2080** (floats). rinch-dom depends on `taffy` from
 https://github.com/joeleaver/taffy-fork, pinned by rev
-(`5adfc77b390c33c418706ac6b59b9fb6efee559d`, the head of fork PR joeleaver/taffy-fork#48 (item 46) on branch `rinch-patch`, with fork PRs #43 (item 46), #42 (item 45), #41 (item 44), #40 (item 43), #39 (items 41 and 42), #38 (item 41), #37 (item 40), #36 (item 40's gentest fix), #35 (item 39), #33 (item 38), #31 (item 37), #30 (item 36), #29 (item 35), #27 (item 34), joeleaver/taffy-fork#14 (#2541's two, `a319a29e` and `37899060`), #15 (`99d66827`, #2403 #2395 #2328), #16 (`f85df4be`, #2333), #17 (`4a6a6e73` and `20e46064`, #2392, item 29) and #18 (`1a9fe737`, `f1a3c1a1`, `31be5276`, `b76ecd84` and `4fe4d315`, #2596 #2598, item 30), #19 (`d93e6685`, #2377, item 31), #21 (`bab141f8`, `1553ab1c` and `6e4523b9`, #2700 #1280, item 32) and #22 (`6b6efe5d` and `c1b43f9a`, #2717, item 33) merged): ninety-six commits on the taffy `v0.14.0` tag (two of them aspect-ratio's, `77ed3108` and `85244a41`, #1561 #1562 #1570 #1571 #2536)
-(item 10 is two of them, item 15 three, item 18 four, item 19 three: two and a comment, `5fd0f954`, #2403). It is a dependency, not a
+(`532a3bc7939c919a45980746f397a9583a40b185`, the head of joeleaver/taffy-fork#50 (item 47's last point), on fork PRs joeleaver/taffy-fork#49 (item 47) and joeleaver/taffy-fork#48 (item 46), with fork PRs #43 (item 46), #42 (item 45), #41 (item 44), #40 (item 43), #39 (items 41 and 42), #38 (item 41), #37 (item 40), #36 (item 40's gentest fix), #35 (item 39), #33 (item 38), #31 (item 37), #30 (item 36), #29 (item 35), #27 (item 34), joeleaver/taffy-fork#14 (#2541's two, `a319a29e` and `37899060`), #15 (`99d66827`, #2403 #2395 #2328), #16 (`f85df4be`, #2333), #17 (`4a6a6e73` and `20e46064`, #2392, item 29) and #18 (`1a9fe737`, `f1a3c1a1`, `31be5276`, `b76ecd84` and `4fe4d315`, #2596 #2598, item 30), #19 (`d93e6685`, #2377, item 31), #21 (`bab141f8`, `1553ab1c` and `6e4523b9`, #2700 #1280, item 32) and #22 (`6b6efe5d` and `c1b43f9a`, #2717, item 33) merged): one hundred and one commits on the taffy `v0.14.0` tag (two of them aspect-ratio's, `77ed3108` and `85244a41`, #1561 #1562 #1570 #1571 #2536)
+(item 10 is two of them, item 15 three, item 18 four, item 19 three: two and a comment, `5fd0f954`, #2403; item 47 five). It is a dependency, not a
 `[patch.crates-io]` entry, so an app on rinch gets it with nothing to copy, and
 Taffy's types never reach an app (nothing re-exports them). The rev is pinned
 so a push to the fork's branch never changes rinch; moving it is a commit here,
-and a Taffy bump rebases the ninety-six commits onto the new tag. All are upstream
+and a Taffy bump rebases the one hundred and one commits onto the new tag. All are upstream
 candidates.
 
 Since stage 4 of `docs/design/taffy-own-storage.md`, rinch-dom builds Taffy
@@ -1336,6 +1341,81 @@ describe `TaffyTree`, which only the test oracle builds now.
    `tests/grid_auto_margin_overflow.rs`, a `tree::cache` test, and rinch's `forms_and_tables/table_stretch_captions_3857_tests.rs` (349 Chrome cases)
    and `table_height_provenance_3869_tests.rs` (Chrome's answers before and after a relayout,
    each relayout equal to a fresh layout).
+47. **`flex-basis: content`, items over a flexible track, and a flex box's own `stretch` limits**
+   (rinch #3944, fork branch `sizing-3944`). All as Chrome 159:
+   - *`flex-basis: content`* (css-flexbox-1 §7.2.3): the item's main size property is not its size,
+     so its `auto` cross size is not that one through its ratio, and a column gives it its content's
+     height as its contribution. In a row its contribution is still the `width`'s (§9.9.1), so a row
+     sized by its content, at a min- or max-content width or fitting it, does not read it from the
+     basis (`FlexItem::basis_ignores_width`), and a `min-content` or `max-content` width is measured
+     as such: a floated row around `flex: 0 1 content; width: 150px`
+     is 150 wide whatever the item holds.
+   - *A ratio is of the `box-sizing` box* (css-sizing-4 §5.1) where a flex item's cross size gives its
+     main size or the reverse, and where a block container's known size gives the other: padding and
+     border used to be multiplied too (`FlexItem::main_through_ratio`, `cross_through_ratio`).
+   - *Minimum contributions of grid items* (css-grid-1 §11.5): an item over a flexible track counts
+     with its minimum contribution (automatic minimum 0). So does every item, in a grid at its min-
+     or max-content width too: the spec has "limited" min- and max-content contributions there,
+     Chrome has none, and both steps are gone. A `min-width: 0` item holds no track of a
+     `min-content` grid; in a `max-content` one the tracks grow to their limits (§11.6). Whether an
+     item spans an `auto` or a flexible track is asked of its own tracks, not the grid's. An item
+     whose size is `min-content` or `max-content` has its content as its minimum, over a flexible
+     track too. A
+     `min-height` keyword is no minimum contribution (padding and border are), nor is it `auto`. A
+     percentage track of a grid with no size yet counts as an `auto` one. Whatever an item's minimum
+     is, padding and border are the least it contributes.
+   - *Growth limits* (css-grid-1 §11.5 and §11.5.1): an item that contributes nothing still makes its
+     track's infinite growth limit finite (`GridTrack::plan_growth_limit_increase`), in the step for
+     items of one track and in those for spanning ones. A row of empty items kept an infinite limit
+     and took a share of a sidebar's height that the row beside it had room for. A `fit-content()`
+     track shares a spanning item's growth up to its argument, where it was left out, and the
+     argument does not hold the item's minimum. An empty cell of a table, whatever it spans, says
+     nothing of its columns, whose limits stay infinite: they take a cell's space before a column of
+     a set width does.
+   - *The fr size of a grid sized by its content* (css-grid-1 §11.7.1) takes an item's outer
+     max-content contribution: its margins count, and a row's item is as tall as at its columns'
+     width (`expand_flexible_tracks` measured it with neither).
+   - *Which height the rows are sized against* (`passes.rs::size_rows_at_final_height`). They are
+     sized with no height first: percentages count as `auto`, a `min-height` stretches `auto` rows and
+     a `max-height` holds the grid but no row. All are sized again at the grid's final height where that
+     height is not simply their content's: where a row or row gap is a percentage; where `fr` rows
+     depend on it (a `max-height` less than the rows, or flex factors that sum to less than 1); where
+     the parent gave the grid another height than its content's; and where the height is definite.
+     A `max-height` that only holds the grid's own content is such a height only where the width of an
+     item, as the columns measure it, depends on its row's height (next point); else the rows overflow
+     it: the parent says so by `LayoutInput::known_dimensions_are_definite`, which a grid now reads.
+     An absolute box's height is definite if it comes from `height`, insets or its `aspect-ratio`
+     (`absolute_height_is_definite`), else its content's.
+   - *Whether an item's width depends on its row's height* (`grid/height_dependence.rs`; found by
+     measuring Chrome). It does where the item, or a box in it, has an `aspect-ratio` or is a picture
+     or the like, and its height comes from the row: stretched, or a percentage or `stretch` height,
+     min height or max height, and so has every box between it and the grid (a plain block's child is
+     not stretched, so a ratio box in one does not count). A width of a fixed length on the way ends
+     it, but not a picture's own. The columns must measure the item (not fixed ones, nor `1fr` ones
+     under an item with a `min-width`), and one of its rows must not be of a fixed length. So a dialog
+     of a stretched 16:9 box over a scrolling body shrinks the body to its `max-height`, and one of a
+     picture at its own height does not. `CoreStyle::child_stretch` says which boxes stretch their
+     children, and `LayoutGridContainer::inline_boxes` which inline boxes a paragraph holds, which are
+     no children of it: rinch answers from its nodes (`ifc::IfcLeaves`).
+   - *A flex item measured before its line has a cross size* is stretched to its row's height only
+     where the row has one, not to the room around it (`stretched_cross_size`), in which it is not
+     measured either (it would miss the cache); and in a column has
+     the height it has at its own `min-`, `max-` or `fit-content` width (`content_cross_space`). The
+     automatic minimum width of an item with an `aspect-ratio` is its content's, not the one a
+     height gives it through the ratio (§4.5), and a row sized by its content holds it.
+     The item's `min-height` and `max-height` hold it too, through the ratio (css-sizing-4 §5.1,
+     `FlexItem::main_limits`): an empty `16/9` item of `min-height: 50px` makes its row 89 wide.
+     The ratio is of the `box-sizing` box, and the item's own `max-width` holds what comes through it.
+   - *A picture's percentage height* no longer takes its height out of its row's minimum, only a
+     percentage width out of its column's (`clamp_content_based_minimum`): in rows sized again under a
+     `max-height`, a `width: 100%; height: 100%` picture keeps the height its width gives it.
+   - *`min-*`/`max-*: stretch` on a flex container*: `compute_constants` resolved them to nothing,
+     so only a size known beforehand was held by them.
+   - *An item without a ratio pays for none of this* (`532a3bc7`): `FlexItem::limits_through_ratio`
+     answers its own limits at once. Every item is asked it twice a layout.
+
+   Pinned by `tests/content_basis_and_flexible_spans.rs`, and rinch's
+   `block_flex_and_grid/min_max_sizing_keywords_edge_tests.rs` and `grid_track_sizing_3944_tests.rs`.
 
 The fork's own tests (`tests/block_measure.rs`) cover 1–5; `tree::cache` tests cover 6; rinch's
 fixtures named in 7 and 8 cover those; Taffy's suite (6,021 generated tests) passes unchanged with 7
@@ -1345,15 +1425,15 @@ with 13 and 14, (6,021 generated, plus `tests/table_rows.rs`) with 15, (6,021 ge
 `5a8b656a`; `tree::stored_style` unit tests and `tests/style_sharing_allocations.rs` pin 35), and with 36 (6,021 generated; `tests/hand_written/rounding_on_read.rs` pins 36 against a
 frozen copy of the old rounding arithmetic), and with 37 (19,204 tests across the default,
 all-features and `taffy_tree`-only runs; `tests/float_cache.rs` pins 37), and with 38 and 39 (6,408
-passed with the defaults, 6,412 with all features, `tests/deep_nesting_stack.rs` among them), and with 40 (`cargo test --tests`: 6,403 passed with the defaults, 6,407 with all features, the same as on item 39's rev counted this way; regenerating the 6,021 generated tests in Chrome changes none), and with 41 and 42 (6,403 with the defaults, unchanged), and with 43 (`cargo test --tests`: 6,419 with the defaults, 6,423 with all features, 16 of them new), and with 44 (6,426 with the defaults, 7 of them new), and with 45 (6,430 with the defaults, 6,434 with all features, 4 of them new), and with 46 (6,450 with the defaults, 6,454 with all features, 20 of them new).
+passed with the defaults, 6,412 with all features, `tests/deep_nesting_stack.rs` among them), and with 40 (`cargo test --tests`: 6,403 passed with the defaults, 6,407 with all features, the same as on item 39's rev counted this way; regenerating the 6,021 generated tests in Chrome changes none), and with 41 and 42 (6,403 with the defaults, unchanged), and with 43 (`cargo test --tests`: 6,419 with the defaults, 6,423 with all features, 16 of them new), and with 44 (6,426 with the defaults, 7 of them new), and with 45 (6,430 with the defaults, 6,434 with all features, 4 of them new), and with 46 (6,450 with the defaults, 6,454 with all features, 20 of them new), and with 47 (6,468 with all features, 14 of them new).
 
 
 ## Parley Fork
 
 **Carried since the parley 0.12 upgrade.** The workspace depends on `parley` from
 https://github.com/joeleaver/parley-fork, pinned by rev
-(`350b78f6db6d117142b6add5abbac30805f5dc1d`, fork PR joeleaver/parley-fork#30, item 34, into
-`rinch-patch`).
+(`1d49df6892bbe1370999bad233e474925e29cf03`, the head of joeleaver/parley-fork#31, item 35, merged into
+`rinch-patch`, which was at `350b78f6`).
 `rinch-patch` has fork PRs joeleaver/parley-fork#6 and #8 (items 7 and 8), #7 (item 9), #9 (item
 10), #10 (items 11 and 12), #12 (`BreakLines::line_indent`, #2628), #13 (items 14 and 15), #14
 (items 16 and 17), #15 (item 18), #16 (items 19 and 20, rinch #2940 and #2950), #17 (item 22,
@@ -1463,7 +1543,7 @@ commit here; a parley bump rebases these commits onto the new tag. Nothing is fi
    with no run before it or no text at all, and reordered a line only when a text run on it had a
    non-zero level, so a `direction: rtl` paragraph of `inline-block`s alone ran left to right
    (Chrome 157 puts the first at the right). A box is an object replacement character to UAX #9,
-   a neutral, and since `e932b5f0` (#2588) it takes part in the analysis as one:
+   a neutral (an inline element's edge box is none: item 35), and since `e932b5f0` (#2588) it takes part in the analysis as one:
    `AnalysisOptions::inline_boxes` names each box's byte index, the resolver runs over the text
    with U+FFFC at each, as Blink's inline layout puts one in its text, and
    `Analysis::inline_box_levels` holds the boxes' levels (the text's are resolved with them
@@ -1740,7 +1820,7 @@ commit here; a parley bump rebases these commits onto the new tag. Nothing is fi
     (`line_edge_caret`), as Blink does: Chrome 158 draws `abc`'s offset 0 in an rtl paragraph at
     the line's right and offset 3 at its left, where parley used the run's own edges (the `a`'s
     left, the `c`'s right). `Cursor::from_point`, and rinch's own hit test by line
-    (`text_query::caret_on_line`) through the public `line_edge_hit`, map a point on the outer
+    (`text_query::caret_on_line`) through the public `position_at_cluster`, map a point on the outer
     half of the cluster at either visual end of a line, or past it, beside such a cluster to that
     position (Chrome 158's `caretRangeFromPoint` left of that `abc` is 3, on the `c`'s right half
     0). Where the levels agree nothing changes. Mid-line bidi boundaries are as they were. Pinned
@@ -2046,6 +2126,55 @@ commit here; a parley bump rebases these commits onto the new tag. Nothing is fi
       and 16px `0.525` are now 1/64 px under, and 16px `0.49375` under `none` is exact.
     Pinned by the fork's `unadjusted_text_is_shaped_at_chromes_drawn_size` and
     `metrics_are_read_at_the_effective_size`, and rinch's `font_sizes_chrome_3860_tests.rs`.
+35. **An inline element's edge boxes stand at its physical sides** (`005bf263` to `1d49df68`,
+    `parley/src/inline_edges.rs`, `layout/line_break.rs`; joeleaver/parley-fork#31, rinch #3870).
+    rinch pushes an inline element's margin, border and padding as inline boxes, and item 7 made
+    each a neutral: in a right-to-left paragraph the end edge of `a<span padded>b</span>` went to
+    the far side of the Latin run. `TreeBuilder::set_inline_edges` names, per element, what it
+    holds (`InlineEdges`: its text and its boxes), its direction (`is_rtl`) and which two boxes are
+    its left and right edge; a box number the layout does not have is no edge, and elements out of
+    document order are put in it.
+    Those take no part in the bidi analysis (the text resolves as if they were not there), and
+    `reorder_with_edges` places them after a line is reordered. The rule, measured in Chrome 159:
+    - the left edge stands left of the element's **leftmost item on the line**, the right edge
+      right of its rightmost, an inner element's inside an outer's. For an element in one bidi run
+      that is the level of the content beside the edge; in mixed text it is not:
+      `דהו <span>abc אבג</span> דהו` in a left-to-right paragraph has both edges round all the
+      element covers, the foreign text between its pieces included;
+    - which line gets which side is still the element's `direction` (start edge on its first line,
+      end edge on its last);
+    - an element holding nothing on the line has its edges together, at the level of the content
+      after it, or the paragraph's where none follows. An empty element without edges (a `Strut`
+      box) inside another is held at that level too; rinch pushes one only where its strut is not
+      its parent's (#1463), so `x<span>אבג<b></b></span>y` still differs from Chrome;
+    - L1 (item 8) looks past edges, and collapsible spaces that hang at the line's end are not
+      content, and hang past an end edge pushed after them; kept ones (`keeps_trailing_spaces`) are;
+    - the forced break that ends a line is content, so an element holding it reaches to the line's
+      end, but the break itself is outside every edge, at that end (`split_break`): an edge after a
+      break is on the break's line only.
+
+    **The caret beside an edge** (`Cursor::geometry` and `Cursor::line_index`, from one private
+    `anchor`; measured with a real selection in Chrome 159) is against the text beside it:
+    - between letters that run on in one direction, after the first, before the edge;
+    - at a change of direction the affinity says which letter. Downstream after text of a higher
+      level, with an element's edge there or only the line's last space after it, is against that
+      text and not past the edge;
+    - at a line's start or end, beside text against the paragraph, at that end of the line's
+      outermost *content* (`Line::content_edge`), inside the edges there. After digits that end a
+      line with a hard break it is against the break (`is_against_break`).
+
+    `Cluster::from_line_x` and `position_at_cluster` are the way back, for a point and for up and
+    down alike: the outer half of the line's outermost letter is the line's end, and at a letter's
+    side the position drawn there. rinch's rule for all carets is the module doc of
+    `text_query/edge_caret.rs`.
+
+    An edge's `bidi_level` says which way the line runs at that end of its element (the lower of
+    the levels on the two sides), for the caret. A run is split at an element's end only where the
+    order needs it, and a layout with no edges, or with every level 0 and no right-to-left
+    element, keeps no data and takes no extra pass. An atomic inline is still item 7's neutral.
+    Pinned by the fork's `tests/test_inline_edges.rs` and rinch's `inline_box_bidi_2542_tests.rs`
+    (97 paragraphs, order against Chrome 159), `inline_outline_edges_3851_tests.rs` (pixels) and
+    `caret_beside_boxes_tests.rs`.
 
 **Hebrew and hyphens** (#2622): the UAX #14 data and rules ICU4X carries allow no break after a
 hyphen or a soft hyphen between Hebrew letters (the old LB21a, `HL (HY | BA) ×`); Unicode 15.1 has
@@ -2355,8 +2484,8 @@ fork of `resvg` too; a tiny-skia bump rebases the fork's commits onto the new ta
 
 **Carried since #3267 (screen share's far-end end, #3207).** `rinch-rtc`'s native backend
 depends on `webrtc` and `rtc` (webrtc-rs 0.21.1) from https://github.com/joeleaver/webrtc-fork,
-pinned by rev (`6c5663ef47d302cdac7c27a4cece7e4bae8ec27b`, on `rinch-patch`, its merge of
-joeleaver/webrtc-fork#3). Both lines in `crates/rinch-rtc/Cargo.toml` name that repository and
+pinned by rev (`3e42767a54b36d47df7a460c77832dbfb0074c43`, the head of joeleaver/webrtc-fork#4,
+merged into `rinch-patch` at `7fdff697`: `rinch-patch` at its merge of #3, `6c5663ef`, plus the `rtc` move of #3974). Both lines in `crates/rinch-rtc/Cargo.toml` name that repository and
 rev, and they are the only place either crate is named. Like the other forks it is a dependency,
 not a `[patch]` entry. Nothing is filed upstream to webrtc-rs.
 
@@ -2387,9 +2516,16 @@ submodule** (path `rtc`, a workspace of `rtc-*` crates), and its `Cargo.toml` na
   receiver and the track never surfaced. An undeclared SSRC still binds only to a transceiver
   whose direction receives. It also adds `RTCRtpTransceiver::kind`. Tests: rtc-fork's
   `tests/receive_after_direction_gains_recv.rs` and the `bind_undeclared_ssrc` unit tests.
+  joeleaver/rtc-fork#4 (`0601ed0e`, merged at `f138483e`, #3974) binds an undeclared SSRC only once `start_rtp` has
+  applied a description in which the far side sends on that section (the receiver's `receiving`
+  flag). The direction alone gains `recv` with the offer, before the receiver has its track, and
+  a packet in between opened a stream with no id and no kind. The flag, not "the track is
+  unset": a section that receives again after a pause still has its old track, and a peer whose
+  description names no track never gets one, and must still be heard. Test:
+  `media_before_the_answer_opens_no_stream_and_media_after_it_opens_the_offered_one`.
 - **joeleaver/webrtc-fork**, `rinch-patch`: upstream `webrtc` at its v0.21.1 rev
   (`d658b5a8`, the release rinch took from crates.io before), with `.gitmodules` and the `rtc` gitlink pointed at rtc-fork's `f7d98a20`
-  (joeleaver/webrtc-fork#1, #2), then at `3edf00f1` (#3). #3 also adds
+  (joeleaver/webrtc-fork#1, #2), then at `3edf00f1` (#3), then at `0601ed0e` (#4). #3 also adds
   `RtpTransceiver::kind`: a transceiver a remote offer made has no sender track and no receiver
   until media flows, so nothing else tells its kind (`tests/transceiver_kind.rs`).
 
@@ -2445,8 +2581,9 @@ time to look at this again. Until then an app that needs one installs `aws-lc-rs
 
 **Carried since 2026-12-15** (for #3485). `rinch-editor-collab` depends on yrs 0.28.2 (the
 CRDT under collaborative editing) from https://github.com/joeleaver/yrs-fork, pinned by rev
-(`6c272c93a8d9349d2037158dcd32b74784b3ffb7`, on `rinch-patch`, its merge of fork PR joeleaver/yrs-fork#2, after #1) in the root `Cargo.toml`'s
-`[workspace.dependencies]`. `rinch-editor-collab` and `rinch-editor-view`'s tests (which forge raw
+(`7f8b7b9eba98958353a10e34130013d01f65b428`, the head of `sparing-deletes`, which is `rinch-patch`
+at its merge of fork PR joeleaver/yrs-fork#2, `6c272c93`, plus commit 3 below) in the root
+`Cargo.toml`'s `[workspace.dependencies]`. `rinch-editor-collab` and `rinch-editor-view`'s tests (which forge raw
 CRDT bytes) both name it from there, so `Cargo.lock` holds one yrs. Like the other forks it is a
 dependency, not a `[patch]` entry. Nothing is filed or pushed upstream to y-crdt/y-crdt. The fork
 was an older fork named `joeleaver/y-crdt`, renamed; its other branches are upstream's old ones
@@ -2497,6 +2634,18 @@ The fork's commits on top of the tag:
    looks one level deep and keeps only scalars; the error that refuses a nested mark value
    prints it with `Debug`, which recurses, but no deeper than the limit. Tests: the fork's
    `tests::any_nesting`, and rinch's `any_depth_3640.rs`, which overflows on the earlier pin.
+3. **Choosing which deletions of an update to make** (rinch #3964, branch `sparing-deletes`:
+   `ab0aee28`, `d2f10b61`, `2b78efa9`, `b89a0d33`, `7f8b7b9e`). `apply_update` integrates an update's
+   insertions and makes its deletions in one go, though the value that replaces a deleted one can
+   be missing, and only the store knows what a deletion hits.
+   `TransactionMut::apply_update_with(update, choose)` hands the delete set to `choose` in
+   between; what it takes out is neither made nor parked (`apply_update` is the same with nothing
+   chosen). To choose by, `ReadTxn` gets `live_map_entries` (the map entries a delete set would
+   leave without a value), `live_formats` and `format_at` (the text formatting it would take from
+   what stays) and `map_value` (which key an item is a value of, and whether another took its
+   place). `DecoderV1::position` says how far a decoder read, by which rinch cuts an update into
+   blocks. All additions; nothing encodes or integrates differently. Tests: the fork's
+   `tests::chosen_deletes`. What rinch does with it: `editor.md`, "What waits".
 
 **What still recurses.** The other walks over nested shared types are loops already (integrating
 an item, an event's `path`, `is_parent_of`, observers walking up to the root), and updates are
@@ -2516,6 +2665,8 @@ rewrite: a bump rebases the fork's commits onto the new tag and runs `tests::dee
 release that has made both walks iterative drops the commit. Commit 2 is a constant, one
 `MalformedKind` variant, a depth argument through `Any::decode`, a text scan in
 `Any::from_json`, and `tests::any_nesting`; it stays until upstream bounds value nesting itself.
+Commit 3 adds functions beside `apply_update` and changes it only to call the new one; it stays
+as long as rinch keeps what waits outside the document.
 
 ## AccessKit
 

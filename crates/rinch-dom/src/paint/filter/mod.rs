@@ -40,7 +40,7 @@
 //! **The cull.** Everything drawn inside the raster is culled against the
 //! damage, the window and the open clips **grown by the list's reach**
 //! ([`CullScope`]): a pixel outside them can still be blurred into them.
-//! Damage is grown the same way (`own_ink_outsets` for the box itself,
+//! Damage is grown the same way (`ink_outsets_in` for the box itself,
 //! [`ancestor_reach`] for a change inside it).
 // Without the raster (no `filter-raster`), only the reach is used: a box is
 // painted unfiltered, and its damage still covers the reach.
@@ -144,7 +144,7 @@ fn outsets_with(
 
 /// How far `list` carries a box's ink past the box, in CSS px
 /// `[left, top, right, bottom]`, before any transform: its damage and paint
-/// cull reach (`own_ink_outsets`). Zero for a list with nothing that moves
+/// cull reach (`ink_outsets_in`). Zero for a list with nothing that moves
 /// pixels.
 pub(crate) fn list_outsets(list: &[FilterOp]) -> [f32; 4] {
     outsets_with(list, blur_reach_css, |dx, dy| (dx, dy))

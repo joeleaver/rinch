@@ -182,9 +182,10 @@ const MAX_ADDRESSES: usize = 16;
 
 pub(super) type Lookup = Box<dyn FnOnce() -> io::Result<Vec<SocketAddr>> + Send>;
 
-/// The system's answer for a name. It also reads an IPv4 address in every
-/// spelling (`0x7f.1`, `2130706433`, `0177.0.0.1`), so what the check sees is
-/// the address and never the text.
+/// The system's answer for a name. An IPv4 address in another spelling
+/// (`0x7f.1`, `2130706433`, `0177.0.0.1`) is for the system to read, if it does:
+/// Windows finds no `127.1`, and macOS reads `0177.0.0.1` as 177.0.0.1. The
+/// check sees the address that is then connected to, never the text.
 fn lookup(host_and_port: String) -> Lookup {
     #[cfg(test)]
     if let Some(scripted) = super::test_net::lookup(&host_and_port) {
@@ -474,7 +475,9 @@ const WRITE_AT_ONCE: usize = if cfg!(any(windows, target_os = "linux", target_os
 /// a few looks late.
 ///
 /// On Windows a write waits until all of it is taken, and the connection is of
-/// no use once its limit has passed: it has the whole silence at once.
+/// no use once its limit has passed: it has the whole silence at once. A server
+/// that stops may be given up one silence late there: the system has been seen to
+/// take one more part a second or more after the server stopped reading.
 const LOOKS: u32 = if cfg!(windows) { 1 } else { 20 };
 
 struct OwnStream {

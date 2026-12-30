@@ -26,9 +26,15 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 # The parser `ureq`'s cookie jar puts every address through (its own dependency).
 url = "2"
 
-[target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies]
+[target.'cfg(unix)'.dependencies]
 # A look at a socket that does not wait, while another thread does (`src/native/socket.rs`).
 rustix = { version = "1.1", features = ["net"] }
+
+[target.'cfg(windows)'.dependencies]
+# The same, and the end of a send that waits in another thread.
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation", "Win32_Networking_WinSock", "Win32_System_IO",
+] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"

@@ -1,8 +1,8 @@
 //! Input to the open text context menu: whether it is still live, where a
 //! press lands on it, the pointer and key handling, and running a row.
 
+use super::text_context_menu::{move_highlight, next_row};
 use super::*;
-use rinch_core::dom::NodeId;
 
 impl RinchApp {
     /// Whether the built-in DOM menu is open.
@@ -212,18 +212,7 @@ impl RinchApp {
         let Some(open) = self.open_text_menu.as_ref() else {
             return false;
         };
-        let count = open.items.len();
-        let enabled = |i: usize| open.items.get(i).is_some_and(|r| r.enabled);
-        let next = |from: Option<usize>, dir: isize| -> Option<usize> {
-            let mut i = from.map_or(if dir > 0 { -1 } else { count as isize }, |i| i as isize);
-            for _ in 0..count {
-                i = (i + dir).rem_euclid(count as isize);
-                if enabled(i as usize) {
-                    return Some(i as usize);
-                }
-            }
-            None
-        };
+        let next = |from, dir| next_row(&open.items, from, dir);
         let highlighted = open.highlighted;
         match key {
             KeyCode::ArrowDown => {
@@ -276,26 +265,17 @@ impl RinchApp {
         let Some(open) = self.open_text_menu.as_mut() else {
             return false;
         };
-        if index == open.highlighted {
+        let Some(doc) = self.doc.clone() else {
             return false;
-        }
-        let prev = open
-            .highlighted
-            .and_then(|i| open.items.get(i))
-            .map(|r| r.node_id);
-        let next = index.and_then(|i| open.items.get(i)).map(|r| r.node_id);
-        open.highlighted = index;
-        if let Some(doc) = self.doc.clone() {
-            let mut d = doc.borrow_mut();
-            if let Some(p) = prev {
-                d.remove_attribute(NodeId(p), "data-highlighted");
-            }
-            if let Some(n) = next {
-                d.set_attribute(NodeId(n), "data-highlighted", "");
-            }
-        }
-        self.scene_dirty = true;
-        true
+        };
+        let moved = move_highlight(
+            &mut *doc.borrow_mut(),
+            &open.items,
+            &mut open.highlighted,
+            index,
+        );
+        self.scene_dirty |= moved;
+        moved
     }
 }
 

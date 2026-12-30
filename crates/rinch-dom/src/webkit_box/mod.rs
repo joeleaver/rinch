@@ -115,6 +115,9 @@ const ALIGN: &str = "rinch-webkit-box-align";
 const DIRECTION: &str = "rinch-webkit-box-direction";
 /// The custom property `hyphens` is carried in (#2621), without its `--`.
 pub(crate) const HYPHENS: &str = "rinch-hyphens";
+/// `accent-color` (#3774), Gecko-only in Stylo: inherited, as a custom
+/// property is.
+pub(crate) const ACCENT_COLOR: &str = "rinch-accent-color";
 /// The custom property every `word-break` declaration is mirrored into
 /// (#2628), without its `--`: `break-word` is Gecko-only in Stylo's servo
 /// build, so it reaches the cascade only here (see [`rewrite_list`](rewrite::rewrite_list)).

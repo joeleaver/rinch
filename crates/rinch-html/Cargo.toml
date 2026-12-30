@@ -27,6 +27,12 @@ css-inline = { version = "0.23", default-features = false }
 # engine css-inline and Stylo use, at the version they use, so no second copy.
 selectors = { workspace = true }
 precomputed-hash = "0.1"
+# Finding elements by name as css-inline does (lookup.rs), with its hash: the
+# version it uses.
+rustc-hash = "2"
+# Telling the user sheet's marks from others (seal.rs), by a hash a
+# document cannot contain of itself: the version the collab crate uses.
+sha2 = "0.10"
 
 [dev-dependencies]
 rinch-core = { workspace = true, features = ["test-util"] }

@@ -136,8 +136,9 @@ fn blocks(css: &str) -> Vec<Block> {
             b'{' => depth += 1,
             b'}' => depth = depth.saturating_sub(1),
             b'@' if depth == 0
-                && css[i..].len() >= 6
-                && css[i + 1..i + 6].eq_ignore_ascii_case("media") =>
+                && bytes[i + 1..]
+                    .get(..5)
+                    .is_some_and(|name| name.eq_ignore_ascii_case(b"media")) =>
             {
                 let query_start = i + 6;
                 let Some(open) = css[query_start..].find('{').map(|o| query_start + o) else {
@@ -313,6 +314,8 @@ mod tests {
 
     #[test]
     fn matching_blocks_are_unwrapped_and_the_rest_removed() {
+        let other = "<style>@abcd\u{e9} { }</style>";
+        assert_eq!(resolve(other, Some(400.0)), other);
         let doc = "<style>.a{color:red} @media (max-width: 600px) { .a{color:blue} @media (max-width: 300px) { .a{color:green} } } /* @media x { } */ .b{content:'}'}</style><p class=a>x</p>";
         let narrow = resolve(doc, Some(400.0));
         assert!(narrow.contains(".a{color:blue}"), "{narrow}");

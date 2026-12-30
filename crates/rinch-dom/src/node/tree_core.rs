@@ -147,6 +147,7 @@ impl NodeTree {
             invalidation: Invalidation::new(),
             damage: PaintDamage::new(),
             paint_features: PaintFeatures::new(),
+            prefers_dark: crate::color_scheme::prefers_dark_color_scheme(),
             ifc: IfcState::new(),
             atomic: AtomicInlineCaches::new(),
             blocks: BlockStructure::new(),

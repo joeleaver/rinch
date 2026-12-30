@@ -134,7 +134,7 @@ impl ViewDesc {
             decos: Vec::new(),
             segments: Vec::new(),
             has_deco: false,
-            host_classes: HostClasses::default(),
+            host_decos: HostDecos::default(),
             has_node_deco: false,
             trailing_break: None,
             grid_placement: None,
@@ -201,6 +201,7 @@ impl ViewDesc {
             {
                 return Patch::Done(false);
             }
+            self.host_decos.lift_attrs(&self.dom);
             if slot.has_view_host() {
                 apply_view_host_attrs(&self.dom, new, Some(&self.node));
             } else {
@@ -256,6 +257,7 @@ impl ViewDesc {
             && rinch_editor_core::tables::column_count(&self.node)
                 != rinch_editor_core::tables::column_count(new);
         if self.node.attrs() != new.attrs() || table_cols_changed {
+            self.host_decos.lift_attrs(&self.dom);
             apply_element_attrs(&self.dom, new, Some(&self.node));
         }
         // A cell's placement is its rectangle in the whole table's map, so a
