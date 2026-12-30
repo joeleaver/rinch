@@ -175,7 +175,8 @@ a no-op outside a batch and inside any effect body or memo computation
 (`REACTIVE_DEPTH`), whose queue is the running flush's own — except that an
 **outermost** `batch()` (a handler dispatched from inside an effect) sets that
 depth aside and is its own flush context — and under
-`rinch_core::suppress_effect_flush()`. **Library code that touches the DOM while
+`rinch_core::suppress_effect_flush()`. An embed host's `RinchContext::update()` steps
+out of the open batch altogether (`outside_batch`, #3962; `game-engine.md` "Embed API"). **Library code that touches the DOM while
 holding a `RefCell` borrow of its own must hold that guard with the borrow** (and
 call `flush_pending_effects()` just before borrowing, for program order), or a
 user effect run by its own `NodeHandle` call re-enters it: `BorrowMutError`. The

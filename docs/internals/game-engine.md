@@ -1104,6 +1104,25 @@ answers `needs_render` until a `render` succeeds (#3916). Pins:
 `crates/rinch/tests/main_thread/embed_game_viewport_base_layer_1866.rs` (the second kills "repaint only a
 never-fed renderer" and "a per-context counter").
 
+**`update()` runs outside any open batch** (#3962). The desktop loop calls its frame
+step with no batch open; a host may call `update()` from a timer or task, which rinch
+runs as one. `rinch_core::reactive::outside_batch` (hidden) ends the open batch first
+(effects run, hosts told, before the perf frame turns over and before `InContext`, so they
+count as the caller's work), runs the step with the flag lowered, and restarts the batch
+with a fresh write count, so its exit does not mark the context dirty again for the step's
+own writes. `flush_pending_effects` at a few points would not do: the step's handlers and
+queued callbacks would still join the outer batch, and `dirty` would be set only at its
+exit. A host's own `batch` gets the same: it cannot hold effects back across an `update()`.
+In an effect body or memo computation of an open batch the step stays inside it, as
+`flush_pending_effects` does. `needs_update()` also asks `batch_wrote()`, for a write made
+in the still open batch (not where the flush is barred: a `while needs_update()` loop
+there would never end). The effects of the caller's earlier writes run inside the step,
+under whatever it borrowed to call it: in a timer or batch
+`n.set(1); ctx.borrow_mut().update(&[])` panics with `BorrowMutError` if an effect of `n`
+borrows `ctx`. The host calls `flush_pending_effects()` before borrowing.
+`scene()` does no reactive work of its own. Pin:
+`crates/rinch/tests/main_thread/embed_update_in_batch_3962.rs`.
+
 **`update()` runs the desktop loop's per-frame housekeeping** (#172, #141, #331):
 the cross-thread queue, `drain_polls`, the deferred-work inbox, the events, the
 **caret blink** (the one timed wake — `RinchContext::next_wake()` hands an
