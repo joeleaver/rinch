@@ -67,6 +67,7 @@ const LIFTED_CLASS: &str = "rinch-sortable__item--lifted";
 const DROP_BEFORE_CLASS: &str = "rinch-sortable__item--drop-before";
 const DROP_AFTER_CLASS: &str = "rinch-sortable__item--drop-after";
 const DROP_ACROSS_CLASS: &str = "rinch-sortable__item--drop-horizontal";
+const DROP_REVERSED_CLASS: &str = "rinch-sortable__item--drop-reversed";
 const ITEM_REFUSED_CLASS: &str = "rinch-sortable__item--refused";
 const DROP_INTO_CLASS: &str = "rinch-sortable--drop-into";
 const LIST_REFUSED_CLASS: &str = "rinch-sortable--refused";
