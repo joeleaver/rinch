@@ -60,6 +60,9 @@ struct Fixture {
     root: RootHandle,
     host: web_sys::Element,
     handle: EditorHandle,
+    /// Every editor of the page.
+    #[cfg(feature = "collaboration")]
+    handles: Vec<EditorHandle>,
 }
 
 impl Fixture {
@@ -115,6 +118,8 @@ impl Fixture {
             root,
             host,
             handle: handles[0].clone(),
+            #[cfg(feature = "collaboration")]
+            handles,
         }
     }
 
@@ -149,7 +154,12 @@ impl Fixture {
 
     /// The first editor's text **as the page shows it**, block by block.
     fn text(&self) -> String {
-        let ps = self.editor_el(0).query_selector_all("p").unwrap();
+        self.text_of(0)
+    }
+
+    /// [`Self::text`] of editor `editor`.
+    fn text_of(&self, editor: u32) -> String {
+        let ps = self.editor_el(editor).query_selector_all("p").unwrap();
         (0..ps.length())
             .map(|i| ps.item(i).unwrap().text_content().unwrap_or_default())
             .collect::<Vec<_>>()
@@ -547,4 +557,92 @@ fn a_read_only_editor_still_shows_remote_edits_and_sends_none() {
 
     f.handle.stop_collaboration();
     f.teardown();
+}
+
+#[cfg(feature = "collaboration")]
+fn html(h: &EditorHandle) -> String {
+    rinch_editor_core::serialize::html::node_to_html(&h.doc())
+}
+
+/// Two editors of one page, each one's `outbound` calling the other's
+/// `collab_receive` (issue #3999): every channel an edit comes in by does what it
+/// does in an editor alone, the caret included, and the peer shows it at once. The
+/// peer's repaint reads every editor of the page, the one being edited too, and
+/// rewrites the capture field the edit may have come from.
+#[cfg(feature = "collaboration")]
+#[page_test]
+fn two_editors_wired_directly_take_every_input_channel() {
+    for (what, edit) in edit_channels() {
+        let run = |wired: bool| {
+            let f = Fixture::mount(&[CONTENT, CONTENT]);
+            if wired {
+                let (a, b) = (f.handles[0].clone(), f.handles[1].clone());
+                let (to_a, to_b) = (a.clone(), b.clone());
+                let snapshot = a
+                    .start_collaboration_host(move |delta| {
+                        to_b.collab_receive(&delta);
+                    })
+                    .expect("the host projects its document");
+                b.start_collaboration_guest(&snapshot, move |delta| {
+                    to_a.collab_receive(&delta);
+                })
+                .expect("the guest joins");
+            }
+            f.focus_at(f.point(0, 0, 3));
+            f.select_world();
+            let before = f.handle.doc();
+            edit(&f);
+            assert!(!f.handle.doc().same_ref(&before), "{what}: edited");
+            let shown = html(&f.handle);
+            if wired {
+                assert_eq!(html(&f.handles[1]), shown, "{what}: the peer has it");
+                assert_eq!(f.text_of(1), f.text(), "{what}: and shows it");
+                // And back, into the editor that has the keyboard.
+                f.handles[1].set_selection(Selection::cursor(Pos(1)));
+                assert!(f.handles[1].insert_text("Q"));
+                assert_eq!(f.text(), f.text_of(1), "{what}: the answer is shown");
+                assert!(f.text().starts_with('Q'), "{what}: {}", f.text());
+                f.handle.command("undo");
+                assert_eq!(f.text(), format!("Q{TEXT}"), "{what}: undone");
+                assert_eq!(f.text_of(1), f.text(), "{what}: undone at the peer");
+                for h in &f.handles {
+                    h.stop_collaboration();
+                }
+            }
+            f.teardown();
+            shown
+        };
+        assert_eq!(run(true), run(false), "{what}");
+    }
+}
+
+/// The caret an autocorrect leaves in the capture field is where the model's goes,
+/// though the peer's repaint rewrote that field during the edit.
+#[cfg(feature = "collaboration")]
+#[page_test]
+fn a_direct_peer_does_not_move_the_caret_an_autocorrect_leaves() {
+    for wired in [false, true] {
+        let f = Fixture::mount(&[CONTENT, CONTENT]);
+        if wired {
+            let to_b = f.handles[1].clone();
+            let snapshot = f
+                .handle
+                .start_collaboration_host(move |delta| {
+                    to_b.collab_receive(&delta);
+                })
+                .unwrap();
+            f.handles[1]
+                .start_collaboration_guest(&snapshot, |_| {})
+                .unwrap();
+        }
+        f.focus_at(f.point(0, 0, 3));
+        rewrite_mirror(&f, "Hello there one");
+        assert_eq!(f.text(), "Hello there one|Second paragraph here");
+        assert_eq!(
+            f.handle.selection(),
+            Selection::cursor(Pos(16)),
+            "at the end of the field's text (wired: {wired})"
+        );
+        f.teardown();
+    }
 }

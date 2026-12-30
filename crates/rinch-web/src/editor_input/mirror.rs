@@ -245,6 +245,9 @@ pub(super) fn reconcile_mirror(handle: &EditorHandle) -> bool {
     ) else {
         return false;
     };
+    // Read before the edit: its callbacks may repaint (a peer editor of this page
+    // taking the delta does), and a repaint writes the field.
+    let field = FieldCaret::read(&ta, now);
     // Moving the selection is how the edit is targeted. Text written at the caret needs
     // no move, and must not make one: setting the selection, even to where it is, drops
     // the marks waiting for the next typed text (Bold pressed, then a composed word).
@@ -261,13 +264,28 @@ pub(super) fn reconcile_mirror(handle: &EditorHandle) -> bool {
         handle.insert_text(&inserted)
     };
     if applied {
-        adopt_field_caret(handle, &ta, mirror.textblock_nid);
+        adopt_field_caret(handle, &field, mirror.textblock_nid);
     } else if moved {
         // An edit that declines to apply must not leave the caret parked on the diff
         // range it never touched.
         handle.set_selection(before);
     }
     applied
+}
+
+/// The capture field's text and its caret (UTF-16 offsets), as the browser left them.
+struct FieldCaret {
+    text: String,
+    start: u32,
+    end: u32,
+}
+
+impl FieldCaret {
+    fn read(ta: &web_sys::HtmlTextAreaElement, text: String) -> Self {
+        let start = ta.selection_start().ok().flatten().unwrap_or(0);
+        let end = ta.selection_end().ok().flatten().unwrap_or(start);
+        Self { text, start, end }
+    }
 }
 
 /// Move the model caret to wherever the browser left the textarea's caret.
@@ -277,13 +295,20 @@ pub(super) fn reconcile_mirror(handle: &EditorHandle) -> bool {
 /// `t`, so the edit ends at offset 13 while the user expects the caret after "there".
 /// The field already holds the right answer — the browser placed it — so take it from
 /// there rather than inferring it.
-fn adopt_field_caret(handle: &EditorHandle, ta: &web_sys::HtmlTextAreaElement, textblock_nid: u64) {
-    let text = ta.value();
-    let start = ta.selection_start().ok().flatten().unwrap_or(0);
-    let end = ta.selection_end().ok().flatten().unwrap_or(start);
+///
+/// Its offsets are into the text the field held. When the block holds another by now
+/// (a peer in this page answered the edit in the same paragraph) they name other
+/// places, and the caret stays where the edit left it.
+fn adopt_field_caret(handle: &EditorHandle, field: &FieldCaret, textblock_nid: u64) {
+    let shown = node_by_nid(textblock_nid)
+        .and_then(|n| n.dyn_into::<web_sys::Element>().ok())
+        .map(|el| mirror_text(&el));
+    if shown.as_deref() != Some(field.text.as_str()) {
+        return;
+    }
     let (Some(from), Some(to)) = (
-        handle.pos_in_textblock(textblock_nid, chars_of_utf16(&text, start)),
-        handle.pos_in_textblock(textblock_nid, chars_of_utf16(&text, end)),
+        handle.pos_in_textblock(textblock_nid, chars_of_utf16(&field.text, field.start)),
+        handle.pos_in_textblock(textblock_nid, chars_of_utf16(&field.text, field.end)),
     ) else {
         return;
     };

@@ -2582,6 +2582,18 @@ use rinch::prelude::*;
 post_remote_delta(editor_container_id, delta_bytes); // any thread → main
 ```
 
+**Two editors in one page** need no transport: each one's `outbound` may call the
+other's `collab_receive` directly. `outbound` runs once the edit is finished, with
+nothing of the editor in use, so it may also read, edit or undo in its own editor,
+unmount it or stop the collaboration. Deltas are handed over one at a time, once each,
+in the order of the edits; one produced by an edit made inside `outbound` follows when
+that call has returned. After the delta come `on_selection_change` and then
+`on_change`, so a caret you send to peers from the former names text they have.
+
+`collab_receive` may be called from any callback of any editor. Only code that runs
+*inside* an edit of the same editor may not: the closure given to `update`, a plugin,
+an image source. There it answers `false` and the delta is not merged.
+
 **The transport owns relaying.** `outbound` fires only for an editor's own local
 edits — a delta that arrives through `collab_receive` is never re-broadcast (it's
 already in the shared CRDT; echoing it back would loop). So the transport must be a

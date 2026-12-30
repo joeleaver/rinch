@@ -142,8 +142,8 @@ impl EditorHandle {
     /// from inside a callback the handle invokes. It answers `false` when the handle
     /// is already borrowed, i.e. **fails open**, which is the wrong direction for a
     /// permission question and is why the window matters: no such re-entrant caller
-    /// exists today (`on_change` runs with the borrow released, and `outbound`
-    /// cannot fire on a read-only editor, which records nothing), so the answer is
+    /// exists today (the callbacks, `outbound` included, run with the borrow
+    /// released), so the answer is
     /// reachable only by a future re-entrant one. Do not build an access decision on
     /// it from inside a handle callback — the gate in `EditorCore::commit`, which
     /// reads the flag directly, is what actually refuses an edit.
