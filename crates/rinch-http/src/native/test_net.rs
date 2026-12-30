@@ -101,6 +101,13 @@ pub(super) fn dialled(address: SocketAddr) -> usize {
     net().dialled.iter().filter(|a| **a == address).count()
 }
 
+/// Every address with `port` that a connection was begun to.
+pub(super) fn dialled_at_port(port: u16) -> Vec<SocketAddr> {
+    let net = net();
+    let at_port = net.dialled.iter().filter(|a| a.port() == port);
+    at_port.copied().collect()
+}
+
 pub(super) fn lookup(host_and_port: &str) -> Option<Lookup> {
     let mut net = net();
     if net.stuck.iter().any(|name| name == host_and_port) {
