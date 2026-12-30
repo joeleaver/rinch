@@ -67,7 +67,7 @@ impl RinchDomEditorView {
             decos: Vec::new(),
             segments: Vec::new(),
             has_deco: false,
-            host_classes: HostClasses::default(),
+            host_decos: HostDecos::default(),
             has_node_deco: false,
             trailing_break: None,
             grid_placement: None,
@@ -125,7 +125,8 @@ impl RinchDomEditorView {
     /// Diff `state`'s decorations against the projected set and patch what they
     /// render to — independent of the document diff (design A4): the placeholder
     /// overlay for widgets, the wrapper spans over decorated text runs for
-    /// inline decorations, and the classes on node hosts for node decorations.
+    /// inline decorations, and the classes and attributes on
+    /// node hosts for node decorations.
     /// Whether the decoration set changed.
     fn sync_decorations(&mut self, state: &EditorState) -> bool {
         let next = state.decorations();
@@ -153,7 +154,7 @@ impl RinchDomEditorView {
             self.root.has_node_deco =
                 sync_node_decos(&mut self.root, &self.node_decos, 0, &mut wrote);
             if wrote {
-                // A class can move any box with no change to the document or
+                // A class or a style can move any box with no change to the document or
                 // the selection: the highlight is drawn again, and the pass
                 // that places it and the caret is owed.
                 self.last_selection = None;

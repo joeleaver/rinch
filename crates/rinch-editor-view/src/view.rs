@@ -14,10 +14,11 @@ use rinch_editor_core::transform::Mapping;
 use rinch_editor_core::{EditorState, EditorView, Mark, Node, Pos, Selection, ViewRequest};
 
 mod keyed;
+mod node_deco_attrs;
 mod node_decos;
 mod tree;
 
-use node_decos::{HostClasses, NodeDeco, node_decos, sync_node_decos};
+use node_decos::{HostDecos, NodeDeco, node_decos, sync_node_decos};
 
 /// A weak handle to the host document. The view upgrades + borrows it briefly to
 /// create/patch nodes; holding only a `Weak` lets the document drop normally.
@@ -129,10 +130,12 @@ pub(crate) struct ViewDesc {
     /// decoration, so a per-keystroke pass costs one range test per top-level
     /// block rather than a walk of the whole document.
     has_deco: bool,
-    /// The classes node decorations have put on [`Self::dom`] (empty for a
-    /// text run). A host built anew starts empty.
-    host_classes: HostClasses,
-    /// Whether any descendant or this node carries a node-decoration class:
+    /// The classes and attributes node decorations have put on [`Self::dom`]
+    /// (none for a text run). A host built anew starts empty. A write of the
+    /// view's own to an attribute or inline style of [`Self::dom`] calls
+    /// [`HostDecos::lift_attrs`] first.
+    host_decos: HostDecos,
+    /// Whether any descendant or this node carries a node decoration:
     /// [`Self::has_deco`] for [`sync_node_decos`].
     has_node_deco: bool,
     /// The trailing-break placeholder — a `<br>` after a textblock's last

@@ -5,14 +5,15 @@
 
 use super::*;
 use rinch_editor_core::decoration::{Decoration, DecorationSet};
-use rinch_editor_core::{EditorState, Plugin, PluginKey, Pos, Selection};
+use rinch_editor_core::{Attrs, EditorState, Plugin, PluginKey, Pos, Selection};
 
 const VP: (u32, u32) = (800, 600);
 
-/// The first block, with whatever class the test asks for.
+/// The first block, with whatever class and style the test asks for.
 #[derive(Default)]
 struct First {
     class: RefCell<Option<&'static str>>,
+    style: RefCell<Option<&'static str>>,
 }
 
 impl Plugin for First {
@@ -21,13 +22,15 @@ impl Plugin for First {
     }
     fn decorations(&self, state: &EditorState) -> DecorationSet {
         let end = Pos(state.doc.child(0).node_size());
-        DecorationSet::new(
-            self.class
-                .borrow()
-                .map(|c| Decoration::node(Pos(0), end, c))
-                .into_iter()
-                .collect(),
-        )
+        let class = self
+            .class
+            .borrow()
+            .map(|c| Decoration::node(Pos(0), end, c));
+        let style = self
+            .style
+            .borrow()
+            .map(|s| Decoration::node_with_attrs(Pos(0), end, Attrs::new().with("style", s)));
+        DecorationSet::new(class.into_iter().chain(style).collect())
     }
 }
 
@@ -130,6 +133,28 @@ fn a_rule_through_the_next_sibling_restyles_when_only_the_decoration_changes() {
         p.decorate(None);
         assert_eq!((p.y(BODY), p.y(AFTER)), (body, after));
     }
+}
+
+/// A decoration's `style` lays out over the block's own inline style (an
+/// indent), which is written under it and comes back.
+#[test]
+fn a_decorations_style_lays_out_over_the_blocks_own() {
+    let mut p = page();
+    p.handle.set_selection(Selection::cursor(Pos(2)));
+    let x = |p: &Page| p.app.editor_caret_point(&p.handle, Pos(1)).unwrap().0;
+    let style = |p: &mut Page, style: Option<&'static str>| {
+        *p.first.style.borrow_mut() = style;
+        p.decorate(None);
+    };
+    let (left, body) = (x(&p), p.y(BODY));
+    style(&mut p, Some("margin-left: 100px; margin-bottom: 40px"));
+    assert_eq!((x(&p), p.y(BODY)), (left + 100.0, body + 40.0));
+    assert!(p.handle.command("indent"));
+    p.settle();
+    assert_eq!((x(&p), p.y(BODY)), (left + 100.0, body + 40.0));
+    style(&mut p, None);
+    // Two em of 16px.
+    assert_eq!((x(&p), p.y(BODY)), (left + 32.0, body));
 }
 
 #[test]

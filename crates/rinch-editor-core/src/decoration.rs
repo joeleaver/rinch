@@ -34,8 +34,9 @@
 //!
 //! **Scope:** [`Widget`] decorations (the placeholder), [`Inline`] decorations
 //! (a class applied to a document range — spellcheck squiggles, search
-//! highlights) and [`Node`] decorations (a class on one whole node's own host
-//! element — the block the caret is in, a block an outline has folded). The
+//! highlights) and [`Node`] decorations (a class and attributes on one whole
+//! node's own host element — the block the caret is in, a block an outline has
+//! folded). The
 //! enum is `#[non_exhaustive]`: another kind may be added, so a `match` on it
 //! outside this crate needs a `_` arm.
 //!
@@ -52,12 +53,41 @@
 //! has to keep both ends right (map `from` with a bias of `1` and `to` with
 //! `-1`, so that content inserted beside the node stays outside the range).
 //!
+//! # What a node decoration may carry
+//!
+//! [`Decoration::node_with_attrs`] takes the attributes to put on the element:
+//! `class`, `style`, `title`, `role`, any `aria-*` and an app's own `data-*`
+//! ([`is_node_decoration_attr`] is the rule). Everything else is **left out,
+//! with a warning** in the log, once per name: an event attribute, `id`,
+//! `contenteditable`, `draggable`, `href`, `src`, and every `data-*` name rinch
+//! itself reads or writes
+//! ([`is_reserved_data_attr`](crate::schema::is_reserved_data_attr)), so a
+//! decoration can never switch on something the view or the runtime acts on.
+//! There is no `nodeName`: a decoration does not change the element's tag.
+//!
+//! While the decoration is there:
+//!
+//! - `class` words are added to the element's own, and to each other;
+//! - `style` declarations are written after the element's own (an indent, an
+//!   alignment, a table's columns) and after those of earlier decorations, so
+//!   the later one wins per property, by CSS's own rule (an earlier
+//!   `!important` still beats a later plain one);
+//! - any other attribute replaces the element's own value, and that of an
+//!   earlier decoration.
+//!
+//! "Later" is draw order: a set's order, and the plugins' order across sets.
+//! When the decoration goes, the element has its own value back. None of it is
+//! in the document, so none of it is saved, copied or sent to a peer.
+//!
 //! [`EditorState`]: crate::state::EditorState
 //! [`Inline`]: Decoration::Inline
 //! [`Node`]: Decoration::Node
 
-use crate::model::Attrs;
+use crate::model::{AttrValue, Attrs};
 use crate::pos::Pos;
+use crate::schema::is_app_data_attr;
+use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 /// One decoration: a [`Decoration::Widget`] anchored at a single position, a
@@ -105,9 +135,10 @@ pub enum Decoration {
     /// the words decorations added are taken off again. See the module docs for
     /// which nodes can be named and what a range that spans none does.
     ///
-    /// A class is all it carries: no `style`, `data-*` or tag name. Style the
-    /// node through the class in the app's stylesheet; an attribute that
-    /// belongs to the content goes on the node itself
+    /// `attrs` are the other attributes, built by
+    /// [`Decoration::node_with_attrs`]; see the module docs for which a
+    /// decoration may carry and how they merge. An attribute that belongs to
+    /// the content goes on the node itself
     /// ([`NodeSpec::data_attrs`](crate::schema::NodeSpec::data_attrs)).
     #[non_exhaustive]
     Node {
@@ -117,6 +148,9 @@ pub enum Decoration {
         to: Pos,
         /// The space-separated CSS class list.
         class: String,
+        /// The attributes beside `class`, each a string. The view reads them
+        /// through [`Decoration::node_attrs`].
+        attrs: Attrs,
     },
 }
 
@@ -150,8 +184,56 @@ impl Decoration {
         } else {
             (to, from)
         };
-        let class = class.into();
-        Decoration::Node { from, to, class }
+        Decoration::Node {
+            from,
+            to,
+            class: class.into(),
+            attrs: Attrs::new(),
+        }
+    }
+
+    /// [`Decoration::node`] with attributes: `class`, `style`, `title`, `role`,
+    /// `aria-*` and an app's `data-*`, by their lowercase HTML names.
+    ///
+    /// ```
+    /// # use rinch_editor_core::{Attrs, Decoration, Pos};
+    /// let attrs = Attrs::new()
+    ///     .with("class", "comment")
+    ///     .with("style", "background: #fff3bf")
+    ///     .with("data-thread", "17");
+    /// let d = Decoration::node_with_attrs(Pos(0), Pos(7), attrs);
+    /// assert_eq!(d.node_class(), Some("comment"));
+    /// ```
+    ///
+    /// A name [`is_node_decoration_attr`] refuses is left out, with a warning
+    /// in the log the first time; the rest of the decoration stands. A number
+    /// or a boolean is written as its text (`aria-expanded="false"`), and a
+    /// null is no attribute. The module docs say how values merge.
+    pub fn node_with_attrs(from: Pos, to: Pos, attrs: Attrs) -> Decoration {
+        let mut class = String::new();
+        let mut kept = Vec::new();
+        for (name, value) in attrs.iter() {
+            if !is_node_decoration_attr(name) {
+                warn_refused(name);
+                continue;
+            }
+            let value = match value {
+                AttrValue::Str(s) => s.to_string(),
+                AttrValue::Int(i) => i.to_string(),
+                AttrValue::Bool(b) => b.to_string(),
+                AttrValue::Null => continue,
+            };
+            if name == "class" {
+                class = value;
+            } else {
+                kept.push((name.to_string(), value));
+            }
+        }
+        let mut decoration = Decoration::node(from, to, class);
+        if let Decoration::Node { attrs, .. } = &mut decoration {
+            *attrs = kept.into_iter().collect();
+        }
+        decoration
     }
 
     /// The (single) document position this decoration is anchored at. For a
@@ -192,11 +274,29 @@ impl Decoration {
     /// is for the view, which has the document, to decide.
     pub fn node_class(&self) -> Option<&str> {
         match self {
-            Decoration::Node { from, to, class } if from.0 < to.0 => {
-                Some(class.as_str()).filter(|c| !c.trim().is_empty())
-            }
+            Decoration::Node {
+                from, to, class, ..
+            } if from.0 < to.0 => Some(class.as_str()).filter(|c| !c.trim().is_empty()),
             _ => None,
         }
+    }
+
+    /// The attributes of a [`Decoration::Node`] beside its class, as `(name,
+    /// value)` in name order; none for any other kind and for an empty range.
+    /// Only names [`is_node_decoration_attr`] allows, whatever was written into
+    /// the variant's field.
+    pub fn node_attrs(&self) -> impl Iterator<Item = (&str, &str)> {
+        let attrs = match self {
+            Decoration::Node {
+                from, to, attrs, ..
+            } if from.0 < to.0 => Some(attrs),
+            _ => None,
+        };
+        attrs
+            .into_iter()
+            .flat_map(Attrs::iter)
+            .filter(|(name, _)| *name != "class" && is_node_decoration_attr(name))
+            .filter_map(|(name, value)| Some((name, value.as_str()?)))
     }
 
     /// This decoration's placeholder prompt text, if it is a
@@ -211,6 +311,38 @@ impl Decoration {
             } => Some(text),
             Decoration::Inline { .. } | Decoration::Node { .. } => None,
         }
+    }
+}
+
+/// Whether a node decoration may carry the attribute `name`: `class`, `style`,
+/// `title`, `role`, an `aria-*` name (ASCII lowercase letters), or a `data-*`
+/// name an app may use ([`is_app_data_attr`]: valid, and not reserved by
+/// rinch). Names are compared as written, so `Title` is refused.
+pub fn is_node_decoration_attr(name: &str) -> bool {
+    matches!(name, "class" | "style" | "title" | "role")
+        || name
+            .strip_prefix("aria-")
+            .is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_lowercase()))
+        || is_app_data_attr(name)
+}
+
+/// Log that a decoration's attribute was left out: once per name, since a
+/// plugin builds its decorations again on every transaction.
+fn warn_refused(name: &str) {
+    /// Names remembered, so a plugin that makes names up cannot grow the set
+    /// (or the log) without end.
+    const MOST: usize = 64;
+    thread_local! {
+        static WARNED: RefCell<BTreeSet<String>> = const { RefCell::new(BTreeSet::new()) };
+    }
+    let first = WARNED.with_borrow_mut(|warned| {
+        warned.len() < MOST && !warned.contains(name) && warned.insert(name.to_string())
+    });
+    if first {
+        tracing::warn!(
+            "node decoration: attribute {name:?} left out; one may carry class, style, title, \
+             role, aria-* and data-* names rinch does not reserve"
+        );
     }
 }
 
@@ -394,6 +526,103 @@ mod tests {
         assert_eq!(Decoration::node(Pos(0), Pos(2), "  ").node_class(), None);
         assert_eq!(Decoration::node(Pos(0), Pos(2), "").node_class(), None);
         assert_eq!(Decoration::node(Pos(3), Pos(3), "c").node_class(), None);
+    }
+
+    #[test]
+    fn a_node_decoration_carries_only_the_attributes_it_may() {
+        for name in [
+            "class",
+            "style",
+            "title",
+            "role",
+            "aria-label",
+            "aria-hidden",
+            "data-thread",
+            "data-x.y",
+        ] {
+            assert!(is_node_decoration_attr(name), "{name}");
+        }
+        for name in [
+            "",
+            "id",
+            "nodeName",
+            "contenteditable",
+            "draggable",
+            "href",
+            "src",
+            "hidden",
+            "tabindex",
+            "dir",
+            "onclick",
+            "onmouseover",
+            // Not the lowercase names, or no names at all.
+            "Title",
+            "STYLE",
+            "aria-",
+            "aria-Label",
+            "aria-x y",
+            "data-",
+            "data-Thread",
+            "data-a b",
+            // rinch's own.
+            "data-rid",
+            "data-onmousedown",
+            "data-pm-type",
+            "data-pm-node-view",
+            "data-rinch-clip",
+            "data-checked",
+            "data-type",
+            "data-nofocus",
+            "data-drag-window",
+            "data-tcm-item",
+        ] {
+            assert!(!is_node_decoration_attr(name), "{name}");
+            let attrs = Attrs::new().with(name, "v").with("title", "kept");
+            let d = Decoration::node_with_attrs(Pos(0), Pos(3), attrs);
+            assert_eq!(d.node_attrs().collect::<Vec<_>>(), [("title", "kept")]);
+            assert_eq!(d.node_class(), None);
+        }
+        // Written past the constructor, a refused name is still not read.
+        let mut d = Decoration::node(Pos(0), Pos(3), "c");
+        if let Decoration::Node { attrs, .. } = &mut d {
+            *attrs = Attrs::new().with("onclick", "x").with("class", "y");
+        }
+        assert_eq!(d.node_attrs().count(), 0);
+        assert_eq!(d.node_class(), Some("c"));
+    }
+
+    #[test]
+    fn a_node_decorations_attributes_are_read_as_text() {
+        let attrs = Attrs::new()
+            .with("class", "a b")
+            .with("aria-level", 2)
+            .with("aria-expanded", false)
+            .with("title", AttrValue::Null)
+            .with("data-empty", "");
+        let d = Decoration::node_with_attrs(Pos(7), Pos(0), attrs.clone());
+        assert_eq!(d.range(), (Pos(0), Pos(7)));
+        assert_eq!(d.node_class(), Some("a b"));
+        assert_eq!(
+            d.node_attrs().collect::<Vec<_>>(),
+            [
+                ("aria-expanded", "false"),
+                ("aria-level", "2"),
+                ("data-empty", "")
+            ]
+        );
+        let only_class =
+            Decoration::node_with_attrs(Pos(0), Pos(7), Attrs::new().with("class", "a b"));
+        assert_eq!(only_class, Decoration::node(Pos(0), Pos(7), "a b"));
+        assert_ne!(only_class, d);
+        // An empty range names no node, and no other kind has any.
+        let empty = Decoration::node_with_attrs(Pos(3), Pos(3), attrs.clone());
+        assert_eq!(empty.node_attrs().count(), 0);
+        assert_eq!(
+            Decoration::inline(Pos(0), Pos(7), attrs)
+                .node_attrs()
+                .count(),
+            0
+        );
     }
 
     #[test]
