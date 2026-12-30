@@ -21,6 +21,10 @@ const CHILD_LIST_FLAGS: ElementSelectorFlags = ElementSelectorFlags::HAS_SLOW_SE
     .union(ElementSelectorFlags::HAS_EDGE_CHILD_SELECTOR)
     .union(ElementSelectorFlags::HAS_EMPTY_SELECTOR);
 
+/// A `:has()` search visited the element, or would now.
+const SEARCHED: ElementSelectorFlags =
+    ElementSelectorFlags::RELATIVE_SELECTOR_SEARCH_DIRECTION_ANCESTOR_SIBLING;
+
 /// What an insertion did to the rest of its parent's child list, for
 /// [`RinchDocument::note_child_inserted`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -91,6 +95,9 @@ impl RinchDocument {
         }
         let flags = *p.selector_flags.borrow();
         let is_ol = p.tag() == Some("ol");
+        if empty_may_flip {
+            self.note_unread_empty_flipped(parent, flags);
+        }
         if !is_ol && !flags.intersects(CHILD_LIST_FLAGS) {
             return;
         }
@@ -200,12 +207,30 @@ impl RinchDocument {
         let Some(p) = self.tree.nodes.get_live(parent) else {
             return;
         };
-        if p.selector_flags
-            .borrow()
-            .contains(ElementSelectorFlags::HAS_EMPTY_SELECTOR)
-            && !crate::stylo_impl::other_children_defeat_empty(&self.tree, parent, child)
+        let flags = *p.selector_flags.borrow();
+        if !flags.intersects(SEARCHED.union(ElementSelectorFlags::HAS_EMPTY_SELECTOR))
+            || crate::stylo_impl::other_children_defeat_empty(&self.tree, parent, child)
         {
+            return;
+        }
+        if flags.contains(ElementSelectorFlags::HAS_EMPTY_SELECTOR) {
             self.note_empty_flipped(parent);
+        } else {
+            self.note_relative_empty_flipped(parent);
+        }
+    }
+
+    /// `parent`'s child list changed, and no `:empty` was ever matched
+    /// against it (`flags`): only a `:has()` that has yet to look at it can
+    /// read one there. An element inserted with a child and emptied in the
+    /// same frame is one: its insertion told the anchor nothing, not being
+    /// empty (#4002).
+    fn note_unread_empty_flipped(&mut self, parent: RawNodeId, flags: ElementSelectorFlags) {
+        if flags.intersects(SEARCHED)
+            && !flags.contains(ElementSelectorFlags::HAS_EMPTY_SELECTOR)
+            && crate::stylo_impl::empty_can_have_flipped(&self.tree, parent)
+        {
+            self.note_relative_empty_flipped(parent);
         }
     }
 
@@ -338,15 +363,38 @@ impl RinchDocument {
             ChildListChange::Inserted(at)
         };
         self.note_relative_child_list_changed(parent, change);
+        self.note_moved_within_parent(parent, child);
         let Some(p) = self.tree.nodes.get_live(parent) else {
             return;
         };
         if !p.is_element()
-            || (p.tag() != Some("ol") && !p.selector_flags.borrow().intersects(CHILD_LIST_FLAGS))
+            || (p.tag() != Some("ol")
+                && !p
+                    .selector_flags
+                    .borrow()
+                    .intersects(CHILD_LIST_FLAGS.union(SEARCHED)))
         {
             return;
         }
         self.note_child_list_changed_with(parent, at, kind == Insertion::New);
+    }
+
+    /// `child` may have moved within `parent`, which keeps its style (#914).
+    /// Where a selector counts from the end, every child is swept from the
+    /// first on, and the sweep stops at one an earlier change this frame
+    /// stamped, which can be before `child`'s new place: `child` itself is
+    /// marked here (#4002). A new child has no style to be wrong.
+    fn note_moved_within_parent(&mut self, parent: RawNodeId, child: RawNodeId) {
+        let Some(p) = self.tree.nodes.get_live(parent) else {
+            return;
+        };
+        if p.selector_flags
+            .borrow()
+            .contains(ElementSelectorFlags::HAS_SLOW_SELECTOR)
+            && self.keeps_style_across_move(child, parent)
+        {
+            self.mark_restyle(child, true);
+        }
     }
 
     /// The index `child` occupies in its parent's child list, for

@@ -113,10 +113,10 @@ fn a_list_built_without_a_structural_has_examines_nothing() {
         doc.resolve_layout(800.0, 600.0);
         let examined = doc.tree.perf.get(RelativeInvalidations);
         // With `div:has(p.x)` each new `p` inherits the search and is run
-        // through the invalidator once, and so is the sibling before it (the
-        // side effect of `:has(+ …)`): 50 + 49, constant per append, and
-        // nothing walks the list.
-        let want = if css.is_empty() { 0 } else { 99 };
+        // through the invalidator once, and the section once, no longer
+        // `:empty`. The sibling before each `p` is not (#4002): an element
+        // put last parts no two neighbours.
+        let want = if css.is_empty() { 0 } else { 51 };
         assert_eq!(examined, want, "{css:?}");
     }
 }
@@ -243,8 +243,9 @@ fn a_list_built_under_a_first_child_has_examines_a_constant_per_row() {
         row(&mut doc, wrap, "p", "");
     }
     doc.resolve_layout(800.0, 600.0);
-    // Each append: the new row and the side effect on the row before it.
-    assert_eq!(doc.tree.perf.get(RelativeInvalidations), 100);
+    // Each append: the new row. Put last, it parts no two neighbours, so the
+    // row before it is not run (#4002).
+    assert_eq!(doc.tree.perf.get(RelativeInvalidations), 50);
 }
 
 /// A bulk clear takes each old child out of the list before it frees it
@@ -298,9 +299,10 @@ fn a_same_name_swap_moves_no_position() {
     doc.tree.perf.reset();
     doc.replace_node(ps[1], p);
     // The removal of the old row and the insertion of the new one, each
-    // with its side effect on the row before and the row after: six, and
-    // none for the three later rows, whose `:nth-child` index did not move.
-    assert_eq!(doc.tree.perf.get(RelativeInvalidations), 6);
+    // with its side effect on the row before: four. None for the row after,
+    // as no `:has()` holds a `+` it could stand behind (#4002), and none for
+    // the later rows, whose `:nth-child` index did not move.
+    assert_eq!(doc.tree.perf.get(RelativeInvalidations), 4);
     assert_eq!(color(&mut doc, wrap), RED, "the p.x swapped in is second");
 
     // A swap to another name moves a type index: the later rows are looked

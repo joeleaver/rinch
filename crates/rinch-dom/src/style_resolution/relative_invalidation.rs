@@ -17,7 +17,8 @@
 //!
 //! - **attribute, class, id and state changes**, from the frame's snapshots,
 //!   before Stylo's own invalidator (`process_snapshots`), which marks them
-//!   handled: [`RinchDocument::invalidate_relative_for_snapshots`];
+//!   handled, or before the next structural edit if that comes first
+//!   (`relative_pending.rs`);
 //! - **an insertion**, after it, with the search flags the new subtree
 //!   inherits from its parent and previous sibling, and the side effect on
 //!   the siblings it now separates (`:has(+ .a)`):
@@ -44,20 +45,21 @@
 
 use std::cell::RefCell;
 
+use selectors::Element as _;
 use selectors::matching::ElementSelectorFlags;
-use style::dom::TElement;
-use style::invalidation::element::element_wrapper::ElementSnapshot;
-use style::invalidation::element::invalidation_map::{TSStateDependency, TSStateForInvalidation};
+use style::dom::{TElement, TNode};
+use style::invalidation::element::invalidation_map::{
+    AdditionalRelativeSelectorInvalidationMap, TSStateDependency, TSStateForInvalidation,
+};
 use style::invalidation::element::invalidator::{InvalidationResult, SiblingTraversalMap};
 use style::invalidation::element::relative_selector::{
     DomMutationOperation, RelativeSelectorInvalidator,
 };
-use style::values::AtomIdent;
-use style::{Atom, LocalName};
 use stylo_dom::ElementState;
 
+use super::relative_adjacency::{is_anchor, searches_siblings};
 use crate::RinchDocument;
-use crate::node::{DirtyFlags, RawNodeId};
+use crate::node::{DirtyFlags, Node, RawNodeId};
 use crate::stylo_impl::RinchNode;
 
 /// An anchor the invalidator handled: its id, and what it invalidated.
@@ -94,25 +96,48 @@ fn anchor_invalidated(element: RinchNode<'_>, result: &InvalidationResult) {
     });
 }
 
-/// The search-direction flags an element inserted after `prev` into
-/// `parent` takes on: Gecko's `inherit_relative_selector_search_direction`.
-fn inherited_search_direction(
-    parent: Option<RinchNode<'_>>,
-    prev: Option<RinchNode<'_>>,
-) -> ElementSelectorFlags {
-    let mut inherited = ElementSelectorFlags::empty();
-    if let Some(parent) = parent {
-        inherited |= parent.relative_selector_search_direction()
-            & ElementSelectorFlags::RELATIVE_SELECTOR_SEARCH_DIRECTION_ANCESTOR;
-    }
-    if let Some(prev) = prev {
-        inherited |= prev.relative_selector_search_direction()
-            & ElementSelectorFlags::RELATIVE_SELECTOR_SEARCH_DIRECTION_ANCESTOR_SIBLING;
-    }
-    inherited
-}
-
 impl RinchDocument {
+    /// The search-direction flags an element inserted after `prev` into
+    /// `parent` takes on: Gecko's `inherit_relative_selector_search_direction`.
+    fn inherited_search_direction(
+        &self,
+        parent: Option<RinchNode<'_>>,
+        prev: Option<RinchNode<'_>>,
+    ) -> ElementSelectorFlags {
+        let from_parent = parent.map_or(ElementSelectorFlags::empty(), |parent| {
+            parent.relative_selector_search_direction()
+                & ElementSelectorFlags::RELATIVE_SELECTOR_SEARCH_DIRECTION_ANCESTOR
+        });
+        from_parent | prev.map_or(ElementSelectorFlags::empty(), |prev| self.search_past(prev))
+    }
+
+    /// The flags a `:has()` search that went to, or on from, `prev` leaves on
+    /// the element after it. A search among siblings can go down into each
+    /// one it comes to (`:has(+ .b .c)`), and `prev`, being where it started,
+    /// need not say so: only its sibling flag is set. With that one alone, an
+    /// element inserted later inside the new one was on no search path
+    /// (#4002). Where no `:has()` looks below, the sibling flag stays alone,
+    /// so building a row's content costs nothing.
+    fn search_past(&self, prev: RinchNode<'_>) -> ElementSelectorFlags {
+        let flags = prev.relative_selector_search_direction()
+            & ElementSelectorFlags::RELATIVE_SELECTOR_SEARCH_DIRECTION_ANCESTOR_SIBLING;
+        if searches_siblings(prev) && self.any_relative_map(|map| map.needs_ancestors_traversal) {
+            ElementSelectorFlags::RELATIVE_SELECTOR_SEARCH_DIRECTION_ANCESTOR_SIBLING
+        } else {
+            flags
+        }
+    }
+
+    /// Whether `test` holds for the `:has()` map of any stylesheet origin.
+    pub(super) fn any_relative_map(
+        &self,
+        test: impl Fn(&AdditionalRelativeSelectorInvalidationMap) -> bool,
+    ) -> bool {
+        self.stylist
+            .iter_origins()
+            .any(|(data, _)| test(data.relative_invalidation_map_attributes()))
+    }
+
     /// The invalidator for a change of `element`.
     pub(super) fn relative_invalidator<'a, 'b>(
         &'a self,
@@ -136,109 +161,6 @@ impl RinchDocument {
         }
     }
 
-    /// Restyle the anchors whose `:has()` an attribute, class, id or state
-    /// change of a snapshotted element can have flipped. Runs over every
-    /// snapshot before Stylo's own invalidator marks them handled: the
-    /// invalidator reads the snapshots to tell what a nested selector matched
-    /// before (`:has(.a .b)`, `.a` changed).
-    pub(super) fn invalidate_relative_for_snapshots(&mut self, ids: &[RawNodeId]) {
-        for &id in ids {
-            let Some(node) = self.tree.nodes.get(id) else {
-                continue;
-            };
-            if !node.has_snapshot {
-                continue;
-            }
-            let element = RinchNode::new(id, &self.tree);
-            // An element no `:has()` search ever visited cannot reach an
-            // anchor; nor can one whose relative maps are empty (checked by
-            // the invalidator per cascade data).
-            if element.relative_selector_search_direction().is_empty() {
-                continue;
-            }
-            let Some(snapshot) = self.snapshots.get(&element) else {
-                continue;
-            };
-            let changed_state = snapshot
-                .state
-                .map_or(ElementState::empty(), |was| was ^ element.state());
-            let (old_id, classes, attrs) = if snapshot.has_attrs() {
-                let old_id = snapshot.id_changed().then(|| snapshot.id_attr().cloned());
-                let classes = if snapshot.class_changed() {
-                    changed_classes(element, snapshot)
-                } else {
-                    Vec::new()
-                };
-                let (class, id) = (LocalName::from("class"), LocalName::from("id"));
-                let attrs: Vec<_> = snapshot
-                    .changed_attrs
-                    .iter()
-                    .filter(|n| **n != class && **n != id)
-                    .cloned()
-                    .collect();
-                (old_id, classes, attrs)
-            } else {
-                (None, Vec::new(), Vec::new())
-            };
-            let new_id = element.id().cloned();
-            self.relative_invalidator(element, true, SiblingTraversalMap::default())
-                .invalidate_relative_selectors_for_this(
-                    &self.stylist,
-                    |element, scope, data, quirks_mode, collector| {
-                        let map = data.relative_selector_invalidation_map();
-                        if let Some(old_id) = &old_id {
-                            for id in [old_id.as_ref(), new_id.as_ref()].into_iter().flatten() {
-                                for dep in map
-                                    .id_to_selector
-                                    .get(id, quirks_mode)
-                                    .into_iter()
-                                    .flatten()
-                                {
-                                    collector.add_dependency(dep, *element, scope);
-                                }
-                            }
-                        }
-                        for class in &classes {
-                            for dep in map
-                                .class_to_selector
-                                .get(class, quirks_mode)
-                                .into_iter()
-                                .flatten()
-                            {
-                                collector.add_dependency(dep, *element, scope);
-                            }
-                        }
-                        for name in &attrs {
-                            for dep in map
-                                .other_attribute_affecting_selectors
-                                .get(name)
-                                .into_iter()
-                                .flatten()
-                            {
-                                collector.add_dependency(dep, *element, scope);
-                            }
-                        }
-                        if !changed_state.is_empty() {
-                            map.state_affecting_selectors.lookup_with_additional(
-                                *element,
-                                quirks_mode,
-                                None,
-                                &[],
-                                ElementState::empty(),
-                                |dep| {
-                                    if dep.state.intersects(changed_state) {
-                                        collector.add_dependency(&dep.dep, *element, scope);
-                                    }
-                                    true
-                                },
-                            );
-                        }
-                    },
-                );
-        }
-        self.take_relative_anchors();
-    }
-
     /// `child` was just inserted: restyle the anchors whose `:has()` it can
     /// complete, and those its arrival between two siblings can change
     /// (`:has(+ .a)` on the one before it). `at` is its index in its
@@ -249,13 +171,24 @@ impl RinchDocument {
             return;
         }
         let element = RinchNode::new(child, &self.tree);
-        let prev = element.prev_sibling_element_at(at);
-        let inherited = inherited_search_direction(element.traversal_parent(), prev);
+        let (is_anchor, inherited) = {
+            let prev = element.prev_sibling_element_at(at);
+            (
+                is_anchor(element) && searches_siblings(element),
+                self.inherited_search_direction(TElement::traversal_parent(&element), prev),
+            )
+        };
+        // An anchor itself, of a `:has()` that reads its later siblings:
+        // they are others now. A browser styles an inserted element from
+        // scratch; one moved within its parent keeps its style here (#914).
+        if is_anchor {
+            self.mark_restyle(child, true);
+        }
         if inherited.is_empty() {
             return;
         }
-        let next = element.next_sibling_element_at(at);
-        self.sibling_side_effects(element, prev, next);
+        self.sibling_side_effects(child, at);
+        let element = RinchNode::new(child, &self.tree);
         self.relative_invalidator(element, false, SiblingTraversalMap::default())
             .invalidate_relative_selectors_for_dom_mutation(
                 true,
@@ -264,6 +197,7 @@ impl RinchDocument {
                 DomMutationOperation::Insert,
             );
         self.take_relative_anchors();
+        self.restyle_anchors_before_subtree(child, at);
     }
 
     /// `child` is about to leave its parent: restyle the anchors whose
@@ -278,15 +212,20 @@ impl RinchDocument {
         if !self.tree.nodes.get(child).is_some_and(|n| n.is_element()) {
             return;
         }
+        self.note_relative_pending();
         let element = RinchNode::new(child, &self.tree);
         // In the tree, it was on no `:has()` search path: removing it can
         // flip none.
         if element.relative_selector_search_direction().is_empty() {
             return;
         }
+        self.sibling_side_effects(child, at);
+        let element = RinchNode::new(child, &self.tree);
         let prev = element.prev_sibling_element_at(at);
         let next = element.next_sibling_element_at(at);
-        self.sibling_side_effects(element, prev, next);
+        if let (Some(prev), Some(next)) = (prev, next) {
+            self.search_goes_on(prev, next);
+        }
         self.relative_invalidator(
             element,
             false,
@@ -299,34 +238,99 @@ impl RinchDocument {
             DomMutationOperation::Remove,
         );
         self.take_relative_anchors();
+        self.restyle_anchors_before_subtree(child, at);
     }
 
-    /// The side effect of `element` arriving between, or leaving from
-    /// between, `prev` and `next`: a `:has(+ …)` chain through them changed.
-    fn sibling_side_effects<'a>(
-        &'a self,
-        element: RinchNode<'a>,
-        prev: Option<RinchNode<'a>>,
-        next: Option<RinchNode<'a>>,
-    ) {
-        for (sibling, operation) in [
-            (prev, DomMutationOperation::SideEffectPrevSibling),
-            (next, DomMutationOperation::SideEffectNextSibling),
-        ] {
-            let Some(sibling) = sibling else {
-                continue;
-            };
-            self.relative_invalidator(
-                sibling,
-                false,
-                SiblingTraversalMap::new(element, prev, next),
-            )
-            .invalidate_relative_selectors_for_dom_mutation(
-                false,
-                &self.stylist,
-                ElementSelectorFlags::empty(),
-                operation,
-            );
+    /// The side effect of `child`, at `at` in its parent's list, arriving
+    /// between or leaving from between two siblings: a `:has(+ …)` chain
+    /// through them changed. Each is run with the other as its neighbour,
+    /// though `child` stands between them in the list now.
+    fn sibling_side_effects(&mut self, child: RawNodeId, at: usize) {
+        let element = RinchNode::new(child, &self.tree);
+        let (Some(prev), Some(next)) = (
+            element.prev_sibling_element_at(at),
+            element.next_sibling_element_at(at),
+        ) else {
+            return;
+        };
+        // Their own indices, found from `at`: a search of the list for each
+        // would make every change cost the list's length.
+        let parent = element.node().parent.expect("in a child list");
+        let list = &self.tree.nodes[parent].children;
+        let before = |id| (0..at).rev().find(|&i| list[i] == id);
+        let after = |id| (at + 1..list.len()).find(|&i| list[i] == id);
+        let before_prev = before(prev.id).and_then(|i| prev.prev_sibling_element_at(i));
+        let after_next = after(next.id).and_then(|i| next.next_sibling_element_at(i));
+        self.relative_invalidator(
+            prev,
+            false,
+            SiblingTraversalMap::new(prev, before_prev, Some(next)),
+        )
+        .invalidate_relative_selectors_for_dom_mutation(
+            false,
+            &self.stylist,
+            ElementSelectorFlags::empty(),
+            DomMutationOperation::SideEffectPrevSibling,
+        );
+        let anchors = self.relative_adjacency(prev, next, after_next);
+        self.take_relative_anchors();
+        self.restyle_anchors(parent, &anchors);
+    }
+
+    /// `child`, at `at` in its parent's list, arrived or is leaving with its
+    /// subtree, and an element in it can be the end of an anchor's
+    /// `:has(+ .b .c)`. Stylo takes that anchor up from the subtree's top,
+    /// but not when the top matches the same compound (`.b.c` around a `.c`):
+    /// it folds the two into the top's, which looks only above it (#4002).
+    fn restyle_anchors_before_subtree(&mut self, child: RawNodeId, at: usize) {
+        let element = RinchNode::new(child, &self.tree);
+        let Some(prev) = element
+            .prev_sibling_element_at(at)
+            .filter(|p| searches_siblings(*p))
+        else {
+            return;
+        };
+        let anchors = self.anchors_before_subtree(prev, element);
+        if let Some(parent) = element.node().parent {
+            self.restyle_anchors(parent, &anchors);
+        }
+    }
+
+    /// Restyle `anchors`, children of `parent`, and what a rule reaches from
+    /// them.
+    fn restyle_anchors(&mut self, parent: RawNodeId, anchors: &[RawNodeId]) {
+        for &anchor in anchors {
+            self.mark_restyle(anchor, true);
+            let later = self.tree.nodes[parent]
+                .selector_flags
+                .borrow()
+                .contains(ElementSelectorFlags::HAS_SLOW_SELECTOR_LATER_SIBLINGS);
+            if later {
+                self.mark_later_siblings(anchor, true);
+            }
+        }
+    }
+
+    /// The element between `prev` and `next` is leaving: a `:has()` search
+    /// that stopped at it (`+`, or a match) would go on to `next` now, so
+    /// `next` carries the flags such a search leaves, as an inserted element
+    /// does. Without them a second change in the same frame, `next` leaving
+    /// too, was taken for one no search could see.
+    fn search_goes_on(&self, prev: RinchNode<'_>, next: RinchNode<'_>) {
+        if !searches_siblings(prev) {
+            return;
+        }
+        let flags = self.search_past(prev);
+        if next.relative_selector_search_direction().contains(flags) {
+            return;
+        }
+        next.apply_selector_flags(flags);
+        if flags.contains(ElementSelectorFlags::RELATIVE_SELECTOR_SEARCH_DIRECTION_ANCESTOR) {
+            for node in next.as_node().dom_descendants() {
+                if let Some(e) = node.as_element() {
+                    e.apply_selector_flags(flags);
+                }
+            }
         }
     }
 
@@ -385,12 +389,7 @@ impl RinchDocument {
             let Some(node) = self.tree.nodes.get(anchor.id) else {
                 continue;
             };
-            let hidden = node
-                .stylo_element_data
-                .borrow()
-                .as_ref()
-                .is_some_and(|d| d.styles.is_display_none());
-            if hidden {
+            if is_hidden(node) {
                 self.mark_restyle(anchor.id, true);
             } else if anchor.self_or_descendants {
                 self.tree.invalidation.style_roots.push(anchor.id);
@@ -404,21 +403,54 @@ impl RinchDocument {
                 self.tree.invalidation.style_roots.push(p);
                 self.tree.invalidation.styles_dirty = true;
             }
+            self.restyle_hidden_reached_from(anchor.id);
+        }
+    }
+
+    /// A rule that goes on from the anchor `id` (`body:has(.a) .b`) can reach
+    /// an element under a `display: none` one, below the anchor or its later
+    /// siblings. Stylo's invalidator does not enter those, and rinch keeps
+    /// them styled, so each is restyled whole (#4002).
+    fn restyle_hidden_reached_from(&mut self, id: RawNodeId) {
+        let nodes = &self.tree.nodes;
+        let node = &nodes[id];
+        if !node
+            .selector_flags
+            .borrow()
+            .contains(ElementSelectorFlags::ANCHORS_RELATIVE_SELECTOR_NON_SUBJECT)
+        {
+            return;
+        }
+        let mut stack = node.children.to_vec();
+        if let Some(parent) = node.parent.and_then(|p| nodes.get(p))
+            && parent
+                .selector_flags
+                .borrow()
+                .contains(ElementSelectorFlags::HAS_SLOW_SELECTOR_LATER_SIBLINGS)
+        {
+            stack.extend(parent.children.iter().rev().take_while(|&&c| c != id));
+        }
+        let mut hidden = Vec::new();
+        while let Some(id) = stack.pop() {
+            let Some(node) = nodes.get(id).filter(|n| n.is_element()) else {
+                continue;
+            };
+            if is_hidden(node) {
+                hidden.push(id);
+            } else {
+                stack.extend(node.children.iter().copied());
+            }
+        }
+        for id in hidden {
+            self.mark_restyle(id, true);
         }
     }
 }
 
-/// The classes in exactly one of `element`'s current class list and the one
-/// its snapshot holds.
-pub(super) fn changed_classes(
-    element: RinchNode<'_>,
-    snapshot: &style::selector_parser::ServoElementSnapshot,
-) -> Vec<Atom> {
-    let mut old: Vec<Atom> = Vec::new();
-    snapshot.each_class(|c: &AtomIdent| old.push(c.0.clone()));
-    let mut new: Vec<Atom> = Vec::new();
-    element.each_class(|c| new.push(c.0.clone()));
-    let mut changed: Vec<Atom> = old.iter().filter(|c| !new.contains(c)).cloned().collect();
-    changed.extend(new.iter().filter(|c| !old.contains(c)).cloned());
-    changed
+/// Whether `node` was last styled `display: none`.
+fn is_hidden(node: &Node) -> bool {
+    node.stylo_element_data
+        .borrow()
+        .as_ref()
+        .is_some_and(|d| d.styles.is_display_none())
 }

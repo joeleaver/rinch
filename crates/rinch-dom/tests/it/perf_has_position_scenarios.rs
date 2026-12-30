@@ -47,8 +47,9 @@ fn frame(doc: &mut RinchDocument) -> FrameStats {
 }
 
 /// A row appended under `:first-child`: no row's first-ness moved, so the
-/// hook runs nothing. The two runs are the insertion's own (the new row,
-/// and the side effect on the row before it).
+/// hook runs nothing. The one run is the insertion's own, the new row. The
+/// row before it is not run too (#4002): put last, the new row parts no two
+/// neighbours a `:has()` could have read across.
 #[test]
 fn a_row_appended_under_a_first_child_has() {
     let (mut doc, list, _) = list(".list:has(> .row:first-child.hot)");
@@ -61,7 +62,7 @@ fn a_row_appended_under_a_first_child_has() {
             (StyleResolves, 2),
             (ElementsCascaded, 3),
             (StyleNodesVisited, 3),
-            (RelativeInvalidations, 2),
+            (RelativeInvalidations, 1),
             (TaffyStyleSyncs, 3),
             (TaffyStyleChanges, 1),
             (IfcMeasureInvalidations, 1),
@@ -92,7 +93,7 @@ fn a_row_prepended_under_a_first_child_has() {
             (StyleResolves, 2),
             (ElementsCascaded, 3),
             (StyleNodesVisited, 3),
-            (RelativeInvalidations, 4),
+            (RelativeInvalidations, 3),
             (TaffyStyleSyncs, 3),
             (TaffyStyleChanges, 1),
             (IfcMeasureInvalidations, 1),
@@ -120,7 +121,7 @@ fn the_first_row_removed_under_a_first_child_has() {
             (StyleResolves, 1),
             (ElementsCascaded, 3),
             (StyleNodesVisited, 3),
-            (RelativeInvalidations, 4),
+            (RelativeInvalidations, 3),
             (TaffyStyleSyncs, 3),
             (IfcMeasureInvalidations, 1),
             (LayoutResolves, 1),
@@ -147,7 +148,7 @@ fn a_row_appended_under_a_last_child_has() {
             (StyleResolves, 2),
             (ElementsCascaded, 3),
             (StyleNodesVisited, 3),
-            (RelativeInvalidations, 4),
+            (RelativeInvalidations, 3),
             (TaffyStyleSyncs, 3),
             (TaffyStyleChanges, 1),
             (IfcMeasureInvalidations, 1),
@@ -175,7 +176,7 @@ fn a_row_appended_under_an_nth_child_has() {
             (StyleResolves, 2),
             (ElementsCascaded, 2),
             (StyleNodesVisited, 2),
-            (RelativeInvalidations, 2),
+            (RelativeInvalidations, 1),
             (TaffyStyleSyncs, 2),
             (TaffyStyleChanges, 1),
             (IfcMeasureInvalidations, 1),
@@ -206,7 +207,7 @@ fn a_row_prepended_under_an_nth_last_child_has() {
             (StyleResolves, 2),
             (ElementsCascaded, 102),
             (StyleNodesVisited, 102),
-            (RelativeInvalidations, 2),
+            (RelativeInvalidations, 1),
             (TaffyStyleSyncs, 102),
             (TaffyStyleChanges, 1),
             (IfcMeasureInvalidations, 1),
@@ -307,7 +308,7 @@ fn a_row_appended_under_an_nth_of_has_beside_a_plain_nth_last_child() {
             (StyleResolves, 2),
             (ElementsCascaded, 102),
             (StyleNodesVisited, 102),
-            (RelativeInvalidations, 2),
+            (RelativeInvalidations, 1),
             (TaffyStyleSyncs, 102),
             (TaffyStyleChanges, 1),
             (IfcMeasureInvalidations, 1),
@@ -336,7 +337,7 @@ fn a_row_appended_under_an_nth_last_of_has() {
             (StyleResolves, 2),
             (ElementsCascaded, 102),
             (StyleNodesVisited, 102),
-            (RelativeInvalidations, 202),
+            (RelativeInvalidations, 201),
             (TaffyStyleSyncs, 102),
             (TaffyStyleChanges, 1),
             (IfcMeasureInvalidations, 1),

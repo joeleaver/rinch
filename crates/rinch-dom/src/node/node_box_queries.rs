@@ -245,23 +245,26 @@ impl Node {
     /// `clamp_scroll_offsets` — because a finder that picked a contents element
     /// wrote a `scroll_offset` onto a box-less node: nothing painted moved, but
     /// `compute_absolute_position` moved its children by the scroll.
+    ///
+    /// Nor does a non-atomic `display: inline` element scroll, as it does
+    /// not clip ([`Self::clips_overflow`]): `overflow` does not apply to an
+    /// inline box. A `<span>` with `overflow: auto` around a block kept a
+    /// walk of that block as if it were its scroller, and the real scroller
+    /// above it was never told the block had grown (#4001).
     pub fn scrolls_y(&self) -> bool {
-        use crate::computed_style::{DisplayValue, OverflowValue};
-        self.computed_style.display != DisplayValue::Contents
-            && matches!(
-                self.computed_style.overflow_y,
-                OverflowValue::Auto | OverflowValue::Scroll
-            )
+        self.has_scrollable_box() && scrolls(self.computed_style.overflow_y)
     }
 
     /// [`Self::scrolls_y`] on the horizontal axis.
     pub fn scrolls_x(&self) -> bool {
-        use crate::computed_style::{DisplayValue, OverflowValue};
-        self.computed_style.display != DisplayValue::Contents
-            && matches!(
-                self.computed_style.overflow_x,
-                OverflowValue::Auto | OverflowValue::Scroll
-            )
+        self.has_scrollable_box() && scrolls(self.computed_style.overflow_x)
+    }
+
+    /// Whether `overflow` applies to this element: it generates a box, and
+    /// not a non-atomic inline one.
+    fn has_scrollable_box(&self) -> bool {
+        self.computed_style.display != crate::computed_style::DisplayValue::Contents
+            && !(self.is_element() && self.display_mode == DisplayMode::Inline)
     }
 
     /// Whether this box clips content that overflows it.
@@ -500,4 +503,10 @@ impl Node {
                 | crate::computed_style::PositionValue::Fixed
         ) || self.outside_marker.is_some()
     }
+}
+
+/// Whether an `overflow` value gives its axis a scrollbar where needed.
+fn scrolls(overflow: crate::computed_style::OverflowValue) -> bool {
+    use crate::computed_style::OverflowValue;
+    matches!(overflow, OverflowValue::Auto | OverflowValue::Scroll)
 }

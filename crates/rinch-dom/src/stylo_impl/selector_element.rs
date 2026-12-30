@@ -337,10 +337,19 @@ impl<'a> Element for RinchNode<'a> {
         false
     }
 
-    fn add_element_unique_hashes(&self, filter: &mut selectors::bloom::BloomFilter) -> bool {
-        use selectors::bloom::BLOOM_HASH_MASK;
-        use style::bloom::each_relevant_element_hash;
-        each_relevant_element_hash(*self, |hash| filter.insert_hash(hash & BLOOM_HASH_MASK));
-        true
+    /// No hashes, so Stylo keeps no filter of an element's descendants to
+    /// reject a `:has()` with ([`RelativeSelectorFilterMap`]; nothing else
+    /// asks). A `:has()` rejected that way was never searched for, so the
+    /// elements it would have visited carry no search flags
+    /// (`RELATIVE_SELECTOR_SEARCH_DIRECTION_*`), and what is inserted or
+    /// changed there later finds no way back to the anchor: with
+    /// `.card:has(.icon)` and `.card:has(.badge)` in a sheet, a card kept
+    /// looking as if it had no badge when one was added past its icon
+    /// (#4002). The filter would save little here: its life is one element's
+    /// matching, and building it walks the same subtree a search does.
+    ///
+    /// [`RelativeSelectorFilterMap`]: selectors::relative_selector::filter::RelativeSelectorFilterMap
+    fn add_element_unique_hashes(&self, _filter: &mut selectors::bloom::BloomFilter) -> bool {
+        false
     }
 }

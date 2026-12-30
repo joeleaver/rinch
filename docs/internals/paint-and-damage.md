@@ -910,7 +910,12 @@ that moves carries what is below it unchanged) and its own contribution.
 The records and the entries are stored by the node's slab slot
 (`deep_slots.rs`: a dense list and a slot-to-index table, the whole id
 compared on lookup), not hashed, since a check looks up a few per box
-pushed. **A record lives as long as its box is where the walk met it**
+pushed. A box has one record, of the
+nearest scroller above it, so whatever keeps a walk must be a scroller to
+layout too: a split `<span>` with `overflow: auto` counted as one, took the
+records of the block in it, and the real scroller above never heard that
+block had grown. `Node::scrolls_x`/`scrolls_y` answer false for a
+non-atomic inline element, as `clip_axes` does (#4001). **A record lives as long as its box is where the walk met it**
 (review of ec70c112c, where 200 rows appended, read and removed left 400
 records, and 50 scrollers left their walks): a subtree taken out of the
 tree drops the records of its boxes, and the walks of the scroll containers
