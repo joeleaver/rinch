@@ -1198,7 +1198,8 @@ is blurred, with the document free, and then the node goes. So:
   inside the part that goes is stopped the fourth time: that part is held
   `inert` for the last blur, so the focus cannot return to it;
 - a verb the browser refuses (an `insert_before` whose reference is not a child
-  of the parent, a node appended into itself) moves nothing and keeps the
+  of the parent, a node appended into itself), or an insertion that changes
+  nothing (a node put where it already is), moves nothing and keeps the
   focus;
 - **a node moved inside the document keeps the focus** where the browser has
   `Node.moveBefore` (Chrome 133 and later; check your other target browsers),

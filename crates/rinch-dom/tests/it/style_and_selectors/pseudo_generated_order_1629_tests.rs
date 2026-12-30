@@ -240,10 +240,10 @@ fn insert_before_the_before_box_goes_after_it() {
     assert_eq!(flat(&d, p), "PREFIX alpha beta");
 }
 
-/// A reference that is not a child of the element is an append: before the
-/// `::after`.
+/// A reference that is not a child of the element changes nothing, as the
+/// browser's `insertBefore` does (#4000; it appended before the `::after`).
 #[test]
-fn insert_before_a_stranger_goes_before_the_after_box() {
+fn insert_before_a_stranger_inserts_nothing() {
     let (mut d, p) = doc("a");
     let t = text(&mut d, "alpha");
     d.append_child(p, t);
@@ -252,8 +252,9 @@ fn insert_before_a_stranger_goes_before_the_after_box() {
     d.insert_before(p, b, stranger);
     let mut n = 0.0;
     relayout(&mut d, &mut n);
-    assert_eq!(shape(&d, p), "..A");
-    assert_eq!(flat(&d, p), "alpha beta SUFFIX");
+    assert_eq!(shape(&d, p), ".A");
+    assert_eq!(flat(&d, p), "alpha SUFFIX");
+    assert_eq!(d.parent_node(b), None);
 }
 
 /// A reference that is the `::after` box: before it, as it always was (the

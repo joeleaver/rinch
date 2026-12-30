@@ -50,7 +50,11 @@ pub trait DomTree {
     /// it has.
     fn remove_child(&mut self, parent: NodeId, child: NodeId);
 
-    /// Insert a child before a reference node.
+    /// Insert a child before a reference node, moving it from wherever it is.
+    ///
+    /// Changes nothing when `reference` is not a child of `parent` (the
+    /// browser's `insertBefore` throws), when `child` is `reference`, and when
+    /// `child` already sits right before it (#4000).
     fn insert_before(&mut self, parent: NodeId, child: NodeId, reference: NodeId);
 
     /// Replace a node with another node.
@@ -255,7 +259,13 @@ pub trait DomTree {
         false
     }
 
-    /// Insert a child at a specific index.
+    /// Insert a child at a specific index, moving it from wherever it is.
+    ///
+    /// `index` is where the child **ends up** in
+    /// [`get_children`](Self::get_children)`(parent)`, also when it is already
+    /// a child of `parent`: with `[a, b, c]`, `insert_child(p, a, 1)` gives
+    /// `[b, a, c]`. An index past the end appends. A child already at that
+    /// place is left alone (#4000).
     fn insert_child(&mut self, parent: NodeId, child: NodeId, index: usize);
 
     /// Get the parent of a node.

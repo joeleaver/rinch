@@ -1,10 +1,50 @@
-//! Attaching a Taffy child at a position, for the `DomTree` mutations that place one.
+//! For the `DomTree` mutations that place a child at a position: which calls
+//! change nothing, and attaching the Taffy child.
 
 use crate::node::RawNodeId;
 
 use super::RinchDocument;
 
 impl RinchDocument {
+    /// Whether `insert_before(p, c, r)` leaves the tree as it is (#4000): `r`
+    /// is no child of `p` (the browser's `insertBefore` throws), is `c`
+    /// itself, or has `c` right before it already. `c` goes after a `::before`
+    /// box, so asked before that box it may be in place too (#1629).
+    pub(crate) fn insert_before_changes_nothing(
+        &self,
+        p: RawNodeId,
+        c: RawNodeId,
+        r: RawNodeId,
+    ) -> bool {
+        let children = &self.tree.nodes[p].children;
+        let Some(at) = children.iter().position(|&x| x == r) else {
+            return true;
+        };
+        let lo = self.own_children_range(p).0;
+        c == r || (at > 0 && children[at - 1] == c) || (at < lo && children.get(lo) == Some(&c))
+    }
+
+    /// Whether `c` is already where `insert_child(p, c, index)` puts it
+    /// (#4000): a child of `p` ends up at `index`, or last past the end, kept
+    /// between the generated boxes (#1629).
+    pub(crate) fn insert_child_changes_nothing(
+        &self,
+        p: RawNodeId,
+        c: RawNodeId,
+        index: usize,
+    ) -> bool {
+        if self.tree.nodes[c].parent != Some(p) {
+            return false;
+        }
+        let children = &self.tree.nodes[p].children;
+        let mut at = index.min(children.len().saturating_sub(1));
+        if !self.tree.nodes[c].is_pseudo_element {
+            let (lo, hi) = self.own_children_range(p);
+            at = at.clamp(lo, hi.saturating_sub(1).max(lo));
+        }
+        children.get(at) == Some(&c)
+    }
+
     /// Attach `child_taffy` at `index` in `parent_taffy`'s Taffy child list,
     /// **reporting** a structural failure instead of swallowing it (#477).
     ///

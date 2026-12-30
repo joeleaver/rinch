@@ -48,9 +48,10 @@ fn every_way_out_of_its_parent_forgets_the_press() {
     let ways: &[(&str, Change)] = &[
         ("append_child", |p| p.doc.append_child(p.list, p.row)),
         ("insert_before", |p| {
-            p.doc.insert_before(p.list, p.row, p.other)
+            p.doc.append_child(p.list, p.fresh);
+            p.doc.insert_before(p.list, p.row, p.fresh)
         }),
-        ("insert_child", |p| p.doc.insert_child(p.list, p.row, 0)),
+        ("insert_child", |p| p.doc.insert_child(p.list, p.row, 1)),
         ("remove_child", |p| p.doc.remove_child(p.list, p.row)),
         ("remove_node", |p| p.doc.remove_node(p.row)),
         ("replace_node, replaced", |p| {
@@ -76,6 +77,13 @@ fn a_change_around_or_inside_it_keeps_the_press() {
         ("its text", |p| p.doc.set_text_content(p.label, "x")),
         ("its markup", |p| p.doc.set_inner_html(p.label, "<b>x</b>")),
         ("a sibling of its row", |p| p.doc.remove_node(p.other)),
+        // Neither takes the row out (#4000).
+        ("insert_before where it is", |p| {
+            p.doc.insert_before(p.list, p.row, p.other)
+        }),
+        ("insert_child where it is", |p| {
+            p.doc.insert_child(p.list, p.row, 0)
+        }),
         ("a new sibling", |p| {
             p.doc.insert_before(p.list, p.fresh, p.row)
         }),

@@ -84,6 +84,9 @@ mod html_integer;
 
 /// Declaration-level arithmetic on an inline `style` attribute (issue #647).
 mod inline_style;
+/// The insertion edge cases every backend's tests run (#4000).
+#[cfg(any(test, feature = "test-util"))]
+pub mod insert_check;
 mod late_child;
 /// A `<textarea>`'s floor and cap in lines of its own text (#3264).
 pub mod line_bounds;
