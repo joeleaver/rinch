@@ -843,12 +843,12 @@ fn an_old_late_fill_does_not_land_on_a_newer_word() {
     let at = field_point(&mut p.app, id, 10, 12);
     press(&mut p.app, at, MouseButton::Right);
     let t = p.app.text_spell.as_mut().unwrap();
-    assert_eq!(t.word, "wrld");
+    assert_eq!(t.spelling.word, "wrld");
     let new = t.request;
     assert!(new > old);
     // Make the newer word's answer the one still awaited.
-    t.pending = true;
-    t.suggestions.clear();
+    t.spelling.suggestions_pending = true;
+    t.spelling.suggestions.clear();
 
     p.app.text_spell_arrived(old, vec!["stale".into()]);
     let s = p.app.text_edit_state().unwrap().spelling.unwrap();

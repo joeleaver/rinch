@@ -29,6 +29,9 @@ pub(super) fn on_copy(event: &web_sys::ClipboardEvent) {
     {
         let _ = dt.set_data("text/html", &html);
         let _ = dt.set_data("text/plain", &text);
+        // What a paste that is no `paste` event (the menu over a misspelled
+        // word) matches the clipboard's text with, to paste the html too.
+        crate::event_delegation::clipboard::fill_clipboard_buffers(Some(text), Some(html));
     }
 }
 
@@ -67,6 +70,9 @@ pub(super) fn on_cut(event: &web_sys::ClipboardEvent) {
     {
         let _ = dt.set_data("text/html", &html);
         let _ = dt.set_data("text/plain", &text);
+        // What a paste that is no `paste` event (the menu over a misspelled
+        // word) matches the clipboard's text with, to paste the html too.
+        crate::event_delegation::clipboard::fill_clipboard_buffers(Some(text), Some(html));
         if handle.command("deleteSelection") {
             refresh_caret();
         }

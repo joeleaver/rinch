@@ -15,6 +15,7 @@ use crate::page_frame::page_test;
 use rinch::spellcheck::{HunspellChecker, SpellcheckConfig, configure};
 use rinch_core::dom::RenderScope;
 use rinch_core::element::ThemeProviderProps;
+use rinch_editor_core::serialize::node_to_html;
 use rinch_web::{EditorHandle, RootHandle, create_editor};
 use wasm_bindgen::JsCast;
 use wasm_bindgen_test::console_log;
@@ -311,4 +312,231 @@ async fn a_long_document_is_checked_in_slices() {
         stats.total_us / u64::from(stats.slices.max(1))
     );
     assert!(stats.slices > 10, "{stats:?}");
+}
+
+impl Fx {
+    /// A right press on character `ch` of the first element matching
+    /// `selector`, and the browser's `contextmenu` for it. Answers whether
+    /// the browser's own menu was kept closed.
+    fn right_press(&self, selector: &str, ch: u32) -> bool {
+        let el = self.editor().query_selector(selector).unwrap().unwrap();
+        let mut text: web_sys::Node = el.into();
+        while let Some(first) = text.first_child() {
+            text = first;
+        }
+        let range = document().create_range().unwrap();
+        range.set_start(&text, ch).unwrap();
+        range.set_end(&text, ch + 1).unwrap();
+        let r = range.get_bounding_client_rect();
+        let (x, y) = (r.left() + r.width() * 0.3, r.top() + r.height() / 2.0);
+        mouse_at("mousedown", x, y, 2);
+        mouse_at("mouseup", x, y, 2);
+        mouse_at("contextmenu", x, y, 2)
+    }
+
+    /// The document as html, without the marks' spans.
+    fn html(&self) -> String {
+        node_to_html(&self.handle.doc())
+    }
+
+    fn undo(&self) {
+        assert!(self.handle.command("undo"));
+    }
+}
+
+/// A mouse event of `button` on what is at the point; answers whether its
+/// default was prevented.
+fn mouse_at(name: &str, x: f64, y: f64, button: i16) -> bool {
+    let init = web_sys::MouseEventInit::new();
+    init.set_bubbles(true);
+    init.set_cancelable(true);
+    init.set_client_x(x as i32);
+    init.set_client_y(y as i32);
+    init.set_detail(1);
+    init.set_button(button);
+    let ev = web_sys::MouseEvent::new_with_mouse_event_init_dict(name, &init).unwrap();
+    let target = document().element_from_point(x as f32, y as f32).unwrap();
+    !target.dispatch_event(&ev).unwrap()
+}
+
+/// A key on whatever has the focus.
+fn key(name: &str) {
+    let init = web_sys::KeyboardEventInit::new();
+    init.set_bubbles(true);
+    init.set_cancelable(true);
+    init.set_key(name);
+    let ev = web_sys::KeyboardEvent::new_with_keyboard_event_init_dict("keydown", &init).unwrap();
+    let on = document().active_element().unwrap();
+    assert!(
+        !on.dispatch_event(&ev).unwrap(),
+        "{name} was not the menu's"
+    );
+}
+
+/// The rows of the open menu, in order; empty when none is open.
+fn menu_rows() -> Vec<web_sys::Element> {
+    let rows = document()
+        .query_selector_all(".rinch-tcm-panel .rinch-tcm-item")
+        .unwrap();
+    (0..rows.length())
+        .map(|i| rows.item(i).unwrap().unchecked_into::<web_sys::Element>())
+        .filter(|row| style_of(row, "display") != "none")
+        .collect()
+}
+
+fn menu_labels() -> Vec<String> {
+    menu_rows()
+        .iter()
+        .map(|row| {
+            let label = row.query_selector(".rinch-tcm-label").unwrap().unwrap();
+            label.text_content().unwrap()
+        })
+        .collect()
+}
+
+/// Press the menu's row called `label`.
+fn choose(label: &str) {
+    let at = menu_labels().iter().position(|l| l == label);
+    let row = &menu_rows()[at.unwrap_or_else(|| panic!("no row {label:?}"))];
+    let r = row.get_bounding_client_rect();
+    let (x, y) = (r.left() + 12.0, r.top() + r.height() / 2.0);
+    assert!(mouse_at("mousedown", x, y, 0), "the press is the menu's");
+    mouse_at("mouseup", x, y, 0);
+    assert!(menu_rows().is_empty(), "the menu closed");
+}
+
+/// #3068: a checker that becomes ready checks every editor the user had
+/// touched while there was none, in whichever root, and no other. The editors
+/// were made while there was one, so each has the spellchecker and only the
+/// touch came too early.
+#[page_test]
+async fn a_checker_that_becomes_ready_checks_every_touched_editor() {
+    configure(with_dictionaries());
+    let (a, b) = (mount("<p>helo wrld</p>", None), mount("<p>a cta</p>", None));
+    let untouched = mount("<p>the helo</p>", None);
+    let gone = mount("<p>helo</p>", None);
+
+    configure(SpellcheckConfig::new().debounce_ms(0));
+    a.press();
+    b.press();
+    gone.press();
+    gone._root.unmount();
+    drop(gone);
+    sleep(50).await;
+    assert!(a.marked().is_empty() && b.marked().is_empty());
+
+    configure(with_dictionaries());
+    assert_eq!(a.marked_when(&["helo", "wrld"]).await, ["helo", "wrld"]);
+    assert_eq!(b.marked_when(&["cta"]).await, ["cta"]);
+
+    // Another language in its place: both are checked again, by it.
+    let other = HunspellChecker::from_bytes("xx_TEST", AFF, b"2\nhelo\ncta\n").unwrap();
+    configure(SpellcheckConfig::new().checker(other).debounce_ms(0));
+    assert_eq!(a.marked_when(&["wrld"]).await, ["wrld"]);
+    assert_eq!(b.marked_when(&["a"]).await, ["a"]);
+    assert!(untouched.marked().is_empty(), "nobody touched it");
+}
+
+/// #3067: a right press on a marked word selects it and opens rinch's menu,
+/// the desktop's, in place of the browser's. A suggestion is one undo step,
+/// keeps the word's marks and reaches a collaborator; "Add to dictionary"
+/// clears the word everywhere; elsewhere, and under an app's own menu, the
+/// press is what it was.
+#[page_test]
+async fn a_right_press_on_a_misspelled_word_offers_its_corrections() {
+    const EDIT: [&str; 4] = ["Cut", "Copy", "Paste", "Select all"];
+    configure(with_dictionaries());
+    let fx = mount("<p>the <strong>helo</strong> wrld</p>", None);
+    let other = mount("<p>a helo</p>", None);
+    // A collaborator, its deltas delivered after each edit as a transport does.
+    #[cfg(feature = "collaboration")]
+    let peer_html = {
+        let peer = create_editor();
+        let sent = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let outbox = sent.clone();
+        let snapshot = fx
+            .handle
+            .start_collaboration_host(move |delta| outbox.borrow_mut().push(delta))
+            .unwrap();
+        peer.start_collaboration_guest(&snapshot, |_| {}).unwrap();
+        move || {
+            for delta in sent.take() {
+                peer.collab_receive(&delta);
+            }
+            node_to_html(&peer.doc())
+        }
+    };
+    other.press();
+    fx.press();
+    assert_eq!(fx.marked_when(&["helo", "wrld"]).await, ["helo", "wrld"]);
+    assert_eq!(other.marked_when(&["helo"]).await, ["helo"]);
+    let before = fx.html();
+
+    // A correct word keeps the browser's menu.
+    assert!(!fx.right_press("p", 1));
+    assert!(menu_rows().is_empty());
+
+    assert!(fx.right_press("strong", 2), "the browser's menu showed too");
+    let labels = menu_labels();
+    let (offered, rest) = labels.split_at(labels.len() - 5);
+    assert_eq!(offered[0], "hello");
+    assert_eq!(rest[0], "Add to dictionary");
+    assert_eq!(rest[1..], EDIT);
+    assert_eq!(fx.handle.selected_misspelling().unwrap().word, "helo");
+    let panel = document().query_selector(".rinch-tcm-panel").unwrap();
+    assert!(panel.unwrap().get_bounding_client_rect().width() >= 200.0);
+
+    choose("hello");
+    assert_eq!(fx.html(), before.replace("helo", "hello"), "its marks kept");
+    #[cfg(feature = "collaboration")]
+    assert_eq!(peer_html(), fx.html(), "the collaborator has it");
+    assert_eq!(fx.marked(), ["wrld"]);
+    fx.undo();
+    assert_eq!(fx.html(), before, "one undo step");
+    #[cfg(feature = "collaboration")]
+    assert_eq!(peer_html(), before);
+    assert_eq!(fx.marked_when(&["helo", "wrld"]).await, ["helo", "wrld"]);
+
+    // By the keyboard: Escape leaves the word alone, Enter runs the row.
+    assert!(fx.right_press("strong", 2));
+    key("Escape");
+    assert!(menu_rows().is_empty());
+    assert_eq!(fx.html(), before);
+    assert!(fx.right_press("strong", 2));
+    key("ArrowDown");
+    key("Enter");
+    assert_eq!(fx.html(), before.replace("helo", "hello"));
+    fx.undo();
+    assert_eq!(fx.marked_when(&["helo", "wrld"]).await, ["helo", "wrld"]);
+
+    // A press outside closes it and is no press on the page.
+    assert!(fx.right_press("strong", 2));
+    let caret = other.handle.selection();
+    let at = other.editor().get_bounding_client_rect();
+    assert!(mouse_at("mousedown", at.right() - 20.0, at.top() + 5.0, 0));
+    assert!(menu_rows().is_empty());
+    assert_eq!(
+        other.handle.selection(),
+        caret,
+        "the press reached the page"
+    );
+
+    assert!(fx.right_press("strong", 2));
+    choose("Add to dictionary");
+    assert_eq!(fx.marked(), ["wrld"]);
+    assert!(other.marked().is_empty(), "in every editor, in every root");
+    assert_eq!(fx.html(), before);
+
+    // An app's own menu wins, as on the desktop.
+    let ran = std::rc::Rc::new(std::cell::Cell::new(false));
+    let seen = ran.clone();
+    let id = rinch_core::events::register_handler(std::rc::Rc::new(move || seen.set(true)));
+    fx.editor()
+        .parent_element()
+        .unwrap()
+        .set_attribute("data-oncontextmenu", &id.0.to_string())
+        .unwrap();
+    fx.right_press(".pm-spell-error", 1);
+    assert!(menu_rows().is_empty());
+    assert!(ran.get(), "the app's menu did not open");
 }

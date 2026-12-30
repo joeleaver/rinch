@@ -6,7 +6,8 @@
 //! action*, so the app hears every key first, and a key the page has
 //! `preventDefault`ed is left alone. Three listeners carry it:
 //!
-//! 1. **`window`, capture phase** ([`ensure_window_key_capture`]): a render
+//! 1. **`window`, capture phase** ([`ensure_window_key_capture`]): the editor's
+//!    open menu over a misspelled word (#3067), then a render
 //!    surface's raw input handler (#3893), then the menu bar's chords, then Escape ending an element drag, then the app's
 //!    keyboard interceptor (`set_keyboard_interceptor`). `window` is one node
 //!    further out than `document` on every event path, so these run ahead of
@@ -106,7 +107,8 @@ fn key_data(event: &web_sys::KeyboardEvent, kind: events::KeyEventKind) -> event
 /// recorded when it is pressed afresh lost its release (let go in another
 /// window or app), and its new release belongs to whoever hears this press.
 ///
-/// A press, unless its default is already prevented, goes to: the raw input
+/// A press, unless its default is already prevented, goes to: the editor's menu
+/// over a misspelled word while it is open (#3067), which takes it; then the raw input
 /// handler of the surface with the keyboard, which keeps it when its keys are
 /// exclusive (its release then goes nowhere else either); then the menu bar's
 /// chord (`menu_bar::dispatch_menu_chord`), `preventDefault`ed and stopped;
@@ -144,6 +146,15 @@ pub(crate) fn ensure_window_key_capture() {
         }
         if event.default_prevented() {
             return;
+        }
+        // The editor's open menu takes every key, as a native one does (#3067).
+        {
+            let _root = crate::mark_event_root(&event);
+            if crate::editor_input::spell_menu_key(&event) {
+                event.prevent_default();
+                event.stop_propagation();
+                return;
+            }
         }
         // A surface's raw input handler is ahead of all of rinch's (#3893).
         // One that keeps its keys to itself keeps this one from the page too.

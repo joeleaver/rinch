@@ -164,7 +164,7 @@ pub(super) fn context_menu_claimed_by_app(target: &web_sys::Element) -> bool {
 }
 
 /// Run `f` after `ms` on the page's timer.
-fn after(ms: i32, f: impl FnOnce() + 'static) {
+pub(super) fn after(ms: i32, f: impl FnOnce() + 'static) {
     let Some(win) = web_sys::window() else {
         return;
     };
@@ -322,11 +322,13 @@ pub(super) fn on_select() {
     }
 }
 
-/// End the cycle in flight, if any: unpark the textarea, translate a Select All
+/// End the cycle in flight, if any, and close the menu over a misspelled word
+/// (`spell_menu`): unpark the textarea, translate a Select All
 /// the menu chose, and put the mirror back — the field held the sentinels, so it
 /// is rebuilt from the caret's block. A no-op when no cycle is live, which is
 /// what lets every event path call it unconditionally.
 pub(super) fn end_context_menu_cycle() {
+    super::spell_menu::close();
     let Some(cycle) = MENU_CYCLE.with(|c| c.borrow_mut().take()) else {
         return;
     };

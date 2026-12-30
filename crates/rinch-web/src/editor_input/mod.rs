@@ -149,6 +149,7 @@ mod mirror;
 mod motion;
 mod pictures;
 mod pointer;
+mod spell_menu;
 pub(crate) mod tab_stop;
 #[cfg(test)]
 mod tests;
@@ -165,6 +166,7 @@ pub(crate) use capture::{
     keyboard_is_with, release_editor,
 };
 pub(crate) use install::{add_capture, add_capture_on, install, install_before_build};
+pub(crate) use spell_menu::handle_key as spell_menu_key;
 
 fn focused_editor() -> Option<u64> {
     FOCUSED_EDITOR.with(|c| c.get())

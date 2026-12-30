@@ -9,12 +9,12 @@ use super::*;
 /// part of the workspace, where `rinch-clipboard` resolves to its native backend
 /// (a real system clipboard, no buffers) and is not even a dependency.
 #[cfg(target_arch = "wasm32")]
-fn fill_clipboard_buffers(text: Option<String>, html: Option<String>) {
+pub(crate) fn fill_clipboard_buffers(text: Option<String>, html: Option<String>) {
     rinch_clipboard::fill_buffers_from_event(text, html);
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn fill_clipboard_buffers(_text: Option<String>, _html: Option<String>) {}
+pub(crate) fn fill_clipboard_buffers(_text: Option<String>, _html: Option<String>) {}
 
 /// The page selection as plain text, or `None` when nothing is selected.
 ///
