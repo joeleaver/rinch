@@ -557,6 +557,8 @@ pub struct ComputedStyle {
     /// `hyphens`; it reaches the cascade as `--rinch-hyphens`
     /// (`crate::webkit_box::rewrite`).
     pub hyphens_none: bool,
+    /// What a native form control is painted by.
+    pub control: ControlStyle,
     /// CSS `line-break` (#2388).
     pub line_break: LineBreakValue,
     /// CSS `text-indent` (#2628). Inherited.

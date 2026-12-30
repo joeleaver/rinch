@@ -476,8 +476,17 @@ fn open_element(
             );
         }
 
-        // Render input element value
-        if matches!(node.tag(), Some("input" | "textarea")) {
+        // A range's track and thumb, else an input element's value
+        if crate::form_control::step::is_range_input(node) {
+            super::super::range_control::paint_range(
+                tree,
+                node,
+                painter,
+                scale,
+                (sx, sy, sw, sh),
+                node_transform,
+            );
+        } else if matches!(node.tag(), Some("input" | "textarea")) {
             let value =
                 crate::form_control::control_value(&tree.nodes, node_id).unwrap_or_default();
             let scroll = crate::form_control::field_scroll(tree, font_cx, layout_cx, node_id);

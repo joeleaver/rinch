@@ -47,6 +47,7 @@ use phases::Phase;
 pub mod pixel_snap;
 mod position_cache;
 pub mod radii;
+mod range_control;
 pub(crate) mod raster_cache;
 pub use raster_cache::BUDGET_BYTES as RASTER_CACHE_BUDGET_BYTES;
 mod recomposited;

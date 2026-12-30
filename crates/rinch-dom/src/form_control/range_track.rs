@@ -10,9 +10,9 @@
 //! Chrome 159 on a 200px input from 0 to 100: a press 50px in sets 23,
 //! 150px in sets 77, 192px in and beyond sets 100.
 //!
-//! rinch paints no native thumb; the geometry is the one a press and a drag
-//! are measured against, so a page that draws its own slider over a native
-//! range (or none) gets Chrome's values.
+//! This geometry is where `paint::range_control` draws the thumb, and what a
+//! press and a drag are measured against, so a page that draws its own
+//! slider over an `appearance: none` range lines up with it.
 
 use super::step::StepRange;
 use crate::node::{Node, NodeTree};

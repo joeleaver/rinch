@@ -33,6 +33,7 @@ pub(super) fn ink_rect(
     };
     let cs = &node.computed_style;
     if cs.box_shadow.is_empty()
+        && super::range_control::range_outsets(node).is_none()
         && cs.text_shadow.is_empty()
         && cs.outline_width <= 0.0
         && cs.filter.is_empty()
@@ -103,6 +104,12 @@ pub(crate) fn ink_outsets_with_lines<'a>(
     get: impl Fn(RawNodeId) -> Option<&'a Node> + 'a,
 ) -> [f32; 4] {
     let mut o = own_ink_outsets(&node.computed_style);
+    // A range's thumb, past a box smaller than it (#3774).
+    if let Some(thumb) = super::range_control::range_outsets(node) {
+        for (side, reach) in o.iter_mut().zip(thumb) {
+            *side = side.max(reach);
+        }
+    }
     // A selected `<img>`'s tint, its line box tall (#3866).
     let tint = contenteditable::selected_image_tint(node, &get);
     // What the root's inline content draws past its border box: shifted
