@@ -27,6 +27,11 @@ const SAFE: &[(&str, &str)] = &[
         "data-sheets-root",
         "Google Sheets' copy (`serialize/html_sources.rs`); only read, to know the source",
     ),
+    // Read, never written: css-inline's own switch on a mail's `<style>`.
+    (
+        "data-css-inline",
+        "rinch-html's count of a mail's rules (`chain.rs`); only read, on `<style>` elements before cleaning, to skip the sheets css-inline skips",
+    ),
     // Test support only: compiled under `test-util`, never in an app.
     (
         "data-order-key",
