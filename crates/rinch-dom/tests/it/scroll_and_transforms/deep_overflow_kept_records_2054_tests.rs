@@ -9,7 +9,8 @@
 use rinch_core::dom::{DomContent, DomTree, NodeId};
 use rinch_dom::RinchDocument;
 use rinch_dom::testing::{
-    deep_overflow_forget_steps, deep_overflow_held, deep_overflow_measured, deep_overflow_walks,
+    child_removal_steps, deep_overflow_forget_steps, deep_overflow_held, deep_overflow_measured,
+    deep_overflow_walks,
 };
 
 fn kept_doc(html: &str) -> RinchDocument {
@@ -350,14 +351,103 @@ fn forget_steps_per_removal(n: usize) -> Vec<u64> {
 /// climbing from each, so N removals cost O(N² · depth): 329 ms for 2000
 /// rows, against 7.7 ms with no walks kept.
 ///
-/// Each removal looks at 7: the walk visits the row and its two boxes (3);
-/// the row's walk drops its two records (2); the row's own record goes, and
-/// the purge looks at its two boxes, whose records are already gone (2).
+/// Each removal looks at 3: the row and its two boxes, once each.
 #[test]
 fn removing_rows_that_hold_walks_costs_each_its_own_subtree() {
     for n in [40, 80] {
         let steps = forget_steps_per_removal(n);
-        assert_eq!(steps, vec![7; n], "n = {n}");
+        assert_eq!(steps, vec![3; n], "n = {n}");
+    }
+}
+
+/// `n` plain rows laid out in a list, those `order` picks taken out one by
+/// one: what each removal compared and moved in the node's child list and in
+/// its layout box's (`child_removal_steps`).
+fn list_steps_per_removal(n: usize, order: impl Fn(&[NodeId]) -> Vec<NodeId>) -> Vec<u64> {
+    let mut d = kept_doc(r#"<div id="l"></div>"#);
+    let l = by_id(&d, "l");
+    let rows: Vec<NodeId> = (0..n)
+        .map(|_| {
+            let r = d.create_element("div");
+            d.append_child(l, r);
+            r
+        })
+        .collect();
+    d.resolve_layout(800.0, 600.0);
+    let steps = order(&rows)
+        .into_iter()
+        .map(|r| {
+            let before = child_removal_steps(&d.tree);
+            d.discard_node(r);
+            child_removal_steps(&d.tree) - before
+        })
+        .collect();
+    d.resolve_layout(800.0, 600.0);
+    steps
+}
+
+/// Taking out every row of a list costs each the same, in either order: one
+/// comparison in each of the two lists, and no row moved. Each removal used
+/// to search both from the front and copy the layout one, and to move every
+/// later row (#3045). Only the first row out of the back is searched for.
+///
+/// Rows dropped all over the list (every second one, as a keyed list drops
+/// them) are each found beside the last, in four comparisons; the rows kept
+/// on the shorter side of each move up by one (`ChildList::remove`).
+#[test]
+fn removing_every_row_costs_each_the_same_in_either_order() {
+    for n in [40, 80] {
+        let front = list_steps_per_removal(n, |rows| rows.to_vec());
+        assert_eq!(front, vec![2; n], "front to back, n = {n}");
+
+        let back = list_steps_per_removal(n, |rows| rows.iter().rev().copied().collect());
+        let mut expected = vec![2; n];
+        expected[0] = 2 * n as u64;
+        assert_eq!(back, expected, "back to front, n = {n}");
+
+        let second = list_steps_per_removal(n, |rows| rows.iter().step_by(2).copied().collect());
+        let expected: Vec<u64> = (0..n / 2)
+            .map(|k| {
+                let compared = if k == 0 { 1 } else { 4 };
+                2 * (compared + k.min(n - k - 1 - k)) as u64
+            })
+            .collect();
+        assert_eq!(second, expected, "every second row, n = {n}");
+    }
+}
+
+/// A subtree whose root has no record of its own leaves none below it: a
+/// block in a split inline, whose `<a>` is no box, and a scroller hoisted
+/// out of a `display: contents` wrapper that also holds text. The records
+/// stayed while the subtree was out (#3044).
+#[test]
+fn a_subtree_with_no_record_at_its_root_leaves_none_below_it() {
+    for (root, inner) in [
+        (
+            ("a", ""),
+            r#"<div style="width:300px;height:20px"><div></div><div></div></div>"#,
+        ),
+        (
+            ("div", "display:contents"),
+            r#"text<div style="position:absolute;width:100px;height:20px;overflow:auto"><div style="width:230px;height:10px"></div></div>"#,
+        ),
+    ] {
+        let mut d = kept_doc(LIST);
+        let range = frame(&mut d);
+        let held = deep_overflow_held(&d.tree);
+        let l = by_id(&d, "l");
+        let x = d.create_element(root.0);
+        d.set_attribute(x, "style", root.1);
+        d.set_inner_html(x, inner);
+        d.append_child(l, x);
+        frame(&mut d);
+        assert!(
+            deep_overflow_held(&d.tree).1 > held.1,
+            "control: {inner} is recorded"
+        );
+        d.remove_child(l, x);
+        assert_eq!(deep_overflow_held(&d.tree), held, "{inner}");
+        assert_eq!(frame(&mut d), range, "{inner}: the range without it");
     }
 }
 

@@ -53,7 +53,7 @@ fn uppercase_div_matches_a_lowercase_type_selector() {
 
     doc.resolve_layout(VW, VH);
 
-    let kids: Vec<_> = doc.tree.get(body.0).unwrap().children.clone();
+    let kids: Vec<_> = doc.tree.get(body.0).unwrap().children.to_vec();
     let upper = NodeId(kids[0]);
     let lower = NodeId(kids[1]);
 

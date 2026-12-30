@@ -377,7 +377,7 @@ fn an_id_from_parsed_html_matches() {
 
     doc.resolve_layout(VW, VH);
 
-    let kids: Vec<_> = doc.tree.get(body.0).unwrap().children.clone();
+    let kids: Vec<_> = doc.tree.get(body.0).unwrap().children.to_vec();
     let with_id = NodeId(kids[0]);
     let without = NodeId(kids[1]);
 

@@ -171,6 +171,17 @@ What every free does, because the tree's unchecked readers lean on it:
   after a new node has taken its slot (`discard_churn_tests`).
   `Invalidation::free_prune_steps` counts what the prune still scans.
 
+**Taking many children out costs each the same** (#3045), from either end.
+`Node::children` and the layout boxes' lists are a `ChildList`: a slice, as
+long as a `Vec`, that may start past the front of its buffer, so a child
+leaves either end without moving the rest. `LastRemoved` looks for the next
+child beside where the last one left the same list, so rows dropped in list
+order, or its reverse, are not searched for. Whether a layout list holds a
+child is asked of the child (`taffy.parent`), never by copying the list. What
+stays proportional to the list is a child leaving its middle, which moves the
+ids on its shorter side, and rows dropped in no order, which are searched
+for. `testing::child_removal_steps` counts both.
+
 **Wire ids stay below 2^53.** The debug protocol and the MCP server carry ids
 as JSON integers, and a JavaScript client (the MCP host among them) parses
 them as `f64`, exact only to 2^53. So the generation wraps at 21 bits

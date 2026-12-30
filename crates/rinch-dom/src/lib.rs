@@ -74,9 +74,9 @@ pub use computed_style::{ComputedStyle, SharedComputedStyle};
 pub use dom_impl::{PropertyValue, PropertyValueSource, RinchDocument};
 pub use ifc::{HangStats, TreeCheckVerdict};
 pub use node::{
-    A11yChanges, Animations, AtomicInlineCaches, Attributes, BlockStructure, ContentSizing,
-    DirtyFlags, DisplayMode, ElementCounts, ElementData, FormControlMeasure, IfcState,
-    IfcTextRange, ImageMeasure, InlineFlowRole, InlineLayout, Interaction, Invalidation,
+    A11yChanges, Animations, AtomicInlineCaches, Attributes, BlockStructure, ChildList,
+    ContentSizing, DirtyFlags, DisplayMode, ElementCounts, ElementData, FormControlMeasure,
+    IfcState, IfcTextRange, ImageMeasure, InlineFlowRole, InlineLayout, Interaction, Invalidation,
     LayoutBoxId, LayoutBoxKind, LayoutResult, LayoutTree, Node, NodeContext, NodeKind, NodeTree,
     OutOfFlowState, PaintDamage, PaintFeatures, PendingImages, ReplacedMeasure, RootScrollStyle,
     ScrollState, SnapEventKind, SnapEventRecord, SnapRecord, SpellingMarks, TextData, TextMeasure,

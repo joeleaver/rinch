@@ -330,6 +330,12 @@ impl LayoutTree {
         Ok(node)
     }
 
+    /// The work of finding and taking out the children removed so far
+    /// ([`LastRemoved::steps`](crate::node::LastRemoved)).
+    pub(crate) fn child_removal_steps(&self) -> u64 {
+        self.boxes.last_removed.steps
+    }
+
     // ---- Measure logs (#3313) ------------------------------------------
 
     /// Keep a [`MeasureLog`] for leaf `node` from now on, if it keeps none.

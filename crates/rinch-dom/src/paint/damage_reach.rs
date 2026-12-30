@@ -173,7 +173,7 @@ pub(super) fn hoists_negative_z(tree: &NodeTree, node_id: RawNodeId) -> bool {
     if node.creates_stacking_context() {
         return false;
     }
-    let mut stack: Vec<RawNodeId> = node.children.clone();
+    let mut stack: Vec<RawNodeId> = node.children.to_vec();
     let mut visited = 0u32;
     while let Some(id) = stack.pop() {
         visited += 1;

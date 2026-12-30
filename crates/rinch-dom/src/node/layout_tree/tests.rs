@@ -172,11 +172,18 @@ fn random_edits_keep_the_trees_equal() {
         let p = next(N - 1);
         (p, p + 1 + next(N - 1 - p))
     };
+    // Whether `c` can be taken out of `p`'s list. It must be in it (Taffy
+    // panics), and once: of a child listed twice Taffy takes the first place
+    // out and rinch the one nearest the last removal (`LastRemoved`). Rinch
+    // lists none twice (each attach asserts it has no parent, #591).
+    let listed_once = |tree: &Mirrored, p: taffy::NodeId, c: taffy::NodeId| {
+        let children = tree.their_children(p);
+        children.iter().filter(|&&k| k == c).count() == 1
+    };
     // Whether `c` may join a new list: Taffy's `set_children` takes it from
     // the parent it names, which must list it.
     let movable = |tree: &Mirrored, c: taffy::NodeId| {
-        tree.their_parent(c)
-            .is_none_or(|p| tree.their_children(p).contains(&c))
+        tree.their_parent(c).is_none_or(|p| listed_once(tree, p, c))
     };
     for step in 0..4000 {
         let (p, c) = pair(&mut next);
@@ -213,7 +220,7 @@ fn random_edits_keep_the_trees_equal() {
                 }
             }
             3 => {
-                if tree.their_children(pt).contains(&ct) {
+                if listed_once(&tree, pt, ct) {
                     tree.remove_child(pt, ct).unwrap();
                 }
             }

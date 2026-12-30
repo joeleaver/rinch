@@ -359,7 +359,7 @@ fn an_uppercase_attribute_from_parsed_html_folds() {
 
     doc.resolve_layout(VW, VH);
 
-    let kids: Vec<_> = doc.tree.get(body.0).unwrap().children.clone();
+    let kids: Vec<_> = doc.tree.get(body.0).unwrap().children.to_vec();
     let parsed = NodeId(kids[0]);
     let bare = NodeId(kids[1]);
 

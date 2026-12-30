@@ -245,7 +245,7 @@ impl RinchDocument {
         // where it would be. Erring wide is free here (see above), so every
         // hoisted descendant is offered, whatever its host.
         if node.hosts_hoisted_out_of_flow {
-            let mut stack: Vec<RawNodeId> = node.children.clone();
+            let mut stack: Vec<RawNodeId> = node.children.to_vec();
             while let Some(id) = stack.pop() {
                 let Some(n) = nodes.get_live(id) else {
                     continue;
@@ -374,14 +374,17 @@ impl RinchDocument {
     /// Safely remove a child from a Taffy parent, checking membership first.
     /// Taffy's `remove_child` panics if the child isn't actually a child of the parent,
     /// which can happen when inline children were detached by `setup_inline_formatting_contexts`.
+    ///
+    /// Asked of the child, which names its one parent: no list holds a child
+    /// that names another (each attach asserts that, #591, and the tree check
+    /// looks for it). Asked of the parent's list, every removal copied and
+    /// searched it (#3045).
     pub(crate) fn taffy_remove_child_safe(
         &mut self,
         parent_taffy: taffy::NodeId,
         child_taffy: taffy::NodeId,
     ) {
-        if let Ok(children) = self.tree.taffy.children(parent_taffy)
-            && children.contains(&child_taffy)
-        {
+        if self.tree.taffy.parent(child_taffy) == Some(parent_taffy) {
             let _ = self.tree.taffy.remove_child(parent_taffy, child_taffy);
         }
     }

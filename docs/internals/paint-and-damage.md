@@ -916,8 +916,11 @@ records, and 50 scrollers left their walks): a subtree taken out of the
 tree drops the records of its boxes, and the walks of the scroll containers
 in it, when it is taken out (`DeepOverflow::forget_detached`, from
 `mark_subtree_paint_dirty`, which every removal and every move of a painted
-box calls). Those walks are found by walking the subtree's element tree, so
-a removal costs its own nodes plus the records it drops
+box calls). Both are found by walking the subtree's element tree and its
+anonymous block boxes, each box's record dropped by its id whether or not the
+box above it has one (a split inline or a `display: contents` wrapper may
+have none, #3044), so a removal costs one look at each of its own nodes, and
+nothing while no walk is kept
 (`testing::deep_overflow_forget_steps`); it used to ask every kept walk
 whether its container was in the subtree, climbing from each, and taking
 out N rows that each held a scroller cost O(N² · depth) (329 ms for 2000

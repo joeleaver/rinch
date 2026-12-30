@@ -372,7 +372,7 @@ impl NodeTree {
 
     /// The anonymous boxes of the runs in the split inline `span`.
     fn push_split_run_boxes(&self, span: &Node, over: &mut Vec<RawNodeId>) {
-        let mut stack = span.children.clone();
+        let mut stack = span.children.to_vec();
         while let Some(child) = stack.pop() {
             let Some(child) = self.nodes.get(child) else {
                 continue;
