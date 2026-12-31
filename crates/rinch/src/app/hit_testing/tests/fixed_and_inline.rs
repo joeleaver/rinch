@@ -274,6 +274,102 @@ fn a_negative_box_is_hit_under_the_text_of_its_stacking_context() {
     }
 }
 
+/// What takes a point on a stacking context's own lines, over its negative
+/// box: the text of each inline element, or one around it, that takes pointer
+/// events, on its own rows, and an inline element's padding. Everywhere else
+/// the negative box is hit. Chrome 159 answers every point here so.
+#[test]
+fn a_negative_box_is_hit_where_nothing_on_the_lines_over_it_takes_the_point() {
+    const NONE: &str = "pointer-events: none";
+    const AUTO: &str = "pointer-events: auto";
+    // `(content, width, on the lines, on the negative box)`, 20px text.
+    type Points = &'static [(f32, f32)];
+    let cases: [(String, u32, Points, Points); 7] = [
+        // A label that takes nothing, and text beside it that does.
+        (
+            format!("<i style='{NONE}'>mmmmm</i>mmm"),
+            200,
+            &[(100.0, 15.0)],
+            &[(10.0, 15.0), (60.0, 15.0)],
+        ),
+        // Of nested ones the inner answers for its own text, and the outer's
+        // box holds the inner.
+        (
+            format!("<i style='{NONE}'>mmm<u style='{AUTO}'>mmm</u></i>"),
+            200,
+            &[(70.0, 15.0)],
+            &[(10.0, 15.0)],
+        ),
+        (
+            format!("<i>m<u style='{NONE}'>mmm</u></i>"),
+            200,
+            &[(5.0, 15.0), (50.0, 15.0)],
+            &[],
+        ),
+        // Above and below the text of a tall line.
+        (
+            "<i style='line-height: 90px'>mmmm</i>".into(),
+            200,
+            &[(10.0, 45.0)],
+            &[(10.0, 10.0), (10.0, 80.0)],
+        ),
+        // Past the end of a wrapped line, right to left too.
+        (
+            "mmmm mmmm".into(),
+            110,
+            &[(10.0, 15.0), (10.0, 45.0)],
+            &[(105.0, 15.0), (105.0, 45.0)],
+        ),
+        (
+            "<bdo dir=rtl>mmmm mmmm</bdo>".into(),
+            110,
+            &[(10.0, 15.0), (10.0, 45.0)],
+            &[(105.0, 15.0), (105.0, 45.0)],
+        ),
+        // Padding is its element's, whatever the text in it does.
+        (
+            format!(
+                "<i style='padding: 0 30px'><u style='{NONE}'>mm</u></i>\
+                     <i style='padding: 0 30px; {NONE}'>mm</i>"
+            ),
+            200,
+            &[(10.0, 15.0), (40.0, 15.0), (80.0, 15.0)],
+            &[(105.0, 15.0), (135.0, 15.0)],
+        ),
+    ];
+    // On the line, taking no room: in an inline element that is a context,
+    // it is that context's.
+    let neg = "<b id=n style='display: inline-block; vertical-align: top; width: 0; height: 0; \
+               position: relative; z-index: -1'><b style='display: block; width: 200px; \
+               height: 100px'></b></b>";
+    for (content, width, lines, below) in &cases {
+        // The context is the block, or an inline element on its lines, whose
+        // own box takes what nothing in it does, padding too.
+        for span in [false, true] {
+            let page = if span {
+                format!("<p><span style='position: relative; z-index: 0'>{neg}{content}</span></p>")
+            } else {
+                format!("<p style='position: relative; z-index: 0'>{neg}{content}</p>")
+            };
+            let mut doc = RinchDocument::new();
+            let body = doc.body();
+            doc.load_css(&format!(
+                "p {{ margin: 0; width: {width}px }} u {{ text-decoration: none }}"
+            ));
+            doc.set_attribute(body, "style", "margin: 0; font: 20px/30px sans-serif");
+            doc.set_inner_html(body, &page);
+            doc.resolve_layout(400.0, 300.0);
+            let [p, n] = ["p", "#n > b"].map(|s| doc.query_selector(s).unwrap().0);
+            let under = if span && content.contains(NONE) { p } else { n };
+            for (points, id) in [(lines, p), (below, under)] {
+                for &(x, y) in *points {
+                    assert_eq!(hit_test(&doc.tree, x, y), Some(id), "({x}, {y}): {page}");
+                }
+            }
+        }
+    }
+}
+
 /// Nor is a `z-index: -1` box over a later sibling when it stands in a
 /// relatively positioned inline element that holds a block, whose other
 /// boxes are.

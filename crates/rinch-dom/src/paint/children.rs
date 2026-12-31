@@ -156,6 +156,8 @@ fn paint_stacking_children(
     let split = phases::current() == Phase::All && phases::splits(tree, node);
     let mut run_painted = false;
     let below_content = order.below_content();
+    let held =
+        below_content > 0 && hold_highlights_up_front(tree, node_id, &order, scale, node_transform);
     // One step past the entries, for the lines of a root with nothing but
     // negative ones.
     for position in 0..=order.len() {
@@ -183,7 +185,9 @@ fn paint_stacking_children(
                     for position in 0..order.len() {
                         let index = grouped.as_ref().map_or(position, |g| g[position] as usize);
                         let entry = &order[index];
-                        if entry.kind != crate::stacking::PaintKind::InFlow {
+                        if entry.kind != crate::stacking::PaintKind::InFlow
+                            || (held && is_held_highlight(tree, entry.node_id))
+                        {
                             continue;
                         }
                         let Some(phase) = tree
@@ -208,7 +212,7 @@ fn paint_stacking_children(
                     }
                 }
             }
-        } else {
+        } else if !(held && is_held_highlight(tree, entry.node_id)) {
             paint_sequence_entry(
                 tree,
                 node_id,

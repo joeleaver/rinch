@@ -12,7 +12,8 @@
 //! paint draws them. `surface_map_tests` compares the two point by point.
 //!
 //! One difference is kept: out of its block's box, a line counts whole, not
-//! by the glyph, and an inline element's padding does not count.
+//! by the glyph, and an inline element's padding does not count (but over a
+//! stacking root's negative entries both do as in the walk).
 //!
 //! Computed only while a surface with a raw handler is in the document, and
 //! only when the hit cache's generation, the region generation or the set of
@@ -208,8 +209,14 @@ impl Walk<'_> {
         let y = ny - node.scroll_offset.1 + cy as f64;
         let lines = inline.layout.lines_metrics();
         // `(x0, x1, y0, y1)` from the content origin.
-        let rects: Vec<(f32, f32, f32, f32)> = if hides_own_hit(self.tree, node) {
-            // Only what a visible element in it draws, as tall as its line.
+        let layered = inline
+            .text_ranges
+            .iter()
+            .filter_map(|r| self.tree.get(self.tree.get(r.node_id)?.parent?))
+            .any(|el| super::targets::in_own_entry(self.tree, el, node.id));
+        let rects: Vec<(f32, f32, f32, f32)> = if layered || hides_own_hit(self.tree, node) {
+            // Only what a visible element in it draws, as tall as its line,
+            // and what is drawn in an entry of its own is listed there.
             let shown = self.shown_text(node, inline).into_iter();
             shown
                 .map(|(x0, y0, w, h)| {
@@ -243,7 +250,7 @@ impl Walk<'_> {
         }
     }
 
-    /// The rects of the text of hidden IFC root `node` that is not hidden.
+    /// The rects of the text of IFC root `node` that is not hidden, less what is listed at its own entry.
     fn shown_text(
         &self,
         node: &rinch_dom::Node,
@@ -253,9 +260,9 @@ impl Walk<'_> {
         rinch_dom::text_residency::ensure_shaped(tree, node.id);
         let shown = |id| {
             let parent = tree.get(id).and_then(|t| t.parent);
-            parent
-                .and_then(|p| tree.get(p))
-                .is_some_and(|el| !hides_own_hit(tree, el))
+            parent.and_then(|p| tree.get(p)).is_some_and(|el| {
+                !hides_own_hit(tree, el) && !super::targets::in_own_entry(tree, el, node.id)
+            })
         };
         inline
             .text_ranges
@@ -332,30 +339,32 @@ impl Walk<'_> {
     /// negative entries (#3982). `(cx, cy)` is its scrolled origin.
     #[inline(never)]
     fn own_lines(&mut self, node: &rinch_dom::Node, cx: f64, cy: f64, at: At) {
-        if rinch_dom::paint::paints_in_own_entry(node) {
-            self.span_text(node, cx, cy, at);
-        } else if node.text_layout.is_some()
-            && node.computed_style.pointer_events
-                != rinch_dom::computed_style::PointerEventsValue::None
+        if rinch_dom::paint::paints_in_own_entry(node)
+            || (node.text_layout.is_some()
+                && node.computed_style.pointer_events
+                    != rinch_dom::computed_style::PointerEventsValue::None)
         {
-            let surface = self.surface_of(node.id);
-            let (sx, sy) = node.scroll_offset;
-            self.lines(node, surface, cx + sx, cy + sy, at);
+            self.own_content(node, cx, cy, at);
         }
     }
 
-    /// The text of `span`, an inline element that paints in its own entry,
-    /// placed from its IFC root's scrolled origin `(ox, oy)`.
-    fn span_text(&mut self, span: &rinch_dom::Node, ox: f64, oy: f64, at: At) {
-        if !takes_pointer(span) || hides_own_hit(self.tree, span) {
-            return;
-        }
-        let surface = self.surface_of(span.id);
-        let rects =
-            rinch_dom::text_query::layered_span_rects(self.tree, span, ox as f32, oy as f32);
-        for (x, y, w, h) in rects.into_iter().flatten() {
-            let (x, y) = (x as f64, y as f64);
-            self.shape(Rect::new(x, y, x + w as f64, y + h as f64), surface, at);
+    /// What `node` draws itself on its lines and takes pointer events with:
+    /// `own_content_hit`'s answer, listed. `node` is an IFC root or an inline
+    /// element that paints in its own entry, `(ox, oy)` the root's scrolled
+    /// origin.
+    fn own_content(&mut self, node: &rinch_dom::Node, ox: f64, oy: f64, at: At) {
+        let root = if rinch_dom::paint::paints_in_own_entry(node) {
+            node.ifc_root.and_then(|r| self.tree.get_live(r))
+        } else {
+            Some(node)
+        };
+        let Some(root) = root else { return };
+        let surface = self.surface_of(node.id);
+        rinch_dom::text_residency::ensure_shaped(self.tree, root.id);
+        let (cx, cy) = rinch_dom::paint::ifc_root_content_origin(root);
+        let to = peniko::kurbo::Vec2::new(ox + cx as f64, oy + cy as f64);
+        for r in rinch_dom::text_query::own_content_rects(self.tree, root, node.id, takes_pointer) {
+            self.shape(r + to, surface, at);
         }
     }
 
@@ -401,7 +410,7 @@ impl Walk<'_> {
     #[inline(never)]
     fn own_entry(&mut self, entry: &PaintEntry, child: &rinch_dom::Node, at: At) {
         let tree = self.tree;
-        self.span_text(child, entry.offset_x, entry.offset_y, at);
+        self.own_content(child, entry.offset_x, entry.offset_y, at);
         if child.creates_stacking_context() {
             let at = if rinch_dom::paint::contains_fixed_descendants(child) {
                 At {

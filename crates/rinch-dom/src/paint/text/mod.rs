@@ -44,6 +44,7 @@ pub(super) use backgrounds::{inline_border_widths, layered_background_path};
 pub(super) use cull::take_text_lines_culled;
 pub(crate) use decorations::{MarkLine, paint_layout_mark};
 pub(super) use draw::draw_text;
+pub(crate) use hit_test::{element_box_at, element_box_rects};
 pub use hit_test::{inline_box_reach, inline_element_at, inline_element_at_where};
 pub(super) use ink_reach::line_reach;
 pub(crate) use ink_reach::{inline_ink_past_lines, take_held_box_visits, take_span_line_visits};

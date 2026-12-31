@@ -7,7 +7,8 @@ pub(super) fn hides_own_hit(tree: &rinch_dom::NodeTree, node: &rinch_dom::Node) 
 }
 
 /// Whether the glyph under `(lx, ly)` — relative to `node`'s border-box
-/// origin — is text a `visibility: visible` element of `node`'s IFC draws.
+/// origin — is text a `visibility: visible` element of `node`'s IFC draws
+/// with `node`'s lines: what paints in its own entry is hit there.
 ///
 /// An IFC's text is hit as its root (the stretched text nodes are skipped), so
 /// a hidden root still answers for the text of a visible inline element in it,
@@ -26,17 +27,37 @@ pub(super) fn visible_text_at(
     let (ox, oy) = rinch_dom::paint::ifc_root_content_origin(node);
     let rel_x = lx - ox + node.scroll_offset.0 as f32;
     let rel_y = ly - oy + node.scroll_offset.1 as f32;
-    let Some(cluster) = rinch_dom::text_query::cluster_range_in_inline(inline, rel_x, rel_y) else {
-        return false;
+    // The element whose text is there: `None` past the text.
+    let element_of = |cluster: std::ops::Range<usize>| {
+        let text = inline
+            .text_ranges
+            .iter()
+            .find(|r| !r.is_br && (r.flat_start..r.flat_end).contains(&cluster.start))?;
+        tree.get(tree.get(text.node_id)?.parent?)
     };
-    inline
-        .text_ranges
-        .iter()
-        .find(|r| !r.is_br && (r.flat_start..r.flat_end).contains(&cluster.start))
-        .and_then(|r| tree.get(r.node_id))
-        .and_then(|t| t.parent)
-        .and_then(|p| tree.get(p))
-        .is_some_and(|el| !hides_own_hit(tree, el))
+    let mut found =
+        rinch_dom::text_query::cluster_range_in_inline(inline, rel_x, rel_y).and_then(element_of);
+    if found.is_some_and(|el| in_own_entry(tree, el, node.id)) {
+        // What is moved over the lines there; now the lines themselves.
+        found = rinch_dom::text_query::cluster_range_at_point(&inline.layout, rel_x, rel_y)
+            .and_then(element_of)
+            .filter(|el| !in_own_entry(tree, el, node.id));
+    }
+    found.is_some_and(|el| !hides_own_hit(tree, el))
+}
+
+/// Whether element `el` of IFC root `root`'s lines, or an inline element
+/// around it, paints in its own entry of a stacking sequence: its text is hit
+/// there ([`own_content_at`]), not as the root's lines.
+pub(super) fn in_own_entry(tree: &rinch_dom::NodeTree, el: &rinch_dom::Node, root: u64) -> bool {
+    let mut at = Some(el);
+    while let Some(node) = at.filter(|n| n.id != root && n.ifc_root == Some(root)) {
+        if rinch_dom::paint::paints_in_own_entry(node) {
+            return true;
+        }
+        at = node.parent.and_then(|p| tree.get(p));
+    }
+    false
 }
 
 /// The point `(x, y)` in IFC root `node`'s glyph space: relative to its
@@ -99,6 +120,23 @@ pub(super) fn inline_box_at(
         takes_pointer,
     )
     .is_some()
+}
+
+/// Whether the point `(lx, ly)`, relative to IFC root `root`'s border-box
+/// origin, is on what `scope` draws itself on the lines and takes pointer
+/// events with: `scope` is `root`, or an inline element of it that paints in
+/// its own entry of a stacking sequence (#2819, #3982). The hit is `root`, as
+/// for any text on its lines; [`event_target_at`] finds the element.
+pub(super) fn own_content_at(
+    tree: &rinch_dom::NodeTree,
+    root: &rinch_dom::Node,
+    scope: u64,
+    lx: f32,
+    ly: f32,
+) -> bool {
+    rinch_dom::text_residency::ensure_shaped(tree, root.id);
+    let (rel_x, rel_y) = ifc_point(root, lx, ly);
+    rinch_dom::text_query::own_content_at(tree, root, scope, rel_x, rel_y, takes_pointer)
 }
 
 /// The text node whose glyph is under the window point `(x, y)` in the IFC

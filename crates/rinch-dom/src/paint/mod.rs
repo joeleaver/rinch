@@ -14,6 +14,7 @@ pub mod clip;
 mod clip_tracking;
 #[cfg(feature = "glyph-atlas")]
 mod colr;
+mod content_highlights;
 mod contenteditable;
 pub mod damage;
 mod damage_reach;
@@ -80,6 +81,7 @@ use borders::*;
 pub use clip::{
     border_radii, clip_shape, padding_box_insets, padding_box_insets_for_size, padding_box_radii,
 };
+use content_highlights::ContentHighlights;
 use contenteditable::*;
 pub(crate) use contenteditable::{changed_image_tints, selected_image_tint};
 pub use damage::{DamageRegion, MAX_DAMAGE_RECTS, MAX_SOFTWARE_DAMAGE_RECTS};
@@ -99,6 +101,7 @@ pub(crate) use svg::{
 pub use text::paints_in_own_entry;
 use text::*;
 pub(crate) use text::{LayeredSpans, atomic_paints_in_own_entry};
+pub(crate) use text::{element_box_at, element_box_rects};
 pub use text::{inline_box_reach, inline_element_at, inline_element_at_where};
 pub use text::{set_reference_text_walk, take_text_glyphs_collected, take_text_line_walks};
 pub(crate) use text::{take_held_box_visits, take_span_line_visits};

@@ -454,7 +454,6 @@ pub(super) fn paints_nothing_at_all(
 /// What the subtree at `node_id` paints, for a raster that has to hold it:
 /// `None` when it paints nothing, [`UNBOUNDED`] when the walk cannot tell.
 /// `x`/`y` are the node's painted origin, as in [`opacity_layer_bounds`].
-#[cfg(feature = "filter-raster")]
 pub(super) fn subtree_paints_within(
     tree: &NodeTree,
     node_id: RawNodeId,

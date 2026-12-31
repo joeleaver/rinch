@@ -15,6 +15,7 @@ mod edge_caret;
 mod hit;
 mod inline;
 mod lines;
+mod own_content;
 mod selection;
 mod selection_pieces;
 
@@ -32,16 +33,17 @@ pub use hit::{
 };
 pub use inline::{
     cluster_range_in_inline, glyph_cluster_in_inline, grapheme_offset_in_inline,
-    inline_box_in_inline, is_text_leaf, layered_span_at, layered_span_boxes, layered_span_rects,
-    text_leaf_text, unmoved_point,
+    inline_box_in_inline, is_text_leaf, layered_span_boxes, text_leaf_text, unmoved_point,
 };
 pub use lines::{
     LineOf, VisualLineEdges, caret_on_line, line_box_for_offset, line_index_of, visual_line_edges,
     visual_line_edges_for_node, visual_line_range, visual_line_range_for_node,
 };
+pub use own_content::{own_content_at, own_content_rects};
 pub(crate) use selection::{
-    ImageRows, field_selection_rects, leaf_content_area, selected_image_stretch,
-    selection_rects_for_leaf, selection_rects_with_boxes_for_leaf, text_selection_rects_for_inline,
+    ImageRows, covered_rects_for_inline, field_selection_rects, leaf_content_area,
+    selected_image_stretch, selection_rects_for_leaf, selection_rects_with_boxes_for_leaf,
+    text_selection_rects_for_inline,
 };
 pub use selection::{
     selection_rects_for_inline, selection_rects_for_layout, selection_rects_with_boxes,

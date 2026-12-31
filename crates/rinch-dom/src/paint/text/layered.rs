@@ -219,6 +219,67 @@ impl LayeredSpans {
         self.range(id).is_some()
     }
 
+    /// The layered spans drawn under the lines of `of` (the IFC root for
+    /// `None`), with their byte ranges (#3982): those in the negative layer
+    /// of the stacking context those lines are in. Empty for a span that is
+    /// not itself under the root's lines: it is drawn over them, with all it
+    /// holds.
+    pub(crate) fn under_lines_of(
+        &self,
+        tree: &NodeTree,
+        root: RawNodeId,
+        of: Option<RawNodeId>,
+    ) -> Vec<(RawNodeId, usize, usize)> {
+        if of.is_some_and(|of| !self.is_under_root_lines(tree, root, of)) {
+            return Vec::new();
+        }
+        self.spans
+            .iter()
+            .filter(|s| is_negative(tree, s.0) && self.context_of(tree, root, s.0) == of)
+            .copied()
+            .collect()
+    }
+
+    /// Whether layered span `id` is drawn under the lines of `root` itself:
+    /// it is negative, and so is every stacking context of the IFC around it.
+    pub(crate) fn is_under_root_lines(
+        &self,
+        tree: &NodeTree,
+        root: RawNodeId,
+        id: RawNodeId,
+    ) -> bool {
+        std::iter::successors(Some(id), |&id| self.context_of(tree, root, id))
+            .all(|id| is_negative(tree, id))
+    }
+
+    /// The layered span nearest around `id` whose lines are drawn under the
+    /// root's, `id` being drawn over them; `None` when it is over the root's.
+    pub(crate) fn nearest_under_root_lines(
+        &self,
+        tree: &NodeTree,
+        root: RawNodeId,
+        id: RawNodeId,
+    ) -> Option<RawNodeId> {
+        std::iter::successors(self.context_of(tree, root, id), |&id| {
+            self.context_of(tree, root, id)
+        })
+        .find(|&id| self.is_under_root_lines(tree, root, id))
+    }
+
+    /// The layered span whose stacking sequence draws layered span `id`;
+    /// `None` when a sequence outside the IFC does.
+    fn context_of(&self, tree: &NodeTree, root: RawNodeId, id: RawNodeId) -> Option<RawNodeId> {
+        let mut cur = tree.get_live(id)?.parent;
+        while let Some(span) = cur.and_then(|c| self.owner_of(tree, root, c)) {
+            let node = tree.get_live(span)?;
+            if node.creates_stacking_context() {
+                return Some(span);
+            }
+            cur = node.parent;
+        }
+        None
+    }
+
     /// The innermost layered span that is `id` or holds it in IFC `root`'s
     /// content: walked up the DOM while the nodes are `root`'s content (text,
     /// inline elements, the atomic inlines it places).
@@ -241,6 +302,12 @@ impl LayeredSpans {
         }
         None
     }
+}
+
+/// Whether `id` is in the negative layer of its stacking context.
+fn is_negative(tree: &NodeTree, id: RawNodeId) -> bool {
+    tree.get_live(id)
+        .is_some_and(|n| crate::stacking::PaintOrderKey::of(n).z < 0)
 }
 
 /// Which of an IFC's content one paint of it draws (#2819).

@@ -291,47 +291,19 @@ fn paint_layered_span(
         root.computed_style.visibility,
         VisibilityValue::Hidden | VisibilityValue::Collapse
     );
-    // The root drew its highlights (the read-only selection, the editor's
-    // held boxes) before this entry, so the span's background now covers
-    // them: drawn again over it, clipped to it, and under the span's text,
-    // as Chrome draws a selection over a relative span's background.
     let mut under_text = |painter: &mut dyn Painter,
                           font_cx: &mut parley::FontContext,
                           layout_cx: &mut parley::LayoutContext<Brush>| {
-        let Some(path) = layered_background_path(tree, inline_layout, scale, root.id, span_id)
-        else {
-            return;
-        };
-        let replay: Vec<HeldHighlight> = PAINTED_HIGHLIGHTS.with(|h| {
-            h.borrow()
-                .iter()
-                .filter(|e| e.owner == root.id)
-                .copied()
-                .collect()
-        });
-        let selected = !root_hidden && !read_only_selection(root).is_empty();
-        if replay.is_empty() && !selected {
-            return;
+        ContentHighlights {
+            tree,
+            root,
+            visible: !root_hidden,
+            scale,
+            x: content_x,
+            y: content_y,
+            transform,
         }
-        let clip_transform = transform * Affine::translate((content_x, content_y));
-        painter.push_clip(Fill::NonZero, clip_transform, &PaintShape::BezPath(path));
-        if selected {
-            paint_text_selection_highlight(root, painter, scale, content_x, content_y, transform);
-        }
-        for e in replay {
-            paint_node(
-                tree,
-                e.overlay,
-                painter,
-                e.scale,
-                e.offset_x,
-                e.offset_y,
-                font_cx,
-                layout_cx,
-                e.transform,
-            );
-        }
-        painter.pop_layer();
+        .paint_under_span(span_id, painter, font_cx, layout_cx);
     };
     // Its lines: backgrounds, text and all that is on them.
     let mut lines = |painter: &mut dyn Painter,

@@ -48,18 +48,17 @@ pub(super) fn paint_own_text(
     let mut under_text = |painter: &mut dyn Painter,
                           font_cx: &mut parley::FontContext,
                           layout_cx: &mut parley::LayoutContext<Brush>| {
-        if visible && node.text_layout.is_some() {
-            let (off_x, off_y) = ifc_root_content_origin(node);
-            paint_text_selection_highlight(
-                node,
-                painter,
-                scale,
-                x + off_x as f64 * scale - node.scroll_offset.0 * scale,
-                y + off_y as f64 * scale - node.scroll_offset.1 * scale,
-                node_transform,
-            );
+        let (off_x, off_y) = ifc_root_content_origin(node);
+        ContentHighlights {
+            tree,
+            root: node,
+            visible: visible && node.text_layout.is_some(),
+            scale,
+            x: x + off_x as f64 * scale - node.scroll_offset.0 * scale,
+            y: y + off_y as f64 * scale - node.scroll_offset.1 * scale,
+            transform: node_transform,
         }
-        paint_held_highlights(tree, node_id, painter, font_cx, layout_cx);
+        .paint_under_root(painter, font_cx, layout_cx);
     };
 
     // Check if this is an IFC root with a cached inline layout

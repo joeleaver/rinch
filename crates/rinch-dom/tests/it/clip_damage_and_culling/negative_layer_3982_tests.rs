@@ -30,7 +30,10 @@ fn laid_out(html: &str) -> RinchDocument {
 }
 
 fn paint(html: &str) -> TinySkiaPainter {
-    let mut d = laid_out(html);
+    paint_document(laid_out(html))
+}
+
+fn paint_document(mut d: RinchDocument) -> TinySkiaPainter {
     let mut p = TinySkiaPainter::new(VP.0 as u32, VP.1 as u32);
     p.fill_white();
     let mut cx: parley::LayoutContext<Brush> = parley::LayoutContext::new();
@@ -149,4 +152,73 @@ fn a_layer_is_as_large_as_the_stacking_context_atomics_in_it() {
         // Drawn from 50 - 60; the rest is the box's own.
         assert_eq!((r.x0, r.x1), (-10.0, 300.0), "{inner}: {r:?}");
     }
+}
+
+/// A selection over text in a negative inline element is under that text and
+/// drawn once, as over the same element in flow: a page's own selection, and
+/// the box an editor draws one with (#2666), whichever comes first. The
+/// element's text is painted before the lines the rest of the wash is under.
+#[test]
+fn a_selection_is_under_the_text_of_a_negative_inline_element() {
+    const RED_BOX: &str = "background: rgb(255, 0, 0)";
+    let boxed = |id: &str, style: &str, inner: &str| {
+        format!("<span id={id} style='{style}; {RED_BOX}'>{inner}</span>")
+    };
+    // The element's `z-index` to the page.
+    let pages: [&dyn Fn(&str) -> String; 3] = [
+        &|z| format!("mm{}mm", boxed("s", z, "MMMM")),
+        // On two lines, and moved.
+        &|z| {
+            format!(
+                "mm{}mm",
+                boxed("s", &format!("{z}; top: 4px"), "MMMM<br>MM")
+            )
+        },
+        // One in another, whose own background would cover it (Chrome 159).
+        &|z| {
+            let inner = boxed("t", z, "MM");
+            format!("mm<span id=s style='{z}; color: blue'>M{inner}M</span>mm")
+        },
+    ];
+    let mut wrong = Vec::new();
+    for (k, page) in pages.iter().enumerate() {
+        for owned in [false, true] {
+            let [negative, in_flow] = ["-1", "auto"].map(|z| {
+                let inner = page(&format!("position: relative; z-index: {z}"));
+                let wash = "<div id=w style='position: absolute; z-index: -1; left: 0; top: 0; \
+                            width: 200px; height: 60px; background: rgba(0, 0, 255, 0.4)'></div>";
+                let select = "data-text-sel=true data-text-sel-start=1 data-text-sel-end=7";
+                let mut d = laid_out(&if owned {
+                    format!(
+                        "<div style='position: relative; z-index: 0'><p id=p \
+                             style='margin: 0'>{inner}</p>{wash}</div>"
+                    )
+                } else {
+                    format!(
+                        "<div style='position: relative; z-index: 0'><p {select} \
+                             style='margin: 0'>{inner}</p></div>"
+                    )
+                });
+                if owned {
+                    let [w, p] = ["#w", "#p"].map(|s| d.query_selector(s).unwrap());
+                    d.set_highlight_owner(w, Some(p));
+                    d.resolve_layout(VP.0, VP.1 + 1.0);
+                }
+                paint_document(d)
+            });
+            let differ: Vec<_> = (0..VP.1 as u32)
+                .flat_map(|y| (0..VP.0 as u32).map(move |x| (x, y)))
+                .filter(|&(x, y)| {
+                    let (a, b) = (rgb(&negative, x, y), rgb(&in_flow, x, y));
+                    // Where two pieces of a wash meet inside a pixel, it is
+                    // up to a tenth of its alpha short.
+                    (0..3).any(|i| a[i].abs_diff(b[i]) > 16)
+                })
+                .collect();
+            if !differ.is_empty() {
+                wrong.push((k, owned, differ.len(), differ[0]));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "(page, owned, pixels, first): {wrong:?}");
 }

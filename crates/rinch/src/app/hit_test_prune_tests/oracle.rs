@@ -8,6 +8,31 @@ use rinch_dom::stacking::{paints_at_stacking_root, stacking_paint_order};
 
 // ── The oracle, verbatim from before the prune ──────────────────────────────
 
+/// The IFC root of `node`, when a rect of what `node` draws itself on the
+/// lines holds `(x, y)`: the list the raw input map is made of, where the walk
+/// asks about the one point. `(ox, oy)` is the root's scrolled origin.
+fn own_content_holds(
+    tree: &rinch_dom::NodeTree,
+    node: &rinch_dom::Node,
+    ox: f32,
+    oy: f32,
+    x: f32,
+    y: f32,
+) -> Option<u64> {
+    let root = if rinch_dom::paint::paints_in_own_entry(node) {
+        tree.get(node.ifc_root?)?
+    } else {
+        node
+    };
+    let (cx, cy) = rinch_dom::paint::ifc_root_content_origin(root);
+    let at = peniko::kurbo::Point::new((x - ox - cx) as f64, (y - oy - cy) as f64);
+    let takes = super::super::targets::takes_pointer;
+    rinch_dom::text_query::own_content_rects(tree, root, node.id, takes)
+        .iter()
+        .any(|r| r.contains(at))
+        .then_some(root.id)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn reference_hit_test_node(
     tree: &rinch_dom::NodeTree,
@@ -125,20 +150,13 @@ pub(super) fn reference_hit_test_node(
                 if clipped.is_some() || !check_children {
                     return None;
                 }
-                let (root, takes) = if rinch_dom::paint::paints_in_own_entry(node) {
-                    let over =
-                        rinch_dom::text_query::layered_span_at(tree, node, nx - sx, ny - sy, x, y);
-                    (node.ifc_root?, over == Some(true) && !hidden)
-                } else {
-                    let (lx, ly) = (x - nx, y - ny);
-                    let text = super::super::visible_text_at(tree, node, lx, ly);
-                    let inline = super::super::inline_box_at(tree, node, lx, ly) && !hidden;
-                    (node_id, text || inline)
-                };
-                (takes
+                if node.text_layout.is_some()
                     && node.computed_style.pointer_events
-                        != rinch_dom::computed_style::PointerEventsValue::None)
-                    .then_some(root)
+                        == rinch_dom::computed_style::PointerEventsValue::None
+                {
+                    return None;
+                }
+                own_content_holds(tree, node, nx - sx, ny - sy, x, y)
             };
             if below_content > 0
                 && below_content == order.len()
@@ -231,18 +249,6 @@ pub(super) fn reference_hit_test_node(
                             .clips_for(entry)
                             .iter()
                             .all(|c| c.contains(x as f64, y as f64));
-                    let over = inside
-                        .then(|| {
-                            rinch_dom::text_query::layered_span_at(
-                                tree,
-                                child,
-                                entry.offset_x as f32,
-                                entry.offset_y as f32,
-                                x,
-                                y,
-                            )
-                        })
-                        .flatten();
                     if child.creates_stacking_context() {
                         let hit = reference_hit_test_node(
                             tree,
@@ -279,13 +285,15 @@ pub(super) fn reference_hit_test_node(
                             }
                         }
                     }
-                    if over == Some(true)
-                        && !rinch_dom::visibility::hides_own(tree, child)
-                        && !matches!(
-                            child.computed_style.pointer_events,
-                            rinch_dom::computed_style::PointerEventsValue::None
+                    if inside
+                        && let Some(root) = own_content_holds(
+                            tree,
+                            child,
+                            entry.offset_x as f32,
+                            entry.offset_y as f32,
+                            x,
+                            y,
                         )
-                        && let Some(root) = child.ifc_root
                     {
                         return Some(root);
                     }

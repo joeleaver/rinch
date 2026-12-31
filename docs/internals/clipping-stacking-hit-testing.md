@@ -590,8 +590,8 @@ box, but `paint_sequence_entry` draws its runs at its place in the
 sequence (`paint_layered_span`, its IFC root's paint leaving them out), and
 hit testing tries the same entry: the atomic inlines it holds
 (`text_query::layered_span_boxes`), or the whole sequence of one that is a
-stacking context, its absolute boxes with it (#3956), then its moved text
-(`text_query::layered_span_at`), which answers the IFC root, under the
+stacking context, its absolute boxes with it (#3956), then its moved text and
+padding (`text_query::own_content_at`), which answers the IFC root, under the
 entry's clip chain. Detail: `positioning.md`, "A relative inline element
 paints as a positioned box". An **atomic** inline (an image, an
 `inline-block`) that is positioned or a stacking context is a box, painted and
@@ -613,10 +613,35 @@ its context. Three readers take the place from that one count:
   context, or has no children, draws it first. `grouped_by_clip` keeps the
   negative entries first, since the lines are drawn under no entry's chain.
 - **Hit testing:** `own_lines_hit`, tried in `probe_sequence` between the two.
-  A point on the text answers the root; between and past the lines the negative
-  box is hit, and the root's own box after it. A negative entry inside a
+  A point the lines take answers the root; anywhere else the negative box is
+  hit, and the root's own box after it. A negative entry inside a
   relative split inline is not lifted over its siblings with the others.
 - **The raw input map:** `surface_map`'s `own_lines`.
+
+What takes a point on the lines is one rule, `text_query::own_content_at`, for
+a stacking root's own lines and for an inline element's own entry; the raw
+input map lists the same rects (`own_content_rects`). It asks per inline
+element, as Chrome 159 does: a glyph is its element's between its font's ascent
+and descent, not in a tall line's leading; an inline element around it takes it
+over its own font's rows when the glyph's element does not (`pointer-events`,
+`visibility`), and the padding of one inside it that takes nothing; padding and
+borders are their element's; the spaces a line drops at its end are nobody's;
+what an inline element draws in its own entry is asked
+there, though the inline elements around it still hold its place on the line
+(so `visible_text_at`, which finds a hidden root's text and overflowing lines,
+leaves that text out).
+`user-select` has no say. The ordinary in-bounds test cannot be used here: it
+answers the root wherever the point is in its box, and that box is under the
+negative layer.
+
+**The selection wash goes with the text it is under** (`paint/content_highlights.rs`).
+An IFC root draws the wash (the read-only selection, and the editor's held
+boxes, #2666) between its backgrounds and its text. An inline element in the
+negative layer (`LayeredSpans::is_under_root_lines`) has its text drawn before
+that, so it draws the wash over its own bytes, under its text, and the root
+leaves them out. One drawn over the root's lines draws the wash again over its
+background. A sequence with a negative layer therefore holds its highlight
+boxes before it paints any entry (`hold_highlights_up_front`).
 
 **Hit testing prunes and caches** (update-path audit F2.1). A pointer move used
 to run two full hit tests, each O(document): every stacking root rebuilt its

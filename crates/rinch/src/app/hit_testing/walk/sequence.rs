@@ -11,8 +11,8 @@
 use super::super::extent::{flow_hoists, flow_subtree_may_contain};
 use super::super::paint_order::{cached_paint_order, in_relative_split_inline, phased_run_hit};
 use super::super::probe::{BarSearch, DeferredScope, Probe, deferred_bar_under};
-use super::super::targets::{hides_own_hit, inline_box_at, visible_text_at};
-use super::{Frame, Level, hit_test_node, own_hit};
+use super::super::targets::own_content_at;
+use super::{Frame, Level, hit_test_node};
 use rinch_dom::stacking::{PaintEntry, PaintKind, PaintOrder};
 
 /// Probe a stacking root's sequence (`node` is the body or creates a stacking
@@ -49,7 +49,7 @@ pub(super) fn probe_sequence<P: Probe>(
             // tried, by whoever entered the root.
             if index == walk.below_content
                 && !lifted
-                && let Some(hit) = own_lines_hit(probe, tree, node, node_id, level, clipped)
+                && let Some(hit) = own_lines_hit(probe, tree, node, level, clipped)
             {
                 return Some(hit);
             }
@@ -327,18 +327,6 @@ fn own_entry_hit<P: Probe>(
             .clips_for(entry)
             .iter()
             .all(|c| c.contains(x as f64, y as f64));
-    let over = inside
-        .then(|| {
-            rinch_dom::text_query::layered_span_at(
-                tree,
-                child,
-                entry.offset_x as f32,
-                entry.offset_y as f32,
-                x,
-                y,
-            )
-        })
-        .flatten();
     // The boxes first, drawn over its text; placed from the root's scrolled
     // origin, as the root's own walk places them. Wherever the point is, not
     // only over its text: an inline-block beside the span's text is off that
@@ -385,39 +373,53 @@ fn own_entry_hit<P: Probe>(
             }
         }
     }
-    if over == Some(true) {
-        return span_text_hit(probe, tree, child);
+    if !inside {
+        return None;
     }
-    None
+    own_content_hit(
+        probe,
+        tree,
+        child,
+        entry.offset_x as f32,
+        entry.offset_y as f32,
+        x,
+        y,
+    )
 }
 
-/// The hit of a point over the text of `span`, an inline element that paints
-/// in its own entry: its IFC root.
-fn span_text_hit<P: Probe>(
+/// The hit of what `node` draws itself on its lines, an IFC root or an inline
+/// element that paints in its own entry: the IFC root, whose scrolled
+/// border-box origin is `(ox, oy)`.
+fn own_content_hit<P: Probe>(
     probe: &P,
     tree: &rinch_dom::NodeTree,
-    span: &rinch_dom::Node,
+    node: &rinch_dom::Node,
+    ox: f32,
+    oy: f32,
+    x: f32,
+    y: f32,
 ) -> Option<u64> {
-    (!hides_own_hit(tree, span)
-        && !matches!(
-            span.computed_style.pointer_events,
-            rinch_dom::computed_style::PointerEventsValue::None
-        ))
-    .then_some(span.ifc_root)
-    .flatten()
-    .filter(|&root| probe.accepts(tree, root))
+    let root = if rinch_dom::paint::paints_in_own_entry(node) {
+        tree.get_live(node.ifc_root?)?
+    } else {
+        node
+    };
+    let (sx, sy) = (root.scroll_offset.0 as f32, root.scroll_offset.1 as f32);
+    // `(ox, oy)` has the scroll in it; the point is asked from the box.
+    (own_content_at(tree, root, node.id, x - ox - sx, y - oy - sy) && probe.accepts(tree, root.id))
+        .then_some(root.id)
 }
 
 /// The hit of the lines a stacking root draws itself, over its negative
-/// entries: a box's own text and inline boxes, or the text of an inline
-/// element that is a stacking context (#3982). Between and past them the
-/// negative entries are hit, as in Chrome 159.
+/// entries: a box's own, or those of an inline element that is a stacking
+/// context (#3982). Where nothing on them takes the point the negative
+/// entries are hit, as in Chrome 159: between and past the text, in a tall
+/// line's leading, and through a `pointer-events: none` label.
 #[inline(never)]
 fn own_lines_hit<P: Probe>(
     probe: &P,
     tree: &rinch_dom::NodeTree,
     node: &rinch_dom::Node,
-    node_id: u64,
     level: &Level,
     clipped: Option<u64>,
 ) -> Option<u64> {
@@ -426,16 +428,16 @@ fn own_lines_hit<P: Probe>(
     }
     let Frame { nx, ny, x, y, .. } = level.frame;
     if rinch_dom::paint::paints_in_own_entry(node) {
-        let over = rinch_dom::text_query::layered_span_at(tree, node, nx, ny, x, y);
-        return (over == Some(true))
-            .then(|| span_text_hit(probe, tree, node))
-            .flatten();
+        return own_content_hit(probe, tree, node, nx, ny, x, y);
     }
-    (node.text_layout.is_some()
-        && (visible_text_at(tree, node, x - nx, y - ny)
-            || inline_box_at(tree, node, x - nx, y - ny)))
-    .then(|| own_hit(probe, tree, node, node_id, level, clipped))
-    .flatten()
+    // A `pointer-events: none` box is not hit for its text (`own_hit`).
+    if node.text_layout.is_none()
+        || node.computed_style.pointer_events == rinch_dom::computed_style::PointerEventsValue::None
+    {
+        return None;
+    }
+    let (sx, sy) = (node.scroll_offset.0 as f32, node.scroll_offset.1 as f32);
+    own_content_hit(probe, tree, node, nx - sx, ny - sy, x, y)
 }
 
 /// Whether an entry entered as an ordinary node is entered at all — `None`

@@ -30,15 +30,26 @@ thread_local! {
     pub(super) static PAINTED_HIGHLIGHTS: RefCell<Vec<HeldHighlight>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Hold `child`, an entry of `root`'s sequence, for its highlight owner to
-/// paint, if it has one that will: a live node the editor has not collapsed
+/// The highlight owner of `child`, an entry of a sequence, that will paint
+/// it, if it has one: a live node the editor has not collapsed
 /// (a collapsed block draws nothing, #2624). A `position: fixed` box is
-/// painted in its place. `true` when held.
+/// painted in its place.
 ///
 /// The owner is an id stored from outside the walk, so it is looked up with
 /// its generation checked: an owner freed since (a block an edit replaced)
 /// names nothing, and the box is painted in its place, never held for
 /// whichever node took the slot (review of #2670).
+fn owner_to_paint(tree: &NodeTree, child: &Node) -> Option<RawNodeId> {
+    let owner = child.highlight_owner()?;
+    let paints = child.box_position() != PositionValue::Fixed
+        && tree
+            .get(owner)
+            .is_some_and(|o| o.estimated_height.is_none());
+    paints.then_some(owner)
+}
+
+/// Hold `child`, an entry of `root`'s sequence, for its owner
+/// ([`owner_to_paint`]) to paint. `true` when held.
 pub(super) fn hold_highlight(
     tree: &NodeTree,
     root: RawNodeId,
@@ -47,14 +58,9 @@ pub(super) fn hold_highlight(
     scale: f64,
     transform: Affine,
 ) -> bool {
-    let Some(owner) = child.highlight_owner() else {
+    let Some(owner) = owner_to_paint(tree, child) else {
         return false;
     };
-    if child.box_position() == PositionValue::Fixed
-        || tree.get(owner).is_none_or(|o| o.estimated_height.is_some())
-    {
-        return false;
-    }
     HELD_HIGHLIGHTS.with(|h| {
         h.borrow_mut().push(HeldHighlight {
             root,
@@ -69,35 +75,78 @@ pub(super) fn hold_highlight(
     true
 }
 
-/// Paint the highlights held for `pick`, taken out of the list first (paint
-/// is reentrant: a highlight's own paint walks its subtree).
-fn paint_held(
+/// Hold every highlight of `root`'s sequence before any entry is painted,
+/// for a sequence with a negative layer: an inline element in that layer
+/// paints its part of them (#3982), and may come before the highlight.
+/// Whether any was held; those entries are [`is_held_highlight`] then, and are
+/// not to be painted again.
+#[inline(never)]
+pub(super) fn hold_highlights_up_front(
     tree: &NodeTree,
-    pick: impl Fn(&HeldHighlight) -> bool,
-    painter: &mut dyn Painter,
-    font_cx: &mut parley::FontContext,
-    layout_cx: &mut parley::LayoutContext<Brush>,
-) {
+    root: RawNodeId,
+    order: &crate::stacking::PaintOrder,
+    scale: f64,
+    transform: Affine,
+) -> bool {
+    let mut any = false;
+    for entry in order.iter() {
+        if let Some(child) = tree.get(entry.node_id) {
+            any |= hold_highlight(tree, root, entry, child, scale, transform);
+        }
+    }
+    any
+}
+
+/// Whether [`hold_highlights_up_front`] held entry `id`.
+pub(super) fn is_held_highlight(tree: &NodeTree, id: RawNodeId) -> bool {
+    tree.get(id)
+        .is_some_and(|child| owner_to_paint(tree, child).is_some())
+}
+
+/// Take the highlights `pick` names out of the held list: they are painted
+/// now.
+fn take_held_where(pick: impl Fn(&HeldHighlight) -> bool) -> Vec<HeldHighlight> {
     let taken: Vec<HeldHighlight> = HELD_HIGHLIGHTS.with(|h| {
         let mut held = h.borrow_mut();
         if held.is_empty() {
             return Vec::new();
         }
-        let mut taken = Vec::new();
-        held.retain_mut(|e| {
-            if pick(e) {
-                taken.push(*e);
-                false
-            } else {
-                true
-            }
-        });
-        taken
+        held.extract_if(.., |e| pick(e)).collect()
     });
     if !taken.is_empty() {
         PAINTED_HIGHLIGHTS.with(|p| p.borrow_mut().extend_from_slice(&taken));
     }
-    for e in taken {
+    taken
+}
+
+/// The highlights held for `owner`'s content, taken to be painted: after its
+/// backgrounds (an IFC root's inline ones too) and before its text.
+pub(super) fn take_held(owner: RawNodeId) -> Vec<HeldHighlight> {
+    take_held_where(|e| e.owner == owner)
+}
+
+/// The highlights held for `owner`'s content or painted with it this frame:
+/// what an inline element of it draws in an entry of its own, before or after
+/// `owner`'s lines.
+pub(super) fn held_or_painted(owner: RawNodeId) -> Vec<HeldHighlight> {
+    let mut found: Vec<HeldHighlight> = Vec::new();
+    for list in [&PAINTED_HIGHLIGHTS, &HELD_HIGHLIGHTS] {
+        list.with(|h| found.extend(h.borrow().iter().filter(|e| e.owner == owner)));
+    }
+    found
+}
+
+/// Paint what `root`'s sequence held and no owner painted (an owner culled,
+/// or painted before the highlight was met): at the end of the sequence.
+pub(super) fn flush_held_highlights(
+    tree: &NodeTree,
+    root: RawNodeId,
+    painter: &mut dyn Painter,
+    font_cx: &mut parley::FontContext,
+    layout_cx: &mut parley::LayoutContext<Brush>,
+) {
+    // Taken out of the list first: paint is reentrant.
+    for e in take_held_where(|e| e.root == root) {
         paint_node(
             tree,
             e.overlay,
@@ -110,28 +159,4 @@ fn paint_held(
             e.transform,
         );
     }
-}
-
-/// Paint the highlights held for `owner`'s content: called after its
-/// backgrounds (an IFC root's inline ones too) and before its text.
-pub(super) fn paint_held_highlights(
-    tree: &NodeTree,
-    owner: RawNodeId,
-    painter: &mut dyn Painter,
-    font_cx: &mut parley::FontContext,
-    layout_cx: &mut parley::LayoutContext<Brush>,
-) {
-    paint_held(tree, |e| e.owner == owner, painter, font_cx, layout_cx);
-}
-
-/// Paint what `root`'s sequence held and no owner painted (an owner culled,
-/// or painted before the highlight was met): at the end of the sequence.
-pub(super) fn flush_held_highlights(
-    tree: &NodeTree,
-    root: RawNodeId,
-    painter: &mut dyn Painter,
-    font_cx: &mut parley::FontContext,
-    layout_cx: &mut parley::LayoutContext<Brush>,
-) {
-    paint_held(tree, |e| e.root == root, painter, font_cx, layout_cx);
 }

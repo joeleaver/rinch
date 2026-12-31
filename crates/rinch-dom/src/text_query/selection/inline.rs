@@ -32,6 +32,28 @@ pub(crate) fn text_selection_rects_for_inline(
     inline_rects(inline, a, b, &|_| false)
 }
 
+/// The drawn extent of bytes `a..b` of an IFC root's lines, the boxes among
+/// them included, as `(x, y, width, height)` rects, each line box tall and
+/// moved by the relative inline elements around it.
+pub(crate) fn covered_rects_for_inline(
+    inline: &InlineLayout,
+    a: usize,
+    b: usize,
+) -> Vec<(f32, f32, f32, f32)> {
+    let mut out = Vec::new();
+    for w in span_cuts(inline, a, b).windows(2) {
+        let (dx, dy) = inline.relative_offset_at(w[0]);
+        out.extend(
+            selection_rects_impl(&inline.layout, w[0], w[1], Boxes::Covered, &|byte| {
+                inline.content_area_at(byte)
+            })
+            .into_iter()
+            .map(|(x, y, width, height)| (x + dx, y + dy, width, height)),
+        );
+    }
+    out
+}
+
 /// [`selection_rects_for_inline`], highlighting the atomic inlines `kept`
 /// names.
 fn inline_rects(

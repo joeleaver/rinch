@@ -370,4 +370,18 @@ fn text_over_a_negative_surface_is_a_hole_in_it() {
     let [one, ..] = compare(El("div", "", vec![span]));
     // Half of it is under the words.
     assert!(one > 0 && (one as f32) < 80.0 * 40.0 / (3.1 * 2.7), "{one}");
+
+    // By the element, its own rows and its padding, not by the line.
+    let mixed = vec![
+        El("i", "pointer-events: none", vec![words()]),
+        El(
+            "i",
+            "padding: 6px 20px; position: relative; top: 5px",
+            vec![words()],
+        ),
+        El("i", "line-height: 90px", vec![words()]),
+        El("s1", IN_BOX, vec![]),
+    ];
+    let [one, ..] = compare(El("div", ROOT, mixed));
+    assert!(one > 0);
 }

@@ -488,8 +488,8 @@ paints in its own entry (a stacking-context span's sequence holds its nested
 ones, `paint_children_with_stacking`). The entry's offset is the root's
 scrolled border-box origin, since a flowed inline element's `layout` is zeroed;
 the root's content origin is added to it. Hit testing walks the same entry:
-a point on the span's moved text (`text_query::layered_span_at`, its
-selection rects at its offset) answers the IFC root, as a hit on any of its
+a point on the span's moved text or padding (`text_query::own_content_at`,
+`clipping-stacking-hit-testing.md`) answers the IFC root, as a hit on any of its
 text does, before the boxes below the span in the sequence. Pinned in
 `tests/it/positioning/positioned_inline_paint_2819_tests.rs` (Chrome 158 pixels, both clip
 routes; selection, highlight and drag-ghost twins) and
@@ -544,7 +544,9 @@ highlight boxes (#2666) under its text, and the span's entry, drawn after,
 draws them again over its own opaque background, clipped to it
 (`paint::text::backgrounds::layered_background_path`, the boxes replayed from
 `PAINTED_HIGHLIGHTS`), so a selection shows over a relative span's background
-as over a static one's. **Snapshots:** in a `paint_subtree` (a drag ghost) a
+as over a static one's. A span under the root's lines (#3982) draws the part
+over its own text instead, and the root leaves it out
+(`paint/content_highlights.rs`). **Snapshots:** in a `paint_subtree` (a drag ghost) a
 span whose entry is held by a stacking context outside the snapshot (a plain
 dragged box holding it) is drawn by its IFC root, as before #2819
 (`layered_entry_is_painted`).

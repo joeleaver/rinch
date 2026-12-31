@@ -4,6 +4,7 @@
 use super::backgrounds::{FragmentLines, boxes_held, inline_border_widths, span_fragment_rects};
 use super::ink_reach::{line_reach, lines_of_span};
 use super::is_hidden;
+use super::layered::touches;
 use crate::node::Node;
 
 /// The inline element of `inline_layout`'s lines whose box holds the point
@@ -108,142 +109,21 @@ pub fn inline_element_at_where<'a>(
     y: f32,
     accept: impl Fn(&Node) -> bool,
 ) -> Option<crate::node::RawNodeId> {
+    element_box_at(get, inline_layout, None, x, y, accept)
+}
+
+/// [`inline_element_at_where`] of the elements whose bytes touch `window`
+/// alone (all of them for `None`).
+pub(crate) fn element_box_at<'a>(
+    get: impl Fn(crate::node::RawNodeId) -> Option<&'a Node>,
+    inline_layout: &crate::node::InlineLayout,
+    window: Option<(usize, usize)>,
+    x: f32,
+    y: f32,
+    accept: impl Fn(&Node) -> bool,
+) -> Option<crate::node::RawNodeId> {
     use std::collections::HashSet;
-    // An element's box, as it is styled now: its recorded span, or for an
-    // element with a padding and neither a background nor a border, one of
-    // no colour.
-    let span_of = |owner: &Node, start: usize, end: usize| {
-        crate::ifc::inline_background_span(owner, start, end).or_else(|| {
-            let cs = &owner.computed_style;
-            let padded = [
-                cs.padding_left,
-                cs.padding_right,
-                cs.padding_top,
-                cs.padding_bottom,
-            ]
-            .iter()
-            .any(|p| p.to_px() > 0.0);
-            padded.then(|| crate::node::InlineBackgroundSpan {
-                owner: owner.id,
-                start,
-                end,
-                color: peniko::Color::TRANSPARENT,
-                padding_left: cs.padding_left.to_px(),
-                padding_right: cs.padding_right.to_px(),
-                padding_top: cs.padding_top.to_px(),
-                padding_bottom: cs.padding_bottom.to_px(),
-                border_radius: 0.0,
-            })
-        })
-    };
-    let mut spans: Vec<crate::node::InlineBackgroundSpan> = Vec::new();
-    let mut recorded: Vec<crate::node::RawNodeId> = inline_layout
-        .background_spans
-        .iter()
-        .map(|s| s.owner)
-        .collect();
-    recorded.sort_unstable();
-    for s in &inline_layout.background_spans {
-        if let Some(owner) = get(s.owner).filter(|o| !is_hidden(o))
-            && let Some(span) = span_of(owner, s.start, s.end)
-        {
-            spans.push(span);
-        }
-    }
-    // The elements with no recorded span, from the text they hold: the
-    // inline elements above each text node, its bytes joined to theirs.
-    // Only those with a box to find. An element's text is one run of the
-    // ranges, each of which it is above, so the ones met on the last
-    // range's walk (`open`) are the only ones a range can extend; nothing
-    // is hashed (#2648: a pointer move off the glyphs of a paragraph of a
-    // thousand padded links hashed each link twice).
-    let mut open: Vec<(crate::node::RawNodeId, usize)> = Vec::new();
-    let mut still_open: Vec<(crate::node::RawNodeId, usize)> = Vec::new();
-    for range in inline_layout.text_ranges.iter().filter(|r| !r.is_br) {
-        still_open.clear();
-        let mut at = get(range.node_id).and_then(|n| n.parent);
-        while let Some(node) = at.and_then(&get) {
-            if !(node.is_element() && node.display_mode == crate::node::DisplayMode::Inline) {
-                if node.is_element()
-                    && node.inline_flow_role() == crate::node::InlineFlowRole::Contents
-                {
-                    at = node.parent;
-                    continue;
-                }
-                break;
-            }
-            if let Some(&(id, i)) = open.iter().find(|(id, _)| *id == node.id) {
-                let e = &mut spans[i];
-                e.start = e.start.min(range.flat_start);
-                e.end = e.end.max(range.flat_end);
-                still_open.push((id, i));
-            } else if !is_hidden(node)
-                && recorded.binary_search(&node.id).is_err()
-                && let Some(span) = span_of(node, range.flat_start, range.flat_end)
-            {
-                still_open.push((node.id, spans.len()));
-                spans.push(span);
-            }
-            at = node.parent;
-        }
-        std::mem::swap(&mut open, &mut still_open);
-    }
-    // The elements around an atomic inline (#2647): one holding only an
-    // image has no text to be met by above, and its box is around the
-    // image (#2597). Each is its bytes joined to the image's position, or a
-    // new span there. Looked up through an index of the spans by owner,
-    // built only when the paragraph holds an atomic inline.
-    let mut by_owner: Option<Vec<(crate::node::RawNodeId, usize)>> = None;
-    for b in inline_layout.layout.inline_boxes() {
-        if b.kind != parley::InlineBoxKind::InFlow {
-            continue;
-        }
-        // An edge box (#1426) is its own inline element's: it has text, or
-        // has nothing to be found by.
-        let Some(atomic) = get(b.id)
-            .filter(|n| !(n.is_element() && n.display_mode == crate::node::DisplayMode::Inline))
-        else {
-            continue;
-        };
-        let index = by_owner.get_or_insert_with(|| {
-            let mut v: Vec<_> = spans
-                .iter()
-                .enumerate()
-                .map(|(i, s)| (s.owner, i))
-                .collect();
-            v.sort_unstable();
-            v
-        });
-        let mut at = atomic.parent;
-        while let Some(node) = at.and_then(&get) {
-            if !(node.is_element() && node.display_mode == crate::node::DisplayMode::Inline) {
-                if node.is_element()
-                    && node.inline_flow_role() == crate::node::InlineFlowRole::Contents
-                {
-                    at = node.parent;
-                    continue;
-                }
-                break;
-            }
-            match index.binary_search_by_key(&node.id, |&(id, _)| id) {
-                Ok(k) => {
-                    let e = &mut spans[index[k].1];
-                    e.start = e.start.min(b.index);
-                    e.end = e.end.max(b.index);
-                }
-                Err(k) => {
-                    if !is_hidden(node)
-                        && recorded.binary_search(&node.id).is_err()
-                        && let Some(span) = span_of(node, b.index, b.index)
-                    {
-                        index.insert(k, (node.id, spans.len()));
-                        spans.push(span);
-                    }
-                }
-            }
-            at = node.parent;
-        }
-    }
+    let mut spans = boxed_spans(&get, inline_layout, window);
     if spans.is_empty() {
         return None;
     }
@@ -337,4 +217,195 @@ pub fn inline_element_at_where<'a>(
         .rev()
         .map(|&(id, _)| id)
         .find(|id| over.contains(id) && get(*id).is_some_and(&accept))
+}
+
+/// The border box of every fragment of the elements [`element_box_at`] finds
+/// in `window` that `accept` takes, in CSS px relative to the IFC root's
+/// content origin.
+pub(crate) fn element_box_rects<'a>(
+    get: impl Fn(crate::node::RawNodeId) -> Option<&'a Node>,
+    inline_layout: &crate::node::InlineLayout,
+    window: Option<(usize, usize)>,
+    accept: impl Fn(&Node) -> bool,
+) -> Vec<peniko::kurbo::Rect> {
+    let mut spans = boxed_spans(&get, inline_layout, window);
+    spans.retain(|s| get(s.owner).is_some_and(&accept));
+    let mut rects = Vec::new();
+    if spans.is_empty() {
+        return rects;
+    }
+    let lines = FragmentLines::of_lines(inline_layout, 0..usize::MAX);
+    let held = boxes_held(&get, &spans, &lines);
+    for span in &spans {
+        span_fragment_rects(
+            &get,
+            inline_layout,
+            &lines,
+            held.get(&span.owner).map_or(&[][..], Vec::as_slice),
+            get(span.owner),
+            span,
+            lines_of_span(&lines.ranges, span.start, span.end, true),
+            |r, _, _| rects.push(r),
+        );
+    }
+    rects
+}
+
+/// The inline elements of `inline_layout` whose bytes touch `window` and that
+/// have a box to find, each with its bytes and its padding: a recorded
+/// background or border, or a padding alone. Not a hidden one.
+fn boxed_spans<'a>(
+    get: &impl Fn(crate::node::RawNodeId) -> Option<&'a Node>,
+    inline_layout: &crate::node::InlineLayout,
+    window: Option<(usize, usize)>,
+) -> Vec<crate::node::InlineBackgroundSpan> {
+    // An element's box, as it is styled now: its recorded span, or for an
+    // element with a padding and neither a background nor a border, one of
+    // no colour.
+    let span_of = |owner: &Node, start: usize, end: usize| {
+        crate::ifc::inline_background_span(owner, start, end).or_else(|| {
+            let cs = &owner.computed_style;
+            let padded = [
+                cs.padding_left,
+                cs.padding_right,
+                cs.padding_top,
+                cs.padding_bottom,
+            ]
+            .iter()
+            .any(|p| p.to_px() > 0.0);
+            padded.then(|| crate::node::InlineBackgroundSpan {
+                owner: owner.id,
+                start,
+                end,
+                color: peniko::Color::TRANSPARENT,
+                padding_left: cs.padding_left.to_px(),
+                padding_right: cs.padding_right.to_px(),
+                padding_top: cs.padding_top.to_px(),
+                padding_bottom: cs.padding_bottom.to_px(),
+                border_radius: 0.0,
+            })
+        })
+    };
+    let mut spans: Vec<crate::node::InlineBackgroundSpan> = Vec::new();
+    let mut recorded: Vec<crate::node::RawNodeId> = inline_layout
+        .background_spans
+        .iter()
+        .filter(|s| touches(window, s.start, s.end))
+        .map(|s| s.owner)
+        .collect();
+    recorded.sort_unstable();
+    for s in &inline_layout.background_spans {
+        if !touches(window, s.start, s.end) {
+            continue;
+        }
+        if let Some(owner) = get(s.owner).filter(|o| !is_hidden(o))
+            && let Some(span) = span_of(owner, s.start, s.end)
+        {
+            spans.push(span);
+        }
+    }
+    // The elements with no recorded span, from the text they hold: the
+    // inline elements above each text node, its bytes joined to theirs.
+    // Only those with a box to find. An element's text is one run of the
+    // ranges, each of which it is above, so the ones met on the last
+    // range's walk (`open`) are the only ones a range can extend; nothing
+    // is hashed (#2648: a pointer move off the glyphs of a paragraph of a
+    // thousand padded links hashed each link twice).
+    let mut open: Vec<(crate::node::RawNodeId, usize)> = Vec::new();
+    let mut still_open: Vec<(crate::node::RawNodeId, usize)> = Vec::new();
+    // In byte order, so those outside the window are not looked at.
+    let ranges = &inline_layout.text_ranges;
+    let ranges = match window {
+        Some((from, to)) => {
+            let first = ranges.partition_point(|r| r.flat_end < from);
+            &ranges[first..first + ranges[first..].partition_point(|r| r.flat_start <= to)]
+        }
+        None => &ranges[..],
+    };
+    for range in ranges.iter().filter(|r| !r.is_br) {
+        still_open.clear();
+        let mut at = get(range.node_id).and_then(|n| n.parent);
+        while let Some(node) = at.and_then(get) {
+            if !(node.is_element() && node.display_mode == crate::node::DisplayMode::Inline) {
+                if node.is_element()
+                    && node.inline_flow_role() == crate::node::InlineFlowRole::Contents
+                {
+                    at = node.parent;
+                    continue;
+                }
+                break;
+            }
+            if let Some(&(id, i)) = open.iter().find(|(id, _)| *id == node.id) {
+                let e = &mut spans[i];
+                e.start = e.start.min(range.flat_start);
+                e.end = e.end.max(range.flat_end);
+                still_open.push((id, i));
+            } else if !is_hidden(node)
+                && recorded.binary_search(&node.id).is_err()
+                && let Some(span) = span_of(node, range.flat_start, range.flat_end)
+            {
+                still_open.push((node.id, spans.len()));
+                spans.push(span);
+            }
+            at = node.parent;
+        }
+        std::mem::swap(&mut open, &mut still_open);
+    }
+    // The elements around an atomic inline (#2647): one holding only an
+    // image has no text to be met by above, and its box is around the
+    // image (#2597). Each is its bytes joined to the image's position, or a
+    // new span there. Looked up through an index of the spans by owner,
+    // built only when the paragraph holds an atomic inline.
+    let mut by_owner: Option<Vec<(crate::node::RawNodeId, usize)>> = None;
+    for b in inline_layout.layout.inline_boxes() {
+        if b.kind != parley::InlineBoxKind::InFlow || !touches(window, b.index, b.index) {
+            continue;
+        }
+        // An edge box (#1426) is its own inline element's: it has text, or
+        // has nothing to be found by.
+        let Some(atomic) = get(b.id)
+            .filter(|n| !(n.is_element() && n.display_mode == crate::node::DisplayMode::Inline))
+        else {
+            continue;
+        };
+        let index = by_owner.get_or_insert_with(|| {
+            let mut v: Vec<_> = spans
+                .iter()
+                .enumerate()
+                .map(|(i, s)| (s.owner, i))
+                .collect();
+            v.sort_unstable();
+            v
+        });
+        let mut at = atomic.parent;
+        while let Some(node) = at.and_then(get) {
+            if !(node.is_element() && node.display_mode == crate::node::DisplayMode::Inline) {
+                if node.is_element()
+                    && node.inline_flow_role() == crate::node::InlineFlowRole::Contents
+                {
+                    at = node.parent;
+                    continue;
+                }
+                break;
+            }
+            match index.binary_search_by_key(&node.id, |&(id, _)| id) {
+                Ok(k) => {
+                    let e = &mut spans[index[k].1];
+                    e.start = e.start.min(b.index);
+                    e.end = e.end.max(b.index);
+                }
+                Err(k) => {
+                    if !is_hidden(node)
+                        && recorded.binary_search(&node.id).is_err()
+                        && let Some(span) = span_of(node, b.index, b.index)
+                    {
+                        index.insert(k, (node.id, spans.len()));
+                        spans.push(span);
+                    }
+                }
+            }
+            at = node.parent;
+        }
+    }
+    spans
 }

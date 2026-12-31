@@ -118,39 +118,6 @@ pub(crate) fn read_only_selection_outsets(node: &Node) -> [f32; 4] {
     o
 }
 
-/// Paint the translucent selection highlight for a **read-only** text selection
-/// (`user-select: text`, [`read_only_selection`]) over IFC root `node`'s inline
-/// layout, whose content-box origin, less the box's scroll offset (where its
-/// text is drawn, #1707), is at device px `(text_x, text_y)`. The
-/// layout is in CSS px, so its rects are scaled by `scale` (they were drawn at
-/// 1/scale on a HiDPI display). (The editor and `<input>` render their own
-/// selections elsewhere; this is only for selecting static, non-editable text.)
-pub(super) fn paint_text_selection_highlight(
-    node: &Node,
-    painter: &mut dyn Painter,
-    scale: f64,
-    text_x: f64,
-    text_y: f64,
-    transform: Affine,
-) {
-    let Some(layout) = node.text_layout.as_ref() else {
-        return;
-    };
-    for (a, b) in read_only_selection(node) {
-        // Where the text is drawn: moved by a relative inline element (#1425).
-        // Its `<img>`s tint themselves as they are drawn
-        // ([`selected_image_tint`], #3853).
-        paint_selection_rects(
-            painter,
-            transform,
-            crate::text_query::text_selection_rects_for_inline(layout, a, b),
-            text_x,
-            text_y,
-            scale,
-        );
-    }
-}
-
 /// How far up and down `node`'s selection tint reaches when it is an `<img>`
 /// its IFC root's read-only selection holds (#3853), in CSS px from the top of
 /// its border box ([`crate::text_query::selected_image_stretch`]); `None` for
@@ -223,7 +190,7 @@ pub(crate) fn changed_image_tints(
         .collect()
 }
 
-/// [`paint_text_selection_highlight`] for a text leaf `node` (a flex or grid
+/// `ContentHighlights` for a text leaf `node` (a flex or grid
 /// container's own text, #1692), whose layout's origin is at device px
 /// `(text_x, text_y)`. Its text is measured by its element's font, as the
 /// selection rects a query reads are (#3829).

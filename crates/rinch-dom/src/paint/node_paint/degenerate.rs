@@ -329,17 +329,16 @@ fn paint_zero_box_text(
                    layout_cx: &mut parley::LayoutContext<Brush>| {
             // The read-only selection, under the text a zero-height block
             // still shows (#3867); `x` and `y` are scrolled already.
-            if visible {
-                contenteditable::paint_text_selection_highlight(
-                    node,
-                    painter,
-                    scale,
-                    x + off_x as f64 * scale,
-                    y + off_y as f64 * scale,
-                    node_transform,
-                );
+            ContentHighlights {
+                tree,
+                root: node,
+                visible,
+                scale,
+                x: x + off_x as f64 * scale,
+                y: y + off_y as f64 * scale,
+                transform: node_transform,
             }
-            paint_held_highlights(tree, node_id, painter, font_cx, layout_cx)
+            .paint_under_root(painter, font_cx, layout_cx);
         }),
         None,
     );
