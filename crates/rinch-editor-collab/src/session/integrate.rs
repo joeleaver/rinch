@@ -227,9 +227,8 @@ impl CollabSession {
         // The selection by the characters it is at, noted before the update moves
         // them: only while the model is the CRDT's read, which is what tells a
         // position's character.
-        let held = (self.model_matches_crdt())
-            .then(|| HeldEnds::hold(&self.cdoc, state))
-            .flatten();
+        let in_step = self.model_matches_crdt();
+        let held = in_step.then(|| HeldEnds::hold(&self.cdoc, state)).flatten();
         let applied = (self.cdoc).apply_sparing(update, &self.waiting.missing(atom_marks));
         if let Err(apply_err) = applied.and_then(|spared| self.admitted(spared)) {
             // yrs commits on drop with no rollback, so a failed apply may have
@@ -274,10 +273,17 @@ impl CollabSession {
         note_read(changed.is_some());
         let (target, new_ids, new_inline, touched) = match changed {
             Some(read) => {
+                let written = self.cdoc.epoch();
                 for t in &read.touched {
-                    if matches!(t.read, crate::projection::TouchedRead::Cells) {
-                        let written = self.cdoc.epoch();
-                        crate::table::carry_grid(self.cdoc.uid, epoch, written, &t.map);
+                    use crate::projection::TouchedRead;
+                    match &t.read {
+                        TouchedRead::Cells => {
+                            crate::table::carry_grid(self.cdoc.uid, epoch, written, &t.map)
+                        }
+                        TouchedRead::Table(Some(cells)) => {
+                            crate::table::note_grid(self.cdoc.uid, written, &t.map, cells)
+                        }
+                        _ => {}
                     }
                 }
                 if incremental_read_checked() {
@@ -341,6 +347,7 @@ impl CollabSession {
             ids.as_ref(),
             Some(Applied {
                 cdoc: &self.cdoc,
+                in_step,
                 held: held.as_ref(),
             }),
         )?;

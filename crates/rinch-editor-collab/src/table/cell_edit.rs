@@ -93,7 +93,7 @@ struct CellIndex {
 /// its cell map (`None` for a filler), and the place of each shown cell by its key in
 /// the CRDT (see [`CellIndex::places`]).
 pub(crate) struct IndexedCells {
-    cells: Vec<Vec<Option<MapRef>>>,
+    cells: Grid,
     places: HashMap<(u32, String), (usize, usize)>,
 }
 
@@ -103,7 +103,7 @@ impl CellIndex {
             epoch,
             table,
             map,
-            cells: Rc::new(cells.cells),
+            cells: cells.cells,
             places: cells.places,
         }
     }
@@ -211,6 +211,12 @@ pub(crate) fn carry_grid(uid: u64, from: u64, to: u64, node: &MapRef) {
     if let Some(cells) = known_grid(uid, from, node) {
         keep_grid(uid, to, node, cells);
     }
+}
+
+/// The table node map `node` was read whole at `epoch`, with `cells`: they are what [`grid`]
+/// answers until the table is indexed with them ([`install_cell_index`]).
+pub(crate) fn note_grid(uid: u64, epoch: u64, node: &MapRef, cells: &IndexedCells) {
+    keep_grid(uid, epoch, node, cells.cells.clone());
 }
 
 /// Keep `index` for document `uid`, in place of any index of the same table map. An
@@ -324,11 +330,11 @@ pub(crate) fn indexable_cells<T: ReadTxn>(txn: &T, read: TableRead) -> Option<In
         }
     }
     Some(IndexedCells {
-        cells: read
-            .cells
-            .into_iter()
-            .map(|row| row.into_iter().map(|c| c.map).collect())
-            .collect(),
+        cells: Rc::new(
+            (read.cells.into_iter())
+                .map(|row| row.into_iter().map(|c| c.map).collect())
+                .collect(),
+        ),
         places,
     })
 }

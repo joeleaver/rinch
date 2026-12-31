@@ -1,7 +1,7 @@
 //! The step maps of a change the history did not record, reconstructed by
 //! diffing the range it replaced.
 
-use crate::model::{Fragment, Node};
+use crate::model::Node;
 use crate::state::Transaction;
 use crate::transform::step_map::StepMap;
 use crate::transform::steps::ReplaceStep;
@@ -9,17 +9,17 @@ use crate::transform::steps::ReplaceStep;
 /// One position's worth of a document, for [`unrecorded_maps`]: what a step map
 /// cares about, and nothing it does not (marks, a block's type or attributes).
 #[derive(PartialEq)]
-enum Tok<'a> {
+pub(super) enum Tok<'a> {
     Open,
     Close,
     Char(char),
     Leaf(&'a str),
 }
 
-/// The tokens of positions `from..to` of `content` (which starts at `base`).
-fn tokens<'a>(content: &'a Fragment, base: usize, from: usize, to: usize, out: &mut Vec<Tok<'a>>) {
+/// The tokens of positions `from..to` of the consecutive `nodes`, which start at `base`.
+fn tokens<'a>(nodes: &'a [Node], base: usize, from: usize, to: usize, out: &mut Vec<Tok<'a>>) {
     let mut pos = base;
-    for child in content.children() {
+    for child in nodes {
         let end = pos + child.node_size();
         if end <= from {
             pos = end;
@@ -38,7 +38,7 @@ fn tokens<'a>(content: &'a Fragment, base: usize, from: usize, to: usize, out: &
             if pos >= from {
                 out.push(Tok::Open);
             }
-            tokens(child.content(), pos + 1, from, to, out);
+            tokens(child.content().children(), pos + 1, from, to, out);
             if end - 1 < to {
                 out.push(Tok::Close);
             }
@@ -60,9 +60,17 @@ fn tokens<'a>(content: &'a Fragment, base: usize, from: usize, to: usize, out: &
 /// are the same whatever its type, so a peer's bold, heading or alignment moves
 /// no position and keeps my edit undoable (review of #1889). Everything outside
 /// the narrowed range is the same in both documents, so the map is exact for it.
+///
+/// Where the transaction says itself what it left where it was, that is the map
+/// ([`kept_map`]): two equal texts are not told apart by comparing them (#4007).
 pub(super) fn unrecorded_maps(tr: &Transaction) -> Vec<StepMap> {
     let docs = tr.docs();
     let steps = tr.steps();
+    if let Some(kept) = tr.kept_by_peer()
+        && let Some(before) = docs.first()
+    {
+        return kept_map(before, tr.doc(), kept).into_iter().collect();
+    }
     // Several replaces in one change (the collab integration replaces each changed
     // block, back to front): diffed as one range of the document before and after
     // all of them, so a block one step deletes and another inserts elsewhere (a
@@ -86,9 +94,10 @@ pub(super) fn unrecorded_maps(tr: &Transaction) -> Vec<StepMap> {
             hi = hi.max(back(i, r.to, 1));
         }
         let (new_lo, new_hi) = (tr.mapping().map(lo, -1), tr.mapping().map(hi, 1));
-        if let Some(found) = narrowed(&docs[0], tr.doc(), lo, hi, new_lo.min(new_hi), new_hi, true)
-        {
-            return found.into_iter().collect();
+        let a = Tokens::of(&docs[0]).get(lo, hi);
+        let b = Tokens::of(tr.doc()).get(new_lo.min(new_hi), new_hi);
+        if let Some(ranges) = narrowed(lo, &a, &b, true) {
+            return as_map(ranges).into_iter().collect();
         }
     }
     let mut out = Vec::with_capacity(steps.len());
@@ -102,31 +111,154 @@ pub(super) fn unrecorded_maps(tr: &Transaction) -> Vec<StepMap> {
         };
         let after = docs.get(i + 1).unwrap_or(tr.doc());
         let to_new = r.from + r.slice.size();
-        if let Some(Some(map)) = narrowed(&docs[i], after, r.from, r.to, r.from, to_new, false) {
-            out.push(map);
-        }
+        let a = Tokens::of(&docs[i]).get(r.from, r.to);
+        let b = Tokens::of(after).get(r.from, to_new);
+        out.extend(narrowed(r.from, &a, &b, false).and_then(as_map));
     }
     out
 }
 
-/// The map of a change that turned positions `from..to` of `before` into
-/// `new_from..new_to` of `after` (everything outside them the same), narrowed to
-/// the tokens that differ: `Some(None)` when none do. With `exact`, `None` when
-/// the difference is too large to diff run by run (the caller then maps step by
+/// A document whose tokens are asked for stretch by stretch.
+pub(super) struct Tokens<'a> {
+    blocks: &'a [Node],
+    /// Where each top-level block starts.
+    starts: Vec<usize>,
+}
+
+impl<'a> Tokens<'a> {
+    pub(super) fn of(doc: &'a Node) -> Self {
+        let blocks = doc.content().children();
+        let mut at = 0;
+        let start = |block: &Node| {
+            let start = at;
+            at += block.node_size();
+            start
+        };
+        let starts = blocks.iter().map(start).collect();
+        Self { blocks, starts }
+    }
+
+    /// Those of positions `from..to`.
+    pub(super) fn get(&self, from: usize, to: usize) -> Vec<Tok<'a>> {
+        let mut out = Vec::new();
+        let first = self.starts.partition_point(|start| *start <= from);
+        if let Some(first) = first.checked_sub(1) {
+            tokens(
+                &self.blocks[first..],
+                self.starts[first],
+                from,
+                to,
+                &mut out,
+            );
+        }
+        out
+    }
+
+    fn has_blocks(&self, from: usize, to: usize) -> bool {
+        if from == to {
+            return false;
+        }
+        let is_edge = |tok: &Tok| matches!(tok, Tok::Open | Tok::Close);
+        self.get(from, to).iter().any(is_edge)
+    }
+
+    /// Whether `from..to` has no text, no leaf and no whole block in it: only ends of blocks,
+    /// then starts.
+    fn only_edges(&self, from: usize, to: usize) -> bool {
+        const CHUNK: usize = 32;
+        let mut opened = false;
+        (from..to).step_by(CHUNK).all(|at| {
+            let chunk = self.get(at, to.min(at + CHUNK));
+            chunk.iter().all(|tok| {
+                opened |= *tok == Tok::Open;
+                *tok == Tok::Open || (*tok == Tok::Close && !opened)
+            })
+        })
+    }
+}
+
+/// What is between two stretches a change kept: from where to where before it, and after it.
+#[derive(Clone, Copy)]
+struct Gap {
+    old: (usize, usize),
+    new: (usize, usize),
+}
+
+/// The map of a change from `before` to `after` that kept the stretches `kept`
+/// ([`Transaction::set_kept_by_peer`]): `None` when it moved nothing.
+///
+/// Between two of them, text that became other text is all new, also where some of it reads
+/// the same. Where blocks came or went as well, the two sides are compared: a shared document
+/// has no move, so a paragraph that was split, joined or wrapped has part of its text written
+/// again, and the undo steps in it should go along.
+///
+/// A stretch that starts before the end of the one before it, or ends past a document, is none.
+fn kept_map(before: &Node, after: &Node, kept: &[(usize, usize, usize)]) -> Option<StepMap> {
+    let (before_end, after_end) = (before.content_size(), after.content_size());
+    let (before, after) = (Tokens::of(before), Tokens::of(after));
+    let has_blocks = |gap: Gap| {
+        before.has_blocks(gap.old.0, gap.old.1) || after.has_blocks(gap.new.0, gap.new.1)
+    };
+    let mut ranges = Vec::new();
+    let mut from = (0, 0);
+    let end = [(before_end, after_end, 0)];
+    let mut past = (0, 0);
+    let in_order = |&(old, new, len): &(usize, usize, usize)| {
+        let ends = old.checked_add(len).zip(new.checked_add(len));
+        let fits = ends.filter(|ends| ends.0 <= before_end && ends.1 <= after_end);
+        let fits = fits.filter(|_| old >= past.0 && new >= past.1);
+        past = fits.unwrap_or(past);
+        fits.is_some()
+    };
+    let mut stretches = (kept.iter().copied().filter(in_order))
+        .chain(end)
+        .peekable();
+    while let Some((old, new, len)) = stretches.next() {
+        let gap = Gap {
+            old: (from.0, old),
+            new: (from.1, new),
+        };
+        let ends = (old + len, new + len);
+        // The end of a paragraph is kept when its last words are split off it, but they are
+        // past it now. So a stretch of nothing but the edges of blocks, right beside a block
+        // that came or went, is compared together with what is around it.
+        if let Some(next) = stretches.peek()
+            && (has_blocks(gap)
+                || has_blocks(Gap {
+                    old: (ends.0, next.0),
+                    new: (ends.1, next.1),
+                }))
+            && before.only_edges(old, ends.0)
+        {
+            continue;
+        }
+        from = ends;
+        let (deleted, inserted) = (gap.old.1 - gap.old.0, gap.new.1 - gap.new.0);
+        if deleted == 0 && inserted == 0 {
+            continue;
+        }
+        if deleted == 0 || inserted == 0 || !has_blocks(gap) {
+            ranges.extend([gap.old.0, deleted, inserted]);
+        } else {
+            let a = before.get(gap.old.0, gap.old.1);
+            let b = after.get(gap.new.0, gap.new.1);
+            ranges.extend(narrowed(gap.old.0, &a, &b, false).unwrap_or_default());
+        }
+    }
+    as_map(ranges)
+}
+
+/// The map of `ranges`, if there are any.
+fn as_map(ranges: Vec<usize>) -> Option<StepMap> {
+    (!ranges.is_empty()).then(|| StepMap::new(ranges))
+}
+
+/// The ranges ([`StepMap::new`]) of a change that turned the tokens `a`, which start at
+/// `from`, into `b`, narrowed to the tokens that differ: none when none do. With `exact`,
+/// `None` when the difference is too large to diff run by run (the caller then maps step by
 /// step); otherwise one range covers it.
-fn narrowed(
-    before: &Node,
-    after: &Node,
-    from: usize,
-    to: usize,
-    new_from: usize,
-    new_to: usize,
-    exact: bool,
-) -> Option<Option<StepMap>> {
-    let (mut a, mut b) = (Vec::new(), Vec::new());
-    tokens(before.content(), 0, from, to, &mut a);
-    tokens(after.content(), 0, new_from, new_to, &mut b);
-    let prefix = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+fn narrowed(from: usize, a: &[Tok<'_>], b: &[Tok<'_>], exact: bool) -> Option<Vec<usize>> {
+    let prefix = a.iter().zip(b).take_while(|(x, y)| x == y).count();
     let room = a.len().min(b.len()) - prefix;
     let suffix = a
         .iter()
@@ -137,10 +269,10 @@ fn narrowed(
         .count();
     let (old, new) = (a.len() - prefix - suffix, b.len() - prefix - suffix);
     if old == 0 && new == 0 {
-        return Some(None);
+        return Some(Vec::new());
     }
     let start = from + prefix;
-    let ranges = if old == 0 || new == 0 {
+    Some(if old == 0 || new == 0 {
         vec![start, old, new]
     } else {
         match token_diff(&a[prefix..prefix + old], &b[prefix..prefix + new]) {
@@ -151,8 +283,7 @@ fn narrowed(
             None if exact => return None,
             None => vec![start, old, new],
         }
-    };
-    Some(Some(StepMap::new(ranges)))
+    })
 }
 
 /// The changes that turn `a` into `b`, as `(position in a, deleted, inserted)`

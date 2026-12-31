@@ -11,8 +11,9 @@
 //! is what makes a block changing *kind* — a paragraph becoming a `horizontal_rule`, or
 //! back — nothing special here; only the caret carry below has to notice.
 //!
-//! There is deliberately no engine type in this module but in `held` and `touches`, which
-//! ask where the live selection's characters are and where the update did anything. The
+//! There is deliberately no engine type in this module but in `held`, `touches` and `kept`,
+//! which ask where the live selection's characters are, where the update did anything, and
+//! what it left where it was. The
 //! convergence-critical path only ever needs "give me the converged document as a `Node`",
 //! which is why swapping the CRDT engine (#190) left it untouched.
 //!
@@ -38,6 +39,7 @@ mod atoms;
 mod block_diff;
 mod carry;
 mod held;
+mod kept;
 mod middle;
 mod range;
 mod touches;
@@ -141,16 +143,17 @@ pub(crate) fn build_remote_transaction_with(
     let selection = &state.selection;
     let (anchor, head) = (selection.anchor().0, selection.head().0);
 
+    let kept = change.kept(edits.as_deref());
     let mut tr = match edits {
         Some(edits) => {
             // Back to front, so every edit's old position is still its position.
             let mut tr = state.tr();
             for edit in edits.iter().rev() {
                 match edit {
-                    Edit::Replace { from, to, node } => {
+                    Edit::Replace { from, was, node } => {
                         tr.replace_from_peer(
                             *from,
-                            *to,
+                            from + was.node_size(),
                             Slice::new(Fragment::from_node(node.clone()), 0, 0),
                         )?;
                     }
@@ -190,6 +193,9 @@ pub(crate) fn build_remote_transaction_with(
         (None, None) => change.near(tr.selection().head()),
     };
     tr.set_selection(now);
+    if let Some(kept) = kept {
+        tr.set_kept_by_peer(kept);
+    }
     Ok(Some(remote(tr)))
 }
 

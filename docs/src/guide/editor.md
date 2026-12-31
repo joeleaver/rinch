@@ -1067,10 +1067,12 @@ its inverted steps as a transaction that doesn't re-enter history, and restores 
 recorded selection. A change the history does not record (a collaboration peer's, any
 transaction with `add_to_history(false)`) is kept as its step maps, and an undo maps each
 inverted step through everything after it before applying it (ProseMirror's
-`Branch.addMaps` / `popEvent`, #1249): it lands on the text where it now is. The maps of
-such a change are reconstructed from the documents before and after it, diffed position by
-position (marks and block types ignored), so where identical content makes that ambiguous an
-undo can land on the wrong copy (#1895). A step that no longer maps (its text was deleted)
+`Branch.addMaps` / `popEvent`, #1249): it lands on the text where it now is. For a peer's
+change the shared document says which text stayed, so the maps are right beside identical
+text too (#4007). What it cannot say (text a split or a join wrote anew), and any other
+unrecorded change, is diffed position by position (marks and block types ignored): there an
+undo can land on the wrong one of two identical copies. A step that no longer maps (its
+text was deleted)
 or no longer applies is skipped, and the undo is still used up; an undo of typing a peer has
 since typed inside deletes only the typed text, around theirs. `undo` / `redo` are the only
 history entry points.

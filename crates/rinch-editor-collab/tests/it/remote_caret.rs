@@ -20,9 +20,10 @@ use std::rc::Rc;
 
 use rinch_editor_collab::testing::{session_from_bytes_with_client_id, session_with_client_id};
 use rinch_editor_collab::{CollabPlugin, CollabSession};
-use rinch_editor_core::serialize::slice_from_html;
+use rinch_editor_core::serialize::{node_to_html, slice_from_html};
 use rinch_editor_core::{
-    EditorState, Fragment, Node, Plugin, Pos, Schema, Selection, Transaction, default_plugins,
+    Attrs, EditorState, Fragment, Node, Plugin, Pos, Schema, Selection, Slice, Transaction,
+    default_plugins,
 };
 
 struct Peer {
@@ -273,11 +274,28 @@ fn a_selection_keeps_its_words_and_its_direction() {
     }
 }
 
+/// `text` with a hard break for each `\n`.
+fn lines(s: &Schema, text: &str) -> Slice {
+    let mut nodes = Vec::new();
+    for (i, line) in text.split('\n').enumerate() {
+        if i > 0 {
+            nodes.push(
+                s.create_node("hard_break", Attrs::new(), Fragment::empty())
+                    .unwrap(),
+            );
+        }
+        if !line.is_empty() {
+            nodes.push(s.text(line).unwrap());
+        }
+    }
+    Slice::new(Fragment::from_children(nodes), 0, 0)
+}
+
 /// `|` is a caret, `[` and `]` the ends of a selection. A peer types or deletes one of
-/// several equal words (#3965).
+/// several equal words, in a paragraph (#3965) and in a table cell, and lines (#4007).
 #[test]
 fn a_caret_and_a_selection_stay_with_their_own_copy_of_a_repeated_text() {
-    let rows: [(&str, usize, usize, &str, &str); 8] = [
+    let rows: [(&str, usize, usize, &str, &str); 11] = [
         // mine, where the peer edits, how much is deleted there, what is typed, mine after
         ("ha ha|", 0, 0, "ha ", "ha ha ha|"),
         ("ha ha|", 5, 0, " ha", "ha ha| ha"),
@@ -287,7 +305,15 @@ fn a_caret_and_a_selection_stay_with_their_own_copy_of_a_repeated_text() {
         ("ha [ha]", 0, 0, "ha ", "ha ha [ha]"),
         ("[ha] ha", 5, 0, " ha", "[ha] ha ha"),
         ("ha [ha] ha", 0, 3, "", "[ha] ha"),
+        ("ha|\nha", 0, 0, "ha\n", "ha\nha|\nha"),
+        ("[ha]\nha", 0, 0, "ha\n", "ha\n[ha]\nha"),
+        ("ha\nha|\nha", 0, 3, "", "ha|\nha"),
     ];
+    let in_paragraph = ("<p>", "</p>");
+    let in_cell = (
+        "<table><tbody><tr><td><p>ha ha</p></td><td><p>",
+        "</p></td></tr></tbody></table>",
+    );
     for (mine, at, gone, typed, after) in rows {
         let text = mine.replace(['|', '[', ']'], "");
         let ends = |marked: &str| {
@@ -295,25 +321,36 @@ fn a_caret_and_a_selection_stay_with_their_own_copy_of_a_repeated_text() {
             let to = marked.find(']').map_or(from, |to| to - 1);
             (from + 1, to + 1)
         };
-        for backwards in [false, true] {
-            let turned = |(from, to)| if backwards { (to, from) } else { (from, to) };
-            let (mut me, mut them) = paragraphs(&[&text]);
+        for (backwards, (open, close)) in [false, true]
+            .into_iter()
+            .flat_map(|backwards| [(backwards, in_paragraph), (backwards, in_cell)])
+        {
+            let html = |text: &str| format!("{open}{}{close}", text.replace('\n', "<br>"));
+            let (mut me, mut them) = from_html(&html(&text));
+            let start = blocks(&me.state.doc).last().unwrap().0;
+            // `ends` counts from a paragraph at the start of the document.
+            let turned = |(from, to): (usize, usize)| {
+                let (from, to) = (start - 1 + from, start - 1 + to);
+                if backwards { (to, from) } else { (from, to) }
+            };
             let (anchor, head) = turned(ends(mine));
             me.select(anchor, head);
+            let typed = lines(&them.schema, typed);
             them.edit(|tr| {
                 if gone > 0 {
-                    tr.delete(1 + at, 1 + at + gone).unwrap();
+                    tr.delete(start + at, start + at + gone).unwrap();
                 }
-                if !typed.is_empty() {
-                    tr.set_selection(Selection::cursor(Pos(1 + at)));
-                    tr.insert_text(typed).unwrap();
+                if typed.size() > 0 {
+                    tr.replace(start + at, start + at, typed).unwrap();
                 }
             });
             me.takes_all_of(&mut them);
-            assert_eq!(me.texts(), [after.replace(['|', '[', ']'], "")]);
+            let (want, _) = from_html(&html(&after.replace(['|', '[', ']'], "")));
+            assert_eq!(node_to_html(&me.state.doc), node_to_html(&want.state.doc));
             let now = &me.state.selection;
             let now = (now.anchor().0, now.head().0);
-            assert_eq!(now, turned(ends(after)), "{mine} -> {after}, {backwards}");
+            let what = format!("{mine:?} -> {after:?}, {backwards}, {open}");
+            assert_eq!(now, turned(ends(after)), "{what}");
         }
     }
 }

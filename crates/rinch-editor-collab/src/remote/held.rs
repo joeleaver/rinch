@@ -20,8 +20,8 @@ use crate::table::{have_cell_index, is_table_map};
 /// which character is which, so it is asked for those, and for nothing it cannot show.
 ///
 /// Holding is paid for by every update, so it reads the block of each end and no other. A
-/// table's cells are only found by reading it, so in one the ends of a range are held and a
-/// caret is not.
+/// table's cells are only found by reading it, which is done once for as long as no update
+/// changes its grid ([`have_cell_index`]).
 #[derive(Debug)]
 pub(crate) struct HeldEnds {
     anchor: Option<HeldEnd>,
@@ -71,12 +71,7 @@ impl HeldEnds {
         };
         let (anchor, head) = (state.selection.anchor(), state.selection.head());
         let is_caret = anchor == head;
-        if is_caret && cell_of(&state.doc, head.0).is_some() {
-            return None;
-        }
-        if !is_caret {
-            index_tables(cdoc, &state.doc, [anchor, head]);
-        }
+        index_tables(cdoc, &state.doc, [anchor, head]);
         Some(HeldEnds {
             anchor: (!is_caret)
                 .then(|| hold_at(cdoc, &state.doc, anchor))

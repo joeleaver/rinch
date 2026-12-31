@@ -41,6 +41,8 @@ use crate::transform::steps::ReplaceStep;
 /// Meta key: when set to `false`, the history plugin will not record this
 /// transaction (used by undo/redo themselves).
 pub const ADD_TO_HISTORY: &str = "addToHistory";
+/// Transaction meta key of what [`Transaction::set_kept_by_peer`] says.
+const KEPT_BY_PEER: &str = "keptByPeer";
 
 /// A single state-level edit. Build it from [`EditorState::tr`], mutate it with the
 /// gesture/selection/mark methods, then hand it to
@@ -217,6 +219,25 @@ impl Transaction {
         slice: Slice,
     ) -> Result<&mut Self, StepError> {
         self.step(Box::new(PeerStep(ReplaceStep::new(from, to, slice))))
+    }
+
+    /// Say what this change left where it was, for the undo history to follow it by, for
+    /// `rinch-editor-collab`: each stretch as its start before the change, its start after
+    /// it, and its length, in order. The shared document knows that by the ids of its
+    /// characters; without it the history compares the two documents, and equal texts are
+    /// one to it (#4007). A stretch out of order, or past the end of a document, is ignored.
+    /// To be called last: a step added later makes it void.
+    #[doc(hidden)]
+    pub fn set_kept_by_peer(&mut self, kept: Vec<(usize, usize, usize)>) -> &mut Self {
+        let steps = self.steps().len();
+        self.set_meta(KEPT_BY_PEER, (steps, kept))
+    }
+
+    /// What [`Self::set_kept_by_peer`] said, while it holds.
+    pub(crate) fn kept_by_peer(&self) -> Option<&[(usize, usize, usize)]> {
+        let kept = self.get_meta(KEPT_BY_PEER)?;
+        let (steps, kept) = kept.downcast_ref::<(usize, Vec<(usize, usize, usize)>)>()?;
+        (*steps == self.steps().len()).then_some(kept)
     }
 
     /// Replace `from..to` with `slice`, fitted to the range
