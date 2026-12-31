@@ -5,9 +5,73 @@
 
 use super::*;
 
-/// The box at `(x, y)`, `w` x `h` physical px, grown by the node's own ink
-/// ([`ink_outsets_in`], scaled): what the paint prune tests. Free for a node
-/// with no shadow and no outline.
+/// Whether anything `node` itself draws can land where paint draws now: the
+/// question every paint cull asks of a node. Its border box, at `(x, y)` and
+/// `w` by `h` device px, is placed by `transform`.
+///
+/// **One extent, two questions (#3979).** What a node damages (its box grown
+/// by [`ink_outsets_with_lines`], now and as painted) and what the cull tests
+/// ([`ink_rect`]) are the same extent, raw text's included. A cull that asked
+/// for less would leave out a box whose ink the damage had cleared; one kind
+/// of node measured in one of the two only is that bug. (What a whole subtree
+/// draws is `layer_bounds`' answer, for both questions too.)
+#[inline]
+#[allow(clippy::too_many_arguments)]
+pub(super) fn own_ink_can_show(
+    tree: &NodeTree,
+    node: &Node,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    scale: f64,
+    transform: Affine,
+) -> bool {
+    let meets = |r: Rect, slop: f64| {
+        let r = if transform == Affine::IDENTITY {
+            r
+        } else {
+            transform.transform_rect_bbox(r)
+        }
+        .inflate(slop, slop);
+        intersects_dirty_region(r.x0, r.y0, r.width(), r.height())
+    };
+    // The ink holds the box, so a box that shows needs no measuring: that is
+    // every box on screen.
+    let bare = pixel_snap::box_reach(x, y, w, h);
+    if meets(bare, 0.0) {
+        return true;
+    }
+    let ink = ink_rect(tree, node, x, y, w, h, scale);
+    if ink == bare {
+        return false;
+    }
+    let draws_text = node.is_text() || node.text_layout.is_some();
+    // Past the box by more than its size was rounded.
+    let past = |a: f64, b: f64| a - b >= ROUNDED_AWAY as f64 * scale;
+    let overflows = past(bare.x0, ink.x0)
+        || past(bare.y0, ink.y0)
+        || past(ink.x1, bare.x1)
+        || past(ink.y1, bare.y1);
+    meets(
+        ink,
+        if draws_text && overflows {
+            GLYPH_SLOP
+        } else {
+            0.0
+        },
+    )
+}
+
+/// How far a glyph's pixels can be past the lines it is measured by, in device
+/// px: hinting and anti-aliasing. The damage's margin holds it; a cull adds it
+/// to text that overflows its box. (Not to other text: the rows just out of
+/// view would then all be drawn.)
+const GLYPH_SLOP: f64 = 2.0;
+
+/// The box at `(x, y)`, `w` x `h` physical px, grown by all the node itself
+/// draws: the extent of [`own_ink_can_show`]. Nearly free for a node that
+/// draws nothing past its box.
 #[inline]
 pub(super) fn ink_rect(
     tree: &NodeTree,
@@ -21,6 +85,13 @@ pub(super) fn ink_rect(
     // The box as paint draws it, on the device grid (#2368), as well as where
     // it is laid out.
     let r = pixel_snap::box_reach(x, y, w, h);
+    let get = |id| tree.get_live(id);
+    // Lines less than a CSS pixel past the box are no ink, as the damage's
+    // margin covers them; a cull has no margin, and takes them as they are.
+    if node.is_text() {
+        let ink = leaf_ink_outsets(node, get, 0.0).unwrap_or_default();
+        return Outsets::from_css(ink, scale).grow(r);
+    }
     // And its lines, which a box of a definite size may not hold (#1395).
     let lines = lines_past_box(node);
     let r = match lines {
@@ -32,30 +103,38 @@ pub(super) fn ink_rect(
         )),
         None => r,
     };
+    let mut ink = ink_outsets_with_lines(node, lines, tree.walks_inline_members(), get);
+    super::range_control::grow_by_thumb(&mut ink, &tree.taffy, node);
+    if ink == [0.0; 4] {
+        return r;
+    }
+    Outsets::from_css(ink, scale).grow(r)
+}
+
+/// Whether `node`, no text leaf, plainly draws nothing past its box and its
+/// lines: what most boxes answer, and all [`ink_outsets_with_lines`] then asks
+/// of them. (A native range's thumb is its caller's.)
+#[inline]
+fn draws_inside_its_box<'a>(
+    node: &'a Node,
+    enabled: bool,
+    get: impl Fn(RawNodeId) -> Option<&'a Node>,
+) -> bool {
     let cs = &node.computed_style;
-    if cs.box_shadow.is_empty()
-        && !super::range_control::is_native_range(node)
+    cs.box_shadow.is_empty()
         && cs.text_shadow.is_empty()
         && cs.outline_width <= 0.0
         && cs.filter.is_empty()
         && !cs.text_paint.strokes()
         && node.text_layout.as_ref().is_none_or(|l| {
-            !tree.walks_inline_members()
+            !enabled
                 && !l.shifts_glyphs()
                 && l.background_spans.is_empty()
                 && l.decoration_spans.is_empty()
                 && l.glyph_overflow.is_none()
                 && contenteditable::read_only_selection(node).is_empty()
         })
-        && contenteditable::selected_image_tint(node, |id| tree.get_live(id)).is_none()
-    {
-        return r;
-    }
-    let mut ink = ink_outsets_with_lines(node, lines, tree.walks_inline_members(), |id| {
-        tree.get_live(id)
-    });
-    super::range_control::grow_by_thumb(&mut ink, &tree.taffy, node);
-    Outsets::from_css(ink, scale).grow(r)
+        && contenteditable::selected_image_tint(node, get).is_none()
 }
 
 /// The `text-shadow` lists the text of IFC root `node` casts other than
@@ -107,7 +186,10 @@ pub(crate) fn ink_outsets_with_lines<'a>(
     get: impl Fn(RawNodeId) -> Option<&'a Node> + 'a,
 ) -> [f32; 4] {
     if node.is_text() {
-        return leaf_ink_outsets(node, get).unwrap_or_default();
+        return leaf_ink_outsets(node, get, ROUNDED_AWAY).unwrap_or_default();
+    }
+    if lines.is_none() && draws_inside_its_box(node, enabled, &get) {
+        return [0.0; 4];
     }
     let mut o = own_ink_outsets(&node.computed_style);
     // A selected `<img>`'s tint, its line box tall (#3866).
@@ -233,10 +315,12 @@ pub(super) fn leaf_reach(
 
 /// How far a text leaf draws past its box, `None` for any other node: its
 /// lines, with the shadow and the stroke of its parent, in whose style it is
-/// drawn. A leaf has no children, so this is all of its reach (#3979).
+/// drawn. A leaf has no children, so this is all of its reach (#3979). Lines
+/// less than `slack` past the box count as inside it.
 fn leaf_ink_outsets<'a>(
     node: &'a Node,
     get: impl Fn(RawNodeId) -> Option<&'a Node>,
+    slack: f32,
 ) -> Option<[f32; 4]> {
     let lines = node.cached_text_parley.as_ref()?;
     let style = node.parent.and_then(get).map(|p| &p.computed_style);
@@ -246,8 +330,7 @@ fn leaf_ink_outsets<'a>(
     let stroke = style.map_or(0.0, |cs| text_stroke_reach(&cs.text_paint));
     let mut o = [0.0_f32; 4];
     for ((side, past), shadow) in o.iter_mut().zip(past).zip(shadow) {
-        // As for a root's lines, less than a rounded size's slack is no ink.
-        let past = if past >= ROUNDED_AWAY { past } else { 0.0 };
+        let past = if past >= slack { past.max(0.0) } else { 0.0 };
         *side = past + shadow.max(stroke);
     }
     Some(o)

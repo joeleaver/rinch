@@ -54,8 +54,7 @@ impl NodeTree {
         // what a later move would read. Or one whose opacity or filter
         // changed: the next step of a fade reads it (#1395). A box that
         // changed otherwise in place is left unmeasured until it moves (a
-        // text edit does not pay for it). Raw text always: nothing keeps its
-        // reach but this paint, and it is one node to measure.
+        // text edit does not pay for it).
         let mut refresh = |nodes: &mut crate::node_slab::NodeSlab, id: RawNodeId, layout: bool| {
             let Some(node) = nodes.get(id) else {
                 return false;
@@ -123,8 +122,7 @@ impl NodeTree {
             // made to hold it, and then every part of it, as the walk would
             // measure them (but for lines less than a CSS pixel past the
             // box, which are no ink). A change under it drops the reach
-            // below. A
-            // whole-document restyle (`layout` false) drops it.
+            // below. A whole-document restyle (`layout` false) drops it.
             // Compared as bits: the cheapest way, once for every moved row.
             let ink = state.ink.map(f32::to_bits);
             let kept = node.painted.as_ref().filter(|old| {

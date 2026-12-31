@@ -418,6 +418,32 @@ fn a_flex_items_glyphs_past_its_lines_are_repainted() {
     }
 }
 
+/// Damage that reaches into a neighbour's raw text, and not into the box that
+/// text overflows, draws the text there again: what paint culls by is the ink
+/// the damage is made of (#3979's review).
+#[test]
+fn damage_over_a_neighbours_overflowing_text_keeps_the_text() {
+    let page = |p: &str| {
+        format!(
+            "<div style='position: absolute; left: 180px; top: 0; width: 50px; height: 12px; \
+             display: flex'>four words hang down here</div>\
+             <div id='p' style='position: absolute; height: 12px; {p}</div>"
+        )
+    };
+    for (what, p) in [
+        (
+            "its own text reaches there",
+            "left: 100px; top: 40px; width: 40px; display: flex; white-space: nowrap'>\
+             some long text on one line",
+        ),
+        ("it lies there", "left: 170px; top: 40px; width: 70px'>"),
+    ] {
+        repaints(what, &page(p), |doc, p| {
+            doc.set_style(p, "background", "gold")
+        });
+    }
+}
+
 /// A moved box of more nodes than one walk visits, one of them changed since
 /// the last paint: the rest are read from what that paint recorded, so the
 /// frame stays a partial one (#3979).

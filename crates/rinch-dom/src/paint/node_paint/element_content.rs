@@ -24,7 +24,8 @@ pub(super) fn paint_own_text(
     let NodeBox {
         x,
         y,
-        ink,
+        w,
+        h,
         node_transform,
         ..
     } = *b;
@@ -40,7 +41,10 @@ pub(super) fn paint_own_text(
     // Its glyphs, shaped again if they were evicted: drawn below,
     // and read by the selection highlight. Residency keeps what
     // paint draws (`drawn_text`).
-    drawn_text::ensure_drawn(tree, node_id, node, ink, scale, node_transform);
+    if node.text_layout.is_some() {
+        let ink = ink_rect(tree, node, x, y, w, h, scale);
+        drawn_text::ensure_drawn(tree, node_id, node, ink, scale, node_transform);
+    }
     let mut under_text = |painter: &mut dyn Painter,
                           font_cx: &mut parley::FontContext,
                           layout_cx: &mut parley::LayoutContext<Brush>| {
