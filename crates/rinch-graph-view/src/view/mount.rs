@@ -143,6 +143,9 @@ impl<N: Clone + 'static, P: Clone + 'static, E: Clone + 'static> GraphView<N, P,
             if steps.is_empty() && !selection_changed {
                 return;
             }
+            if !steps.is_empty() {
+                self.graph_touched();
+            }
             let mut owners = inner.port_owner.borrow_mut();
             for step in &steps {
                 match step {

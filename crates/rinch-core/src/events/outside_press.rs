@@ -36,6 +36,11 @@
 //! `click`, so a press on another popover's trigger closes this one and opens
 //! that one.
 //!
+//! **The other side.** [`push_inside_press_handler`] hears the presses that do
+//! land in its root, at the same moment: for a widget that must know of any
+//! press on it, whatever inside takes the press or stops it (the graph canvas,
+//! #4011).
+//!
 //! Liveness, the owner scope and the document rule are the dismiss stack's
 //! (`dismiss.rs`): a dead owner's callback is dropped, not run, and two
 //! marked documents do not answer each other's presses.
@@ -52,7 +57,9 @@ struct Entry {
     doc: Option<u64>,
     owner: Option<Owner>,
     root: NodeHandle,
-    on_outside: Rc<dyn Fn() -> bool>,
+    /// Which presses it is told of: those inside `root`, or those outside.
+    inside: bool,
+    on_press: Rc<dyn Fn() -> bool>,
 }
 
 crate::doc_keyed! {
@@ -64,7 +71,7 @@ thread_local! {
     static NEXT_ID: Cell<u64> = const { Cell::new(1) };
 }
 
-/// A live outside-press registration. The callback is released when this
+/// A live outside-press or inside-press registration. The callback is released when this
 /// drops; keep it for as long as the overlay is mounted
 /// (`__scope.on_cleanup(move || drop(handle))`).
 #[must_use = "the callback is released the instant this handle drops — store it for as long as \
@@ -104,6 +111,27 @@ pub fn push_outside_press_handler(
     root: &NodeHandle,
     on_outside: impl Fn() -> bool + 'static,
 ) -> OutsidePressHandle {
+    push(root, false, Rc::new(on_outside))
+}
+
+/// Call `on_inside` for every pointer press, of any button, that lands on
+/// `root` or a node inside it, before the press is delivered to where it
+/// landed: no handler on the way, or one that stops the press, can keep it
+/// from being heard. It observes: the press goes on as if nobody had asked.
+///
+/// Scope, batching and lifetime are [`push_outside_press_handler`]'s.
+pub fn push_inside_press_handler(
+    root: &NodeHandle,
+    on_inside: impl Fn() + 'static,
+) -> OutsidePressHandle {
+    let on_press = move || {
+        on_inside();
+        false
+    };
+    push(root, true, Rc::new(on_press))
+}
+
+fn push(root: &NodeHandle, inside: bool, on_press: Rc<dyn Fn() -> bool>) -> OutsidePressHandle {
     let id = NEXT_ID.with(|n| {
         let id = n.get();
         n.set(id + 1);
@@ -114,7 +142,8 @@ pub fn push_outside_press_handler(
         doc: doc_identity(root.doc_key()),
         owner: current_owner(),
         root: root.clone(),
-        on_outside: Rc::new(on_outside),
+        inside,
+        on_press,
     };
     ENTRIES.with_mut(|l| l.push(entry));
     OutsidePressHandle(id)
@@ -137,7 +166,8 @@ fn contains(root: &NodeHandle, target: NodeId) -> bool {
 }
 
 /// Tell every registered overlay of the document `doc_key` (`0`: any) whose
-/// root does not contain `target` that a pointer press landed outside it.
+/// root does not contain `target` that a pointer press landed outside it, and
+/// every inside-press handler whose root does.
 /// `target` is the node the press landed on, `None` for a press on nothing
 /// rinch knows (the page around a `rinch-web` island). Returns how many
 /// overlays answered that the press did something (closed them).
@@ -150,7 +180,7 @@ pub fn dispatch_outside_press(doc_key: u64, target: Option<NodeId>) -> usize {
     // A snapshot, so that nothing below runs under the list's borrow: reading
     // the tree can flush effects, and a callback may close and unmount its
     // overlay, either of which can push or drop an entry.
-    let snapshot: Vec<(NodeHandle, Told)> = ENTRIES.with(|l| {
+    let snapshot: Vec<(NodeHandle, bool, Told)> = ENTRIES.with(|l| {
         l.iter()
             .filter(|e| {
                 if e.owner.as_ref().is_some_and(|o| !o.is_alive()) {
@@ -159,18 +189,24 @@ pub fn dispatch_outside_press(doc_key: u64, target: Option<NodeId>) -> usize {
                 }
                 doc_matches(e.doc, caller)
             })
-            .map(|e| (e.root.clone(), (e.owner.clone(), e.on_outside.clone())))
+            .map(|e| {
+                (
+                    e.root.clone(),
+                    e.inside,
+                    (e.owner.clone(), e.on_press.clone()),
+                )
+            })
             .collect()
     });
     // Containment for every entry before any callback runs: the press is
     // judged against the tree it landed on.
-    let outside: Vec<Told> = snapshot
+    let told: Vec<Told> = snapshot
         .into_iter()
-        .filter(|(root, _)| target.is_none_or(|t| !contains(root, t)))
-        .map(|(_, told)| told)
+        .filter(|(root, inside, _)| target.is_some_and(|t| contains(root, t)) == *inside)
+        .map(|(_, _, told)| told)
         .collect();
     let mut acted = 0;
-    for (owner, f) in outside {
+    for (owner, f) in told {
         // An earlier callback of this press may have disposed this one's
         // owner.
         if owner.as_ref().is_some_and(|o| !o.is_alive()) {
@@ -198,7 +234,7 @@ pub fn dispatch_outside_press(doc_key: u64, target: Option<NodeId>) -> usize {
     acted
 }
 
-/// How many outside-press handlers are registered on this thread.
+/// How many outside-press and inside-press handlers are registered on this thread.
 /// Diagnostics and tests only.
 #[doc(hidden)]
 pub fn outside_press_handler_count() -> usize {

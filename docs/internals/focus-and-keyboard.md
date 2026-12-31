@@ -639,6 +639,9 @@ own fixed backdrop or not, is inside the outer one. `Popover` uses it by
 default (`outside_press_passthrough`); `false` keeps its backdrop. Pins:
 `outside_press::tests`, `app/tests/popover_light_dismiss_2168_tests.rs`,
 `rinch-web/tests/it/components/popover_light_dismiss_2168.rs`.
+`push_inside_press_handler(&root, f)` is the same registry for presses that land
+in `root`: it only observes, and no handler in the root can keep a press from
+it. The graph canvas's `fit_on_mount` ends on it (#4011).
 
 **The inline popovers are not modal** (#799, decided per row). `ColorInput`,
 `Select`'s option list and `DropdownMenu` take Escape at open (the dismiss
