@@ -3,6 +3,7 @@ use std::cell::Cell;
 
 mod convergence;
 mod read_only;
+mod reentry;
 mod robustness;
 mod sticky;
 mod structures;

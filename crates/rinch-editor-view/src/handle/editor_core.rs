@@ -62,7 +62,7 @@ impl EditorCore {
 
     /// Commit a freshly-applied `next` state over `prev`: store it, re-project the
     /// host, and — when collaborating — record the local change onto the CRDT and
-    /// broadcast the resulting delta. The single landing spot for every **local**
+    /// queue the resulting delta, which goes out when the borrow is released. The single landing spot for every **local**
     /// edit (`update`/`command`/`load_doc`/`insert_image` all funnel through here).
     ///
     /// The remote integration path
@@ -415,7 +415,14 @@ impl EditorCore {
         self.on_margin_layout.is_some() && !self.margins.anchors.is_empty()
     }
 
-    /// Project a just-applied local change onto the CRDT and broadcast the delta to
+    /// The collaboration outbox, if it has deltas to send or is sending now.
+    #[cfg(feature = "collaboration")]
+    pub(super) fn outbox_in_use(&self) -> Option<Rc<crate::collab::Outbox>> {
+        let outbox = &self.collab.as_ref()?.outbox;
+        (!outbox.is_empty() || outbox.is_sending()).then(|| outbox.clone())
+    }
+
+    /// Project a just-applied local change onto the CRDT and queue the delta for
     /// peers. A no-op when not collaborating, or for a selection-only edit (the
     /// document is the same `Rc`, so there is nothing to project).
     #[cfg(feature = "collaboration")]
@@ -460,10 +467,9 @@ impl EditorCore {
             // An empty delta means the projection produced no CRDT change at all, so
             // there is nothing for peers to apply.
             Ok(()) => match bridge.session.save_incremental() {
-                // App code, run inside whatever effect made the edit: untracked
-                // (#948). The core guard suspends tracking already; this keeps
-                // the sink untracked should it ever be reached from elsewhere.
-                Ok(delta) if !delta.is_empty() => untracked_handler(|| (bridge.outbound)(delta)),
+                // Queued: `outbound` is app code, and this editor is borrowed. The
+                // guard's drop sends it (#3999).
+                Ok(delta) if !delta.is_empty() => bridge.outbox.push(delta),
                 Ok(_) => {}
                 Err(e) => bridge.last_error = Some(e),
             },

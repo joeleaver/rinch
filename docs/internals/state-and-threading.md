@@ -1015,8 +1015,8 @@ plugin's command (`command` and `can_run` alike) and an input rule are untracked
 wherever the handle itself runs them, including through `add_plugin`, a load and
 `collab_receive`; the two constructors wrap `EditorState::create` and the first
 projection in `untracked_handler`. A new internal site under the guard needs
-nothing. The collaboration `outbound` sink runs under the same guard and wraps
-itself in `untracked_handler` as well (#948). Deliberately **not** untracked: the
+nothing. The collaboration `outbound` sink runs after the guard's borrow is released
+(#3999) and is wrapped in `untracked_handler` itself (#948). Deliberately **not** untracked: the
 `EditorHandle::update` `build` closure, the caller's own code — `dispatch_inner`
 lifts the suspension for that closure alone, so plugin code *it* calls
 (`update(|s| { s.apply(..); … })`) is tracked as the caller's. The guard type
