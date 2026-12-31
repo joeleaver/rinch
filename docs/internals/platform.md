@@ -718,8 +718,10 @@ thread-local, and every window paints on the main thread, so one level and one
 so the last document to drop (or to replace the entry on a reload) frees the
 pixels; dead slots are dropped at the next request for the source and in
 `purge_pending`, which also removes the document from every waiter list.
-`RinchDocument::drop` clears its cache before the purge, so a picture only it held is
-dead by then and its slot (and the loader the slot holds) goes with it. **The load
+`RinchDocument::drop` clears its cache inside the purge (`purge_document`), under the
+store's lock, so a picture only it held and its slot (and the loader the slot holds)
+go in one step: between two, another document's purge on another thread could take the
+dead slot and drop the loader later (#4022). **The load
 holds nothing once its answer can be reached** (#3836): `finish_load` takes the
 load's loader by value and, under the store's lock, gives the picture's `Arc` to the
 last answer it queues (`hand_out`: the others get clones; with no waiter, or only
@@ -767,9 +769,9 @@ the cache holds at most `2T + 3N`. Growth is measured from what was needed, not
 from what was kept: measured from the kept count, idle entries included, each sweep
 could keep more than the last, without bound.
 `ImageCache` keeps `decoded_bytes` up to date in `put`/`clear` (`Retention::note_*`).
-After the drop (the document's `Arc`s are gone), `forget_held` removes the sources
-from the document's `LIVE_DOCUMENTS` set and `bury_released` drops the store's dead
-slots for them, so neither grows per page. A source used again loads again: an
+`forget_held` removes the sources dropped from the document's `LIVE_DOCUMENTS` set,
+and `bury_released` drops the document's `Arc`s and the store's then dead slots for
+them in one step, so neither grows per page. A source used again loads again: an
 `<img src>` write asks (a `data:` URL is decoded again from its key), and the
 cascade notes a `url()` it does not find in the cache (`note_background_image`).
 **Letting go, within a budget.** Growth alone left what a view had shown decoded

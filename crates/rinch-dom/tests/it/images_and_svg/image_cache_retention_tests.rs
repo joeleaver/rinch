@@ -284,9 +284,9 @@ fn data_url(w: u32, h: u32, seed: u32) -> String {
 /// for one (a reloaded `data:` picture goes through the store) is gone too.
 ///
 /// The store's key is also dropped when any document in the process drops
-/// (`purge_pending` buries every dead slot), and this program's other tests
-/// drop documents meanwhile: so the store assertion never fails wrongly, but
-/// a run can miss the sweep's own burial (`bury_released`) being broken.
+/// (`purge_document` buries every dead slot), and this program's other tests
+/// drop documents meanwhile: a run can miss the sweep's own burial
+/// (`bury_released`) being broken.
 #[test]
 fn reading_messages_with_data_url_pictures_lets_their_keys_go() {
     let mut doc = new_doc();

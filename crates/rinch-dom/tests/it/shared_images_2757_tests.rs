@@ -418,7 +418,8 @@ fn take_shared_takes_a_shown_picture_or_leaves_the_source_loading() {
 /// picture only it held is freed with it and its store slot (which holds the
 /// document's own loader) goes too (review of #2760: the purge ran while the
 /// document still held the picture, leaving the slot and the loader behind
-/// until some later request or drop).
+/// until some later request or drop). Both in one step, so a document another
+/// test drops at the same time never holds the slot for a while (#4022).
 #[test]
 fn a_dropped_documents_slot_and_loader_go_with_it() {
     let _scheme = rinch_image_scheme_shared();

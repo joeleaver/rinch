@@ -128,6 +128,17 @@ fn a_taller_container_shows_its_rows_in_the_frame_that_resized_it() {
     l.style("height: 555px; width: 200px");
     assert_eq!(l.reads.get(), reads, "no row came or went: no pass");
 
+    // Less room inside the same box (#4021).
+    l.list
+        .set_attribute("style", "overflow-y: auto; height: 100%; position: relative; box-sizing: border-box; border-top: 100px solid");
+    l.app.resolve_and_repaint(800.0, 600.0);
+    assert_eq!(l.list.bounding_rect().unwrap().height, 555.0);
+    assert_eq!(l.range(), (0, 23), "a border");
+    l.list.set_attribute(
+        "style",
+        "overflow-y: auto; height: 100%; position: relative",
+    );
+
     // Sized by the window, resized with it.
     l.style("height: 50vh");
     assert_eq!(l.range(), (0, 15));

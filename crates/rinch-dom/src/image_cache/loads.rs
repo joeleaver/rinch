@@ -188,16 +188,24 @@ pub fn has_pending(doc_key: u64) -> bool {
 /// the process-global queue forever (nothing drains a dead doc_key). Called
 /// from `RinchDocument::drop` (issue #137).
 pub fn purge_pending(doc_key: u64) {
+    purge_document(doc_key, || ());
+}
+
+/// [`purge_pending`] for a document that is dropping: `let_go` drops the
+/// pictures it holds.
+///
+/// The pictures and the store's slots of those nobody else held go in one step
+/// under the store's lock (#4022). Between the two a slot would be dead, and
+/// another document's purge on another thread could take it, and with it the
+/// loader it holds, to drop some time after this returned. No app code runs
+/// for a picture's drop, so it is safe there.
+pub(crate) fn purge_document(doc_key: u64, let_go: impl FnOnce()) {
     // The live list first: a load thread that finishes from here on finds the
     // document gone and queues nothing; one that queued before is purged below.
     LIVE_DOCUMENTS
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .remove(&doc_key);
-    PENDING_IMAGES
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .retain(|item| item.doc_key != doc_key);
     PENDING_RELOADS
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -207,6 +215,12 @@ pub fn purge_pending(doc_key: u64) {
     // or nobody), and the slots of pictures nobody holds any more go.
     let mut graveyard = Vec::new();
     let mut guard = shared_images();
+    let_go();
+    // An answer not drained yet holds its picture too.
+    PENDING_IMAGES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .retain(|item| item.doc_key != doc_key);
     let shared = &mut *guard;
     shared.by_src.retain(|_, slots| {
         for slot in slots.iter_mut() {

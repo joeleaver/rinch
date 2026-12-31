@@ -312,11 +312,10 @@ impl Drop for RinchDocument {
     fn drop(&mut self) {
         // A torn-down document can never drain its queued image decodes —
         // purge them so they don't strand in the process-global pending
-        // queue forever (issue #137). The cache lets its pictures go first,
-        // so a shared picture only this document held is dead by the purge,
-        // which drops its slot and the loader it holds (#2757).
-        self.tree.image_cache.clear();
-        crate::image_cache::purge_pending(self.doc_key);
+        // queue forever (issue #137). The cache lets its pictures go in the
+        // same step, so the slot of a shared picture only this document held,
+        // and the loader it holds, are gone with it (#2757, #4022).
+        crate::image_cache::purge_document(self.doc_key, || self.tree.image_cache.clear());
     }
 }
 

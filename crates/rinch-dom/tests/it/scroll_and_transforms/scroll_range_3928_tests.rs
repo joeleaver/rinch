@@ -543,32 +543,83 @@ fn a_removed_box_takes_its_write_with_it() {
     assert_eq!(c.events(), 0);
 }
 
-/// An element that stops being a scroll container is at 0 and takes no write;
-/// it is back where it was once it scrolls again, held to the range it then
-/// has. No event either way, as in Chrome 159.
+/// An element whose box stops scrolling (no scroll container any more, or
+/// hidden, by itself or by its parent) is at 0 and takes no write; it is back
+/// where it was once it scrolls again, held to the range it then has. No event
+/// either way, as in Chrome 159.
 #[test]
 fn a_box_that_is_no_scroller_for_a_while() {
-    for (property, off, on) in [
-        ("display", "inline", "block"),
-        ("display", "contents", "block"),
-        ("overflow", "visible", "auto"),
+    for (property, off, on, by_parent) in [
+        ("display", "inline", "block", false),
+        ("display", "contents", "block", false),
+        ("overflow", "visible", "auto", false),
+        ("display", "none", "block", false),
+        ("display", "none", "block", true),
     ] {
-        let what = format!("{property}: {off}");
+        let what = format!("{property}: {off}, by its parent: {by_parent}");
         let mut c = Case::new("", 14);
+        let changed = if by_parent { c.doc.body() } else { c.scroller };
         c.doc.set_scroll_top(c.scroller, 60.0);
         assert_eq!(c.events(), 1);
 
-        c.doc.set_style(c.scroller, property, off);
+        c.doc.set_style(changed, property, off);
         c.layout();
         assert_eq!(c.top(), 0.0, "{what}");
-        assert_eq!(c.pixel(150, 270), RED, "{what}: the last of 14 rows");
+        if off != "none" {
+            assert_eq!(c.pixel(150, 270), RED, "{what}: the last of 14 rows");
+        }
         c.doc.set_scroll_top(c.scroller, 30.0);
         assert_eq!(c.top(), 0.0, "{what}, written");
         c.layout();
 
-        c.doc.set_style(c.scroller, property, on);
+        c.doc.set_style(changed, property, on);
         c.layout();
         assert_eq!(c.top(), 60.0, "{what}, then {on}");
         assert_eq!(c.events(), 0, "{what}");
+
+        // Shorter by the time it scrolls again.
+        c.doc.set_style(changed, property, off);
+        c.layout();
+        let last = c.doc.tree.nodes[c.rows.0].children[7..].to_vec();
+        for row in last {
+            c.doc.remove_child(c.rows, NodeId(row));
+        }
+        c.doc.set_style(changed, property, on);
+        c.layout();
+        assert_eq!(c.top(), 7.0 * ROW - H, "{what}, with less in it");
+    }
+}
+
+/// A write in the batch that stops the box scrolling is where it comes back
+/// to if it was made before the change, and nothing if after, as in Chrome
+/// 159, which lays out at the write.
+#[test]
+fn a_write_beside_the_change_that_stops_a_box_scrolling() {
+    for (property, off, on) in [
+        ("overflow", "visible", "auto"),
+        ("display", "none", "block"),
+    ] {
+        for (write_first, to, back) in [(true, 30.0, 30.0), (true, 1e9, 180.0), (false, 30.0, 60.0)]
+        {
+            let what = format!("{property}: {off}, {to} written first: {write_first}");
+            let mut c = Case::new("", 14);
+            c.doc.set_scroll_top(c.scroller, 60.0);
+            c.events();
+            if write_first {
+                // The layout owed is not this box's.
+                let body = c.doc.body();
+                el(&mut c.doc, body, "div", "height: 1px");
+                c.doc.set_scroll_top(c.scroller, to);
+            }
+            c.doc.set_style(c.scroller, property, off);
+            if !write_first {
+                c.doc.set_scroll_top(c.scroller, to);
+            }
+            c.layout();
+            assert_eq!((c.top(), c.events()), (0.0, 0), "{what}");
+            c.doc.set_style(c.scroller, property, on);
+            c.layout();
+            assert_eq!((c.top(), c.events()), (back, 0), "{what}");
+        }
     }
 }

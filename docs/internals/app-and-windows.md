@@ -3864,9 +3864,10 @@ A disconnected element is not measured and its signal keeps its value.
 a first call made while the document is borrowed cannot reach the backend, and
 the next call starts it. Not seen: a `:hover` rule that moves a box without
 resizing it, the middle frames of a transition that moves one, and a DOM write
-or scroll inside a shadow root (an island mounted in one) — the
-`MutationObserver` and the `scroll` listener are on `document`; the element's
-own resize is still seen. A change reaches the signal one frame after it
+or scroll in a shadow root the element is only slotted into; the element's own
+resize is still seen. Nothing inside a shadow root reaches the `document`'s
+observer and listeners, so each refresh gives the roots the watched elements
+are in, nested ones too, the same (`Installed::follow_roots`, #4021). A change reaches the signal one frame after it
 happens (the observers report after layout; the refresh is the next frame),
 where desktop's refresh lands in the frame that paints it. While anything is
 watched, every DOM write in the page makes a mutation record and asks for a
@@ -3888,7 +3889,8 @@ before it. So a placement written
 from a measurement (a dropdown kept inside the viewport, the #529 spacer) is
 never painted at its old geometry. The cost is a layout per pass, only in a
 frame where a subscriber wrote. `mount_component`'s own layout is published
-the same way when anything is registered (#4009): it leaves nothing dirty, so
+the same way when any measure is listened to (`has_measured_signals`, #4009,
+#4021): it leaves nothing dirty, so
 in an idle app no later frame would. Those passes apply no
 `scroll_into_view` / `scroll_to_fraction` (`hold_scroll_requests`, #4011): a
 request made while mounting waits in the queue for the first frame, by when the

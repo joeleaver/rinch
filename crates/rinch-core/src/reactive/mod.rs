@@ -78,6 +78,7 @@ mod bounds;
 mod caller_owner;
 #[cfg(test)]
 mod caller_owner_tests;
+mod client_size;
 mod counters;
 mod direction;
 mod doc_nodes;
@@ -114,6 +115,9 @@ pub use bounds::{
     ElementBounds, register_bounds_signal, registered_bounds_nodes, update_bounds_signals,
 };
 pub use caller_owner::{CallerHandler, CreatorOwner};
+pub use client_size::{
+    register_client_size_signal, registered_client_size_nodes, update_client_size_signals,
+};
 pub use direction::{
     register_direction_signal, registered_direction_nodes, update_direction_signals,
 };
@@ -137,6 +141,17 @@ pub use scroll_size::{
 pub use signal::Signal;
 pub use tracking::{TrackingSuspended, suspend_tracking, untracked, untracked_handler};
 pub use viewport::{has_viewport_signals, register_viewport_signal, update_viewport_signals};
+
+/// Whether anything of the document `doc_key` listens to what a layout
+/// measures: a bounds, client-size, scroll-size, direction or viewport signal.
+/// A runtime asks it to know whether a layout has anything to publish.
+pub fn has_measured_signals(doc_key: u64) -> bool {
+    !registered_bounds_nodes(doc_key).is_empty()
+        || !registered_client_size_nodes(doc_key).is_empty()
+        || !registered_scroll_size_nodes(doc_key).is_empty()
+        || !registered_direction_nodes(doc_key).is_empty()
+        || has_viewport_signals(doc_key)
+}
 
 use batching::HOST_CHANGE_OWED;
 pub use batching::{

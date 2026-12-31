@@ -36,6 +36,27 @@ fn resize_layout_refreshes_bounds_signals() {
     assert_eq!((b.width, b.height), (640.0, 480.0));
 }
 
+/// #4021: the mount publishes every measure, whichever a component asked for:
+/// with no `bounds_signal` beside it, a scroll size kept the zero it was made
+/// with until something else changed.
+#[test]
+fn the_mount_publishes_a_scroll_size_with_no_bounds_signal() {
+    let captured = Rc::new(Cell::new(None));
+    let captured_in = captured.clone();
+    let mut app = RinchApp::new(move |scope: &mut RenderScope| {
+        let root = scope.create_element("div");
+        root.set_attribute("style", "width: 200px; height: 100px; overflow: auto");
+        let content = scope.create_element("div");
+        content.set_attribute("style", "height: 500px");
+        root.append_child(&content);
+        captured_in.set(Some(root.scroll_size_signal()));
+        root
+    });
+    app.mount_component(800.0, 600.0);
+    let size = captured.get().expect("captured at mount");
+    assert_eq!(size.get(), (200.0, 500.0));
+}
+
 /// #1781: asking for the same node's bounds signal again from one owner
 /// hands back the same signal, which the layout still refreshes; another
 /// owner's call gets its own.

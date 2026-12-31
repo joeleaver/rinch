@@ -305,7 +305,7 @@ impl RinchApp {
         let Some(doc) = &self.doc else { return };
 
         // Phase 1: measure under the read borrow.
-        let (doc_key, measured, scroll_sizes, directions, viewport) = {
+        let (doc_key, measured, client_sizes, scroll_sizes, directions, viewport) = {
             let d = doc.borrow();
             let doc_key = d.doc_key();
             // The viewport this layout used, for `NodeHandle::viewport_signal`
@@ -321,6 +321,19 @@ impl RinchApp {
                         // promise `NodeHandle::bounds_signal`'s own docs make
                         // (#203).
                         Some((node_id, painted_element_box(&d.tree, node_id)))
+                    })
+                    .collect();
+            // `NodeHandle::client_size_signal` (#4021): the room inside a box
+            // that kept its size.
+            let client_sizes: std::collections::HashMap<u64, (f32, f32)> =
+                rinch_core::reactive::registered_client_size_nodes(doc_key)
+                    .into_iter()
+                    .filter_map(|node_id| {
+                        d.tree.nodes.get(node_id)?;
+                        let id = rinch_core::dom::NodeId(node_id);
+                        let w = rinch_core::dom::DomScroll::client_width(&*d, id);
+                        let h = rinch_core::dom::DomScroll::client_height(&*d, id);
+                        Some((node_id, (w as f32, h as f32)))
                     })
                     .collect();
             // `NodeHandle::scroll_size_signal` (#3675): content that changed
@@ -346,13 +359,23 @@ impl RinchApp {
                         Some((node_id, rtl))
                     })
                     .collect();
-            (doc_key, measured, scroll_sizes, directions, viewport)
+            (
+                doc_key,
+                measured,
+                client_sizes,
+                scroll_sizes,
+                directions,
+                viewport,
+            )
         };
 
         // Phase 2: publish with no document borrow held, so a woken effect is
         // free to mutate the DOM.
         rinch_core::reactive::update_bounds_signals(doc_key, |node_id| {
             measured.get(&node_id).copied()
+        });
+        rinch_core::reactive::update_client_size_signals(doc_key, |node_id| {
+            client_sizes.get(&node_id).copied()
         });
         rinch_core::reactive::update_scroll_size_signals(doc_key, |node_id| {
             scroll_sizes.get(&node_id).copied()

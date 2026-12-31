@@ -30,13 +30,22 @@
 //! the rest. With a layout owed a write measures nothing (but an infinite
 //! one, which reads the end the box has now).
 //!
-//! **An element that is no scroll container has no offset.** One that stops
-//! being one (`display: inline`, `display: contents`, `overflow: visible`)
-//! is at 0 from the next layout, and a write to it does nothing. Where it was
-//! is put by ([`NodeTree::put_offset_by`]), and it is back there, held to the
-//! range it then has, once it scrolls again. No `onscroll` either way.
-//! Measured in Chrome 159. Chrome does the same across `display: none`;
-//! rinch starts a box shown again at 0 (`sync_rendered_crossing`).
+//! **An element has an offset while it has a box that is a scroll
+//! container.** One that stops having it (`overflow: visible`, `display:
+//! inline`, `contents` or `none`, the last on an ancestor too) is at 0 from
+//! the next layout, and a write to it does nothing. Where it was is put by
+//! ([`NodeTree::put_offset_by`]), and it is back there, held to the range it
+//! then has, once it scrolls again. No `onscroll` either way. Measured in
+//! Chrome 159 (#4001, #4021). An element taken out of the document is left as
+//! it is.
+//!
+//! **A write beside such a change.** A browser lays out at the write, so one
+//! made before the change counts (it is where the box comes back to) and one
+//! made after it does nothing. rinch sees both only at the layout, and tells
+//! them apart by whether the element or an ancestor already waited for a
+//! restyle at the write ([`NodeTree::restyle_owed`]). Not told apart: a
+//! change that reaches the element from a sibling's class or a new
+//! stylesheet, made before the write, which then counts.
 //!
 //! A write's `onscroll` waits with it: whether the box moved is known once the
 //! offset has settled, against where it was before the first write.
@@ -84,6 +93,11 @@ pub(crate) struct UnsettledScroll {
     before: (f64, f64),
     /// What was written, `[x, y]`.
     written: [Option<Written>; 2],
+    /// The aim of the last write, `[x, y]`, made while the box surely
+    /// scrolled: it was a scroll container as last styled, and neither it nor
+    /// an ancestor waited for a restyle. Where the box comes back to if this
+    /// layout finds that it no longer scrolls.
+    sure: [Option<f64>; 2],
 }
 
 /// The `scrollWidth`s and `scrollHeight`s answered while a layout was owed, and
@@ -139,37 +153,67 @@ impl NodeTree {
         use crate::computed_style::DisplayValue;
         self.get(id)
             .is_some_and(|n| n.computed_style.display != DisplayValue::Contents)
-            && self.is_rendered(id)
+            && self.rendered_in_document(id) == Some(true)
     }
 
-    /// Whether `id` is in the document, with no `display: none` on it or
-    /// above it.
-    fn is_rendered(&self, id: RawNodeId) -> bool {
+    /// Whether `id` is rendered: no `display: none` on it or above it. `None`
+    /// when it is not in the document.
+    fn rendered_in_document(&self, id: RawNodeId) -> Option<bool> {
         use crate::computed_style::DisplayValue;
+        let mut rendered = true;
         let mut at = id;
-        while let Some(node) = self.get(at) {
-            if node.computed_style.display == DisplayValue::None {
-                return false;
-            }
+        loop {
+            let node = self.get(at)?;
+            rendered &= node.computed_style.display != DisplayValue::None;
             match node.parent {
                 Some(parent) => at = parent,
-                None => return at == self.root_id,
+                None => return (at == self.root_id).then_some(rendered),
             }
+        }
+    }
+
+    /// Whether `id` is an element of the document with no scroll offset, as
+    /// last styled: it is hidden, or no scroll container. Not one out of the
+    /// document: an offset written to it is for the box it will have.
+    fn has_no_offset(&self, id: RawNodeId) -> bool {
+        let Some(node) = self.get(id).filter(|n| n.is_element()) else {
+            return false;
+        };
+        let scrolls = node.is_scroll_container();
+        self.rendered_in_document(id)
+            .is_some_and(|rendered| !(rendered && scrolls))
+    }
+
+    /// Whether `id` has a box that is a scroll container, as last styled.
+    fn scrolls_as_styled(&self, id: RawNodeId) -> bool {
+        self.get(id).is_some_and(|n| n.is_scroll_container())
+            && self.rendered_in_document(id) == Some(true)
+    }
+
+    /// Whether `id` or an ancestor waits for a restyle, so that what it was
+    /// last styled as may be out of date.
+    fn restyle_owed(&self, id: RawNodeId) -> bool {
+        if self.invalidation.full_style_walk {
+            return true;
+        }
+        let mut at = Some(id);
+        while let Some(node) = at.and_then(|id| self.get(id)) {
+            let owed = node.has_snapshot
+                || node
+                    .stylo_element_data
+                    .borrow()
+                    .as_ref()
+                    .is_none_or(|data| !data.hint.is_empty());
+            if node.is_element() && owed {
+                return true;
+            }
+            at = node.parent;
         }
         false
     }
 
-    /// Whether `id` is a rendered element that is no scroll container, as last
-    /// styled: it has no scroll offset. Not one with no style to tell by, or
-    /// hidden: an offset written to it is for the box it will have.
-    fn has_no_offset(&self, id: RawNodeId) -> bool {
-        self.get(id)
-            .is_some_and(|n| n.is_element() && !n.is_scroll_container())
-            && self.is_rendered(id)
-    }
-
-    /// `id` is no scroll container: take its offset to 0, and keep `offset`,
-    /// where it was scrolled to while it was one.
+    /// `id` has no box that scrolls: take its offset to 0, and keep `offset`,
+    /// where it was scrolled to while it had one.
     fn put_offset_by(&mut self, id: RawNodeId, offset: (f64, f64), boxes_moved: bool) {
         self.nodes[id].scroll_offset = (0.0, 0.0);
         self.mark_offset_moved(id, boxes_moved);
@@ -178,17 +222,17 @@ impl NodeTree {
         }
     }
 
-    /// Give each element that is a scroll container again the offset put by
-    /// for it, held to its range, but on an axis written since.
+    /// Give each element whose box scrolls again the offset put by for it,
+    /// held to its range, but on an axis written since.
     fn restore_offsets(&mut self, boxes_moved: bool) {
         let mut i = 0;
         while let Some(&(id, offset)) = self.scroll.put_by.get(i) {
-            if !self.get(id).is_some_and(|n| n.is_scroll_container()) {
+            let Some(range) = self.scroll_range(id) else {
                 i += 1;
                 continue;
-            }
+            };
             self.scroll.put_by.swap_remove(i);
-            let (x, y) = self.scroll_range(id).map_or(offset, |r| r.hold(offset));
+            let (x, y) = range.hold(offset);
             let held = (self.snap_scroll_offset(x), self.snap_scroll_offset(y));
             let mut to = held;
             if let Some(write) = self.scroll.unsettled.iter_mut().find(|w| w.node == id) {
@@ -285,6 +329,7 @@ impl NodeTree {
             return;
         }
         let settled = current && self.has_box(id);
+        let sure = !settled && self.scrolls_as_styled(id) && !self.restyle_owed(id);
         // Only where it is used: with a layout owed the extents are measured
         // afresh, for a range the value is not held to.
         let to_end = [left, top].iter().flatten().any(|v| v.is_infinite());
@@ -350,12 +395,16 @@ impl NodeTree {
                 node: id,
                 before,
                 written: [None, None],
+                sure: [None, None],
             });
             writes.len() - 1
         });
         for (axis, at) in [after.0, after.1].into_iter().enumerate() {
             if let Some(aim) = aims[axis] {
                 writes[i].written[axis] = Some(Written { offset: at, aim });
+                if sure {
+                    writes[i].sure[axis] = Some(aim);
+                }
             }
         }
     }
@@ -363,20 +412,6 @@ impl NodeTree {
     /// Whether `id` has a write the end of the next `resolve_layout` settles.
     pub(crate) fn scroll_unsettled(&self, id: RawNodeId) -> bool {
         self.scroll.unsettled.iter().any(|w| w.node == id)
-    }
-
-    /// The offset `id` starts from when it is shown again: 0, but for what
-    /// was written since the last layout, which was meant for the box now
-    /// shown.
-    pub(crate) fn offset_when_shown(&self, id: RawNodeId) -> (f64, f64) {
-        let written = self
-            .scroll
-            .unsettled
-            .iter()
-            .find(|w| w.node == id)
-            .map_or([None, None], |w| w.written);
-        let at = |axis: usize| written[axis].map_or(0.0, |w| w.offset);
-        (at(0), at(1))
     }
 
     /// Hold every offset written since the last layout to the range that
@@ -387,8 +422,12 @@ impl NodeTree {
             let write = self.scroll.unsettled[i];
             let Some(range) = self.scroll_range(write.node) else {
                 if self.has_no_offset(write.node) {
-                    // The write does nothing, so nothing is heard of it.
-                    self.put_offset_by(write.node, write.before, false);
+                    // At 0 now, with no event. A write made before the box
+                    // stopped scrolling is where it comes back to; one made
+                    // after did nothing.
+                    let (x, y) = write.before;
+                    let put = (write.sure[0].unwrap_or(x), write.sure[1].unwrap_or(y));
+                    self.put_offset_by(write.node, put, false);
                     self.scroll.unsettled[i].before = (0.0, 0.0);
                 }
                 continue;

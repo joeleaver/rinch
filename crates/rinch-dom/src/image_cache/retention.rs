@@ -344,12 +344,11 @@ impl ImageCache {
             retention,
             ..
         } = self;
-        let mut released = Vec::new();
         let (mut needed_entries, mut needed_bytes) = (0, 0);
         // The bytes let go of since the last sweep that no node uses now.
         let mut released_unused = 0;
         let swept_at = retention.swept_at;
-        entries.retain(|src, entry| {
+        let is_released = |src: &String, entry: &mut Entry| {
             let needed = entry.pinned
                 || in_use(src)
                 || matches!(entry.state, ImageState::Loading { .. })
@@ -361,19 +360,19 @@ impl ImageCache {
                 entry.idle = false;
                 needed_entries += 1;
                 needed_bytes += bytes_of(&entry.state);
-                return true;
+                return false;
             }
             if entry.released_at > swept_at {
                 released_unused += bytes_of(&entry.state);
             }
             if !entry.idle && !everything_unused {
                 entry.idle = true;
-                return true;
+                return false;
             }
-            retention.note_dropped(&entry.state);
-            released.push(src.clone());
-            false
-        });
+            true
+        };
+        let (mut released, mut let_go): (Vec<String>, Vec<Entry>) =
+            entries.extract_if(is_released).unzip();
         let mut idle: Vec<(u64, &String, usize)> = entries
             .iter()
             .filter(|(_, e)| e.idle)
@@ -393,11 +392,12 @@ impl ImageCache {
                 }
             }
             for src in over {
-                if let Some(entry) = entries.remove(&src) {
-                    retention.note_dropped(&entry.state);
-                }
+                let_go.extend(entries.remove(&src));
                 released.push(src);
             }
+        }
+        for entry in &let_go {
+            retention.note_dropped(&entry.state);
         }
         retention.idle_bytes = idle_bytes;
         retention.judge_released(released_unused);
@@ -409,11 +409,10 @@ impl ImageCache {
         retention.needed_bytes = needed_bytes;
         retention.sweeps += 1;
         retention.evicted += released.len() as u64;
-        // The entries' `Arc`s are dropped already, so a picture only this
-        // document held is dead now, and its slot goes with it.
+        // A picture only this document held goes here, and its slot with it.
         if !released.is_empty() {
             forget_held(*doc_key, &released);
-            bury_released(&released);
+            bury_released(&released, let_go);
         }
         released.len()
     }

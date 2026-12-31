@@ -315,8 +315,8 @@ impl ImageCache {
     }
 
     /// Drop every entry: what a document lets go of as it is torn down, so
-    /// that [`purge_pending`] finds the shared pictures only it held already
-    /// dead and drops their slots (and loaders) with it.
+    /// that [`purge_document`] drops the slots (and loaders) of the shared
+    /// pictures only it held with them.
     pub(crate) fn clear(&mut self) {
         self.entries.clear();
         self.noted.0.get_mut().clear();
@@ -365,7 +365,7 @@ impl ImageCache {
             self.retention.note_dropped(&entry.state);
             let released = [src.to_string()];
             forget_held(self.doc_key, &released);
-            bury_released(&released);
+            bury_released(&released, entry);
         }
     }
 

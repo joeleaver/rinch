@@ -556,8 +556,11 @@ stops at the old end, in a browser too.
 A write that ends where the box already was fires no `onscroll`.
 
 An element whose `overflow` does not apply or does not scroll (`display: inline`,
-`display: contents`, `overflow: visible`) is at 0 and ignores a write. One that
-was scrolled before it became so is back where it was once it scrolls again.
+`display: contents`, `overflow: visible`), or that is hidden with `display: none`
+(its own or an ancestor's), is at 0 and ignores a write. One that was scrolled
+before it became so is back where it was once it scrolls again, with no
+`onscroll`. To start a panel at its top each time it is shown, write
+`set_scroll_top(0.0)` after showing it.
 
 **`scroll-behavior: smooth`** (issue #2291) animates a *programmatic* scroll of
 the box it is on, as a browser does: a `set_scroll_top`/`set_scroll_left`, a
@@ -1252,6 +1255,10 @@ scroll_height())` of an element (#3675), published with its bounds signals: it
 wakes when what the element holds changes extent inside a box that keeps its
 size (content running past a fixed width, or growing behind a `max-height`),
 which a `bounds_signal()` cannot see.
+`NodeHandle::client_size_signal()` is the reactive `(client_width(),
+client_height())` (#4021), published with them too: it also wakes when only the
+room inside the box changes (a thicker border under `box-sizing: border-box`, a
+browser's classic scrollbar).
 `NodeHandle::computed_rtl_signal()` is the reactive `computed_rtl()` (#3735):
 whether the element's computed `direction` is `rtl`, published with its bounds
 signals and waking only when the direction flips, whether or not anything moved

@@ -93,8 +93,17 @@ async fn the_rows_follow_the_height_of_the_container() {
     let active = document().active_element().unwrap();
     assert!(active.is_same_node(Some(&field)), "the row keeps its focus");
 
-    // Hidden while scrolled, and shown again taller.
+    // Less room inside the same box (#4021).
     let list = host.query_selector(".rinch-vlist").unwrap().unwrap();
+    let list_style = list.get_attribute("style").unwrap();
+    let border = "box-sizing: border-box; border-top: 90px solid";
+    list.set_attribute("style", &format!("{list_style}; {border}"))
+        .unwrap();
+    settle().await;
+    assert_eq!(rows(&host), (0..20).collect::<Vec<_>>(), "a border");
+    list.set_attribute("style", &list_style).unwrap();
+
+    // Hidden while scrolled, and shown again taller.
     size("height: 195px");
     settle().await;
     list.set_scroll_top(300);
@@ -122,4 +131,66 @@ async fn the_rows_follow_the_height_of_the_container() {
     host.remove();
     settle().await;
     assert_eq!(rinch_web::__bounds_watch_count(), 0, "nothing is watched");
+}
+
+/// A list as tall as its items, in a scroller of the same shadow root: no
+/// scroll and no DOM write in there reaches the document (#4021).
+#[page_test]
+async fn the_rows_follow_a_scroller_inside_a_shadow_root() {
+    let outer = document().create_element("div").unwrap();
+    document().body().unwrap().append_child(&outer).unwrap();
+    let shadow = outer
+        .attach_shadow(&web_sys::ShadowRootInit::new(web_sys::ShadowRootMode::Open))
+        .unwrap();
+    let scroller = document().create_element("div").unwrap();
+    scroller
+        .set_attribute("style", "height: 150px; overflow: auto")
+        .unwrap();
+    shadow.append_child(&scroller).unwrap();
+    let above = document().create_element("div").unwrap();
+    scroller.append_child(&above).unwrap();
+    let host: web_sys::HtmlElement = document().create_element("div").unwrap().unchecked_into();
+    scroller.append_child(&host).unwrap();
+
+    let items = Signal::new((0..100_000_usize).collect::<Vec<_>>());
+    let root = rinch_web::mount_into(&host, ThemeProviderProps::default(), move |s| {
+        rinch_core::virtual_list(
+            s,
+            ROW as f64,
+            items,
+            |i: &usize| *i,
+            0,
+            |i: usize, s: &mut RenderScope| {
+                let row = s.create_element("div");
+                row.set_attribute("style", "height: 15px");
+                row.set_attribute("data-row-4009", &i.to_string());
+                row
+            },
+        )
+    });
+    settle().await;
+    let first = |host| rows(host)[0];
+    assert_eq!(first(&host), 0);
+
+    scroller.set_scroll_top(100 * ROW as i32);
+    settle().await;
+    let scrolled = first(&host);
+    assert!(scrolled > 80, "scrolled: from row {scrolled}");
+
+    // Moved by a write to an element beside it, with no scroll.
+    scroller
+        .set_attribute(
+            "style",
+            "height: 150px; overflow: auto; overflow-anchor: none",
+        )
+        .unwrap();
+    settle().await;
+    above.set_attribute("style", "height: 300px").unwrap();
+    settle().await;
+    assert_eq!(first(&host), scrolled - 20, "300px of the list came in");
+
+    root.unmount();
+    outer.remove();
+    settle().await;
+    assert!(!rinch_web::__bounds_watch_installed(), "nothing listens");
 }

@@ -893,13 +893,19 @@ rules; its module docs are the reference. In short:
   (`overflow` `hidden`, `scroll` or `auto`, on a box it applies to, so not on a
   non-atomic inline or a `display: contents` element); `scrolls_x`/`scrolls_y`
   are the same less `hidden`. Read no raw `overflow` for it.
-- A rendered element that is no scroll container is at 0 after its layout and
-  takes no write. Where it was is put by (`ScrollState::put_by`) and given back,
-  held to its range and with no `onscroll`, when it scrolls again, as Chrome
-  159 does: before that a scrolled block made `display: inline` painted its
-  content shifted for good. A detached or hidden element keeps an offset
-  written to it, for the box it will have; one shown again after `display:
-  none` starts at 0, where Chrome gives the old offset back.
+- An element of the document has an offset while it has a box that is a scroll
+  container. One that is hidden (`display: none`, its own or an ancestor's) or
+  no scroll container is at 0 after its layout and takes no write. Where it was
+  is put by (`ScrollState::put_by`) and given back, held to its range and with
+  no `onscroll`, when it has such a box again, as Chrome 159 does (#4001,
+  #4021). A detached element keeps an offset written to it, for the box it will
+  have; one taken out and put back keeps the one it had, where a browser starts
+  it at 0.
+- A write in the batch that makes the change counts if it was made before it
+  (`UnsettledScroll::sure`: the box comes back there) and not if after. Told by
+  whether the element or an ancestor waited for a restyle at the write; a
+  change that reaches it only from a sibling or a new stylesheet is not seen,
+  and a write after it counts.
 - A paint-only change that shrinks a range (a `transform` on a
   descendant) clamps nothing until the next layout or write.
 

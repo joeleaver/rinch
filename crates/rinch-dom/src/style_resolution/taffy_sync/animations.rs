@@ -243,19 +243,10 @@ impl RinchDocument {
             }
         }
 
-        // Reset scroll offset when an element transitions from display:none
-        // to visible. This prevents stale scroll positions from a previous
-        // display cycle (e.g., a menu flyout that was scrolled while the
-        // window was small, then the window grows and the flyout reopens).
         if matches!(old_display, crate::computed_style::DisplayValue::None)
             && !matches!(new_style.display, crate::computed_style::DisplayValue::None)
         {
-            // What this batch wrote is meant for the box now shown (#3928).
-            self.tree.nodes[node_id].scroll_offset = self.tree.offset_when_shown(node_id);
-            self.tree.nodes[node_id].scroll_remainder = (0.0, 0.0);
-            self.tree.scroll.put_by.retain(|(id, _)| *id != node_id);
-
-            // …and a subtree that starts being rendered again gets its
+            // A subtree that starts being rendered again gets its
             // animations back, from t=0 (issue #747). This node's own were
             // restarted by the block above — the walk is for its
             // descendants, whose cascade this pass need not run at all: an

@@ -317,13 +317,16 @@ pub(super) fn bury_dead(slots: &mut Vec<Slot>, graveyard: &mut Vec<Slot>) {
 }
 
 /// Drop the store's dead slots for `released`, sources a document's sweep
-/// just let go of (`ImageCache::sweep`): a picture no document holds any more
-/// is freed already, and its slot (with the loader it holds) goes now rather
-/// than at the next request for a source that may never be asked for again.
-pub(super) fn bury_released(released: &[String]) {
+/// lets go of (`ImageCache::sweep`), and `pictures`, its holds on them: a
+/// picture no document holds any more is freed, and its slot (with the loader
+/// it holds) goes now rather than at the next request for a source that may
+/// never be asked for again. In one step under the store's lock, as for a
+/// dropping document ([`purge_document`]).
+pub(super) fn bury_released(released: &[String], pictures: impl Sized) {
     let mut graveyard = Vec::new();
     {
         let mut shared = shared_images();
+        drop(pictures);
         for src in released {
             if let Some(slots) = shared.by_src.get_mut(src.as_str()) {
                 bury_dead(slots, &mut graveyard);

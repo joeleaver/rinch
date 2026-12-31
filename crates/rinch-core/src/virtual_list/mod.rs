@@ -58,9 +58,9 @@
 //!
 //! # The rows follow the container's height (issue #4009)
 //!
-//! The container's `bounds_signal()`, refreshed after each layout on desktop
-//! and by the page's observers in the browser, re-measures which rows are in
-//! view. The windowing effect reads only that row range, so a resize or a
+//! The container's `bounds_signal()` and `client_size_signal()`, refreshed
+//! after each layout on desktop and by the page's observers in the browser,
+//! re-measure which rows are in view. The windowing effect reads only that row range, so a resize or a
 //! scroll that brings no row into view, or takes none out, runs no pass and
 //! does not read the items. Rows never change the container's height (the
 //! window is absolutely positioned; the spacer, sized from the item count,
@@ -223,13 +223,16 @@ where
     scope.create_effect_from(effect);
 
     // The container's box changed (its first layout, a resize, shown again),
-    // or the window did: measure again. The offset is read from the container,
-    // because a browser may drop it, with no scroll event, while it is hidden.
+    // or the room inside it did (#4021), or the window: measure again. The
+    // offset is read from the container, because it may change with no scroll
+    // event while it is hidden.
     let bounds = container.bounds_signal();
+    let client_size = container.client_size_signal();
     let window_size = container.viewport_signal();
     let measured = container.clone();
     scope.create_effect_from(Effect::new(move || {
         bounds.get();
+        client_size.get();
         window_size.get();
         follow(measured.scroll_top());
     }));
