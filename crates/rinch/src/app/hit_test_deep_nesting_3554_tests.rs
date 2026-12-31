@@ -69,9 +69,9 @@ enum Answer {
 }
 
 /// A point inside the innermost box's border box, near its top left corner:
-/// over the text at the bottom of the chain. The boxes here are neither
-/// transformed nor inline, so a box's border-box origin is the sum of its
-/// ancestors' `layout.x`/`layout.y`.
+/// over the text at the bottom of the chain. That is the sum of its ancestors'
+/// `layout.x`/`layout.y`: some chains have transformed or inline boxes, but
+/// what those move the text by is too little to take the point off it.
 fn over_innermost(doc: &RinchDocument, innermost: NodeId) -> (f32, f32) {
     let (mut x, mut y) = (0.0, 0.0);
     let mut cur = Some(innermost.0);
