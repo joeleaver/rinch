@@ -4,8 +4,6 @@
 
 use super::*;
 
-/// Read one remote track until it ends: video to its decoder thread,
-/// audio through Opus into the mixer, mute and end to the peer's thread.
 /// Video depacketizing, for the codec the stream turned out to carry.
 enum Assembler {
     H264(SampleBuilder<H264Packet>),
@@ -136,11 +134,9 @@ impl KeyGate {
 }
 
 /// The video payload types a receiver negotiated, and their codecs.
-async fn video_payload_types(receiver: Option<&dyn RtpReceiver>) -> HashMap<u8, VideoCodec> {
+async fn video_payload_types(receiver: &dyn RtpReceiver) -> HashMap<u8, VideoCodec> {
     let mut m = HashMap::new();
-    if let Some(r) = receiver
-        && let Ok(p) = r.get_parameters().await
-    {
+    if let Ok(p) = receiver.get_parameters().await {
         for c in p.rtp_parameters.codecs {
             if let Some(v) = VideoCodec::from_mime(&c.rtp_codec.mime_type) {
                 m.insert(c.payload_type, v);
@@ -150,12 +146,15 @@ async fn video_payload_types(receiver: Option<&dyn RtpReceiver>) -> HashMap<u8, 
     m
 }
 
+/// Read one remote track until it ends: video to its decoder thread,
+/// audio through Opus into the mixer, mute and end to the peer's thread.
+/// It ends `key` alone.
 pub(super) async fn read_remote(
     peer: u64,
     key: u64,
     kind: MediaKind,
     track: Arc<dyn TrackRemote>,
-    receiver: Option<Arc<dyn RtpReceiver>>,
+    receiver: Arc<dyn RtpReceiver>,
     sink: Arc<RemoteSink>,
     muted: Arc<std::sync::atomic::AtomicBool>,
 ) {
@@ -203,7 +202,7 @@ pub(super) async fn read_remote(
                                 }
                                 let pt = p.header.payload_type;
                                 if !pt_codecs.contains_key(&pt) {
-                                    pt_codecs = video_payload_types(receiver.as_deref()).await;
+                                    pt_codecs = video_payload_types(&*receiver).await;
                                     if pt_codecs.is_empty() {
                                         // No parameters to read: the
                                         // stream's first codec.
@@ -285,9 +284,9 @@ pub(super) async fn read_remote(
     remote_ended(peer, key, &sink);
 }
 
-/// Remote track `key` ended (its reader saw the end, or negotiation
-/// rejected its m-section): out of the mix, and `Ended` to the peer's thread
-/// once.
+/// Remote track `key` ended (its reader saw the end, negotiation rejected its
+/// m-section, or its receiver has another track): out of the mix, and `Ended`
+/// to the peer's thread once.
 pub(super) fn remote_ended(peer: u64, key: u64, sink: &RemoteSink) {
     if !sink.ended.swap(true, Ordering::AcqRel) {
         mixer_remove(peer, key);

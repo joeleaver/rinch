@@ -2531,9 +2531,10 @@ fork of `resvg` too; a tiny-skia bump rebases the fork's commits onto the new ta
 
 **Carried since #3267 (screen share's far-end end, #3207).** `rinch-rtc`'s native backend
 depends on `webrtc` and `rtc` (webrtc-rs 0.21.1) from https://github.com/joeleaver/webrtc-fork,
-pinned by rev (`3e42767a54b36d47df7a460c77832dbfb0074c43`, the head of joeleaver/webrtc-fork#4,
-merged into `rinch-patch` at `7fdff697`: `rinch-patch` at its merge of #3, `6c5663ef`, plus the `rtc` move of #3974). Both lines in `crates/rinch-rtc/Cargo.toml` name that repository and
-rev, and they are the only place either crate is named. Like the other forks it is a dependency,
+pinned by rev (`4335da25ef3711084b4b04bed644fe7b4390b8b7`, the head of joeleaver/webrtc-fork#5: #4's head,
+`3e42767a`, which `rinch-patch` merged at `7fdff697`, plus #3989: the `rtc` moves, a remote track whose codings
+are its receiver's, and one event entry for each receiver). Both lines in
+`crates/rinch-rtc/Cargo.toml` name that repository and rev, and they are the only place either crate is named. Like the other forks it is a dependency,
 not a `[patch]` entry. Nothing is filed upstream to webrtc-rs.
 
 There are two forks, because upstream `webrtc` carries its sans-IO core, `rtc`, as a **git
@@ -2567,14 +2568,35 @@ submodule** (path `rtc`, a workspace of `rtc-*` crates), and its `Cargo.toml` na
   applied a description in which the far side sends on that section (the receiver's `receiving`
   flag). The direction alone gains `recv` with the offer, before the receiver has its track, and
   a packet in between opened a stream with no id and no kind. The flag, not "the track is
-  unset": a section that receives again after a pause still has its old track, and a peer whose
-  description names no track never gets one, and must still be heard. Test:
+  unset": a section that receives again after a pause still has its old track. Test:
   `media_before_the_answer_opens_no_stream_and_media_after_it_opens_the_offered_one`.
+  joeleaver/rtc-fork#5 (`4c62fb71`, #3989) is for **streams the description does not declare, on
+  several sections**. A section with `a=msid` and neither `a=ssrc` nor rids made setting the
+  answer fail unless it was the only section; now its stream opens on the section its MID names,
+  else on the only one set up to receive its payload type (an open offer's sections count too), else
+  nowhere (RFC 8843 9.2, as browsers do). A retransmission or FEC packet opens none. And a received track always has a kind and an id
+  that no other section has, since packets reach the application by track id: one with no
+  `a=msid`, or the same as another section's, gets its own, and keeps it for as long as the
+  description gives the same name. **One table, `peer_connection/remote_streams/`, says whose an
+  SSRC is**, with every way in and out, and the track codings, interceptor bindings and statistics
+  are made from it (upstream has each keep its own). Per-section stream state is bounded and
+  lasts as long as the section: learned SSRCs survive a renegotiation and a pause (upstream forgot
+  them, and the sender no longer names the section by then), and go when the transceiver stops or
+  the connection closes. Each layer is kept once, with 16 streams, and a section has 64 in all;
+  past that the one not heard for the longest time goes. `rtc-srtp` keeps the state of 4096 remote
+  SSRCs, each from its first authenticated packet on.
+  Not done: an RTX stream that nothing declares is dropped, not joined to its media stream as
+  Chrome does. Tests: the table's own (`any_sequence_keeps_every_stream_on_its_section` runs random
+  descriptions, packets and stops against an oracle), `test_remote_ssrc_states_are_bounded`, and
+  rinch's `media_answerer_section.rs`. It also names P-256 in `rtc-dtls`'s
+  `Certificate::generate_self_signed`: rcgen 0.14.12's default key is P-384, which `rtc-dtls` cannot
+  sign with. Calls do not use that function.
 - **joeleaver/webrtc-fork**, `rinch-patch`: upstream `webrtc` at its v0.21.1 rev
   (`d658b5a8`, the release rinch took from crates.io before), with `.gitmodules` and the `rtc` gitlink pointed at rtc-fork's `f7d98a20`
-  (joeleaver/webrtc-fork#1, #2), then at `3edf00f1` (#3), then at `0601ed0e` (#4). #3 also adds
+  (joeleaver/webrtc-fork#1, #2), then at `3edf00f1` (#3), `0601ed0e` (#4) and `4c62fb71` (#5). #3 also adds
   `RtpTransceiver::kind`: a transceiver a remote offer made has no sender track and no receiver
-  until media flows, so nothing else tells its kind (`tests/transceiver_kind.rs`).
+  until media flows, so nothing else tells its kind (`tests/transceiver_kind.rs`). #5 also ends a
+  `TrackRemote` that another one replaces on its receiver (`tests/replaced_tracks_end.rs`).
 
 **One `rtc` in the graph.** Cargo fetches a git dependency's submodules and finds the `rtc`
 package (and every `rtc-*` crate) inside webrtc-fork's checkout. So `rtc` named from the same

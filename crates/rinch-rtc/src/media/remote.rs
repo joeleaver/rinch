@@ -19,7 +19,8 @@ impl RemoteTrack {
         self.with(|r| r.kind).unwrap_or(MediaKind::Video)
     }
 
-    /// The sender's track id.
+    /// The sender's track id. On desktop, one made up here when the sender names
+    /// none, or names two of its tracks the same; a browser follows its own rules.
     pub fn id(&self) -> String {
         self.with(|r| r.id.clone()).unwrap_or_default()
     }
