@@ -8,7 +8,7 @@ use super::html_lines::{LineEnd, PasteEnd, take_interchange_newline};
 use super::html_sources::drop_source_default_colours;
 use super::html_tree::HtmlFragmentParser;
 use crate::EditorError;
-use crate::model::{Fragment, Node, Slice};
+use crate::model::{Fragment, Node, Slice, move_out};
 use crate::schema::Schema;
 
 /// Parse an HTML fragment into a sanitized [`Slice`] against `schema`.
@@ -101,7 +101,10 @@ fn read_slice(
         &|tag| parser.is_block_tag(tag),
         line_end == LineEnd::Closed,
     );
-    let blocks = parser.parse_fragment(&forest, line_end)?;
+    let mut blocks = parser.parse_fragment(&forest, line_end)?;
+    if parser.strays.get() {
+        blocks = move_out(schema, blocks);
+    }
     if blocks.is_empty() {
         return Ok(Slice::empty());
     }

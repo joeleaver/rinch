@@ -76,12 +76,13 @@
 //!
 //! Nothing here can produce an invalid document: the result is a step, and
 //! applying it validates every node it rebuilds
-//! ([`replace::close`](super::replace)).
+//! ([`replace`](super::replace)).
 
 use crate::model::{Fragment, Mark, Node, NodeType, Slice};
 use crate::pos::{Pos, ResolvedPos};
 use crate::schema::content_match::MatchState;
 use crate::schema::data_attrs::same_markup_but_data;
+use crate::transform::faults::check_node;
 use crate::transform::step::Step;
 use crate::transform::steps::{ReplaceAroundStep, ReplaceStep};
 
@@ -118,6 +119,11 @@ fn allowed_marks(typ: &NodeType, marks: &[Mark]) -> Vec<Mark> {
 
 /// Whether `node`'s content is a whole valid content for its type.
 fn content_valid(node: &Node) -> bool {
+    // Noted on the node, for the step's own check of what it inserts. That one
+    // asks of the marks too, so a mark it refuses says nothing about the content.
+    if check_node(node).is_ok() {
+        return true;
+    }
     let names: Vec<&str> = node
         .content()
         .children()

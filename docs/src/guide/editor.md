@@ -25,7 +25,8 @@ There is exactly one source of truth and exactly one way to change it:
 4. **Input produces transactions, not DOM edits.** Keys, IME, paste, and pointer
    selection are translated into commands/transactions.
 5. **The schema is authoritative and enforced.** Transactions are validated; invalid
-   steps are rejected, never silently written. Serialization is total and
+   steps are rejected, never silently written, and a step never leaves content worse
+   than it was. Serialization is total and
    attr-aware — no mark or node type can be dropped.
 
 Because the host is *derived* from the model on every transaction, "the DOM and the
@@ -476,7 +477,14 @@ about 2,100 cells, not 2 million.
 
 `node_from_doc` and `EditorState::create` also leave out a mark its parent does not allow
 and read a hard break in a code block as `"\n"` (#3973), which older versions could store.
-Other content the schema forbids, such as an image in a code block, loads as it is.
+An image in a code block, which peers of a shared document would not see, moves into a
+paragraph of its own, and the block is split around it (#3988). Where the block's parent
+takes no paragraph, the image goes behind the nearest node around it whose parent does.
+Positions after an image that moved are higher than in the stored document, which matters
+to an app that keeps positions beside it. The HTML reader does the same with an image in
+a `<pre>`.
+Any other node the schema forbids where it is, such as a paragraph right in a list,
+loads as it is and can be edited around.
 
 A loaded document is held to the readers' depth too (#3475). `Schema::node_from_doc`
 refuses, with `EditorError::SchemaValidation`, a `DocNode` with a node more than
@@ -801,7 +809,13 @@ A few gesture → step mappings:
 ### Fitting a slice: `replace_range`
 
 `ReplaceStep` is strict: the slice's open depths must line up with the range, and
-every node it rebuilds must be valid. Content that comes from somewhere else rarely
+every node it rebuilds must be valid, and so must every node inside the slice, however
+deep (`Step::apply` returns a `StepError`, and the transaction is as it was before the
+call). ProseMirror checks only the rebuilt nodes and leaves the inserted ones to
+`Node.check()`. In a document that holds a forbidden node already, a step applies if it
+leaves no more of that kind than there was, and undo can put such a node back. A change
+from another peer of a shared document is not checked at all, so that every peer has the
+same document. Content that comes from somewhere else rarely
 lines up — a list has no place inside the paragraph the caret is in — so paste goes
 through `Transform::replace_range(from, to, slice)` (`Transaction::replace_range`, and
 `Transaction::replace_selection(slice)`, which also places the caret). It is

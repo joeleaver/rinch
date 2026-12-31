@@ -23,6 +23,6 @@ pub use attrs::{AttrValue, Attrs};
 pub use fragment::Fragment;
 pub use mark::Mark;
 pub use node::Node;
-pub(crate) use on_load::clear_forbidden;
+pub(crate) use on_load::{clear_forbidden, clear_inside, is_stray, move_out};
 pub use slice::Slice;
 pub use types::{MarkType, NodeType};

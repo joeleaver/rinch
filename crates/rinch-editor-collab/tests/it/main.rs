@@ -23,6 +23,7 @@ mod collab;
 mod concurrent_depth_3499;
 mod depth_3475;
 mod embed;
+mod forbidden_content_3988;
 mod fuzz;
 mod image_attrs;
 mod int_attr_range_3335;
@@ -49,5 +50,5 @@ mod undo_among_peers_1249;
 
 #[test]
 fn every_file_is_a_module() {
-    rinch_core::test_program::assert_every_file_is_a_module(".", 36);
+    rinch_core::test_program::assert_every_file_is_a_module(".", 38);
 }

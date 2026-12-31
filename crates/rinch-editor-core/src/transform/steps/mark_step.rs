@@ -9,7 +9,7 @@
 use crate::Slice;
 use crate::model::{Fragment, Mark, Node};
 use crate::pos::Pos;
-use crate::transform::replace::replace_doc;
+use crate::transform::replace::remark_doc;
 use crate::transform::step::{Step, StepError};
 use crate::transform::step_map::{Mapping, StepMap};
 use std::any::Any;
@@ -78,7 +78,7 @@ impl Step for AddMarkStep {
         };
         let content = map_inline(&old_slice.content, &parent, &f);
         let slice = Slice::new(content, old_slice.open_start, old_slice.open_end);
-        replace_doc(doc, self.from, self.to, &slice)
+        remark_doc(doc, self.from, self.to, &slice)
     }
 
     fn get_map(&self) -> StepMap {
@@ -157,7 +157,7 @@ impl Step for RemoveMarkStep {
         };
         let content = map_inline(&old_slice.content, &parent, &f);
         let slice = Slice::new(content, old_slice.open_start, old_slice.open_end);
-        replace_doc(doc, self.from, self.to, &slice)
+        remark_doc(doc, self.from, self.to, &slice)
     }
 
     fn get_map(&self) -> StepMap {

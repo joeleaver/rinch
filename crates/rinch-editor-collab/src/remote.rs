@@ -148,7 +148,7 @@ pub(crate) fn build_remote_transaction_with(
             for edit in edits.iter().rev() {
                 match edit {
                     Edit::Replace { from, to, node } => {
-                        tr.replace(
+                        tr.replace_from_peer(
                             *from,
                             *to,
                             Slice::new(Fragment::from_node(node.clone()), 0, 0),

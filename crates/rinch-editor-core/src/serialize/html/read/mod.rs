@@ -7,6 +7,7 @@
 //! blocks it builds whole.
 
 mod blocks;
+mod code;
 mod inline;
 mod lists;
 mod span_style;
@@ -59,6 +60,9 @@ pub(in crate::serialize) struct HtmlParser<'a> {
     pub(in crate::serialize::html) hard_break: Option<&'a NodeType>,
     /// Which data attributes a node that keeps them takes from an element.
     pub(in crate::serialize) data_attrs: DataAttrSource,
+    /// Whether a code block was read with a picture in it that has to move out
+    /// ([`move_out`](crate::model::move_out)).
+    pub(in crate::serialize) strays: Cell<bool>,
 }
 
 /// The reader's error: an [`EditorError`] (a schema that cannot hold what is
@@ -214,6 +218,7 @@ impl<'a> HtmlParser<'a> {
             code_block: schema.node_type("code_block"),
             hard_break,
             data_attrs: DataAttrSource::Any,
+            strays: Cell::new(false),
         })
     }
 
@@ -386,63 +391,6 @@ impl<'a> HtmlParser<'a> {
     fn block_of_blocks(&self, nt: &NodeType, inner: Vec<Node>) -> Result<Node, ReadError> {
         let inner = self.ensure_block_plus(inner)?;
         self.make_node(nt, Attrs::new(), Fragment::from_children(inner))
-    }
-
-    /// A code block of the text under `children`, one line per block-level
-    /// element and per `<br>`.
-    pub(in crate::serialize::html) fn build_code_block(
-        &self,
-        nt: &NodeType,
-        attrs: Attrs,
-        children: &[ParsedNode],
-    ) -> Result<Node, ReadError> {
-        let mut text = String::new();
-        let mut line_break = false;
-        self.collect_text(children, &mut text, &mut line_break);
-        let content = if text.is_empty() {
-            Fragment::empty()
-        } else {
-            Fragment::from_node(self.schema.text(&text)?)
-        };
-        self.make_node(nt, attrs, content)
-    }
-
-    /// Gather the text under `nodes`, tags aside, for a code block.
-    /// `line_break`: a line ended since the last text.
-    fn collect_text(&self, nodes: &[ParsedNode], out: &mut String, line_break: &mut bool) {
-        for n in nodes {
-            step();
-            match n {
-                ParsedNode::Text(t) => {
-                    if std::mem::take(line_break) && !out.ends_with('\n') {
-                        out.push('\n');
-                    }
-                    out.push_str(t);
-                }
-                ParsedNode::Element { tag, children, .. } => {
-                    if is_dropped(tag) {
-                        continue;
-                    }
-                    if self.hard_break.is_some()
-                        && self.inline_leaf.get(tag.as_str()).copied() == self.hard_break
-                    {
-                        if std::mem::take(line_break) && !out.ends_with('\n') {
-                            out.push('\n');
-                        }
-                        out.push('\n');
-                        continue;
-                    }
-                    let block = self.is_block_tag(tag);
-                    if block {
-                        *line_break = !out.is_empty();
-                    }
-                    self.collect_text(children, out, line_break);
-                    if block {
-                        *line_break = !out.is_empty();
-                    }
-                }
-            }
-        }
     }
 
     /// Ensure a `block+` content list is non-empty (insert an empty paragraph).

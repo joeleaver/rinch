@@ -122,6 +122,23 @@ pub(crate) fn read_block(block: &Node) -> Result<BlockData> {
                         child.child_count()
                     )));
                 }
+                // No peer would show it, nor this one after the next update: the
+                // read drops an atom its block does not take (`kind_in`; a break in code
+                // reads as a line end, and may be here). A load
+                // has moved such an atom out (#3988), so this is a schema with no
+                // place for it, or a document built past the schema.
+                let content = block.node_type().content_match();
+                let line_break = child.type_name() == "hard_break"
+                    && block.node_type().spec().code
+                    && content.accepts("text");
+                if !content.accepts(child.type_name()) && !line_break {
+                    return Err(CollabError::unsupported(format!(
+                        "`{}` does not take the inline atom `{}` it holds, and a shared \
+                         document cannot show it there",
+                        block.type_name(),
+                        child.type_name()
+                    )));
+                }
                 text.push(ATOM_PLACEHOLDER);
                 push_mark_span(
                     &mut marks,

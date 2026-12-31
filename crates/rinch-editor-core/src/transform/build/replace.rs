@@ -1,6 +1,7 @@
 //! The replace family: strict and fitted replacement, deletion, text.
 
 use super::*;
+use crate::model::clear_inside;
 
 impl Transform<'_> {
     // -- replace family --------------------------------------------------
@@ -95,6 +96,10 @@ impl Transform<'_> {
             self.fit_delete(from, to)?;
             return Ok(from);
         }
+        // A mark that a block inside the slice does not allow goes, as it goes
+        // from the text the slice adds to a block here.
+        let content = clear_inside(self.schema, &slice.content);
+        let slice = Slice::new(content, slice.open_start, slice.open_end);
         if !fit::slice_is_sound(&slice) {
             return Err(StepError::new("the slice holds an invalid node"));
         }

@@ -112,14 +112,12 @@ pub(super) fn build_lift_list_item(state: &EditorState, item_type: &str) -> Opti
     let range = block_range(&r_from, &r_to, |n| {
         n.child_count() > 0 && n.child(0).node_type() == &item_ty
     })?;
-    if range.depth == 0 {
-        return None;
-    }
-    // PM's dispatch: is the list itself wrapped in another item of the same type? If
-    // not, this is the outermost list — un-list to the top level (generic lift). If so
+    // PM's dispatch: is the list itself wrapped in another item of the same type?
+    // If not (or there is no list: a stored document can hold loose items, #3988),
+    // this is the outermost list: un-list to the top level (generic lift). If so
     // (`in_parent_list`), the list nests inside an item inside an outer list, so
     // `range.depth >= 2` is guaranteed below.
-    if r_from.node(range.depth - 1).node_type() != &item_ty {
+    if range.depth == 0 || r_from.node(range.depth - 1).node_type() != &item_ty {
         return build_lift(state);
     }
 
