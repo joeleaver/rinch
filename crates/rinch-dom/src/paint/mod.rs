@@ -144,17 +144,9 @@ pub(crate) use ink_outsets::{
 use paint_cull::*;
 pub use paint_cull::{set_dirty_rects, set_dirty_region};
 pub use position_cache::PositionCache;
-pub use range_control::range_thumb_hit;
 pub(crate) use range_control::{grow_by_thumb, is_native_range, range_outsets};
-
-/// [`range_outsets`], for the hit test's extents (`rinch`): how far a native
-/// range's thumb reaches past its border box, `[left, top, right, bottom]`.
-pub fn range_thumb_reach(
-    tree: &crate::node::NodeTree,
-    node: &crate::node::Node,
-) -> Option<[f32; 4]> {
-    range_outsets(&tree.taffy, node)
-}
+#[doc(hidden)]
+pub use range_control::{range_thumb_hit, range_thumb_reach};
 use recomposited::*;
 use sequence_entry::*;
 use sequence_scopes::*;

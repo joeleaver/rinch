@@ -189,8 +189,8 @@ impl Parts {
 /// How far a native range's thumb reaches past its border box, in CSS px
 /// `[left, top, right, bottom]`, wherever on the track its value puts it;
 /// `None` when the box holds it, or draws nothing past it: `display: none`,
-/// or an axis the range clips (`overflow: hidden`). The half pixel the circle stays inside its
-/// square covers the box's own snapping to device pixels.
+/// or an axis the range clips (`overflow: hidden`). The half pixel the circle
+/// stays inside its square covers the box's own snapping to device pixels.
 pub(crate) fn range_outsets(taffy: &LayoutTree, node: &Node) -> Option<[f32; 4]> {
     if !is_native_range(node) || node.computed_style.display == DisplayValue::None {
         return None;
@@ -208,6 +208,11 @@ pub(crate) fn range_outsets(taffy: &LayoutTree, node: &Node) -> Option<[f32; 4]>
         on(clips_y, thumb.y1 - h),
     ];
     (past != [0.0; 4]).then_some(past)
+}
+
+/// [`range_outsets`], for the hit test's extents (`rinch`).
+pub fn range_thumb_reach(tree: &NodeTree, node: &Node) -> Option<[f32; 4]> {
+    range_outsets(&tree.taffy, node)
 }
 
 /// Whether `(x, y)`, from range `node`'s border box, is on its thumb where
