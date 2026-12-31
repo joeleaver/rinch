@@ -37,8 +37,6 @@ pub(super) struct NodeBox {
     pub(super) sh: f64,
     /// The node's transform composed onto its parent's.
     pub(super) node_transform: Affine,
-    /// The box grown by its own ink (`box-shadow`, `outline`, `text-shadow`).
-    pub(super) ink: Rect,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -153,7 +151,9 @@ pub(super) fn paint_node_unmasked(
     // Also skip elements with either dimension zero — they have no fillable area
     // for backgrounds/borders, and attempting to paint them produces degenerate
     // zero-area rects that trigger warnings in renderers like tiny-skia.
-    if layout.width == 0.0 || layout.height == 0.0 {
+    // A native range of no area still draws its thumb, as in Chrome, so it
+    // takes the path of a box with one.
+    if (layout.width == 0.0 || layout.height == 0.0) && !is_native_range(node) {
         degenerate::paint_degenerate_box(
             tree,
             node_id,
@@ -260,8 +260,7 @@ pub(super) fn paint_node_unmasked(
     }
 }
 
-/// The node's box: its position, its device-pixel box, its transform and its
-/// ink.
+/// The node's box: its position, its device-pixel box and its transform.
 #[inline(never)]
 fn node_box(
     tree: &NodeTree,
@@ -300,20 +299,6 @@ fn node_box(
     // layout rect (#143).
     let node_transform = compose_node_transform(node, x, y, scale, parent_transform);
 
-    // Dirty region optimization: skip drawing for nodes entirely outside
-    // the dirty region. If overflow is clipped or node is a leaf, skip the
-    // entire subtree. Otherwise skip only this node's drawing but still
-    // recurse into children (they may have absolute positioning inside the
-    // dirty region).
-    //
-    // Cull against the transformed bounding box; untransformed nodes keep
-    // the plain AABB test (#143).
-    //
-    // The rect is the box grown by the node's own ink — `box-shadow`,
-    // `outline`, `text-shadow` — so damage over a shadow's bleed and not its
-    // box repaints the shadow there, where it used to be cleared and left
-    // blank (#889 item 1).
-    let ink = ink_rect(tree, node, x, y, w, h, scale);
     NodeBox {
         x,
         y,
@@ -325,7 +310,6 @@ fn node_box(
         sw,
         sh,
         node_transform,
-        ink,
     }
 }
 
@@ -341,6 +325,13 @@ enum Cull {
 }
 
 /// The dirty-region cull: what is left to draw of a node, given the damage.
+/// A node outside it is not drawn. When its overflow is clipped, or it is a
+/// leaf, neither is its subtree; otherwise its children are still entered
+/// (they may reach into the damage).
+///
+/// Asked of all the node itself draws, not of its box ([`own_ink_can_show`]):
+/// damage over a shadow's bleed (#889 item 1), or over raw text past its box
+/// (#3979), cleared it there and left it blank.
 ///
 /// Out of line, and it only decides (#3554): [`skips_outside_dirty`] draws
 /// the children, so this function's locals are not held on every level of
@@ -356,16 +347,12 @@ fn outside_dirty(
     let NodeBox {
         x,
         y,
-        ink,
+        w,
+        h,
         node_transform,
         ..
     } = *b;
-    let node_outside_dirty = if node_transform == Affine::IDENTITY {
-        !intersects_dirty_region(ink.x0, ink.y0, ink.width(), ink.height())
-    } else {
-        let bbox = node_transform.transform_rect_bbox(ink);
-        !intersects_dirty_region(bbox.x0, bbox.y0, bbox.width(), bbox.height())
-    };
+    let node_outside_dirty = !own_ink_can_show(tree, node, x, y, w, h, scale, node_transform);
     // **A box outside says nothing about a box that is not in its coordinate
     // space.** A `position: fixed` descendant is hoisted to its nearest
     // stacking-context ancestor and painted there with *zeroed* offsets, in

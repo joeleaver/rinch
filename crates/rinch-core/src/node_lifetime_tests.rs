@@ -507,8 +507,12 @@ fn a_node_taken_out_with_remove_child_goes_with_its_scope() {
     b.append_child(&p);
     b.remove_child(&p);
     assert_eq!(__filed_orphans(), 1, "filed");
+    let never_in = sc.create_element("p");
+    b.remove_child(&never_in);
+    assert_eq!(__filed_orphans(), 2, "filed, as `remove()` does");
     drop(sc);
     assert!(retired(&doc, &p), "#1508: remove_child's node stranded");
+    assert!(retired(&doc, &never_in), "a parentless node stranded");
 }
 
 /// The node `replace_with` displaces is detached, and filed like a removed one.

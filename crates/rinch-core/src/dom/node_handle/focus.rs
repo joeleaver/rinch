@@ -145,6 +145,15 @@ impl NodeHandle {
         Some(NodeHandle::new(id, self.doc.clone()))
     }
 
+    /// The element last pressed in this node's document, while nothing has the
+    /// focus because that press was on nothing focusable (#3996). See
+    /// [`DomFocus::unfocused_press`].
+    pub fn unfocused_press(&self) -> Option<NodeHandle> {
+        let doc = self.accessed_doc()?;
+        let id = doc.borrow().unfocused_press()?;
+        Some(NodeHandle::new(id, self.doc.clone()))
+    }
+
     /// Who has the keyboard that this node's document hears: the
     /// [`active_element`](Self::active_element), a focused render surface's
     /// element, or, on a page with several rinch roots, a node of **another
@@ -153,9 +162,20 @@ impl NodeHandle {
     /// from one over it or elsewhere (#3090).
     ///
     /// `None` as for `active_element`: nobody, or an element rinch did not
-    /// create. Runs no pending effects.
+    /// create ([`foreign_text_field_focused`](Self::foreign_text_field_focused)
+    /// tells a text field among those). Runs no pending effects.
     pub fn keyboard_holder(&self) -> Option<NodeHandle> {
         self.doc.upgrade()?.borrow().keyboard_holder(self)
+    }
+
+    /// Whether the keyboard is with a text field that rinch did not make, so
+    /// [`keyboard_holder`](Self::keyboard_holder) is `None`: an `<input>` of
+    /// the page around a web root. Always `false` on desktop. See
+    /// [`DomFocus::foreign_text_field_focused`]. Runs no pending effects.
+    pub fn foreign_text_field_focused(&self) -> bool {
+        self.doc
+            .upgrade()
+            .is_some_and(|doc| doc.borrow().foreign_text_field_focused())
     }
 
     /// The node `id` of this node's document.

@@ -73,6 +73,7 @@ impl ContextMenu {
         // reach the overlay.
         let dropdown = rinch_macros::rsx! { div { class: "rinch-context-menu__dropdown" } };
         dropdown.set_attribute("role", "menu");
+        crate::menu_nav::hold_press_focus(&dropdown);
 
         // A close request, from wherever: closes the menu (uncontrolled) and
         // tells the app (`on_close`). Nothing when it is not open.

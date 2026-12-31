@@ -176,6 +176,22 @@ pub trait DomFocus: DomContent {
         None
     }
 
+    /// The element last pressed, while **nothing** has the focus because that
+    /// press was on nothing focusable: the plain content, the padding or the
+    /// disabled control the pointer is known to be at. If that element has left
+    /// the document since (its click redrew it), the nearest element around it
+    /// that is still there. `None` once anything
+    /// takes the focus, and for a focus lost any other way (a script's
+    /// `blur()`, the focused element removed).
+    ///
+    /// It is no focus: `active_element` answers `None` then. It tells a popup
+    /// whose own padding was pressed from one the user left
+    /// ([`push_key_handler`](crate::push_key_handler), #3996). Defaulted to
+    /// `None`: a backend that does not say.
+    fn unfocused_press(&self) -> Option<NodeId> {
+        None
+    }
+
     /// The node that has the keyboard this document's keys come from
     /// ([`NodeHandle::keyboard_holder`]); `asking` is a node of this document.
     ///
@@ -184,6 +200,17 @@ pub trait DomFocus: DomContent {
     /// web the node of another root on the page.
     fn keyboard_holder(&self, asking: &NodeHandle) -> Option<NodeHandle> {
         self.active_element().map(|id| asking.in_same_document(id))
+    }
+
+    /// Whether the keyboard is with a text field or editable content that
+    /// [`keyboard_holder`](Self::keyboard_holder) cannot name, because rinch
+    /// did not make it: an `<input>` of the page around a web root. A popup
+    /// that takes keys wherever the focus is leaves it what is typed there, as
+    /// it does rinch's own fields (#3985).
+    ///
+    /// Defaulted to `false`: a backend whose window is all rinch's.
+    fn foreign_text_field_focused(&self) -> bool {
+        false
     }
 
     /// Whether `node` is on screen as far as CSS is concerned: connected to

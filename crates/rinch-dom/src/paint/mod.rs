@@ -63,6 +63,7 @@ mod svg;
 mod test_support;
 mod text;
 mod text_clip;
+mod text_leaves;
 mod text_outline;
 pub mod text_rasterization;
 mod text_shadow;
@@ -143,8 +144,11 @@ pub(crate) use ink_outsets::{
 };
 use paint_cull::*;
 pub use paint_cull::{set_dirty_rects, set_dirty_region};
+pub(crate) use phases::forget_extents as forget_phase_extents;
 pub use position_cache::PositionCache;
-pub(crate) use range_control::{grow_by_thumb, range_outsets};
+pub(crate) use range_control::{grow_by_thumb, is_native_range, range_outsets};
+#[doc(hidden)]
+pub use range_control::{range_thumb_hit, range_thumb_reach};
 use recomposited::*;
 use sequence_entry::*;
 use sequence_scopes::*;
@@ -171,9 +175,7 @@ use radii::BorderRadii;
 
 use painter::{BlendMode, PaintShape, Painter};
 
-use crate::computed_style::{
-    BackgroundValue, DisplayValue, OverflowValue, PositionValue, VisibilityValue,
-};
+use crate::computed_style::{BackgroundValue, DisplayValue, PositionValue, VisibilityValue};
 use crate::node::{Node, NodeKind, NodeTree, RawNodeId};
 use crate::stacking::{
     ClipSpan, PaintKind, PaintOrderKey, paints_at_stacking_root, shared_clip_prefix,
@@ -358,14 +360,7 @@ fn sticky_y(tree: &NodeTree, node: &Node, y: f64, offset_y: f64, scale: f64) -> 
     let mut ancestor_id = node.parent;
     while let Some(aid) = ancestor_id {
         if let Some(ancestor) = tree.get(aid) {
-            let ov = ancestor.computed_style.overflow_y;
-            // A `display: contents` ancestor is no scroll container (#1038).
-            if ancestor.computed_style.display != DisplayValue::Contents
-                && matches!(
-                    ov,
-                    OverflowValue::Auto | OverflowValue::Scroll | OverflowValue::Hidden
-                )
-            {
+            if ancestor.is_scroll_container() {
                 scroll_y = ancestor.scroll_offset.1 * scale;
                 break;
             }

@@ -487,3 +487,117 @@ fn a_list_at_its_end_chains_to_the_scroller_around_it() {
     assert_eq!(f.pan(), (0.0, 0.0));
     assert_eq!(f.offset(&f.page), (0.0, 0.0));
 }
+
+/// A canvas that fills its window, mounted at `size` and painted, over a graph
+/// wider than any of the sizes used here.
+#[cfg(software_shell)]
+fn filling(size: (u32, u32)) -> (RinchApp, View) {
+    let out: Rc<RefCell<Option<View>>> = Rc::new(RefCell::new(None));
+    let out_in = out.clone();
+    let mut app = RinchApp::new(move |scope: &mut RenderScope| {
+        let view: View = GraphView::new(GraphState::new(), AnyConnection);
+        view.edit(|tx| {
+            tx.add_node(Point::new(0.0, 0.0), "a", [])?;
+            tx.add_node(Point::new(2000.0, 1500.0), "b", [])?;
+            Ok(())
+        })
+        .unwrap();
+        *out_in.borrow_mut() = Some(view);
+        graph_canvas(
+            scope,
+            &view,
+            move |scope: &mut RenderScope, id| {
+                let body = el(scope, "width: 80px; height: 40px");
+                if view.with_state(|s| s.graph().node(id).unwrap().data) == "b" {
+                    // Takes its own presses: the canvas's handlers get none.
+                    let own = scope.register_handler(|| {});
+                    body.set_attribute("data-rid", &own.0.to_string());
+                }
+                body
+            },
+            CanvasOptions {
+                style: "width: 100vw; height: 100vh".into(),
+                fit_on_mount: true,
+                ..CanvasOptions::default()
+            },
+        )
+    });
+    app.mount_component(size.0 as f32, size.1 as f32);
+    app.build_pixels(1.0, size, false);
+    let view = out.borrow_mut().take().expect("mounted");
+    (app, view)
+}
+
+/// `fit_on_mount` follows the canvas's size, after the first frame too (a
+/// window gets its real size late), until the canvas is pressed or the view or
+/// the graph is touched (#4011).
+#[cfg(software_shell)]
+#[test]
+fn fit_on_mount_follows_the_canvas_until_something_is_touched() {
+    let at = |view: View| rinch_core::untracked(|| view.viewport());
+    let resize = |app: &mut RinchApp, size: (u32, u32)| {
+        app.resize_layout(size.0, size.1);
+        app.build_pixels(1.0, size, false);
+    };
+    let touches: [fn(View); 4] = [
+        |v| {
+            v.edit(|tx| tx.add_node(Point::new(4000.0, 0.0), "c", []))
+                .unwrap();
+        },
+        |v| v.set_viewport(Viewport::default()),
+        |v| v.zoom_by(1.1),
+        |v| v.fit_view(),
+    ];
+    for touch in touches {
+        let (mut app, view) = filling((800, 600));
+        let first = at(view);
+        for size in [(400, 300), (796, 873), (800, 600)] {
+            resize(&mut app, size);
+            let (_direct, mounted_there) = filling(size);
+            assert_eq!(at(view), at(mounted_there), "resized to {size:?}");
+        }
+        assert_eq!(at(view), first);
+
+        touch(view);
+        let touched = at(view);
+        app.resolve_and_repaint(800.0, 600.0);
+        resize(&mut app, (400, 300));
+        assert_eq!(at(view), touched, "a touched view stays");
+    }
+
+    // Any press is a touch, from the press on: what it opens may resize the
+    // canvas with the button still held.
+    let presses = [
+        ("a node", (10.0, 10.0), MouseButton::Left),
+        (
+            "a body with its own handler",
+            (2010.0, 1510.0),
+            MouseButton::Left,
+        ),
+        ("the background", (1000.0, 200.0), MouseButton::Right),
+    ];
+    for (on, (x, y), button) in presses {
+        let (mut app, view) = filling((800, 600));
+        let pressed = at(view);
+        let p = pressed.to_canvas(Point::new(x, y));
+        app.handle_event(
+            PlatformEvent::MouseDown {
+                x: p.x,
+                y: p.y,
+                button,
+            },
+            (800, 600),
+            1.0,
+        );
+        let selected = rinch_core::untracked(|| view.selection()).nodes.len();
+        assert_eq!(selected, usize::from(on == "a node"), "pressed {on}");
+        resize(&mut app, (560, 600));
+        assert_eq!(at(view), pressed, "pressed {on}");
+    }
+
+    // The nodes' own sizes are in the mount's fit.
+    let (_app, view) = filling((800, 600));
+    let fitted = at(view);
+    view.fit_view();
+    assert_eq!(at(view), fitted);
+}

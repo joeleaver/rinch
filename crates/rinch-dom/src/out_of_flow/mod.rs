@@ -288,9 +288,7 @@ use span_fragments::inline_fragments_box;
 pub(crate) use inline_rect::{
     InlineFontBoxes, inline_element_painted_host_rect, inline_element_painted_rect,
 };
-pub(crate) use overflow::{
-    contributes_to_scrollable_overflow, is_scroll_container, overflow_scroller,
-};
+pub(crate) use overflow::{contributes_to_scrollable_overflow, overflow_scroller};
 pub(crate) use place::{
     is_laid_out, place_absolute, place_fixed, replace_after_scroll, replace_all,
 };

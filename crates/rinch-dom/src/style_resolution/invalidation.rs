@@ -269,6 +269,7 @@ impl RinchDocument {
         let opaque = style::dom::OpaqueNode(node as usize);
         if self.snapshots.contains_key(&opaque) {
             if self.tree.nodes[node].has_snapshot {
+                self.note_relative_changed_again(node);
                 return true;
             }
             // An entry for a slab id since freed and handed to this node
@@ -343,9 +344,19 @@ impl RinchDocument {
             stack.extend(self.tree.nodes[id].children.iter().copied());
         }
         if forgot {
-            let tree = &self.tree;
-            self.snapshot_ids
-                .retain(|&id| tree.nodes.get(id).is_some_and(|n| n.has_snapshot));
+            let mut ids = std::mem::take(&mut self.snapshot_ids);
+            let mut kept = 0;
+            ids.retain(|&id| {
+                let keep = self.tree.nodes.get(id).is_some_and(|n| n.has_snapshot);
+                if keep {
+                    kept += 1;
+                } else {
+                    // `kept`: its index with the dropped ones before it gone.
+                    self.forget_relative_pending(id, kept);
+                }
+                keep
+            });
+            self.snapshot_ids = ids;
         }
     }
 
@@ -360,8 +371,8 @@ impl RinchDocument {
         let ids = std::mem::take(&mut self.snapshot_ids);
         // `:has()` anchors first: Stylo's invalidator below marks each
         // snapshot handled, after which the relative one could no longer
-        // read it (`relative_invalidation.rs`).
-        self.invalidate_relative_for_snapshots(&ids);
+        // read it (`relative_pending.rs`).
+        self.take_relative_pending(&ids);
         // Siblings an `:nth-child(… of S)` counts the changed element among
         // (`nth_of_invalidation.rs`).
         let nth_of: Vec<(RawNodeId, usize)> = ids
@@ -374,6 +385,8 @@ impl RinchDocument {
                 self.nth_of_siblings_to_restyle(id, snapshot)
             })
             .collect();
+        // And the ones a `:has()` reads such an index of.
+        self.note_relative_of_s_changes(&ids);
         let mut outcomes: Vec<(RawNodeId, bool, bool, bool)> = Vec::with_capacity(ids.len());
         // Snapshotted elements whose style was dropped before this resolve —
         // a resize restyling a viewport-unit user, a re-insertion. Stylo

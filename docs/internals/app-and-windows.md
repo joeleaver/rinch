@@ -3889,7 +3889,12 @@ from a measurement (a dropdown kept inside the viewport, the #529 spacer) is
 never painted at its old geometry. The cost is a layout per pass, only in a
 frame where a subscriber wrote. `mount_component`'s own layout is published
 the same way when anything is registered (#4009): it leaves nothing dirty, so
-in an idle app no later frame would. Pins:
+in an idle app no later frame would. Those passes apply no
+`scroll_into_view` / `scroll_to_fraction` (`hold_scroll_requests`, #4011): a
+request made while mounting waits in the queue for the first frame, by when the
+window may have another size than it asked for. The size at mount is a guess, so
+a reader must not act on it once and for all: the graph canvas's `fit_on_mount`
+follows the size until the canvas is pressed or the view or the graph changes. Pins:
 `rinch/src/app/tests/dropdown_viewport_1764_tests.rs`,
 `app/tests/inline_menu_spacer_529_tests.rs`.
 

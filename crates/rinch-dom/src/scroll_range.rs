@@ -30,6 +30,14 @@
 //! the rest. With a layout owed a write measures nothing (but an infinite
 //! one, which reads the end the box has now).
 //!
+//! **An element that is no scroll container has no offset.** One that stops
+//! being one (`display: inline`, `display: contents`, `overflow: visible`)
+//! is at 0 from the next layout, and a write to it does nothing. Where it was
+//! is put by ([`NodeTree::put_offset_by`]), and it is back there, held to the
+//! range it then has, once it scrolls again. No `onscroll` either way.
+//! Measured in Chrome 159. Chrome does the same across `display: none`;
+//! rinch starts a box shown again at 0 (`sync_rendered_crossing`).
+//!
 //! A write's `onscroll` waits with it: whether the box moved is known once the
 //! offset has settled, against where it was before the first write.
 
@@ -109,7 +117,7 @@ impl NodeTree {
     /// alone), and for a node with no box: detached, in a `display: none`
     /// subtree, or `display: contents`.
     pub(crate) fn scroll_range(&self, id: RawNodeId) -> Option<ScrollRange> {
-        if !crate::out_of_flow::is_scroll_container(self.get(id)?) || !self.has_box(id) {
+        if !self.get(id)?.is_scroll_container() || !self.has_box(id) {
             return None;
         }
         let (content_w, content_h) = scroll_extents(self, id);
@@ -129,12 +137,15 @@ impl NodeTree {
     /// Whether `id` is in the document and generates a box.
     pub(crate) fn has_box(&self, id: RawNodeId) -> bool {
         use crate::computed_style::DisplayValue;
-        if self
-            .get(id)
-            .is_none_or(|n| n.computed_style.display == DisplayValue::Contents)
-        {
-            return false;
-        }
+        self.get(id)
+            .is_some_and(|n| n.computed_style.display != DisplayValue::Contents)
+            && self.is_rendered(id)
+    }
+
+    /// Whether `id` is in the document, with no `display: none` on it or
+    /// above it.
+    fn is_rendered(&self, id: RawNodeId) -> bool {
+        use crate::computed_style::DisplayValue;
         let mut at = id;
         while let Some(node) = self.get(at) {
             if node.computed_style.display == DisplayValue::None {
@@ -146,6 +157,66 @@ impl NodeTree {
             }
         }
         false
+    }
+
+    /// Whether `id` is a rendered element that is no scroll container, as last
+    /// styled: it has no scroll offset. Not one with no style to tell by, or
+    /// hidden: an offset written to it is for the box it will have.
+    fn has_no_offset(&self, id: RawNodeId) -> bool {
+        self.get(id)
+            .is_some_and(|n| n.is_element() && !n.is_scroll_container())
+            && self.is_rendered(id)
+    }
+
+    /// `id` is no scroll container: take its offset to 0, and keep `offset`,
+    /// where it was scrolled to while it was one.
+    fn put_offset_by(&mut self, id: RawNodeId, offset: (f64, f64), boxes_moved: bool) {
+        self.nodes[id].scroll_offset = (0.0, 0.0);
+        self.mark_offset_moved(id, boxes_moved);
+        if offset != (0.0, 0.0) && !self.scroll.put_by.iter().any(|(n, _)| *n == id) {
+            self.scroll.put_by.push((id, offset));
+        }
+    }
+
+    /// Give each element that is a scroll container again the offset put by
+    /// for it, held to its range, but on an axis written since.
+    fn restore_offsets(&mut self, boxes_moved: bool) {
+        let mut i = 0;
+        while let Some(&(id, offset)) = self.scroll.put_by.get(i) {
+            if !self.get(id).is_some_and(|n| n.is_scroll_container()) {
+                i += 1;
+                continue;
+            }
+            self.scroll.put_by.swap_remove(i);
+            let (x, y) = self.scroll_range(id).map_or(offset, |r| r.hold(offset));
+            let held = (self.snap_scroll_offset(x), self.snap_scroll_offset(y));
+            let mut to = held;
+            if let Some(write) = self.scroll.unsettled.iter_mut().find(|w| w.node == id) {
+                write.before = held;
+                let now = self.nodes[id].scroll_offset;
+                if write.written[0].is_some() {
+                    to.0 = now.0;
+                }
+                if write.written[1].is_some() {
+                    to.1 = now.1;
+                }
+            }
+            self.nodes[id].scroll_offset = to;
+            self.mark_offset_moved(id, boxes_moved);
+        }
+    }
+
+    /// Layout moved `id`'s offset: mark it scrolled. `boxes_moved` as in
+    /// [`RinchDocument::clamp_scroll_offsets`].
+    fn mark_offset_moved(&mut self, id: RawNodeId, boxes_moved: bool) {
+        if boxes_moved {
+            // An absolute box placed past this scroller summed the old
+            // offset (`out_of_flow::replace_all`).
+            self.out_of_flow.abs_late_moves = true;
+            self.mark_scrolled_in_place(id);
+        } else {
+            self.mark_scrolled(id);
+        }
     }
 
     /// Note that `id`'s `scrollHeight` (`vertical`) or `scrollWidth` was
@@ -209,7 +280,11 @@ impl NodeTree {
     ) {
         let Some(node) = self.get(id) else { return };
         let before = node.scroll_offset;
-        let settled = self.layout_is_current() && self.has_box(id);
+        let current = self.layout_is_current();
+        if current && self.has_no_offset(id) {
+            return;
+        }
+        let settled = current && self.has_box(id);
         // Only where it is used: with a layout owed the extents are measured
         // afresh, for a range the value is not held to.
         let to_end = [left, top].iter().flatten().any(|v| v.is_infinite());
@@ -311,6 +386,11 @@ impl NodeTree {
         for i in 0..self.scroll.unsettled.len() {
             let write = self.scroll.unsettled[i];
             let Some(range) = self.scroll_range(write.node) else {
+                if self.has_no_offset(write.node) {
+                    // The write does nothing, so nothing is heard of it.
+                    self.put_offset_by(write.node, write.before, false);
+                    self.scroll.unsettled[i].before = (0.0, 0.0);
+                }
                 continue;
             };
             let now = self.nodes[write.node].scroll_offset;
@@ -362,10 +442,27 @@ impl RinchDocument {
         use crate::paint::scrollbar::{
             ROUNDED_RANGE_SLACK, content_extents_in_flow, content_extents_in_flow_rounded,
         };
+        self.tree.restore_offsets(boxes_moved);
+        let scrolled: Vec<RawNodeId> = self
+            .tree
+            .nodes
+            .iter()
+            .filter(|(_, n)| n.scroll_offset != (0.0, 0.0))
+            .map(|(id, _)| id)
+            .collect();
+        // Before any range is measured: such a box clips nothing, so its
+        // offset is in the extents of the scroller above it.
+        for &id in &scrolled {
+            if self.tree.has_no_offset(id) && !self.tree.scroll_unsettled(id) {
+                let offset = self.tree.nodes[id].scroll_offset;
+                self.tree.put_offset_by(id, offset, boxes_moved);
+            }
+        }
         let mut clamps: Vec<(RawNodeId, (f64, f64))> = Vec::new();
-        for (id, node) in self.tree.nodes.iter() {
+        for id in scrolled {
+            let node = &self.tree.nodes[id];
             let offset = node.scroll_offset;
-            if offset == (0.0, 0.0) || !crate::out_of_flow::is_scroll_container(node) {
+            if offset == (0.0, 0.0) || !node.is_scroll_container() {
                 continue;
             }
             let (visible_w, visible_h) = visible_extents(&self.tree, id);
@@ -419,16 +516,8 @@ impl RinchDocument {
             }
         }
         for (id, offset) in clamps {
-            let node = &mut self.tree.nodes[id];
-            node.scroll_offset = offset;
-            if boxes_moved {
-                // An absolute box placed past this scroller summed the old
-                // offset (`out_of_flow::replace_all`).
-                self.tree.out_of_flow.abs_late_moves = true;
-                self.tree.mark_scrolled_in_place(id);
-            } else {
-                self.tree.mark_scrolled(id);
-            }
+            self.tree.nodes[id].scroll_offset = offset;
+            self.tree.mark_offset_moved(id, boxes_moved);
             // Queue a deferred scroll notification so the clamp isn't a silent
             // mutation (#144).
             self.tree.queue_scroll_event(id);

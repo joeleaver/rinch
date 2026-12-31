@@ -300,7 +300,9 @@ impl RinchApp {
                 let selection = handle.selection();
                 // A non-empty selection is what `editor_copy` serializes; the
                 // serialization itself is not repeated here (this is polled).
-                let can_copy = !selection.is_empty() && cfg!(feature = "clipboard");
+                let clipboard = cfg!(feature = "clipboard");
+                let can_cut = !selection.is_empty() && clipboard;
+                let in_a_view = self.text_selection.as_ref().is_some_and(|s| !s.is_empty());
                 let anchor = self
                     .editor_selection_anchor(&handle, &selection)
                     .or_else(|| {
@@ -316,9 +318,10 @@ impl RinchApp {
                 // Cut (copy plus a delete it would refuse) nor Paste.
                 let writable = !handle.refuses_edits();
                 Some(TextEditState {
-                    can_cut: can_copy && writable,
-                    can_copy,
-                    can_paste: writable && cfg!(feature = "clipboard"),
+                    can_cut: can_cut && writable,
+                    // Text selected in a node view's component copies too.
+                    can_copy: can_cut || (in_a_view && clipboard),
+                    can_paste: writable && clipboard,
                     can_select_all,
                     anchor,
                     spelling: self.live_spelling(),
@@ -364,7 +367,7 @@ impl RinchApp {
                         self.handle_paste();
                     }
                     TextEditAction::SelectAll => {
-                        self.handle_select_all();
+                        self.handle_select_all(true);
                     }
                     TextEditAction::Suggestion(_) | TextEditAction::AddToDictionary => {}
                 }

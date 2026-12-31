@@ -25,7 +25,12 @@ impl RinchApp {
     /// would put Ctrl+C behind whatever the worker is doing — including a paste
     /// stalled on a hung selection owner (issue #149).
     #[cfg(feature = "clipboard")]
-    pub(super) fn editor_copy(&self, handle: &crate::editor::EditorHandle) {
+    pub(super) fn editor_copy(&mut self, handle: &crate::editor::EditorHandle) {
+        // Text selected in a node view's component is the selection there is
+        // (`selection_owner`).
+        if self.copy_text_selection() {
+            return;
+        }
         if let Some((html, text)) = handle.selection_clipboard() {
             crate::clipboard::copy_html_async(&html, Some(&text));
         }

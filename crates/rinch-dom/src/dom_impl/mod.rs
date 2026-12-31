@@ -283,6 +283,8 @@ pub struct RinchDocument {
     pub(crate) snapshots: style::selector_parser::SnapshotMap,
     /// The elements in `snapshots`, in the order they were first changed.
     pub(crate) snapshot_ids: Vec<RawNodeId>,
+    /// Which of them a structural edit has run for `:has()` already.
+    pub(crate) relative_pending: crate::style_resolution::relative_pending::RelativePending,
     /// The targeted style walk's roots with their depths, in walk order:
     /// `resolve_styles`' scratch, kept between frames for its room (#3527).
     pub(crate) style_root_order: Vec<(RawNodeId, usize)>,

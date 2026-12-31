@@ -218,6 +218,12 @@ impl DomFocus for RinchDocument {
             .map(NodeId)
     }
 
+    fn unfocused_press(&self) -> Option<NodeId> {
+        let i = &self.tree.interaction;
+        let nothing = i.keyboard_surface.is_none() && self.active_element().is_none();
+        i.unfocused_press.filter(|_| nothing).map(NodeId)
+    }
+
     /// The focused render surface's element, else the active element.
     fn keyboard_holder(&self, asking: &NodeHandle) -> Option<NodeHandle> {
         let surface = self.tree.interaction.keyboard_surface.and_then(|surface| {

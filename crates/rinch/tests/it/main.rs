@@ -155,6 +155,10 @@ mod menu_key_hook_rsx_3387;
 mod menu_keys_3090;
 #[cfg(all(feature = "testing", feature = "windowing"))]
 mod option_hover_selected_2727;
+#[cfg(all(feature = "components", feature = "testing", feature = "windowing"))]
+mod popup_press_3996;
+#[cfg(all(feature = "testing", feature = "windowing"))]
+mod press_targets_3996;
 #[cfg(all(feature = "testing", feature = "windowing"))]
 mod smooth_scroll_2291;
 mod support;

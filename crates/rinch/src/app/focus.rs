@@ -310,8 +310,17 @@ impl RinchApp {
         &mut self,
         target: FocusTarget,
     ) -> (bool, Option<PendingFocusWork>) {
+        self.yield_page_selection_to(target);
         if self.focus_target == target {
             return (false, None);
+        }
+        // Tab goes on from what takes the keyboard, not from an older press.
+        if target != FocusTarget::None
+            && let Some(doc) = &self.doc
+        {
+            let interaction = &mut doc.borrow_mut().tree.interaction;
+            interaction.tab_start = None;
+            interaction.unfocused_press = None;
         }
         // The built-in text context menu belongs to the owner being torn
         // down (#813): it goes with the claim, whoever moves it.

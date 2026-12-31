@@ -69,11 +69,7 @@ pub(super) fn install_pointerdown(browser_doc: &web_sys::Document) {
             // is a form control or editable content strictly below the region.
             // One above it, or the region itself, does not count, nor does a
             // disabled one, which takes no focus (#3980).
-            if let Some(region) = el
-                .closest("[data-nofocus]:not([data-nofocus=\"false\" i])")
-                .ok()
-                .flatten()
-            {
+            if let Some(region) = nofocus_region(&el) {
                 let field_inside = el
                     .closest(&format!(":is({PRESS_FOCUSABLE_SELECTOR}):not(:disabled)"))
                     .ok()

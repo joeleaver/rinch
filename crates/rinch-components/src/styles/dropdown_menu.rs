@@ -72,6 +72,12 @@ pub fn styles() -> String {
     margin-bottom: var(--rinch-dropdown-menu-offset, 4px);
 }
 
+/* Focused by a press on its plain parts (`menu_nav::hold_press_focus`). */
+.rinch-dropdown-menu__dropdown:focus,
+.rinch-dropdown-menu__sub-dropdown:focus {
+    outline: none;
+}
+
 /* Menu item */
 .rinch-dropdown-menu__item {
     display: flex;

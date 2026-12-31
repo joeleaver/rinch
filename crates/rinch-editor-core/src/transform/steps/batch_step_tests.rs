@@ -4,6 +4,7 @@ use super::*;
 use crate::model::Attrs;
 use crate::schema::Schema;
 use crate::transform::step_map::Mapping;
+use crate::transform::steps::ReplaceStep;
 
 /// xorshift64*: deterministic, no dependency.
 struct Rng(u64);

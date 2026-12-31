@@ -100,11 +100,14 @@ pub(super) fn install_form_and_focus(browser_doc: &web_sys::Document) {
     // then would see the transient `<body>` in between. Document key 0: this
     // listener serves every island on the page, and an unmarked key reaches
     // every entry.
+    unfocused_press::install(browser_doc);
     add_capture(browser_doc, "focusin", |_event: web_sys::FocusEvent| {
+        unfocused_press::focus_taken();
         rinch_core::notify_focus_moved(0);
     });
     add_capture(browser_doc, "focusout", |event: web_sys::FocusEvent| {
         if event.related_target().is_none() {
+            unfocused_press::focus_fell();
             rinch_core::notify_focus_moved(0);
         }
     });

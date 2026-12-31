@@ -36,6 +36,7 @@ impl DomTree for RinchDocument {
         }
         // Anything this can move invalidates the hit tester's memo.
         self.tree.hit_cache.invalidate();
+        self.note_relative_pending();
         let p = parent.0;
         let c = child.0;
         // Invalidate the IFC the child was a member of — not its own (#914).
@@ -170,11 +171,15 @@ impl DomTree for RinchDocument {
         {
             return;
         }
-        // Anything this can move invalidates the hit tester's memo.
-        self.tree.hit_cache.invalidate();
         let p = parent.0;
         let c = child.0;
         let r = reference.0;
+        if self.insert_before_changes_nothing(p, c, r) {
+            return;
+        }
+        // Anything this can move invalidates the hit tester's memo.
+        self.tree.hit_cache.invalidate();
+        self.note_relative_pending();
         // Invalidate the IFC the child was a member of — not its own (#914).
         self.invalidate_ifc_left_by(c);
         self.clear_ifc_root_recursive(c);
@@ -196,9 +201,8 @@ impl DomTree for RinchDocument {
             self.note_select_content_changed(old_parent);
         }
         self.tree.nodes[c].parent = Some(p);
-        // A reference that is no child of `p` is an append. Either way the
-        // child stays between the generated boxes (#1629): a reference that
-        // is the `::before` box itself puts it after that box.
+        // The child stays between the generated boxes (#1629): a reference
+        // that is the `::before` box itself puts it after that box.
         let len = self.tree.nodes[p].children.len();
         let asked = self.tree.nodes[p]
             .children
@@ -265,6 +269,7 @@ impl DomTree for RinchDocument {
         }
         // Anything this can move invalidates the hit tester's memo.
         self.tree.hit_cache.invalidate();
+        self.note_relative_pending();
         // Replacing a node with itself is a no-op the browser accepts (the DOM
         // spec re-inserts `node` before its own next sibling), and the same must
         // hold here. Without this guard the "detach `new` from its old parent"
@@ -349,7 +354,7 @@ impl DomTree for RinchDocument {
             }
             self.tree.nodes[new.0].parent = Some(parent_id);
             self.tree.nodes[old.0].parent = None;
-            self.tree.forget_press_in(old.0);
+            self.tree.forget_press_in(parent_id, old.0);
             // `old` has left the document (#699). `new` has left it only if
             // the parent it was spliced into is itself detached, which
             // `detach_subtree_styles_if_moved_out` decided above (#702); an
@@ -541,10 +546,14 @@ impl DomTree for RinchDocument {
         if !self.tree.nodes.contains(parent.0) || !self.tree.nodes.contains(child.0) {
             return;
         }
-        // Anything this can move invalidates the hit tester's memo.
-        self.tree.hit_cache.invalidate();
         let p = parent.0;
         let c = child.0;
+        if self.insert_child_changes_nothing(p, c, index) {
+            return;
+        }
+        // Anything this can move invalidates the hit tester's memo.
+        self.tree.hit_cache.invalidate();
+        self.note_relative_pending();
         // Invalidate the IFC the child was a member of — not its own (#914).
         self.invalidate_ifc_left_by(c);
         self.clear_ifc_root_recursive(c);

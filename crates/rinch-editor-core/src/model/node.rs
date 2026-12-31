@@ -22,6 +22,7 @@ use crate::EditorError;
 use crate::model::{Attrs, Fragment, Mark, NodeType};
 use crate::pos::{Pos, ResolvedPos};
 use crate::schema::Schema;
+use std::cell::Cell;
 use std::fmt;
 use std::rc::Rc;
 
@@ -35,6 +36,10 @@ pub(crate) struct NodeInner {
     text: Option<Box<str>>,
     /// Length of `text` in chars (0 for non-text). Cached so `node_size` is O(1).
     text_len: usize,
+    /// Set once the schema has been found to take `content` in `typ`, marks
+    /// included ([`Node::set_checked`]). Neither ever changes, so it holds as long
+    /// as the node does.
+    checked: Cell<bool>,
 }
 
 /// A node in the document tree.
@@ -53,6 +58,7 @@ impl Node {
             marks: Vec::new(),
             text: None,
             text_len: 0,
+            checked: Cell::new(false),
         }))
     }
 
@@ -67,6 +73,7 @@ impl Node {
             marks,
             text: Some(text),
             text_len,
+            checked: Cell::new(false),
         }))
     }
 
@@ -190,6 +197,17 @@ impl Node {
         Rc::ptr_eq(&self.0, &other.0)
     }
 
+    /// Whether [`Node::set_checked`] was called on this node.
+    pub(crate) fn is_checked(&self) -> bool {
+        self.0.checked.get()
+    }
+
+    /// Note that this node's content passed the schema's check
+    /// (`transform::faults`), so that it is not looked at again.
+    pub(crate) fn set_checked(&self) {
+        self.0.checked.set(true);
+    }
+
     /// True if `self` and `other` have the same type, attrs and marks — i.e. they
     /// differ only (possibly) in content. Used to decide whether two adjacent text
     /// runs may be merged. Port of ProseMirror's `Node.sameMarkup`.
@@ -209,6 +227,7 @@ impl Node {
             marks: self.0.marks.clone(),
             text: None,
             text_len: 0,
+            checked: Cell::new(false),
         }))
     }
 
@@ -283,6 +302,7 @@ impl Node {
                 marks,
                 text: None,
                 text_len: 0,
+                checked: Cell::new(false),
             }))
         }
     }
@@ -330,6 +350,7 @@ impl Node {
             marks: self.0.marks.clone(),
             text: None,
             text_len: 0,
+            checked: Cell::new(false),
         }))
     }
 

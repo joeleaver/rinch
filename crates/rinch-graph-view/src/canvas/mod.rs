@@ -34,6 +34,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use rinch_core::dom::{NodeHandle, RenderScope};
+use rinch_core::events::push_inside_press_handler;
 use rinch_core::{
     Drag, KeyEventData, WheelEvent, for_each_dom_typed, get_click_context, untracked,
 };
@@ -42,7 +43,7 @@ use rinch_graph_core::{NodeId, Point, PortId, Rect, Selection, Size};
 
 use crate::geometry::Viewport;
 use crate::style::CANVAS_CSS;
-use crate::view::GraphView;
+use crate::view::{GraphView, MountFit};
 
 /// Called when a wire is dropped on empty canvas: the port it came from and
 /// the drop point in graph space. The usual answer is a menu of nodes to add
@@ -60,7 +61,14 @@ pub struct CanvasOptions {
     /// Draw a dot grid behind the graph.
     pub grid: bool,
     pub on_connect_to_empty: Option<ConnectToEmpty>,
-    /// Fit the view to the graph once the canvas has a size.
+    /// Fit the view to the graph when the canvas gets a size, and again
+    /// whenever the canvas is resized, until the view or the graph is first
+    /// touched: any press on the canvas (on a node, a port, a wire, the
+    /// background or a control; any pointer, any button), a pan, a zoom,
+    /// [`set_viewport`](GraphView::set_viewport),
+    /// [`fit_view`](GraphView::fit_view), or any change of the graph. From
+    /// then on nothing moves the view by itself. Selecting from code is not a
+    /// touch.
     pub fit_on_mount: bool,
 }
 
@@ -95,17 +103,23 @@ where
     let root_bounds = root.bounds_signal();
     {
         let v = *view;
-        let fit = Cell::new(options.fit_on_mount);
+        v.i().mount_fit.set(if options.fit_on_mount {
+            MountFit::Waiting
+        } else {
+            MountFit::Off
+        });
         scope.create_effect(move || {
             let b = root_bounds.get();
-            v.i()
-                .canvas_size
-                .set_if_changed(Size::new(b.width, b.height));
-            if fit.get() && b.width > 0.0 && b.height > 0.0 {
-                fit.set(false);
-                untracked(|| v.fit_view());
-            }
+            v.canvas_resized(Size::new(b.width, b.height));
         });
+    }
+
+    if options.fit_on_mount {
+        // Told before the press is delivered, wherever in the canvas it lands
+        // and whatever takes it there.
+        let v = *view;
+        let press = push_inside_press_handler(&root, move || v.canvas_pressed());
+        scope.on_cleanup(move || drop(press));
     }
 
     // Grid: a dot pattern that follows the pan and zoom.

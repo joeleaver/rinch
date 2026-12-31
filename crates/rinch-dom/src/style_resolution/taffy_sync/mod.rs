@@ -10,7 +10,8 @@
 //!    what its style was before ([`PriorStyle`]); then
 //!    the background image it names is noted (`NodeTree::note_background_image`);
 //! 2. `transitions` — its transitions, and the assignment of its new style
-//!    (`sample_hold` says which changes come from an animation above);
+//!    (`after_change` keeps the samples of what runs above it out of what
+//!    they compare);
 //! 3. `document_notes` — the paint and damage features that style turns on;
 //! 4. `animations` — its `@keyframes` animations, and its subtree's when it
 //!    stops or starts being rendered;
@@ -36,12 +37,12 @@
 //! is `#[inline(always)]`. Without it the same benchmark runs about 0.4% more
 //! instructions (#3173).
 
+mod after_change;
 mod animations;
 mod cascade;
 mod document_notes;
 mod layout_effects;
 mod root_element;
-mod sample_hold;
 mod taffy_write;
 mod transitions;
 
@@ -79,8 +80,12 @@ pub(super) struct TaffySyncPass {
     /// Nodes whose animations this pass gave another `visibility` sample:
     /// started, replaced or moved to another time (#3971).
     visibility_sampled: Vec<RawNodeId>,
-    /// Nodes this pass cascaded with animation samples in their style.
-    sampled: Vec<sample_hold::Sampled>,
+    /// Nodes this pass cascaded with samples in their style, parents before
+    /// children.
+    sampled: Vec<after_change::Sampled>,
+    /// Whether a transition runs whose samples element children inherit
+    /// through the cascade, once a node asked.
+    transition_handed_down: Option<bool>,
     /// What `<html>`'s restyle owes `<body>` (`store_root_element_style`):
     /// a sync after this pass when it changed what `<body>` takes from it,
     /// and a layout too when that was the viewport's overflow or what the
@@ -159,6 +164,7 @@ impl RinchDocument {
             visibility_roots: Vec::new(),
             visibility_sampled: Vec::new(),
             sampled: Vec::new(),
+            transition_handed_down: None,
             resync_body: root_element::BodyResync::None,
         };
 

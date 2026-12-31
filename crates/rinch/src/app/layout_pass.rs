@@ -30,6 +30,8 @@ impl RinchApp {
     /// later, with the caret's real box.
     #[cfg(feature = "windowing")]
     pub(crate) fn refresh_editor_overlays(&mut self) {
+        // The editor's selection may have become a range again.
+        self.yield_node_view_selection();
         if crate::editor::update_all_carets(Some(self.doc_key()), self.focused_editor_id()) {
             self.scene_dirty = true;
         }
@@ -211,6 +213,9 @@ impl RinchApp {
         // `prev_layout`, which only the consuming paint advances
         // (`NodeTree::consume_paint_dirty`). It used to, and every keystroke
         // repainted the whole window to hide the ghost that left.
+        // An editor's selection the app changed is a range again, maybe.
+        #[cfg(feature = "windowing")]
+        self.yield_node_view_selection();
         #[cfg(feature = "windowing")]
         if crate::editor::update_all_carets(Some(self.doc_key()), self.focused_editor_id()) {
             {
@@ -474,6 +479,9 @@ impl RinchApp {
     /// the page last, on both axes — the browser's `scrollIntoView` (#842; see
     /// `scroll_into_view.rs`).
     pub(super) fn apply_scroll_into_view(&mut self) {
+        if self.hold_scroll_requests {
+            return;
+        }
         let Some(doc) = &self.doc else { return };
         let (nearest, placed) = {
             let mut d = doc.borrow_mut();

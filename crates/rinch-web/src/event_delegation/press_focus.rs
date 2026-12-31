@@ -176,6 +176,13 @@ pub(super) fn is_left_to_browser(target: &web_sys::Element) -> bool {
     target.matches("input, textarea, select").unwrap_or(false) || in_content_editable(target)
 }
 
+/// The `data-nofocus` region `el` is in: a press there moves no focus.
+pub(super) fn nofocus_region(el: &web_sys::Element) -> Option<web_sys::Element> {
+    el.closest("[data-nofocus]:not([data-nofocus=\"false\" i])")
+        .ok()
+        .flatten()
+}
+
 /// Focus the first element from `start` up that takes focus: `start`, then
 /// each [`PRESS_FOCUSABLE_SELECTOR`] match above it, asking the browser at each
 /// step whether it took it — the browser is the authority on focusability, as

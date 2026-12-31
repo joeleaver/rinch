@@ -342,12 +342,9 @@ fn a_drop_applied_another_way_ends_the_request_on_the_card() {
 
 /// A click on blank space (#3071 review 5) while the lifted card is still
 /// drawn drops the request: the drop applied after that must not take the
-/// focus back. Desktop makes the clicked element (here the page's `div`,
-/// which covers the window) the document's active element, so this is the
-/// focus moving to another element, not falling to the document: desktop
-/// has no press that leaves the focus on `<body>` here. The fall to the
-/// document is `focus_tests.rs`'s `the_focus_falling_to_the_body_drops_a_drop_request`
-/// (mock document) and rinch-web's `sortable_async_focus_3071`
+/// focus back. The focus falls to the document (#3996), which ends the request
+/// at the check on the next turn, as in `focus_tests.rs`'s
+/// `the_focus_falling_to_the_body_drops_a_drop_request` (mock document) and rinch-web's `sortable_async_focus_3071`
 /// `a_blur_to_the_body_ends_the_request` (a real browser).
 #[test]
 fn a_click_on_blank_space_drops_the_request() {
@@ -359,6 +356,7 @@ fn a_click_on_blank_space_drops_the_request() {
     press_at(&mut f, (600.0, 400.0));
     release_at(&mut f, (600.0, 400.0));
     assert_eq!(f.app.focus_target, FocusTarget::None, "control: blurred");
+    next_turn(&mut f);
     assert_eq!(pending_focus(doc), 0, "the request outlived the blur");
     apply_drop(&mut f);
     next_turn(&mut f);

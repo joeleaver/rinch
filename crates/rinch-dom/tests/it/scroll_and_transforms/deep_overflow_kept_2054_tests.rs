@@ -507,3 +507,32 @@ fn the_scroller_no_longer_containing_an_absolute_box_matches_a_fresh_document() 
         }],
     );
 }
+
+/// `overflow` does nothing on an inline element, a split one (a `<span>`
+/// around a block) included: it is no scroller, and the kept walk of the one
+/// above goes on through it. Taken for one, it took the record of the block
+/// inside over from the scroller above, which was then told nothing of what
+/// changed in that block (#4001).
+#[test]
+fn an_overflow_on_a_split_inline_leaves_the_walk_above_whole() {
+    const SPLIT: &str = r#"<div id="s" style="width:200px;height:100px;overflow:auto"><div><span id="i">text<div id="b"><div style="width:270px;height:120px"></div></div></span></div></div>"#;
+    kept_matches_fresh(
+        "overflow on a split inline, then a box in it",
+        SPLIT,
+        &[
+            |d| {
+                let i = by_id(d, "i");
+                d.set_style(i, "overflow", "auto");
+                // Its own range read, as a wheel event over it does.
+                let _ = extent(d, i);
+            },
+            |d| {
+                let i = by_id(d, "i");
+                let _ = extent(d, i);
+                let (b, e) = (by_id(d, "b"), d.create_element("div"));
+                d.set_attribute(e, "style", "width:330px;height:150px");
+                d.append_child(b, e);
+            },
+        ],
+    );
+}

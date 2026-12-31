@@ -109,6 +109,7 @@ impl RinchApp {
             raw: Default::default(),
             announced_focus: None,
             autofocus_pending: false,
+            hold_scroll_requests: false,
             node_activation_held: None,
             open_select: None,
             select_closed_by_press: None,

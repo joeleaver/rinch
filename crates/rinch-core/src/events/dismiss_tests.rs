@@ -1,5 +1,6 @@
 //! Tests for the dismiss stack and key handlers (`dismiss.rs`).
 
+use super::super::key_entries::*;
 use super::*;
 use crate::context::push_dispatching_doc;
 use crate::reactive::{Scope, Signal};

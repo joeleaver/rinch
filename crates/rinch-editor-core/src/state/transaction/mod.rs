@@ -32,9 +32,11 @@ use crate::selection::Selection;
 use crate::tables::{self, TableProblem};
 use crate::transform::Transform;
 use crate::transform::data_attrs::Spot;
+use crate::transform::faults::PeerStep;
 use crate::transform::node_range::NodeRange;
 use crate::transform::step::{Step, StepError};
 use crate::transform::step_map::{Mapping, StepMap};
+use crate::transform::steps::ReplaceStep;
 
 /// Meta key: when set to `false`, the history plugin will not record this
 /// transaction (used by undo/redo themselves).
@@ -201,6 +203,20 @@ impl Transaction {
     ) -> Result<&mut Self, StepError> {
         self.with_transform(|tf| tf.replace(from, to, slice).map(|_| ()))?;
         Ok(self)
+    }
+
+    /// [`replace`](Self::replace) with content of a shared document, for
+    /// `rinch-editor-collab`. The schema is not asked: every peer holds the result
+    /// already, so refusing it here would leave this one behind for good (#3988).
+    /// It fails only for a range that is not in the document.
+    #[doc(hidden)]
+    pub fn replace_from_peer(
+        &mut self,
+        from: usize,
+        to: usize,
+        slice: Slice,
+    ) -> Result<&mut Self, StepError> {
+        self.step(Box::new(PeerStep(ReplaceStep::new(from, to, slice))))
     }
 
     /// Replace `from..to` with `slice`, fitted to the range

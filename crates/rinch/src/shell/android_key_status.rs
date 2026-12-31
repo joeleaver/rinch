@@ -25,8 +25,11 @@
 //!   back. The press is answered from
 //!   [`RinchApp::key_down_unused`](crate::app::RinchApp::key_down_unused),
 //!   read right after the press was dispatched inside the input callback.
-//! - **A Back release follows its press.** The system goes back on the
-//!   release, and only for a press it saw unhandled (Android's
+//! - **So is a function or media key** (#3985): it reaches the app by its
+//!   browser name, and unused it goes to the media session, or wherever it
+//!   went before rinch named it.
+//! - **A Back release follows its press**, and so does theirs. The system goes
+//!   back on the release, and only for a press it saw unhandled (Android's
 //!   `KeyEvent.startTracking`). So the release is handed back exactly when its
 //!   press was, whatever the app did with the release itself; a release whose
 //!   press was not handed back (or was never seen) is the app's.
@@ -65,8 +68,8 @@ pub(crate) enum KeyDelivery {
     Released,
 }
 
-/// The state the answers need between events: which Back keys were handed
-/// back on their press, by `RawKey::id` (device, key code).
+/// The state the answers need between events: which keys were handed back on
+/// their press, by `RawKey::id` (device, key code).
 #[derive(Debug, Default)]
 pub(crate) struct KeyAnswers {
     handed_back: HashSet<(i32, u32)>,
@@ -79,12 +82,13 @@ impl KeyAnswers {
 
     /// The answer for one key event. `id` is the key's `(device id, Android
     /// key code)`, `phase` the half of the keystroke it is (for an event that
-    /// was delivered, the one the app got), and `is_back` whether it is
-    /// `KEYCODE_BACK`.
+    /// was delivered, the one the app got), and `may_go_back` whether the
+    /// system gets it when the app does not use it
+    /// (`android_key_codes::unused_is_the_systems`).
     pub(crate) fn answer(
         &mut self,
         id: (i32, u32),
-        is_back: bool,
+        may_go_back: bool,
         phase: Option<KeyPhase>,
         delivery: KeyDelivery,
     ) -> KeyStatus {
@@ -92,12 +96,12 @@ impl KeyAnswers {
             KeyDelivery::NotDelivered => {
                 // An undelivered Back release (its press was never seen)
                 // still owes nothing; drop any record so it cannot leak.
-                if is_back && phase == Some(KeyPhase::Up) {
+                if may_go_back && phase == Some(KeyPhase::Up) {
                     self.handed_back.remove(&id);
                 }
                 KeyStatus::Unhandled
             }
-            KeyDelivery::Pressed { unused } if is_back => {
+            KeyDelivery::Pressed { unused } if may_go_back => {
                 // Each press decides for the release that follows it: an
                 // auto-repeat an app took after the press went unused keeps
                 // the key, and the other way round.
@@ -109,7 +113,7 @@ impl KeyAnswers {
                     KeyStatus::Handled
                 }
             }
-            KeyDelivery::Released if is_back => {
+            KeyDelivery::Released if may_go_back => {
                 if self.handed_back.remove(&id) {
                     KeyStatus::Unhandled
                 } else {

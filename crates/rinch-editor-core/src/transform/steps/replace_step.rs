@@ -8,6 +8,7 @@
 use crate::Slice;
 use crate::model::Node;
 use crate::pos::Pos;
+use crate::transform::faults::{Faults, PermittedStep};
 use crate::transform::replace::replace_doc;
 use crate::transform::step::{Step, StepError};
 use crate::transform::step_map::{Mapping, StepMap};
@@ -47,14 +48,19 @@ impl ReplaceStep {
             structure: true,
         }
     }
+
+    /// [`Step::apply`], the result allowed to have `owed` wrong with it.
+    pub(crate) fn apply_owing(&self, doc: &Node, owed: &Faults) -> Result<Node, StepError> {
+        if self.structure && content_between(doc, self.from, self.to) {
+            return Err(StepError::new("structure replace would overwrite content"));
+        }
+        replace_doc(doc, self.from, self.to, &self.slice, owed)
+    }
 }
 
 impl Step for ReplaceStep {
     fn apply(&self, doc: &Node) -> Result<Node, StepError> {
-        if self.structure && content_between(doc, self.from, self.to) {
-            return Err(StepError::new("structure replace would overwrite content"));
-        }
-        replace_doc(doc, self.from, self.to, &self.slice)
+        self.apply_owing(doc, &Faults::default())
     }
 
     fn get_map(&self) -> StepMap {
@@ -68,11 +74,10 @@ impl Step for ReplaceStep {
         let recovered = doc
             .slice(self.from, self.to)
             .expect("invert: original range must be valid in the pre-step document");
-        Box::new(ReplaceStep::new(
-            self.from,
-            self.from + self.slice.size(),
-            recovered,
-        ))
+        let mut owed = Faults::default();
+        owed.add_touched(doc, self.from, self.to, &recovered, self.slice.open_start);
+        let end = self.from + self.slice.size();
+        PermittedStep::wrap(Box::new(ReplaceStep::new(self.from, end, recovered)), owed)
     }
 
     fn map(&self, mapping: &Mapping) -> Option<Box<dyn Step>> {

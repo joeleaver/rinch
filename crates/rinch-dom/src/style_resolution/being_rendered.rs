@@ -152,10 +152,21 @@ impl RinchDocument {
     /// under different conditions — a transition is cancelled *and never restarted*,
     /// an animation is cancelled and started afresh when the element is
     /// rendered again.
+    ///
+    /// A descendant's own cascade need not run, neither now nor when the
+    /// subtree is shown, and its `ComputedStyle` has the last sample in it.
+    /// So each one cancelled, here and in the animations' twin, is cascaded
+    /// again this frame (`Animations::animated_recascade`), which leaves the
+    /// value its rules give (#3984). Until then a box hidden half way through
+    /// a transition was shown again half way, for good, and a keyframe stop
+    /// left to the element started from the sample.
     pub(super) fn cancel_transitions_in_subtree(&mut self, node_id: RawNodeId) {
         let mut stack = vec![node_id];
         while let Some(id) = stack.pop() {
-            self.tree.animations.active_transitions.remove(&id);
+            let animations = &mut self.tree.animations;
+            if animations.active_transitions.remove(&id).is_some() {
+                animations.animated_recascade.push(id);
+            }
             if let Some(node) = self.tree.nodes.get(id) {
                 stack.extend(node.children.iter().copied());
             }
@@ -178,9 +189,12 @@ impl RinchDocument {
     pub(super) fn cancel_animations_in_subtree(&mut self, node_id: RawNodeId) {
         let mut stack = vec![node_id];
         while let Some(id) = stack.pop() {
-            self.tree.animations.active_animations.remove(&id);
-            if !self.tree.animations.finished_animations.is_empty() {
-                self.tree.animations.finished_animations.remove(&id);
+            let animations = &mut self.tree.animations;
+            if animations.active_animations.remove(&id).is_some() {
+                animations.animated_recascade.push(id);
+            }
+            if !animations.finished_animations.is_empty() {
+                animations.finished_animations.remove(&id);
             }
             if let Some(node) = self.tree.nodes.get(id) {
                 stack.extend(node.children.iter().copied());
@@ -335,6 +349,12 @@ impl RinchDocument {
         self.tree.animations.finished_animations = finished_animations;
         for id in restarted {
             self.tree.animations.note_visibility_animation(id);
+            // Its descendants, `currentcolor`s and `em` lengths get the sample
+            // through the cascade, which no tick asks for while it rests: a
+            // paused one was lost to them once the hide had taken it out.
+            if self.animated_cascade_stale(id, current_time_ms) {
+                self.tree.animations.animated_recascade.push(id);
+            }
         }
         for id in remeasure {
             self.invalidate_text_measure_for_node(id);

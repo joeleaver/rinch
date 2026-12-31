@@ -214,13 +214,20 @@ impl RinchApp {
         }
         // A left press only (issue #1087): a right or middle press — a
         // context menu, or a chord while the left button drags a selection —
-        // leaves the selection, and a selection drag in progress, alone.
+        // leaves the selection, and a selection drag in progress, alone. So
+        // does one on a `<button>` (Chrome 159: it starts none), and one
+        // in a `data-nofocus` region while a field or editor has the keyboard
+        // (`selection_owner`).
         let mut started_selection = false;
         self.held_link_click = None;
         let text_sel_action = if button != MouseButton::Left || at == ClickAt::HeldPress {
             TextSelAction::Keep
         } else {
             let d = doc.borrow();
+            let pressed = self.shared_target(&d, x, y);
+            let in_button = Self::in_unselectable_button(&d.tree, pressed);
+            let kept_out = self.selection_is_the_holders()
+                && Self::resolve_click_focus(&d.tree, pressed) == PressFocus::Preserve;
             // A press on a picture starts no selection: Chrome drags the
             // image from there, selecting nothing (#2259).
             let on_picture = |hit: u64| {
@@ -229,7 +236,9 @@ impl RinchApp {
                         .get(hit)
                         .is_some_and(|n| matches!(n.tag(), Some("img")))
             };
-            if press_stands
+            if in_button || kept_out {
+                TextSelAction::Keep
+            } else if press_stands
                 && let Some(hit_id) = self.shared_hit(&d, x, y)
                 && !on_picture(hit_id)
             {
@@ -479,6 +488,10 @@ impl RinchApp {
             // dispatched below) keep working; an empty/non-toolbar click already
             // blurred the editor in Phase 2 (`ClickFocus::Blur`).
             self.set_focus_target(FocusTarget::None);
+        }
+        if started_selection {
+            // A double click or Shift+click has selected something already.
+            self.settle_selection_owner();
         }
 
         if at == ClickAt::HeldPress {

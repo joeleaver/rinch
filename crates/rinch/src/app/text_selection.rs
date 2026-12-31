@@ -5,7 +5,7 @@
 //!   is selectable when its nearest ancestor-or-self whose value is not
 //!   `auto` says `text`, `all` or `contain`. With none at all it is not:
 //!   rinch's default, for an app's own controls. Worked out where it is
-//!   asked ([`RinchApp::find_selectable_ifc`], [`selectable_roots`]), not
+//!   asked ([`RinchApp::find_selectable_ifc`], `selectable_roots`), not
 //!   stored, so a container's `user-select` changing needs no restyle below it.
 //! - **Roots.** A selection's ends and parts are in *roots*: IFC roots, and
 //!   the text leaves of flex and grid containers (an anonymous item's text,
@@ -23,13 +23,12 @@
 //!   (`text_selection_copy`).
 //! - **Gestures**: double and triple click, Shift+click, Select All, a
 //!   `user-select: all` element taken whole, and a link in selectable text
-//!   followed on release (a drag across it selects it).
+//!   followed on release (a drag across it selects it). Select All is
+//!   `text_selection_all`.
 
 use std::collections::HashMap;
 
-use super::text_selection_roots::{
-    leaf_at, root_len, root_text, root_text_leaf, selectable_roots, selection_host,
-};
+use super::text_selection_roots::{leaf_at, root_len, root_text, root_text_leaf, selection_host};
 use super::text_selection_text::kept_ranges;
 use super::text_selection_units::{AFTER_INLINE, all_extent, paragraph_unit, word_unit};
 use super::*;
@@ -191,20 +190,21 @@ impl RinchApp {
             }
         }
         sel.painted = now;
-        sel.painted_generation = d.tree.hit_cache.generation();
+        sel.painted_generation = d.tree.hit_cache.shape_generation();
         self.scene_dirty = true;
     }
 
     /// After a layout: a selection whose text changed under it is painted
-    /// again (its parts clamped to the text there is now).
+    /// again (its parts clamped to the text there is now). A scroll alone
+    /// changes no text, and walks nothing.
     pub(super) fn refresh_text_selection(&mut self) {
         let stale = match (&self.doc, &self.text_selection) {
             (Some(doc), Some(sel)) => {
-                sel.painted_generation != doc.borrow().tree.hit_cache.generation()
+                sel.painted_generation != doc.borrow().tree.hit_cache.shape_generation()
             }
             _ => false,
         };
-        if stale {
+        if stale && !self.renew_page_selection() {
             self.paint_text_selection();
         }
     }
@@ -257,6 +257,7 @@ impl RinchApp {
             sel.goal_x = None;
         }
         self.paint_text_selection();
+        self.settle_selection_owner();
     }
 
     /// Start a selection at `offset` in `root` for a press `click_count`
@@ -340,54 +341,6 @@ impl RinchApp {
         }
         self.text_selecting = true;
         self.paint_text_selection();
-    }
-
-    /// Select all the read-only text the current selection is in: every
-    /// selectable root under the element that makes it selectable. `false`
-    /// when there is no selection to go by.
-    pub(super) fn select_all_text(&mut self) -> bool {
-        let Some(anchor) = self.text_selection.as_ref().map(|s| s.ifc_node_id) else {
-            return false;
-        };
-        let Some(doc) = &self.doc else {
-            return false;
-        };
-        let ends = {
-            let d = doc.borrow();
-            let host = selection_host(&d.tree, anchor);
-            let roots = selectable_roots(&d.tree, host);
-            let len = |id: u64| root_len(&d.tree, id);
-            roots.first().zip(roots.last()).map(|(&first, &last)| {
-                // The last root may be an inline-block inside the last
-                // paragraph: the selection ends at the paragraph's end.
-                let last = super::text_selection_order::outermost_root(&d.tree, last, host);
-                (first, last, len(last))
-            })
-        };
-        let Some((first, last, end)) = ends else {
-            return false;
-        };
-        if let Some(sel) = &mut self.text_selection {
-            sel.ifc_node_id = first;
-            sel.anchor_offset = 0;
-            sel.focus_node = last;
-            sel.focus_offset = end;
-            sel.dragged = true;
-            // A Shift+click after it extends by characters again (Chrome 158).
-            sel.unit = None;
-            sel.goal_x = None;
-            // Its ends are outside the paragraphs: every box is in.
-            sel.anchor_side = EndSide {
-                after_inline: false,
-                takes_floats: true,
-            };
-            sel.focus_side = EndSide {
-                after_inline: true,
-                takes_floats: true,
-            };
-        }
-        self.paint_text_selection();
-        true
     }
 
     /// Clear the current text selection state and DOM attributes.

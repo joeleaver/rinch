@@ -89,6 +89,29 @@ impl EditorHandle {
         }
     }
 
+    /// Collapse the selection to a caret at its head, or in the text nearest
+    /// it, without scrolling to it. Returns whether there was a selection.
+    ///
+    /// What the platform does when the user selects text a node view draws: a
+    /// window shows one selection, and what is typed next must not replace one
+    /// that is no longer shown.
+    pub fn collapse_selection(&self) -> bool {
+        self.dispatch_unscrolled(|state| {
+            let selection = &state.selection;
+            if selection.is_empty() {
+                return None;
+            }
+            let head = selection.head();
+            // Also for a text selection: Ctrl+A in a document ending in an
+            // embed has its head after that embed, in no text.
+            let caret = Selection::near_text(&state.doc, head, -1)
+                .unwrap_or_else(|| Selection::cursor(head));
+            let mut tr = state.tr();
+            tr.set_selection(caret);
+            Some(tr)
+        })
+    }
+
     /// Select the word around model `pos` (the double-click gesture). Returns whether
     /// it resolved to a non-empty range.
     pub fn select_word_at(&self, pos: Pos) -> bool {

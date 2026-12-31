@@ -106,6 +106,15 @@ pub(crate) fn is_panel(node: &NodeHandle) -> bool {
     PANEL_CLASSES.iter().any(|c| has_class(node, c))
 }
 
+/// Let a press on the panel's plain parts (a label, a divider, a disabled row,
+/// the padding) focus the panel, as Chrome's menus keep the keyboard: focusable,
+/// and no Tab stop. Without it such a press leaves nothing focused, so a
+/// `DropdownMenu` closed on it, a flyout's arrows walked the root panel, and the
+/// focus was not given back to the opener (#3996).
+pub(crate) fn hold_press_focus(panel: &NodeHandle) {
+    panel.set_attribute("tabindex", "-1");
+}
+
 fn same_node(a: &NodeHandle, b: &NodeHandle) -> bool {
     a.node_id() == b.node_id() && a.doc_key() == b.doc_key()
 }
@@ -270,13 +279,19 @@ fn answer_press(
         return PopupKeyAnswer::Pass;
     }
     // Typing is the default action of a text field and an editor, so the menu
-    // leaves them their keys. (A widget or surface in the panel that answers
-    // keys itself has been asked before this entry.) Of the editors only one in
-    // the panel: a context menu opened over an editor keeps its arrows.
+    // leaves them their keys, also a field of the web page around rinch
+    // (#3985). (A widget or surface in the panel that answers keys itself has
+    // been asked before this entry.) Of the editors only one in the panel: a
+    // context menu opened over an editor keeps its arrows.
     let focused = root_panel.keyboard_holder();
-    if focused.as_ref().is_some_and(|f| {
-        takes_text(f) || (f.get_attribute("data-pm-editor").is_some() && contains(root_panel, f))
-    }) {
+    let typed_into = match &focused {
+        Some(f) => {
+            takes_text(f)
+                || (f.get_attribute("data-pm-editor").is_some() && contains(root_panel, f))
+        }
+        None => root_panel.foreign_text_field_focused(),
+    };
+    if typed_into {
         return PopupKeyAnswer::Pass;
     }
     let walks = matches!(k.key.as_str(), "ArrowDown" | "ArrowUp" | "Home" | "End");

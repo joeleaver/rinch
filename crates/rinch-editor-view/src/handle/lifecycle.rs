@@ -221,7 +221,7 @@ impl EditorHandle {
     /// the dispatch then runs (`Plugin::apply`, `decorations`, …) does not
     /// subscribe the caller (#943).
     pub fn update(&self, build: impl FnOnce(&EditorState) -> Option<Transaction>) -> bool {
-        self.dispatch_inner(build, false, true)
+        self.dispatch_inner(build, false, true, true)
     }
 
     /// [`Self::update`], with the scroll decision made by the caller: `input`
@@ -239,16 +239,26 @@ impl EditorHandle {
         build: impl FnOnce(&EditorState) -> Option<Transaction>,
         input: bool,
     ) -> bool {
-        self.dispatch_inner(build, input, false)
+        self.dispatch_inner(build, input, false, true)
+    }
+
+    /// [`Self::dispatch`], leaving the view where it is scrolled.
+    pub(super) fn dispatch_unscrolled(
+        &self,
+        build: impl FnOnce(&EditorState) -> Option<Transaction>,
+    ) -> bool {
+        self.dispatch_inner(build, false, false, false)
     }
 
     /// [`Self::dispatch`]; `caller_build` runs `build` with tracking resumed,
-    /// for [`Self::update`], whose `build` is the caller's code.
+    /// for [`Self::update`], whose `build` is the caller's code. `may_scroll`
+    /// false never brings the caret into view.
     fn dispatch_inner(
         &self,
         build: impl FnOnce(&EditorState) -> Option<Transaction>,
         input: bool,
         caller_build: bool,
+        may_scroll: bool,
     ) -> bool {
         let mut core = self.core_mut();
         if caller_build {
@@ -268,7 +278,7 @@ impl EditorHandle {
         // The mapping has to be taken before `apply` consumes the transaction.
         let mapping = tr.mapping().clone();
         let kept = kept_nodes(&tr);
-        let scroll = if input || tr.selection_set() {
+        let scroll = if may_scroll && (input || tr.selection_set()) {
             Scroll::IfChanged
         } else {
             Scroll::No
@@ -323,7 +333,7 @@ impl EditorHandle {
         &self,
         build: impl FnOnce(&EditorState) -> Option<Transaction>,
     ) -> bool {
-        self.dispatch_inner(build, false, false)
+        self.dispatch_inner(build, false, false, true)
     }
 
     /// Add `plugin` to this editor, rebuilding its state over the **current**

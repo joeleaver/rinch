@@ -7,6 +7,7 @@
 //! cheap `Rc::ptr_eq` view diff (amendment A12).
 
 use crate::model::Node;
+use std::cell::Cell;
 use std::fmt;
 use std::rc::Rc;
 
@@ -14,6 +15,10 @@ struct FragmentInner {
     children: Vec<Node>,
     /// Sum of `children[i].node_size()`. Cached so `size()` is O(1).
     size: usize,
+    /// The child [`Fragment::find_index`] last scanned to, and its offset: where
+    /// the next scan starts from, unless it looks for an earlier position. A
+    /// step resolves the same position several times over.
+    found: Cell<(usize, usize)>,
 }
 
 /// The content (ordered children) of a node.
@@ -23,16 +28,21 @@ pub struct Fragment(Rc<FragmentInner>);
 impl Fragment {
     /// The empty fragment (no children, size 0).
     pub fn empty() -> Fragment {
+        Fragment::new_inner(Vec::new(), 0)
+    }
+
+    fn new_inner(children: Vec<Node>, size: usize) -> Fragment {
         Fragment(Rc::new(FragmentInner {
-            children: Vec::new(),
-            size: 0,
+            children,
+            size,
+            found: Cell::new((0, 0)),
         }))
     }
 
     /// Build a fragment from an ordered list of children, computing its size.
     pub fn from_children(children: Vec<Node>) -> Fragment {
         let size = children.iter().map(Node::node_size).sum();
-        Fragment(Rc::new(FragmentInner { children, size }))
+        Fragment::new_inner(children, size)
     }
 
     /// Build a fragment from `children`, joining adjacent text nodes with equal
@@ -114,10 +124,15 @@ impl Fragment {
         if pos >= self.0.size {
             return (self.0.children.len(), self.0.size);
         }
-        let mut cur = 0usize;
-        for (i, child) in self.0.children.iter().enumerate() {
+        // Every child before one that starts before `pos` ends before it too.
+        let (first, mut cur) = match self.0.found.get() {
+            found if found.1 < pos => found,
+            _ => (0, 0),
+        };
+        for (i, child) in self.0.children.iter().enumerate().skip(first) {
             let end = cur + child.node_size();
             if end >= pos {
+                self.0.found.set((i, cur));
                 if end == pos {
                     return (i + 1, end);
                 }
@@ -137,7 +152,7 @@ impl Fragment {
             children.iter().map(Node::node_size).sum::<usize>(),
             "from_parts size mismatch"
         );
-        Fragment(Rc::new(FragmentInner { children, size }))
+        Fragment::new_inner(children, size)
     }
 
     /// Cut the content between two **content positions** `from..to`, slicing

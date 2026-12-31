@@ -92,7 +92,18 @@ impl DomTree for MockDomDocument {
     }
 
     fn insert_before(&mut self, parent: NodeId, child: NodeId, reference: NodeId) {
-        self.detach(child);
+        // A reference that is not `parent`'s child, `child` itself, or one it
+        // is right before already: nothing changes, as on both real backends
+        // (#4000).
+        let Some(siblings) = self.nodes.get(&parent).map(|n| &n.children) else {
+            return;
+        };
+        let Some(at) = siblings.iter().position(|&c| c == reference) else {
+            return;
+        };
+        if child == reference || (at > 0 && siblings[at - 1] == child) {
+            return;
+        }
         // Same discarded-child guard as `append_child` — the web backend's
         // `if let (Some(p), Some(c), Some(r)) = …` misses on a discarded `child`
         // too. `NodeHandle::insert_after` routes here when the anchor has a next
@@ -102,6 +113,7 @@ impl DomTree for MockDomDocument {
         if !self.is_live(child) {
             return;
         }
+        self.detach(child);
         if let Some(node) = self.nodes.get_mut(&parent)
             && let Some(pos) = node.children.iter().position(|&c| c == reference)
         {
@@ -230,6 +242,15 @@ impl DomTree for MockDomDocument {
     fn insert_child(&mut self, parent: NodeId, child: NodeId, index: usize) {
         // Discarded children are not listed — see [`MockDomDocument::is_live`].
         if !self.is_live(child) {
+            return;
+        }
+        // Already at `index`, or no such parent: nothing changes (#4000).
+        let Some(siblings) = self.nodes.get(&parent).map(|n| &n.children) else {
+            return;
+        };
+        if let Some(at) = siblings.iter().position(|&c| c == child)
+            && at == index.min(siblings.len() - 1)
+        {
             return;
         }
         // Out of where it was first, or it is listed twice (#3995).

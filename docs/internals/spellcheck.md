@@ -577,9 +577,12 @@ only its input and its edits.
 
 `crates/rinch-web/src/editor_input/spell_menu.rs` is the web's. `handle_mousedown`, after
 the caret rule and when no live `data-oncontextmenu` claimed the press, calls
-`select_word_for_menu`: the point has to be on one of the word's own boxes (a
+`select_word_for_menu`: the point has to be across one of the word's own boxes (a
 `Range`'s client rects; the nearest caret position alone is the word's end for the
-whole blank rest of its line), and `select_misspelling` selects it. When a word was
+whole blank rest of its line), and up or down anywhere in the line box that box is
+on (#4008: the rects are only the glyphs' content area, and the browser's line box
+is rebuilt by `DomLayout::query_line_boxes`, as for margin anchors),
+and `select_misspelling` selects it. When a word was
 selected, no native menu cycle starts,
 and the `contextmenu` that follows (at the press or the release, by platform)
 is prevented and opens the panel at its point. The panel is built per open in

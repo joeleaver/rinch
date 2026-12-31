@@ -216,6 +216,9 @@ impl RinchApp {
         // Take keyboard focus through the arbiter (tears down a prior surface /
         // input / CE / different editor).
         self.set_focus_target(FocusTarget::Editor(container));
+        // Text selected in one of its node views' components goes, as with a
+        // press anywhere else.
+        self.clear_text_selection();
         // A press is the user's interaction: the spellchecker starts (#2862).
         handle.spell_user_focus();
         // A click places the cursor at a new column, so abandon any vertical goal

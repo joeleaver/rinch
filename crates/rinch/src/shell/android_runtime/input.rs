@@ -5,8 +5,8 @@ use std::time::Instant;
 
 use android_activity::AndroidApp;
 use android_activity::InputStatus;
-use android_activity::input::{KeyAction, KeyEvent, KeyMapChar, Keycode, MotionAction};
-use rinch_platform::{AppAction, KeyCode, Modifiers, PlatformEvent};
+use android_activity::input::{KeyAction, KeyEvent, KeyMapChar, MotionAction};
+use rinch_platform::{AppAction, Modifiers, PlatformEvent};
 
 use super::loop_state::LoopState;
 use super::process_actions;
@@ -174,7 +174,7 @@ fn key_event(
     dispatch: &mut dyn FnMut(PlatformEvent) -> bool,
 ) -> KeyStatus {
     let id = (key.device_id(), key.key_code().into());
-    let is_back = key.key_code() == Keycode::Back;
+    let may_go_back = android_key_codes::unused_is_the_systems(id.1);
 
     // Only what needs the device is done here: read the event and ask the key
     // character map. What the event becomes is `android_key`'s, and what the
@@ -186,7 +186,7 @@ fn key_event(
         },
         KeyAction::Up => KeyPhase::Up,
         // `ACTION_MULTIPLE` (and anything newer): rinch does not read it.
-        _ => return answers.answer(id, is_back, None, KeyDelivery::NotDelivered),
+        _ => return answers.answer(id, may_go_back, None, KeyDelivery::NotDelivered),
     };
 
     let meta = key.meta_state();
@@ -208,7 +208,7 @@ fn key_event(
     let raw = RawKey {
         id,
         phase,
-        key: map_android_keycode(key.key_code()),
+        key: android_key_codes::key_code(id.1),
         ch,
         modifiers,
     };
@@ -230,68 +230,5 @@ fn key_event(
             KeyDelivery::Released
         }
     };
-    answers.answer(id, is_back, Some(phase), delivery)
-}
-
-fn map_android_keycode(keycode: android_activity::input::Keycode) -> Option<KeyCode> {
-    use android_activity::input::Keycode as AK;
-    match keycode {
-        AK::DpadUp => Some(KeyCode::ArrowUp),
-        AK::DpadDown => Some(KeyCode::ArrowDown),
-        AK::DpadLeft => Some(KeyCode::ArrowLeft),
-        AK::DpadRight => Some(KeyCode::ArrowRight),
-        AK::MoveHome => Some(KeyCode::Home),
-        AK::MoveEnd => Some(KeyCode::End),
-        AK::PageUp => Some(KeyCode::PageUp),
-        AK::PageDown => Some(KeyCode::PageDown),
-        AK::Enter | AK::NumpadEnter => Some(KeyCode::Enter),
-        AK::Tab => Some(KeyCode::Tab),
-        AK::Escape | AK::Back => Some(KeyCode::Escape),
-        AK::Del => Some(KeyCode::Backspace),
-        AK::ForwardDel => Some(KeyCode::Delete),
-        AK::Space => Some(KeyCode::Space),
-        AK::A => Some(KeyCode::KeyA),
-        AK::B => Some(KeyCode::KeyB),
-        AK::C => Some(KeyCode::KeyC),
-        AK::D => Some(KeyCode::KeyD),
-        AK::E => Some(KeyCode::KeyE),
-        AK::F => Some(KeyCode::KeyF),
-        AK::G => Some(KeyCode::KeyG),
-        AK::H => Some(KeyCode::KeyH),
-        AK::I => Some(KeyCode::KeyI),
-        AK::J => Some(KeyCode::KeyJ),
-        AK::K => Some(KeyCode::KeyK),
-        AK::L => Some(KeyCode::KeyL),
-        AK::M => Some(KeyCode::KeyM),
-        AK::N => Some(KeyCode::KeyN),
-        AK::O => Some(KeyCode::KeyO),
-        AK::P => Some(KeyCode::KeyP),
-        AK::Q => Some(KeyCode::KeyQ),
-        AK::R => Some(KeyCode::KeyR),
-        AK::S => Some(KeyCode::KeyS),
-        AK::T => Some(KeyCode::KeyT),
-        AK::U => Some(KeyCode::KeyU),
-        AK::V => Some(KeyCode::KeyV),
-        AK::W => Some(KeyCode::KeyW),
-        AK::X => Some(KeyCode::KeyX),
-        AK::Y => Some(KeyCode::KeyY),
-        AK::Z => Some(KeyCode::KeyZ),
-        AK::Keycode0 => Some(KeyCode::Digit0),
-        AK::Keycode1 => Some(KeyCode::Digit1),
-        AK::Keycode2 => Some(KeyCode::Digit2),
-        AK::Keycode3 => Some(KeyCode::Digit3),
-        AK::Keycode4 => Some(KeyCode::Digit4),
-        AK::Keycode5 => Some(KeyCode::Digit5),
-        AK::Keycode6 => Some(KeyCode::Digit6),
-        AK::Keycode7 => Some(KeyCode::Digit7),
-        AK::Keycode8 => Some(KeyCode::Digit8),
-        AK::Keycode9 => Some(KeyCode::Digit9),
-        AK::ShiftLeft => Some(KeyCode::ShiftLeft),
-        AK::ShiftRight => Some(KeyCode::ShiftRight),
-        AK::CtrlLeft => Some(KeyCode::ControlLeft),
-        AK::CtrlRight => Some(KeyCode::ControlRight),
-        AK::AltLeft => Some(KeyCode::AltLeft),
-        AK::AltRight => Some(KeyCode::AltRight),
-        _ => None,
-    }
+    answers.answer(id, may_go_back, Some(phase), delivery)
 }

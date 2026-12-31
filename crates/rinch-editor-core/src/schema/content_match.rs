@@ -143,6 +143,24 @@ impl ContentMatch {
         self.run(children).0
     }
 
+    /// [`matches`](Self::matches) for names that are in no list yet. An
+    /// expression of one repeated part (`block+`, `inline*`: every starter-kit
+    /// node but a few) is answered by looking at each name once.
+    pub(crate) fn matches_iter<'a>(&self, mut children: impl Iterator<Item = &'a str>) -> bool {
+        match self.parts.as_slice() {
+            [] => children.next().is_none(),
+            [part] if matches!(part.quant, Quant::ZeroOrMore | Quant::OneOrMore) => {
+                let mut some = false;
+                let all = children.all(|name| {
+                    some = true;
+                    part.accepts(name)
+                });
+                all && (some || matches!(part.quant, Quant::ZeroOrMore))
+            }
+            _ => self.matches(&children.collect::<Vec<_>>()),
+        }
+    }
+
     /// Whether `children` can be the **start** of a valid child sequence:
     /// some part of the expression has taken them all, whatever the parts
     /// after it still require. `matches` implies it.
@@ -353,6 +371,8 @@ mod tests {
                 }
                 assert_eq!(!state.is_dead(), m.matches_prefix(&seq), "{expr}: {seq:?}");
                 assert_eq!(m.accepts_end(&state), m.matches(&seq), "{expr}: {seq:?}");
+                let by_name = m.matches_iter(seq.iter().copied());
+                assert_eq!(by_name, m.matches(&seq), "{expr}: {seq:?}");
             }
         }
         assert!(ContentMatch::empty().accepts_end(&ContentMatch::empty().start()));

@@ -134,7 +134,7 @@ fn paints_nothing_within(
         return false;
     }
     let layout = &node.layout;
-    if layout.width == 0.0 || layout.height == 0.0 {
+    if (layout.width == 0.0 || layout.height == 0.0) && !is_native_range(node) {
         return zero_box_paints_nothing_within(
             tree,
             node_id,
@@ -151,14 +151,7 @@ fn paints_nothing_within(
     let w = layout.width as f64 * scale;
     let h = layout.height as f64 * scale;
     let node_transform = compose_node_transform(node, x, y, scale, parent_transform);
-    let ink = ink_rect(tree, node, x, y, w, h, scale);
-    let inside = if node_transform == Affine::IDENTITY {
-        intersects_dirty_region(ink.x0, ink.y0, ink.width(), ink.height())
-    } else {
-        let bbox = node_transform.transform_rect_bbox(ink);
-        intersects_dirty_region(bbox.x0, bbox.y0, bbox.width(), bbox.height())
-    };
-    if inside {
+    if own_ink_can_show(tree, node, x, y, w, h, scale, node_transform) {
         return false;
     }
     // A stacking context outside every cull is [`paint_node`]'s own prune,

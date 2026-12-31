@@ -100,34 +100,64 @@ pub(super) fn lift(item: &NodeHandle, key: &str) {
 }
 
 /// A key entry (taking no key) whose focus-leave cancels the lift of `item`:
-/// when the focus is now on another element. A focus that went nowhere known
-/// (the lifted node was re-rendered away) is not a leave.
+/// the focus is on another element, the user pressed something that takes no
+/// focus, or the window lost the keyboard. A focus that fell to nothing without
+/// a press is a redraw's, which took the lifted item away or moved it: the lift
+/// goes on ([`fell`]).
 pub(super) fn focus_leave_entry(item: &NodeHandle) -> DismissHandle {
     let owner = item.clone();
-    rinch_core::push_key_handler(
+    rinch_core::push_widget_key_handler(
         item,
         |_| false,
         move || {
-            let lifted = ACTIVE.with(|a| {
-                a.borrow()
-                    .as_ref()
-                    .filter(|a| a.lift.is_some())
-                    .map(|a| a.source.clone())
-            });
-            let Some(source) = lifted else { return };
-            let Some(focus) = owner.active_element() else {
+            let Some(source) = lifted_item() else { return };
+            let Some(focus) = focused_element(&owner) else {
+                if owner.unfocused_press().is_some() {
+                    cancel_lift(true);
+                } else if checks_run() {
+                    rinch_core::unowned(|| set_timeout(0, fell));
+                }
                 return;
             };
-            let mut at = Some(focus);
-            while let Some(n) = at {
-                if n.node_id() == source.node_id() {
-                    return;
-                }
-                at = n.parent_node();
+            // On the item as drawn now, which this entry is not the entry of:
+            // still the lift's. On this entry's own item, only a window blur
+            // calls it.
+            if holds(&source, &focus) && !holds(&owner, &focus) {
+                return;
             }
             cancel_lift(true);
         },
     )
+}
+
+/// The lift's item as drawn now, if a lift is under way.
+fn lifted_item() -> Option<NodeHandle> {
+    ACTIVE.with(|a| {
+        a.borrow()
+            .as_ref()
+            .filter(|a| a.lift.is_some())
+            .map(|a| a.source.clone())
+    })
+}
+
+/// Whether `node` is `item` or inside it.
+fn holds(item: &NodeHandle, node: &NodeHandle) -> bool {
+    std::iter::successors(Some(node.clone()), |n| n.parent_node())
+        .any(|n| n.node_id() == item.node_id())
+}
+
+/// The focus fell from the lifted item to nothing, and the tree has settled
+/// since: the item hears the lift's keys only with the focus, so it gets it
+/// back if it is still drawn. One taken away gets it when it is drawn again
+/// (`adopt`).
+fn fell() {
+    let Some(source) = lifted_item() else { return };
+    if source.is_connected()
+        && focused_element(&source).is_none()
+        && source.unfocused_press().is_none()
+    {
+        focus_item(&source);
+    }
 }
 
 fn label_of(item: &NodeHandle, key: &str) -> String {

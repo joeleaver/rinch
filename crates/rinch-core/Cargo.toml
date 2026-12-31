@@ -31,6 +31,12 @@ atomic-waker = "1.1.2"
 # subscriber before `main`, before any test thread can reach a callsite.
 ctor = { version = "1.0.14", optional = true, default-features = false, features = ["std"] }
 
+# `attempt`: a call into an app's code that comes back after a panic there. Only
+# JavaScript can catch one on the web. Both are in the graph through `web-time`.
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+wasm-bindgen = "0.2"
+js-sys = "0.3"
+
 [dev-dependencies]
 # Turns `test-util` (the `MockDomDocument`, `capture_events`) on for this
 # crate's own test targets, so a `tests/*.rs` that uses them builds under a plain

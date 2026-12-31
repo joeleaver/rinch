@@ -506,7 +506,7 @@ pub(super) fn wire_keyboard(
     let cfg = config.clone();
     let owner = container.clone();
     let leave_cfg = Rc::downgrade(config);
-    let handle = rinch_core::push_key_handler(
+    let handle = rinch_core::push_widget_key_handler(
         container,
         move |key| on_tree_key(&cfg, tree_state, &owner, key),
         move || {

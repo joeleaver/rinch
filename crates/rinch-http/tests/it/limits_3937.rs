@@ -510,6 +510,7 @@ fn dropping_a_stream_closes_a_silent_connection() {
 fn closes_a_silent_connection(long: fn(String) -> Request) {
     let (tx, closed) = mpsc::channel();
     let server = Server::serving(move |head, s| {
+        limit_reads(s);
         if head.starts_with("GET /body ") {
             let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\n");
         } else {
@@ -532,7 +533,9 @@ fn closes_a_silent_connection(long: fn(String) -> Request) {
     let url = format!("https://{}/", listener.local_addr().unwrap());
     let mut accepted = None;
     drop_after(fetch_stream(long(url)), || {
-        accepted = Some(listener.accept().unwrap().0);
+        let s = listener.accept().unwrap().0;
+        limit_reads(&s);
+        accepted = Some(s);
     });
     assert_eq!(end_of(&mut accepted.unwrap()), "closed", "during TLS");
 }
@@ -554,11 +557,11 @@ fn ends_its_sending(long: fn(Request) -> Request) {
     drop_after(fetch_stream(request), || {
         let mut s = listener.accept().unwrap().0;
         s.read_exact(&mut [0; 1024]).unwrap();
+        limit_reads(&s);
         accepted = Some(s);
     });
     // Reading on makes room, and a request still there would send the rest.
     let mut s = accepted.unwrap();
-    s.set_read_timeout(Some(SOON)).unwrap();
     let (mut got, mut buffer) = (1024, vec![0; 1 << 20]);
     let end = loop {
         match s.read(&mut buffer) {
@@ -567,7 +570,10 @@ fn ends_its_sending(long: fn(Request) -> Request) {
             Err(e) => break Err(e.kind()),
         }
     };
-    let closed = matches!(end, Ok(()) | Err(std::io::ErrorKind::ConnectionReset));
+    let closed = match end {
+        Ok(()) => true,
+        Err(kind) => is_closed(kind),
+    };
     assert!(closed && got < SIZE, "{end:?} after {got} bytes");
 }
 
@@ -579,15 +585,27 @@ fn drop_after(request: impl Future, then: impl FnOnce()) {
     then();
 }
 
+/// Give every read of `s` up after [`SOON`]. Called while the client still has
+/// the connection: macOS answers `EINVAL` once the peer has closed it.
+fn limit_reads(s: &TcpStream) {
+    s.set_read_timeout(Some(SOON)).unwrap();
+}
+
+/// Whether a read failed because the peer had closed the connection, which
+/// Windows may call aborted where the others call it reset.
+fn is_closed(kind: std::io::ErrorKind) -> bool {
+    use std::io::ErrorKind::{ConnectionAborted, ConnectionReset};
+    matches!(kind, ConnectionReset | ConnectionAborted)
+}
+
 /// Read what comes until the client closes the connection.
 fn end_of(s: &mut TcpStream) -> &'static str {
-    s.set_read_timeout(Some(SOON)).unwrap();
     let began = Instant::now();
     loop {
         match s.read(&mut [0; 1024]) {
             Ok(0) => return "closed",
             Ok(_) if began.elapsed() < SOON => {}
-            Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset => return "closed",
+            Err(e) if is_closed(e.kind()) => return "closed",
             _ => return "open",
         }
     }

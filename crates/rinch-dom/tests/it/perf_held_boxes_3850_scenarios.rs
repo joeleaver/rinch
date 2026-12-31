@@ -57,13 +57,13 @@ fn paint(doc: &mut RinchDocument) {
 }
 
 /// A full repaint of the paragraph with nothing changed: the wrapper's
-/// fragments are measured by paint's prune and its draw, one per line, each
+/// fragments are measured by paint as it draws, one per line, each
 /// line taking in its pills' edge boxes. The held-box reads grow with the
 /// pills, not with the pills times the lines.
 #[test]
 fn a_span_around_many_pills_reads_each_held_box_once_per_walk() {
     // `culled`: the 80-pill paragraph runs past the window (#2314).
-    for (pills, line_visits, held_visits, culled) in [(40, 39, 39, 0), (80, 81, 81, 6)] {
+    for (pills, line_visits, held_visits, culled) in [(40, 26, 26, 0), (80, 54, 54, 6)] {
         let mut doc = wrapped_pills(pills);
         paint(&mut doc);
         let s = doc.tree.perf.end_frame();

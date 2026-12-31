@@ -133,12 +133,17 @@ together, only the paragraph is marked.
 An older document may still hold a mark where its block does not allow one, such as
 bold in a code block. Loading it (`load_doc`, `load_html`, `Schema::node_from_doc`,
 `EditorState::create`) leaves that mark out, and turns a hard break in a code block into
-a line break; no text is lost. It is not an edit: there is no undo step and `on_change`
-does not fire, so the stored copy keeps the mark until the app next saves. A link's
+a line break; no text is lost. An image in a code block moves into a paragraph of its
+own, and the block is split around it; a code block that held nothing else is gone, and
+its language with it. Pasted HTML with a picture in a `<pre>` is read the same way. An
+image that moves shifts every position after it, so a position your app keeps outside
+the document (a comment's anchor, a saved caret) no longer fits after such a load: find
+it again by its text. The load is not an edit: there is no undo step and `on_change`
+does not fire, so the stored copy stays as it was until the app next saves. A link's
 address goes with its mark.
 
-Removing asks only what is there: if a transaction of your own puts such a mark back, it
-shows as active and its toggle clears it from the selected text.
+A transaction of your own cannot put such content back: a step that inserts a block with a
+mark or a node in it that the schema does not allow there returns an error.
 
 `addRowBefore` and `addRowAfter` shape the new row like the row beside it (the row
 below for `addRowBefore`, the row above for `addRowAfter`): under a cell two columns
@@ -2581,6 +2586,31 @@ thread for you:
 use rinch::prelude::*;
 post_remote_delta(editor_container_id, delta_bytes); // any thread → main
 ```
+
+**Two editors in one page** need no transport: each one's `outbound` may call the
+other's `collab_receive` directly. `outbound` runs once the edit is finished, with
+nothing of the editor in use, so it may also read, edit or undo in its own editor,
+unmount it or stop the collaboration. Deltas are handed over one at a time, once each,
+in the order of the edits; one produced by an edit made inside `outbound` follows when
+that call has returned. After the delta come `on_selection_change` and then
+`on_change`, so a caret you send to peers from the former names text they have. (For an
+edit made inside `outbound`, `on_change` comes before the delta: it always runs before
+the call that made the edit returns.)
+
+**An `outbound` that panics** loses the delta it was given: the edit stands, that delta
+is not handed over again, and later edits are sent as always, on the web too. Peers hold
+those back until they have what was lost (`collab_waits_for_updates()` answers `true`
+there), so reconcile with `collab_state_vector` and `collab_sync_diff`. Do not
+`unwrap()` a socket's `send` in it: keep the bytes, or note that a sync is due. If
+`outbound` had edited its own editor before it panicked, those deltas are still queued:
+they go out at the end of the next call that changes or syncs the editor (an edit, a
+moved selection, `collab_receive`, `collab_sync_diff`), and `stop_collaboration` or a new
+start drops them. To hand everything over before stopping, use `collab_snapshot()`, which
+does not call `outbound`.
+
+`collab_receive` may be called from any callback of any editor. Only code that runs
+*inside* an edit of the same editor may not: the closure given to `update`, a plugin,
+an image source. There it answers `false` and the delta is not merged.
 
 **The transport owns relaying.** `outbound` fires only for an editor's own local
 edits — a delta that arrives through `collab_receive` is never re-broadcast (it's

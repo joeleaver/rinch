@@ -57,7 +57,7 @@ impl RinchDocument {
                 ids.extend(element.id().cloned());
             }
             if snapshot.class_changed() {
-                classes = super::relative_invalidation::changed_classes(element, snapshot);
+                classes = super::relative_pending::changed_classes(element, snapshot);
             }
         }
         let affects_some_s = self.stylist.any_applicable_rule_data(element, |data| {

@@ -5451,9 +5451,11 @@ version = "0.1.0"
 dependencies = [
  "atomic-waker",
  "ctor",
+ "js-sys",
  "rinch-core",
  "thiserror 1.0.69",
  "tracing",
+ "wasm-bindgen",
  "web-time",
 ]
 

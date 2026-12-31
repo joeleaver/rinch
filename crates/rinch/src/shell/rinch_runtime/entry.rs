@@ -218,7 +218,7 @@ where
     };
 
     // An exit sent from another thread since `App::try_run` looked (while
-    // the display was connected to and the app mounted, #3015), now queued
+    // the display was connected to and the runtime made, #3015), now queued
     // for this runtime, ends the run here, before its first window is made.
     // One sent from here on is the running loop's. When the run ends, what
     // it left queued is dropped with it.

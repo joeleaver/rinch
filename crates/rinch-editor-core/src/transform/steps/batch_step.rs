@@ -27,12 +27,15 @@
 //! replace may not cover it. Unlike a sequence of steps, the content of each
 //! rebuilt node is checked once, on the result: an intermediate state a
 //! sequence would have passed through is never built.
+//!
+//! [`ReplaceStep`]: super::ReplaceStep
 
 use crate::Slice;
 use crate::model::{AttrValue, Fragment, Node};
+use crate::transform::faults::{Faults, Gate, PermittedStep};
 use crate::transform::step::{Step, StepError};
 use crate::transform::step_map::{Mapping, StepMap};
-use crate::transform::steps::{ReplaceStep, SetNodeAttrStep};
+use crate::transform::steps::SetNodeAttrStep;
 use std::any::Any;
 
 mod tree;
@@ -43,7 +46,7 @@ use tree::{originals, rebuild};
 /// applies to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BatchEdit {
-    /// Replace `from..to` with `slice` (a [`ReplaceStep`]'s edit).
+    /// Replace `from..to` with `slice` (a [`ReplaceStep`](super::ReplaceStep)'s edit).
     Replace {
         /// Start of the replaced range.
         from: usize,
@@ -277,12 +280,23 @@ impl BatchStep {
             (0..self.attrs.len()).collect(),
         )
     }
+
+    /// [`Step::apply`], the result allowed to have `owed` wrong with it.
+    pub(crate) fn apply_owing(&self, doc: &Node, owed: &Faults) -> Result<Node, StepError> {
+        let (rep_ix, attr_ix) = self.all_indices();
+        let mut gate = Gate::default();
+        let (reps, attrs) = (&self.reps, &self.attrs);
+        let new = rebuild(doc, 0, reps, &rep_ix, attrs, &attr_ix, &mut gate)?;
+        for rep in reps {
+            gate.insert(&rep.slice);
+        }
+        gate.pass(doc, new, owed)
+    }
 }
 
 impl Step for BatchStep {
     fn apply(&self, doc: &Node) -> Result<Node, StepError> {
-        let (rep_ix, attr_ix) = self.all_indices();
-        rebuild(doc, 0, &self.reps, &rep_ix, &self.attrs, &attr_ix)
+        self.apply_owing(doc, &Faults::default())
     }
 
     fn get_map(&self) -> StepMap {
@@ -296,6 +310,7 @@ impl Step for BatchStep {
     fn invert(&self, doc: &Node) -> Box<dyn Step> {
         let (rep_ix, attr_ix) = self.all_indices();
         let mut slices = vec![None; self.reps.len()];
+        let mut owed = Faults::default();
         let mut priors = vec![None; self.attrs.len()];
         originals(
             doc,
@@ -306,6 +321,7 @@ impl Step for BatchStep {
             &attr_ix,
             &mut slices,
             &mut priors,
+            &mut owed,
         )
         .expect("invert: the step must be valid in the pre-step document");
         let mut edits = Vec::with_capacity(self.len());
@@ -331,10 +347,11 @@ impl Step for BatchStep {
             delta += rep.slice.size() as isize - (rep.to - rep.from) as isize;
             r += 1;
         }
-        Box::new(BatchStep::new(edits).expect("invert: the inverse edits are disjoint"))
+        let inverse = BatchStep::new(edits).expect("invert: the inverse edits are disjoint");
+        PermittedStep::wrap(Box::new(inverse), owed)
     }
 
-    /// Each replaced range mapped as one [`ReplaceStep`] of it would be, and
+    /// Each replaced range mapped as one [`ReplaceStep`](super::ReplaceStep) of it would be, and
     /// each attribute change as a [`SetNodeAttrStep`], dropping what those
     /// would drop. A range is what [`BatchStep::new`] made of the edits:
     /// inserts at one point, and deletions that meet, are one range, so a

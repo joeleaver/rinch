@@ -23,9 +23,9 @@ impl RinchApp {
     pub(super) fn handle_tab(&mut self, shift: bool) -> bool {
         // Find current focused element: a focused input, a generic focusable
         // node held by the arbiter, or — falling back — the DOM's focused node
-        // resolved upward to its nearest focusable ancestor (a pointer click
-        // focuses the deepest hit element, so a click inside a focusable node
-        // must still anchor Tab there).
+        // or, with nothing focused, the element last pressed
+        // (`Interaction::tab_start`, Chrome's starting point), resolved upward
+        // to its nearest focusable ancestor.
         let current = match self.focus_target {
             // The arbiter is the source of truth; `focused_input_node_id` only
             // ever accompanies `Input` (kept as a fallback so a broken
@@ -49,11 +49,10 @@ impl RinchApp {
         // *after* `current`, because the trap chosen is the one the current
         // claim sits inside.
         // The node Tab starts from when it is not itself a Tab stop (a clicked
-        // `tabindex="-1"` node): the arbiter's claim, else the DOM's focus.
-        let probe = current.or_else(|| {
-            let d = self.doc.as_ref()?.borrow();
-            d.tree.interaction.focused_node
-        });
+        // `tabindex="-1"` node, a plain element): the arbiter's claim, else
+        // the DOM's focus or the last press.
+        let probe =
+            current.or_else(|| Self::unclaimed_tab_start(&self.doc.as_ref()?.borrow().tree));
         let trap = self.tab_trap_root(current);
         let TabStops { stops, probe_rank } = self.collect_tab_stops_from(trap.unwrap_or(0), probe);
         // A trap with nothing focusable inside it swallows Tab rather than
@@ -80,7 +79,7 @@ impl RinchApp {
             }
             let doc = self.doc.as_ref()?;
             let d = doc.borrow();
-            let mut cur = d.tree.interaction.focused_node;
+            let mut cur = Self::unclaimed_tab_start(&d.tree);
             while let Some(id) = cur {
                 if let Some(idx) = seq_pos(id) {
                     return Some(idx);
@@ -132,6 +131,12 @@ impl RinchApp {
         true
     }
 
+    /// Where Tab starts when the arbiter names no node: the DOM's focused node,
+    /// else the element last pressed.
+    fn unclaimed_tab_start(tree: &rinch_dom::NodeTree) -> Option<u64> {
+        tree.interaction.focused_node.or(tree.interaction.tab_start)
+    }
+
     /// The Tab sequence over tree-ordered `stops` (issue #435): every positive
     /// `tabindex` in ascending order, then every `0`, ties in tree order — the
     /// HTML sequential focus navigation order. A stable sort, so tree order is
@@ -179,8 +184,9 @@ impl RinchApp {
 
         // 1. Ancestor-or-self of whatever holds focus. The DOM's own focused
         //    node is the fallback for a claim the arbiter does not model as a
-        //    node id (a `Select` popup, the editor).
-        let mut cur = current.or(d.tree.interaction.focused_node);
+        //    node id (a `Select` popup, the editor), and the element last
+        //    pressed the one for no claim at all.
+        let mut cur = current.or_else(|| Self::unclaimed_tab_start(&d.tree));
         while let Some(id) = cur {
             let Some(node) = d.tree.get(id) else { break };
             if Self::node_traps_focus(node) && Self::node_is_visible(node) {

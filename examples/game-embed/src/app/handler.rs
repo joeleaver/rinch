@@ -166,9 +166,6 @@ impl ApplicationHandler for App {
             }
 
             WindowEvent::KeyboardInput { event, .. } => {
-                if event.state != ElementState::Pressed {
-                    return;
-                }
                 let (key_code, code) = match event.physical_key {
                     PhysicalKey::Code(k) => (translate_key(k), code_name(k)),
                     _ => (PlatformKeyCode::Other, String::new()),
@@ -176,22 +173,38 @@ impl ApplicationHandler for App {
                 let text = event.text.as_ref().map(|s| s.to_string());
                 let mods = translate_modifiers(self.modifiers);
 
-                let wants_kb = self
-                    .rinch_ctx
-                    .as_ref()
-                    .is_some_and(|ctx| ctx.wants_keyboard());
+                // A key's release, and its repeats, go to whoever got its
+                // press, wherever the focus has moved since.
+                if event.state != ElementState::Pressed {
+                    if self.ui_keys.remove(&event.physical_key).is_some() {
+                        let release = PlatformEvent::KeyUp {
+                            key: key_code,
+                            logical_key: None,
+                            modifiers: mods,
+                        };
+                        self.pending_events.push(release.with_code(code));
+                    }
+                    // The game holds no key down, so its releases end here.
+                    return;
+                }
+                let to_ui = if event.repeat {
+                    self.ui_keys.contains_key(&event.physical_key)
+                } else {
+                    self.rinch_ctx
+                        .as_ref()
+                        .is_some_and(|ctx| ctx.wants_keyboard())
+                };
 
-                if wants_kb {
+                if to_ui {
+                    self.ui_keys
+                        .insert(event.physical_key, (key_code, code.clone()));
                     let press = PlatformEvent::KeyDown {
                         key: key_code,
                         logical_key: None,
                         text,
                         modifiers: mods,
                         // An embed host owns the window, so forward what winit
-                        // knows: this host feeds rinch no `KeyUp` at all, and
-                        // without the flag the runtime would have to infer
-                        // once-per-press from a release that never comes
-                        // (issue #463).
+                        // knows, and the runtime need not infer it (#463).
                         repeat: if event.repeat {
                             KeyRepeat::Repeat
                         } else {
@@ -216,6 +229,19 @@ impl ApplicationHandler for App {
                         }
                         _ => {}
                     }
+                }
+            }
+
+            // The window has lost the keyboard, and a key let go elsewhere
+            // sends no release here: the interface's keys come up now.
+            WindowEvent::Focused(false) => {
+                for (_, (key, code)) in self.ui_keys.drain() {
+                    let release = PlatformEvent::KeyUp {
+                        key,
+                        logical_key: None,
+                        modifiers: translate_modifiers(self.modifiers),
+                    };
+                    self.pending_events.push(release.with_code(code));
                 }
             }
 

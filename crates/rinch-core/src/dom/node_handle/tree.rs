@@ -28,17 +28,22 @@ impl NodeHandle {
         if let Some(doc) = self.accessed_doc() {
             let (parent, gone) = (self.node_id, child.node_id);
             release_focus_within(&doc, gone, false, |d| d.parent_node(gone) == Some(parent));
-            // Nothing left this node, so no one is told that something did.
-            if doc.borrow().parent_node(gone) != Some(parent) {
+            // Nothing left this node, so no one is told that something did. A
+            // node with no parent at all is filed as `remove()` files it.
+            let (held_by, doc_key) = {
+                let d = doc.borrow();
+                (d.parent_node(gone), d.doc_key())
+            };
+            if held_by != Some(parent) {
+                if held_by.is_none() {
+                    render_scope::file_removed(child, doc_key);
+                }
                 return;
             }
             doc.borrow_mut().remove_child(self.node_id, child.node_id);
             // Detached as `remove()` detaches: filed under its minting scope
             // the same way (issue #1508).
-            let (detached, doc_key) = {
-                let d = doc.borrow();
-                (d.parent_node(gone).is_none(), d.doc_key())
-            };
+            let detached = doc.borrow().parent_node(gone).is_none();
             if detached {
                 render_scope::file_removed(child, doc_key);
             }
@@ -49,17 +54,32 @@ impl NodeHandle {
     }
 
     /// Insert a child before a reference node.
+    ///
+    /// A call that changes nothing (see [`DomTree::insert_before`]) tells no
+    /// child observer and takes no focus.
     pub fn insert_before(&self, child: &NodeHandle, reference: &NodeHandle) {
-        let vacated = late_child::vacated_parent(child);
-        if let Some(doc) = self.accessed_doc() {
-            let (parent, moved, before) = (self.node_id, child.node_id, reference.node_id);
-            render_scope::note_retired_insertion(&*doc.borrow(), moved);
-            release_focus_within(&doc, moved, false, |d| {
-                d.parent_node(before) == Some(parent) && moves_in(d, parent, moved)
-            });
-            doc.borrow_mut()
-                .insert_before(self.node_id, child.node_id, reference.node_id);
+        let Some(doc) = self.accessed_doc() else {
+            return;
+        };
+        let (parent, moved, before) = (self.node_id, child.node_id, reference.node_id);
+        {
+            let d = doc.borrow();
+            render_scope::note_retired_insertion(&*d, moved);
+            let in_place =
+                || d.parent_node(moved) == Some(parent) && d.next_sibling(moved) == Some(before);
+            if d.is_retired(moved)
+                || moved == before
+                || d.parent_node(before) != Some(parent)
+                || in_place()
+            {
+                return;
+            }
         }
+        let vacated = late_child::vacated_parent(child);
+        release_focus_within(&doc, moved, false, |d| {
+            d.parent_node(before) == Some(parent) && moves_in(d, parent, moved)
+        });
+        doc.borrow_mut().insert_before(parent, moved, before);
         // A keyed `for` reorder relocates a row with this verb, and the row's
         // parent does not change; `notify_vacated` declines that case, so a
         // reorder still fires one notification and not two (issue #745).
@@ -238,27 +258,32 @@ impl NodeHandle {
             // Asked before the anchor's parent: a retired node handed in after
             // a retired anchor (a cached row after another) is still a loss
             // (issue #1456).
-            render_scope::note_retired_insertion(&*doc.borrow(), new_node.node_id);
-            let parent_id = doc.borrow().parent_node(self.node_id);
+            let moved = new_node.node_id;
+            render_scope::note_retired_insertion(&*doc.borrow(), moved);
+            let (parent_id, mut next) = {
+                let d = doc.borrow();
+                // A discarded node, the anchor itself, or the node already
+                // right after it: nothing changes (#356, #4000).
+                let unchanged = d.is_retired(moved) || moved == self.node_id;
+                let parent = d.parent_node(self.node_id).filter(|_| !unchanged);
+                let next = parent.and_then(|_| d.next_sibling(self.node_id));
+                (parent.filter(|_| next != Some(moved)), next)
+            };
             if let Some(parent_id) = parent_id {
-                let moved = new_node.node_id;
-                release_focus_within(&doc, moved, false, |d| moves_in(d, parent_id, moved));
-                let mut next = doc.borrow().next_sibling(self.node_id);
-                // Already right after `self`: the anchor is then `new_node`'s
-                // own next sibling — the DOM's `insertBefore` rule ("if child
-                // is node, set child to node's next sibling"). Handed to a
-                // backend as `insert_before(n, n)`, the mock dropped the node
-                // from its parent's child list and rinch-dom appended it at the
-                // end; the browser alone got it right (issue #356, where a
-                // parked row made the shape reachable from a `for` reconcile).
-                if next == Some(new_node.node_id) {
-                    next = doc.borrow().next_sibling(new_node.node_id);
+                let released = std::cell::Cell::new(false);
+                release_focus_within(&doc, moved, false, |d| {
+                    released.set(moves_in(d, parent_id, moved));
+                    released.get()
+                });
+                // A backend may scan the siblings for this, so it is asked
+                // again only when a focus listener has run.
+                if released.get() {
+                    next = doc.borrow().next_sibling(self.node_id);
                 }
                 if let Some(next_id) = next {
-                    doc.borrow_mut()
-                        .insert_before(parent_id, new_node.node_id, next_id);
+                    doc.borrow_mut().insert_before(parent_id, moved, next_id);
                 } else {
-                    doc.borrow_mut().append_child(parent_id, new_node.node_id);
+                    doc.borrow_mut().append_child(parent_id, moved);
                 }
                 inserted_into = Some(parent_id);
             }

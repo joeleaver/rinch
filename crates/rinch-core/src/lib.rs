@@ -21,6 +21,8 @@
 // it is left enabled. See #598.
 #![cfg_attr(target_os = "android", allow(clippy::missing_const_for_thread_local))]
 
+#[doc(hidden)]
+pub mod attempt;
 pub mod component_prop;
 pub mod content_sizing;
 pub mod context;
@@ -173,15 +175,15 @@ pub use events::{
     notify_window_blurred, offer_popup_key, on_app_key, on_element_drag_end,
     peek_pending_text_selection_request, pending_focus_request_needs_layout, post_focus_request,
     post_release_request, post_text_selection_request, push_dismiss_handler,
-    push_dismiss_handler_within, push_key_handler, push_popup_key_handler, query_selection_ranges,
-    register_file_drop_handler, register_files_drop_handler, register_handler,
-    register_input_handler, register_key_handler, register_wheel_handler, request_focus,
-    request_focus_with, reset_drag_ghost_visibility, restore_drag_ghost, save_selection_snapshot,
-    set_click_ancestors, set_click_context, set_click_link, set_configuration_change_handler,
-    set_input_context, set_keyboard_interceptor, set_modifier_state, set_paste_interceptor,
-    set_selection_callback, set_selection_sync_callback, suppress_drag_ghost,
-    take_pending_focus_request, take_pending_focus_steps, take_pending_text_selection_requests,
-    take_popup_key, update_drag, update_drag_with_button,
+    push_dismiss_handler_within, push_key_handler, push_popup_key_handler, push_widget_key_handler,
+    query_selection_ranges, register_file_drop_handler, register_files_drop_handler,
+    register_handler, register_input_handler, register_key_handler, register_wheel_handler,
+    request_focus, request_focus_with, reset_drag_ghost_visibility, restore_drag_ghost,
+    save_selection_snapshot, set_click_ancestors, set_click_context, set_click_link,
+    set_configuration_change_handler, set_input_context, set_keyboard_interceptor,
+    set_modifier_state, set_paste_interceptor, set_selection_callback, set_selection_sync_callback,
+    suppress_drag_ghost, take_pending_focus_request, take_pending_focus_steps,
+    take_pending_text_selection_requests, take_popup_key, update_drag, update_drag_with_button,
 };
 
 // Re-export DOM types for fine-grained rendering

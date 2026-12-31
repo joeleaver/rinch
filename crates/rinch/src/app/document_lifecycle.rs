@@ -215,7 +215,11 @@ impl RinchApp {
         // (#4009). Published here, and what the readers write is laid out.
         if !rinch_core::reactive::registered_bounds_nodes(self.doc_key()).is_empty() {
             self.refresh_bounds_signals();
+            // A scroll asked for while mounting waits for the first frame, by
+            // when the window may have another size than it asked for (#4011).
+            self.hold_scroll_requests = true;
             self.settle_bounds_writes(viewport_width, viewport_height);
+            self.hold_scroll_requests = false;
         }
     }
 

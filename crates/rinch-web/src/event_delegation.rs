@@ -51,6 +51,7 @@ mod scroll_snap;
 mod tab_containment;
 mod targets;
 mod text_hit;
+pub(crate) mod unfocused_press;
 mod web_drag;
 mod wheel;
 use crate::web_document::{COMPOSING_PROP, WebDocument, flush_deferred_value};
@@ -82,7 +83,8 @@ pub(crate) use keys::{ensure_window_key_capture, offer_popup_and_app_keys, surfa
 pub(crate) use press_focus::PRESS_FOCUSABLE_SELECTOR;
 use press_focus::{
     PressFocus, active_in, apply_pending_press_focus, clear_pending_press_focus, defer_press_focus,
-    focus_press_target, is_left_to_browser, pending_press_focus_origin, press_focus_for,
+    focus_press_target, is_left_to_browser, nofocus_region, pending_press_focus_origin,
+    press_focus_for,
 };
 use tab_containment::handle_trapped_tab;
 pub(crate) use tab_containment::{
@@ -92,7 +94,9 @@ use targets::{
     closest_composed, contains_composed, deep_target, in_content_editable, nearest_drop_zone,
     nearest_live_rid,
 };
-pub(crate) use targets::{editor_owning, in_text_control, nearest_handler, node_view_around};
+pub(crate) use targets::{
+    editor_owning, in_text_control, nearest_handler, node_view_around, takes_typing,
+};
 use text_hit::resolve_text_hit;
 pub(crate) use text_hit::{caret_point_from_point, utf16_offset_to_utf8_bytes};
 use web_drag::{

@@ -523,7 +523,6 @@ pub(crate) fn offer_key(doc_key: u64, node_id: u64, key: &KeyEventData) -> bool 
 /// node, and for a registered one that is focusable but not *text* (a card, a
 /// toolbar button), so focusing those does not switch the OS input method on.
 /// An unmounted target answers `false` for free — its registration is gone.
-#[cfg(any(feature = "windowing", feature = "embed", test))] // read only by `RinchApp::ime_state`
 pub(crate) fn wants_ime(doc_key: u64, node_id: u64) -> bool {
     entry_for(doc_key, node_id).is_some_and(|entry| entry.on_ime.is_some())
 }
