@@ -210,14 +210,14 @@ pub(crate) fn range_outsets(taffy: &LayoutTree, node: &Node) -> Option<[f32; 4]>
     (past != [0.0; 4]).then_some(past)
 }
 
-/// [`range_outsets`], for the hit test's extents (`rinch`).
+/// `range_outsets`, for the hit test's extents (`rinch`).
 pub fn range_thumb_reach(tree: &NodeTree, node: &Node) -> Option<[f32; 4]> {
     range_outsets(&tree.taffy, node)
 }
 
 /// Whether `(x, y)`, from range `node`'s border box, is on its thumb where
 /// paint draws it, which may be past the box: the hit test's part of what
-/// [`range_outsets`] is for damage. Not the parts a clip of the range's own
+/// `range_outsets` is for damage. Not the parts a clip of the range's own
 /// takes away. Chrome hits the thumb there.
 pub fn range_thumb_hit(tree: &NodeTree, node: &Node, x: f32, y: f32) -> bool {
     if !is_native_range(node) {

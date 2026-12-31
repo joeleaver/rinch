@@ -202,11 +202,13 @@ pub(super) fn rebuild(
 }
 
 /// The edits applied to `node` one at a time, from the last position to the
-/// first, as the equivalent [`ReplaceStep`](super::ReplaceStep)s and [`SetNodeAttrStep`]s would be
+/// first, as the equivalent [`ReplaceStep`]s and [`SetNodeAttrStep`]s would be
 /// (an attribute change before an insert at its own position, so it names the
 /// original node). `gate` looks at each node rebuilt on the way, as those steps
 /// do. For a node whose children cannot simply be spliced: a
 /// textblock, or a replace that cuts into a child or carries an open slice.
+///
+/// [`ReplaceStep`]: crate::transform::steps::ReplaceStep
 fn one_by_one(
     node: &Node,
     offset: usize,

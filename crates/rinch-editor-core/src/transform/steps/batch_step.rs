@@ -27,6 +27,8 @@
 //! replace may not cover it. Unlike a sequence of steps, the content of each
 //! rebuilt node is checked once, on the result: an intermediate state a
 //! sequence would have passed through is never built.
+//!
+//! [`ReplaceStep`]: super::ReplaceStep
 
 use crate::Slice;
 use crate::model::{AttrValue, Fragment, Node};

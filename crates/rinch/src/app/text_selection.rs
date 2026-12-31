@@ -5,7 +5,7 @@
 //!   is selectable when its nearest ancestor-or-self whose value is not
 //!   `auto` says `text`, `all` or `contain`. With none at all it is not:
 //!   rinch's default, for an app's own controls. Worked out where it is
-//!   asked ([`RinchApp::find_selectable_ifc`], [`selectable_roots`]), not
+//!   asked ([`RinchApp::find_selectable_ifc`], `selectable_roots`), not
 //!   stored, so a container's `user-select` changing needs no restyle below it.
 //! - **Roots.** A selection's ends and parts are in *roots*: IFC roots, and
 //!   the text leaves of flex and grid containers (an anonymous item's text,
