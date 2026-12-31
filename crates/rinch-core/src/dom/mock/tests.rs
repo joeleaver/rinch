@@ -2,6 +2,8 @@
 
 use super::*;
 use crate::dom::{DomContent, DomFocus, DomTree};
+use std::cell::RefCell;
+use std::rc::Rc;
 
 /// Every structural mutation refuses a **discarded** child, not just
 /// `append_child` (issue #184).
@@ -110,6 +112,17 @@ fn a_node_is_never_listed_twice() {
     doc.replace_node(a, x);
     assert_eq!(doc.get_children(b), vec![], "replace_node");
     assert_eq!(doc.get_children(body), vec![x, b]);
+}
+
+/// The insertion edge cases every backend runs (#4000).
+#[test]
+fn insertions_at_their_edges() {
+    let doc = Rc::new(RefCell::new(MockDomDocument::new()));
+    let watched = doc.clone();
+    let doc: Rc<RefCell<dyn crate::dom::DomDocument>> = doc;
+    crate::dom::insert_check::check_insertions(&doc, &mut move || {
+        !watched.borrow_mut().take_dirty_nodes().is_empty()
+    });
 }
 
 /// `replace_node` **detaches** the node it displaced, like both real backends

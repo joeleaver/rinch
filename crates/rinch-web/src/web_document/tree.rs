@@ -65,6 +65,13 @@ impl DomTree for WebDocument {
             self.nodes.get(&child.0),
             self.nodes.get(&reference.0),
         ) {
+            // Before itself, or right before the reference already:
+            // `insertBefore` would still take it out and put it back, which
+            // drops the focus and reaches every `MutationObserver` (#4000).
+            if c.is_same_node(Some(r)) || c.next_sibling().is_some_and(|n| n.is_same_node(Some(r)))
+            {
+                return;
+            }
             // Into the shadow root when the reference is there (#2357).
             let container = r.parent_node().unwrap_or_else(|| p.clone());
             let container = if container.is_same_node(Some(p)) {
@@ -281,19 +288,35 @@ impl DomTree for WebDocument {
     }
 
     fn insert_child(&mut self, parent: NodeId, child: NodeId, index: usize) {
-        if let (Some(p), Some(c)) = (self.nodes.get(&parent.0), self.nodes.get(&child.0)) {
-            // The index counts what `get_children` lists: an `isolate_styles`
-            // host's light children, then its shadow root's (#2357); one
-            // past the light ones goes into the shadow root.
-            let light = p.child_nodes().length() as usize;
-            let (p, index) = match shadow_of(p) {
-                Some(shadow) if index >= light => (shadow.into(), index - light),
-                _ => (p.clone(), index),
-            };
-            // `item` past the end is `None`, which appends.
-            let reference = p.child_nodes().item(index as u32);
-            insert_or_move(&p, c, reference.as_ref());
+        let (Some(p), Some(c)) = (self.nodes.get(&parent.0), self.nodes.get(&child.0)) else {
+            return;
+        };
+        // `index` is the child's place among what `get_children` lists once it
+        // is there (#4000): already there, nothing to do.
+        let listed = self.get_children(parent);
+        if let Some(at) = listed.iter().position(|&n| n == child)
+            && at == index.min(listed.len() - 1)
+        {
+            return;
         }
+        // An `isolate_styles` host's light children, then its shadow root's
+        // (#2357), counted without the child itself.
+        let shadow = shadow_of(p).map(web_sys::Node::from);
+        let mut before = 0;
+        for list in std::iter::once(p).chain(shadow.as_ref()) {
+            let mut next = list.first_child();
+            while let Some(node) = next {
+                if get_nid(&node).is_some() && !node.is_same_node(Some(c)) {
+                    if before == index {
+                        insert_or_move(list, c, Some(&node));
+                        return;
+                    }
+                    before += 1;
+                }
+                next = node.next_sibling();
+            }
+        }
+        insert_or_move(shadow.as_ref().unwrap_or(p), c, None);
     }
 
     fn parent_node(&self, node: NodeId) -> Option<NodeId> {

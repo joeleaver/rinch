@@ -154,6 +154,9 @@ pub(super) struct Walker<'a> {
     /// The transformed boxes met below a top box, not entered: measured on
     /// each read, where they are drawn.
     pub(super) live: &'a mut crate::node::ChildList,
+    /// The walk that makes the list: it meets each box once, so none it
+    /// finds is in the list yet and the list is not searched (#4000).
+    pub(super) first: bool,
     /// Boxes measured ([`WalkSnap::of`]), for the tests that pin the cost.
     pub(super) measured: u64,
     /// The records cannot follow what changed (a box's kind, a box met
@@ -211,7 +214,7 @@ impl Walker<'_> {
             && !snap.out
             && !snap.contents
             && snap.display != DisplayValue::None
-            && !self.live.contains(&id)
+            && (self.first || !self.live.contains(&id))
         {
             self.live.push(id);
         }

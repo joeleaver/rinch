@@ -170,11 +170,14 @@ impl DomTree for RinchDocument {
         {
             return;
         }
-        // Anything this can move invalidates the hit tester's memo.
-        self.tree.hit_cache.invalidate();
         let p = parent.0;
         let c = child.0;
         let r = reference.0;
+        if self.insert_before_changes_nothing(p, c, r) {
+            return;
+        }
+        // Anything this can move invalidates the hit tester's memo.
+        self.tree.hit_cache.invalidate();
         // Invalidate the IFC the child was a member of — not its own (#914).
         self.invalidate_ifc_left_by(c);
         self.clear_ifc_root_recursive(c);
@@ -196,9 +199,8 @@ impl DomTree for RinchDocument {
             self.note_select_content_changed(old_parent);
         }
         self.tree.nodes[c].parent = Some(p);
-        // A reference that is no child of `p` is an append. Either way the
-        // child stays between the generated boxes (#1629): a reference that
-        // is the `::before` box itself puts it after that box.
+        // The child stays between the generated boxes (#1629): a reference
+        // that is the `::before` box itself puts it after that box.
         let len = self.tree.nodes[p].children.len();
         let asked = self.tree.nodes[p]
             .children
@@ -541,10 +543,13 @@ impl DomTree for RinchDocument {
         if !self.tree.nodes.contains(parent.0) || !self.tree.nodes.contains(child.0) {
             return;
         }
-        // Anything this can move invalidates the hit tester's memo.
-        self.tree.hit_cache.invalidate();
         let p = parent.0;
         let c = child.0;
+        if self.insert_child_changes_nothing(p, c, index) {
+            return;
+        }
+        // Anything this can move invalidates the hit tester's memo.
+        self.tree.hit_cache.invalidate();
         // Invalidate the IFC the child was a member of — not its own (#914).
         self.invalidate_ifc_left_by(c);
         self.clear_ifc_root_recursive(c);

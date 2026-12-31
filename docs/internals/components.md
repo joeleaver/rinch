@@ -171,7 +171,9 @@ as a prop — but the container also registers
 `rinch_core::dom::on_child_inserted` against its own root, and the four
 `NodeHandle` verbs that put a node into a tree (`append_child`, `insert_before`,
 `insert_after`, `replace_with`) tell **every** registered ancestor, nearest
-first, synchronously. So a `for` reconcile, a `show_dom` branch and a hand-rolled
+first, synchronously. An `insert_before` or `insert_after` that changes
+nothing (a reference that is not the parent's child, a node already in that
+place) tells no observer (#4000). So a `for` reconcile, a `show_dom` branch and a hand-rolled
 `append_child` all land with the default in place before the frame is laid out,
 with no deferred queue and no drain site in any host — which is what the
 alternative would have needed, since `queue_main_callback` takes a `Send`

@@ -27,6 +27,7 @@ mod img_onerror_2202;
 mod init_logging_1773;
 mod inner_html_char_refs_2239;
 mod inputmode_3048;
+mod insert_check;
 mod install_runtime_1956;
 mod island_base_styles_3191;
 mod keyed_for_order_2129;
