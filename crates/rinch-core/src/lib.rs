@@ -35,8 +35,6 @@ pub mod font_defaults;
 pub mod for_loop;
 #[doc(hidden)]
 pub mod for_loop_typing;
-#[doc(hidden)]
-pub mod frame_notify;
 pub mod html_entities;
 pub mod image;
 /// Capturing one thread's `tracing` events in tests (`test-util`; the crate's

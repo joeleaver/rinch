@@ -107,9 +107,7 @@ pub(crate) struct Inner<N: 'static, P: 'static, E: 'static> {
     pub viewport: Signal<Viewport>,
     /// The canvas element's size in screen pixels, set by the canvas.
     pub canvas_size: Signal<Size>,
-    /// Whether the canvas's `fit_on_mount` still follows the canvas's size;
-    /// shared with the frame it waits for.
-    pub fit_open: RefCell<Rc<Cell<bool>>>,
+    pub mount_fit: Cell<MountFit>,
 
     pub wire: Signal<Option<PendingWire>>,
     /// Ports the current wire may connect to (fixed for the whole drag).
@@ -198,7 +196,7 @@ impl<N: Clone + 'static, P: Clone + 'static, E: Clone + 'static> GraphView<N, P,
             history,
             viewport: Signal::new(Viewport::default()),
             canvas_size: Signal::new(Size::default()),
-            fit_open: RefCell::default(),
+            mount_fit: Cell::default(),
             wire: Signal::new(None),
             wire_candidates: Signal::new(None),
             wire_target: Signal::new(None),
@@ -401,6 +399,7 @@ impl<N: Clone + 'static, P: Clone + 'static, E: Clone + 'static> GraphView<N, P,
     pub fn replace_state(&self, state: GraphState<N, P, E>) {
         *self.i().port_owner.borrow_mut() = state.graph().ports().map(|p| (p.id, p.node)).collect();
         *self.i().state.borrow_mut() = state;
+        self.graph_touched();
         let (nodes, edges, sel, hist, positions) = {
             let inner = self.i();
             let s = inner.state.borrow();
@@ -443,8 +442,7 @@ impl<N: Clone + 'static, P: Clone + 'static, E: Clone + 'static> GraphView<N, P,
     // ---- viewport ------------------------------------------------------
 
     pub fn set_viewport(&self, viewport: Viewport) {
-        // A view someone set is theirs: the mount's fit is over.
-        self.i().fit_open.borrow().set(false);
+        self.view_touched();
         self.i().viewport.set_if_changed(viewport);
     }
 
@@ -465,23 +463,18 @@ impl<N: Clone + 'static, P: Clone + 'static, E: Clone + 'static> GraphView<N, P,
 
     /// Pan and zoom so every node is in view.
     pub fn fit_view(&self) {
-        if let Some(viewport) = untracked(|| self.fitted_viewport()) {
+        if self.i().mount_fit.get() == MountFit::Waiting {
+            // The canvas fits as soon as it has a size to fit to.
+            return;
+        }
+        if let Some(viewport) = self.fitted_viewport(untracked(|| self.content_bounds())) {
             self.set_viewport(viewport);
         }
     }
 
-    /// The canvas's `fit_on_mount`: [`Self::fit_view`] that leaves the fit
-    /// open and tracks the nodes it read.
-    pub(crate) fn fit_while_open(&self) {
-        if let Some(viewport) = self.fitted_viewport() {
-            self.i().viewport.set_if_changed(viewport);
-        }
-    }
-
-    /// The viewport [`Self::fit_view`] sets (tracked in the nodes); `None`
-    /// while the canvas has no size.
-    fn fitted_viewport(&self) -> Option<Viewport> {
-        let Some(bounds) = self.content_bounds() else {
+    /// The viewport that shows `bounds`; `None` while the canvas has no size.
+    fn fitted_viewport(&self, bounds: Option<Rect>) -> Option<Viewport> {
+        let Some(bounds) = bounds else {
             return Some(Viewport::default());
         };
         let cfg = self.i().config.borrow().clone();
@@ -523,3 +516,6 @@ impl<N: Clone + 'static, P: Clone + 'static, E: Clone + 'static> GraphView<N, P,
 
 mod canvas_geometry;
 mod mount;
+mod mount_fit;
+
+pub(crate) use mount_fit::MountFit;

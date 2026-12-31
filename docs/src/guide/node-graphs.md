@@ -97,10 +97,11 @@ fn editor() -> NodeHandle {
 }
 ```
 
-`fit_on_mount` fits the graph once the canvas has a size. On desktop the fit stays open until a frame has shown it, so a
-window that is given another size than it was mounted at is fitted to the one it gets. Panning, zooming or
-`set_viewport` ends it at once, and a later resize does not fit again. A canvas hidden at mount fits when it first gets a
-size.
+`fit_on_mount` fits the graph when the canvas gets a size, and again whenever the
+canvas is resized, so a graph nobody has touched stays in view. The first pan or
+zoom, `set_viewport`, `fit_view` or change of the graph ends that, and nothing
+moves the view by itself any more. (A graph loaded before the canvas has a size
+is part of the first fit.)
 
 `GraphView` is `Copy`, like `Signal`: closures capture it without cloning. It
 belongs to the component that created it.

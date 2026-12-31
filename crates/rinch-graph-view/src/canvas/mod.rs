@@ -42,7 +42,7 @@ use rinch_graph_core::{NodeId, Point, PortId, Rect, Selection, Size};
 
 use crate::geometry::Viewport;
 use crate::style::CANVAS_CSS;
-use crate::view::GraphView;
+use crate::view::{GraphView, MountFit};
 
 /// Called when a wire is dropped on empty canvas: the port it came from and
 /// the drop point in graph space. The usual answer is a menu of nodes to add
@@ -60,12 +60,11 @@ pub struct CanvasOptions {
     /// Draw a dot grid behind the graph.
     pub grid: bool,
     pub on_connect_to_empty: Option<ConnectToEmpty>,
-    /// Fit the view to the graph once the canvas has a size. On desktop the
-    /// fit stays open until a frame has shown it, so a window given another
-    /// size than it was mounted at is fitted to the one it gets, and measured
-    /// nodes are fitted whole. A pan, a zoom or a
-    /// [`set_viewport`](GraphView::set_viewport) ends it at once; a resize
-    /// after it does not fit again.
+    /// Fit the view to the graph when the canvas gets a size, and again
+    /// whenever the canvas is resized, until the view or the graph is first
+    /// touched: a pan, a zoom, [`set_viewport`](GraphView::set_viewport),
+    /// [`fit_view`](GraphView::fit_view), or any change of the graph. From
+    /// then on nothing moves the view by itself.
     pub fit_on_mount: bool,
 }
 
@@ -100,30 +99,14 @@ where
     let root_bounds = root.bounds_signal();
     {
         let v = *view;
-        let open = Rc::new(Cell::new(options.fit_on_mount));
-        *v.i().fit_open.borrow_mut() = open.clone();
-        let asked = Rc::new(Cell::new(false));
-        let doc = root.doc_key();
+        v.i().mount_fit.set(if options.fit_on_mount {
+            MountFit::Waiting
+        } else {
+            MountFit::Off
+        });
         scope.create_effect(move || {
             let b = root_bounds.get();
-            v.i()
-                .canvas_size
-                .set_if_changed(Size::new(b.width, b.height));
-            if !open.get() || b.width <= 0.0 || b.height <= 0.0 {
-                return;
-            }
-            // Tracks the nodes while open: they are measured after the canvas.
-            v.fit_while_open();
-            if !asked.replace(true) {
-                let (open_at_frame, asked) = (open.clone(), asked.clone());
-                let waits = rinch_core::frame_notify::on_next_frame(doc, move || {
-                    open_at_frame.set(false);
-                    asked.set(false);
-                });
-                if !waits {
-                    open.set(false);
-                }
-            }
+            v.canvas_resized(Size::new(b.width, b.height));
         });
     }
 

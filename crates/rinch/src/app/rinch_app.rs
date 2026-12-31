@@ -321,6 +321,9 @@ pub struct RinchApp {
     /// `autofocus` is still to be applied to the mounted document (#2731):
     /// set at mount, taken by the first focus drain that has a fresh layout.
     pub(crate) autofocus_pending: bool,
+    /// A mount is settling its bounds readers: scroll requests stay queued for
+    /// the first frame (#4011).
+    pub(crate) hold_scroll_requests: bool,
     /// The Enter/Space key currently latched by a `FocusTarget::Node`
     /// activation (issue #228) — the **fallback** discriminator for
     /// once-per-physical-press, used only where the backend answers

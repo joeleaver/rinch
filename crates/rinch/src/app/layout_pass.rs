@@ -474,6 +474,9 @@ impl RinchApp {
     /// the page last, on both axes — the browser's `scrollIntoView` (#842; see
     /// `scroll_into_view.rs`).
     pub(super) fn apply_scroll_into_view(&mut self) {
+        if self.hold_scroll_requests {
+            return;
+        }
         let Some(doc) = &self.doc else { return };
         let (nearest, placed) = {
             let mut d = doc.borrow_mut();

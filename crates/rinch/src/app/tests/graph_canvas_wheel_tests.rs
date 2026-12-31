@@ -488,8 +488,8 @@ fn a_list_at_its_end_chains_to_the_scroller_around_it() {
     assert_eq!(f.offset(&f.page), (0.0, 0.0));
 }
 
-/// A canvas that fills its window, mounted at `size`, over a graph wider than
-/// any of the sizes used here.
+/// A canvas that fills its window, mounted at `size` and painted, over a graph
+/// wider than any of the sizes used here.
 fn filling(size: (u32, u32)) -> (RinchApp, View) {
     let out: Rc<RefCell<Option<View>>> = Rc::new(RefCell::new(None));
     let out_in = out.clone();
@@ -514,27 +514,50 @@ fn filling(size: (u32, u32)) -> (RinchApp, View) {
         )
     });
     app.mount_component(size.0 as f32, size.1 as f32);
+    app.build_pixels(1.0, size, false);
     let view = out.borrow_mut().take().expect("mounted");
     (app, view)
 }
 
-/// A window can be given another size than the one it was mounted at before
-/// its first frame: `fit_on_mount` fits the one it gets, and a resize after
-/// that frame leaves the view alone (#4011).
+/// `fit_on_mount` follows the canvas's size, after the first frame too (a
+/// window gets its real size late), until the view or the graph is touched
+/// (#4011).
 #[test]
-fn fit_on_mount_fits_the_size_the_first_frame_has() {
+fn fit_on_mount_follows_the_canvas_until_something_is_touched() {
     let at = |view: View| rinch_core::untracked(|| view.viewport());
-    let (mut granted, view) = filling((400, 300));
-    granted.build_pixels(1.0, (400, 300), false);
-    let want = at(view);
+    let resize = |app: &mut RinchApp, size: (u32, u32)| {
+        app.resize_layout(size.0, size.1);
+        app.build_pixels(1.0, size, false);
+    };
+    let touches: [fn(View); 4] = [
+        |v| {
+            v.edit(|tx| tx.add_node(Point::new(4000.0, 0.0), "c", []))
+                .unwrap();
+        },
+        |v| v.set_viewport(Viewport::default()),
+        |v| v.zoom_by(1.1),
+        |v| v.fit_view(),
+    ];
+    for touch in touches {
+        let (mut app, view) = filling((800, 600));
+        let first = at(view);
+        for size in [(400, 300), (796, 873), (800, 600)] {
+            resize(&mut app, size);
+            let (_direct, mounted_there) = filling(size);
+            assert_eq!(at(view), at(mounted_there), "resized to {size:?}");
+        }
+        assert_eq!(at(view), first);
 
-    let (mut app, view) = filling((800, 600));
-    assert_ne!(at(view), want, "the two sizes fit differently");
-    app.resize_layout(400, 300);
-    assert_eq!(at(view), want, "resized before the first frame");
+        touch(view);
+        let touched = at(view);
+        app.resolve_and_repaint(800.0, 600.0);
+        resize(&mut app, (400, 300));
+        assert_eq!(at(view), touched, "a touched view stays");
+    }
 
-    app.build_pixels(1.0, (400, 300), false);
-    app.resize_layout(800, 600);
-    app.resolve_and_repaint(800.0, 600.0);
-    assert_eq!(at(view), want, "a later resize does not refit");
+    // The nodes' own sizes are in the mount's fit.
+    let (_app, view) = filling((800, 600));
+    let fitted = at(view);
+    view.fit_view();
+    assert_eq!(at(view), fitted);
 }

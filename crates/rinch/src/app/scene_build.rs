@@ -191,7 +191,6 @@ impl RinchApp {
         {
             self.has_previous_frame = false;
         }
-        self.note_frame();
         true
     }
 
@@ -430,7 +429,6 @@ impl RinchApp {
         // it, and damage cut there leaves the last column or row stale.
         let surface = self.frame_pixel_size(scale, size);
         let kind = self.gpu_frame_kind(scale, size, surface, target);
-        self.note_frame();
         let change = self.split.change.take();
         self.split.last_kind = Some(kind.clone());
         (kind.frame(self.painter.scene()), change)

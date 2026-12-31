@@ -3842,15 +3842,6 @@ patch lines they used to copy. On a Vello bump, rebase the commits onto the new
 tag (or go back to crates.io if upstream behaves the same), move the pinned rev,
 and rerun the pins.
 
-### Waiting for a frame (#4011)
-
-A mount publishes its first layout's bounds at the size the window asked for, before the window has its real one. Code
-that acts once on a size waits for a frame with `rinch_core::frame_notify::on_next_frame` (hidden API): a `RinchApp`
-reports its frames (`build_pixels`, `build_scene`, `build_gpu_frame`; the harness for child windows, which it does not
-paint), the web reports none and the call answers `false`. The graph canvas's `fit_on_mount` stays open that way. A
-`scroll_into_view` or `scroll_to_fraction` asked for while mounting is held over the mount's settle passes, so the first
-frame applies it.
-
 ### Bounds signals on the web (#1781)
 
 `NodeHandle::bounds_signal()` registers in `rinch_core::reactive::bounds`
@@ -3898,7 +3889,12 @@ from a measurement (a dropdown kept inside the viewport, the #529 spacer) is
 never painted at its old geometry. The cost is a layout per pass, only in a
 frame where a subscriber wrote. `mount_component`'s own layout is published
 the same way when anything is registered (#4009): it leaves nothing dirty, so
-in an idle app no later frame would. Pins:
+in an idle app no later frame would. Those passes apply no
+`scroll_into_view` / `scroll_to_fraction` (`hold_scroll_requests`, #4011): a
+request made while mounting waits in the queue for the first frame, by when the
+window may have another size than it asked for. The size at mount is a guess, so
+a reader must not act on it once and for all: the graph canvas's `fit_on_mount`
+follows the size until the view or the graph is touched. Pins:
 `rinch/src/app/tests/dropdown_viewport_1764_tests.rs`,
 `app/tests/inline_menu_spacer_529_tests.rs`.
 
