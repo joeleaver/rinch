@@ -93,9 +93,10 @@ pub(super) struct LineUnit {
     /// is `Extra- ` / `ordinary`, under `hyphens: none` too; not when the
     /// space is another element's, `Extra&shy;<b> </b>ordinary`).
     pub(super) keeps_hyphen: bool,
-    /// An edge box of an empty element after the content before it, which no
-    /// element started since then is around (#3983): a line that ends there
-    /// ends after it, and it is not measured against the line's room.
+    /// An edge box of an empty element after a break opportunity, which no
+    /// element started since then is around (#3983, [`keep_staying`]): a line
+    /// that ends there ends after it, and it is not measured against the
+    /// line's room.
     pub(super) stays: bool,
 }
 
@@ -470,6 +471,34 @@ pub(super) fn ending_hyphen(units: &[LineUnit], end: usize) -> f32 {
         return 0.0;
     }
     u.hyphen
+}
+
+/// Take [`LineUnit::stays`] from the edge boxes that no break opportunity is
+/// before: they are measured with the word they follow, and go with it
+/// (Chrome 159: `cr word<b></b> next` with a padded `<b>` that does not fit
+/// after `word` takes both to the next line). The end of the paragraph is an
+/// opportunity: with nothing after the `<b>` both stay.
+pub(super) fn keep_staying(units: &mut [LineUnit], breaks: &TextBreaks<'_>, pre_seams: bool) {
+    let mut from = 0;
+    while let Some(n) = units[from..].iter().position(|u| u.stays) {
+        let start = from + n;
+        let end = start + units[start..].iter().take_while(|u| u.stays).count();
+        let before = units[..start]
+            .iter()
+            .rfind(|u| u.edge == 0 && !u.out_of_flow);
+        let after = units[end..].iter().find(|u| u.edge == 0);
+        let opportunity = before.is_some_and(|p| match after {
+            _ if p.newline => false,
+            _ if p.hangs => true,
+            None => p.wrap_after,
+            Some(n) if n.newline => p.inline_box || (p.breaks_before_glue && p.wrap_after),
+            Some(_) => edge_break_allowed(units, breaks, end, false, true, pre_seams),
+        });
+        if !opportunity {
+            units[start..end].iter_mut().for_each(|u| u.stays = false);
+        }
+        from = end;
+    }
 }
 
 /// Whether a line's content — its units less the spaces that hang at its

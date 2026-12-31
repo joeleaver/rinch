@@ -192,6 +192,12 @@ const WRAPPED: Lines = &[
     // does not fit; one in an element that holds what follows does not (#3983).
     (Ltr, "abcdefabcdef <A></A>next", "abcdefabcdef[AA]|next"),
     (Ltr, "abcdefabcdef <b><A></A>next</b>", "abcdefabcdef|[AA]next"),
+    // Straight after a word it goes with the word, but at the paragraph's end;
+    // one that holds a line break is not empty.
+    (Ltr, "abcdef abcdef<A></A> next", "abcdef|abcdef[AA]|next"),
+    (Ltr, "abcdef abcdefgh<A></A>", "abcdef_abcdefgh[AA]"),
+    (Ltr, "abcdef abcdefabcdef<A><br></A>next", "abcdef|abcdefabcdef[AA]|next"),
+    (Ltr, "<A>abcdef <b></b></A>next next", "[AabcdefA]|next_next"),
 ];
 
 /// The same, `white-space: pre-wrap`.

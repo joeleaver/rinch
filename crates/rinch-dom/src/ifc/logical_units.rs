@@ -138,6 +138,9 @@ pub(super) fn logical_units(
                 edge: match edge_box_owner(b.id) {
                     Some((_, false)) => EDGE_START,
                     Some((_, true)) => EDGE_END,
+                    // An empty element's place is no content: the end
+                    // edges after it still belong with what is before it.
+                    None if b.id == EMPTY_INLINE_BOX => EDGE_END,
                     None => 0,
                 },
                 wrap_after: seam.is_none_or(|s| s.wraps),
@@ -154,7 +157,7 @@ pub(super) fn logical_units(
                 inert_soft_hyphen: false,
                 style: 0,
                 keeps_hyphen: false,
-                stays: unhung.trailing_edges.binary_search(&i).is_ok(),
+                stays: in_ranges(&unhung.trailing_edges, i),
             },
         ));
     }
@@ -171,17 +174,11 @@ pub(super) fn logical_units(
             && (p.hyphen > 0.0 || p.keeps_hyphen)
             && p.style == u.style;
     }
-    // From the box that ends them back to the first start edge: an end edge
-    // before that is the content's own.
-    let mut stays = false;
-    for u in units.iter_mut().rev() {
-        stays = u.edge != 0 && (stays || u.stays);
-        u.stays = stays;
-    }
+    // An end edge before the first start edge is the content's own.
     let mut started = false;
     for u in &mut units {
-        started = u.edge == EDGE_START || (started && u.edge != 0);
-        u.stays &= started;
+        started = u.stays && (started || u.edge == EDGE_START);
+        u.stays = started;
     }
     units
 }

@@ -25,7 +25,7 @@ pub(crate) struct InlineEdgeList {
     /// How many atomic inlines were pushed.
     pub(super) atomics: usize,
     /// See [`IfcText::trailing_edges`].
-    trailing: Vec<usize>,
+    trailing: Vec<std::ops::Range<usize>>,
 }
 
 impl InlineEdgeList {
@@ -58,7 +58,11 @@ impl InlineEdgeList {
             self.least = self.depth;
             // Every element started since the content has ended.
             if self.boxes > self.boxes_at_content {
-                self.trailing.push(self.boxes - 1);
+                let from = self.boxes_at_content;
+                match self.trailing.last_mut() {
+                    Some(last) if last.start == from => last.end = self.boxes,
+                    _ => self.trailing.push(from..self.boxes),
+                }
             }
         }
     }
@@ -111,13 +115,13 @@ impl IfcText<'_> {
         self.edges.open > 0
     }
 
-    /// The inline boxes (by number, ascending) that end a stretch of empty
-    /// elements which stays with the content before it at a soft wrap (#3983):
-    /// no element that started since that content is still open there. Chrome
+    /// The inline boxes (by number, ascending), after some content's, up to
+    /// the last at which no element that started since that content is open:
+    /// the empty elements among them stay with it at a soft wrap (#3983). Chrome
     /// 159 keeps the padded `<i></i>` of `two <i></i>next` on the line of
     /// `two`, though it overflow it, and takes that of `two <a><i></i>next</a>`
     /// to the next line with the `<a>` it is in.
-    pub(crate) fn trailing_edges(&mut self) -> Vec<usize> {
+    pub(crate) fn trailing_edges(&mut self) -> Vec<std::ops::Range<usize>> {
         std::mem::take(&mut self.edges.trailing)
     }
 

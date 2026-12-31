@@ -429,7 +429,8 @@ Likewise an IFC's measure is `InlineLayout::measured_width`, not
     **An empty element after a break opportunity stays before it** (#3983), hanging past the
     line's end if it does not fit: the padded `<i></i>` of `two <i></i>next` ends the line of
     `two`. One in an element that started after that content goes with it to the next line
-    (`two <a><i></i>next</a>`). `IfcText::trailing_edges` finds the boxes, `LineUnit::stays`
+    (`two <a><i></i>next</a>`), and one straight after a word is measured with the word, but at
+    the paragraph's end (`keep_staying`). `IfcText::trailing_edges` finds the boxes, `LineUnit::stays`
     marks them for the line breaker (`ifc/css_lines.rs`).
     **In mixed text an edge box stands at its element's physical side, not where a neutral
     would** (#3870): the builder is told which boxes are an element's left and right edge
