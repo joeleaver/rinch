@@ -69,6 +69,11 @@ pub struct NodeTree {
     /// Stylo styles shared between elements whose cascades had the same
     /// inputs (`style_resolution::cascade_sharing`).
     pub(crate) cascade_sharing: crate::style_resolution::CascadeSharingCache,
+    /// Whether no loaded `:has()` that Stylo's bloom filter could reject
+    /// looks among siblings, so that the filter may be used
+    /// (`RinchNode::add_element_unique_hashes`). Refreshed after every
+    /// stylist flush.
+    pub(crate) has_filter_allowed: bool,
     /// Whether the cascade has met an element in the `dir=auto` state (#2272).
     /// Sticky. Until it has, a text or child-list change looks for no
     /// `dir=auto` ancestor to restyle (`RinchDocument::note_dir_auto_content`).

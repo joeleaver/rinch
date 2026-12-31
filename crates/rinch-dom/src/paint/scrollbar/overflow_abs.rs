@@ -83,7 +83,7 @@ impl OverflowAbsState {
         self.live.clear();
         let body_scrolls = tree.get(tree.body_id).is_some_and(|body| {
             let (clip_x, clip_y) = body.clip_axes();
-            (clip_x || clip_y) && crate::out_of_flow::is_scroll_container(body)
+            (clip_x || clip_y) && body.is_scroll_container()
         });
         let mut sorted = true;
         for &(abs_id, kind) in &tree.out_of_flow.overflow_absolutes.listed {
@@ -206,7 +206,7 @@ pub(super) fn place_listed(
         if climbing {
             let (clip_x, clip_y) = n.clip_axes();
             if clip_x || clip_y {
-                if crate::out_of_flow::is_scroll_container(n) {
+                if n.is_scroll_container() {
                     break id;
                 }
                 return Placed::Nowhere;

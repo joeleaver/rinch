@@ -512,6 +512,51 @@ went stale on class toggles, insertions and removals. Now:
     `perf_has_position_scenarios.rs`. The twin's stylesheet carries `:has()`
     and `@scope` rules (`--r41`…`--r54`, the position forms among them), so
     the random oracle covers them.
+  - *`:has()` across edits* (#4002). An edit changes which way a search
+    goes, so the way back from a change to its anchor must be kept for both
+    the old and the new surroundings. What rinch does beside Stylo's hooks:
+    - *Siblings that become or stop being neighbours* (an element between
+      them leaves or arrives): `relative_adjacency.rs` runs every dependency
+      of the later one behind a `+`. Stylo's own hook takes only a `:has()`
+      that is one compound behind a `+`, so `:has(+ .b ~ .c)`, `:has(+ .b .c)`
+      and `:has(+ :last-child)` were missed.
+    - *Search flags pass on.* An inserted element takes its previous
+      sibling's, and the one after a removed element does too
+      (`search_goes_on`). A sibling flag passes on as sibling **and**
+      ancestor when some `:has()` looks below (`search_past`): the anchor
+      itself only has the sibling one.
+    - *Changes wait for no edit.* An edit first runs the class, id, attribute
+      and state changes still waiting in snapshots, in the tree they were made
+      in (`relative_pending.rs`, called at the top of every insertion verb and
+      from `note_relative_removal`). Each is run once, so N changes and M
+      edits cost N runs, unless an element changes again after an edit.
+    - *An anchor moved within its parent* keeps its style (#914), so one that
+      reads its siblings is marked by `note_relative_insertion`.
+    - *A subtree whose top matches what is inside it too* (`.b.c` around a
+      `.b.c`, for `:has(.b .c)`), or a part of it (`.c` around a `.b.c`, for
+      `:has(.b.c)`): Stylo folds the two and judges by the top alone.
+      `relative_without_shortcuts` runs those inside for themselves, but for
+      an argument that is one class, id, type or attribute name, and
+      the top itself when the argument has a sibling chain (`+ .b ~ .c`), which
+      `can_be_ignored` would leave to the sibling before it.
+    - *An `of S` index a class change moves* (`:has(+ :nth-child(2 of .b))`)
+      tells the anchors from `process_snapshots`, as a swap does.
+    - *Hidden elements a rule reaches from the anchor* (`body:has(.a) .b`):
+      Stylo enters no `display: none` subtree; `restyle_hidden_reached_from`
+      restyles each whole.
+    - *The `:has()` bloom filter flags what it covers.* A `:has()` it rejects
+      is not searched for and would leave no search flags, so
+      `add_element_unique_hashes`, called on every element the filter is built
+      from, sets them. While some `:has()` looks among siblings (`~ .b`,
+      `+ .b .c`) there is no filter (`NodeTree::has_filter_allowed`): theirs is
+      the parent's, which may be built already with other flags.
+    - *`:empty` on an element never matched against it* still tells the
+      anchors (`note_unread_empty_flipped`).
+    - A gap is left inside Stylo's `relative_selector.rs`, for the fork to fix.
+      `:has(~ .b .c)`: `invalidate_upwards` *returns* from
+      the whole climb (`AncestorEarlierSibling`) at the first sibling no
+      search visited, so a `.c` below an element with such a sibling before
+      it does not reach the anchor.
 - **Stylesheet changes use Stylo's stylesheet invalidation** (#884,
   `style_resolution/sheets.rs`). `load_css`, `set_theme_css` and a `<style>`
   element's sheet coming, going or changing text record the sheet on the
@@ -647,7 +692,8 @@ went stale on class toggles, insertions and removals. Now:
   (`keeps_style_across_move`). Nor does a move drop the node's **own** IFC
   layout, only the one it was a member of (`invalidate_ifc_left_by`): a
   typography change its new position brings arrives through the cascade's
-  text-input comparison like any other. A move to **another** parent still
+  text-input comparison like any other. A moved `:has()` anchor that
+  reads its siblings is marked too (#4002). A move to **another** parent still
   re-cascades the subtree. Before, every moved row was re-cascaded and
   re-shaped — twice per row on a reversed list.
 - **The cascade propagates, it does not blanket.** `resolve_styles_recursive`

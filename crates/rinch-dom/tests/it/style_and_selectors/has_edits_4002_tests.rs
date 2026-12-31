@@ -1,0 +1,306 @@
+//! `:has()` after the tree is edited (#4002): one case per way an edit left
+//! an anchor with a style it had lost, or without one it had gained. Each
+//! ends with the color of `#x` checked against a document built fresh from
+//! the same end state.
+
+use rinch_core::dom::{DomContent, DomTree, NodeId};
+use rinch_dom::RinchDocument;
+
+const RED: (u8, u8, u8) = (255, 0, 0);
+const BLACK: (u8, u8, u8) = (0, 0, 0);
+
+fn color(doc: &mut RinchDocument) -> (u8, u8, u8) {
+    doc.resolve_layout(800.0, 600.0);
+    let x = by_id(doc, "x");
+    let c = doc.tree.get(x.0).unwrap().computed_style.color.unwrap();
+    let c = c.to_rgba8();
+    (c.r, c.g, c.b)
+}
+
+fn by_id(doc: &RinchDocument, id: &str) -> NodeId {
+    doc.query_selector(&format!("#{id}")).expect(id)
+}
+
+fn doc(rules: &str, html: &str) -> RinchDocument {
+    let mut doc = RinchDocument::new();
+    doc.load_css(&format!("div, p, i {{ color: black }} {rules}"));
+    let body = doc.body();
+    doc.set_inner_html(body, html);
+    doc.resolve_layout(800.0, 600.0);
+    doc
+}
+
+/// `rules` over `html`; `edits` in one frame lead to `end`, where
+/// `#x` has the color `want`.
+fn check(rules: &str, html: &str, edits: fn(&mut RinchDocument), end: &str, want: (u8, u8, u8)) {
+    let mut edited = doc(rules, html);
+    let before = color(&mut edited);
+    assert_ne!(before, want, "{rules} over {html}: the edits change it");
+    edits(&mut edited);
+    assert_eq!(color(&mut doc(rules, end)), want, "{rules}: fresh");
+    assert_eq!(color(&mut edited), want, "{rules}: edited");
+}
+
+fn remove(doc: &mut RinchDocument, id: &str) {
+    let n = by_id(doc, id);
+    doc.remove_node(n);
+}
+
+fn element(doc: &mut RinchDocument, class: &str) -> NodeId {
+    let e = doc.create_element("p");
+    doc.set_attribute(e, "class", class);
+    e
+}
+
+/// Two siblings become neighbours when the one between them leaves, and the
+/// `:has()` behind a `+` goes on past the second: along its siblings, below
+/// it, or to its position.
+#[test]
+fn neighbours_by_a_removal() {
+    for (rule, end) in [
+        (
+            ".a:has(+ .b ~ .c) { color: red }",
+            r#"<p class="a" id="x"></p><div class="b"><i class="c"></i></div><p class="c"></p>"#,
+        ),
+        (
+            ".a:has(+ .b .c) { color: red }",
+            r#"<p class="a" id="x"></p><div class="b"><i class="c"></i></div><p class="c"></p>"#,
+        ),
+        (
+            ".a:has(+ :last-child) { color: red }",
+            r#"<p class="a" id="x"></p><div class="b"></div>"#,
+        ),
+    ] {
+        let start = end.replacen("</p>", r#"</p><p id="gone"></p>"#, 1);
+        check(rule, &start, |d| remove(d, "gone"), end, RED);
+    }
+}
+
+/// Both elements between two siblings leave in one frame. The search had
+/// stopped at the first, so the second carried no trace of it.
+#[test]
+fn neighbours_by_two_removals_in_a_frame() {
+    check(
+        ".a:has(+ .b) { color: red }",
+        r#"<p class="a" id="x"></p><p id="one"></p><p id="two"></p><p class="b"></p>"#,
+        |d| {
+            remove(d, "one");
+            remove(d, "two");
+        },
+        r#"<p class="a" id="x"></p><p class="b"></p>"#,
+        RED,
+    );
+}
+
+/// The anchor itself moves among its siblings, which keeps its style (#914),
+/// to where its `:has()` matches. Where it was, nothing matched, so no flag
+/// on the parent says a sibling selector reads the list.
+#[test]
+fn an_anchor_moved_within_its_parent() {
+    for rule in [
+        ".a:has(~ .b) { color: red }",
+        ".a:has(+ .b .c) { color: red }",
+    ] {
+        check(
+            rule,
+            r#"<div class="b" id="b"><i class="c"></i></div><p class="a" id="x"></p>"#,
+            |d| {
+                let (body, b, x) = (d.body(), by_id(d, "b"), by_id(d, "x"));
+                d.insert_before(body, x, b);
+            },
+            r#"<p class="a" id="x"></p><div class="b"><i class="c"></i></div>"#,
+            RED,
+        );
+    }
+}
+
+/// Two `:has()` on one element: the second used to be ruled out by a filter,
+/// without the search that leaves the way back to the anchor.
+#[test]
+fn a_second_has_on_the_same_element() {
+    check(
+        ".a:has(.b) { margin: 1px } .a:has(.c) { color: red }",
+        r#"<div class="a" id="x"><i class="b"></i><div id="in"></div></div>"#,
+        |d| {
+            let (at, c) = (by_id(d, "in"), element(d, "c"));
+            d.append_child(at, c);
+        },
+        r#"<div class="a" id="x"><i class="b"></i><div id="in"><p class="c"></p></div></div>"#,
+        RED,
+    );
+}
+
+/// An element arrives with a child and loses it in the same frame, before
+/// anything matched `:empty` against it.
+#[test]
+fn an_element_emptied_in_the_frame_it_arrived() {
+    check(
+        ".a:has(+ :empty) { color: red }",
+        r#"<p class="a" id="x"></p>"#,
+        |d| {
+            let (body, e, c) = (d.body(), element(d, ""), element(d, ""));
+            d.append_child(e, c);
+            d.append_child(body, e);
+            d.remove_child(e, c);
+        },
+        r#"<p class="a" id="x"></p><p></p>"#,
+        RED,
+    );
+}
+
+/// An element is put into one that itself arrived after the anchor: the
+/// search below the anchor's siblings goes through it.
+#[test]
+fn an_element_put_into_a_new_sibling() {
+    for rule in [
+        ".a:has(+ .b .c) { color: red }",
+        ".a:has(~ .b > .c) { color: red }",
+    ] {
+        check(
+            rule,
+            r#"<p class="a" id="x"></p>"#,
+            |d| {
+                let (body, b) = (d.body(), element(d, "b"));
+                d.append_child(body, b);
+                d.resolve_layout(800.0, 600.0);
+                let c = element(d, "c");
+                d.append_child(b, c);
+            },
+            r#"<p class="a" id="x"></p><div class="b"><p class="c"></p></div>"#,
+            RED,
+        );
+    }
+}
+
+/// A subtree whose top matches the same compound as an element in it: the
+/// one in it completes the anchor before the top.
+#[test]
+fn a_subtree_whose_top_matches_what_is_inside() {
+    for rule in [
+        ".a:has(+ .b .c) { color: red }",
+        ".a:has(~ .b .c) { color: red }",
+    ] {
+        check(
+            rule,
+            r#"<p class="a" id="x"></p>"#,
+            |d| {
+                let (body, b, c) = (d.body(), element(d, "b c"), element(d, "c"));
+                d.append_child(b, c);
+                d.append_child(body, b);
+            },
+            r#"<p class="a" id="x"></p><div class="b c"><p class="c"></p></div>"#,
+            RED,
+        );
+    }
+}
+
+/// The same with the top a `.b` too, around an element that needs one above
+/// it: only the one inside completes the anchor.
+#[test]
+fn a_subtree_whose_top_is_all_of_what_is_inside() {
+    for rule in [
+        ".a:has(.b .c) { color: red }",
+        ".a:has(.b > .c) { color: red }",
+    ] {
+        check(
+            rule,
+            r#"<div class="a" id="x"><div class="b"></div></div>"#,
+            |d| {
+                let (x, top, inner) = (by_id(d, "x"), element(d, "b c"), element(d, "b c"));
+                d.append_child(top, inner);
+                d.append_child(x, top);
+            },
+            r#"<div class="a" id="x"><div class="b"></div><div class="b c"><div class="b c"></div></div></div>"#,
+            RED,
+        );
+    }
+}
+
+/// The same with an argument of one compound that the top matches only in
+/// part, for a subtree that arrives and for one that leaves.
+#[test]
+fn a_subtree_whose_top_matches_a_part() {
+    for (rule, outer, inner) in [
+        (".a:has(.b:empty) { color: red }", "b", "b"),
+        (".a:has(.b.c) { color: red }", "c", "b c"),
+        (".a:has(p:not(.c)) { color: red }", "c", "b"),
+    ] {
+        let grow = |d: &mut RinchDocument| {
+            let (x, top, below) = (by_id(d, "x"), element(d, outer), element(d, inner));
+            d.append_child(top, below);
+            d.append_child(x, top);
+            top
+        };
+        // Beside another element: Stylo judges the top of an only child by
+        // nothing, and restyles the anchor.
+        let anchor = r#"<div class="a" id="x"><i></i></div>"#;
+        let mut edited = doc(rule, anchor);
+        assert_eq!(color(&mut edited), BLACK, "{rule}: before");
+        let top = grow(&mut edited);
+        assert_eq!(color(&mut edited), RED, "{rule}: inserted");
+        edited.remove_node(top);
+        assert_eq!(color(&mut edited), BLACK, "{rule}: removed");
+    }
+}
+
+/// A class changes and the tree is edited in one frame: the change is run
+/// where the element was, not where the edit left it.
+#[test]
+fn a_class_change_then_an_edit() {
+    check(
+        ".a:has(+ .b) { color: red }",
+        r#"<p class="a" id="x"></p><p class="b" id="b"></p>"#,
+        |d| {
+            let (body, b, e) = (d.body(), by_id(d, "b"), element(d, ""));
+            d.set_attribute(b, "class", "");
+            d.insert_before(body, e, b);
+        },
+        r#"<p class="a" id="x"></p><p></p><p></p>"#,
+        BLACK,
+    );
+    // Taken off and put back around the edit: the element's snapshot, from
+    // the start of the frame, reads as no change.
+    check(
+        ".a:has(+ .b) { color: red }",
+        r#"<p class="a" id="x"></p><p id="gone"></p><p class="b" id="b"></p>"#,
+        |d| {
+            let b = by_id(d, "b");
+            d.set_attribute(b, "class", "");
+            remove(d, "gone");
+            d.set_attribute(b, "class", "b");
+        },
+        r#"<p class="a" id="x"></p><p class="b"></p>"#,
+        RED,
+    );
+}
+
+/// What the rule styles is under a `display: none` element below the anchor.
+#[test]
+fn a_hidden_descendant_of_the_anchor() {
+    check(
+        "body:has(> .a:last-child) .b { color: red }",
+        r#"<div style="display:none"><p class="b" id="x"></p></div><p class="a"></p>"#,
+        |d| {
+            let (body, e) = (d.body(), element(d, ""));
+            d.append_child(body, e);
+        },
+        r#"<div style="display:none"><p class="b" id="x"></p></div><p class="a"></p><p></p>"#,
+        BLACK,
+    );
+}
+
+/// No `:has()`, the same fault: a row moved last in its list in the frame it
+/// arrived, under a selector that counts from the end. The sweep over the
+/// list stopped at a row the arrival had already swept, before the moved one.
+#[test]
+fn a_row_moved_last_in_the_frame_it_arrived() {
+    let mut d = doc(
+        ".b:nth-last-child(2) { color: red }",
+        "<p></p><p id=\"last\"></p>",
+    );
+    let (body, last, x) = (d.body(), by_id(&d, "last"), element(&mut d, "b"));
+    d.set_attribute(x, "id", "x");
+    d.insert_before(body, x, last);
+    d.append_child(body, x);
+    assert_eq!(color(&mut d), BLACK, "it is the last child");
+}

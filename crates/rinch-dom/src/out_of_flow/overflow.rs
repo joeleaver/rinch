@@ -151,7 +151,7 @@ pub(crate) fn overflow_scroller(
         let node = tree.get(id)?;
         let (clip_x, clip_y) = node.clip_axes();
         if clip_x || clip_y {
-            return is_scroll_container(node).then_some(id);
+            return node.is_scroll_container().then_some(id);
         }
         up = match node.box_position() {
             PositionValue::Fixed => return None,
@@ -162,7 +162,7 @@ pub(crate) fn overflow_scroller(
     // The initial containing block: the page's scroll.
     let body_scrolls = tree.get(tree.body_id).is_some_and(|body| {
         let (clip_x, clip_y) = body.clip_axes();
-        (clip_x || clip_y) && is_scroll_container(body)
+        (clip_x || clip_y) && body.is_scroll_container()
     });
     if body_scrolls && is_box_ancestor(tree, tree.body_id, node_id) {
         Some(tree.body_id)
@@ -187,12 +187,4 @@ fn overflow_continues_at(
         Some(OutOfFlowKind::AncestorAbsolute(cb)) => Some(Some(chain_end(tree, cb)?)),
         None => Some(Some(layout_parent(tree, node_id)?)),
     }
-}
-
-/// `overflow` `hidden`, `scroll` or `auto` on either axis — a scroll
-/// container, asked of a box [`Node::clip_axes`] says clips.
-pub(crate) fn is_scroll_container(node: &Node) -> bool {
-    use crate::computed_style::OverflowValue as O;
-    let scrolls = |v: O| matches!(v, O::Hidden | O::Scroll | O::Auto);
-    scrolls(node.computed_style.overflow_x) || scrolls(node.computed_style.overflow_y)
 }

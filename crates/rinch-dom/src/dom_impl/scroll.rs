@@ -344,7 +344,7 @@ impl RinchDocument {
             right: f64::from(cs.padding_right.to_px()),
             bottom: f64::from(cs.padding_bottom.to_px()),
             left: f64::from(cs.padding_left.to_px()),
-            scroll_container: crate::out_of_flow::is_scroll_container(n),
+            scroll_container: n.is_scroll_container(),
             rtl: cs.direction_rtl,
         })
     }

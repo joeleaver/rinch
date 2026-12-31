@@ -147,7 +147,7 @@ pub fn scroll_extents(tree: &NodeTree, node_id: RawNodeId) -> (f64, f64) {
     if node.scrolls_x() || node.scrolls_y() {
         return content_extents(tree, node_id);
     }
-    if !crate::out_of_flow::is_scroll_container(node) {
+    if !node.is_scroll_container() {
         return walked_extents(tree, node_id, node, PaddingAdded::StartOnly);
     }
     tree.out_of_flow

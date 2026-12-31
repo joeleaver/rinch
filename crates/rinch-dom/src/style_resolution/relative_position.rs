@@ -254,6 +254,46 @@ impl RinchDocument {
         self.take_relative_anchors();
     }
 
+    /// The elements `changed` have a new class, id, attribute or state, which
+    /// can move the `of S` index a `:has()` reads of a sibling
+    /// (`:has(+ :nth-child(2 of .b))`), as a same-name swap does. Any such
+    /// change counts: Stylo keeps no record of what an `S` inside a `:has()`
+    /// names (`relevant_to_nth_of_dependencies`).
+    pub(super) fn note_relative_of_s_changes(&mut self, changed: &[RawNodeId]) {
+        if !self.any_relative_map(|map| !map.ts_state_to_selector.is_empty()) {
+            return;
+        }
+        // Per parent the first and the last index changed: between them they
+        // reach every child after one change or before another.
+        let mut spans: Vec<(RawNodeId, usize, usize)> = Vec::new();
+        for &id in changed {
+            let Some(parent) = self.tree.nodes.get(id).and_then(|n| n.parent) else {
+                continue;
+            };
+            if !self.tree.nodes[parent]
+                .selector_flags
+                .borrow()
+                .contains(ElementSelectorFlags::HAS_SLOW_SELECTOR_NTH_OF)
+            {
+                continue;
+            }
+            let at = self.child_index(parent, id);
+            match spans.iter_mut().find(|(p, ..)| *p == parent) {
+                Some((_, first, last)) => {
+                    *first = at.min(*first);
+                    *last = at.max(*last);
+                }
+                None => spans.push((parent, at, at)),
+            }
+        }
+        for (parent, first, last) in spans {
+            self.note_relative_child_list_changed(parent, ChildListChange::SameNameSwap(first));
+            if last != first {
+                self.note_relative_child_list_changed(parent, ChildListChange::SameNameSwap(last));
+            }
+        }
+    }
+
     /// The children of `parent` whose position, as `reads` reads it, a change
     /// between `children[..before_end]` and `children[after_start..]` moved,
     /// each with the states to look its dependencies up by. Only children a

@@ -542,3 +542,33 @@ fn a_removed_box_takes_its_write_with_it() {
     assert_eq!(c.doc.scroll_top(scroller), 0.0);
     assert_eq!(c.events(), 0);
 }
+
+/// An element that stops being a scroll container is at 0 and takes no write;
+/// it is back where it was once it scrolls again, held to the range it then
+/// has. No event either way, as in Chrome 159.
+#[test]
+fn a_box_that_is_no_scroller_for_a_while() {
+    for (property, off, on) in [
+        ("display", "inline", "block"),
+        ("display", "contents", "block"),
+        ("overflow", "visible", "auto"),
+    ] {
+        let what = format!("{property}: {off}");
+        let mut c = Case::new("", 14);
+        c.doc.set_scroll_top(c.scroller, 60.0);
+        assert_eq!(c.events(), 1);
+
+        c.doc.set_style(c.scroller, property, off);
+        c.layout();
+        assert_eq!(c.top(), 0.0, "{what}");
+        assert_eq!(c.pixel(150, 270), RED, "{what}: the last of 14 rows");
+        c.doc.set_scroll_top(c.scroller, 30.0);
+        assert_eq!(c.top(), 0.0, "{what}, written");
+        c.layout();
+
+        c.doc.set_style(c.scroller, property, on);
+        c.layout();
+        assert_eq!(c.top(), 60.0, "{what}, then {on}");
+        assert_eq!(c.events(), 0, "{what}");
+    }
+}

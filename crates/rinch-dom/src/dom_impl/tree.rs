@@ -36,6 +36,7 @@ impl DomTree for RinchDocument {
         }
         // Anything this can move invalidates the hit tester's memo.
         self.tree.hit_cache.invalidate();
+        self.note_relative_pending();
         let p = parent.0;
         let c = child.0;
         // Invalidate the IFC the child was a member of — not its own (#914).
@@ -178,6 +179,7 @@ impl DomTree for RinchDocument {
         }
         // Anything this can move invalidates the hit tester's memo.
         self.tree.hit_cache.invalidate();
+        self.note_relative_pending();
         // Invalidate the IFC the child was a member of — not its own (#914).
         self.invalidate_ifc_left_by(c);
         self.clear_ifc_root_recursive(c);
@@ -267,6 +269,7 @@ impl DomTree for RinchDocument {
         }
         // Anything this can move invalidates the hit tester's memo.
         self.tree.hit_cache.invalidate();
+        self.note_relative_pending();
         // Replacing a node with itself is a no-op the browser accepts (the DOM
         // spec re-inserts `node` before its own next sibling), and the same must
         // hold here. Without this guard the "detach `new` from its old parent"
@@ -550,6 +553,7 @@ impl DomTree for RinchDocument {
         }
         // Anything this can move invalidates the hit tester's memo.
         self.tree.hit_cache.invalidate();
+        self.note_relative_pending();
         // Invalidate the IFC the child was a member of — not its own (#914).
         self.invalidate_ifc_left_by(c);
         self.clear_ifc_root_recursive(c);

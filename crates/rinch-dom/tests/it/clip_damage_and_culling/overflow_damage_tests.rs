@@ -220,24 +220,11 @@ fn a_fade_damages_only_what_the_box_draws() {
     assert!(UNBOUNDED.width() > W as f64);
 }
 
-/// A scroll offset stands as written on a box that does not clip, and moves
-/// its text and its children where they are drawn, past it.
+/// A scrolled box that no longer clips is at 0 again: its text and its
+/// children are drawn where they were laid out, past it.
 #[test]
-fn what_a_scroll_offset_moves_past_a_box_is_repainted() {
+fn what_a_box_that_stops_scrolling_moves_back_is_repainted() {
     for (what, inner) in [("a child", TALL), ("text", "one two three four")] {
-        for overflow in ["visible", "clip visible"] {
-            let html = |top: &str| {
-                format!(
-                    "<div style='height: {top}'></div>\
-                     <div id='p' style='width: 50px; height: 20px; overflow: {overflow}'>{inner}</div>"
-                )
-            };
-            repaints(
-                &format!("scrolling {what}, overflow {overflow}"),
-                &html("60px"),
-                |doc, p| doc.set_scroll_top(p, 30.0),
-            );
-        }
         repaints(
             &format!("{what} scrolled, no longer clipped"),
             &format!(

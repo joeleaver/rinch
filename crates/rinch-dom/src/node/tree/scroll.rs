@@ -109,6 +109,9 @@ pub struct ScrollState {
     /// Offsets written while a layout was owed, for the next `resolve_layout`
     /// to hold to their range (`crate::scroll_range`).
     pub(crate) unsettled: Vec<crate::scroll_range::UnsettledScroll>,
+    /// Where the elements that stopped being scroll containers were scrolled
+    /// to, for when they are again (`NodeTree::put_offset_by`).
+    pub(crate) put_by: Vec<(RawNodeId, (f64, f64))>,
     /// The scroll extents read while a layout was owed: a write of one means
     /// the end that layout will find (`crate::scroll_range`).
     pub(crate) stale_extents: std::cell::RefCell<crate::scroll_range::StaleExtents>,
@@ -196,6 +199,7 @@ impl ScrollState {
             snap_owed: false,
             snap_events: Vec::new(),
             unsettled: Vec::new(),
+            put_by: Vec::new(),
             stale_extents: Default::default(),
         }
     }
