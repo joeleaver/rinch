@@ -197,6 +197,24 @@ impl ShellWindow {
         self.click_through
     }
 
+    /// Publish what the system covers of `window`
+    /// ([`safe_area_insets`](crate::window::safe_area_insets)), in the
+    /// document's own pixels.
+    pub(super) fn note_safe_area(&mut self, window: &dyn winit::window::Window) {
+        let insets = window.safe_area();
+        let scale = self.scale_factor();
+        let css = |physical: u32| f64::from(physical) / scale;
+        self.app.publish_window_state(crate::window::WindowFacts {
+            safe_area: Some(crate::window::SafeAreaInsets {
+                top: css(insets.top),
+                right: css(insets.right),
+                bottom: css(insets.bottom),
+                left: css(insets.left),
+            }),
+            ..Default::default()
+        });
+    }
+
     /// Keep the saved normal geometry and the published one current
     /// (#1546). Only for a window that is on screen: a hidden start's sizing
     /// window sits wherever it was created.

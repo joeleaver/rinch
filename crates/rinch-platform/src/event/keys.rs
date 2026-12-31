@@ -16,7 +16,7 @@ impl Modifiers {
     ///
     /// On macOS this is `meta` (Cmd), on all other platforms this is `ctrl`.
     pub fn primary(&self) -> bool {
-        if cfg!(target_os = "macos") {
+        if cfg!(target_vendor = "apple") {
             self.meta
         } else {
             self.ctrl

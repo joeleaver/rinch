@@ -136,8 +136,15 @@ pub(crate) mod android_key_status;
 // The Android touch recogniser. `android_runtime` compiles only for
 // `target_os = "android"`, but the translation from finger to pointer events is
 // pure and is the part that has to be pinned down by tests, so it is compiled
-// for the host test build too.
-#[cfg(any(all(feature = "android", target_os = "android"), test))]
+// for the host test build too. The winit shell takes it on iOS
+// (`rinch_runtime::touch_input`), without the clock that reads Android's event
+// times.
+#[cfg(any(
+    all(feature = "android", target_os = "android"),
+    all(feature = "windowing", target_os = "ios"),
+    test
+))]
+#[cfg_attr(target_os = "ios", allow(dead_code, unused_imports))]
 pub(crate) mod touch_gesture;
 
 pub use devtools_store::DevToolsStore;

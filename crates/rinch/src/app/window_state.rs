@@ -38,6 +38,7 @@ impl RinchApp {
             size: self.window_logical_size,
             physical_size: self.surface_size,
             focused: None,
+            safe_area: None,
         }
     }
 

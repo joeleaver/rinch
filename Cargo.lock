@@ -2645,6 +2645,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "hello-ios"
+version = "0.1.0"
+dependencies = [
+ "rinch",
+]
+
+[[package]]
 name = "hello-rinch-dom"
 version = "0.1.0"
 dependencies = [
@@ -5426,6 +5433,9 @@ dependencies = [
  "arboard",
  "js-sys",
  "log",
+ "objc2",
+ "objc2-foundation",
+ "objc2-ui-kit",
  "rinch-android",
  "wasm-bindgen",
  "wasm-bindgen-futures",
