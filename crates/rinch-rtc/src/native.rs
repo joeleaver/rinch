@@ -197,15 +197,21 @@ pub(crate) fn close_shut_peers() {
 // --------------------------------------------- what the peers' threads call
 
 pub(crate) fn new_peer(id: u64, config: &RtcConfig) -> Result<(), RtcError> {
-    // Dropped by `close`, which the registry entry's end calls on every path.
+    let worker = worker()?;
+    // Before the worker hears of the peer, and dropped by `close`. A peer that
+    // was never made is not closed, so a failure here leaves none.
     #[cfg(feature = "media-core")]
     crate::native_media::peer_made_here(id);
-    worker()?
+    worker
         .send(Cmd::New {
             id,
             config: config.clone(),
         })
-        .map_err(|_| RtcError::Internal("the rinch-rtc worker has stopped".into()))
+        .map_err(|_| {
+            #[cfg(feature = "media-core")]
+            crate::native_media::peer_closed_here(id);
+            RtcError::Internal("the rinch-rtc worker has stopped".into())
+        })
 }
 
 /// Returns the stream id when it is known now: a negotiated channel's
