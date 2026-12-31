@@ -88,8 +88,17 @@ pub(in crate::paint) fn paint_box_shadow(
     // painted outside the border box, and what shows through an element's
     // anti-aliased edge should be the page, not a shadow the element covers.
     // See card K24.
-    let element_box = Rect::new(x, y, x + w, y + h);
-    let hole: BezPath = radii.path(element_box);
+    //
+    // Under a native range Chrome knocks out a box 1px inside the border box,
+    // so the shadow shows in that ring too.
+    let inset = if crate::paint::is_native_range(node) {
+        scale.min(w / 2.0).min(h / 2.0)
+    } else {
+        0.0
+    };
+    let element_box = Rect::new(x + inset, y + inset, x + w - inset, y + h - inset);
+    let hole_radii = spread_radii(radii, -inset);
+    let hole: BezPath = hole_radii.path(element_box);
 
     /// Whether the hole is wholly inside `outer` — the precondition the punch
     /// needs, and not a rounding detail.
@@ -295,7 +304,7 @@ pub(in crate::paint) fn paint_box_shadow(
                 } else {
                     (SQUARE, layer_rect.into_path(0.1))
                 };
-                let fits = hole_fits(element_box, radii, layer_rect, outer_radii);
+                let fits = hole_fits(element_box, hole_radii, layer_rect, outer_radii);
                 shadow_layers.push((layer_color, layer_rect, outer, fits, true));
             }
         } else {
@@ -313,7 +322,7 @@ pub(in crate::paint) fn paint_box_shadow(
             } else {
                 (SQUARE, shadow_rect.into_path(0.1))
             };
-            let fits = hole_fits(element_box, radii, shadow_rect, outer_radii);
+            let fits = hole_fits(element_box, hole_radii, shadow_rect, outer_radii);
             shadow_layers.push((color, shadow_rect, outer, fits, false));
         }
     }

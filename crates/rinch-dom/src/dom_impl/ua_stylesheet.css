@@ -322,6 +322,13 @@ input[type=range i] {
     appearance: auto;
     margin: 2px;
     cursor: default;
+    /* Chrome's, what `accent-color: currentcolor` draws in on a range no
+       author colours. */
+    color: #9d968e;
+}
+
+input[type=range i]:disabled {
+    color: #c5c5c5;
 }
 
 textarea {

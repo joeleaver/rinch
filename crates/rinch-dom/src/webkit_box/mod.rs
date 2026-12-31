@@ -96,7 +96,7 @@ mod rewrite;
 mod tests;
 mod values;
 
-pub(crate) use rewrite::rewrite;
+pub(crate) use rewrite::{light_dark_branch, rewrite};
 pub(crate) use values::{
     VAR_MARKER, is_wide_keyword, parse_length_percentage, parse_stroke_width, split_text_indent,
     stroke_half,

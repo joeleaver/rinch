@@ -78,7 +78,48 @@ pub(super) fn valid_hyphens(v: &str) -> bool {
 }
 
 pub(super) fn valid_accent_color(v: &str) -> bool {
-    v.eq_ignore_ascii_case("auto") || valid_text_color(v)
+    v.eq_ignore_ascii_case("auto")
+        || [false, true]
+            .iter()
+            .all(|&dark| light_dark_branch(v, dark).is_some_and(|v| valid_text_color(&v)))
+}
+
+/// `value` with every `light-dark()` in it replaced by the colour it names
+/// under a `dark` scheme, or a light one. Stylo computes `light-dark()` only
+/// for a declaration it cascades itself, so a colour carried in a custom
+/// property (`accent-color`) is chosen here. `None` where one of them is not
+/// closed or does not name two colours.
+pub(crate) fn light_dark_branch(value: &str, dark: bool) -> Option<Cow<'_, str>> {
+    const OPEN: &str = "light-dark(";
+    let mut value = Cow::Borrowed(value);
+    loop {
+        // ASCII lowercasing keeps every byte where it is.
+        let Some(start) = value.to_ascii_lowercase().find(OPEN) else {
+            return Some(value);
+        };
+        let args = start + OPEN.len();
+        let (mut depth, mut comma, mut end) = (0, None, None);
+        for (i, byte) in value.bytes().enumerate().skip(args) {
+            match byte {
+                b'(' => depth += 1,
+                b')' if depth == 0 => {
+                    end = Some(i);
+                    break;
+                }
+                b')' => depth -= 1,
+                b',' if depth == 0 && comma.replace(i).is_some() => return None,
+                _ => {}
+            }
+        }
+        let (comma, end) = (comma?, end?);
+        let branch = if dark {
+            &value[comma + 1..end]
+        } else {
+            &value[args..comma]
+        };
+        let chosen = format!("{}{}{}", &value[..start], branch.trim(), &value[end + 1..]);
+        value = Cow::Owned(chosen);
+    }
 }
 
 pub(super) fn valid_word_break(v: &str) -> bool {

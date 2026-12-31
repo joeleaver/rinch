@@ -134,7 +134,7 @@ fn paints_nothing_within(
         return false;
     }
     let layout = &node.layout;
-    if layout.width == 0.0 || layout.height == 0.0 {
+    if (layout.width == 0.0 || layout.height == 0.0) && !is_native_range(node) {
         return zero_box_paints_nothing_within(
             tree,
             node_id,

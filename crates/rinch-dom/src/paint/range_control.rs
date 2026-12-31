@@ -9,6 +9,8 @@ use peniko::color::{AlphaColor, Srgb};
 use peniko::kurbo::{Affine, Circle, Rect, RoundedRect, Stroke, Vec2};
 
 use super::painter::{PaintShape, Painter};
+use super::radii::BorderRadii;
+use crate::computed_style::DisplayValue;
 use crate::form_control::range_track::{RANGE_THUMB_SIZE, RangeTrack};
 use crate::form_control::step::{StepRange, is_range_input};
 use crate::node::{LayoutTree, Node, NodeTree};
@@ -152,7 +154,7 @@ fn colors(accent: Option<Color>, dark: bool, disabled: bool, pressed: bool) -> C
 /// author `background` and `border` are then not painted, as in Chrome, and
 /// still take their space; shadows and the outline are, with the author's
 /// `border-radius`.
-pub(super) fn is_native_range(node: &Node) -> bool {
+pub(crate) fn is_native_range(node: &Node) -> bool {
     node.computed_style.control.native && is_range_input(node)
 }
 
@@ -186,18 +188,48 @@ impl Parts {
 
 /// How far a native range's thumb reaches past its border box, in CSS px
 /// `[left, top, right, bottom]`, wherever on the track its value puts it;
-/// `None` when the box holds it. The half pixel the circle stays inside its
+/// `None` when the box holds it, or draws nothing past it: `display: none`,
+/// or an axis the range clips (`overflow: hidden`). The half pixel the circle stays inside its
 /// square covers the box's own snapping to device pixels.
 pub(crate) fn range_outsets(taffy: &LayoutTree, node: &Node) -> Option<[f32; 4]> {
-    if !is_native_range(node) {
+    if !is_native_range(node) || node.computed_style.display == DisplayValue::None {
         return None;
     }
     let content = RangeTrack::laid_out(taffy, node);
     let (w, h) = (f64::from(node.layout.width), f64::from(node.layout.height));
     let [a, b] = [0.0, 1.0].map(|end| Parts::at(&content, end, (w, h), 1.0).thumb);
     let thumb = a.union(b);
-    let past = [-thumb.x0, -thumb.y0, thumb.x1 - w, thumb.y1 - h].map(|side| side.max(0.0) as f32);
+    let (clips_x, clips_y) = node.clip_axes();
+    let on = |clipped: bool, side: f64| if clipped { 0.0 } else { side.max(0.0) as f32 };
+    let past = [
+        on(clips_x, -thumb.x0),
+        on(clips_y, -thumb.y0),
+        on(clips_x, thumb.x1 - w),
+        on(clips_y, thumb.y1 - h),
+    ];
     (past != [0.0; 4]).then_some(past)
+}
+
+/// Whether `(x, y)`, from range `node`'s border box, is on its thumb where
+/// paint draws it, which may be past the box: the hit test's part of what
+/// [`range_outsets`] is for damage. Not the parts a clip of the range's own
+/// takes away. Chrome hits the thumb there.
+pub fn range_thumb_hit(tree: &NodeTree, node: &Node, x: f32, y: f32) -> bool {
+    if !is_native_range(node) {
+        return false;
+    }
+    let (clips_x, clips_y) = node.clip_axes();
+    if clips_x && !(0.0..=node.layout.width).contains(&x)
+        || clips_y && !(0.0..=node.layout.height).contains(&y)
+    {
+        return false;
+    }
+    let Some(range) = StepRange::of(node) else {
+        return false;
+    };
+    let value = range.range_value(node.attributes().get("value"));
+    RangeTrack::of(tree, node).thumb_contains(&range, value, x, y)
+        && super::is_displayed(node, |id| tree.get(id))
 }
 
 /// Grow `ink`, which [`ink_outsets_in`](super::ink_outsets_in) answered for
@@ -234,9 +266,14 @@ impl NativeRange {
         }
         let range = StepRange::of(node)?;
         let style = node.computed_style.control;
+        let dark = style.is_dark(tree.prefers_dark);
         let colors = colors(
-            style.accent,
-            style.is_dark(tree.prefers_dark),
+            if dark {
+                style.accent_dark
+            } else {
+                style.accent
+            },
+            dark,
             crate::node::node_is_disabled_in_tree(tree, node.id),
             node.is_active,
         );
@@ -291,9 +328,23 @@ impl NativeRange {
         }
     }
 
-    /// The thumb: content, under the outline.
-    pub(super) fn paint_thumb(&self, painter: &mut dyn Painter, scale: f64, transform: Affine) {
+    /// The thumb: content, under the outline, inside `clip` when the range
+    /// has one (`overflow: hidden`), as in Chrome.
+    pub(super) fn paint_thumb(
+        &self,
+        painter: &mut dyn Painter,
+        scale: f64,
+        transform: Affine,
+        clip: Option<(Rect, BorderRadii)>,
+    ) {
         let thumb = Circle::new(self.parts.thumb.center(), THUMB_RADIUS * scale);
+        let clipped = clip.is_some();
+        if let Some((rect, radii)) = clip {
+            painter.push_clip(Fill::NonZero, transform, &radii.shape(rect));
+        }
         painter.fill_color(Fill::NonZero, transform, self.colors.accent, &thumb.into());
+        if clipped {
+            painter.pop_layer();
+        }
     }
 }

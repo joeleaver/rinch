@@ -419,8 +419,13 @@ fn own_hit<P: Probe>(
         && check_children
         && node.text_layout.is_some()
         && visible_text_at(tree, node, x - nx, y - ny);
+    // A native range's thumb, past a box that does not hold it: hit where it
+    // is drawn, as in Chrome.
+    let on_thumb = !point_in_bounds
+        && !hidden
+        && rinch_dom::paint::range_thumb_hit(tree, node, x - nx, y - ny);
     if clipped.is_some()
-        || !(point_in_bounds || in_inline_box || on_overflowing_line)
+        || !(point_in_bounds || in_inline_box || on_overflowing_line || on_thumb)
         || (hidden && !visible_text_at(tree, node, x - nx, y - ny))
     {
         return None;

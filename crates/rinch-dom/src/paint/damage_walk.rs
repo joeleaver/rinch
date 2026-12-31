@@ -295,13 +295,16 @@ pub(super) fn compute_damage_impl(
         // (#2948's review). Only for a box with a rect of its own: a box-less
         // node and a split inline name other boxes' rects below.
         // The box and its snapped self (#2368), for both the off-surface test
-        // and the rect added below; both ask only of a box with an area.
-        let own_box = if w > 0.0 && h > 0.0 {
+        // and the rect added below; both ask only of a box with an area, or
+        // one of none with a thumb to draw (a native range).
+        let drawn =
+            w > 0.0 && h > 0.0 || super::range_control::range_outsets(&tree.taffy, node).is_some();
+        let own_box = if drawn {
             pixel_snap::box_reach(ax, ay, w, h)
         } else {
             Rect::ZERO
         };
-        if w > 0.0 && h > 0.0 && !node.is_split_inline() {
+        if drawn && !node.is_split_inline() {
             let m = margin + spread.get();
             let surface = Rect::new(-m, -m, viewport_w + m, viewport_h + m);
             let off = |r: Rect| {
@@ -316,8 +319,7 @@ pub(super) fn compute_damage_impl(
         let clip_now = |id: RawNodeId| clip_chain_bounds(tree, id, scale, false);
         let clip_then = |id: RawNodeId| clip_chain_bounds(tree, id, scale, true);
 
-        if w > 0.0
-            && h > 0.0
+        if drawn
             && add(
                 transform.transform_rect_bbox(ink.grow(own_box)),
                 clip_now(node_id),

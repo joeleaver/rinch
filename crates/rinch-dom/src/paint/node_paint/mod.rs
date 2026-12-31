@@ -153,7 +153,9 @@ pub(super) fn paint_node_unmasked(
     // Also skip elements with either dimension zero — they have no fillable area
     // for backgrounds/borders, and attempting to paint them produces degenerate
     // zero-area rects that trigger warnings in renderers like tiny-skia.
-    if layout.width == 0.0 || layout.height == 0.0 {
+    // A native range of no area still draws its thumb, as in Chrome, so it
+    // takes the path of a box with one.
+    if (layout.width == 0.0 || layout.height == 0.0) && !is_native_range(node) {
         degenerate::paint_degenerate_box(
             tree,
             node_id,

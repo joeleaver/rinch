@@ -232,7 +232,7 @@ impl Walk<'_> {
             node.scroll_offset.1 * self.scale,
         );
 
-        if layout.width == 0.0 || layout.height == 0.0 {
+        if (layout.width == 0.0 || layout.height == 0.0) && !crate::paint::is_native_range(node) {
             let x = offset_x + layout.x as f64 * self.scale;
             let y = offset_y + layout.y as f64 * self.scale;
 
