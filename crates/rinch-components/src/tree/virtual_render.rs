@@ -161,7 +161,7 @@ pub(super) fn render_windowed(
     // The data, read again whenever its source changes.
     let data = virt.data;
     let cfg = Rc::downgrade(config);
-    __scope.create_effect(move || {
+    __scope.create_effect(rinch_core::leftovers::runs_again(move || {
         let read = collection();
         untracked(|| {
             if let Some(cfg) = cfg.upgrade() {
@@ -169,7 +169,7 @@ pub(super) fn render_windowed(
             }
             data.set(Rc::new(read));
         });
-    });
+    }));
     let expanded = tree_state.expanded;
     let flat = Memo::new(move || expanded.with(|open| Flat::of(data.get(), open)));
     virt.flat.set(Some(flat));
@@ -178,10 +178,10 @@ pub(super) fn render_windowed(
     let row_height = virt.row_height;
     {
         let window = window.clone();
-        __scope.create_effect(move || {
+        __scope.create_effect(rinch_core::leftovers::runs_again(move || {
             let height = flat.get().len() as f32 * row_height;
             window.set_style("height", &format!("{height}px"));
-        });
+        }));
     }
 
     // Which rows are drawn: those near the view, and the pinned ones.
@@ -268,7 +268,7 @@ fn render_windowed_row(
     let value = node.value.clone();
     let placed = Cell::new(None);
     let at = wrapper.clone();
-    __scope.create_effect(move || {
+    __scope.create_effect(rinch_core::leftovers::runs_again(move || {
         let flat = flat.get();
         let Some(index) = flat.position(&value) else {
             return;
@@ -281,6 +281,6 @@ fn render_windowed_row(
         at.set_style("top", &format!("{}px", index as f32 * row_height));
         content.set_attribute("aria-posinset", &row.posinset.to_string());
         content.set_attribute("aria-setsize", &row.setsize.to_string());
-    });
+    }));
     wrapper
 }

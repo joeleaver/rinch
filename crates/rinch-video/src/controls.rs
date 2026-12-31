@@ -91,7 +91,7 @@ fn video_controls_render(
     {
         let p = player.clone();
         let buf = seek_buffer.clone();
-        __scope.create_effect(move || {
+        __scope.create_effect(rinch_core::leftovers::runs_again(move || {
             let pos = p.position.get();
             let dur = p.duration.get();
             let buffered = p.buffered.get();
@@ -106,7 +106,7 @@ fn video_controls_render(
                     "position: absolute; top: 0; left: 0; height: 100%; background: rgba(255,255,255,0.2); width: {buf_pct:.1}%; pointer-events: none;"
                 ),
             );
-        });
+        }));
     }
 
     // Playback progress fill (reactive style)
@@ -114,7 +114,7 @@ fn video_controls_render(
     {
         let p = player.clone();
         let fill = seek_fill.clone();
-        __scope.create_effect(move || {
+        __scope.create_effect(rinch_core::leftovers::runs_again(move || {
             let pos = p.position.get();
             let dur = p.duration.get();
             let pct = if dur > 0.0 {
@@ -128,7 +128,7 @@ fn video_controls_render(
                     "position: absolute; top: 0; left: 0; height: 100%; background: #e94560; border-radius: 2px; width: {pct:.1}%; pointer-events: none;"
                 ),
             );
-        });
+        }));
     }
 
     // Seek bar click handler
@@ -179,7 +179,7 @@ fn video_controls_render(
         let i_play = icon_play;
         let i_pause = icon_pause;
         let i_restart = icon_restart;
-        __scope.create_effect(move || {
+        __scope.create_effect(rinch_core::leftovers::runs_again(move || {
             let playing = p.playing.get();
             let ended = p.state.get() == crate::PlaybackState::Ended;
             let (show_play, show_pause, show_restart) = if playing {
@@ -192,7 +192,7 @@ fn video_controls_render(
             i_play.set_style("display", show_play);
             i_pause.set_style("display", show_pause);
             i_restart.set_style("display", show_restart);
-        });
+        }));
     }
 
     // --- Timestamp ---
@@ -204,12 +204,12 @@ fn video_controls_render(
         };
         let p = player.clone();
         let ts_clone = ts.clone();
-        __scope.create_effect(move || {
+        __scope.create_effect(rinch_core::leftovers::runs_again(move || {
             let pos = p.position.get();
             let dur = p.duration.get();
             let text = format!("{} / {}", format_time(pos), format_time(dur));
             ts_clone.set_text(&text);
-        });
+        }));
         Some(ts)
     } else {
         None
@@ -238,7 +238,7 @@ fn video_controls_render(
             let i_off = icon_vol_off;
             let i_low = icon_vol_low;
             let i_high = icon_vol_high;
-            __scope.create_effect(move || {
+            __scope.create_effect(rinch_core::leftovers::runs_again(move || {
                 let muted = p.muted.get();
                 let vol = p.volume.get();
                 let (show_off, show_low, show_high) = if muted || vol == 0.0 {
@@ -251,7 +251,7 @@ fn video_controls_render(
                 i_off.set_style("display", show_off);
                 i_low.set_style("display", show_low);
                 i_high.set_style("display", show_high);
-            });
+            }));
         }
 
         // Volume slider fill (reactive style)
@@ -259,7 +259,7 @@ fn video_controls_render(
         {
             let p = player.clone();
             let fill = vol_fill.clone();
-            __scope.create_effect(move || {
+            __scope.create_effect(rinch_core::leftovers::runs_again(move || {
                 let muted = p.muted.get();
                 let vol = p.volume.get();
                 let pct = if muted { 0.0 } else { (vol * 100.0).min(100.0) };
@@ -269,7 +269,7 @@ fn video_controls_render(
                         "height: 100%; background: white; border-radius: 2px; width: {pct:.1}%; pointer-events: none;"
                     ),
                 );
-            });
+            }));
         }
 
         let p_vol = player.clone();

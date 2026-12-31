@@ -152,7 +152,9 @@ pub use counters::{
 };
 pub(crate) use counters::{count_effect_run, count_signal_notify};
 pub use host_thread::HostThread;
-pub(crate) use leftovers::reset_leftovers;
+pub(crate) use leftovers::{
+    reset_effects, reset_marks, reset_memos, reset_signals, take_cut_disposal,
+};
 use main_thread::is_host_tag;
 pub use main_thread::{
     HostWaker, add_host_waker, claim_main_thread, clear_main_callbacks, dispatch_main_callback,

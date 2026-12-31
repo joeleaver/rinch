@@ -94,14 +94,16 @@ pub(crate) trait MemoNode {
     fn subscriber_snapshot(&self) -> Vec<ObserverId>;
     /// Whether anything is subscribed to this memo.
     fn has_subscribers(&self) -> bool;
-    /// End the read of the cached value (its `clone` or comparison) that a panic on
-    /// the web cut ([`crate::leftovers`]).
-    fn reset_leftovers(&self, empty: &crate::leftovers::StackEmpty);
+    /// End the reads of the cached value (its `clone` or comparison) and of the
+    /// computation that a panic on the web cut ([`crate::leftovers`]).
+    fn reset_leftovers(self: Rc<Self>, empty: &crate::leftovers::StackEmpty);
 }
 
 struct MemoInner<T> {
     id: ObserverId,
     value: RefCell<Option<T>>,
+    /// Set on a value whose read was cut by a panic on the web.
+    scar: crate::leftovers::Scar,
     f: RefCell<Box<dyn Fn() -> T>>,
     state: Cell<MemoState>,
     /// Moves only when a recompute produces a value unequal to the previous one
@@ -171,7 +173,9 @@ impl<T: Clone + PartialEq + 'static> MemoInner<T> {
         let changed = self.value.borrow().as_ref() != Some(&value);
         // Stored even when equal: a reader gets the latest computation; only
         // the *notification* is cut off.
-        *self.value.borrow_mut() = Some(value);
+        // The old one is disposed of once the borrow has ended.
+        let old = self.value.replace(Some(value));
+        self.scar.retire(old);
         if changed {
             self.version.set(self.version.get().wrapping_add(1));
         }
@@ -216,8 +220,15 @@ impl<T: Clone + PartialEq + 'static> MemoNode for MemoInner<T> {
         !self.subscribers.borrow().is_empty()
     }
 
-    fn reset_leftovers(&self, empty: &crate::leftovers::StackEmpty) {
-        empty.release_shared(&self.value);
+    fn reset_leftovers(self: Rc<Self>, empty: &crate::leftovers::StackEmpty) {
+        use crate::leftovers::Found;
+
+        // The computation is an `Fn`, and a cached value is only ever read (it is
+        // replaced whole, by `recompute`, which asks the scar): both were lent by `&`.
+        if empty.release_shared(&self, |memo| &memo.value) != Found::Free {
+            self.scar.mark();
+        }
+        empty.release_shared(&self, |memo| &memo.f);
     }
 }
 
@@ -236,6 +247,7 @@ impl<T: Clone + PartialEq + 'static> Memo<T> {
         let inner = Rc::new(MemoInner {
             id,
             value: RefCell::new(None),
+            scar: Default::default(),
             f: RefCell::new(Box::new(f)),
             state: Cell::new(MemoState::Dirty),
             version: Cell::new(0),
@@ -269,6 +281,9 @@ impl<T: Clone + PartialEq + 'static> Memo<T> {
                     }
                 });
             })),
+            #[cfg(target_arch = "wasm32")]
+            is_fn: true,
+            scar: Default::default(),
             disposed: Cell::new(false),
             root,
             doc,

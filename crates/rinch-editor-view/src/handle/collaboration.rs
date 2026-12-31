@@ -152,6 +152,9 @@ impl EditorHandle {
     /// [`Self::update`], a plugin's own code, an image source
     /// ([`set_image_source`](crate::set_image_source)). There the delta is **not**
     /// merged and the answer is `false`, so do not call it from them.
+    ///
+    /// An editor that a panic on the web left unusable ([`Self::is_usable`]) merges
+    /// nothing more: it answers `false`, and [`Self::collab_take_error`] says why.
     pub fn collab_receive(&self, delta: &[u8]) -> bool {
         let changed = self.integrate_remote(delta);
         if changed {
@@ -234,10 +237,12 @@ impl EditorHandle {
     ///
     /// Uses `try_borrow` — soft, like [`Self::collab_receive`]. While the handle is
     /// borrowed a local edit is being committed, which a poisoned session refuses, so
-    /// `false` is the consistent answer for that window.
+    /// `false` is the consistent answer for that window. An editor that a panic on the
+    /// web left unusable ([`Self::is_usable`]) answers `true`: it receives and sends
+    /// nothing more, and rejoining takes a new editor.
     pub fn is_collaboration_poisoned(&self) -> bool {
         let Ok(core) = self.inner.try_borrow() else {
-            return false;
+            return !self.is_usable();
         };
         core.collab
             .as_ref()
@@ -519,7 +524,17 @@ impl EditorHandle {
     /// For an out-of-scope local edit specifically, taking the error does not end the
     /// condition — outbound stays stalled until the content is removed. Use
     /// [`Self::collab_outbound_stall`] for the *state*; this is the one-shot event.
+    ///
+    /// An editor that a panic on the web left unusable ([`Self::is_usable`]) answers a
+    /// [`CollabError::SessionPoisoned`] with that panic each time, whether or not it was
+    /// collaborating, which it can no longer tell.
     pub fn collab_take_error(&self) -> Option<CollabError> {
+        if let Some(panic) = super::leftovers::panic_that_cut(&self.inner) {
+            return Some(CollabError::SessionPoisoned(format!(
+                "the editor can no longer be used, after a panic in the middle of a change \
+                 to it; put another in its place. The panic: {panic}"
+            )));
+        }
         self.core_mut()
             .collab
             .as_mut()

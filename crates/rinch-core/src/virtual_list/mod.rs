@@ -70,13 +70,12 @@
 mod pass;
 mod view;
 
-use std::cell::RefCell;
 use std::hash::Hash;
 
 use crate::dom::{NodeHandle, RenderScope};
 use crate::reactive::{Effect, Signal};
 
-use pass::{Nodes, Windowing};
+use pass::{Nodes, Parked, Windowing};
 
 /// Where a [`virtual_list`] reads its items from.
 ///
@@ -207,18 +206,18 @@ where
         window,
         item_height,
     };
-    let state: RefCell<Windowing<KV, T>> = RefCell::new(Windowing::new());
+    let state = Parked::new(Windowing::<KV, T>::new());
 
-    let effect = Effect::new(move || {
+    let effect = Effect::new(crate::leftovers::runs_again(move || {
         // Read both the row range and the items — tracks both signals
         let rows = rows.get();
-        let pending = items.with_items(|all| state.borrow_mut().plan(all, rows, &key));
+        let mut pass = state.take(|| Windowing::anew(&nodes));
+        let pending = items.with_items(|all| pass.plan(all, rows, &key));
         // The plan holds no borrow of the items: the rows are rendered, and
-        // the departing ones released, with nothing of the list's borrowed
-        // but its own state, as before.
-        let doomed = state.borrow_mut().apply(&nodes, pending, &view);
-        Windowing::<KV, T>::release(&state, doomed);
-    });
+        // the departing ones released, with nothing of the list's borrowed.
+        let doomed = pass.apply(&nodes, pending, &view);
+        pass.release(doomed);
+    }));
 
     scope.create_effect_from(effect);
 
@@ -228,11 +227,11 @@ where
     let bounds = container.bounds_signal();
     let window_size = container.viewport_signal();
     let measured = container.clone();
-    scope.create_effect_from(Effect::new(move || {
+    scope.create_effect_from(Effect::new(crate::leftovers::runs_again(move || {
         bounds.get();
         window_size.get();
         follow(measured.scroll_top());
-    }));
+    })));
 
     container
 }

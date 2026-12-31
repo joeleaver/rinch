@@ -199,7 +199,8 @@ static NEXT_INTERVAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU6
 /// Like [`set_timeout`], the callback runs on the main thread, need not be
 /// `Send`, and runs as one batch. An interval armed **during a render** stops
 /// when that component unmounts; one armed outside any render runs until
-/// cleared. It may clear itself from inside its own callback.
+/// cleared. It may clear itself from inside its own callback. A callback that
+/// panics is not called again.
 ///
 /// ```ignore
 /// let elapsed = Signal::new(0u32);

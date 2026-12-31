@@ -1004,14 +1004,49 @@ stack is empty and before the next event. Consequences:
 - After the reset an empty batch runs the effects left queued, so what a handler wrote
   before it panicked shows. If one of those panics, the next reset does not flush: the
   rest wait for the next event, as on the desktop, and it cannot go round for ever.
-- A borrow is ended (`StackEmpty::release*`) only where what ran under it could not leave
-  the value half changed: a closure that was being called, a value that was being read. A
-  signal cut in `update` stays borrowed. This is memory safety, not only tidiness: a
-  `sort_by` cut in its comparison leaves an element in the slice twice.
+- **Memory safety comes before recovery.** A `sort_by` cut in its comparison leaves an
+  element in the slice twice, and using *or dropping* that frees it twice, from safe code.
+  Two rules, sound by construction:
+  1. *Only what was lent by `&` is handed out again*, as `&` changes something only through
+     a cell, which its own cut borrow keeps shut. So: a value that was being read, a closure
+     known to be `Fn`. What was lent by `&mut` (`update`, an `FnMut`) stays shut.
+  2. *Nothing that was in use is ever dropped or freed*: `StackEmpty::release` leaks the
+     `Rc` that owns the cell, and what replaces the value asks its `Scar` and forgets the
+     old one.
+- **`Fn` is found by type**, with the public API still taking any `FnMut`:
+  `rinch_core::__holds!(F: Fn())` (`leftovers/probe.rs`) asks through `Iterator::fuse`,
+  whose contract makes a wrong "yes" impossible; a standard library that stopped
+  specialising it would only answer "no", and a native and a browser test would fail.
+  A closure *literal* passed to a parameter bounded by `FnMut` gets that kind from the
+  bound and is never `Fn`; one passed through an unbounded function, or bound with `let`,
+  has the kind of its body. So `rsx!` wraps its closures in `leftovers::own_kind`, and
+  rinch's own effects use `leftovers::runs_again`, which requires `Fn`: write
+  `Effect::new(runs_again(move || …))` in rinch's crates, never the bare literal.
+  "Owns nothing to drop" is not a rule: an array of `&'static mut T` needs no drop, and
+  half sorted it holds one of them twice.
+- **What `rsx!` generates must stay `Fn`** when the user's expression is: state it keeps
+  between runs (`StyleProp`, the last classes) lies in a `RefCell`, borrowed only while no
+  app code runs. The same for a component's own effects: a `Cell`, not a `let mut`.
+- What recovers: the effects of `rsx!` and of rinch's components, an app's effects, polls
+  and render/resize callbacks that were bound with `let` and are `Fn`, memos, event
+  handlers, read signals. What has ended: an app's closure literals and every `FnMut`
+  (logged once), signals cut in `update`. A signal cut in a read refuses `update` until it is `set`, unless its type
+  is `RefUnwindSafe`; the one hole left is an app's `Mutex` cut while it was locked inside
+  such a value (a trap does not poison it).
+- **A list holds no borrow and no half-made state across a row's view.** `for_each_dom`
+  marks the pass (`placing`) and rebuilds every row after a cut one; `virtual_list` takes
+  its state out for the pass, so a cut one has none and starts anew.
+- A flag that is up during a call and has no reset of its own can hold `leftovers::resets()`
+  instead of `true` (the colour picker's `Window`).
+- An `error` event that shows it did not come through wasm (a "ResizeObserver loop" report,
+  a stack without a wasm frame) starts no reset. A reset step that is itself cut is passed
+  over, and the reset goes on in the next microtask.
+- The rule needs wasm stacks that are never suspended: JavaScript Promise Integration would
+  leave frames alive with nothing on the stack.
 - An editor has its own condition: `editor.md`, "usable again only if it was planning".
 
 **New state held for the length of a call into app code** (a thread-local mark, a depth, a
-borrow) gets a line in its module's `reset_leftovers`: called from `leftovers::reset` in
+borrow) gets a line in its module's `reset_leftovers`: listed in `leftovers::CORE` in
 rinch-core, registered with `leftovers::on_reset` in other crates (rinch: the render
 surfaces and the polls; rinch-web: the gesture, the root being built; rinch-editor-view: the
 editors). A reset calls no app code, a `Drop` included.
@@ -1020,7 +1055,8 @@ Not covered: a `rinch::worker` instance (a panic ends it), an app's own `RefCell
 the cut frames owned, and the wasm shadow stack, which a trap leaves where it was (each
 panic costs the depth of its call, out of 1 MB). So a surface whose render callback panicked
 is not asked again on every frame. Native builds unwind and install nothing. Pins: rinch-web's
-`document/panic_leftovers_4004.rs`.
+`document/panic_leftovers_4004.rs`, `panic_memory_4004.rs` (nothing twice, in every cut of a
+sort) and `panic_page_4004.rs`.
 
 ## App callbacks run untracked (#285, #931, #943)
 

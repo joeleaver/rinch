@@ -108,10 +108,10 @@ where
         } else {
             MountFit::Off
         });
-        scope.create_effect(move || {
+        scope.create_effect(rinch_core::leftovers::runs_again(move || {
             let b = root_bounds.get();
             v.canvas_resized(Size::new(b.width, b.height));
-        });
+        }));
     }
 
     if options.fit_on_mount {
@@ -126,7 +126,7 @@ where
     if options.grid {
         let v = *view;
         let el = root.clone();
-        scope.create_effect(move || {
+        scope.create_effect(rinch_core::leftovers::runs_again(move || {
             let vp = v.viewport();
             let step = 20.0 * vp.zoom;
             el.set_styles(&[
@@ -140,7 +140,7 @@ where
                     &format!("{}px {}px", vp.x.rem_euclid(step), vp.y.rem_euclid(step)),
                 ),
             ]);
-        });
+        }));
     }
 
     // ---- the world layer ------------------------------------------------
@@ -149,13 +149,13 @@ where
     {
         let v = *view;
         let world = world.clone();
-        scope.create_effect(move || {
+        scope.create_effect(rinch_core::leftovers::runs_again(move || {
             let vp = v.viewport();
             world.set_style(
                 "transform",
                 &format!("translate({}px, {}px) scale({})", vp.x, vp.y, vp.zoom),
             );
-        });
+        }));
     }
     root.append_child(&world);
 
@@ -181,20 +181,22 @@ where
     {
         let v = *view;
         let m = marquee.clone();
-        scope.create_effect(move || match v.i().marquee.get() {
-            Some(r) => {
-                let vp = v.viewport();
-                let a = vp.to_canvas(Point::new(r.x, r.y));
-                m.set_styles(&[
-                    ("display", "block"),
-                    ("left", &format!("{}px", a.x)),
-                    ("top", &format!("{}px", a.y)),
-                    ("width", &format!("{}px", r.width * vp.zoom)),
-                    ("height", &format!("{}px", r.height * vp.zoom)),
-                ]);
+        scope.create_effect(rinch_core::leftovers::runs_again(move || {
+            match v.i().marquee.get() {
+                Some(r) => {
+                    let vp = v.viewport();
+                    let a = vp.to_canvas(Point::new(r.x, r.y));
+                    m.set_styles(&[
+                        ("display", "block"),
+                        ("left", &format!("{}px", a.x)),
+                        ("top", &format!("{}px", a.y)),
+                        ("width", &format!("{}px", r.width * vp.zoom)),
+                        ("height", &format!("{}px", r.height * vp.zoom)),
+                    ]);
+                }
+                None => m.set_style("display", "none"),
             }
-            None => m.set_style("display", "none"),
-        });
+        }));
     }
     root.append_child(&marquee);
 

@@ -364,13 +364,13 @@ impl Component for NavLink {
             if let Some(ref active_fn) = self.active_fn {
                 let active_fn = active_fn.clone();
                 let a_handle = a.clone();
-                __scope.create_effect(move || {
+                __scope.create_effect(rinch_core::leftovers::runs_again(move || {
                     if active_fn() {
                         a_handle.add_class(ACTIVE_CLASS);
                     } else {
                         a_handle.remove_class(ACTIVE_CLASS);
                     }
-                });
+                }));
             }
 
             // A disabled anchor is not clickable from the keyboard either
@@ -400,13 +400,13 @@ impl Component for NavLink {
             if let Some(ref active_fn) = self.active_fn {
                 let active_fn = active_fn.clone();
                 let btn_handle = btn.clone();
-                __scope.create_effect(move || {
+                __scope.create_effect(rinch_core::leftovers::runs_again(move || {
                     if active_fn() {
                         btn_handle.add_class(ACTIVE_CLASS);
                     } else {
                         btn_handle.remove_class(ACTIVE_CLASS);
                     }
-                });
+                }));
             }
 
             if self.disabled {
@@ -450,7 +450,7 @@ impl Component for NavLink {
                 let container = children_container.clone();
                 let control = link_or_button.clone();
                 let rotating = rotating.clone();
-                __scope.create_effect(move || {
+                __scope.create_effect(rinch_core::leftovers::runs_again(move || {
                     let open = is_open();
                     // Closed children are not displayed, as a closed
                     // `<details>` and Accordion's panel are, so Tab skips them.
@@ -469,7 +469,7 @@ impl Component for NavLink {
                         }
                     }
                     control.set_attribute("aria-expanded", if open { "true" } else { "false" });
-                });
+                }));
             }
 
             let controlled = self.opened_fn.is_some();

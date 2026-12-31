@@ -243,9 +243,9 @@ impl Component for Select {
         // `flush_effects` when mounted during a parent flush. See GH #24.
         if let Some(ref value_fn) = self.value_fn {
             let value_fn = value_fn.clone();
-            __scope.create_effect(move || {
+            __scope.create_effect(rinch_core::leftovers::runs_again(move || {
                 selected_value.set_if_changed(value_fn());
-            });
+            }));
         }
 
         let options: Rc<Vec<SelectOption>> = Rc::new(self.data.clone());
@@ -253,7 +253,7 @@ impl Component for Select {
         // Opening puts the highlight on the selection (or the first option);
         // closing clears it, whatever closed the list.
         let opts_for_highlight = options.clone();
-        __scope.create_effect(move || {
+        __scope.create_effect(rinch_core::leftovers::runs_again(move || {
             let open = opened.get();
             let next = if open {
                 let val = rinch_core::untracked(|| selected_value.get());
@@ -268,7 +268,7 @@ impl Component for Select {
                 None
             };
             highlighted.set_if_changed(next);
-        });
+        }));
 
         // Classes
         let size_class = match self.size.as_str() {
@@ -342,16 +342,18 @@ impl Component for Select {
         trigger.set_attribute("aria-controls", &listbox_id);
 
         let trigger_aria = trigger.clone();
-        __scope.create_effect(move || {
+        __scope.create_effect(rinch_core::leftovers::runs_again(move || {
             trigger_aria
                 .set_attribute("aria-expanded", if opened.get() { "true" } else { "false" });
-        });
+        }));
 
         let trigger_active = trigger.clone();
-        __scope.create_effect(move || match highlighted.get() {
-            Some(i) => trigger_active.set_attribute("aria-activedescendant", &option_id(i)),
-            None => trigger_active.remove_attribute("aria-activedescendant"),
-        });
+        __scope.create_effect(rinch_core::leftovers::runs_again(
+            move || match highlighted.get() {
+                Some(i) => trigger_active.set_attribute("aria-activedescendant", &option_id(i)),
+                None => trigger_active.remove_attribute("aria-activedescendant"),
+            },
+        ));
 
         // Display text
         let display_span = __scope.create_element("span");
@@ -366,7 +368,7 @@ impl Component for Select {
         // Adding and removing the placeholder class, never rewriting the
         // attribute (issue #717) — a rewrite drops whatever a parent patched
         // onto the span, which is how every #474 category C prop travels.
-        __scope.create_effect(move || {
+        __scope.create_effect(rinch_core::leftovers::runs_again(move || {
             let val = selected_value.get();
             let shown = trigger_display(&opts_for_display, &val, &placeholder2);
             display_text_c.set_text(shown.text());
@@ -375,7 +377,7 @@ impl Component for Select {
             } else {
                 display_span_c.remove_class(PLACEHOLDER_CLASS);
             }
-        });
+        }));
 
         trigger.append_child(&display_span);
 
@@ -384,7 +386,7 @@ impl Component for Select {
             render_tabler_icon(__scope, TablerIcon::ChevronDown, TablerIconStyle::Outline);
         chevron.set_attribute("class", "rinch-select__chevron");
         let chevron_c = chevron.clone();
-        __scope.create_effect(move || {
+        __scope.create_effect(rinch_core::leftovers::runs_again(move || {
             if opened.get() {
                 chevron_c.set_style("transform", "rotate(180deg)");
             } else {
@@ -392,7 +394,7 @@ impl Component for Select {
                 // stacking context (#415); `none` ↔ `rotate(180deg)` turns the same.
                 chevron_c.set_style("transform", "none");
             }
-        });
+        }));
         trigger.append_child(&chevron);
 
         // Click handler on trigger
@@ -426,22 +428,22 @@ impl Component for Select {
         dropdown.set_style("display", "none");
 
         let dropdown_c = dropdown.clone();
-        __scope.create_effect(move || {
+        __scope.create_effect(rinch_core::leftovers::runs_again(move || {
             if opened.get() {
                 dropdown_c.set_style("display", "flex");
             } else {
                 dropdown_c.set_style("display", "none");
             }
-        });
+        }));
 
         let dropdown_flip = dropdown.clone();
-        __scope.create_effect(move || {
+        __scope.create_effect(rinch_core::leftovers::runs_again(move || {
             if flip_above.get() {
                 dropdown_flip.add_class("rinch-select__dropdown--above");
             } else {
                 dropdown_flip.remove_class("rinch-select__dropdown--above");
             }
-        });
+        }));
 
         // Commit option `i`: what a click on it and Enter on it both do.
         let onchange = self.onchange.clone();
@@ -472,7 +474,7 @@ impl Component for Select {
             let item_c = item.clone();
             // Adding and removing the one class, never rewriting the attribute
             // — see the note on the display span above (issue #717).
-            __scope.create_effect(move || {
+            __scope.create_effect(rinch_core::leftovers::runs_again(move || {
                 let val = selected_value.get();
                 if val == opt_value2 {
                     item_c.add_class(SELECTED_CLASS);
@@ -481,19 +483,19 @@ impl Component for Select {
                     item_c.remove_class(SELECTED_CLASS);
                     item_c.set_attribute("aria-selected", "false");
                 }
-            });
+            }));
 
             // The keyboard highlight, kept in view in a list taller than its
             // `max-height`.
             let item_h = item.clone();
-            __scope.create_effect(move || {
+            __scope.create_effect(rinch_core::leftovers::runs_again(move || {
                 if highlighted.get() == Some(i) {
                     item_h.add_class(HIGHLIGHTED_CLASS);
                     item_h.scroll_into_view();
                 } else {
                     item_h.remove_class(HIGHLIGHTED_CLASS);
                 }
-            });
+            }));
 
             // Click handler for this option
             let pick_c = pick.clone();
@@ -599,13 +601,13 @@ impl Component for Select {
         backdrop.set_style("display", "none");
 
         let backdrop_c = backdrop.clone();
-        __scope.create_effect(move || {
+        __scope.create_effect(rinch_core::leftovers::runs_again(move || {
             if opened.get() {
                 backdrop_c.set_style("display", "block");
             } else {
                 backdrop_c.set_style("display", "none");
             }
-        });
+        }));
         let backdrop_handler = __scope.register_handler(move || {
             opened.set(false);
         });

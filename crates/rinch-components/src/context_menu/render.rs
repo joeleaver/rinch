@@ -194,7 +194,7 @@ impl ContextMenu {
         {
             let request_close = request_close.clone();
             let last = Cell::new(true);
-            Effect::new(move || {
+            Effect::new(rinch_core::leftovers::runs_again(move || {
                 let now = close_req.get();
                 if last.replace(now) && !now {
                     untracked(|| request_close());
@@ -205,7 +205,7 @@ impl ContextMenu {
                         last.set(true);
                     }
                 }
-            });
+            }));
         }
 
         for child in children.iter().skip(usize::from(has_target)) {
@@ -244,7 +244,7 @@ impl ContextMenu {
             let portal = portal.clone();
             let dropdown = dropdown.clone();
             let is_open = is_open.clone();
-            __scope.create_effect(move || {
+            __scope.create_effect(rinch_core::leftovers::runs_again(move || {
                 if is_open() {
                     // A menu opened by the app's own state (controlled) arms the
                     // item close afresh too.
@@ -255,7 +255,7 @@ impl ContextMenu {
                     crate::dropdown_menu_sub::close_subs_within(&dropdown);
                     portal.set_attribute("style", &format!("{vars}display: none;"));
                 }
-            });
+            }));
         }
         arm_placement(
             __scope,

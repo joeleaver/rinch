@@ -61,7 +61,7 @@ pub fn arm_lock_scroll(
 
     let effect_root = root.clone();
     let effect_held = held.clone();
-    scope.create_effect(move || {
+    scope.create_effect(rinch_core::leftovers::runs_again(move || {
         let open = is_open();
         if open && !effect_held.get() {
             effect_root.set_scroll_locked(true);
@@ -70,7 +70,7 @@ pub fn arm_lock_scroll(
             effect_root.set_scroll_locked(false);
             effect_held.set(false);
         }
-    });
+    }));
 
     let cleanup_root = root.clone();
     scope.on_cleanup(move || {

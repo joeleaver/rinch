@@ -58,13 +58,13 @@ pub(super) fn render_tree_node(
         // Reactive display toggle — preserves all child DOM and Effects
         let children_ul_vis = shown.clone();
         let nv = node_value.clone();
-        __scope.create_effect(move || {
+        __scope.create_effect(rinch_core::leftovers::runs_again(move || {
             if expanded_signal.get().contains(&nv) {
                 children_ul_vis.set_style("display", "");
             } else {
                 children_ul_vis.set_style("display", "none");
             }
-        });
+        }));
 
         // The children, keyed: this row's own list (`TreeConfig::rows`), read
         // again whenever the data is, so a child added, removed, moved or

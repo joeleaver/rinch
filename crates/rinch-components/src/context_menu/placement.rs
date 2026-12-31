@@ -169,7 +169,7 @@ pub(crate) fn arm_placement(
     pad: f32,
 ) {
     let nodes = Rc::new(nodes);
-    scope.create_effect(move || {
+    scope.create_effect(rinch_core::leftovers::runs_again(move || {
         if !is_open() {
             return;
         }
@@ -207,13 +207,13 @@ pub(crate) fn arm_placement(
         }
         // Owned by this run, so dropped on close and on a new point.
         let bounds = nodes.dropdown.bounds_signal();
-        rinch_core::reactive::Effect::new(move || {
+        rinch_core::reactive::Effect::new(rinch_core::leftovers::runs_again(move || {
             let b = bounds.get();
             if b.width > 0.0 || b.height > 0.0 {
                 write(Some((b.width, b.height)));
             }
-        });
-    });
+        }));
+    }));
 }
 
 #[cfg(test)]

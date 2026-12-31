@@ -304,7 +304,7 @@ impl Component for Progress {
         let indeterminate_fn = self.indeterminate_fn.clone();
         let container_clone = container.clone();
         let bar_clone = bar.clone();
-        __scope.create_effect(move || {
+        __scope.create_effect(rinch_core::leftovers::runs_again(move || {
             let indeterminate = match &indeterminate_fn {
                 Some(f) => f(),
                 None => static_indeterminate,
@@ -321,7 +321,7 @@ impl Component for Progress {
                 indeterminate,
                 value,
             );
-        });
+        }));
 
         container
     }

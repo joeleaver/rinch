@@ -190,7 +190,7 @@ impl EditorHandle {
             // and its id re-issued to another editor by now (#1498).
             crate::registry::unregister_editor_token(doc_key, container_id, token);
             // Every node view goes with the editor (its scope, then its root).
-            if let Some(handle) = weak.upgrade() {
+            if let Some(handle) = weak.upgrade().filter(EditorHandle::is_usable) {
                 handle.dispose_node_views();
                 handle.release_margins();
             }

@@ -314,10 +314,10 @@ impl Component for PasswordInput {
         if let Some(ref visible_fn) = self.visible_fn {
             let visible_fn = visible_fn.clone();
             let input_clone = input.clone();
-            __scope.create_effect(move || {
+            __scope.create_effect(rinch_core::leftovers::runs_again(move || {
                 let is_visible = visible_fn();
                 input_clone.set_attribute("type", if is_visible { "text" } else { "password" });
-            });
+            }));
         }
 
         if !self.placeholder.is_empty() {
@@ -398,7 +398,7 @@ impl Component for PasswordInput {
                 let eye_clone = eye_icon.clone();
                 let eye_off_clone = eye_off_icon.clone();
                 let btn_clone = toggle_btn.clone();
-                __scope.create_effect(move || {
+                __scope.create_effect(rinch_core::leftovers::runs_again(move || {
                     let is_visible = visible_fn();
                     if is_visible {
                         eye_clone.set_attribute("style", "");
@@ -409,7 +409,7 @@ impl Component for PasswordInput {
                         eye_off_clone.set_attribute("style", "");
                         btn_clone.set_attribute("aria-label", "Show password");
                     }
-                });
+                }));
             }
 
             if let Some(cb) = &self.ontoggle {

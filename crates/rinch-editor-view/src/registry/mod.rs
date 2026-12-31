@@ -298,9 +298,14 @@ fn forget_freed_containers(doc_key: u64, ids: &[rinch_core::dom::NodeId]) {
 /// Every mounted editor as `(doc_key, container id, handle)`. The desktop
 /// virtualization driver sweeps these each layout — filtered to its own
 /// document — to maintain a per-editor block window.
+///
+/// This and the lookups below pass over an editor that a panic on the web left
+/// unusable ([`EditorHandle::is_usable`]): it takes no input any more, and the passes
+/// over the page's editors go on with the others.
 pub fn all_editors() -> Vec<(u64, u64, EditorHandle)> {
     EDITORS.with(|e| {
         e.iter()
+            .filter(|r| r.handle.is_usable())
             .map(|r| (r.doc_key, r.container_id, r.handle.clone()))
             .collect()
     })
@@ -315,6 +320,7 @@ pub fn editor_for_doc(doc_key: u64, container_id: u64) -> Option<EditorHandle> {
         e.iter()
             .find(|r| r.doc_key == doc_key && r.container_id == container_id)
             .map(|r| r.handle.clone())
+            .filter(EditorHandle::is_usable)
     })
 }
 
@@ -330,6 +336,7 @@ pub fn editor_for(container_id: u64) -> Option<EditorHandle> {
         e.iter()
             .find(|r| r.container_id == container_id)
             .map(|r| r.handle.clone())
+            .filter(EditorHandle::is_usable)
     })
 }
 

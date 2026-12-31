@@ -524,7 +524,7 @@ impl Component for BorderlessWindow {
                 let layer = menu_layer.clone();
                 let row = items_row.clone();
                 let titlebar = titlebar.clone();
-                Effect::new(move || {
+                Effect::new(rinch_core::leftovers::runs_again(move || {
                     row_bounds.get();
                     spacer_bounds.get();
                     // Parent-relative layout boxes, summed up to the window
@@ -540,7 +540,7 @@ impl Component for BorderlessWindow {
                         estimate as f32
                     };
                     spacer.set_style("width", &format!("{width}px"));
-                });
+                }));
             }
 
             container.append_child(&menu_layer);

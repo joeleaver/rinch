@@ -185,7 +185,7 @@ impl Component for Slider {
         let announce_text = !self.label.is_empty() || self.label_fn.is_some();
         let root = container.clone();
         let drawn_rtl: Cell<Option<bool>> = Cell::new(None);
-        __scope.create_effect(move || {
+        __scope.create_effect(rinch_core::leftovers::runs_again(move || {
             let current = value.get();
             let rtl = direction.rtl.get();
             if drawn_rtl.replace(Some(rtl)) != Some(rtl) {
@@ -229,7 +229,7 @@ impl Component for Slider {
                     node.remove_class("rinch-slider__mark--filled");
                 }
             }
-        });
+        }));
 
         container
     }

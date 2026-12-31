@@ -477,13 +477,13 @@ impl Component for ColorInput {
         // *after* `render` returns (issue #647).
         {
             let root_clone = root.clone();
-            __scope.create_effect(move || {
+            __scope.create_effect(rinch_core::leftovers::runs_again(move || {
                 if opened.get() {
                     root_clone.add_class(OPENED_CLASS);
                 } else {
                     root_clone.remove_class(OPENED_CLASS);
                 }
-            });
+            }));
         }
 
         // Escape closes the dropdown (issue #465), through the dismiss stack
@@ -540,7 +540,7 @@ impl Component for ColorInput {
         {
             let preview_node = preview_node.clone();
             let text_input = text_input.clone();
-            __scope.create_effect(move || {
+            __scope.create_effect(rinch_core::leftovers::runs_again(move || {
                 let val = current_value.get();
 
                 // Update preview swatch
@@ -579,7 +579,7 @@ impl Component for ColorInput {
                 if !field_agrees {
                     text_input.set_attribute("value", &spelled);
                 }
-            });
+            }));
         }
 
         // value_fn binding.
@@ -604,12 +604,12 @@ impl Component for ColorInput {
         if let Some(ref value_fn) = self.value_fn {
             let value_fn = value_fn.clone();
             let last_committed = last_committed.clone();
-            __scope.create_effect(move || {
+            __scope.create_effect(rinch_core::leftovers::runs_again(move || {
                 let external = value_fn();
                 // An external write is by definition app-held.
                 *last_committed.borrow_mut() = external.clone();
                 current_value.set_if_changed(external);
-            });
+            }));
         }
 
         // Description

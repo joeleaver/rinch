@@ -22,7 +22,7 @@ pub(super) fn build_edge_layer<N: Clone, P: Clone, E: Clone>(
         // stay inside its box (damage and culling go by the box).
         let v = *view;
         let s = svg.clone();
-        scope.create_effect(move || {
+        scope.create_effect(rinch_core::leftovers::runs_again(move || {
             let mut r = v.content_bounds().unwrap_or(Rect::new(0.0, 0.0, 1.0, 1.0));
             if let Some(w) = v.i().wire.get() {
                 r = r.union(&Rect::new(w.cursor.x, w.cursor.y, 0.0, 0.0));
@@ -41,7 +41,7 @@ pub(super) fn build_edge_layer<N: Clone, P: Clone, E: Clone>(
                 ("width", &format!("{w}px")),
                 ("height", &format!("{h}px")),
             ]);
-        });
+        }));
     }
     world.append_child(&svg);
 
@@ -63,7 +63,7 @@ pub(super) fn build_edge_layer<N: Clone, P: Clone, E: Clone>(
     {
         let v = *view;
         let w = wire.clone();
-        scope.create_effect(move || {
+        scope.create_effect(rinch_core::leftovers::runs_again(move || {
             let Some(pending) = v.i().wire.get() else {
                 w.set_attribute("d", "");
                 return;
@@ -98,7 +98,7 @@ pub(super) fn build_edge_layer<N: Clone, P: Clone, E: Clone>(
                     "#868e96"
                 },
             );
-        });
+        }));
     }
     wire.set_attribute("stroke-width", "2");
     wire.set_attribute("stroke-dasharray", "6 4");
@@ -117,18 +117,18 @@ pub(super) fn build_edge<N: Clone, P: Clone, E: Clone>(
     let slot = view.mount_edge(id);
     let v = *view;
     let p = path.clone();
-    scope.create_effect(move || {
+    scope.create_effect(rinch_core::leftovers::runs_again(move || {
         let cfg = v.config();
         match v.edge_points(id) {
             Some((a, b)) => p.set_attribute("d", &edge_path(a, b, cfg.edge_shape, cfg.flow)),
             None => p.set_attribute("d", ""),
         }
-    });
+    }));
     let p = path.clone();
-    scope.create_effect(move || {
+    scope.create_effect(rinch_core::leftovers::runs_again(move || {
         let selected = slot.selected.try_get().unwrap_or(false);
         p.set_attribute("stroke", if selected { "#228be6" } else { "#9aa3ad" });
         p.set_attribute("stroke-width", if selected { "3" } else { "2" });
-    });
+    }));
     path
 }

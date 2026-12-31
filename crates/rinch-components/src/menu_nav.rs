@@ -441,7 +441,7 @@ pub(crate) fn arm_menu_keys(
     }
 
     let held_e = held.clone();
-    scope.create_effect(move || {
+    scope.create_effect(rinch_core::leftovers::runs_again(move || {
         let open = is_open();
         let holding = held_e.borrow().is_some();
         if open && !holding {
@@ -542,7 +542,7 @@ pub(crate) fn arm_menu_keys(
                 release(h);
             }
         }
-    });
+    }));
     scope.on_cleanup(move || {
         let h = held.borrow_mut().take();
         if let Some(h) = h {

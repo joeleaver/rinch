@@ -7,10 +7,11 @@
 //! one whose keys, slots, start and total are the last pass's touches no
 //! node either.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::hash::Hash;
-use std::ops::Range;
+use std::ops::{Deref, DerefMut, Range};
 use std::rc::Weak;
 
 use crate::dom::{NodeHandle, RenderScope};
@@ -19,7 +20,7 @@ use crate::for_loop::{ParkedRow, release_parked};
 
 /// The list's nodes and fixed parameters, which the pass reads.
 pub(super) struct Nodes {
-    pub doc: Weak<std::cell::RefCell<dyn crate::dom::DomDocument>>,
+    pub doc: Weak<RefCell<dyn crate::dom::DomDocument>>,
     pub creator_scope: ScopeId,
     pub spacer: NodeHandle,
     pub window: NodeHandle,
@@ -40,6 +41,51 @@ pub(super) struct Pending {
     /// The visible keys, their slots, the start and the total are the last
     /// pass's: nothing to render, release, move or restyle.
     unchanged: bool,
+}
+
+/// The list's state between passes. A pass takes it out and puts it back, also when
+/// it unwinds.
+pub(super) struct Parked<W>(RefCell<Option<Box<W>>>);
+
+/// The state, out for a pass.
+pub(super) struct Out<'a, W> {
+    parked: &'a Parked<W>,
+    /// `Some` until the drop.
+    state: Option<Box<W>>,
+}
+
+impl<W> Parked<W> {
+    pub(super) fn new(state: W) -> Self {
+        Self(RefCell::new(Some(Box::new(state))))
+    }
+
+    /// Take the state out. `lost` makes another when a pass never put it back.
+    pub(super) fn take(&self, lost: impl FnOnce() -> W) -> Out<'_, W> {
+        let state = self.0.take().unwrap_or_else(|| Box::new(lost()));
+        Out {
+            parked: self,
+            state: Some(state),
+        }
+    }
+}
+
+impl<W> Drop for Out<'_, W> {
+    fn drop(&mut self) {
+        self.parked.0.replace(self.state.take());
+    }
+}
+
+impl<W> Deref for Out<'_, W> {
+    type Target = W;
+    fn deref(&self) -> &W {
+        self.state.as_deref().expect("out until the drop")
+    }
+}
+
+impl<W> DerefMut for Out<'_, W> {
+    fn deref_mut(&mut self) -> &mut W {
+        self.state.as_deref_mut().expect("out until the drop")
+    }
 }
 
 /// The list's state across passes.
@@ -339,16 +385,26 @@ where
         }
     }
 
-    /// Tear the parked rows down, with the state no longer borrowed: their
-    /// cleanups may write a signal that re-runs the windowing effect.
-    pub(super) fn release(state: &std::cell::RefCell<Self>, doomed: Vec<ParkedRow>) {
+    /// Tear the parked rows down, once the pass is done: their cleanups may write a
+    /// signal the windowing effect reads.
+    pub(super) fn release(&self, doomed: Vec<ParkedRow>) {
         release_parked(doomed, || {
-            state
-                .borrow()
-                .rendered
+            self.rendered
                 .values()
                 .map(|row| row.node.node_id())
                 .collect()
         });
+    }
+
+    /// The state of a list whose last pass was cut by a panic on the web, which took
+    /// its state with it: the app's `key`, `Hash` or `view` was running, so that may
+    /// be half changed and is never looked at again ([`crate::leftovers`]). The window
+    /// is emptied for a pass that builds every row anew. The rows' nodes are only
+    /// detached: what a memoising `view` still holds is not known any more.
+    pub(super) fn anew(nodes: &Nodes) -> Self {
+        for row in nodes.window.children() {
+            row.remove();
+        }
+        Self::new()
     }
 }

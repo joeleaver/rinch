@@ -29,24 +29,24 @@ pub(super) fn render_row_content(
     if has_children {
         let li_clone = content.clone();
         let nv = node_value.clone();
-        __scope.create_effect(move || {
+        __scope.create_effect(rinch_core::leftovers::runs_again(move || {
             let is_expanded = expanded_signal.get().contains(&nv);
             li_clone.set_attribute("aria-expanded", if is_expanded { "true" } else { "false" });
-        });
+        }));
     }
 
     // Reactive aria-selected
     {
         let li_clone = content.clone();
         let nv = node_value.clone();
-        __scope.create_effect(move || {
+        __scope.create_effect(rinch_core::leftovers::runs_again(move || {
             let is_selected = selected_signal.get().contains(&nv);
             if is_selected {
                 li_clone.set_attribute("aria-selected", "true");
             } else {
                 li_clone.set_attribute("aria-selected", "false");
             }
-        });
+        }));
     }
 
     // Create content wrapper.
@@ -153,13 +153,13 @@ pub(super) fn render_row_content(
         // not this effect's business, so selection owns exactly one class — and
         // a rewrite would drop whatever a parent patched onto the row, which is
         // how every #474 category C prop travels.
-        __scope.create_effect(move || {
+        __scope.create_effect(rinch_core::leftovers::runs_again(move || {
             if selected_signal.get().contains(&nv) {
                 content_clone.add_class(SELECTED_CLASS);
             } else {
                 content_clone.remove_class(SELECTED_CLASS);
             }
-        });
+        }));
     }
 
     // Chevron (for expandable nodes)
@@ -175,13 +175,13 @@ pub(super) fn render_row_content(
         // rewriting the attribute (issue #717).
         let chevron_clone = chevron.clone();
         let nv = node_value.clone();
-        __scope.create_effect(move || {
+        __scope.create_effect(rinch_core::leftovers::runs_again(move || {
             if expanded_signal.get().contains(&nv) {
                 chevron_clone.add_class(CHEVRON_EXPANDED_CLASS);
             } else {
                 chevron_clone.remove_class(CHEVRON_EXPANDED_CLASS);
             }
-        });
+        }));
 
         // Dedicated click handler on chevron — always toggles expand/collapse
         // so that expand_on_click can be false while the chevron still works.

@@ -173,6 +173,35 @@ pub(super) fn start_raf_loop(surface_id: usize, running: std::rc::Rc<Cell<bool>>
     std::mem::forget(closure);
 }
 
+/// Which of a surface's callbacks are known to be `Fn`: those run again after a panic
+/// in them, as what they own was lent to them by `&` only (`rinch_core::leftovers`).
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+#[derive(Default)]
+pub(crate) struct RunsAgain {
+    render: Cell<bool>,
+    resize: Cell<bool>,
+    #[cfg(web_gpu)]
+    gpu_render: Cell<bool>,
+}
+
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+impl RunsAgain {
+    pub(super) fn render<F: FnMut(&SurfaceWriter, u32, u32)>(&self, _: &F) {
+        self.render
+            .set(rinch_core::__holds!(F: Fn(&SurfaceWriter, u32, u32)));
+    }
+
+    pub(super) fn resize<F: FnMut(u32, u32)>(&self, _: &F) {
+        self.resize.set(rinch_core::__holds!(F: Fn(u32, u32)));
+    }
+
+    #[cfg(web_gpu)]
+    pub(super) fn gpu_render<F: FnMut(&super::GpuSurfaceFrame<'_>)>(&self, _: &F) {
+        self.gpu_render
+            .set(rinch_core::__holds!(F: Fn(&super::GpuSurfaceFrame<'_>)));
+    }
+}
+
 /// After a panic (`rinch_core::leftovers`): a surface's callback was running, and is
 /// not any more. A render callback's loop ended with it, since a frame asks for the
 /// next one last; it is started again by whatever starts one (a new callback,
@@ -181,21 +210,61 @@ pub(super) fn start_raf_loop(surface_id: usize, running: std::rc::Rc<Cell<bool>>
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 pub(crate) fn reset_leftovers(empty: &rinch_core::leftovers::StackEmpty) {
     SURFACE_REGISTRY.with(|reg| {
-        // The loop runs a render callback under a shared borrow of the registry.
-        empty.release_shared(reg);
+        // The callbacks run under a shared borrow of the registry, and are lent
+        // nothing of a handle's but the cells below, each with its own borrow.
+        if reg.try_borrow().is_ok() {
+            empty.release_unowned(reg);
+        }
         let Ok(reg) = reg.try_borrow() else { return };
         for surface in reg.iter() {
-            empty.release_shared(&surface.event_handler);
-            empty.release_shared(&surface.key_handler);
-            empty.release(&surface.resize_callback);
-            let cut = empty.release(&surface.render_callback);
+            let again = &surface.runs_again;
+            take_cut(empty, &surface.event_handler, |f| Some(Box::new(&*f)));
+            take_cut(empty, &surface.key_handler, |f| Some(Box::new(&*f)));
+            take_cut(empty, &surface.resize_callback, |f| {
+                again.resize.get().then(|| Box::new(f) as _)
+            });
+            let cut = take_cut(empty, &surface.render_callback, |f| {
+                again.render.get().then(|| Box::new(f) as _)
+            });
             #[cfg(web_gpu)]
-            let cut = empty.release(&surface.gpu_render_callback) || cut;
+            let cut = {
+                let drawing = take_cut(empty, &surface.gpu_render_callback, |f| {
+                    again.gpu_render.get().then(|| Box::new(f) as _)
+                });
+                let canvas = &surface.web_gpu_canvas;
+                if canvas.try_borrow_mut().is_err() {
+                    empty.release_unowned(canvas);
+                    // Lent to nobody while the callback draws. Cut outside it, it was
+                    // being made or configured: the next frame makes another.
+                    if !drawing {
+                        std::mem::forget(canvas.take());
+                    }
+                }
+                drawing || cut
+            };
             if cut {
                 surface.raf_running.set(false);
             }
         }
     });
+}
+
+/// If a panic cut the callback in `cell`, take it out, so that nothing drops it any
+/// more, and put in what `again` makes of it. `again` answers `Some` only for one that
+/// is an `Fn`. Whether one was cut.
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+fn take_cut<F: ?Sized + 'static>(
+    empty: &rinch_core::leftovers::StackEmpty,
+    cell: &RefCell<Option<Box<F>>>,
+    again: impl FnOnce(&'static mut F) -> Option<Box<F>>,
+) -> bool {
+    if cell.try_borrow_mut().is_ok() {
+        return false;
+    }
+    empty.release_unowned(cell);
+    let cut = cell.take();
+    *cell.borrow_mut() = cut.and_then(|f| again(Box::leak(f)));
+    true
 }
 
 /// One animation frame of a web surface: its GPU frame or its render

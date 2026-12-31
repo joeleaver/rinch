@@ -400,7 +400,7 @@ impl Component for Drawer {
             // universal `class:` prop, which the rsx macro merges onto the
             // returned handle *after* `render` returns (issue #647), and drops
             // anything a parent patched onto the panel.
-            __scope.create_effect(move || {
+            __scope.create_effect(rinch_core::leftovers::runs_again(move || {
                 let is_open = opened_fn();
                 if is_open {
                     root_clone.remove_class(ROOT_HIDDEN_CLASS);
@@ -411,7 +411,7 @@ impl Component for Drawer {
                     root_clone.add_class(ROOT_HIDDEN_CLASS);
                     drawer_clone.remove_class(OPENED_CLASS);
                 }
-            });
+            }));
         }
 
         root.append_child(&drawer_div);

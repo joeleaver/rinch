@@ -249,9 +249,9 @@ impl Component for Textarea {
                 let value_fn = value_fn.clone();
                 textarea.set_attribute("rows", &rows_for(&value_fn()).to_string());
                 let field = textarea.clone();
-                __scope.create_effect(move || {
+                __scope.create_effect(rinch_core::leftovers::runs_again(move || {
                     field.set_attribute("rows", &rows_for(&value_fn()).to_string());
-                });
+                }));
             } else {
                 textarea.set_attribute("rows", &rows_for(&self.value).to_string());
             }

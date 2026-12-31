@@ -89,7 +89,7 @@ pub fn element_to_dom_theme_provider(
                 #pc_let
                 #dm_let
                 #radius_let
-                rinch::core::Effect::new(move || {
+                rinch::core::Effect::new(rinch::core::leftovers::own_kind(move || {
                     let __color = (__pc_fn)();
                     let __dark = (__dm_fn)();
                     let __radius = (__radius_fn)();
@@ -99,7 +99,7 @@ pub fn element_to_dom_theme_provider(
                         default_radius: Some(__radius.to_string()),
                         ..Default::default()
                     });
-                });
+                }));
             }
         }
     } else {

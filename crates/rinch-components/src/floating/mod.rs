@@ -134,7 +134,7 @@ pub(crate) fn arm(f: Floating, opened: Rc<dyn Fn() -> bool>) {
     // not in it; that task runs once and does nothing once closed. An effect's run is not a scope of its
     // own (what it creates belongs to the component), so this is.
     let session: RefCell<Option<Scope>> = RefCell::new(None);
-    Effect::new(move || {
+    Effect::new(rinch_core::leftovers::runs_again(move || {
         let open = opened();
         let rising = open && !was_open.get();
         was_open.set(open);
@@ -154,7 +154,7 @@ pub(crate) fn arm(f: Floating, opened: Rc<dyn Fn() -> bool>) {
         let scope = Scope::new();
         scope.run(|| open_session(&f, dd, &current, &state, &written, &opened));
         *session.borrow_mut() = Some(scope);
-    });
+    }));
 }
 
 /// One open of `f`'s dropdown `dd`: measure and place it, and follow it
@@ -232,7 +232,7 @@ fn open_session(
     // What the dropdown holds running past its written width (#3675).
     let dd_scroll = dd.scroll_size_signal();
     let (f, current, state, written) = (f.clone(), current.clone(), state.clone(), written.clone());
-    Effect::new(move || {
+    Effect::new(rinch_core::leftovers::runs_again(move || {
         let d = dd_bounds.get();
         let _ = root_bounds.get();
         let vp = viewport.get();
@@ -266,7 +266,7 @@ fn open_session(
                 state.borrow_mut().viewport = Some(vp);
             }
         }
-    });
+    }));
 }
 
 fn has_class(node: &NodeHandle, class: &str) -> bool {

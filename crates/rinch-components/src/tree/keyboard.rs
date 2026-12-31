@@ -540,7 +540,7 @@ pub(super) fn wire_keyboard(
     __scope.on_cleanup(move || drop(handle));
 
     let cfg = config.clone();
-    __scope.create_effect(move || {
+    __scope.create_effect(rinch_core::leftovers::runs_again(move || {
         let cursor = tree_state.cursor.get();
         // A collapse can hide the cursor row, which moves the Tab stop.
         let _ = tree_state.expanded.get();
@@ -549,11 +549,11 @@ pub(super) fn wire_keyboard(
             refresh_stop(&cfg, tree_state);
             follow_focus(&cfg, cursor.as_deref());
         });
-    });
+    }));
 
     let cfg = config.clone();
     let first = Cell::new(true);
-    __scope.create_effect(move || {
+    __scope.create_effect(rinch_core::leftovers::runs_again(move || {
         let _ = tree_state.controller.focus_requests.get();
         if first.replace(false) {
             return;
@@ -579,5 +579,5 @@ pub(super) fn wire_keyboard(
                 }
             }
         });
-    });
+    }));
 }

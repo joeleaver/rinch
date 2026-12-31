@@ -192,7 +192,7 @@ pub(super) fn arm_placement(sub: &Rc<Sub>) {
     let weak: Weak<Sub> = Rc::downgrade(sub);
     let opened = sub.opened;
     let was_open = Cell::new(false);
-    Effect::new(move || {
+    Effect::new(rinch_core::leftovers::runs_again(move || {
         let open = opened.get();
         let rising = open && !was_open.get();
         was_open.set(open);
@@ -213,7 +213,7 @@ pub(super) fn arm_placement(sub: &Rc<Sub>) {
         let row_bounds = sub.trigger.bounds_signal();
         let viewport_bounds = sub.sentinel.bounds_signal();
         let weak = Rc::downgrade(&sub);
-        Effect::new(move || {
+        Effect::new(rinch_core::leftovers::runs_again(move || {
             let b = flyout_bounds.get();
             let _ = row_bounds.get();
             let _ = viewport_bounds.get();
@@ -267,6 +267,6 @@ pub(super) fn arm_placement(sub: &Rc<Sub>) {
                 return;
             }
             place(&sub, m);
-        });
-    });
+        }));
+    }));
 }

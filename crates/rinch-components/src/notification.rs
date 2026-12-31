@@ -242,14 +242,14 @@ impl Component for Notification {
             // (issue #717): a rewrite from a string captured during `render`
             // drops the universal `class:` prop, which the rsx macro merges onto
             // the returned handle *after* `render` returns (issue #647).
-            __scope.create_effect(move || {
+            __scope.create_effect(rinch_core::leftovers::runs_again(move || {
                 let is_open = opened_fn();
                 if is_open {
                     root_clone.remove_class(HIDDEN_CLASS);
                 } else {
                     root_clone.add_class(HIDDEN_CLASS);
                 }
-            });
+            }));
         }
 
         // auto_close (#474): dismiss after `auto_close` ms. `0` means off, as
@@ -288,7 +288,7 @@ impl Component for Notification {
                 if is_opened {
                     arm();
                 }
-                __scope.create_effect(move || {
+                __scope.create_effect(rinch_core::leftovers::runs_again(move || {
                     let open = opened_fn();
                     if open && !was_open.get() {
                         arm();
@@ -299,7 +299,7 @@ impl Component for Notification {
                         rinch_core::clear_timeout(handle);
                     }
                     was_open.set(open);
-                });
+                }));
             } else if is_opened {
                 arm();
             }

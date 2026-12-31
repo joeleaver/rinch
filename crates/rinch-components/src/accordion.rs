@@ -205,13 +205,13 @@ impl Component for AccordionItem {
         // Toggle panel display
         if let Some(ref p) = panel {
             let p = p.clone();
-            __scope.create_effect(move || {
+            __scope.create_effect(rinch_core::leftovers::runs_again(move || {
                 if is_open.get() {
                     p.set_style("display", "");
                 } else {
                     p.set_style("display", "none");
                 }
-            });
+            }));
         }
 
         // Rotate chevron on control — find the SVG child with the chevron class.
@@ -228,13 +228,13 @@ impl Component for AccordionItem {
                     .is_some_and(|c| c.contains("rinch-accordion__chevron"))
             });
             if let Some(chevron) = chevron {
-                __scope.create_effect(move || {
+                __scope.create_effect(rinch_core::leftovers::runs_again(move || {
                     if is_open.get() {
                         chevron.add_class("rinch-accordion__chevron--rotated");
                     } else {
                         chevron.remove_class("rinch-accordion__chevron--rotated");
                     }
-                });
+                }));
             }
         }
 

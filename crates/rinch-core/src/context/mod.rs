@@ -38,6 +38,7 @@
 use std::any::{Any, TypeId};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::rc::Rc;
 
 mod ambient;
 #[cfg(test)]
@@ -62,7 +63,7 @@ const GLOBAL_ROOT: u64 = 0;
 /// by key alone would let a dying scope delete a live scope's store.
 struct ContextEntry {
     epoch: u64,
-    value: Box<dyn Any>,
+    value: Rc<dyn Any>,
 }
 
 // Thread-local context store for sharing state across components, keyed by
@@ -224,16 +225,16 @@ pub fn create_context<T: Clone + 'static>(value: T) -> T {
     let tid = TypeId::of::<T>();
     let epoch = next_epoch();
 
-    // Cloned and boxed BEFORE taking the borrow. `store.borrow_mut().insert(k,
-    // Box::new(value.clone()))` evaluates the receiver first, so `T::clone` —
+    // Cloned BEFORE taking the borrow. `store.borrow_mut().insert(k,
+    // Rc::new(value.clone()))` evaluates the receiver first, so `T::clone` —
     // arbitrary user code — would run while the store is mutably borrowed.
-    let boxed: Box<dyn Any> = Box::new(value.clone());
+    let stored: Rc<dyn Any> = Rc::new(value.clone());
     let displaced = CONTEXT_STORE.with(|store| {
         store.borrow_mut().insert(
             (root, tid),
             ContextEntry {
                 epoch,
-                value: boxed,
+                value: stored,
             },
         )
     });
@@ -313,18 +314,18 @@ pub fn use_context<T: Clone + 'static>() -> T {
 pub fn try_use_context<T: Clone + 'static>() -> Option<T> {
     let tid = TypeId::of::<T>();
     let root = current_context_root();
-    CONTEXT_STORE.with(|store| {
+    // `T::clone` is the app's, so it runs with nothing of the store borrowed: a panic
+    // in it on the web would leave the borrow, and the page without contexts.
+    let value = CONTEXT_STORE.with(|store| {
         let store = store.borrow();
-        store
-            .get(&(root, tid))
-            .or_else(|| {
-                (root != GLOBAL_ROOT)
-                    .then(|| store.get(&(GLOBAL_ROOT, tid)))
-                    .flatten()
-            })
-            .and_then(|entry| entry.value.downcast_ref::<T>())
-            .cloned()
-    })
+        let entry = store.get(&(root, tid)).or_else(|| {
+            (root != GLOBAL_ROOT)
+                .then(|| store.get(&(GLOBAL_ROOT, tid)))
+                .flatten()
+        })?;
+        Some(Rc::clone(&entry.value))
+    })?;
+    value.downcast_ref::<T>().cloned()
 }
 
 /// Create a store — a shared state container accessible from any component.

@@ -1,6 +1,6 @@
 //! One reconcile pass of a keyed `for`: from the rows it shows to the new list.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 
@@ -27,6 +27,21 @@ pub(super) struct List<V> {
     pub(super) parent_id: NodeId,
     /// The scope every row scope names as its parent (issue #732).
     pub(super) creator_scope_id: ScopeId,
+    /// Rows a pass has taken out of `items_state`, until it tears them down.
+    pub(super) parked: RefCell<Vec<ParkedRow>>,
+    /// Whether a pass is placing rows. Still set at the start of one only after a
+    /// panic on the web cut the last ([`crate::leftovers`]).
+    pub(super) placing: Cell<bool>,
+}
+
+/// Ends a pass, also when a row's view unwinds: the rows it took out go then, too.
+struct Placing<'a, V>(&'a List<V>);
+
+impl<V> Drop for Placing<'_, V> {
+    fn drop(&mut self) {
+        self.0.placing.set(false);
+        drop(self.0.parked.take());
+    }
 }
 
 impl<V> List<V>
@@ -66,6 +81,17 @@ where
     /// some other row; `keys_order` then recorded the new order over a DOM that
     /// did not show it, and nothing later repaired it.
     pub(super) fn reconcile(&self, new_items: Vec<ForItem>) {
+        // A panic in a row's view cut the last pass, on the web, with some rows placed
+        // and the order of none recorded. All of them go, and the list is built anew.
+        if self.placing.replace(true) {
+            self.keys_order.borrow_mut().clear();
+            let rows = std::mem::take(&mut *self.items_state.borrow_mut());
+            let rows = rows
+                .into_values()
+                .map(|row| ParkedRow::new(row.node, row.scope));
+            self.parked.borrow_mut().extend(rows);
+        }
+        let placing = Placing(self);
         let old_keys: Vec<String> = self.keys_order.borrow().clone();
         let new_keys: Vec<String> = new_items.iter().map(|i| i.key.clone()).collect();
         let new_items_map: HashMap<&str, &ForItem> =
@@ -73,40 +99,39 @@ where
         let ops = diff_keyed(&old_keys, &new_keys);
 
         // Rows displaced by this reconcile — node and scope together — torn
-        // down at the very end of the pass once `state` and `keys` are no
-        // longer borrowed: each scope disposed, *then* its node released, so a
-        // row's cleanups still see a live row (issue #356).
+        // down at the very end of the pass (`parked`): each scope disposed, *then*
+        // its node released, so a row's cleanups still see a live row (issue #356).
         //
         // Disposal runs user code — cleanups, handler-closure drops, signal
         // value drops (issue #141) — and any of it that writes a signal flushes
-        // effects synchronously, re-entering this very pass. Disposing under
-        // the `RefMut`s below would make that a `BorrowMutError` rather than a
-        // reconcile. The cost is that a removed item's effects stay live for the
+        // effects synchronously, re-entering this very pass. The cost is that a removed item's effects stay live for the
         // remainder of this pass; they have no signal to wake them in that
         // window, since nothing re-enters the flush before the drop. The other
         // cost is that a removed row's node stays in the DOM for the rest of
         // the pass. Nothing here reads DOM order: every insert and move is
         // anchored on a live row's node or the marker, so a parked node between
         // two of them changes none of their placements.
-        let mut doomed: Vec<ParkedRow> = Vec::new();
+        let park = |row: ParkedRow| self.parked.borrow_mut().push(row);
 
-        let mut state = self.items_state.borrow_mut();
-        let mut keys = self.keys_order.borrow_mut();
+        // Nothing of the list stays borrowed while the app's code runs (a row's view,
+        // `eq_fn`): a panic there on the web would leave the borrow for good.
+        let node_of = |key: &str| {
+            let state = self.items_state.borrow();
+            state.get(key).map(|row| row.node.clone())
+        };
 
         // Freshly inserted keys, skipped by the data comparison below.
         let mut inserted_keys: HashSet<String> = HashSet::new();
 
         // Place `node` directly after the row the new list puts before
         // `new_index`, or after the marker at index 0. That row is placed
-        // already (see the method's doc), so it is in `state`; a row missing
+        // already (see the method's doc), so it is in `items_state`; a row missing
         // from it can only be one whose render was skipped because the document
         // is gone, and then nothing is shown anyway.
-        let place = |state: &HashMap<String, ItemState>, node: &NodeHandle, new_index: usize| {
-            let before = new_index
-                .checked_sub(1)
-                .and_then(|i| state.get(&new_keys[i]));
+        let place = |node: &NodeHandle, new_index: usize| {
+            let before = new_index.checked_sub(1).and_then(|i| node_of(&new_keys[i]));
             match before {
-                Some(before) => before.node.insert_after(node),
+                Some(before) => before.insert_after(node),
                 None => self.marker.insert_after(node),
             }
         };
@@ -114,7 +139,8 @@ where
         for op in ops {
             match op {
                 ListOp::Remove { key, .. } => {
-                    if let Some(item_state) = state.remove(&key) {
+                    let removed = self.items_state.borrow_mut().remove(&key);
+                    if let Some(item_state) = removed {
                         // Ownership decides the verb (issue #719). A row the
                         // `view` closure *built* is gone for good — the key
                         // coming back is rendered afresh by the `Insert` arm
@@ -123,7 +149,7 @@ where
                         // that later `Insert` can put the same subtree in
                         // place. Decided now, applied after the scope is
                         // disposed (issue #356).
-                        doomed.push(ParkedRow::new(item_state.node, item_state.scope));
+                        park(ParkedRow::new(item_state.node, item_state.scope));
                     }
                 }
                 ListOp::Insert { key, new_index } => {
@@ -134,14 +160,13 @@ where
                     let Some((node, child_scope)) = self.render(item) else {
                         continue;
                     };
-                    place(&state, &node, new_index);
+                    place(&node, new_index);
                     // `each` yields unique keys (issue #185), so nothing can be
                     // displaced here; the release path still unmounts and
                     // disposes anything that is, rather than leaving the #185
                     // half-torn-down row behind. The scope is parked, not
-                    // disposed inline: disposal runs user code under the
-                    // `state` borrow (#141).
-                    let clobbered = state.insert(
+                    // disposed inline: disposal runs user code (#141).
+                    let clobbered = self.items_state.borrow_mut().insert(
                         key,
                         ItemState {
                             node,
@@ -154,13 +179,12 @@ where
                         "for_each_dom: `prepare_keys` guarantees one `ItemState` per key"
                     );
                     if let Some(clobbered) = clobbered {
-                        doomed.push(reclaim_displaced(clobbered));
+                        park(reclaim_displaced(clobbered));
                     }
                 }
                 ListOp::Move { key, new_index, .. } => {
-                    if let Some(item_state) = state.get(&key) {
-                        let node = item_state.node.clone();
-                        place(&state, &node, new_index);
+                    if let Some(node) = node_of(&key) {
+                        place(&node, new_index);
                     }
                 }
             }
@@ -170,44 +194,59 @@ where
         // so that when a todo's `completed` field changes the item gets fresh
         // closures with the new value. The new row takes the old one's place.
         if let Some(eq_fn) = &self.eq_fn {
+            // The row being compared, as it is shown.
+            let mut shown = ForItem::new("", ());
             for item in &new_items {
                 if inserted_keys.contains(&item.key) {
                     continue;
                 }
-                let Some(old_state) = state.get_mut(&item.key) else {
+                let old_data = {
+                    let state = self.items_state.borrow();
+                    state.get(&item.key).map(|row| row.item.data.clone())
+                };
+                let Some(old_data) = old_data else {
                     continue;
                 };
-                if eq_fn(&old_state.item, item) {
+                shown.key.clone_from(&item.key);
+                shown.data = old_data;
+                if eq_fn(&shown, item) {
                     continue;
                 }
-                let previous_scope = old_state.scope.take();
                 // The re-rendered item owns its new resources (issue #141).
                 let Some((new_node, child_scope)) = self.render(item) else {
-                    old_state.scope = previous_scope;
                     continue;
                 };
-                old_state.node.insert_after(&new_node);
+                let Some(old_node) = node_of(&item.key) else {
+                    continue;
+                };
+                old_node.insert_after(&new_node);
                 // Ownership decides the verb (issue #719): the node being
                 // replaced is released only if the render that produced it
                 // built it. A memoising `view` that returns one of a small set
                 // of cached subtrees may hand this very node back later.
                 // Released after its old scope is disposed (issue #356).
-                doomed.push(ParkedRow::new(
-                    std::mem::replace(&mut old_state.node, new_node),
-                    previous_scope,
-                ));
-                old_state.item = item.clone();
-                old_state.scope = Some(child_scope);
+                let new_row = ItemState {
+                    node: new_node,
+                    item: item.clone(),
+                    scope: Some(child_scope),
+                };
+                let old_row = {
+                    let mut state = self.items_state.borrow_mut();
+                    state.insert(item.key.clone(), new_row)
+                };
+                if let Some(old_row) = old_row {
+                    park(ParkedRow::new(old_row.node, old_row.scope));
+                }
             }
         }
 
         // The DOM now shows the new order, so this is what it records.
-        *keys = new_keys;
+        drop(new_items_map);
+        *self.keys_order.borrow_mut() = new_keys;
+        self.placing.set(false);
 
-        // Borrows released before the parked rows are torn down.
-        drop(state);
-        drop(keys);
-        release_parked(doomed, || shown_in(&self.items_state));
+        release_parked(self.parked.take(), || shown_in(&self.items_state));
+        drop(placing);
 
         // The batch is dropped last, and untracked. Dropping a `ForItem` drops
         // the user's data, and a `Drop` impl that reads a signal would otherwise
@@ -215,7 +254,6 @@ where
         // re-run the whole list diff. `prepare_keys` untracks its own rejected
         // items for the same reason; leaving this one tracked would defeat that,
         // since every item passes through here on every pass.
-        drop(new_items_map);
         crate::reactive::untracked(move || drop(new_items));
     }
 }

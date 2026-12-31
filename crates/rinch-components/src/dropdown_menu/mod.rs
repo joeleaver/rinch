@@ -350,7 +350,7 @@ impl Component for DropdownMenu {
         if let Some(ref opened_fn) = self.opened_fn {
             let opened_fn_vis = opened_fn.clone();
             let root_vis = root.clone();
-            Effect::new(move || {
+            Effect::new(rinch_core::leftovers::runs_again(move || {
                 if opened_fn_vis() {
                     root_vis.add_class(OPENED_CLASS);
                 } else {
@@ -358,7 +358,7 @@ impl Component for DropdownMenu {
                     // A closing menu closes every submenu open in it (#2214).
                     crate::dropdown_menu_sub::close_subs_within(&root_vis);
                 }
-            });
+            }));
         }
 
         // Keep the panel inside the viewport on each open (#1764): flipped to
@@ -414,14 +414,14 @@ impl Component for DropdownMenu {
             let last = std::rc::Rc::new(std::cell::Cell::new(true));
             let last_e = last.clone();
             let root_close = root.clone();
-            Effect::new(move || {
+            Effect::new(rinch_core::leftovers::runs_again(move || {
                 let is_true = close_sig.get();
                 if last_e.get() && !is_true {
                     crate::dropdown_menu_sub::close_subs_within(&root_close);
                     cb.invoke();
                 }
                 last_e.set(is_true);
-            });
+            }));
 
             // Reset close_sig to true on opened_fn rising edge so the next
             // item click registers as a transition. Separate effect = no
@@ -429,13 +429,13 @@ impl Component for DropdownMenu {
             if let Some(ref opened_fn) = self.opened_fn {
                 let f = opened_fn.clone();
                 let last_open = std::rc::Rc::new(std::cell::Cell::new(false));
-                Effect::new(move || {
+                Effect::new(rinch_core::leftovers::runs_again(move || {
                     let open = f();
                     if open && !last_open.get() {
                         close_sig.set(true);
                     }
                     last_open.set(open);
-                });
+                }));
             }
         }
 

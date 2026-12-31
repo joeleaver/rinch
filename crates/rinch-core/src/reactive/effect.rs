@@ -125,12 +125,36 @@ impl Hasher for ObserverIdHasher {
 /// [`Effect::run`] called inside [`batch`](super::batch), which includes every
 /// event handler — queues its writes instead, and the effect does run again
 /// for its own write when the batch flushes.
+///
+/// # After a panic in its body on the web
+///
+/// The page goes on there. What `rsx!` makes runs again at the next change of something
+/// it read. So does this effect if its closure is known to be an [`Fn`]. Two things decide
+/// that:
+///
+/// - It changes what it captured only through a `Cell`, a `RefCell` or a signal. One that
+///   changes a captured variable itself (`last = count.get()`) has ended, because the
+///   panic may have left that variable half changed.
+/// - It has a name first. A closure written straight into the call is taken for an
+///   `FnMut`, whatever it does, and has ended too:
+///
+/// ```ignore
+/// let log = move || println!("{}", count.get());
+/// Effect::new(log); // runs again after a panic
+/// Effect::new(move || println!("{}", count.get())); // does not
+/// ```
 pub struct Effect {
     id: ObserverId,
 }
 
 pub(super) struct EffectInner {
     pub(super) f: RefCell<Box<dyn FnMut()>>,
+    /// Whether `f` is known to be [`Fn`], which decides whether it can run again
+    /// after a panic on the web; see [`reset_leftovers`].
+    #[cfg(target_arch = "wasm32")]
+    pub(super) is_fn: bool,
+    /// The panic on the web that ended this effect.
+    pub(super) scar: crate::leftovers::Scar,
     pub(super) disposed: Cell<bool>,
     /// The context root current when this effect was created; re-entered on
     /// every run so `use_context`/`use_store` resolve the same namespace as at
@@ -197,6 +221,9 @@ impl Effect {
         let (root, doc) = crate::context::current_reactive_frame();
         let inner = Rc::new(EffectInner {
             f: RefCell::new(Box::new(f)),
+            #[cfg(target_arch = "wasm32")]
+            is_fn: crate::__holds!(F: Fn()),
+            scar: Default::default(),
             disposed: Cell::new(false),
             root,
             doc,
@@ -229,6 +256,9 @@ impl Effect {
         let (root, doc) = crate::context::current_reactive_frame();
         let inner = Rc::new(EffectInner {
             f: RefCell::new(Box::new(f)),
+            #[cfg(target_arch = "wasm32")]
+            is_fn: crate::__holds!(F: Fn()),
+            scar: Default::default(),
             disposed: Cell::new(false),
             root,
             doc,
@@ -330,17 +360,40 @@ pub(super) fn unsubscribe_deps(id: ObserverId) {
     unsubscribe_deps_of(&inner, id);
 }
 
-/// Let the effect a cut on the web interrupted run again ([`crate::leftovers`]): its
-/// body is still borrowed. As a listener's closure is after a panic, it is called
-/// again with what it captured as the panic left it.
-pub(super) fn reset_leftovers(empty: &crate::leftovers::StackEmpty) {
+/// Let the effect a cut on the web interrupted run again, if its body is known to be
+/// [`Fn`] ([`crate::leftovers`]): then what it owns was lent to it by `&` only. One
+/// that changes what it owns may hold a half-changed value, so it has ended: it stays
+/// borrowed, which [`run_effect`] skips. Neither is dropped from here on, disposed or
+/// not: `release` leaks the `Rc` that owns the body.
+pub(crate) fn reset_leftovers(empty: &crate::leftovers::StackEmpty) {
+    use crate::leftovers::Found;
+
     EFFECTS.with(|effects| {
-        if let Ok(effects) = effects.try_borrow() {
-            for inner in effects.values() {
-                empty.release(&inner.f);
+        let Ok(effects) = effects.try_borrow() else {
+            return;
+        };
+        for inner in effects.values() {
+            let found = empty.release(inner, |inner| &inner.f, |_| inner.runs_again());
+            if found == Found::Shut && inner.scar.panic().is_none() {
+                inner.scar.mark_ended(
+                    "an effect panicked and will not run again: its closure is an `FnMut`, and \
+                     the panic may have left what it owns half changed. Bind the closure with \
+                     `let` before the call and keep its state in a `Cell`, a `RefCell` or a \
+                     `Signal`, and it runs again",
+                );
             }
         }
     });
+}
+
+impl EffectInner {
+    /// Whether the body is known to be [`Fn`].
+    fn runs_again(&self) -> bool {
+        #[cfg(target_arch = "wasm32")]
+        return self.is_fn;
+        #[cfg(not(target_arch = "wasm32"))]
+        false
+    }
 }
 
 /// Dispose the effect with this id, if it is still registered.

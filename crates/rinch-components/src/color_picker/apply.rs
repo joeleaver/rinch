@@ -3,7 +3,21 @@
 
 use std::cell::Cell;
 
+use rinch_core::leftovers;
+
 use crate::color_utils::{Hsva, Notation, hsv_to_rgb};
+
+/// One of the picker's window flags, raised by an [`ApplyGuard`]. On the web a panic
+/// inside the window runs no guard's drop, so a flag raised before the reset that
+/// follows it ([`rinch_core::leftovers`]) counts as down.
+#[derive(Default)]
+pub(super) struct Window(Cell<Option<u32>>);
+
+impl Window {
+    pub(super) fn is_open(&self) -> bool {
+        self.0.get() == Some(leftovers::resets())
+    }
+}
 
 /// Raises one of the picker's window flags for as long as it lives: "an
 /// external value is being applied", or "the coordinating effect is inside
@@ -19,18 +33,18 @@ use crate::color_utils::{Hsva, Notation, hsv_to_rgb};
 /// ambient `batch()` is open (rinch-core batches nest), the flush is deferred
 /// past this guard's drop, so the picker also records the applied colour in a
 /// `last_external_apply` marker for the coordinating effect to recognise.
-pub(super) struct ApplyGuard<'a>(&'a Cell<bool>);
+pub(super) struct ApplyGuard<'a>(&'a Window);
 
 impl<'a> ApplyGuard<'a> {
-    pub(super) fn raise(flag: &'a Cell<bool>) -> Self {
-        flag.set(true);
+    pub(super) fn raise(flag: &'a Window) -> Self {
+        flag.0.set(Some(leftovers::resets()));
         ApplyGuard(flag)
     }
 }
 
 impl Drop for ApplyGuard<'_> {
     fn drop(&mut self) {
-        self.0.set(false);
+        self.0.0.set(None);
     }
 }
 

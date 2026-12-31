@@ -37,7 +37,7 @@ impl<N: Clone + 'static, P: Clone + 'static, E: Clone + 'static> GraphView<N, P,
         {
             let v = *self;
             let d = dot.clone();
-            scope.create_effect(move || {
+            scope.create_effect(rinch_core::leftovers::runs_again(move || {
                 let hint = match v.port_hint(port) {
                     PortHint::Idle => "",
                     PortHint::Source => " source",
@@ -45,7 +45,7 @@ impl<N: Clone + 'static, P: Clone + 'static, E: Clone + 'static> GraphView<N, P,
                     PortHint::Target => " target",
                 };
                 d.set_attribute("class", &format!("rinch-graph-port {side}{hint}"));
-            });
+            }));
         }
         {
             // Measure the dot's centre relative to its node's frame. The
@@ -53,7 +53,7 @@ impl<N: Clone + 'static, P: Clone + 'static, E: Clone + 'static> GraphView<N, P,
             // current when the dot's change arrives; it is read untracked.
             let v = *self;
             let dot_bounds = dot.bounds_signal();
-            scope.create_effect(move || {
+            scope.create_effect(rinch_core::leftovers::runs_again(move || {
                 let b = dot_bounds.get();
                 if b.width <= 0.0 && b.height <= 0.0 {
                     return;
@@ -73,7 +73,7 @@ impl<N: Clone + 'static, P: Clone + 'static, E: Clone + 'static> GraphView<N, P,
                     (b.y + b.height / 2.0 - f.y) / z,
                 );
                 slot.offset.set_if_changed(Some(off));
-            });
+            }));
         }
         {
             let v = *self;

@@ -39,7 +39,7 @@ pub(in crate::reactive) use ambient::{
 };
 pub use ambient::{on_cleanup, on_cleanup_removable};
 pub(crate) use ambient::{on_cleanup_for_ambient_owner, record_handler};
-pub(crate) use dispose::{DisposeCtx, disposal_available, take_cut_disposal};
+pub(crate) use dispose::{disposal_available, take_cut_disposal};
 pub(in crate::reactive) use handle::ScopeInner;
 pub use handle::{CleanupHandle, Scope};
 pub use owned::OwnedCounts;

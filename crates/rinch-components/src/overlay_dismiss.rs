@@ -123,7 +123,7 @@ pub fn arm_close_on_escape_while_open(
     let slot: Rc<RefCell<Option<DismissHandle>>> = Rc::new(RefCell::new(None));
 
     let slot_effect = slot.clone();
-    scope.create_effect(move || {
+    scope.create_effect(rinch_core::leftovers::runs_again(move || {
         let open = is_open();
         let held = slot_effect.borrow().is_some();
         // Deliberately not `if let` / a borrow held across the arm: closing
@@ -148,7 +148,7 @@ pub fn arm_close_on_escape_while_open(
             let released = slot_effect.borrow_mut().take();
             drop(released);
         }
-    });
+    }));
 
     scope.on_cleanup(move || {
         let released = slot.borrow_mut().take();
@@ -181,7 +181,7 @@ pub fn arm_keys_while_open(
     let slot: Rc<RefCell<Option<DismissHandle>>> = Rc::new(RefCell::new(None));
 
     let slot_effect = slot.clone();
-    scope.create_effect(move || {
+    scope.create_effect(rinch_core::leftovers::runs_again(move || {
         let open = is_open();
         let held = slot_effect.borrow().is_some();
         // Every borrow ends on its own line — see
@@ -195,7 +195,7 @@ pub fn arm_keys_while_open(
             let released = slot_effect.borrow_mut().take();
             drop(released);
         }
-    });
+    }));
 
     scope.on_cleanup(move || {
         let released = slot.borrow_mut().take();

@@ -35,10 +35,10 @@ pub fn bind_value_fn(
 
     let value_fn = value_fn.clone();
     let field = field.clone();
-    scope.create_effect(move || {
+    scope.create_effect(rinch_core::leftovers::runs_again(move || {
         let value = value_fn();
         if field.live_value().as_deref() != Some(value.as_str()) {
             field.set_attribute("value", &value);
         }
-    });
+    }));
 }

@@ -348,13 +348,13 @@ impl Component for Popover {
         // returned handle *after* `render` returns (issue #647).
         if let Some(opened_fn) = self.opened_fn.clone() {
             let root_c = root.clone();
-            __scope.create_effect(move || {
+            __scope.create_effect(rinch_core::leftovers::runs_again(move || {
                 if opened_fn() {
                     root_c.add_class(OPENED_CLASS);
                 } else {
                     root_c.remove_class(OPENED_CLASS);
                 }
-            });
+            }));
         }
 
         for child in children {
@@ -504,7 +504,9 @@ impl Popover {
         backdrop.set_attribute("style", display(is_opened));
         if let Some(opened_fn) = self.opened_fn.clone() {
             let backdrop_c = backdrop.clone();
-            Effect::new(move || backdrop_c.set_attribute("style", display(opened_fn())));
+            Effect::new(rinch_core::leftovers::runs_again(move || {
+                backdrop_c.set_attribute("style", display(opened_fn()))
+            }));
         }
         let cb = self.onclose.clone().unwrap();
         let handler_id = __scope.register_handler(move || cb.invoke());

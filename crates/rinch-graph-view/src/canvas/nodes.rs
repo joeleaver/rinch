@@ -26,29 +26,29 @@ pub(super) fn build_node<N: Clone, P: Clone, E: Clone>(
 
     {
         let f = frame.clone();
-        scope.create_effect(move || {
+        scope.create_effect(rinch_core::leftovers::runs_again(move || {
             let Some(p) = slot.pos.try_get() else { return };
             f.set_styles(&[
                 ("left", &format!("{}px", p.x)),
                 ("top", &format!("{}px", p.y)),
             ]);
-        });
+        }));
     }
     {
         let f = frame.clone();
-        scope.create_effect(move || {
+        scope.create_effect(rinch_core::leftovers::runs_again(move || {
             if slot.selected.try_get().unwrap_or(false) {
                 f.add_class("selected");
             } else {
                 f.remove_class("selected");
             }
-        });
+        }));
     }
     {
         // The frame's size in graph units, for fitting, marquee and wires.
         let v = *view;
         let f = frame.clone();
-        scope.create_effect(move || {
+        scope.create_effect(rinch_core::leftovers::runs_again(move || {
             let b = frame_bounds.get();
             if b.width <= 0.0 && b.height <= 0.0 {
                 return;
@@ -63,7 +63,7 @@ pub(super) fn build_node<N: Clone, P: Clone, E: Clone>(
             slot.size
                 .set_if_changed(v.first_node_size(painted, laid_out));
             v.node_measured(id);
-        });
+        }));
     }
 
     // Press: select, then drag the selection.

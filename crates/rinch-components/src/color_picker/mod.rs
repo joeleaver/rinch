@@ -24,7 +24,7 @@ mod apply_guard_tests;
 #[cfg(test)]
 mod merge_tests;
 
-use apply::{ApplyGuard, merge_unrepresentable};
+use apply::{ApplyGuard, Window, merge_unrepresentable};
 
 /// An interactive color picker with saturation panel, hue/alpha sliders, hex input, and swatches.
 #[derive(Default)]
@@ -94,7 +94,7 @@ impl Component for ColorPicker {
         // Raised while the `value_fn` binding at the bottom of this function is
         // writing those four signals, so the coordinating effect can tell the
         // picker restoring itself from an author editing it.
-        let applying_external = Rc::new(Cell::new(false));
+        let applying_external = Rc::new(Window::default());
 
         // The colour of the most recent external apply whose flush did NOT
         // land inside the `ApplyGuard` window. Normally the apply's batch
@@ -117,7 +117,7 @@ impl Component for ColorPicker {
         // armed for it — armed, nothing would take it, and it would swallow the
         // next author act that lands bit-exactly on the applied colour (a
         // click on the palette swatch the app snapped to) (GH #283).
-        let emitting = Rc::new(Cell::new(false));
+        let emitting = Rc::new(Window::default());
 
         // Root container
         let size_class = match self.size.as_str() {
@@ -198,7 +198,7 @@ impl Component for ColorPicker {
         {
             let sat_bg = sat_bg.clone();
             let sat_thumb = sat_thumb.clone();
-            __scope.create_effect(move || {
+            __scope.create_effect(rinch_core::leftovers::runs_again(move || {
                 let h = hue.get();
                 let s = sat.get();
                 let v = val.get();
@@ -207,7 +207,7 @@ impl Component for ColorPicker {
                     "style",
                     &format!("left: {}%; top: {}%", s * 100.0, (1.0 - v) * 100.0),
                 );
-            });
+            }));
         }
 
         // === Hue slider ===
@@ -240,10 +240,10 @@ impl Component for ColorPicker {
         // Update hue thumb reactively
         {
             let hue_thumb = hue_thumb.clone();
-            __scope.create_effect(move || {
+            __scope.create_effect(rinch_core::leftovers::runs_again(move || {
                 let h = hue.get();
                 hue_thumb.set_attribute("style", &format!("left: {}%", h / 360.0 * 100.0));
-            });
+            }));
         }
 
         // === Alpha slider (optional) ===
@@ -288,7 +288,7 @@ impl Component for ColorPicker {
             {
                 let alpha_gradient = alpha_gradient.clone();
                 let alpha_thumb = alpha_thumb.clone();
-                __scope.create_effect(move || {
+                __scope.create_effect(rinch_core::leftovers::runs_again(move || {
                     let h = hue.get();
                     let s = sat.get();
                     let v = val.get();
@@ -303,7 +303,7 @@ impl Component for ColorPicker {
                         ),
                     );
                     alpha_thumb.set_attribute("style", &format!("left: {}%", a * 100.0));
-                });
+                }));
             }
         }
 
@@ -380,7 +380,7 @@ impl Component for ColorPicker {
             {
                 let preview_overlay = preview_node.clone();
                 let hex_input = hex_input.clone();
-                __scope.create_effect(move || {
+                __scope.create_effect(rinch_core::leftovers::runs_again(move || {
                     let hsv = Hsva {
                         h: hue.get(),
                         s: sat.get(),
@@ -428,7 +428,7 @@ impl Component for ColorPicker {
                     if !field_agrees {
                         hex_input.set_attribute("value", &next);
                     }
-                });
+                }));
             }
         }
 
@@ -490,8 +490,8 @@ impl Component for ColorPicker {
             let applying_external = applying_external.clone();
             let last_applied = last_external_apply.clone();
             let emitting = emitting.clone();
-            let mut first_run = true;
-            __scope.create_effect(move || {
+            let first_run = Cell::new(true);
+            __scope.create_effect(rinch_core::leftovers::runs_again(move || {
                 // Read all four before any early return, so this effect stays
                 // subscribed to each of them whatever it decides to do.
                 let hsv = Hsva {
@@ -500,11 +500,10 @@ impl Component for ColorPicker {
                     v: val.get(),
                     a: alpha.get(),
                 };
-                if first_run {
-                    first_run = false;
+                if first_run.replace(false) {
                     return;
                 }
-                if applying_external.get() {
+                if applying_external.is_open() {
                     // Observed inside the guard window — the deferred-apply
                     // marker below is not needed for this apply.
                     last_applied.set(None);
@@ -539,7 +538,7 @@ impl Component for ColorPicker {
                 // provokes lands in it and arms no marker (GH #283).
                 let _emitting = ApplyGuard::raise(&emitting);
                 onchange.invoke(format_color(hsv, color_format));
-            });
+            }));
         }
 
         // === value_fn binding: external value → internal signals ===
@@ -557,7 +556,7 @@ impl Component for ColorPicker {
             let value_fn = value_fn.clone();
             let last_applied = last_external_apply.clone();
             let emitting = emitting.clone();
-            __scope.create_effect(move || {
+            __scope.create_effect(rinch_core::leftovers::runs_again(move || {
                 let external = value_fn();
                 // Only a parseable external value can apply: garbage and
                 // half-typed text change nothing.
@@ -640,7 +639,7 @@ impl Component for ColorPicker {
                         // effect is emitting: this apply then runs down its
                         // stack, the flush skips it, and nothing would ever
                         // take the marker (GH #283).
-                        if !emitting.get() {
+                        if !emitting.is_open() {
                             last_applied.set(Some(applied));
                         }
                         let _applying = ApplyGuard::raise(&applying_external);
@@ -652,7 +651,7 @@ impl Component for ColorPicker {
                         });
                     }
                 }
-            });
+            }));
         }
 
         root

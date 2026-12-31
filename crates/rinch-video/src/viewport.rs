@@ -91,7 +91,7 @@ fn video_viewport_render(scope: &mut RenderScope, player: &VideoPlayer) -> NodeH
     {
         let p = player.clone();
         let node = el.clone();
-        __scope.create_effect(move || {
+        __scope.create_effect(rinch_core::leftovers::runs_again(move || {
             // Ready == the backend has delivered at least one real frame and
             // is not in an error state. Not ready => nothing will fill the
             // hole, so we own these pixels and paint them.
@@ -104,7 +104,7 @@ fn video_viewport_render(scope: &mut RenderScope, player: &VideoPlayer) -> NodeH
             // "flex: 1;" }` — the crate's own documented example) the first
             // time readiness flipped. Only the background is ours to own.
             node.set_style("background", if ready { "transparent" } else { "#000" });
-        });
+        }));
     }
 
     el

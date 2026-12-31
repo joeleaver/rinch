@@ -123,6 +123,9 @@ pub struct RenderSurfaceHandle {
     /// remount restart one after the previous loop self-terminated on unmount.
     #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
     pub(crate) raf_running: std::rc::Rc<Cell<bool>>,
+    /// Which callbacks run again after a panic in them (web).
+    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+    pub(crate) runs_again: std::rc::Rc<super::web::RunsAgain>,
 }
 
 impl RenderSurfaceHandle {
@@ -455,7 +458,17 @@ impl RenderSurfaceHandle {
     /// it. Work that must go on whatever is shown (a simulation's tick) belongs
     /// outside the callback, in a timer or a thread; the callback draws. See
     /// the guide's *How often the render callback runs*.
+    ///
+    /// On the web, where the page goes on after a panic, a callback that panicked is
+    /// started again by the next [`request_frame`](Self::request_frame), new size or
+    /// mount if it is known to be an `Fn`: it changes what it captured only through a
+    /// `Cell`, a `RefCell` or a signal, and was bound with `let` before this call (one
+    /// written into the call is taken for an `FnMut`). Any other may have been left half
+    /// changed: it is taken out, and the surface waits for another to be set. The same
+    /// goes for the resize and the GPU render callback.
     pub fn set_render_callback(&self, callback: impl FnMut(&SurfaceWriter, u32, u32) + 'static) {
+        #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+        self.runs_again.render(&callback);
         *self.render_callback.borrow_mut() = Some(Box::new(callback));
 
         #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
@@ -474,6 +487,8 @@ impl RenderSurfaceHandle {
     /// first call), and again on every subsequent resize. Only one callback per
     /// surface.
     pub fn set_resize_callback(&self, callback: impl FnMut(u32, u32) + 'static) {
+        #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+        self.runs_again.resize(&callback);
         *self.resize_callback.borrow_mut() = Some(Box::new(callback));
     }
 
@@ -575,6 +590,8 @@ impl RenderSurfaceHandle {
     /// Replaces any GPU render callback set before.
     #[cfg(surface_gpu)]
     pub fn set_gpu_render_callback(&self, callback: impl FnMut(&GpuSurfaceFrame<'_>) + 'static) {
+        #[cfg(web_gpu)]
+        self.runs_again.gpu_render(&callback);
         *self.gpu_render_callback.borrow_mut() = Some(Box::new(callback));
         self.frame_requested.set(true);
         self.wake_for_frame();

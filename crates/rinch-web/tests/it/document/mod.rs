@@ -39,6 +39,8 @@ mod node_lifetime;
 mod node_registry_pruning;
 mod owner_scope;
 mod panic_leftovers_4004;
+mod panic_memory_4004;
+mod panic_page_4004;
 mod password_submit_3048;
 mod placed_scroll_3631;
 mod placed_scroll_3652;

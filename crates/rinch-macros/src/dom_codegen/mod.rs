@@ -489,13 +489,13 @@ pub fn node_to_dom(node: &RsxNode, ctx: &mut DomCodegenContext) -> TokenStream2 
                         let #text_var = __scope.create_text("");
                         let __text_clone = #text_var.clone();
                         #site_shadows
-                        __scope.create_effect(move || {
+                        __scope.create_effect(rinch::core::leftovers::own_kind(move || {
                             #fire_shadows
                             // Formatted without a `String` of its own (#3275).
                             rinch::core::dom::with_formatted(&(#closure)(), |__v| {
                                 __text_clone.set_text(__v)
                             });
-                        });
+                        }));
                         #text_var
                     }
                 }

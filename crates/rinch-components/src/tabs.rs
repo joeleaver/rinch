@@ -310,7 +310,7 @@ impl Component for Tabs {
                 btn.append_child(&el);
             }
 
-            __scope.create_effect(move || {
+            __scope.create_effect(rinch_core::leftovers::runs_again(move || {
                 let is_active = active.get() == val;
                 let active_value = if is_active { "true" } else { "false" };
                 btn.set_attribute("data-active", active_value);
@@ -322,7 +322,7 @@ impl Component for Tabs {
                 } else {
                     btn.remove_class(ACTIVE_CLASS);
                 }
-            });
+            }));
         }
 
         // Reactive: show/hide panels through the `hidden` attribute, which is
@@ -339,9 +339,9 @@ impl Component for Tabs {
             let val = value.clone();
             let panel = panel.clone();
             let active = active_tab;
-            __scope.create_effect(move || {
+            __scope.create_effect(rinch_core::leftovers::runs_again(move || {
                 panel.write_attribute("hidden", if active.get() == val { "false" } else { "true" });
-            });
+            }));
         }
 
         container

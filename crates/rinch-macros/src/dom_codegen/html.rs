@@ -246,12 +246,12 @@ pub fn generate_attr_code(
                     {
                         let #handle_var = #elem_var.clone();
                         #site
-                        __scope.create_effect(move || {
+                        __scope.create_effect(rinch::core::leftovers::own_kind(move || {
                             #fire
                             rinch::core::dom::with_formatted(&(#closure)(), |__v| {
                                 #handle_var.write_attribute(#name, __v)
                             });
-                        });
+                        }));
                     }
                 }
             } else {
@@ -262,11 +262,11 @@ pub fn generate_attr_code(
                     {
                         let #handle_var = #elem_var.clone();
                         #site
-                        __scope.create_effect(move || {
+                        __scope.create_effect(rinch::core::leftovers::own_kind(move || {
                             rinch::core::dom::with_formatted(&#value, |__v| {
                                 #handle_var.write_attribute(#name, __v)
                             });
-                        });
+                        }));
                     }
                 }
             }
@@ -309,13 +309,13 @@ pub fn generate_shorthand_code(
                             {
                                 let #handle_var = #result_var.clone();
                                 #site
-                                __scope.create_effect(move || {
+                                __scope.create_effect(rinch::core::leftovers::own_kind(move || {
                                     #fire
                                     rinch::core::dom::with_formatted_spacing(
                                         &(#closure)(),
                                         |__v| #handle_var.set_style(#css_prop, __v),
                                     );
-                                });
+                                }));
                             }
                         }
                     } else {
@@ -370,14 +370,14 @@ pub fn generate_style_code(
         quote! {
             {
                 let #handle_var = #result_var.clone();
-                let mut #binding_var = rinch::core::StyleProp::default();
+                let #binding_var = ::std::cell::RefCell::new(rinch::core::StyleProp::default());
                 #site
-                __scope.create_effect(move || {
+                __scope.create_effect(rinch::core::leftovers::own_kind(move || {
                     #fire
                     rinch::core::dom::with_formatted(&(#closure)(), |__v| {
-                        #binding_var.apply(&#handle_var, __v)
+                        #binding_var.borrow_mut().apply(&#handle_var, __v)
                     });
-                });
+                }));
             }
         }
     } else {
@@ -387,13 +387,13 @@ pub fn generate_style_code(
         quote! {
             {
                 let #handle_var = #result_var.clone();
-                let mut #binding_var = rinch::core::StyleProp::default();
+                let #binding_var = ::std::cell::RefCell::new(rinch::core::StyleProp::default());
                 #site
-                __scope.create_effect(move || {
+                __scope.create_effect(rinch::core::leftovers::own_kind(move || {
                     rinch::core::dom::with_formatted(&#value, |__v| {
-                        #binding_var.apply(&#handle_var, __v)
+                        #binding_var.borrow_mut().apply(&#handle_var, __v)
                     });
-                });
+                }));
             }
         }
     }
@@ -421,19 +421,20 @@ pub fn generate_class_code(
         quote! {
             {
                 let #handle_var = #result_var.clone();
-                let mut #prev_var = ::std::string::String::new();
+                let #prev_var = ::std::cell::RefCell::new(::std::string::String::new());
                 #site
-                __scope.create_effect(move || {
+                __scope.create_effect(rinch::core::leftovers::own_kind(move || {
                     #fire
                     rinch::core::dom::with_formatted(&(#closure)(), |__new| {
                         // Last run's classes off, this run's on, in one write
                         // and none when that changes nothing.
-                        #handle_var.replace_classes(&#prev_var, __new);
+                        let mut __prev = #prev_var.borrow_mut();
+                        #handle_var.replace_classes(&__prev, __new);
                         // What this run added is what the next one takes off.
-                        #prev_var.clear();
-                        #prev_var.push_str(__new);
+                        __prev.clear();
+                        __prev.push_str(__new);
                     });
-                });
+                }));
             }
         }
     } else {
@@ -443,18 +444,19 @@ pub fn generate_class_code(
         quote! {
             {
                 let #handle_var = #result_var.clone();
-                let mut #prev_var = ::std::string::String::new();
+                let #prev_var = ::std::cell::RefCell::new(::std::string::String::new());
                 #site
-                __scope.create_effect(move || {
+                __scope.create_effect(rinch::core::leftovers::own_kind(move || {
                     rinch::core::dom::with_formatted(&#value, |__new| {
                         // Last run's classes off, this run's on, in one write
                         // and none when that changes nothing.
-                        #handle_var.replace_classes(&#prev_var, __new);
+                        let mut __prev = #prev_var.borrow_mut();
+                        #handle_var.replace_classes(&__prev, __new);
                         // What this run added is what the next one takes off.
-                        #prev_var.clear();
-                        #prev_var.push_str(__new);
+                        __prev.clear();
+                        __prev.push_str(__new);
                     });
-                });
+                }));
             }
         }
     }

@@ -182,7 +182,9 @@ pub fn clear_render_scope() {
 /// After a cut on the web ([`crate::leftovers`]): nothing is being rendered, and no
 /// child observer is running.
 pub(crate) fn reset_leftovers() {
-    clear_render_scope();
+    // Forgotten, not dropped: a cut render was using it, and dropping the last handle
+    // of a scope runs the app's cleanups.
+    std::mem::forget(RENDER_SCOPE.with(|s| s.try_borrow_mut().ok().and_then(|mut s| s.take())));
     contents_wrapper::reset_leftovers();
     late_child::reset_leftovers();
 }

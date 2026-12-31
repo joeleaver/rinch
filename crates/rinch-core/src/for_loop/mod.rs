@@ -313,8 +313,10 @@ where
         marker: marker_clone,
         parent_id,
         creator_scope_id,
+        parked: RefCell::default(),
+        placing: std::cell::Cell::new(false),
     };
-    let effect = Effect::new(move || list.reconcile(each()));
+    let effect = Effect::new(crate::leftovers::runs_again(move || list.reconcile(each())));
 
     // Attach effect to parent scope
     scope.create_effect_from(effect);

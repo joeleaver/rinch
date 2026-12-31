@@ -275,6 +275,7 @@ impl<T: Clone + 'static> Signal<T> {
         // time `inner.value` is borrowed — see `SignalCell`'s docs (#546).
         let inner =
             SIGNAL_STORE.with(|store| store.borrow().get_inner(self.id, self.generation))?;
+        inner.refuse_if_shut::<T>(self.id);
         Some(
             inner
                 .value
@@ -340,6 +341,7 @@ impl<T: 'static> Signal<T> {
         // `inner.value`'s own `RefCell`, which is private to this signal.
         let inner =
             SIGNAL_STORE.with(|store| store.borrow().get_inner(self.id, self.generation))?;
+        inner.refuse_if_shut::<T>(self.id);
         let value = inner.value.borrow();
         Some(f(value
             .downcast_ref::<T>()
@@ -389,6 +391,7 @@ impl<T: 'static> Signal<T> {
         // The new value goes into the box the old one is in: a write
         // allocates nothing (#3316: a dashboard writes dozens of signals a
         // tick, and each write used to box its value afresh).
+        inner.refuse_if_shut::<T>(self.id);
         let displaced = {
             let mut slot_value = inner.value.borrow_mut();
             let current = slot_value
@@ -396,7 +399,7 @@ impl<T: 'static> Signal<T> {
                 .expect("Signal type mismatch (internal error)");
             std::mem::replace(current, value)
         };
-        drop(displaced);
+        inner.scar.retire(displaced);
         self.notify();
     }
 
@@ -444,6 +447,7 @@ impl<T: 'static> Signal<T> {
             Unchanged(T),
         }
 
+        inner.refuse_if_shut::<T>(self.id);
         let outcome = {
             let mut slot_value = inner.value.borrow_mut();
             let old = slot_value
@@ -460,7 +464,7 @@ impl<T: 'static> Signal<T> {
         match outcome {
             Outcome::Unchanged(value) => drop(value),
             Outcome::Changed(displaced) => {
-                drop(displaced);
+                inner.scar.retire(displaced);
                 self.notify();
             }
         }
@@ -506,6 +510,8 @@ impl<T: 'static> Signal<T> {
             warn_write_dropped(self.id, called, loc);
             return;
         };
+        inner.refuse_if_shut::<T>(self.id);
+        inner.refuse_if_doubtful::<T>(self.id);
         {
             let mut slot_value = inner.value.borrow_mut();
             let value = slot_value

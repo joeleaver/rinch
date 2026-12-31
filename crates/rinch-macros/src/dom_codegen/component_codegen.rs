@@ -537,9 +537,9 @@ impl RootBindings {
                     {
                         let __h = #result_var.clone();
                         let __f = #f;
-                        __scope.create_effect(move || {
+                        __scope.create_effect(rinch::core::leftovers::own_kind(move || {
                             __f(&mut |__v| __h.write_attribute(#name, __v));
-                        });
+                        }));
                     }
                 }),
             }
@@ -555,10 +555,10 @@ impl RootBindings {
                     {
                         let __h = #result_var.clone();
                         let __f = #f;
-                        let mut __sp = rinch::core::StyleProp::default();
-                        __scope.create_effect(move || {
-                            __f(&mut |__v| __sp.apply(&__h, __v));
-                        });
+                        let __sp = ::std::cell::RefCell::new(rinch::core::StyleProp::default());
+                        __scope.create_effect(rinch::core::leftovers::own_kind(move || {
+                            __f(&mut |__v| __sp.borrow_mut().apply(&__h, __v));
+                        }));
                     }
                 }),
             }
@@ -574,16 +574,17 @@ impl RootBindings {
                     {
                         let __h = #result_var.clone();
                         let __f = #f;
-                        let mut __prev = ::std::string::String::new();
-                        __scope.create_effect(move || {
+                        let __last = ::std::cell::RefCell::new(::std::string::String::new());
+                        __scope.create_effect(rinch::core::leftovers::own_kind(move || {
                             __f(&mut |__new| {
+                                let mut __prev = __last.borrow_mut();
                                 __h.replace_classes(&__prev, __new);
                                 // What this run added is what the next one
                                 // takes off.
                                 __prev.clear();
                                 __prev.push_str(__new);
                             });
-                        });
+                        }));
                     }
                 }),
             }
@@ -607,11 +608,11 @@ impl RootBindings {
                     {
                         let __h = #result_var.clone();
                         let __f = #f;
-                        __scope.create_effect(move || {
+                        __scope.create_effect(rinch::core::leftovers::own_kind(move || {
                             __f(&mut |__v| {
                                 __h.set_style(#css_prop, rinch::core::resolve_spacing_str(__v));
                             });
-                        });
+                        }));
                     }
                 });
             }

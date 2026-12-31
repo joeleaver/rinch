@@ -1,6 +1,6 @@
 //! A panic as the page meets one: in an event's listener.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use wasm_bindgen::prelude::*;
@@ -22,4 +22,39 @@ pub fn cut(f: impl FnOnce() + 'static) {
         .dispatch_event(&web_sys::Event::new("cut").unwrap())
         .unwrap();
     assert!(!returned.get(), "the closure was to panic");
+}
+
+/// Items that count how often each was dropped, and are out of order for [`Items::sort`].
+/// They own no memory, so one that is dropped twice corrupts nothing.
+pub struct Items(Vec<Item>);
+
+pub struct Item(usize, Rc<RefCell<Vec<u32>>>);
+
+impl Drop for Item {
+    fn drop(&mut self) {
+        self.1.borrow_mut()[self.0] += 1;
+    }
+}
+
+impl Items {
+    /// How many comparisons the tests cut: enough that elements are on the move.
+    pub const CUTS: std::ops::Range<usize> = 1..13;
+
+    /// The items, and how often each was dropped.
+    pub fn new() -> (Self, Rc<RefCell<Vec<u32>>>) {
+        let drops = Rc::new(RefCell::new(vec![0; 8]));
+        let items = (0..8).map(|i| Item(i, drops.clone())).collect();
+        (Self(items), drops)
+    }
+
+    /// Sort them, panicking in comparison `at`. The vector then holds an item twice for
+    /// some `at`, as `sort_by` puts it right in a destructor.
+    pub fn sort(&mut self, at: usize) {
+        let mut calls = 0;
+        self.0.sort_by(|a, b| {
+            calls += 1;
+            assert!(calls != at, "comparison {at} fails");
+            (a.0 * 5 % 8).cmp(&(b.0 * 5 % 8))
+        });
+    }
 }

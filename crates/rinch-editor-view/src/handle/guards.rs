@@ -173,6 +173,7 @@ impl CoreMutGuard<'_> {
 impl EditorHandle {
     /// Borrow the core immutably; see [`CoreGuard`].
     pub(super) fn core(&self) -> CoreGuard<std::cell::Ref<'_, EditorCore>> {
+        self.refuse_if_given_up();
         let no_flush = rinch_core::reactive::suppress_effect_flush();
         CoreGuard {
             borrow: self.inner.borrow(),
@@ -183,6 +184,7 @@ impl EditorHandle {
 
     /// Borrow the core mutably; see [`CoreGuard`] and [`CoreMutGuard`].
     pub(super) fn core_mut(&self) -> CoreMutGuard<'_> {
+        self.refuse_if_given_up();
         rinch_core::reactive::flush_pending_effects();
         let no_flush = rinch_core::reactive::suppress_effect_flush();
         CoreMutGuard {

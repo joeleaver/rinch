@@ -188,7 +188,7 @@ impl Component for FloatingPanel {
         // === Surgical style Effects ===
 
         // Position effect
-        __scope.create_effect({
+        __scope.create_effect(rinch_core::leftovers::runs_again({
             let root = root.clone();
             move || {
                 // One batch per frame: one style parse, one Taffy write.
@@ -197,10 +197,10 @@ impl Component for FloatingPanel {
                     ("top", &format!("{}px", y_sig.get())),
                 ]);
             }
-        });
+        }));
 
         // Size effect
-        __scope.create_effect({
+        __scope.create_effect(rinch_core::leftovers::runs_again({
             let root = root.clone();
             move || {
                 root.set_styles(&[
@@ -208,7 +208,7 @@ impl Component for FloatingPanel {
                     ("height", &format!("{}px", h_sig.get())),
                 ]);
             }
-        });
+        }));
 
         root
     }

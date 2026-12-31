@@ -15,7 +15,7 @@ use crate::page_frame::page_test;
 use crate::support::cut::cut;
 use crate::support::turn::next_task;
 use rinch::prelude::*;
-use rinch::render_surface::{RenderSurface, create_render_surface};
+use rinch::render_surface::{RenderSurface, SurfaceWriter, create_render_surface};
 use rinch_core::element::ThemeProviderProps;
 use rinch_core::reactive::{Effect, PollRate, poll_signal};
 use wasm_bindgen::JsCast;
@@ -124,10 +124,11 @@ async fn an_effect_that_panics_runs_again_and_observes_nothing_meanwhile() {
     let (s, unread) = (Signal::new(0), Signal::new(0));
     let runs = Rc::new(Cell::new(0));
     let count = runs.clone();
-    let _effect = Effect::new(move || {
+    let body = move || {
         count.set(count.get() + 1);
         assert!(s.get() != 1, "one is refused");
-    });
+    };
+    let _effect = Effect::new(body);
     cut(move || s.set(1));
     assert_eq!(runs.get(), 2);
     next_task().await;
@@ -146,10 +147,11 @@ async fn an_effect_that_always_panics_does_not_keep_the_page_busy() {
     let s = Signal::new(0);
     let runs = Rc::new(Cell::new(0));
     let count = runs.clone();
-    let _effect = Effect::new(move || {
+    let body = move || {
         count.set(count.get() + 1);
         assert_eq!(s.get(), 0);
-    });
+    };
+    let _effect = Effect::new(body);
     cut(move || {
         rinch_core::batch(|| {
             s.set(1);
@@ -199,6 +201,28 @@ async fn a_memo_cut_while_it_was_read_can_be_read_again() {
     next_task().await;
     s.set(2);
     assert_eq!(memo.get().0, 2);
+}
+
+/// A context whose `clone` panicked, and every other one.
+#[page_test]
+async fn a_context_cut_while_it_was_cloned_leaves_the_contexts_working() {
+    struct Once(Rc<Cell<u32>>);
+    impl Clone for Once {
+        fn clone(&self) -> Self {
+            self.0.set(self.0.get() + 1);
+            assert!(self.0.get() != 2, "the first use fails");
+            Once(self.0.clone())
+        }
+    }
+    rinch_web::install_runtime();
+    rinch_core::create_context(Once(Rc::default()));
+    cut(|| {
+        rinch_core::use_context::<Once>();
+    });
+    next_task().await;
+    rinch_core::create_context(7_u8);
+    assert_eq!(rinch_core::use_context::<u8>(), 7);
+    assert_eq!(rinch_core::use_context::<Once>().0.get(), 3);
 }
 
 /// The "an observer is running" mark.
@@ -307,10 +331,8 @@ async fn a_poll_that_panics_does_not_stop_the_others() {
     let polled: Rc<Cell<Option<Signal<i32>>>> = Rc::default();
     let (from, fail, out) = (source.clone(), bad.clone(), polled.clone());
     let _on = mount(move |__scope| {
-        poll_signal(
-            move || assert!(!fail.replace(false), "one sample fails"),
-            PollRate::EveryFrame,
-        );
+        let failing = move || assert!(!fail.replace(false), "one sample fails");
+        poll_signal(failing, PollRate::EveryFrame);
         out.set(Some(poll_signal(move || from.get(), PollRate::EveryFrame)));
         rsx! { div {} }
     });
@@ -321,6 +343,8 @@ async fn a_poll_that_panics_does_not_stop_the_others() {
     until("the bad sample was taken", || !bad.get()).await;
     source.set(2);
     until("polls go on", || polled.get() == 2).await;
+    bad.set(true);
+    until("and so does the one that failed", || !bad.get()).await;
 }
 
 /// The table's "being polled" entry.
@@ -339,11 +363,12 @@ async fn a_render_callback_that_panics_can_be_asked_for_another_frame() {
     let surface = create_render_surface();
     let calls = Rc::new(Cell::new(0));
     let count = calls.clone();
-    surface.set_render_callback(move |writer, w, h| {
+    let draw = move |writer: &SurfaceWriter, w: u32, h: u32| {
         count.set(count.get() + 1);
         assert!(count.get() > 1, "the first frame fails");
         writer.submit_frame(&vec![255; (w * h * 4) as usize], w, h);
-    });
+    };
+    surface.set_render_callback(draw);
     let mounted = surface.clone();
     let _on = mount(move |__scope| {
         rsx! {

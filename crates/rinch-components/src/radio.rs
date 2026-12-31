@@ -282,7 +282,7 @@ impl Component for Radio {
             let label_clone = label_node.clone();
             let input_clone = input.clone();
 
-            __scope.create_effect(move || {
+            __scope.create_effect(rinch_core::leftovers::runs_again(move || {
                 let is_checked = checked_fn();
                 if is_checked {
                     label_clone.add_class(CHECKED_CLASS);
@@ -291,7 +291,7 @@ impl Component for Radio {
                     label_clone.remove_class(CHECKED_CLASS);
                     input_clone.remove_attribute("checked");
                 }
-            });
+            }));
         }
 
         label_node

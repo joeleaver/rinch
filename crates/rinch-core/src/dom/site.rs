@@ -218,7 +218,7 @@ where
     let cs = current_scope.clone();
     let m = marker.clone();
 
-    let effect = crate::reactive::Effect::new(move || {
+    let effect = crate::reactive::Effect::new(crate::leftovers::runs_again(move || {
         // Dispose old scope (cleans up nested effects).
         //
         // `take()` on its own line so the `RefMut` is not held across the
@@ -280,7 +280,7 @@ where
             cc.borrow_mut().push(node);
             *cs.borrow_mut() = Some(child_scope);
         }
-    });
+    }));
     scope.create_effect_from(effect);
     marker
 }

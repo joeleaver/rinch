@@ -4,7 +4,7 @@
 //! See [`poll_signal`] for the typical entry point. The runtime drains the registry
 //! once per frame via [`drain_polls`].
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use web_time::Instant;
 
 use super::Signal;
@@ -33,12 +33,22 @@ impl PollRate {
     }
 }
 
+/// Takes one sample; `false` when its signal is gone.
+type Sample = Box<dyn FnMut(&Cell<bool>) -> bool>;
+
 struct PollEntry {
     interval_ms: u64,
     last_fired: Instant,
     /// Fires the poll. Returns `false` once the driven signal is gone, which is
-    /// [`drain_polls`]'s signal to drop this entry (issue #141, SD3).
-    run: Box<dyn FnMut() -> bool>,
+    /// [`drain_polls`]'s signal to drop this entry (issue #141, SD3). Sets the flag it
+    /// is given while the app's source runs.
+    run: Sample,
+    /// Whether the source is running; still set after a panic that cut it.
+    sampling: Cell<bool>,
+    /// Whether the source is known to be [`Fn`]; see [`PollEntry::after_cut`].
+    is_fn: bool,
+    /// Its source was cut by a panic on the web, so it is never dropped.
+    cut: bool,
     /// Whether the driven signal is still live, *without* firing the poll.
     ///
     /// Separate from `run` so an entry that is not due this frame can still be
@@ -48,10 +58,27 @@ struct PollEntry {
     alive: Box<dyn Fn() -> bool>,
 }
 
+impl PollEntry {
+    /// After a panic in a drain on the web ([`crate::leftovers`]). Whether this entry
+    /// can go on: if its own source was running, only one known to be [`Fn`] can, as an
+    /// `FnMut` may have been cut while it changed what it owns.
+    fn after_cut(&mut self) -> bool {
+        self.cut |= self.sampling.take();
+        !self.cut || self.is_fn
+    }
+
+    /// Drop the entry, or leak it if its source was cut.
+    fn retire(self) {
+        if self.cut {
+            std::mem::forget(self);
+        }
+    }
+}
+
 thread_local! {
     static POLL_REGISTRY: RefCell<Vec<PollEntry>> = const { RefCell::new(Vec::new()) };
     /// Called after every [`poll_signal`] registration; see [`set_poll_waker`].
-    static POLL_WAKER: std::cell::Cell<Option<fn()>> = const { std::cell::Cell::new(None) };
+    static POLL_WAKER: Cell<Option<fn()>> = const { Cell::new(None) };
 }
 
 /// Install the function a host with no frame loop of its own uses to schedule
@@ -136,14 +163,16 @@ where
     let initial = source();
     let signal = Signal::new(initial);
 
-    let run = move || {
+    let run = move |sampling: &Cell<bool>| {
         // Check first so a dead signal never runs the source — the source may
         // have observable side effects, and a lenient `set_if_changed` on a
         // freed signal would otherwise warn on every frame forever.
         if !signal.is_alive() {
             return false;
         }
+        sampling.set(true);
         let value = source();
+        sampling.set(false);
         signal.set_if_changed(value);
         // Re-check: the source (or an effect it woke) may have disposed the
         // scope that owned the signal.
@@ -159,6 +188,9 @@ where
                 .checked_sub(std::time::Duration::from_secs(1))
                 .unwrap_or_else(crate::timer::now),
             run: Box::new(run),
+            sampling: Cell::new(false),
+            is_fn: crate::__holds!(F, T: Fn() -> T),
+            cut: false,
             alive: Box::new(move || signal.is_alive()),
         });
     });
@@ -225,7 +257,9 @@ pub fn next_poll_due() -> Option<std::time::Duration> {
 /// no-op, so no poll can fire twice in a frame.
 ///
 /// The splice-back runs even if a source panics, on the web too, so one bad poll
-/// cannot take the whole registry with it.
+/// cannot take the whole registry with it. On the web a source that panicked itself
+/// goes on only if its closure is known to be an [`Fn`]; see [`Effect`](super::Effect), "After a
+/// panic".
 pub fn drain_polls() {
     if !is_main_thread() {
         return;
@@ -244,7 +278,7 @@ pub fn drain_polls() {
             let elapsed_ms = now.duration_since(entry.last_fired).as_millis() as u64;
             let keep = if entry.interval_ms == 0 || elapsed_ms >= entry.interval_ms {
                 entry.last_fired = now;
-                (entry.run)()
+                (entry.run)(&entry.sampling)
             } else {
                 // Not due this frame, but still reap it if its signal has died —
                 // otherwise reclamation latency would be the poll's own interval.
@@ -253,10 +287,21 @@ pub fn drain_polls() {
             if keep {
                 next += 1;
             } else {
-                drop(entries.remove(next));
+                entries.remove(next).retire();
             }
         }
     });
+    if crate::leftovers::PANIC_IS_TRAP && drained.is_err() {
+        for entry in entries.extract_if(.., |entry| !entry.after_cut()) {
+            tracing::error!(
+                "rinch: the source of a `poll_signal` panicked and is not asked again: it is \
+                 an `FnMut`, and the panic may have left what it owns half changed. Bind it \
+                 with `let` before the call and keep its state in a `Cell` or a `RefCell`, \
+                 and it is asked again"
+            );
+            entry.retire();
+        }
+    }
     POLL_REGISTRY.with(|reg| {
         let mut reg = reg.borrow_mut();
         // Anything registered re-entrantly during the drain landed in `reg`; keep

@@ -284,14 +284,14 @@ impl Component for Modal {
             // (issue #717): a rewrite drops the universal `class:` prop, which
             // the rsx macro merges onto the returned handle *after* `render`
             // returns (issue #647).
-            __scope.create_effect(move || {
+            __scope.create_effect(rinch_core::leftovers::runs_again(move || {
                 let is_open = opened_fn();
                 if is_open {
                     root_clone.remove_class(HIDDEN_CLASS);
                 } else {
                     root_clone.add_class(HIDDEN_CLASS);
                 }
-            });
+            }));
         }
 
         // trap_focus (#474): `data-trap-focus` on the root while the modal is

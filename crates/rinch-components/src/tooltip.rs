@@ -190,13 +190,13 @@ impl Component for Tooltip {
         // returned handle *after* `render` returns.
         {
             let root_c = root.clone();
-            Effect::new(move || {
+            Effect::new(rinch_core::leftovers::runs_again(move || {
                 if hovered.get() {
                     root_c.add_class(OPENED_CLASS);
                 } else {
                     root_c.remove_class(OPENED_CLASS);
                 }
-            });
+            }));
         }
 
         root.append_child(&content);

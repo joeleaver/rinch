@@ -669,25 +669,48 @@ A panic in one of your callbacks ends that call, and the page goes on. (Its mess
 
 - **Signals** the callback wrote before it panicked keep their values, and the page shows
   them at once. The rest of the callback does not run.
-- **An effect** (`{|| … }`) that panicked runs again the next time something it read
-  changes.
+- **What `rsx!` shows** (a `{|| … }`, an `if`, a `for`, a `match`) and rinch's own
+  components run again the next time something they read changes. A `for` or a
+  `virtual_list` whose row panicked is then built anew.
+- **An `Effect::new`, a `create_effect`, a `poll_signal`** you wrote goes on if its closure
+  was bound with `let` first and changes what it captured only through a signal, a `Cell`
+  or a `RefCell`:
+
+  ```rust
+  let log = move || println!("{}", count.get());
+  Effect::new(log);
+  ```
+
+  Rust takes a closure written straight into the call for one that may change what it
+  owns, so `Effect::new(move || …)` has ended after a panic.
 - **The button, menu or list** whose handler panicked works at the next event.
 - **An editor** whose `update` closure, command or plugin panicked while the edit was being
   worked out has the document it had before, and can be used.
 - **A render surface** whose render callback panicked stops drawing until it is asked
-  again: `request_frame()`, a new callback, a new size.
+  again: `request_frame()`, a new size, a new callback. Unless its closure was
+  bound with `let` first, as above, only a new callback will do.
+- **An interval** (`set_interval`) whose callback panicked is over, as on the desktop.
 
 What was being *changed* at that moment may be half changed, so rinch does not hand it out
-again. These panic at every later use:
+again:
 
+- an effect or a poll whose closure changes a variable it owns (`last = count.get()`, in
+  `rsx!` too), or was written straight into the call, has ended, and the console says so;
 - a signal whose `update` closure panicked (or whose value's `PartialEq` did, in
-  `set_if_changed`). Do what can fail first, and then `set` the result;
+  `set_if_changed`) panics at every later use, with the first panic in its message. Do
+  what can fail first, and then `set` the result. One that was only being read (`with`,
+  `get`) can be used; if its type can hold a `RefCell` or the like, `update` asks for a
+  new value (`set`) first;
 - an editor cut while an edit was stored and shown: a plugin's `decorations` or the
-  function given to `set_image_source` panicked. Make those two not panic; to go on after
-  one, build a new editor from your last saved document.
+  function given to `set_image_source` panicked. It takes no more input, and calling it
+  panics; `EditorHandle::is_usable` answers `false`, and for a shared document
+  `collab_take_error` answers `SessionPoisoned`. The page's other editors go on. Make
+  those two functions not panic; to go on after one, put a new editor in its place, from
+  your last saved document or a peer's.
 
 This is put right once the panicking event is over, before the next one. Nothing of a
-panicked call is dropped, though: memory it held is lost, and a `RefCell` of your own that
+panicked call, nor what it was using, is ever dropped, though: that memory is lost (a
+value whose `Drop` tells someone does not), and a `RefCell` of your own that
 it had borrowed stays borrowed. So a panic is still a bug to fix, not a way to return
 early.
 

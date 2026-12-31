@@ -153,7 +153,7 @@ where
     let building_effect = building.clone();
     let pending_effect = pending.clone();
 
-    let effect = Effect::new(move || {
+    let effect = Effect::new(crate::leftovers::runs_again(move || {
         let new_idx = discriminant();
         let first = first_run.replace(false);
         if first {
@@ -241,7 +241,7 @@ where
                 });
             }
         }
-    });
+    }));
 
     // Initial render, after the effect exists (see `building` above).
     let initial_idx = *current_index.borrow();

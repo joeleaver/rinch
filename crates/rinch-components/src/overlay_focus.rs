@@ -82,9 +82,9 @@ pub fn arm_trap_focus(
             let root = root.clone();
             // `write_attribute`, not `set_attribute`: closing must *remove* the
             // attribute, and the effect re-runs on every toggle.
-            scope.create_effect(move || {
+            scope.create_effect(rinch_core::leftovers::runs_again(move || {
                 root.write_attribute("data-trap-focus", if f() { "" } else { "false" });
-            });
+            }));
         }
         None => {
             if opened {
@@ -192,7 +192,7 @@ pub fn arm_focus_move(
     let effect_root = root.clone();
     let effect_into = into.clone();
     let effect_held = held.clone();
-    scope.create_effect(move || {
+    scope.create_effect(rinch_core::leftovers::runs_again(move || {
         let open = is_open();
         let currently_held = effect_held.borrow().is_some();
         if open && !currently_held {
@@ -213,7 +213,7 @@ pub fn arm_focus_move(
                 restore(&effect_root, captured);
             }
         }
-    });
+    }));
 
     let cleanup_root = root.clone();
     scope.on_cleanup(move || {

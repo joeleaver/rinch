@@ -46,6 +46,44 @@ pub(crate) struct SignalCell {
     /// yields ascending `ObserverId` = registration order; see the module-level
     /// "Execution order" docs.
     pub(crate) subscribers: RefCell<BTreeSet<ObserverId>>,
+    /// Set when a panic on the web cut a call that was using the value.
+    pub(crate) scar: crate::leftovers::Scar,
+}
+
+impl SignalCell {
+    /// Panic with what happened if an earlier panic on the web left the value
+    /// unusable; the `RefCell` would only say that it is borrowed.
+    pub(crate) fn refuse_if_shut<T>(&self, id: u32) {
+        if let Some(panic) = self.scar.panic()
+            && self.value.try_borrow().is_err()
+        {
+            panic!(
+                "Signal {id} ({}) can no longer be used: an earlier panic came while \
+                 `update` was changing its value, which may be half changed. The earlier \
+                 panic: {panic}",
+                std::any::type_name::<T>()
+            );
+        }
+    }
+
+    /// Panic if `update` may not have the value: a call that *read* it was cut, and it
+    /// can hold a cell that was being changed. A `&mut` would reach what is in that
+    /// cell without asking it. `RefUnwindSafe` is what a type without such a cell is;
+    /// a `Mutex` is too, by its poisoning, which a trap skips, so a value cut while its
+    /// own mutex was locked is the one case this does not see.
+    pub(crate) fn refuse_if_doubtful<T>(&self, id: u32) {
+        if let Some(panic) = self.scar.panic()
+            && !crate::__holds!(T: ::std::panic::RefUnwindSafe)
+        {
+            panic!(
+                "Signal {id} ({}) cannot be changed in place: an earlier panic came while \
+                 its value was being read, and the value can hold a cell that was left half \
+                 changed. Give it a new value with `set`; then `update` works again. The \
+                 earlier panic: {panic}",
+                std::any::type_name::<T>()
+            );
+        }
+    }
 }
 
 /// One entry in [`SignalStore`]'s slot vec: the generation that names it, plus
@@ -113,6 +151,7 @@ impl SignalStore {
             inner: Rc::new(SignalCell {
                 value: RefCell::new(Box::new(value)),
                 subscribers: RefCell::new(BTreeSet::new()),
+                scar: Default::default(),
             }),
             generation,
         };
@@ -163,11 +202,16 @@ impl SignalStore {
     }
 
     /// After a cut on the web ([`crate::leftovers`]): a signal whose value was being
-    /// *read* (`with`) can be written again. One being changed (`update`) stays
-    /// borrowed: its value may be half changed.
+    /// *read* (`with`, `get`) can be used again. One being changed (`update`) stays
+    /// borrowed: its value may be half changed. Neither value is dropped from here on:
+    /// `release` leaks the cell, and what replaces the value asks the scar.
     pub(super) fn reset_leftovers(&self, empty: &crate::leftovers::StackEmpty) {
+        use crate::leftovers::Found;
+
         for slot in self.slots.iter().flatten() {
-            empty.release_shared(&slot.inner.value);
+            if empty.release_shared(&slot.inner, |cell| &cell.value) != Found::Free {
+                slot.inner.scar.mark();
+            }
         }
     }
 
@@ -275,7 +319,7 @@ impl MemoStore {
     /// After a cut on the web ([`crate::leftovers`]).
     pub(super) fn reset_leftovers(&self, empty: &crate::leftovers::StackEmpty) {
         for slot in self.slots.iter().flatten() {
-            slot.node.reset_leftovers(empty);
+            Rc::clone(&slot.node).reset_leftovers(empty);
         }
     }
 
