@@ -1363,6 +1363,19 @@ Hit testing, paint, focus and the Tab order read the resulting
 `ComputedStyle::visibility`. A descendant with a `visibility` animation of its
 own keeps its sample, and its implicit stops take the inherited, animated value.
 
+**A node whose own `visibility` shows again hands it down** (#4018). Whether
+children are cascaded is read from Stylo's styles (`child_cascade`), and those
+know nothing of a `visibility` sample. So when what a node showed was a sample
+(its own or an inherited one) and its cascade gives its own value again, Stylo
+may find nothing changed while the children still show the sample.
+`resolve_styles_recursive` compares the value shown with the cascaded one, puts
+such a node on `Animations::visibility_moved_alone`, and the sync walks down from
+it, unless it takes its value from a transition or an animation that still runs:
+that one's own walk was there. Without it a transition cancelled by hiding its
+panel, or a node given `visibility: visible` under a filled animation, left its
+descendants wrong for good. The walk starts no transition below a box that is
+`display: none`, or was until this pass.
+
 **What a transition does when the value it inherits changes** (#3971, #3984).
 One rule for every inherited property, css-transitions-1 §3's: a transition
 compares its end value with the **after-change style**, in which nothing above
@@ -1379,7 +1392,9 @@ kept apart in `taffy_sync/after_change.rs`, and nothing else in the sync asks.
   once, from the first frame the one above has moved in, and turns when that one
   turns. One shorter than the parent's shows the parent's sample when it is over
   and sets out again from there.
-- *The pass that starts the animation* compares with the value under it.
+- *The pass that starts the animation* compares with the value under it. Over a
+  transition of the same node, what was inherited is that one's sample, and counts
+  as no change (`HandedDown::Hidden`): a child half way goes on to its end (#4017).
 - *A node restyled by itself under a sample that rests* (a fill, a pause) takes
   that sample as its new target.
 
@@ -1413,6 +1428,10 @@ cascade, `RinchDocument::what_comes_from_above` tells a sample from a value of t
   nothing but text keeps it for good, since the end of its `color` cascades nothing.
   A transition whose target is not what the cascade gave also notes that value, to
   leave the node at (`leave_at`).
+  Under an *animation*, a `font-size` in `em` or `%` that a node had before too
+  counts as inherited (`follows_parent`): it moves as the sample does. Taken for a
+  change of the node's own, it stood still for the length of its transition and
+  jumped, whenever the parent changed in something else (#4017).
   `once_all_is_over_a_document_shows_what_its_rules_give`
   (`sparse_tick_twin_3917_tests.rs`) compares the settled styles.
 - An `em` length on a node that does not transition the `font-size` it inherits
@@ -1425,7 +1444,13 @@ when each of them turned on every frame.
 All of it is Chrome 159's, but for one thing: when a sample *moves*, Chrome may
 start a transition from the sample before back to the value under the animation.
 So a child of a panel whose rules say `hidden` while it plays out from `visible`
-hides its own 150 ms after the panel. Rinch follows the animation.
+hides its own 150 ms after the panel, and a child with a short `transition: color`
+under a colour animation runs ahead to the value under it, jumps back when that
+transition ends, and sets out again, until the animation is over. Rinch follows
+the animation. Another difference: `transition: border-color` on a node whose own
+`color` changes under a `currentcolor` border. Chrome sees one value,
+`currentcolor`, and starts nothing; `ComputedStyle` holds the resolved colour, so
+rinch transitions the border.
 
 A change taken back while its transition waits out its delay moves nothing the
 node shows, so the diff that starts and cancels transitions does not see it.
@@ -1480,15 +1505,15 @@ due and one restyled at every step, must show the same.
 Only what needs it: a `font-size` sample always, a `color` sample, or one of
 SVG's inherited paint properties (`fill`, `stroke`, their opacities,
 `stroke-width` and the dashes, #3308), only on a node with an element child
-(a generated box included). A text child takes its
+(a generated box included), or with a drawn border or outline, a background or a
+shadow of its own that is `currentcolor` (`box_shows_own_colour`, #4017). A text child takes its
 colour from its parent's `ComputedStyle` at paint, which the tick wrote
 already, so a button whose text is its own pays no per-frame restyle. The
 restyled children's colour change re-shapes nothing
 (`colour_is_moving`, `layout-and-style-invalidation.md`).
 
-The node's resolved `currentcolor` users (`border-color`, `text-decoration`)
-follow the animated colour on such a node, as in Chrome, where they did not
-before.
+The node's resolved `currentcolor` users follow the animated colour on such a
+node, as in Chrome.
 
 **Pending animations (#768).** A CSS animation starts at the first frame that
 renders its element: `start_animations` mints one `pending`, it samples

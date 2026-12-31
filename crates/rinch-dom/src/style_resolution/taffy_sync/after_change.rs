@@ -46,7 +46,7 @@ use crate::style_resolution::BeforeChange;
 use crate::style_resolution::child_cascade::{ChildCascade, child_cascade};
 use crate::transition::{
     AnimatableValue, PropertyChange, TransitionProperty, TransitionSpec, apply_value_to_style,
-    diff_animatable, find_matching_spec, is_inherited,
+    diff_animatable, find_matching_spec, follows_parent, is_inherited,
 };
 
 use super::TaffySyncPass;
@@ -86,6 +86,15 @@ pub(super) enum Reference {
     Shown,
     /// This, the end of the transition it is a sample of.
     Value(AnimatableValue),
+}
+
+/// A transition of an inherited property, as its node hands it down.
+enum HandedDown<'a> {
+    /// It shows, on its way here; and whether it has moved from its start.
+    To(&'a AnimatableValue, bool),
+    /// An animation of the node hides it. On the pass that starts that one,
+    /// what was inherited still is the transition's sample.
+    Hidden,
 }
 
 impl FromAbove {
@@ -178,14 +187,14 @@ impl RinchDocument {
         });
     }
 
-    /// The end of the transition of `property` that `node_id` shows and hands
-    /// down, and whether it has moved from its start.
+    /// The running transition of `property` on `node_id`, as it hands it down.
+    /// `None` where there is none, or the node's own `!important` value shows.
     fn transition_handed_down(
         &self,
         node_id: RawNodeId,
         property: TransitionProperty,
         now: f64,
-    ) -> Option<(&AnimatableValue, bool)> {
+    ) -> Option<HandedDown<'_>> {
         let animations = &self.tree.animations;
         let t = animations
             .active_transitions
@@ -195,12 +204,13 @@ impl RinchDocument {
             .hidden_transitions(node_id, now)
             .contains(&property)
         {
-            return None;
+            let important = animations.held_by_important(node_id, now);
+            return (!important.contains(&property)).then_some(HandedDown::Hidden);
         }
         let moved = t
             .value_at(now)
             .is_some_and(|v| !v.same_computed_value(&t.from));
-        Some((&t.to, moved))
+        Some(HandedDown::To(&t.to, moved))
     }
 
     /// What of `node_id`'s change on this pass comes from the samples of the
@@ -273,7 +283,8 @@ impl RinchDocument {
                     let own = own.and_then(|m| m.get(&p));
                     let on_its_way =
                         match self.transition_handed_down(parent, p, pass.current_time_ms) {
-                            Some((to, moved)) => match own {
+                            Some(HandedDown::Hidden) => true,
+                            Some(HandedDown::To(to, moved)) => match own {
                                 Some(own) => own.to.same_computed_value(to),
                                 None => !moved,
                             },
@@ -324,10 +335,19 @@ impl RinchDocument {
                 break;
             };
             let inherited = |p| path.iter().all(|&id| is_inherited(&self.tree, id, p));
+            // Under an animation a `2em` that the rules gave before too moves
+            // as the sample does, and is no more a change than that one.
+            let follows = |p| {
+                path.iter().all(|&id| {
+                    is_inherited(&self.tree, id, p)
+                        || (animations.recascaded.contains(&id)
+                            && follows_parent(&self.tree, id, p))
+                })
+            };
             let above = pass.sampled.iter().rev().find(|s| s.node == parent);
             if let Some(above) = above {
                 for &p in &above.properties {
-                    if !taken.contains(&p) && inherited(p) {
+                    if !taken.contains(&p) && follows(p) {
                         of.push((p, Reference::Shown));
                     }
                 }
@@ -355,9 +375,11 @@ impl RinchDocument {
                 } else {
                     let own_runs = own.is_some_and(|m| m.contains_key(&p));
                     self.transition_handed_down(parent, p, now)
-                        .map(|(to, moved)| match own_runs || moved {
-                            true => Reference::Value(to.clone()),
-                            false => Reference::Shown,
+                        .map(|down| match down {
+                            HandedDown::To(to, moved) if own_runs || moved => {
+                                Reference::Value(to.clone())
+                            }
+                            _ => Reference::Shown,
                         })
                 };
                 if let Some(reference) = reference

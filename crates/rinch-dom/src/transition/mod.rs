@@ -24,6 +24,8 @@ pub use types::*;
 
 use std::collections::HashMap;
 
+use style::properties::{CSSWideKeyword, PropertyDeclaration, PropertyDeclarationId};
+
 use crate::node::{DirtyFlags, NodeTree, RawNodeId};
 
 /// Find a matching TransitionSpec for a property change.
@@ -280,8 +282,53 @@ pub(crate) fn is_inherited(
     node_id: RawNodeId,
     property: TransitionProperty,
 ) -> bool {
-    use style::properties::{CSSWideKeyword, PropertyDeclarationId};
+    with_own_declaration(tree, node_id, property, |own| own.is_none_or(inherits))
+}
 
+/// Whether `node_id` works its `property`, one that inherits, out from its
+/// parent's: it inherits it, or has a `font-size` in `em` or `%`.
+pub(crate) fn follows_parent(
+    tree: &NodeTree,
+    node_id: RawNodeId,
+    property: TransitionProperty,
+) -> bool {
+    use style::values::specified::length::LengthUnit;
+    use style::values::specified::{FontSize, LengthPercentage};
+    with_own_declaration(tree, node_id, property, |own| match own {
+        Some(PropertyDeclaration::FontSize(size)) => match size {
+            FontSize::Length(LengthPercentage::Length(l)) => l.length_unit() == LengthUnit::Em,
+            FontSize::Length(LengthPercentage::Percentage(_)) => true,
+            size => matches!(size, FontSize::Smaller | FontSize::Larger),
+        },
+        own => own.is_none_or(inherits),
+    })
+}
+
+/// Whether a declaration of a property that inherits says `inherit`, which on
+/// `color` is also what `currentcolor` means.
+fn inherits(declaration: &PropertyDeclaration) -> bool {
+    if let PropertyDeclaration::Color(color) = declaration {
+        return matches!(color.0, style::values::specified::Color::CurrentColor);
+    }
+    matches!(
+        declaration.get_css_wide_keyword(),
+        Some(
+            CSSWideKeyword::Inherit
+                | CSSWideKeyword::Unset
+                | CSSWideKeyword::Revert
+                | CSSWideKeyword::RevertLayer
+        )
+    )
+}
+
+/// `read` of the declaration of `property` that won on `node_id`, by the rules
+/// alone; `None` when no rule it matched has one.
+fn with_own_declaration<R>(
+    tree: &NodeTree,
+    node_id: RawNodeId,
+    property: TransitionProperty,
+    read: impl FnOnce(Option<&PropertyDeclaration>) -> R,
+) -> R {
     let node = &tree.nodes[node_id];
     let data = node.stylo_element_data.borrow();
     // Beside samples in the cascade, the rules' own style is kept apart.
@@ -290,7 +337,7 @@ pub(crate) fn is_inherited(
         None => data.as_ref().and_then(|d| d.styles.get_primary()),
     };
     let Some(rules) = style.and_then(|s| s.rules.as_ref()) else {
-        return true;
+        return read(None);
     };
     let guard = tree.guard.read();
     for rule in rules.self_and_ancestors() {
@@ -302,23 +349,14 @@ pub(crate) fn is_inherited(
             let PropertyDeclarationId::Longhand(longhand) = decl.id() else {
                 continue;
             };
-            if importance.important() != important
-                || TransitionProperty::from_css_name(longhand.name()) != Some(property)
+            if importance.important() == important
+                && TransitionProperty::from_css_name(longhand.name()) == Some(property)
             {
-                continue;
+                return read(Some(decl));
             }
-            return matches!(
-                decl.get_css_wide_keyword(),
-                Some(
-                    CSSWideKeyword::Inherit
-                        | CSSWideKeyword::Unset
-                        | CSSWideKeyword::Revert
-                        | CSSWideKeyword::RevertLayer
-                )
-            );
         }
     }
-    true
+    read(None)
 }
 
 /// The `visibility` an inheriting `node_id` inherits right now, **animated**:
@@ -370,6 +408,25 @@ pub(crate) fn animated_inherited_visibility(
     None
 }
 
+/// Whether the `visibility` of `node_id` is that of a running transition or
+/// an animation, its own or the one it inherits from.
+pub(crate) fn shows_held_visibility(tree: &NodeTree, node_id: RawNodeId, now: f64) -> bool {
+    let mut cur = Some(node_id);
+    while let Some(id) = cur.filter(|&id| tree.nodes.contains(id)) {
+        let transitions = tree.animations.active_transitions.get(&id);
+        if transitions.is_some_and(|m| m.contains_key(&TransitionProperty::Visibility))
+            || tree.animations.animated_visibility(id, now).is_some()
+        {
+            return true;
+        }
+        if !tree.nodes[id].is_element() || !visibility_is_inherited(tree, id) {
+            return false;
+        }
+        cur = tree.nodes[id].parent;
+    }
+    false
+}
+
 /// Hand `from`'s current `visibility` down to every descendant that inherits
 /// it (#759).
 ///
@@ -411,12 +468,29 @@ pub(crate) fn animated_inherited_visibility(
 /// that runs goes on and shows the sample when it is over. A
 /// descendant that animates its own `visibility` keeps its sample, worked out
 /// again where the value under the animation is the inherited one.
+///
+/// Nothing starts below a box that is not rendered (`display: none`).
 pub fn propagate_inherited_visibility(tree: &mut NodeTree, from: RawNodeId, now: f64) {
-    use crate::computed_style::VisibilityValue;
+    hand_down_visibility(tree, from, now, &[]);
+}
+
+/// [`propagate_inherited_visibility`] by a cascade, which found the nodes in
+/// `was_hidden` at `display: none`: a box first rendered by it has no
+/// before-change style, and starts nothing either (css-transitions-1 §3).
+pub(crate) fn hand_down_visibility(
+    tree: &mut NodeTree,
+    from: RawNodeId,
+    now: f64,
+    was_hidden: &[RawNodeId],
+) {
+    use crate::computed_style::{DisplayValue, VisibilityValue};
 
     if !tree.nodes.contains(from) {
         return;
     }
+    let shut = |tree: &NodeTree, id: RawNodeId| {
+        tree.nodes[id].computed_style.display == DisplayValue::None || was_hidden.contains(&id)
+    };
     let value = tree.nodes[from].computed_style.visibility;
     let from_animation = tree.animations.animated_visibility(from, now).is_some();
     let mut stack: Vec<(RawNodeId, VisibilityValue)> = tree.nodes[from]
@@ -481,9 +555,18 @@ pub fn propagate_inherited_visibility(tree: &mut NodeTree, from: RawNodeId, now:
         };
         let node = &tree.nodes[id];
         let starts = tree.animations.transitions_enabled
-            && node.computed_style.display != crate::computed_style::DisplayValue::None
             && find_matching_spec(node.transition_specs(), TransitionProperty::Visibility)
-                .is_some();
+                .is_some()
+            && {
+                let mut cur = Some(id);
+                loop {
+                    match cur {
+                        None => break true,
+                        Some(up) if shut(tree, up) => break false,
+                        Some(up) => cur = tree.nodes[up].parent,
+                    }
+                }
+            };
         if !from_animation && (running || starts) {
             // A running one is told of a value it is not heading for: it
             // turns, or is cancelled where it shows that value already (§3

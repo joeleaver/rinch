@@ -206,6 +206,11 @@ impl NodeTree {
         prune(&mut self.blocks.anonymous_block_boxes, gone, &mut steps);
         prune(&mut self.blocks.split_inlines, gone, &mut steps);
         prune(&mut self.animations.ended_animations, gone, &mut steps);
+        prune(
+            &mut self.animations.visibility_moved_alone,
+            gone,
+            &mut steps,
+        );
         prune(self.damage.minify_deferred.get_mut(), gone, &mut steps);
         prune(self.atomic.atomic_min_requests.get_mut(), gone, &mut steps);
         prune(&mut self.animations.animated_recascade, gone, &mut steps);
