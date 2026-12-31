@@ -28,17 +28,22 @@ impl NodeHandle {
         if let Some(doc) = self.accessed_doc() {
             let (parent, gone) = (self.node_id, child.node_id);
             release_focus_within(&doc, gone, false, |d| d.parent_node(gone) == Some(parent));
-            // Nothing left this node, so no one is told that something did.
-            if doc.borrow().parent_node(gone) != Some(parent) {
+            // Nothing left this node, so no one is told that something did. A
+            // node with no parent at all is filed as `remove()` files it.
+            let (held_by, doc_key) = {
+                let d = doc.borrow();
+                (d.parent_node(gone), d.doc_key())
+            };
+            if held_by != Some(parent) {
+                if held_by.is_none() {
+                    render_scope::file_removed(child, doc_key);
+                }
                 return;
             }
             doc.borrow_mut().remove_child(self.node_id, child.node_id);
             // Detached as `remove()` detaches: filed under its minting scope
             // the same way (issue #1508).
-            let (detached, doc_key) = {
-                let d = doc.borrow();
-                (d.parent_node(gone).is_none(), d.doc_key())
-            };
+            let detached = doc.borrow().parent_node(gone).is_none();
             if detached {
                 render_scope::file_removed(child, doc_key);
             }
@@ -254,21 +259,32 @@ impl NodeHandle {
             // Asked before the anchor's parent: a retired node handed in after
             // a retired anchor (a cached row after another) is still a loss
             // (issue #1456).
-            render_scope::note_retired_insertion(&*doc.borrow(), new_node.node_id);
-            let parent_id = doc.borrow().parent_node(self.node_id);
-            // Itself, or the node already right after it: nothing changes
-            // (#356, #4000).
-            let in_place = new_node.node_id == self.node_id
-                || doc.borrow().next_sibling(self.node_id) == Some(new_node.node_id);
-            if let Some(parent_id) = parent_id.filter(|_| !in_place) {
-                let moved = new_node.node_id;
-                release_focus_within(&doc, moved, false, |d| moves_in(d, parent_id, moved));
-                let next = doc.borrow().next_sibling(self.node_id);
+            let moved = new_node.node_id;
+            render_scope::note_retired_insertion(&*doc.borrow(), moved);
+            let (parent_id, mut next) = {
+                let d = doc.borrow();
+                // A discarded node, the anchor itself, or the node already
+                // right after it: nothing changes (#356, #4000).
+                let unchanged = d.is_retired(moved) || moved == self.node_id;
+                let parent = d.parent_node(self.node_id).filter(|_| !unchanged);
+                let next = parent.and_then(|_| d.next_sibling(self.node_id));
+                (parent.filter(|_| next != Some(moved)), next)
+            };
+            if let Some(parent_id) = parent_id {
+                let released = std::cell::Cell::new(false);
+                release_focus_within(&doc, moved, false, |d| {
+                    released.set(moves_in(d, parent_id, moved));
+                    released.get()
+                });
+                // A backend may scan the siblings for this, so it is asked
+                // again only when a focus listener has run.
+                if released.get() {
+                    next = doc.borrow().next_sibling(self.node_id);
+                }
                 if let Some(next_id) = next {
-                    doc.borrow_mut()
-                        .insert_before(parent_id, new_node.node_id, next_id);
+                    doc.borrow_mut().insert_before(parent_id, moved, next_id);
                 } else {
-                    doc.borrow_mut().append_child(parent_id, new_node.node_id);
+                    doc.borrow_mut().append_child(parent_id, moved);
                 }
                 inserted_into = Some(parent_id);
             }
