@@ -35,9 +35,11 @@
 pub mod alloc;
 mod opsz;
 mod size_adjust;
+mod transitions;
 
 pub use opsz::*;
 pub use size_adjust::*;
+pub use transitions::*;
 
 use std::cell::RefCell;
 use std::rc::Rc;

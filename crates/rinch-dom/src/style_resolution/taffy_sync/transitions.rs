@@ -29,17 +29,18 @@ use super::TaffySyncPass;
 /// back and left the node there for good (#3917). css-transitions-1 §3 asks
 /// about the transition's end value; `start_transitions` cancels it (item
 /// 4.1) or sends it to the new target, once it is told of the property.
-fn add_retargeted(
+///
+/// `unchanged` names those of which `new_style` has a sample from above, which
+/// turns no transition (`after_change`).
+pub(super) fn add_retargeted(
     running: &HashMap<TransitionProperty, ActiveTransition>,
     new_style: &ComputedStyle,
+    unchanged: impl Fn(TransitionProperty) -> bool,
     diffs: &mut Vec<PropertyChange>,
 ) {
-    let unchanged = |p: &TransitionProperty| !diffs.iter().any(|d| d.property == *p);
-    // `new_style` has a sample from above for one with an `ends_at`, and a
-    // sample turns no transition.
-    let turns = |p: &TransitionProperty, t: &ActiveTransition| unchanged(p) && t.ends_at.is_none();
+    let asked = |p: &TransitionProperty| !unchanged(*p) && !diffs.iter().any(|d| d.property == *p);
     let mut ends: Option<ComputedStyle> = None;
-    for (prop, transition) in running.iter().filter(|(p, t)| turns(p, t)) {
+    for (prop, transition) in running.iter().filter(|(p, _)| asked(p)) {
         let ends = ends.get_or_insert_with(|| new_style.clone());
         apply_value_to_style(ends, *prop, &transition.to);
     }
@@ -48,7 +49,7 @@ fn add_retargeted(
     };
     let moved: Vec<PropertyChange> = diff_animatable(&ends, new_style)
         .into_iter()
-        .filter(|d| running.contains_key(&d.property) && unchanged(&d.property))
+        .filter(|d| running.contains_key(&d.property) && asked(&d.property))
         .collect();
     diffs.extend(moved);
 }
@@ -158,9 +159,9 @@ impl RinchDocument {
             a.visibility = new_style.visibility;
         }
 
-        // What comes from an animation above starts and turns nothing.
-        let hold = self.sample_hold(node_id, pass);
-        self.set_transition_ends(node_id, new_style, &hold);
+        // What a sample from above counts as.
+        let from_above = self.what_comes_from_above(node_id, new_style, pass);
+        self.set_transition_ends(node_id, new_style, &from_above);
 
         // css-transitions-1 §3 item 3 (#693): a running transition whose
         // property the new specs no longer match is cancelled — before the
@@ -238,19 +239,18 @@ impl RinchDocument {
             )),
             _ => None,
         };
-        let specs = self.tree.nodes[node_id].transition_specs();
         // The style the node is assigned, shared with any node whose style
         // is equal once it is final (`style_sharing`).
         let mut assigned_style = if compares {
+            let shown;
             let old_style = match &before {
                 Some(before) => before,
-                None => &*self.tree.nodes[node_id].computed_style,
+                None => {
+                    shown = self.tree.nodes[node_id].computed_style.clone();
+                    &*shown
+                }
             };
-            let mut diffs = diff_animatable(old_style, new_style);
-            if let Some(running) = self.tree.animations.active_transitions.get(&node_id) {
-                add_retargeted(running, new_style, &mut diffs);
-            }
-            diffs.retain(|d| !hold.holds(d.property));
+            let mut diffs = self.transition_changes(node_id, old_style, new_style, &from_above);
 
             // The restyle a finished no-fill animation asked for (#783):
             // `old_style` still holds its last sample, but the
@@ -323,7 +323,8 @@ impl RinchDocument {
                 )
             {
                 // Clone specs for borrow-checker (specs borrows from tree.nodes)
-                let specs_clone: Vec<TransitionSpec> = specs.to_vec();
+                let specs_clone: Vec<TransitionSpec> =
+                    self.tree.nodes[node_id].transition_specs().to_vec();
 
                 let transitions_map = self
                     .tree
@@ -342,6 +343,12 @@ impl RinchDocument {
                 }
                 if transitioning.contains(&TransitionProperty::Visibility) {
                     pass.visibility_roots.push(node_id);
+                }
+                // The nodes below come later in this pass.
+                if pass.transition_handed_down == Some(false)
+                    && self.tree.hands_transition_down(node_id)
+                {
+                    pass.transition_handed_down = Some(true);
                 }
 
                 // Apply new_style to computed_style, but for transitioning
@@ -378,7 +385,7 @@ impl RinchDocument {
         // nothing of it. `sync_animations` hides it again if one still does.
         // Nor is one held above.
         if let Some(running) = self.tree.animations.active_transitions.get(&node_id)
-            && (sampled || hold.any() || self.tree.animations.has_animation(node_id))
+            && (sampled || from_above.any() || self.tree.animations.has_animation(node_id))
             && Self::is_rendered_for_transition(
                 &self.tree,
                 node_id,
@@ -416,7 +423,8 @@ impl RinchDocument {
             return false;
         };
         let mut changes = Vec::new();
-        add_retargeted(running, new_style, &mut changes);
+        let from_above = |p| running.get(&p).is_some_and(|t| t.ends_at.is_some());
+        add_retargeted(running, new_style, from_above, &mut changes);
         if let Some(anims) = animations.active_animations.get(&node_id) {
             changes.retain(|c| {
                 !anims.iter().any(|a| {

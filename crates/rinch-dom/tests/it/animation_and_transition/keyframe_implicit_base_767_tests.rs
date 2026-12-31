@@ -415,3 +415,66 @@ fn an_unrelated_restyle_does_not_feed_the_animated_width_back_in() {
         "width at 750ms after a class change",
     );
 }
+
+/// Hidden by an inline `display` two levels up and shown again, the animation
+/// starts from the element's own value again, not from the sample it was
+/// hidden at (#3984). Two levels: such a change restyles the panel and its
+/// children, whose own unchanged style stops it there.
+#[test]
+fn shown_again_from_two_levels_up_it_starts_from_the_elements_own_value() {
+    use TransitionProperty as P;
+    let show = |v: &AnimatableValue| format!("{v:?}");
+    for (own, to, property) in [
+        ("visibility: visible", "visibility: hidden", P::Visibility),
+        ("width: 100px", "width: 300px", P::Width),
+        ("opacity: 0.2", "opacity: 0.8", P::Opacity),
+        ("color: rgb(0,0,0)", "color: rgb(200,0,0)", P::Color),
+        ("font-size: 10px", "font-size: 30px", P::FontSize),
+    ] {
+        let t0 = 1_000_000.0;
+        let mut doc = RinchDocument::new();
+        doc.set_animation_clock_ms(Some(t0));
+        doc.load_css(&format!(
+            "@keyframes k {{ to {{ {to} }} }}
+             .b {{ {own}; animation: k 1000ms linear forwards; }}"
+        ));
+        let body = doc.body();
+        let mut at = body;
+        let mut ids = Vec::new();
+        for class in ["panel", "middle", "b", "leaf"] {
+            let el = doc.create_element("div");
+            doc.set_attribute(el, "class", class);
+            doc.append_child(at, el);
+            ids.push(el);
+            at = el;
+        }
+        let (panel, div) = (ids[0], ids[2]);
+        doc.resolve_layout(800.0, 600.0);
+        let now = |doc: &RinchDocument| show(&doc.property_value(div.0, property).unwrap().current);
+        let first = now(&doc);
+        let frame = |doc: &mut RinchDocument, ms: f64, display: Option<&str>| {
+            doc.set_animation_clock_ms(Some(t0 + ms));
+            doc.tick_animations();
+            if let Some(display) = display {
+                doc.set_style(panel, "display", display);
+            }
+            doc.resolve_layout(800.0, 600.0);
+            now(doc)
+        };
+        let filled = frame(&mut doc, 1200.0, None);
+        assert_ne!(filled, first, "positive control: it fills, {own}");
+        assert_eq!(
+            frame(&mut doc, 1300.0, Some("none")),
+            first,
+            "{own}: hidden"
+        );
+        assert_eq!(
+            frame(&mut doc, 1500.0, Some("block")),
+            first,
+            "{own}: shown"
+        );
+        let half = frame(&mut doc, 2000.0, None);
+        assert_ne!(half, filled, "{own}: half way again");
+        assert_eq!(frame(&mut doc, 2600.0, None), filled, "{own}: filled again");
+    }
+}

@@ -83,7 +83,7 @@ pub struct Animations {
     /// The nodes this cascade gave a style again by the rules they had, once
     /// one above them was cascaded with samples: all that reached them is
     /// what they inherit, so a sample can be the whole of the change
-    /// (`taffy_sync::sample_hold`, #3971). Empty between frames, and in a
+    /// (`taffy_sync::after_change`, #3971). Empty between frames, and in a
     /// document whose animations stay out of the cascade.
     pub(crate) recascaded: HashSet<RawNodeId>,
     /// The nodes whose samples the last tick wrote (or whose animation it

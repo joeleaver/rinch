@@ -456,6 +456,36 @@ fn hiding_an_ancestor_cancels_a_descendant_transition() {
     );
 }
 
+/// A transition cancelled half way leaves the value it was going to, also in a
+/// box whose own cascade does not run: hidden and shown by the inline
+/// `display` of a panel two levels up (#3984). It stayed half way for good.
+#[test]
+fn a_transition_cancelled_from_two_levels_up_leaves_its_end_value() {
+    let (mut doc, wrap, boxed) = mounted_box();
+    let body = doc.body();
+    let panel = doc.create_element("div");
+    doc.append_child(body, panel);
+    doc.append_child(panel, wrap);
+    doc.set_animation_clock_ms(Some(1_000_000.0));
+    doc.resolve_layout(800.0, 600.0);
+    doc.set_attribute(wrap, "class", "w--b");
+    doc.resolve_layout(800.0, 600.0);
+    let transition = &doc.tree.animations.active_transitions[&boxed.0];
+    let end = transition.values().next().unwrap();
+    let half = end.start_time_ms + end.duration_ms / 2.0;
+    doc.set_animation_clock_ms(Some(half));
+    doc.tick_transitions();
+    assert_eq!(width_px(&doc, boxed), Some(25.0), "precondition: half way");
+
+    doc.set_style(panel, "display", "none");
+    doc.resolve_layout(800.0, 600.0);
+    assert_eq!(running(&doc, boxed), 0);
+    assert_eq!(width_px(&doc, boxed), Some(30.0));
+    doc.set_style(panel, "display", "block");
+    doc.resolve_layout(800.0, 600.0);
+    assert_eq!(width_px(&doc, boxed), Some(30.0));
+}
+
 /// `visibility: hidden` is **rendered**, and this is the opposite pin.
 ///
 /// The box is generated, laid out and takes up space — it is merely not

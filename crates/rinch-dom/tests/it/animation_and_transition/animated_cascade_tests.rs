@@ -27,6 +27,7 @@
 
 use rinch_core::dom::{DomContent, DomTree, NodeId};
 use rinch_dom::RinchDocument;
+use rinch_dom::transition::TransitionProperty as P;
 
 const T0: f64 = 1_000_000.0;
 
@@ -305,4 +306,174 @@ fn a_percentage_letter_spacing_tracks_an_animated_font_size() {
     let cs = &doc.tree.get(ls.0).unwrap().computed_style;
     assert_eq!(cs.font_size, 40.0);
     assert_eq!(cs.letter_spacing, 20.0, "50% of the animated 40px");
+}
+
+// A child's own transitions under a value from above that is on its way
+// (#3984). Chrome 159, headless, sampled on every `requestAnimationFrame`.
+
+/// `.p` in transition to `.p.on`, with a child `.c` of `child_css`; the child
+/// after a frame every 10 ms up to `until`, with the transitions it started:
+/// property and target.
+struct Under {
+    doc: RinchDocument,
+    parent: NodeId,
+    child: NodeId,
+    at: f64,
+    seen: Vec<(P, f64)>,
+    started: Vec<String>,
+}
+
+impl Under {
+    fn new(css: &str) -> Self {
+        let mut doc = new_doc(css);
+        let body = doc.body();
+        let parent = child(&mut doc, body, "div", "p", "");
+        let c = child(&mut doc, parent, "div", "c", "text");
+        doc.resolve_layout(800.0, 600.0);
+        doc.resolve_layout(800.0, 600.0);
+        Self {
+            doc,
+            parent,
+            child: c,
+            at: 0.0,
+            seen: Vec::new(),
+            started: Vec::new(),
+        }
+    }
+
+    fn set(&mut self, id: NodeId, class: &str) {
+        self.doc.set_attribute(id, "class", class);
+        self.doc.resolve_layout(800.0, 600.0);
+        self.note();
+    }
+
+    /// [`Self::set`] in the next frame: after its ticks, as an app's own
+    /// frame has it.
+    fn set_in_next_frame(&mut self, id: NodeId, class: &str) {
+        self.at += 10.0;
+        self.doc.set_animation_clock_ms(Some(T0 + self.at));
+        self.doc.tick_transitions();
+        self.doc.tick_animations();
+        self.set(id, class);
+    }
+
+    fn note(&mut self) {
+        let running = self
+            .doc
+            .tree
+            .animations
+            .active_transitions
+            .get(&self.child.0);
+        let mut now: Vec<(P, f64, String)> = running
+            .into_iter()
+            .flatten()
+            .map(|(p, t)| (*p, t.start_time_ms, format!("{p:?} to {:?}", t.to)))
+            .collect();
+        now.sort_by(|a, b| a.2.cmp(&b.2));
+        for (p, start, to) in &now {
+            if !self.seen.contains(&(*p, *start)) {
+                self.started.push(to.clone());
+            }
+        }
+        self.seen = now.into_iter().map(|(p, start, _)| (p, start)).collect();
+    }
+
+    fn run_to(&mut self, until: f64) {
+        while self.at < until {
+            self.at += 10.0;
+            frame(&mut self.doc, T0 + self.at);
+            self.note();
+        }
+    }
+
+    fn style(&self) -> &rinch_dom::computed_style::ComputedStyle {
+        &self.doc.tree.get(self.child.0).unwrap().computed_style
+    }
+
+    fn border_red(&self) -> u8 {
+        let c = self.style().border_top_color.expect("a border colour");
+        c.to_rgba8().r
+    }
+}
+
+const COLOUR: &str = ".p { color: rgb(0,0,0); transition: color 1s linear; } \
+                      .p.on { color: rgb(200,0,0); }";
+const SIZE: &str = ".p { font-size: 10px; transition: font-size 1s linear; } \
+                    .p.on { font-size: 30px; }";
+
+/// It heads for the value the parent's transition ends at, once, from the
+/// first frame the parent has moved in; it used to turn to each frame's sample
+/// and get there a second late, on another curve. Turned round half way, it
+/// turns once too.
+#[test]
+fn a_child_transitions_once_to_where_its_parents_transition_ends() {
+    let mut t = Under::new(&format!("{COLOUR} .c {{ transition: color 1s linear; }}"));
+    t.set(t.parent, "p on");
+    assert!(t.started.is_empty(), "the parent has not moved yet");
+    t.run_to(510.0);
+    assert_eq!(t.started.len(), 1, "{:?}", t.started);
+    assert_eq!(colour_of(&t.doc, t.parent), (102, 0, 0));
+    assert_eq!(colour_of(&t.doc, t.child).0, 100, "a frame behind");
+    t.set_in_next_frame(t.parent, "p");
+    assert_eq!(
+        t.started.len(),
+        2,
+        "turned with the parent: {:?}",
+        t.started
+    );
+    t.run_to(800.0);
+    assert_eq!(t.started.len(), 2, "{:?}", t.started);
+    assert!(colour_of(&t.doc, t.child).0 < 100, "on its way back");
+    t.run_to(3000.0);
+    assert_eq!(colour_of(&t.doc, t.child), (0, 0, 0));
+}
+
+/// An `em` length and a `currentcolor` follow where the node's own `font-size`
+/// and `color` go, not the parent's samples. A `currentcolor` is the same
+/// value whatever the colour, so its property starts nothing.
+#[test]
+fn what_a_child_works_out_from_an_inherited_value_goes_to_its_end() {
+    let mut t = Under::new(&format!(
+        "{SIZE} .c {{ width: 10em; transition: all 1s linear; }}"
+    ));
+    t.set(t.parent, "p on");
+    t.run_to(3000.0);
+    let started = [
+        "FontSize to Float(30.0)",
+        "Width to Dimension(Length(300.0))",
+    ];
+    assert_eq!(t.started, started);
+    assert_eq!(width_of(&t.doc, t.child), 300.0);
+
+    let mut t = Under::new(&format!(
+        "{COLOUR} .c {{ border: 1px solid; transition: border-color 1s linear; }}"
+    ));
+    t.set(t.parent, "p on");
+    t.run_to(500.0);
+    assert_eq!(t.border_red(), 100, "with the parent");
+    t.run_to(3000.0);
+    assert!(t.started.is_empty(), "{:?}", t.started);
+    assert_eq!(t.border_red(), 200);
+}
+
+/// A child whose own rules change under an *animated* parent transitions what
+/// they changed, and nothing that only the parent's sample moved.
+#[test]
+fn a_childs_own_change_under_an_animation_starts_only_itself() {
+    let mut t = Under::new(
+        "@keyframes k { from { color: rgb(0,0,0); font-size: 10px; } \
+                        to { color: rgb(200,0,0); font-size: 30px; } } \
+         .p { color: rgb(0,0,0); font-size: 10px; } .p.on { animation: k 1s linear; } \
+         .c { border: 1px solid; width: 10em; transition: all 1s linear; } \
+         .c.own { opacity: 0.5; }",
+    );
+    t.set(t.parent, "p on");
+    t.run_to(490.0);
+    // In the pass of a sample.
+    t.set_in_next_frame(t.child, "c own");
+    assert_eq!(t.started, ["Opacity to Float(0.5)"]);
+    t.run_to(700.0);
+    assert_eq!(t.started.len(), 1, "{:?}", t.started);
+    assert_eq!(t.border_red(), 140, "with the animation");
+    assert_eq!(width_of(&t.doc, t.child), 242.0, "10em and its borders");
 }

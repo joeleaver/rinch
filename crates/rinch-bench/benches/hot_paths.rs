@@ -57,6 +57,18 @@ list_bench!(
     op_animated_list_color
 );
 
+// Ten frames in the middle of transitions (#3984): of the `color` 500 rows
+// inherit, with and without transitions of their own, and of the rows' own
+// `opacity`.
+#[library_benchmark]
+#[bench::parent(setup = setup_transition_parent)]
+#[bench::parent_and_rows(setup = setup_transition_parent_and_rows)]
+#[bench::parent_and_labels(setup = setup_transition_parent_and_labels)]
+#[bench::rows(setup = setup_transition_rows)]
+fn transition_frames(f: ListFixture) -> ListFixture {
+    black_box(measure(black_box(f), op_transition_frames))
+}
+
 #[library_benchmark]
 #[bench::list_500_closed(setup = setup_drawer_toggle)]
 fn drawer_toggle(f: DrawerFixture) -> DrawerFixture {
@@ -311,6 +323,7 @@ library_benchmark_group!(
         set_text_content,
         flex_label_hover,
         animated_list_color,
+        transition_frames,
         drawer_toggle,
         abs_badge_extents,
         inset_move,
