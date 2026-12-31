@@ -111,6 +111,7 @@ pub(super) fn logical_units(
                             && c.style().hyphens() == parley::style::Hyphens::None,
                         style: c.style_index(),
                         keeps_hyphen: false,
+                        stays: false,
                     },
                 ));
             }
@@ -153,6 +154,7 @@ pub(super) fn logical_units(
                 inert_soft_hyphen: false,
                 style: 0,
                 keeps_hyphen: false,
+                stays: unhung.trailing_edges.binary_search(&i).is_ok(),
             },
         ));
     }
@@ -168,6 +170,18 @@ pub(super) fn logical_units(
             && !p.inline_box
             && (p.hyphen > 0.0 || p.keeps_hyphen)
             && p.style == u.style;
+    }
+    // From the box that ends them back to the first start edge: an end edge
+    // before that is the content's own.
+    let mut stays = false;
+    for u in units.iter_mut().rev() {
+        stays = u.edge != 0 && (stays || u.stays);
+        u.stays = stays;
+    }
+    let mut started = false;
+    for u in &mut units {
+        started = u.edge == EDGE_START || (started && u.edge != 0);
+        u.stays &= started;
     }
     units
 }

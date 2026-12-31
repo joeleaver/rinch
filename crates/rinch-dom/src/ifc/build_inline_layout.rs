@@ -369,6 +369,7 @@ impl RinchDocument {
                 }
             }
         }
+        unhung.trailing_edges = ifc_text.trailing_edges();
         unhung.space_breaks = space_breaks.iter().map(|&(byte, _)| byte).collect();
         // Build and break; with preserved tabs, again until each tab ends at
         // its stop (#1122): a tab's width depends on where its line puts it.

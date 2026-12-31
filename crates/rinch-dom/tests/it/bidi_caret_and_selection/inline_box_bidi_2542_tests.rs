@@ -162,6 +162,10 @@ const ONE_LINE: Lines = &[
     (Rtl, "αβγ<A><br><br></A>δεζ", "A]γβα|[A|ζεδ"),
     (Ltr, "αβγ<A><br>δεζ</A>δεζ", "γβα[A|ζεδζεδA]"),
     (Rtl, "αβγ<A><br>δεζ</A>δεζ", "A]γβα|ζεδ[Aζεδ"),
+    // An empty element with no edges, in its parent's font, and the control
+    // that ends an embedding, have a place in the element round them (#3983).
+    (Rtl, "x<A>αβγ<b></b></A>y", "[AyγβαA]x"),
+    (Rtl, "ab <A>x<b style='unicode-bidi:embed;direction:rtl'>c</b></A> d", "d_[Aab_xcA]"),
 ];
 
 /// 300px wide, in Inter at 20px: words long enough to wrap in any font.
@@ -184,6 +188,10 @@ const WRAPPED: Lines = &[
     (Rtl, "αβγ <A>ab   </A>", "[AabA]_γβα"),
     (Rtl, "ab<A></A> cdefcdefcdefcdefcdefcdef", "[AA]ab|cdefcdefcdefcdefcdefcdef"),
     (Rtl, "αβγ ab<A></A> cdefcdefcdefcdefcdefcdef", "[AA]ab_γβα|cdefcdefcdefcdefcdefcdef"),
+    // An empty element after a break opportunity stays before it, though it
+    // does not fit; one in an element that holds what follows does not (#3983).
+    (Ltr, "abcdefabcdef <A></A>next", "abcdefabcdef[AA]|next"),
+    (Ltr, "abcdefabcdef <b><A></A>next</b>", "abcdefabcdef|[AA]next"),
 ];
 
 /// The same, `white-space: pre-wrap`.

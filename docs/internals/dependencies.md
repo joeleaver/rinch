@@ -426,6 +426,11 @@ Likewise an IFC's measure is `InlineLayout::measured_width`, not
     (`tests/it/inline_formatting/negative_inline_margin_tests.rs`), and a side summing to 0
     (`margin-left: -5px; padding-left: 5px`) still makes an empty element's
     line non-empty. A split inline (#513) gets no edge boxes.
+    **An empty element after a break opportunity stays before it** (#3983), hanging past the
+    line's end if it does not fit: the padded `<i></i>` of `two <i></i>next` ends the line of
+    `two`. One in an element that started after that content goes with it to the next line
+    (`two <a><i></i>next</a>`). `IfcText::trailing_edges` finds the boxes, `LineUnit::stays`
+    marks them for the line breaker (`ifc/css_lines.rs`).
     **In mixed text an edge box stands at its element's physical side, not where a neutral
     would** (#3870): the builder is told which boxes are an element's left and right edge
     (`ifc/inline_edges.rs`, `TreeBuilder::set_inline_edges`, "Parley Fork" item 35). A box pushed
@@ -1432,8 +1437,8 @@ passed with the defaults, 6,412 with all features, `tests/deep_nesting_stack.rs`
 
 **Carried since the parley 0.12 upgrade.** The workspace depends on `parley` from
 https://github.com/joeleaver/parley-fork, pinned by rev
-(`1d49df6892bbe1370999bad233e474925e29cf03`, the head of joeleaver/parley-fork#31, item 35, merged into
-`rinch-patch`, which was at `350b78f6`).
+(`22b13a29a09afad4bdc28908500819802766da6c`, the head of joeleaver/parley-fork#32, item 36, on
+`rinch-patch` at `ba21e4b`).
 `rinch-patch` has fork PRs joeleaver/parley-fork#6 and #8 (items 7 and 8), #7 (item 9), #9 (item
 10), #10 (items 11 and 12), #12 (`BreakLines::line_indent`, #2628), #13 (items 14 and 15), #14
 (items 16 and 17), #15 (item 18), #16 (items 19 and 20, rinch #2940 and #2950), #17 (item 22,
@@ -2145,8 +2150,10 @@ commit here; a parley bump rebases these commits onto the new tag. Nothing is fi
       end edge on its last);
     - an element holding nothing on the line has its edges together, at the level of the content
       after it, or the paragraph's where none follows. An empty element without edges (a `Strut`
-      box) inside another is held at that level too; rinch pushes one only where its strut is not
-      its parent's (#1463), so `x<span>אבג<b></b></span>y` still differs from Chrome;
+      box) inside another is held at that level too; rinch pushes one where its strut is not
+      its parent's (#1463), and inside an element with edges always
+      (`IfcText::is_inside_edges`, #3983), so the edges of `x<span>אבג<b></b></span>y` in a
+      right-to-left paragraph reach round the `y`, as in Chrome;
     - L1 (item 8) looks past edges, and collapsible spaces that hang at the line's end are not
       content, and hang past an end edge pushed after them; kept ones (`keeps_trailing_spaces`) are;
     - the forced break that ends a line is content, so an element holding it reaches to the line's
@@ -2173,8 +2180,20 @@ commit here; a parley bump rebases these commits onto the new tag. Nothing is fi
     order needs it, and a layout with no edges, or with every level 0 and no right-to-left
     element, keeps no data and takes no extra pass. An atomic inline is still item 7's neutral.
     Pinned by the fork's `tests/test_inline_edges.rs` and rinch's `inline_box_bidi_2542_tests.rs`
-    (97 paragraphs, order against Chrome 159), `inline_outline_edges_3851_tests.rs` (pixels) and
+    (101 paragraphs, order against Chrome 159), `inline_outline_edges_3851_tests.rs` (pixels) and
     `caret_beside_boxes_tests.rs`.
+
+    **What rinch does with the pieces** (#3983). The edges say how far an element reaches; its box
+    is drawn, outlined and hit piece by piece, one box for each stretch of the line only it covers
+    (`ifc::LineContent::pieces`, one box where the line is not `mixed`), its padding and border
+    sides on the outermost two. What is still the union, one per line: the element's bounding
+    rectangle (`text_query/inline.rs`) and the containing block of what is positioned in it
+    (`out_of_flow/span_fragments.rs`).
+36. **A character X9 removes has the level of what follows it** (joeleaver/parley-fork#32,
+    `parley_engine/src/bidi/mod.rs`, rinch #3983), or the paragraph's at the end, as ICU gives it;
+    it had the level of what precedes it. In a right-to-left paragraph the PDF of
+    `ab x<RLE>c<PDF> d` is left of `ab`, with the space, and so is the left edge of an element
+    that ends there; the caret at the end of a `unicode-bidi: embed` element is where Chrome's is.
 
 **Hebrew and hyphens** (#2622): the UAX #14 data and rules ICU4X carries allow no break after a
 hyphen or a soft hyphen between Hebrew letters (the old LB21a, `HL (HY | BA) ×`); Unicode 15.1 has

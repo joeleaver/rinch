@@ -12,12 +12,55 @@ pub(crate) struct InlineEdgeList {
     /// holds: one is inserted before a trailing forced break
     /// ([`IfcText::push_edge_box`]), never before another box.
     boxes: usize,
+    /// How many elements with edges are open.
+    open: usize,
+    /// How many inline elements are open, and how few were at once since the
+    /// last content.
+    depth: usize,
+    least: usize,
+    /// The text and atomic inlines pushed when an element last started or
+    /// ended, and the inline boxes then.
+    content: (usize, usize),
+    boxes_at_content: usize,
+    /// How many atomic inlines were pushed.
+    pub(super) atomics: usize,
+    /// See [`IfcText::trailing_edges`].
+    trailing: Vec<usize>,
 }
 
 impl InlineEdgeList {
     /// An inline box is about to be pushed.
     pub(super) fn count_box(&mut self) {
         self.boxes += 1;
+    }
+
+    /// An inline element starts or ends, `len` bytes of text in.
+    fn note_content(&mut self, len: usize) {
+        let content = (len, self.atomics);
+        if self.content != content {
+            self.content = content;
+            self.least = self.depth;
+            self.boxes_at_content = self.boxes;
+        }
+    }
+
+    /// An inline element starts, `len` bytes of text in.
+    pub(super) fn open_element(&mut self, len: usize) {
+        self.note_content(len);
+        self.depth += 1;
+    }
+
+    /// An inline element ends, `len` bytes of text in.
+    pub(super) fn close_element(&mut self, len: usize) {
+        self.note_content(len);
+        self.depth = self.depth.saturating_sub(1);
+        if self.depth <= self.least {
+            self.least = self.depth;
+            // Every element started since the content has ended.
+            if self.boxes > self.boxes_at_content {
+                self.trailing.push(self.boxes - 1);
+            }
+        }
     }
 }
 
@@ -30,6 +73,7 @@ impl IfcText<'_> {
     /// [`Self::note_edge`] and [`Self::close_edges`].
     pub(crate) fn open_edges(&mut self, ltr: bool, keeps_spaces: bool) -> (usize, bool) {
         let (len, boxes) = (self.len, self.edges.boxes);
+        self.edges.open += 1;
         self.edges.elements.push(parley::InlineEdges {
             text: len..len,
             boxes: boxes..boxes,
@@ -56,9 +100,25 @@ impl IfcText<'_> {
 
     /// The element `edges` stands for ends: all it holds is pushed.
     pub(crate) fn close_edges(&mut self, (element, _): (usize, bool)) {
+        self.edges.open -= 1;
         let element = &mut self.edges.elements[element];
         element.text.end = self.len;
         element.boxes.end = self.edges.boxes;
+    }
+
+    /// Whether an element that has an edge box is open.
+    pub(crate) fn is_inside_edges(&self) -> bool {
+        self.edges.open > 0
+    }
+
+    /// The inline boxes (by number, ascending) that end a stretch of empty
+    /// elements which stays with the content before it at a soft wrap (#3983):
+    /// no element that started since that content is still open there. Chrome
+    /// 159 keeps the padded `<i></i>` of `two <i></i>next` on the line of
+    /// `two`, though it overflow it, and takes that of `two <a><i></i>next</a>`
+    /// to the next line with the `<a>` it is in.
+    pub(crate) fn trailing_edges(&mut self) -> Vec<usize> {
+        std::mem::take(&mut self.edges.trailing)
     }
 
     /// The elements with edge boxes, their text in the final text (after
