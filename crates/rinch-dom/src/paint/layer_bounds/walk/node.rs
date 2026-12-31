@@ -524,8 +524,10 @@ impl Walk<'_> {
             .and_then(|p| self.tree.get_live(p))
             .unwrap_or(node);
         let [x0, y0, x1, y1] =
-            crate::paint::leaf_reach(lines, styled.computed_style.letter_spacing)
-                .map(|v| f64::from(v) * self.scale);
+            crate::paint::leaf_reach(node, lines, styled.computed_style.letter_spacing, |id| {
+                self.tree.get_live(id)
+            })
+            .map(|v| f64::from(v) * self.scale);
         let text = Rect::new(x + x0, y + y0, x + x1, y + y1);
         let stroke =
             crate::paint::text_stroke_reach(&styled.computed_style.text_paint) as f64 * self.scale;

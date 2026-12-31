@@ -86,14 +86,19 @@ impl RinchDocument {
 
         // Apply the updates with alignment
         for (id, mut layout) in updates {
-            // Get text-align from parent's computed style
-            let alignment = self.tree.nodes[id]
+            // The parent's text-align, and the letter-spacing the text was
+            // shaped with
+            let (alignment, letter_spacing) = self.tree.nodes[id]
                 .parent
                 .and_then(|p| self.tree.nodes.get_live(p))
-                .map(|p| p.computed_style.text_align.to_parley())
-                .unwrap_or(parley::layout::Alignment::Start);
+                .map(|p| &p.computed_style)
+                .map(|cs| (cs.text_align.to_parley(), cs.letter_spacing))
+                .unwrap_or((parley::layout::Alignment::Start, 0.0));
             layout.align(alignment, parley::layout::AlignmentOptions::default());
-            self.tree.nodes[id].cached_text_parley = Some(Box::new(layout));
+            self.tree.nodes[id].cached_text_parley = Some(Box::new(crate::node::LeafLines::new(
+                layout,
+                letter_spacing,
+            )));
             self.tree.ifc.text_layout_epoch += 1;
             let stamp = self.tree.ifc.text_layout_epoch;
             self.tree.ifc.text_layout_stamps.insert(id, stamp);

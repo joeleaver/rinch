@@ -286,31 +286,23 @@ fn past_box(node: &Node, inline: &crate::node::InlineLayout) -> Option<[f32; 4]>
     (past != [0.0; 4]).then_some(past)
 }
 
-/// Where the lines of a text leaf (raw text in a flex or grid box) draw, in
-/// CSS px from its origin `[x0, y0, x1, y1]`: its line boxes, and its glyphs
-/// past them (a line indented or aligned out of the box, a `line-height` less
-/// than the font's). Under a negative `letter_spacing` a glyph draws past its
-/// own advance, and the pen can go back, so each glyph is asked.
-pub(super) fn leaf_reach(
-    lines: &parley::layout::Layout<peniko::Brush>,
+/// Where text leaf `node`'s `lines` draw ([`LeafLines::reach`]), as measured
+/// when they were made. A debug build checks that against the parent's
+/// `letter_spacing` now, for a leaf that shows.
+///
+/// [`LeafLines::reach`]: crate::node::LeafLines::reach
+#[inline]
+pub(super) fn leaf_reach<'a>(
+    node: &'a Node,
+    lines: &crate::node::LeafLines,
     letter_spacing: f32,
+    get: impl Fn(RawNodeId) -> Option<&'a Node>,
 ) -> [f32; 4] {
-    let (w, h) = (lines.width(), lines.height());
-    let Some([x0, y0, x1, y1]) = crate::node::InlineLayout::glyph_reach_of(lines) else {
-        return [0.0, 0.0, w, h];
-    };
-    let mut reach = [x0.min(0.0), y0.min(0.0), x1.max(w), y1.max(h)];
-    if letter_spacing < 0.0 {
-        for item in lines.lines().flat_map(|l| l.items()) {
-            if let parley::layout::PositionedLayoutItem::GlyphRun(run) = item {
-                for g in run.positioned_glyphs() {
-                    reach[0] = reach[0].min(g.x);
-                    reach[2] = reach[2].max(g.x + g.advance - letter_spacing);
-                }
-            }
-        }
-    }
-    reach
+    debug_assert!(
+        lines.reach_is_current(letter_spacing) || !is_displayed(node, get),
+        "a text leaf's letter-spacing changed and its lines were not shaped again"
+    );
+    lines.reach()
 }
 
 /// How far a text leaf draws past its box, `None` for any other node: its
@@ -323,8 +315,8 @@ fn leaf_ink_outsets<'a>(
     slack: f32,
 ) -> Option<[f32; 4]> {
     let lines = node.cached_text_parley.as_ref()?;
-    let style = node.parent.and_then(get).map(|p| &p.computed_style);
-    let [x0, y0, x1, y1] = leaf_reach(lines, style.map_or(0.0, |cs| cs.letter_spacing));
+    let style = node.parent.and_then(&get).map(|p| &p.computed_style);
+    let [x0, y0, x1, y1] = leaf_reach(node, lines, style.map_or(0.0, |cs| cs.letter_spacing), get);
     let past = [-x0, -y0, x1 - node.layout.width, y1 - node.layout.height];
     let shadow = style.map_or([0.0; 4], |cs| text_shadow_outsets(&cs.text_shadow));
     let stroke = style.map_or(0.0, |cs| text_stroke_reach(&cs.text_paint));
