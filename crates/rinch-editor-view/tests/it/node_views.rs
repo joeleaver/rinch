@@ -443,6 +443,32 @@ fn matches_picks_the_first_spec_and_dropping_a_registration_unmounts() {
     );
 }
 
+/// A render that panics leaves its node without a view, not shut to every later one.
+#[test]
+fn a_node_whose_render_panicked_is_mounted_at_the_next_match() {
+    let p = page(DOC);
+    let seen = Rc::new(Seen::default());
+    let good = spec(&seen).render;
+    let calls = Rc::new(Cell::new(0));
+    let flaky = NodeViewSpec::new("embed", {
+        let calls = calls.clone();
+        move |scope, ctx| {
+            calls.set(calls.get() + 1);
+            assert_ne!(calls.get(), 1, "the first render fails");
+            good(scope, ctx)
+        }
+    });
+    let register = std::panic::AssertUnwindSafe(|| p.handle.register_node_view(flaky).keep());
+    assert!(std::panic::catch_unwind(register).is_err());
+    assert!(children(&p, hosts(&p)[0]).is_empty());
+    // Any registration matches every node again.
+    p.handle
+        .register_node_view(NodeViewSpec::new("image", |_, _| unreachable!()))
+        .keep();
+    assert_eq!((calls.get(), seen.renders.get()), (2, 1));
+    assert_eq!(children(&p, hosts(&p)[0]).len(), 1);
+}
+
 /// Unmounting the editor disposes every view, and leaves nothing behind.
 #[test]
 fn unmounting_the_editor_disposes_every_view() {

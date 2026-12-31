@@ -4,6 +4,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
+use rinch_core::attempt::attempt;
 use rinch_core::dom::{DomDocument, NodeHandle, RenderScope};
 use rinch_core::reactive::{Memo, Signal, untracked_handler};
 use rinch_editor_core::{Attrs, Node};
@@ -261,16 +262,24 @@ fn mount(
     });
     let render = entry.spec.render.clone();
     slot.state.borrow_mut().mounting = true;
-    let content = entry.invoke(|| scope.build(|s| render(s, ctx)));
+    // `attempt`, so that a render that panics does not leave the slot "mounting",
+    // which would keep every later mount out.
+    let content = entry.invoke(|| scope.build(|s| attempt(|| render(s, ctx))));
     let resync = {
         let mut st = slot.state.borrow_mut();
         st.mounting = false;
         std::mem::take(&mut st.resync)
     };
-    let Some(content) = content else {
-        scope.dispose();
-        give_back_host(editor, slot);
-        return;
+    let content = match content {
+        Some(Ok(content)) => content,
+        failed => {
+            scope.dispose();
+            give_back_host(editor, slot);
+            if let Some(Err(cut)) = failed {
+                cut.resume();
+            }
+            return;
+        }
     };
     // The render is app code: it may have removed its own node, or (re-entering
     // the editor) mounted this slot already.
@@ -305,16 +314,13 @@ fn mount(
     // matches would recurse here without end, so past `MAX_RESYNC_DEPTH` nested
     // re-matches the memos are refreshed instead (review 2 of #1575, N5).
     if resync {
-        struct Depth;
-        impl Drop for Depth {
-            fn drop(&mut self) {
-                RESYNC_DEPTH.with(|d| d.set(d.get() - 1));
-            }
-        }
         if RESYNC_DEPTH.with(|d| d.get()) < MAX_RESYNC_DEPTH {
             RESYNC_DEPTH.with(|d| d.set(d.get() + 1));
-            let _depth = Depth;
-            sync(editor, registry, slot, host_cx);
+            let synced = attempt(|| sync(editor, registry, slot, host_cx));
+            RESYNC_DEPTH.with(|d| d.set(d.get() - 1));
+            if let Err(cut) = synced {
+                cut.resume();
+            }
         } else {
             refresh(registry, slot);
         }

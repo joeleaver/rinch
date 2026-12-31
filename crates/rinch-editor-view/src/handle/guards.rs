@@ -27,10 +27,8 @@ use super::*;
 /// **Dependency tracking is suspended for as long as the borrow lives**
 /// (issue #943). What runs under a borrow of the core is the editor's code, a
 /// plugin's — `Plugin::apply`, `decorations` (the view's decoration diff),
-/// `handle_paste`, `init_state`, a plugin's command, an input rule — and the
-/// app's collaboration `outbound` sink (#948, which also wraps itself in
-/// `untracked_handler`), all synchronously inside whatever app effect called
-/// the handle. A plugin that reads an app signal would otherwise make that
+/// `handle_paste`, `init_state`, a plugin's command, an input rule —
+/// all synchronously inside whatever app effect called the handle. A plugin that reads an app signal would otherwise make that
 /// signal a dependency of every effect that moves the selection. Holding the
 /// suspension here rather than at each call site covers every site the handle
 /// reaches internally, including ones added later. The exception is the
@@ -56,7 +54,13 @@ impl<B: std::ops::Deref<Target = EditorCore>> std::ops::Deref for CoreGuard<B> {
 /// [`on_selection_change`](EditorHandle::on_selection_change) and
 /// [`on_stored_marks_change`](EditorHandle::on_stored_marks_change) calls, and the
 /// [`on_caret_moved`](EditorHandle::on_caret_moved) one (owed by
-/// [`EditorHandle::update_caret`]).
+/// [`EditorHandle::update_caret`]) — and the collaboration deltas a local change
+/// queued (`collab::Outbox`).
+///
+/// The **deltas go first**, before the selection is reported: an app that sends
+/// peers its caret names text they then have. The other calls are read off the
+/// editor after them, so they report it as the sink left it, and a borrow taken
+/// inside the sink leaves them to the drop that is sending (issue #3999).
 ///
 /// Every change to the stored state happens under one of these (local
 /// changes in [`EditorCore::commit`], remote ones in the collaboration
@@ -99,17 +103,47 @@ impl std::ops::DerefMut for CoreMutGuard<'_> {
 
 impl Drop for CoreMutGuard<'_> {
     fn drop(&mut self) {
-        let Some(owed) = self.borrow.as_deref_mut().map(EditorCore::take_owed) else {
+        let Some(core) = self.borrow.as_deref_mut() else {
             return;
         };
-        // Release in field order — the borrow, then the suppressions — before
-        // any user code runs. (The hooks are untracked on their own, #931.)
+        let unwinding = std::thread::panicking() && !self.panicking;
+        #[cfg(feature = "collaboration")]
+        if let Some(outbox) = core.outbox_in_use() {
+            self.release();
+            // Queued deltas stay queued: the send in progress takes them, or,
+            // after a panic, the next borrow's end.
+            if unwinding || outbox.is_sending() {
+                return;
+            }
+            outbox.send();
+            // Released above, and nothing outlives a call into the handle.
+            let Ok(mut core) = self.editor.try_borrow_mut() else {
+                return;
+            };
+            let owed = core.take_owed();
+            drop(core);
+            self.pay(owed);
+            return;
+        }
+        let owed = core.take_owed();
+        self.release();
+        if !unwinding {
+            self.pay(owed);
+        }
+    }
+}
+
+impl CoreMutGuard<'_> {
+    /// Release in field order — the borrow, then the suppressions — before
+    /// any user code runs. (The hooks are untracked on their own, #931.)
+    fn release(&mut self) {
         self.borrow = None;
         self.no_flush = None;
         self.untracked = None;
-        if std::thread::panicking() && !self.panicking {
-            return;
-        }
+    }
+
+    /// Make the calls owed. The borrow is released.
+    fn pay(&self, owed: Owed) {
         if let Some((cb, selection)) = owed.selection {
             cb.invoke(|cb| cb(&selection));
         }

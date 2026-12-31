@@ -6,6 +6,7 @@ use super::context_menu::end_context_menu_cycle;
 use super::mirror::{clear_mirror, reconcile_mirror};
 use super::motion::visual_line_bound;
 use super::*;
+use rinch_core::attempt::attempt;
 
 // ── IME composition ────────────────────────────────────────────────────────────
 //
@@ -26,20 +27,27 @@ pub(super) fn on_composition_end(event: &web_sys::CompositionEvent) {
         COMPOSING.with(|c| c.set(false));
         return;
     };
-    // Drop the overlay first: from here the composed text belongs to the document.
-    handle.ime_clear_preedit();
-    // The textarea now holds the block with the composition applied — including any
-    // text the IME replaced, which is the whole reason the mirror exists. Diff it
-    // rather than inserting `event.data()` at the caret: a commit that rewrote the
-    // word behind the caret would otherwise be appended to it ("word" + "world"
-    // committing as "wordworld").
-    let applied = reconcile_mirror(&handle);
-    if !applied {
-        // No mirror to diff against (composition began before the block was mirrored).
-        // Fall back to the plain commit — an append, but better than dropping the text.
-        handle.ime_commit(&event.data().unwrap_or_default());
-    }
+    // `attempt`: the edit runs the app's callbacks, and one that panics must not leave
+    // the composition open, or `beforeinput` and `input` would be ignored from then on.
+    let committed = attempt(|| {
+        // Drop the overlay first: from here the composed text belongs to the document.
+        handle.ime_clear_preedit();
+        // The textarea now holds the block with the composition applied — including any
+        // text the IME replaced, which is the whole reason the mirror exists. Diff it
+        // rather than inserting `event.data()` at the caret: a commit that rewrote the
+        // word behind the caret would otherwise be appended to it ("word" + "world"
+        // committing as "wordworld").
+        if !reconcile_mirror(&handle) {
+            // No mirror to diff against (composition began before the block was
+            // mirrored). Fall back to the plain commit — an append, but better than
+            // dropping the text.
+            handle.ime_commit(&event.data().unwrap_or_default());
+        }
+    });
     COMPOSING.with(|c| c.set(false));
+    if let Err(cut) = committed {
+        cut.resume();
+    }
     refresh_caret();
 }
 

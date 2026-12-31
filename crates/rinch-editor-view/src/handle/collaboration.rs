@@ -6,7 +6,8 @@ use super::*;
 // ── Collaboration (design M9, the `collaboration` feature) ───────────────────
 //
 // One [`CollabSession`] per editor. A local edit is projected onto the CRDT and
-// broadcast (the `commit` → `record_local` path in `editor_core.rs`); a peer's delta arrives via
+// queued (the `commit` → `record_local` path in `editor_core.rs`), and sent when the
+// borrow is released (`CoreMutGuard`'s drop); a peer's delta arrives via
 // `collab_receive`, which integrates it and re-projects without re-broadcasting. The
 // transport is the caller's concern: `outbound` carries bytes out, `collab_receive`
 // (or the platform runtime's thread-safe `post_remote_delta`) carries them
@@ -15,14 +16,34 @@ impl EditorHandle {
     /// Start collaborating as the **host** of a fresh session: project this
     /// editor's current document onto a new CRDT and return a snapshot peers join
     /// from (via [`Self::start_collaboration_guest`]). `outbound` carries each delta
-    /// produced by a *local* edit to peers; it is invoked on the main thread right
-    /// after the edit is projected. Returns the join snapshot, or a [`CollabError`]
+    /// produced by a *local* edit to peers; it is invoked on the main thread, before
+    /// the call that made the edit returns. Returns the join snapshot, or a [`CollabError`]
     /// if the current document is outside the staged flat-text scope (design A22).
     ///
-    /// `outbound` runs while this handle is borrowed, so it must **not** synchronously
-    /// re-enter the *same* handle — forward the bytes to a transport/channel or to a
-    /// *peer* handle ([`Self::collab_receive`] is borrow-soft, but the mutation
-    /// methods are not).
+    /// # What `outbound` may do
+    ///
+    /// It runs with nothing of the editor borrowed, so it may do what
+    /// [`on_change`](Self::on_change) may: queue the bytes for a socket, call
+    /// [`Self::collab_receive`] of another editor in the same page or window (which
+    /// may answer at once with a delta of its own), and read, edit, undo in, unmount
+    /// or [stop collaborating](Self::stop_collaboration) with this very editor.
+    ///
+    /// Each delta is handed over once, in the order of the edits. One that an edit
+    /// made *inside* `outbound` produces is handed over after that call of `outbound`
+    /// has returned, also when the collaboration was stopped in between. (So an
+    /// `outbound` that edits its own editor every time never ends.) The callbacks the
+    /// edit owes come after its delta: [`on_selection_change`](Self::on_selection_change)
+    /// and [`on_stored_marks_change`](Self::on_stored_marks_change), with the state as
+    /// it is by then, and then [`on_change`](Self::on_change). An edit made *inside*
+    /// `outbound` is the exception for `on_change`, which always runs before the call
+    /// that made the edit returns, so there before the delta.
+    ///
+    /// If `outbound` **panics**, the panic goes on to whoever made the edit, and the
+    /// edit stands. Its delta is not handed over again; later edits are sent as
+    /// always. Peers cannot show those before they have the lost delta
+    /// ([`Self::collab_waits_for_updates`]), so bring them up to date with
+    /// [`Self::collab_sync_diff`]. Better not to panic: keep the bytes, or note that
+    /// a sync is due.
     ///
     /// # The transport owns relaying
     ///
@@ -61,8 +82,15 @@ impl EditorHandle {
         outbound: impl Fn(Vec<u8>) + 'static,
     ) -> Vec<u8> {
         let snapshot = session.snapshot();
-        self.core_mut().collab = Some(CollabBridge::new(session, Box::new(outbound)));
+        self.set_bridge(Some(CollabBridge::new(session, Box::new(outbound))));
         snapshot
+    }
+
+    /// Attach `bridge` in place of the one there is. The old one's sink is the app's
+    /// closure, so it is dropped with the borrow released.
+    fn set_bridge(&self, bridge: Option<CollabBridge>) {
+        let old = std::mem::replace(&mut self.core_mut().collab, bridge);
+        drop(old);
     }
 
     /// Join an existing collaboration as a **guest** from a host's `snapshot` (from
@@ -74,8 +102,8 @@ impl EditorHandle {
     ///
     /// As on the host, `outbound` fires for this editor's own edits only — an integrated
     /// remote delta is never re-broadcast, so the transport must mesh the peers or fan out
-    /// received deltas itself. See "The transport owns relaying" on
-    /// [`Self::start_collaboration_host`].
+    /// received deltas itself. See "The transport owns relaying" and "What `outbound` may
+    /// do" on [`Self::start_collaboration_host`].
     pub fn start_collaboration_guest(
         &self,
         snapshot: &[u8],
@@ -102,10 +130,10 @@ impl EditorHandle {
         // attach the matching session.
         let schema = self.core().schema.clone();
         let doc = session.projected_doc(&schema)?;
-        self.core_mut().collab = None;
+        self.set_bridge(None);
         // Not capped (#1214): the shared document is peers' edits, not a load.
         self.load_doc_inner(doc, false);
-        self.core_mut().collab = Some(CollabBridge::new(session, Box::new(outbound)));
+        self.set_bridge(Some(CollabBridge::new(session, Box::new(outbound))));
         Ok(())
     }
 
@@ -119,9 +147,11 @@ impl EditorHandle {
     /// bytes through the platform runtime's `post_remote_delta` rather than
     /// calling this directly off-thread.
     ///
-    /// Uses `try_borrow_mut`, so the degenerate case of an `outbound` sink wired to
-    /// re-enter the *same* handle (instead of the peer / a channel) degrades to a
-    /// no-op `false` rather than panicking.
+    /// Any callback of any editor may call it, an `outbound` included. The exceptions
+    /// are what runs *inside* an edit of this same editor: the closure given to
+    /// [`Self::update`], a plugin's own code, an image source
+    /// ([`set_image_source`](crate::set_image_source)). There the delta is **not**
+    /// merged and the answer is `false`, so do not call it from them.
     pub fn collab_receive(&self, delta: &[u8]) -> bool {
         let changed = self.integrate_remote(delta);
         if changed {
@@ -136,9 +166,8 @@ impl EditorHandle {
 
     #[cfg(feature = "collaboration")]
     fn integrate_remote(&self, delta: &[u8]) -> bool {
-        // `outbound` runs while a local edit holds this handle's borrow; a self-
-        // wired sink that calls back in here would otherwise hit an already-borrowed
-        // panic. Fail soft instead.
+        // Borrowed only inside an edit of this editor (an `update` closure, plugin
+        // code): fail soft there instead of an already-borrowed panic.
         let Ok(mut core) = self.try_core_mut() else {
             return false;
         };
@@ -203,10 +232,9 @@ impl EditorHandle {
     /// Recovery in practice: [`Self::stop_collaboration`], then rejoin from a
     /// healthy peer's snapshot ([`Self::start_collaboration_guest`]).
     ///
-    /// Uses `try_borrow` — soft, like [`Self::collab_receive`] — so an `outbound`
-    /// sink may call it without panicking. While the handle is borrowed a local edit
-    /// is being committed, which a poisoned session refuses, so `false` is the
-    /// consistent answer for that window.
+    /// Uses `try_borrow` — soft, like [`Self::collab_receive`]. While the handle is
+    /// borrowed a local edit is being committed, which a poisoned session refuses, so
+    /// `false` is the consistent answer for that window.
     pub fn is_collaboration_poisoned(&self) -> bool {
         let Ok(core) = self.inner.try_borrow() else {
             return false;
@@ -375,9 +403,16 @@ impl EditorHandle {
     }
 
     /// Detach the collaboration session (stop projecting and broadcasting). The
-    /// document is unchanged; subsequent edits are local-only again.
+    /// document is unchanged; subsequent edits are local-only again. Called from inside
+    /// `outbound`, the deltas of edits made before it still go out.
+    ///
+    /// Deltas still queued because an `outbound` **panicked** before their turn are
+    /// dropped, here and when a new collaboration is started over this one. They build
+    /// on the delta that was lost, and calling the failed `outbound` again would make
+    /// the way out of a broken connection panic too. To hand everything over first,
+    /// give peers a [`Self::collab_sync_diff`] or [`Self::collab_snapshot`].
     pub fn stop_collaboration(&self) {
-        self.core_mut().collab = None;
+        self.set_bridge(None);
     }
 
     /// Why this editor's **outbound** collaboration is currently refusing, if it is
@@ -395,8 +430,7 @@ impl EditorHandle {
     /// shared document is healthy throughout, inbound integration keeps working, and
     /// recovery needs no rejoin. `None` when not collaborating.
     ///
-    /// Uses `try_borrow` — soft, like [`Self::collab_receive`] — so an `outbound`
-    /// callback may call it re-entrantly.
+    /// Uses `try_borrow` — soft, like [`Self::collab_receive`].
     ///
     /// [`CollabError::OversizedTable`] is the **freeze** (see
     /// [`Self::collab_oversized_tables`]): reported as soon as such a table arrives,
@@ -450,7 +484,8 @@ impl EditorHandle {
             return Ok(false);
         };
         match bridge.session.save_incremental() {
-            Ok(delta) if !delta.is_empty() => untracked_handler(|| (bridge.outbound)(delta)),
+            // Sent when `core` is dropped, below (#3999).
+            Ok(delta) if !delta.is_empty() => bridge.outbox.push(delta),
             Ok(_) => {}
             Err(e) => bridge.last_error = Some(e),
         }
