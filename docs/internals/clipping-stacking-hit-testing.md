@@ -896,13 +896,16 @@ rules; its module docs are the reference. In short:
 - An element of the document has an offset while it has a box that is a scroll
   container. One that is hidden (`display: none`, its own or an ancestor's) or
   no scroll container is at 0 after its layout and takes no write. Where it was
-  is put by (`ScrollState::put_by`) and given back, held to its range and with
-  no `onscroll`, when it has such a box again, as Chrome 159 does (#4001,
-  #4021). A detached element keeps an offset written to it, for the box it will
+  is put by (`ScrollState::put_by`) and given back when it has such a box
+  again, with no `onscroll`; held to a range that got shorter meanwhile, it is
+  told by one, after the layout (`restore_offsets`). As Chrome 159 does (#4001,
+  #4021); Firefox 160 tells nothing in the second case, so a component that
+  windows by `onscroll` also reads the offset when its bounds change. A detached element keeps an offset written to it, for the box it will
   have; one taken out and put back keeps the one it had, where a browser starts
   it at 0.
 - A write in the batch that makes the change counts if it was made before it
-  (`UnsettledScroll::sure`: the box comes back there) and not if after. Told by
+  (`UnsettledScroll::sure`: the box comes back there, and the write has its
+  `onscroll`, which reads 0) and not if after. Told by
   whether the element or an ancestor waited for a restyle at the write; a
   change that reaches it only from a sibling or a new stylesheet is not seen,
   and a write after it counts.

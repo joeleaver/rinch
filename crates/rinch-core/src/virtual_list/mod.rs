@@ -60,12 +60,14 @@
 //!
 //! The container's `bounds_signal()` and `client_size_signal()`, refreshed
 //! after each layout on desktop and by the page's observers in the browser,
-//! re-measure which rows are in view. The windowing effect reads only that row range, so a resize or a
-//! scroll that brings no row into view, or takes none out, runs no pass and
-//! does not read the items. Rows never change the container's height (the
-//! window is absolutely positioned; the spacer, sized from the item count,
-//! makes the scroll height), so a pass cannot set off another. While the
-//! container has no height (`display: none`) the list keeps the rows it has.
+//! re-measure which rows are in view. The windowing effect reads only that
+//! row range, so a resize or a scroll that brings no row into view, or takes
+//! none out, runs no pass and does not read the items. Rows never change the
+//! height they are counted by, so a pass cannot set off another: the window
+//! is absolutely positioned, the spacer, sized from the item count, makes the
+//! scroll height, and the room a wide row's horizontal scrollbar takes in a
+//! browser is counted as if it were free (issue #4021). While the container
+//! has no height (`display: none`) the list keeps the rows it has.
 
 mod pass;
 mod view;

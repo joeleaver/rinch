@@ -35,17 +35,21 @@
 //! inline`, `contents` or `none`, the last on an ancestor too) is at 0 from
 //! the next layout, and a write to it does nothing. Where it was is put by
 //! ([`NodeTree::put_offset_by`]), and it is back there, held to the range it
-//! then has, once it scrolls again. No `onscroll` either way. Measured in
-//! Chrome 159 (#4001, #4021). An element taken out of the document is left as
-//! it is.
+//! then has, once it scrolls again. No `onscroll` for either, but one if the
+//! range made it another offset than the one put by: that move is the
+//! document's, and nothing else tells the app of it. Measured in Chrome 159
+//! (#4001, #4021). An element taken out of the document is left as it is.
 //!
 //! **A write beside such a change.** A browser lays out at the write, so one
-//! made before the change counts (it is where the box comes back to) and one
-//! made after it does nothing. rinch sees both only at the layout, and tells
-//! them apart by whether the element or an ancestor already waited for a
-//! restyle at the write ([`NodeTree::restyle_owed`]). Not told apart: a
-//! change that reaches the element from a sibling's class or a new
-//! stylesheet, made before the write, which then counts.
+//! made before the change counts (it is where the box comes back to, and its
+//! `onscroll` comes, reading 0) and one made after it does nothing. rinch sees
+//! both only at the layout, and tells them apart by whether the element or an
+//! ancestor already waited for a restyle at the write
+//! ([`NodeTree::restyle_owed`]). Not told apart: a change that reaches the element from a sibling's class or a new
+//! stylesheet, made before the write, which then counts. Nor is a write past
+//! the end, which a browser holds at the write: its `onscroll` comes even if
+//! the box was at the end, and again when the box is back and the offset is
+//! held to its range.
 //!
 //! A write's `onscroll` waits with it: whether the box moved is known once the
 //! offset has settled, against where it was before the first write.
@@ -98,6 +102,9 @@ pub(crate) struct UnsettledScroll {
     /// an ancestor waited for a restyle. Where the box comes back to if this
     /// layout finds that it no longer scrolls.
     sure: [Option<f64>; 2],
+    /// It moved a box that then stopped scrolling in this layout, so its
+    /// `onscroll` is owed wherever the offset is now.
+    moved: bool,
 }
 
 /// The `scrollWidth`s and `scrollHeight`s answered while a layout was owed, and
@@ -223,7 +230,8 @@ impl NodeTree {
     }
 
     /// Give each element whose box scrolls again the offset put by for it,
-    /// held to its range, but on an axis written since.
+    /// held to its range, but on an axis written since. The app is told, by
+    /// one `onscroll` after the layout, if that is not the offset put by.
     fn restore_offsets(&mut self, boxes_moved: bool) {
         let mut i = 0;
         while let Some(&(id, offset)) = self.scroll.put_by.get(i) {
@@ -232,11 +240,16 @@ impl NodeTree {
                 continue;
             };
             self.scroll.put_by.swap_remove(i);
+            // Where the app last knew it: a write put by is not on the grid.
+            let was = (
+                self.snap_scroll_offset(offset.0),
+                self.snap_scroll_offset(offset.1),
+            );
             let (x, y) = range.hold(offset);
             let held = (self.snap_scroll_offset(x), self.snap_scroll_offset(y));
             let mut to = held;
             if let Some(write) = self.scroll.unsettled.iter_mut().find(|w| w.node == id) {
-                write.before = held;
+                write.before = was;
                 let now = self.nodes[id].scroll_offset;
                 if write.written[0].is_some() {
                     to.0 = now.0;
@@ -247,6 +260,11 @@ impl NodeTree {
             }
             self.nodes[id].scroll_offset = to;
             self.mark_offset_moved(id, boxes_moved);
+            if to != was {
+                // With a write to settle this queues nothing: the write's own
+                // event, against the offset put by, is the one.
+                self.queue_scroll_event(id);
+            }
         }
     }
 
@@ -396,6 +414,7 @@ impl NodeTree {
                 before,
                 written: [None, None],
                 sure: [None, None],
+                moved: false,
             });
             writes.len() - 1
         });
@@ -422,11 +441,16 @@ impl NodeTree {
             let write = self.scroll.unsettled[i];
             let Some(range) = self.scroll_range(write.node) else {
                 if self.has_no_offset(write.node) {
-                    // At 0 now, with no event. A write made before the box
-                    // stopped scrolling is where it comes back to; one made
-                    // after did nothing.
+                    // At 0 now, with no event for that. A write made before
+                    // the box stopped scrolling is where it comes back to,
+                    // and has its event; one made after did nothing.
                     let (x, y) = write.before;
                     let put = (write.sure[0].unwrap_or(x), write.sure[1].unwrap_or(y));
+                    let at = (
+                        self.snap_scroll_offset(put.0),
+                        self.snap_scroll_offset(put.1),
+                    );
+                    self.scroll.unsettled[i].moved = at != write.before;
                     self.put_offset_by(write.node, put, false);
                     self.scroll.unsettled[i].before = (0.0, 0.0);
                 }
@@ -453,7 +477,7 @@ impl NodeTree {
         for write in std::mem::take(&mut self.scroll.unsettled) {
             if self
                 .get(write.node)
-                .is_some_and(|n| n.scroll_offset != write.before)
+                .is_some_and(|n| write.moved || n.scroll_offset != write.before)
             {
                 self.queue_scroll_event(write.node);
             }

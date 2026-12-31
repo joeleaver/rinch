@@ -545,8 +545,8 @@ fn a_removed_box_takes_its_write_with_it() {
 
 /// An element whose box stops scrolling (no scroll container any more, or
 /// hidden, by itself or by its parent) is at 0 and takes no write; it is back
-/// where it was once it scrolls again, held to the range it then has. No event
-/// either way, as in Chrome 159.
+/// where it was once it scrolls again, with no event either way, or held to the
+/// range it then has, with one. As in Chrome 159.
 #[test]
 fn a_box_that_is_no_scroller_for_a_while() {
     for (property, off, on, by_parent) in [
@@ -586,21 +586,39 @@ fn a_box_that_is_no_scroller_for_a_while() {
         }
         c.doc.set_style(changed, property, on);
         c.layout();
-        assert_eq!(c.top(), 7.0 * ROW - H, "{what}, with less in it");
+        let end = 7.0 * ROW - H;
+        assert_eq!((c.top(), c.events()), (end, 1), "{what}, with less in it");
+        c.layout();
+        assert_eq!(c.events(), 0, "{what}: told once");
+
+        // Written as it is shown, over less again: one event, for where the
+        // write leaves it.
+        c.doc.set_style(changed, property, off);
+        c.layout();
+        let row = c.doc.tree.nodes[c.rows.0].children[6];
+        c.doc.remove_child(c.rows, NodeId(row));
+        c.doc.set_style(changed, property, on);
+        c.doc.set_scroll_top(c.scroller, 5.0);
+        c.layout();
+        assert_eq!((c.top(), c.events()), (5.0, 1), "{what}, and written");
     }
 }
 
 /// A write in the batch that stops the box scrolling is where it comes back
 /// to if it was made before the change, and nothing if after, as in Chrome
-/// 159, which lays out at the write.
+/// 159, which lays out at the write. The write has its event. (One past the end
+/// has another when the box is back: only then is it held to the range.)
 #[test]
 fn a_write_beside_the_change_that_stops_a_box_scrolling() {
     for (property, off, on) in [
         ("overflow", "visible", "auto"),
         ("display", "none", "block"),
     ] {
-        for (write_first, to, back) in [(true, 30.0, 30.0), (true, 1e9, 180.0), (false, 30.0, 60.0)]
-        {
+        for (write_first, to, back, told) in [
+            (true, 30.0, 30.0, 0),
+            (true, 1e9, 180.0, 1),
+            (false, 30.0, 60.0, 0),
+        ] {
             let what = format!("{property}: {off}, {to} written first: {write_first}");
             let mut c = Case::new("", 14);
             c.doc.set_scroll_top(c.scroller, 60.0);
@@ -616,10 +634,11 @@ fn a_write_beside_the_change_that_stops_a_box_scrolling() {
                 c.doc.set_scroll_top(c.scroller, to);
             }
             c.layout();
-            assert_eq!((c.top(), c.events()), (0.0, 0), "{what}");
+            let moved = usize::from(write_first);
+            assert_eq!((c.top(), c.events()), (0.0, moved), "{what}");
             c.doc.set_style(c.scroller, property, on);
             c.layout();
-            assert_eq!((c.top(), c.events()), (back, 0), "{what}");
+            assert_eq!((c.top(), c.events()), (back, told), "{what}");
         }
     }
 }

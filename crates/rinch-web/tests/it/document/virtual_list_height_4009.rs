@@ -194,3 +194,58 @@ async fn the_rows_follow_a_scroller_inside_a_shadow_root() {
     settle().await;
     assert!(!rinch_web::__bounds_watch_installed(), "nothing listens");
 }
+
+/// A row wider than the list brings a horizontal scrollbar, which takes the
+/// room the last row in view was in. The row stays, and so does the bar: the
+/// list used to drop it, get its room back, and build it again, for ever
+/// (#4021).
+#[page_test]
+async fn a_wide_last_row_and_its_scrollbar_come_to_rest() {
+    let host: web_sys::HtmlElement = document().create_element("div").unwrap().unchecked_into();
+    document().body().unwrap().append_child(&host).unwrap();
+    // One pixel of row 30 is in view at 300, so a bar of any width covers it.
+    host.set_attribute("style", "width: 200px; height: 151px")
+        .unwrap();
+
+    let built = Rc::new(RefCell::new(Vec::new()));
+    let log = built.clone();
+    let items = Signal::new((0..1000_usize).collect::<Vec<_>>());
+    let root = rinch_web::mount_into(&host, ThemeProviderProps::default(), move |s| {
+        let panel = s.create_element("div");
+        panel.set_attribute("style", "height: 151px");
+        let list = rinch_core::virtual_list(
+            s,
+            ROW as f64,
+            items,
+            |i: &usize| *i,
+            0,
+            move |i: usize, s: &mut RenderScope| {
+                log.borrow_mut().push(i);
+                let row = s.create_element("div");
+                let width = if i == 30 { "600px" } else { "auto" };
+                row.set_attribute("style", &format!("height: 15px; width: {width}"));
+                row.set_attribute("data-row-4009", &i.to_string());
+                row
+            },
+        );
+        panel.append_child(&list);
+        panel
+    });
+    settle().await;
+    let list = host.query_selector(".rinch-vlist").unwrap().unwrap();
+    list.set_scroll_top(300);
+    settle().await;
+    assert_eq!(rows(&host), (20..31).collect::<Vec<_>>());
+    assert!(list.client_height() < 151, "the bar takes room");
+
+    built.borrow_mut().clear();
+    for _ in 0..5 {
+        settle().await;
+    }
+    assert_eq!(*built.borrow(), [0_usize; 0], "at rest");
+    assert_eq!(rows(&host), (20..31).collect::<Vec<_>>(), "all in view");
+
+    root.unmount();
+    host.remove();
+    settle().await;
+}

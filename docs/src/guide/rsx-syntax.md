@@ -559,8 +559,24 @@ An element whose `overflow` does not apply or does not scroll (`display: inline`
 `display: contents`, `overflow: visible`), or that is hidden with `display: none`
 (its own or an ancestor's), is at 0 and ignores a write. One that was scrolled
 before it became so is back where it was once it scrolls again, with no
-`onscroll`. To start a panel at its top each time it is shown, write
+`onscroll`. If there is less to scroll by then, it stops at the new end, and one
+`onscroll` says so (Firefox fires none: there, read `scroll_top()` once it is
+shown). To start a panel at its top each time it is shown, write
 `set_scroll_top(0.0)` after showing it.
+
+To keep an offset yourself (to save it with the session, or for a panel that is
+removed rather than hidden), read it **before** hiding the panel and write it
+**after** showing it. In between `scroll_top()` is 0 and a write is lost:
+
+```rust
+// Hiding: read first.
+saved.set(panel.scroll_top());
+shown.set(false);
+
+// Showing: write last.
+shown.set(true);
+panel.set_scroll_top(saved.get());
+```
 
 **`scroll-behavior: smooth`** (issue #2291) animates a *programmatic* scroll of
 the box it is on, as a browser does: a `set_scroll_top`/`set_scroll_left`, a

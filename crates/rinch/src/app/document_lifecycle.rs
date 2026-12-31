@@ -212,7 +212,8 @@ impl RinchApp {
         // The layout above left nothing dirty, so a frame with nothing else to
         // do lays out nothing and would publish no bounds: a reader of a
         // `bounds_signal`, or of any other measure, would keep what it started
-        // at until something changed (#4009, #4021). Published here, and what the readers write is laid out.
+        // at until something changed (#4009, #4021). Published here, and what
+        // the readers write is laid out.
         if rinch_core::reactive::has_measured_signals(self.doc_key()) {
             self.refresh_bounds_signals();
             // A scroll asked for while mounting waits for the first frame, by

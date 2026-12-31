@@ -91,6 +91,24 @@ impl VirtualState {
             .map_or(0.0, |b| untracked(|| b.get().height))
     }
 
+    /// The height rows are drawn for: the tree's whole box as laid out, a
+    /// browser's classic horizontal scrollbar included. The rows bring that
+    /// bar themselves, so rows drawn only for what it leaves could come and
+    /// go with it for ever (#4021). [`Self::view`] is what is really shown.
+    fn drawn_height(&self) -> f32 {
+        let laid_out = self
+            .container
+            .borrow()
+            .as_ref()
+            .and_then(|c| c.layout_size())
+            .map_or(0.0, |(_, height)| height);
+        if laid_out > 0.0 {
+            laid_out
+        } else {
+            self.view()
+        }
+    }
+
     /// Scroll so the row of `value` is in view, moving as little as possible.
     fn reveal(&self, value: &str) {
         let Some(flat) = self.flat.get() else { return };
@@ -157,6 +175,15 @@ pub(super) fn render_windowed(
     *virt.window.borrow_mut() = Some(window.clone());
     let bounds = container.bounds_signal();
     virt.bounds.set(Some(bounds));
+    // Shown again, the tree may be where no scroll event said: Firefox tells
+    // none for a tree held to a range that got shorter while it was hidden.
+    let shown = container.clone();
+    __scope.create_effect(move || {
+        bounds.get();
+        if shown.client_height() > 0.0 {
+            scroll.set_if_changed(shown.scroll_top() as f32);
+        }
+    });
 
     // The data, read again whenever its source changes.
     let data = virt.data;
@@ -197,7 +224,7 @@ pub(super) fn render_windowed(
         let source = source.get();
         let (origin, view) = cfg.upgrade().map_or((0.0, view), |cfg| {
             let virt = cfg.virt.as_ref().expect("window state");
-            (virt.origin(), view.max(virt.view()))
+            (virt.origin(), view.max(virt.drawn_height()))
         });
         let span = span(flat.len(), row_height, scroll - origin, view, overscan);
         let mut pinned = Vec::new();
