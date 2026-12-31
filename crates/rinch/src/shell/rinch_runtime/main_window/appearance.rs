@@ -147,6 +147,15 @@ impl ShellWindow {
             std::time::Instant::now(),
         );
 
+        // An iOS app's window is the screen's size (or the split's): winit takes
+        // an asked-for size there literally, and leaves the rest black.
+        #[cfg(target_os = "ios")]
+        let window_attrs = {
+            let mut attrs = window_attrs;
+            attrs.surface_size = None;
+            attrs
+        };
+
         let window = event_loop
             .create_window(window_attrs)
             .expect("Failed to create window");

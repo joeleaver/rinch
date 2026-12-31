@@ -12,6 +12,7 @@ fn a_window_of_its_own_publishes_and_reads_its_own_facts() {
         scale: Some(1.0),
         physical_size: Some((800, 600)),
         focused: Some(true),
+        ..Default::default()
     });
     publish_for_window(
         5,
@@ -20,6 +21,7 @@ fn a_window_of_its_own_publishes_and_reads_its_own_facts() {
             scale: Some(2.0),
             physical_size: Some((960, 1200)),
             focused: Some(false),
+            ..Default::default()
         },
     );
     assert_eq!(
@@ -239,6 +241,7 @@ fn readers_rerun_for_a_change_and_not_for_an_equal_value() {
         size: Some((640.0, 480.0)),
         physical_size: Some((960, 720)),
         focused: Some(true),
+        ..Default::default()
     });
     assert_eq!(runs.get(), 2, "one run for four changes in one batch");
     assert_eq!(seen.get(), (1.5, (640.0, 480.0), (960, 720), true));
@@ -248,6 +251,7 @@ fn readers_rerun_for_a_change_and_not_for_an_equal_value() {
         size: Some((640.0, 480.0)),
         physical_size: Some((960, 720)),
         focused: Some(true),
+        ..Default::default()
     });
     assert_eq!(runs.get(), 2, "equal values wake nothing");
 

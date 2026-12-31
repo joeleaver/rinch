@@ -35,6 +35,11 @@ impl RinchRuntime {
         let role = self.input_role(role, &event);
         // Raw motion that came before this event reaches the app first.
         self.flush_pointer_motion(event_loop);
+        // A finger scrolls, taps or holds; it is not a mouse there.
+        #[cfg(target_os = "ios")]
+        if self.touch_event(role, &event, event_loop) {
+            return;
+        }
 
         // Pointer moves are coalesced (update-path audit F2.2): a high-rate
         // mouse reports several per frame, and each used to run hover, the
@@ -182,6 +187,7 @@ impl RinchRuntime {
         ) {
             if let Some(w) = self.w(role).window.as_ref().map(|w| w.window.clone()) {
                 self.w(role).note_geometry(&*w);
+                self.w(role).note_safe_area(&*w);
             }
             // And where a screen reader measures the window's nodes from.
             #[cfg(feature = "a11y")]
@@ -234,6 +240,12 @@ impl RinchRuntime {
                 display_scale_changed(scale_factor)
             }
             WindowEvent::RedrawRequested => {
+                // UIKit's only word of new insets (the status bar hidden, a
+                // rotation's last step) is the redraw winit asks for.
+                #[cfg(target_os = "ios")]
+                if let Some(w) = self.w(role).window.as_ref().map(|w| w.window.clone()) {
+                    self.w(role).note_safe_area(&*w);
+                }
                 // winit delivers a window's `RedrawRequested` only once the
                 // frame callback its last paced present asked for has arrived
                 // (#2669), so presenting to it no longer waits.

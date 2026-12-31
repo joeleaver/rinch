@@ -303,6 +303,7 @@ mod facts_tests {
             size: Some((1111.0, 777.0)),
             physical_size: Some((1111, 777)),
             focused: Some(true),
+            ..Default::default()
         });
         let (mut app, logical) = devtools_app(reading_root, (720, 900), 1.5);
         assert_eq!(logical, (480, 600));

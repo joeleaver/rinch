@@ -124,7 +124,40 @@ pub(super) fn open_url(url: &str) -> Result<(), OpenUrlError> {
     }
 }
 
-#[cfg(all(not(target_os = "android"), not(windows)))]
+/// Hand `url` to iOS, which opens it in the app registered for it. UIKit only
+/// takes this on the main thread, so it is posted there; `Ok` means it was.
+#[cfg(all(target_os = "ios", feature = "windowing"))]
+pub(super) fn open_url(url: &str) -> Result<(), OpenUrlError> {
+    let url = std::ffi::CString::new(url).map_err(|_| OpenUrlError::Invalid)?;
+    crate::shell::event_host::on_event_thread(move |_| {
+        use objc2::runtime::AnyObject;
+        use objc2::{class, msg_send};
+        // SAFETY: on the main thread, as UIKit needs. The string outlives the
+        // call that copies it, `URLWithString:` may answer nil, which is
+        // checked, and `options` takes an empty dictionary.
+        unsafe {
+            let string: *mut AnyObject =
+                msg_send![class!(NSString), stringWithUTF8String: url.as_ptr()];
+            let ns_url: *mut AnyObject = msg_send![class!(NSURL), URLWithString: string];
+            let app: *mut AnyObject = msg_send![class!(UIApplication), sharedApplication];
+            if ns_url.is_null() || app.is_null() {
+                tracing::warn!("open_url: iOS did not take the URL");
+                return;
+            }
+            let options: *mut AnyObject = msg_send![class!(NSDictionary), dictionary];
+            let done: *mut AnyObject = std::ptr::null_mut();
+            let _: () = msg_send![app, openURL: ns_url, options: options, completionHandler: done];
+        }
+    });
+    Ok(())
+}
+
+#[cfg(all(target_os = "ios", not(feature = "windowing")))]
+pub(super) fn open_url(_url: &str) -> Result<(), OpenUrlError> {
+    Err(OpenUrlError::Unsupported)
+}
+
+#[cfg(all(not(target_os = "android"), not(target_os = "ios"), not(windows)))]
 pub(super) fn open_url(url: &str) -> Result<(), OpenUrlError> {
     let program = if cfg!(target_os = "macos") {
         "open"
@@ -136,7 +169,7 @@ pub(super) fn open_url(url: &str) -> Result<(), OpenUrlError> {
 
 /// Start `program url` with no stdio and reap it on a thread of its own,
 /// so the caller does not wait and no zombie is left behind.
-#[cfg(all(not(target_os = "android"), not(windows)))]
+#[cfg(all(not(target_os = "android"), not(target_os = "ios"), not(windows)))]
 pub(super) fn launch(program: &std::ffi::OsStr, url: &str) -> Result<(), OpenUrlError> {
     use std::process::{Command, Stdio};
     let mut child = Command::new(program)
