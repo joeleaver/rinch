@@ -5,7 +5,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use yrs::types::{Change, Delta, Event, Path};
-use yrs::{Any, Out, TransactionMut};
+use yrs::{Any, Out, Text, TransactionMut};
 
 /// Everything an update did to the document, and to which shared type.
 ///
@@ -31,6 +31,21 @@ pub(crate) struct TypeEdit {
     /// [`AppliedChanges::paths`]: super::AppliedChanges::paths
     pub path: Path,
     pub what: Edited,
+    /// For a text or an array: the places something was put in or taken out, in order. What is
+    /// between them is what was there before, item for item.
+    pub replaced: Vec<Replaced>,
+    /// How long a text is now, in UTF-16 units. 0 for the others.
+    pub text_len: u32,
+}
+
+/// One place of a text or an array where an update put in or took out something: in UTF-16
+/// units, or in items.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Replaced {
+    /// Where it is now.
+    pub at: u32,
+    pub deleted: u32,
+    pub inserted: u32,
 }
 
 #[derive(Debug, Clone)]
@@ -48,9 +63,18 @@ pub(crate) enum Edited {
 impl UpdateEdits {
     /// Note what `event` says was done.
     pub(super) fn note(&mut self, txn: &TransactionMut, event: &Event, path: &Path) {
+        let mut replaced = Vec::new();
+        let mut text_len = 0;
         let what = match event {
             Event::Text(e) => {
-                let stretches = ranges(e.delta(txn).iter().map(|d| match d {
+                text_len = e.target().len(txn);
+                let delta = e.delta(txn);
+                replaced = places(delta.iter().map(|d| match d {
+                    Delta::Inserted(what, _) => Run::Inserted(utf16_len(what)),
+                    Delta::Retain(len, _) => Run::Kept(*len),
+                    Delta::Deleted(len) => Run::Deleted(*len),
+                }));
+                let stretches = ranges(delta.iter().map(|d| match d {
                     Delta::Inserted(what, _) => (utf16_len(what), true),
                     Delta::Retain(len, format) => (*len, format.is_some()),
                     Delta::Deleted(_) => (0, true),
@@ -58,7 +82,13 @@ impl UpdateEdits {
                 Edited::Text(stretches)
             }
             Event::Array(e) => {
-                let items = ranges(e.delta(txn).iter().map(|c| match c {
+                let delta = e.delta(txn);
+                replaced = places(delta.iter().map(|c| match c {
+                    Change::Added(items) => Run::Inserted(items.len() as u32),
+                    Change::Retain(len) => Run::Kept(*len),
+                    Change::Removed(len) => Run::Deleted(*len),
+                }));
+                let items = ranges(delta.iter().map(|c| match c {
                     Change::Added(items) => (items.len() as u32, true),
                     Change::Retain(len) => (*len, false),
                     Change::Removed(_) => (0, true),
@@ -83,6 +113,8 @@ impl UpdateEdits {
             self.in_types.push(TypeEdit {
                 path: path.clone(),
                 what,
+                replaced,
+                text_len,
             });
         }
     }
@@ -92,6 +124,42 @@ impl UpdateEdits {
         let identity = key.split_once('/').map_or(key, |(identity, _)| identity);
         self.atoms.insert(identity.to_string());
     }
+}
+
+/// One run of what an event says was done to a text or an array, and how long it is.
+enum Run {
+    Kept(u32),
+    Deleted(u32),
+    Inserted(u32),
+}
+
+/// The places between the runs that were kept.
+fn places(runs: impl Iterator<Item = Run>) -> Vec<Replaced> {
+    let mut out: Vec<Replaced> = Vec::new();
+    let mut at = 0;
+    for run in runs {
+        let (deleted, inserted) = match run {
+            Run::Kept(len) => {
+                at += len;
+                continue;
+            }
+            Run::Deleted(len) => (len, 0),
+            Run::Inserted(len) => (0, len),
+        };
+        match out.last_mut() {
+            Some(last) if last.at + last.inserted == at => {
+                last.deleted += deleted;
+                last.inserted += inserted;
+            }
+            _ => out.push(Replaced {
+                at,
+                deleted,
+                inserted,
+            }),
+        }
+        at += inserted;
+    }
+    out
 }
 
 /// Where the stretches that count are, of consecutive ones given by their length.

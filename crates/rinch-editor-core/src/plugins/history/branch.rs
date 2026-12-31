@@ -10,6 +10,7 @@ use crate::transform::step::Step;
 use crate::transform::step_map::{Mapping, StepMap};
 use crate::transform::steps::{BatchStep, ReplaceStep};
 
+use super::unrecorded::{Tok, Tokens};
 use super::{DEPTH_OVERFLOW, EventInfo, Popped, work};
 
 /// One entry of a branch: the forward step map of a step, and for a recorded
@@ -410,14 +411,12 @@ fn last_map(tr: &Transaction) -> StepMap {
         .unwrap_or_else(StepMap::empty)
 }
 
-/// An inverse step that deletes text (the undo of my typing), split around the
-/// text a later change put inside it, when it did: the ranges, in `doc`'s
-/// positions, of the chars it deletes that are still there, each mapped on its
-/// own (its start after what was inserted before it, its end before what was
-/// inserted after it). ProseMirror maps the delete as one range, which grows over
-/// a peer's text typed inside mine, so the undo deleted their text too (review of
-/// #1889). `None` when the delete maps as one range, or is not a delete inside one
-/// textblock.
+/// An inverse step that deletes (the undo of my typing, or of my Enter), split around what
+/// a later change put inside it, when it did: the ranges, in `doc`'s positions, of what it
+/// deletes that is still there, each mapped on its own (its start after what was inserted
+/// before it, its end before what was inserted after it). ProseMirror maps the delete as one
+/// range, which grows over a peer's text typed inside mine, so the undo deleted their text
+/// too (review of #1889). `None` when the delete maps as one range, or is no plain delete.
 fn split_delete(step: &dyn Step, mapping: &Mapping, doc: &Node) -> Option<Vec<(usize, usize)>> {
     let r = step.as_any().downcast_ref::<ReplaceStep>()?;
     if r.slice.size() > 0 || r.to <= r.from || r.to - r.from > 4096 {
@@ -442,7 +441,69 @@ fn split_delete(step: &dyn Step, mapping: &Mapping, doc: &Node) -> Option<Vec<(u
         doc.resolve(crate::pos::Pos(first)).ok()?,
         doc.resolve(crate::pos::Pos(last)).ok()?,
     );
-    (ra.parent().is_textblock() && ra.parent().same_ref(rb.parent())).then_some(pieces)
+    let in_one_text = ra.parent().is_textblock() && ra.parent().same_ref(rb.parent());
+    Some(match in_one_text {
+        true => pieces,
+        false => whole_parts(&pieces, doc),
+    })
+}
+
+/// What of `pieces` of `doc`, which something of a peer's stands between, can be deleted
+/// without it (#4007). A piece that takes out whole nodes, or joins what is around it, goes.
+/// One that ends or starts a block whose other edge is past the peer's part goes but for that
+/// edge: two paragraphs with a paragraph of the peer's between them cannot be joined. Of
+/// those two, one that is left empty goes whole, as the join would have left nothing of it.
+fn whole_parts(pieces: &[(usize, usize)], doc: &Node) -> Vec<(usize, usize)> {
+    let tokens = Tokens::of(doc);
+    let mut parts: Vec<(usize, usize)> = Vec::new();
+    // The edges left over: ends of blocks that start before their piece, and starts of blocks
+    // that end after it.
+    let (mut ends, mut starts) = (Vec::new(), Vec::new());
+    for &(from, to) in pieces {
+        let mut open = Vec::new();
+        let mut unmatched = Vec::new();
+        for (at, tok) in (from..to).zip(tokens.get(from, to)) {
+            match tok {
+                Tok::Open => open.push(at),
+                Tok::Close if open.pop().is_none() => unmatched.push(at),
+                _ => {}
+            }
+        }
+        if unmatched.len() == open.len() {
+            parts.push((from, to));
+            continue;
+        }
+        ends.extend(&unmatched);
+        starts.extend(&open);
+        unmatched.append(&mut open);
+        let mut at = from;
+        for edge in unmatched.into_iter().chain([to]) {
+            if edge > at {
+                parts.push((at, edge));
+            }
+            at = edge + 1;
+        }
+    }
+    if let ([end], [start]) = (&ends[..], &starts[..])
+        && end < start
+    {
+        // The content of the block with that edge, if the parts are all of it.
+        let emptied = |inside: usize| {
+            let at = doc.resolve(crate::pos::Pos(inside)).ok()?;
+            let block = at.parent().is_textblock().then(|| at.depth())?;
+            let (from, to) = (
+                at.start(block),
+                at.start(block) + at.parent().content_size(),
+            );
+            (from == to || parts.contains(&(from, to))).then_some((from, to))
+        };
+        if let Some((from, to)) = emptied(start + 1).or_else(|| emptied(*end)) {
+            parts.retain(|part| *part != (from, to));
+            parts.push((from - 1, to + 1));
+            parts.sort_unstable();
+        }
+    }
+    parts
 }
 
 /// A peer item for `map`: a one-char deletion starts a run of them.

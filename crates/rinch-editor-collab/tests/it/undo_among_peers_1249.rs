@@ -1,10 +1,8 @@
 //! Undo among a real collaboration peer's changes (#1249; scenarios from the review
 //! of PR #1889). Two `CollabSession`s exchange real yrs updates; I am peer `a`.
 //!
-//! Each scenario asserts what the undo should do. The ones the history still gets
-//! wrong — where the documents before and after a peer's change do not say which
-//! of two identical runs is whose (#1895) — assert what it does today, through
-//! [`known_wrong`], so a fix flips them.
+//! Each scenario asserts what the undo should do, also where the documents before and
+//! after a peer's change do not say which of two identical runs is whose (#1895, #4007).
 
 use std::rc::Rc;
 
@@ -66,8 +64,13 @@ impl Peer {
         tr.set_time(time);
         let f = Fragment::from_node(self.schema.text(s).unwrap());
         tr.replace(at, at, Slice::new(f, 0, 0)).unwrap();
-        let n = self.state.apply(tr);
-        self.commit(n);
+        // As the editor does, with the steps: which of two equal words is the pasted one.
+        let steps = tr.mapping().clone();
+        let next = self.state.apply(tr);
+        self.session
+            .record_local_edit_mapped(&self.schema, &self.state.doc, &next.doc, &[], &steps)
+            .expect("projects");
+        self.state = next;
     }
     fn cmd(&mut self, sel: Selection, name: &str) {
         let mut s = self.state.clone();
@@ -129,13 +132,6 @@ fn report(name: &str, got: &str, want: &str) {
     assert_eq!(got, want, "{name}");
 }
 
-/// A scenario the history gets wrong (#1895): `got` is what it does today; `want`
-/// is right. Fails when the behaviour changes, so a fix updates the pin.
-fn known_wrong(name: &str, got: &str, today: &str, want: &str) {
-    assert_ne!(today, want);
-    assert_eq!(got, today, "{name} changed (#1895): is it now {want}?");
-}
-
 /// A: I delete `x` from `axb`. B pastes `ab` at the start of the paragraph (one
 /// update). I undo: my `x` belongs between *my* a and b, i.e. after B's `ab`.
 #[test]
@@ -148,7 +144,7 @@ fn s01_duplicate_text_peer_paste_before_my_delete() {
     assert_eq!(a.html(), "<p>abab</p>");
     assert!(a.undo());
     sync(&mut a, &mut b);
-    known_wrong("s01 dup paste", &a.html(), "<p>axbab</p>", "<p>abaxb</p>");
+    report("s01 dup paste", &a.html(), "<p>abaxb</p>");
 }
 
 /// The same with distinct letters (control: no ambiguity).
@@ -635,9 +631,10 @@ fn s99_random_real_collab() {
         }
     }
     assert!(undos > 500, "the trials undo and redo ({undos})");
-    // Known wrong (#1895): seed 48 leaves my text after undo-all. 107 seeds failed
-    // with the first cut of #1889, 198 on main.
-    assert_eq!(failing, [48]);
+    // Known wrong: seed 162 leaves my text after undo-all. In one update a peer splits a
+    // paragraph, whose first half is then written anew, and deletes in it. 107 seeds
+    // failed with the first cut of #1889, 198 before it, seed 48 until #4007.
+    assert_eq!(failing, [162]);
 }
 
 /// Concurrent: I type `b` inside `BCA` while B (who has not seen it) deletes `BCA`.
@@ -684,12 +681,7 @@ fn s18_both_enter_empty_paragraph_ambiguity() {
     let applied = a.undo();
     sync(&mut a, &mut b);
     assert!(applied);
-    known_wrong(
-        "s18 enter ambiguity",
-        &a.html(),
-        "<p>xA</p><p></p>",
-        "<p>x</p><p>A</p>",
-    );
+    report("s18 enter ambiguity", &a.html(), "<p>x</p><p>A</p>");
 }
 
 /// I type `a` in an empty paragraph of a blockquote; B inserts a paragraph `a` before
@@ -719,10 +711,9 @@ fn s19_wrong_block_in_container() {
     let applied = a.undo();
     sync(&mut a, &mut b);
     assert!(applied);
-    known_wrong(
+    report(
         "s19 wrong block",
         &a.html(),
-        "<blockquote><p></p><p>a</p></blockquote><p>z</p>",
         "<blockquote><p>a</p><p></p></blockquote><p>z</p>",
     );
 }
