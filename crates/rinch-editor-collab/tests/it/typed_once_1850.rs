@@ -499,9 +499,9 @@ fn replay(peers: usize, ops: &[Op]) -> Result<Option<String>, String> {
 }
 
 /// The ceilings at the default 300 seeds (see the trial), measured on the
-/// state-independent op stream with #1249's history fix (main on the same stream: 7
-/// duplicates, 1 panic).
-const DUP_300: usize = 12;
+/// state-independent op stream since #4007 (12 with #1249's history fix; main before it on
+/// the same stream: 7 duplicates, 1 panic).
+const DUP_300: usize = 9;
 const PANIC_300: usize = 0;
 
 /// How many seeds the trial runs (`TYPED_ONCE_SEEDS`, default 300).
@@ -573,8 +573,10 @@ fn tally(seeds: std::ops::RangeInclusive<u64>) -> Tally {
 /// Since #1885 the trial records each edit with its transaction's mapping, as the
 /// editor does (`CollabSession::record_local_mapped`), so a block one transaction
 /// changed at two places of plain text is written place by place: 50 → 47 duplicates
-/// at 1000 seeds (12 at 300, unchanged). A place that deletes or writes an inline atom
-/// still takes the one-hunk path (seed 402 read back a literal U+FFFC otherwise).
+/// at 1000 seeds (12 at 300, unchanged). Two places of which one deletes or writes an
+/// inline atom still take the one-hunk path (seed 402 read back a literal U+FFFC
+/// otherwise). Since #4007 one such place alone does not, and an undo goes by what a peer's
+/// change left in place: 9 duplicates at 300 seeds, 44 at 1000.
 #[test]
 fn randomized_typed_text_lands_once_and_atoms_stay_atoms() {
     let n = seeds();
@@ -591,7 +593,7 @@ fn randomized_typed_text_lands_once_and_atoms_stay_atoms() {
     // Ceilings at the default 300 seeds and at 1000.
     let (dup_max, panic_max, fffc_max) = match n {
         300 => (DUP_300, PANIC_300, 0),
-        1000 => (47, 0, 1),
+        1000 => (44, 0, 1),
         _ => (usize::MAX, usize::MAX, usize::MAX),
     };
     assert!(

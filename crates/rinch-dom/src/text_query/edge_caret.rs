@@ -23,6 +23,10 @@
 //!   not passed: `</b>` in the example is at the right of `bar`.
 //! - Where the neighbour after has the lower level, the caret is past every
 //!   edge drawn in a row there: against the text of the higher level.
+//! - Text of a higher level that runs the paragraph's way, beside text that
+//!   runs against it, keeps the caret at its own side: at the end of
+//!   `<b>12</b>` between Hebrew words, left to right, it is at the right of
+//!   `12`, and at its start at the left (#3983).
 //! - Beside an element that holds nothing, it is against that element's edges.
 //!
 //! A byte of the text has two carets, one for each affinity: before the
@@ -30,10 +34,6 @@
 //! (`Cursor::geometry`), with the same line ends. Between characters that run
 //! on in one direction they are one place, before any edge.
 //! Downstream after text of a higher level, an edge there is not passed.
-//!
-//! **Not as Chrome.** At the end of an element of digits between Hebrew words
-//! in a left-to-right paragraph (`מחיר <b>12</b> שקל`) the rule has the caret
-//! left of `12`; Chrome draws it at the right.
 
 use super::caret::cluster_holding;
 use super::*;
@@ -129,12 +129,25 @@ impl EdgeLine<'_> {
                 }
                 (edge, !self.line.is_rtl(), &prev)
             }
+            (Some(before), Some(following)) if self.is_along(before, following) => {
+                (before.x, before.level % 2 == 0, &prev)
+            }
+            (Some(before), Some(following)) if self.is_along(following, before) => {
+                (following.x, following.level % 2 == 1, &next)
+            }
             (Some(before), Some(following)) if following.level < before.level => {
                 return Some(self.past_all(following.x, following.level % 2 == 1));
             }
             (Some(before), Some(_)) => (before.x, before.level % 2 == 0, &prev),
         };
         Some(self.past(x, between.edges.iter().rev(), right))
+    }
+
+    /// Whether `inner` is of a higher level than `outer` and runs the
+    /// paragraph's way, and `outer` does not.
+    fn is_along(&self, inner: &Content, outer: &Content) -> bool {
+        let along = |c: &Content| c.level % 2 == self.line.base_level().to_u8() % 2;
+        inner.level > outer.level && along(inner) && !along(outer)
     }
 
     /// Where the line's content starts or ends, `content` being what it does

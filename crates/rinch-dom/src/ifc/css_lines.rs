@@ -93,6 +93,11 @@ pub(super) struct LineUnit {
     /// is `Extra- ` / `ordinary`, under `hyphens: none` too; not when the
     /// space is another element's, `Extra&shy;<b> </b>ordinary`).
     pub(super) keeps_hyphen: bool,
+    /// An edge box of an empty element after a break opportunity, which no
+    /// element started since then is around (#3983, [`keep_staying`]): a line
+    /// that ends there ends after it, and it is not measured against the
+    /// line's room.
+    pub(super) stays: bool,
 }
 
 /// Whether a line may end before `units[e]` as far as edge boxes go (#1426).
@@ -102,7 +107,8 @@ pub(super) struct LineUnit {
 /// an edge box ([`EDGE_BOX`]): an element's start padding belongs with its
 /// first content and its end padding with its last. So where edge boxes meet
 /// the break, CSS's answer is asked instead: the break must fall after the
-/// run's end boxes and before its start boxes, and there must be an
+/// run's end boxes and before its start boxes, but for the empty elements that
+/// stay with what precedes ([`LineUnit::stays`]), and there must be an
 /// opportunity between what precedes and what follows the run — `white-space`
 /// must allow one after what precedes ([`LineUnit::wrap_after`]), and then a
 /// UAX #14 opportunity in the text, or an atomic inline on either side. With
@@ -138,7 +144,7 @@ pub(super) fn edge_break_allowed(
     let split = i0
         + units[i0..i1]
             .iter()
-            .take_while(|u| u.edge == EDGE_END)
+            .take_while(|u| u.edge == EDGE_END || u.stays)
             .count();
     if i0 < i1 && e != split {
         return false;
@@ -380,7 +386,7 @@ pub(super) fn css_line(
         // them (review of #1878: Chrome 155 fits `<span padding:0 3px>[B]q-r
         // </span>` and a forced break in 71.5px, the content less the space
         // and the end padding, 71.18px; at 71px it breaks after `q-`).
-        hanging = if u.hangs || (u.edge == EDGE_END && hanging > 0.0) {
+        hanging = if u.hangs || u.stays || (u.edge == EDGE_END && hanging > 0.0) {
             hanging + u.advance
         } else {
             0.0
@@ -448,7 +454,7 @@ pub(super) fn ending_hyphen(units: &[LineUnit], end: usize) -> f32 {
         return 0.0;
     }
     let mut i = end;
-    while i > 0 && units[i - 1].edge == EDGE_END {
+    while i > 0 && (units[i - 1].edge == EDGE_END || units[i - 1].stays) {
         i -= 1;
     }
     // The spaces a line broken after them hangs, right after the soft hyphen
@@ -467,6 +473,34 @@ pub(super) fn ending_hyphen(units: &[LineUnit], end: usize) -> f32 {
     u.hyphen
 }
 
+/// Take [`LineUnit::stays`] from the edge boxes that no break opportunity is
+/// before: they are measured with the word they follow, and go with it
+/// (Chrome 159: `cr word<b></b> next` with a padded `<b>` that does not fit
+/// after `word` takes both to the next line). The end of the paragraph is an
+/// opportunity: with nothing after the `<b>` both stay.
+pub(super) fn keep_staying(units: &mut [LineUnit], breaks: &TextBreaks<'_>, pre_seams: bool) {
+    let mut from = 0;
+    while let Some(n) = units[from..].iter().position(|u| u.stays) {
+        let start = from + n;
+        let end = start + units[start..].iter().take_while(|u| u.stays).count();
+        let before = units[..start]
+            .iter()
+            .rfind(|u| u.edge == 0 && !u.out_of_flow);
+        let after = units[end..].iter().find(|u| u.edge == 0);
+        let opportunity = before.is_some_and(|p| match after {
+            _ if p.newline => false,
+            _ if p.hangs => true,
+            None => p.wrap_after,
+            Some(n) if n.newline => p.inline_box || (p.breaks_before_glue && p.wrap_after),
+            Some(_) => edge_break_allowed(units, breaks, end, false, true, pre_seams),
+        });
+        if !opportunity {
+            units[start..end].iter_mut().for_each(|u| u.stays = false);
+        }
+        from = end;
+    }
+}
+
 /// Whether a line's content — its units less the spaces that hang at its
 /// end, end edge boxes after them counted as content ([`css_line`]) — is
 /// wider than `max`. With seams every soft wrap is looked at again
@@ -479,11 +513,11 @@ pub(super) fn line_overflows(line: &[LineUnit], max: f32) -> bool {
     let run = line
         .iter()
         .rev()
-        .take_while(|u| u.hangs || u.edge == EDGE_END)
+        .take_while(|u| u.hangs || u.stays || u.edge == EDGE_END)
         .count();
     let hanging: f32 = line[line.len() - run..]
         .iter()
-        .skip_while(|u| !u.hangs)
+        .skip_while(|u| !u.hangs && !u.stays)
         .map(|u| u.advance)
         .sum();
     advance - hanging > max + 0.005

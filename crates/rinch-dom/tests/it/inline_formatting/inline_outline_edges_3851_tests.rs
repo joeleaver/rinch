@@ -16,6 +16,9 @@
 //! - **Edges in text of the other direction** (#3870): a padded span that ends
 //!   the Latin run of a right-to-left line has its padding, border and outline
 //!   round its own text, nested, wrapped, overridden and empty ones too.
+//! - **Separate pieces** (#3983): a span whose text stands in two places on
+//!   a line of mixed directions is ringed and filled round each, its padding
+//!   on the outer sides of the outermost.
 //! - **An unmoved `font-size: 0` span** draws its background and outline
 //!   round its padding and border alone, centred on the line's baseline: its
 //!   content area is `(0, 0)` there.
@@ -86,6 +89,24 @@ const CHROME_5: &[Case] = &[
 #[test]
 fn edges_in_text_of_the_other_direction_match_chrome() {
     check(PAGE_5, CHROME_5);
+}
+
+const PAGE_6: &str = r#"
+<div style="top:10px;left:10px">a<span class="o" style="padding:0 8px">b<span style="unicode-bidi:bidi-override;direction:rtl">cd</span></span><span style="unicode-bidi:bidi-override;direction:rtl">ef</span></div>
+<div style="top:10px;left:160px;direction:rtl"><span style="unicode-bidi:bidi-override;direction:rtl">a<span style="unicode-bidi:bidi-override;direction:ltr">bc</span></span><span style="padding:0 5px 0 9px;background:#000"><span style="unicode-bidi:bidi-override;direction:rtl">d</span>e</span>f</div>
+"#;
+
+#[rustfmt::skip]
+const CHROME_6: &[Case] = &[
+    (0, &[(0, &[]), (8, &[(19, 42), (58, 93)]), (10, &[(19, 20), (41, 42), (58, 59), (92, 93)]), (34, &[(19, 42), (58, 93)]), (36, &[])]),
+    (1, &[(0, &[]), (10, &[(220, 240), (276, 292)]), (34, &[])]),
+];
+
+/// An element whose text stands in two places on its line, with other text
+/// between them, has a box round each (`PAGE_6`): Chrome 159's rows (#3983).
+#[test]
+fn an_element_in_separate_pieces_has_a_box_round_each() {
+    check(PAGE_6, CHROME_6);
 }
 
 /// A drag ghost of a plain box (`position: absolute`, no stacking context)

@@ -433,6 +433,29 @@ mod media_events {
         drop(peer);
     }
 
+    /// The live tracks and the newest of the ended ones stay.
+    #[test]
+    fn a_peer_keeps_a_bounded_number_of_ended_tracks() {
+        let peer = fake_peer();
+        let id = peer.id();
+        let got: Rc<RefCell<Vec<RemoteTrack>>> = Rc::default();
+        let g = got.clone();
+        peer.on_track(move |t| g.borrow_mut().push(t));
+        dispatch(id, track_event(next_id(), MediaKind::Video, false));
+        for _ in 0..200 {
+            let key = next_id();
+            dispatch(id, track_event(key, MediaKind::Audio, false));
+            dispatch(id, Event::Media(MediaEvent::Ended { key }));
+        }
+        let kept = with_peer(id, |e| e.media.remotes.len());
+        assert_eq!(kept, Some(1 + crate::media::ENDED_KEPT + 1));
+        let got = got.borrow();
+        assert!(!got[0].ended());
+        assert!(got[1..].iter().all(|t| t.ended()));
+        assert_eq!(got[200].stream_ids(), ["s"]);
+        drop(peer);
+    }
+
     #[test]
     fn closing_the_peer_ends_its_remote_tracks() {
         let peer = fake_peer();

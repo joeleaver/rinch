@@ -44,7 +44,7 @@ mod edits;
 pub(crate) mod held_bytes;
 mod parts;
 mod spared;
-pub(crate) use edits::{Edited, TypeEdit, UpdateEdits};
+pub(crate) use edits::{Edited, Replaced, TypeEdit, UpdateEdits};
 pub(crate) use parts::{Block, Links, Parts, all_known, write_update};
 pub(crate) use spared::{Missing, Spared};
 

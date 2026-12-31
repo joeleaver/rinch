@@ -283,7 +283,8 @@ pub(super) struct InlineBoxFragment<'a> {
 /// Every fragment [`paint_inline_backgrounds`] fills, in device px relative
 /// to the IFC root's content origin (before its CSS transform).
 ///
-/// One per line the element is on: its glyphs' extent, by Parley's cluster
+/// One per line the element is on, or on a line of mixed directions one per
+/// piece of it ([`crate::ifc::LineContent::pieces`]): its glyphs' extent, by Parley's cluster
 /// byte-to-position mapping, joined with its edge boxes on that line less
 /// their margins (#1426) — the start padding and border on its first line,
 /// the end ones on its last (CSS `box-decoration-break: slice`) — grown
@@ -413,9 +414,9 @@ pub(super) fn span_box_rects<'a>(
 /// element's padding or border finds
 /// ([`inline_element_at`](super::hit_test::inline_element_at), #2618). `owner`
 /// is the element (`None` once it is gone), `span` its bytes and padding,
-/// `boxes` the atomic inlines and inner edge boxes it holds, one entry per line
-/// in line order ([`boxes_held`]), `on` the lines it may be on. Answers how
-/// many of `boxes` it read.
+/// `boxes` the atomic inlines and inner edge boxes it holds, in line order
+/// ([`boxes_held`]), `on` the lines it may be on. Answers how many of `boxes`
+/// it read.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn span_fragment_rects<'a>(
     get: &impl Fn(crate::node::RawNodeId) -> Option<&'a Node>,
@@ -468,18 +469,26 @@ pub(super) fn span_fragment_rects<'a>(
             // The element's content on this line: its glyphs' extent, less
             // the white space the line hangs at its end (#2607), and the
             // atomic inlines and inner elements' edge boxes it holds (#2597,
-            // #3838). `boxes` is in line order, one per line, so the lines
-            // walk it once (#3850): the lines before this one are passed.
-            let mut text_extent = content.extent(bg_span.start, bg_span.end);
+            // #3838). `boxes` is in line order, so the lines walk it
+            // once (#3850): the lines before this one are passed.
+            // On a line of mixed directions each is a part of its own, and
+            // the box may be in several pieces (#3983).
+            let text_extent = content.extent(bg_span.start, bg_span.end);
             let holds_text = text_extent.is_some();
+            let mut parts: Vec<(f64, f64)> = Vec::with_capacity(4);
+            if content.mixed {
+                parts.extend(content.cluster_extents(bg_span.start, bg_span.end));
+            } else {
+                parts.extend(text_extent);
+            }
             while held.next_if(|b| b.0 < i).is_some() {
                 read += 1;
             }
-            if let Some(&(_, x0, x1)) = held.next_if(|b| b.0 == i) {
+            while let Some(&(_, x0, x1)) = held.next_if(|b| b.0 == i) {
                 read += 1;
-                text_extent = Some(text_extent.map_or((x0, x1), |(a, b)| (a.min(x0), b.max(x1))));
+                parts.push((x0, x1));
             }
-            if start_box.is_none() && end_box.is_none() && text_extent.is_none() {
+            if start_box.is_none() && end_box.is_none() && parts.is_empty() {
                 continue;
             }
 
@@ -493,12 +502,8 @@ pub(super) fn span_fragment_rects<'a>(
                     (x, x + w - margin_right)
                 }
             };
-            let mut pieces: Vec<(f64, f64)> = Vec::with_capacity(3);
-            pieces.extend(text_extent);
-            pieces.extend(start_box.map(|b| inner(b, ltr)));
-            pieces.extend(end_box.map(|b| inner(b, !ltr)));
-            let left = pieces.iter().map(|p| p.0).fold(f64::INFINITY, f64::min);
-            let right = pieces.iter().map(|p| p.1).fold(f64::NEG_INFINITY, f64::max);
+            parts.extend(start_box.map(|b| inner(b, ltr)));
+            parts.extend(end_box.map(|b| inner(b, !ltr)));
             let (closes_left, closes_right) = if ltr {
                 (start_box.is_some(), end_box.is_some())
             } else {
@@ -565,13 +570,18 @@ pub(super) fn span_fragment_rects<'a>(
             // The border box: the content area grown by the padding and the
             // border (those of the sides it closes are in its edge boxes),
             // moved by any relative offset (#1425).
-            let rect = Rect::new(
-                left + mdx,
-                top - pt - bt + mdy,
-                right.max(left) + mdx,
-                bottom + pb + bb + mdy,
-            );
-            f(rect, closes_left, closes_right);
+            // The outermost pieces hold the edges.
+            let pieces = content.pieces(parts);
+            let last = pieces.len() - 1;
+            for (n, (left, right)) in pieces.into_iter().enumerate() {
+                let rect = Rect::new(
+                    left + mdx,
+                    top - pt - bt + mdy,
+                    right.max(left) + mdx,
+                    bottom + pb + bb + mdy,
+                );
+                f(rect, closes_left && n == 0, closes_right && n == last);
+            }
         }
     }
     read
@@ -628,7 +638,8 @@ impl FragmentLines {
 ///
 /// Each element's list is in line order with one entry per line, the union
 /// of what it holds there: a fragment takes in only that extent, so a line
-/// reads one entry, not the element's every box (#3850).
+/// reads one entry, not the element's every box (#3850). A line of mixed
+/// directions, where the fragment may be in pieces, has one for each (#3983).
 pub(super) fn boxes_held<'a>(
     get: &impl Fn(crate::node::RawNodeId) -> Option<&'a Node>,
     spans: &[crate::node::InlineBackgroundSpan],
@@ -665,7 +676,7 @@ pub(super) fn boxes_held<'a>(
                 if owners.contains(&node.id) {
                     let boxes = held.entry(node.id).or_default();
                     match boxes.last_mut() {
-                        Some(last) if last.0 == i => {
+                        Some(last) if last.0 == i && !line.mixed => {
                             last.1 = last.1.min(x0);
                             last.2 = last.2.max(x1);
                         }

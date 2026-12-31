@@ -27,6 +27,7 @@
 
 use rinch_core::dom::{DomContent, DomTree, NodeId};
 use rinch_dom::RinchDocument;
+use rinch_dom::computed_style::BackgroundValue;
 use rinch_dom::transition::TransitionProperty as P;
 
 const T0: f64 = 1_000_000.0;
@@ -549,5 +550,86 @@ fn what_follows_a_colour_and_a_size_is_not_turned_half_way() {
         }
         assert_eq!(t.started.len(), started, "{to}: {:?}", t.started);
         assert_eq!((t.border_red(), width_of(&t.doc, t.child)), settled, "{to}");
+    }
+}
+
+/// A child whose `font-size` is in `em` follows an animation above it also
+/// through another change of its parent, as one that inherits it does (#4017).
+/// It took the sample for a change of its own: 32px for 200 ms, then 41.
+#[test]
+fn an_em_size_goes_on_with_the_animation_above() {
+    for css in [
+        ".c { font-size: 2em; }",
+        ".c { font-size: 200%; }",
+        ".p { color: rgb(0,0,0); } .c { color: currentcolor; font-size: 2em; border: 1px solid; }",
+    ] {
+        let mut t = Under::new(&format!(
+            "@keyframes k {{ from {{ color: rgb(0,0,0); font-size: 10px; }} \
+                             to {{ color: rgb(200,0,0); font-size: 30px; }} }} \
+             .p {{ font-size: 10px; }} .on {{ animation: k 1s linear forwards; }} \
+             .x {{ letter-spacing: 1px; }} {css} .c {{ transition: all 200ms linear; }}"
+        ));
+        t.set(t.parent, "p on");
+        t.run_to(290.0);
+        t.set_in_next_frame(t.parent, "p on x");
+        t.run_to(400.0);
+        assert!(
+            t.started.iter().all(|s| s.starts_with("LetterSpacing")),
+            "{css}: {:?}",
+            t.started
+        );
+        assert_eq!(t.style().font_size, 36.0, "{css}");
+        t.run_to(1200.0);
+        assert_eq!(t.style().font_size, 60.0, "{css}");
+    }
+}
+
+/// An animation that starts on a parent half way through its own transition
+/// of the property: the child follows it (#4017). It set out for the sample
+/// of that frame, crept there for its whole second, and jumped at the end.
+#[test]
+fn a_child_follows_an_animation_that_covers_its_parents_transition() {
+    let mut t = Under::new(&format!(
+        "{COLOUR} @keyframes k {{ from {{ color: rgb(0,0,0); }} to {{ color: rgb(200,0,0); }} }} \
+         .p.a {{ animation: k 1s linear; }} .c {{ transition: color 1s linear; }}"
+    ));
+    t.set(t.parent, "p on");
+    t.run_to(290.0);
+    t.set_in_next_frame(t.parent, "p on a");
+    t.run_to(800.0);
+    assert_eq!(colour_of(&t.doc, t.child).0, 158, "on its way to 200");
+    t.run_to(3000.0);
+    assert_eq!(colour_of(&t.doc, t.child), (200, 0, 0));
+}
+
+/// A border, an outline, a shadow or a background that names no colour takes
+/// the node's own animated one, also with no element inside to inherit it, and
+/// keeps it while the animation fills (#4017).
+#[test]
+fn a_box_without_children_shows_its_own_animated_colour() {
+    let mut doc = new_doc(
+        "@keyframes k { from { color: rgb(0,0,0); } to { color: rgb(200,0,0); } }
+         .c { color: rgb(0,0,0); animation: k 1s linear forwards; }
+         .border { border: 1px solid; } .outline { outline: 1px solid; }
+         .fill { background-color: currentcolor; } .shadow { box-shadow: 0 0 1px; }",
+    );
+    let body = doc.body();
+    let ids = ["border", "outline", "fill", "shadow"]
+        .map(|c| child(&mut doc, body, "div", &format!("c {c}"), "text"));
+    doc.resolve_layout(800.0, 600.0);
+    for (at, red) in [(500.0, 100), (1_500.0, 200)] {
+        frame(&mut doc, T0 + at);
+        let [border, outline, fill, shadow] =
+            ids.map(|id| &doc.tree.get(id.0).unwrap().computed_style);
+        let seen = [
+            border.border_top_color,
+            outline.outline_color,
+            match fill.background {
+                BackgroundValue::Color(c) => Some(c),
+                _ => None,
+            },
+            shadow.box_shadow[0].color,
+        ];
+        assert_eq!(seen.map(|c| c.unwrap().to_rgba8().r), [red; 4], "at {at}");
     }
 }

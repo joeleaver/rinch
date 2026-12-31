@@ -215,6 +215,7 @@ impl<'a> IfcText<'a> {
     /// opportunity before a run of spaces that does not wrap is the
     /// element's from here ([`Self::last_wraps`]).
     pub(crate) fn open_element(&mut self, wraps: bool) {
+        self.edges.open_element(self.len);
         if self.last_wraps.is_some() && !self.wbr {
             self.last_wraps = Some(wraps);
             self.from_box = false;
@@ -226,6 +227,7 @@ impl<'a> IfcText<'a> {
     /// an element that does not wrap closes into one that does
     /// ([`Self::last_wraps`]).
     pub(crate) fn close_element(&mut self, wraps: bool, parent_wraps: bool) {
+        self.edges.close_element(self.len);
         if !wraps && parent_wraps && self.last_wraps.is_some() && !self.wbr {
             self.last_wraps = Some(true);
             self.from_box = false;
@@ -364,6 +366,7 @@ impl<'a> IfcText<'a> {
         self.from_box = true;
         self.last_box = Some((inline_box.id as RawNodeId, self.len));
         self.edges.count_box();
+        self.edges.atomics += 1;
         self.ops.push(IfcOp::InlineBox(inline_box));
     }
 

@@ -11,9 +11,14 @@
 //! have yet, calling it video; and the offerer's forwarder ended for good
 //! when rtc, which has no sender while the direction does not send,
 //! answered its first look for the codec with an error.
+//!
+//! Also here: sections whose tracks the offer does not name, or names alike.
 
 use crate::common;
 
+use std::cell::RefCell;
+use std::collections::BTreeSet;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -62,6 +67,159 @@ fn a_track_arrives_on_a_section_the_answerer_made() {
         "on the transceiver the answerer made"
     );
     assert!(made[0].mid().is_some());
+    run.store(false, Ordering::Relaxed);
+    pair.close();
+}
+
+/// Each section has a track of its own, whatever the offer calls it (#3989).
+/// The stack delivers packets by track id: with no `a=msid`, or the same one
+/// twice, two sections shared one track. A browser
+/// gives such tracks ids of their own (Chrome 159, Firefox 161).
+#[test]
+fn sections_named_alike_or_not_at_all_have_their_own_tracks() {
+    let _main = init();
+    let run = Arc::new(AtomicBool::new(true));
+    // What to make of the offer's `a=msid` lines. The `a=ssrc` lines keep their
+    // cname only, or go too: audio and video are then told apart by payload type.
+    for (msid, keep_ssrc) in [
+        (None, true),
+        (Some("a=msid:stream same"), true),
+        (None, false),
+    ] {
+        let pair = Pair::new();
+        let (first, writer) = LocalTrack::audio_source(AudioSourceOptions::default()).unwrap();
+        tone(writer, 48000, run.clone());
+        pair.a.add_track(&first).unwrap();
+        let (second, kind) = if keep_ssrc {
+            let (track, writer) = LocalTrack::audio_source(AudioSourceOptions::default()).unwrap();
+            tone(writer, 48000, run.clone());
+            (track, MediaKind::Audio)
+        } else {
+            let (track, writer) = LocalTrack::video_source(VideoSourceOptions {
+                width: 320,
+                height: 240,
+                fps: 30,
+            })
+            .unwrap();
+            moving_box(writer, 320, 240, 64, run.clone());
+            (track, MediaKind::Video)
+        };
+        pair.a.add_track(&second).unwrap();
+
+        let mut offer = drive(pair.a.create_offer(), T).unwrap();
+        // What a browser needs to be asked for, to name the section in its packets.
+        assert_eq!(offer.sdp.matches("rtp-hdrext:sdes:mid").count(), 2);
+        offer.sdp = offer
+            .sdp
+            .lines()
+            .filter_map(|line| {
+                if line.starts_with("a=msid:") {
+                    msid
+                } else if line.starts_with("a=ssrc") {
+                    (keep_ssrc && line.contains(" cname:")).then_some(line)
+                } else {
+                    Some(line)
+                }
+            })
+            .map(|line| format!("{line}\r\n"))
+            .collect();
+        drive(pair.b.set_remote_description(offer), T).unwrap();
+        let answer = drive(pair.b.create_answer(), T).unwrap();
+        drive(pair.a.set_remote_description(answer), T).unwrap();
+
+        pair.until("a track from each section", || {
+            pair.remotes.borrow().len() == 2
+        });
+        let mut got: Vec<_> = pair
+            .remotes
+            .borrow()
+            .iter()
+            .map(|t| (t.transceiver().and_then(|x| x.mid()), t.kind(), t.id()))
+            .collect();
+        got.sort_by(|a, b| a.0.cmp(&b.0));
+        // By the offer's mids: `transceivers()` has no fixed order on desktop.
+        assert_eq!(
+            [got[0].0.as_deref(), got[1].0.as_deref()],
+            [Some("0"), Some("1")],
+            "{msid:?}: one track on each section"
+        );
+        assert_eq!((got[0].1, got[1].1), (MediaKind::Audio, kind), "{msid:?}");
+        assert!(!got[0].2.is_empty() && !got[1].2.is_empty(), "{got:?}");
+        assert_ne!(got[0].2, got[1].2, "{msid:?}");
+        pair.close();
+    }
+    run.store(false, Ordering::Relaxed);
+}
+
+/// How often the names move.
+const ROUNDS: usize = 4;
+
+/// The far side may give its sections other names in any offer, those of its
+/// other sections included, as an SFU does that lays out its slots again. Each
+/// section then has a new live track, heard, and the end of an old one of the
+/// same name ends nothing else (#3989).
+#[test]
+fn every_section_is_heard_after_names_move_between_them() {
+    let _main = init();
+    let run = Arc::new(AtomicBool::new(true));
+    let pair = Pair::new();
+    let sent: Vec<LocalTrack> = (0..3)
+        .map(|_| {
+            let (track, writer) = LocalTrack::audio_source(AudioSourceOptions::default()).unwrap();
+            tone(writer, 48000, run.clone());
+            pair.a.add_track(&track).unwrap();
+            track
+        })
+        .collect();
+
+    for round in 0..=ROUNDS {
+        // Each section takes the name of the one before it.
+        let names: Vec<String> = (0..3).map(|i| format!("n{}", 50 + i - round)).collect();
+        let mut offer = drive(pair.a.create_offer(), T).unwrap();
+        for (track, name) in sent.iter().zip(&names) {
+            assert!(offer.sdp.contains(&track.id()));
+            offer.sdp = offer.sdp.replace(&track.id(), name);
+        }
+        drive(pair.b.set_remote_description(offer), T).unwrap();
+        let answer = drive(pair.b.create_answer(), T).unwrap();
+        drive(pair.a.set_remote_description(answer), T).unwrap();
+
+        // Live tracks by section, and those of them that are heard.
+        let live = || {
+            let remotes = pair.remotes.borrow();
+            let mut live: Vec<_> = remotes
+                .iter()
+                .filter(|t| !t.ended())
+                .map(|t| (t.transceiver().and_then(|x| x.mid()), t.id()))
+                .collect();
+            live.sort();
+            live
+        };
+        let expected: Vec<_> = (0..3)
+            .map(|i| (Some(i.to_string()), names[i].clone()))
+            .collect();
+        pair.until(&format!("round {round}: a live track of each name"), || {
+            live() == expected
+        });
+        let heard = Rc::new(RefCell::new(BTreeSet::new()));
+        for track in pair.remotes.borrow().iter().filter(|t| !t.ended()) {
+            let (heard, id) = (heard.clone(), track.id());
+            track.on_level(move |level| {
+                if level.dbov > -40.0 {
+                    heard.borrow_mut().insert(id.clone());
+                }
+            });
+        }
+        pair.until(&format!("round {round}: each is heard"), || {
+            heard.borrow().len() == 3
+        });
+        assert_eq!(live(), expected, "round {round}");
+        assert_eq!(
+            pair.remotes.borrow().len(),
+            3 * (round + 1),
+            "each section handed over one track in round {round}"
+        );
+    }
     run.store(false, Ordering::Relaxed);
     pair.close();
 }

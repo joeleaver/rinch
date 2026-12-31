@@ -27,7 +27,7 @@ use rtc::rtp::packetizer::{Packetizer, new_packetizer};
 use rtc::rtp::sequence::{Sequencer, new_random_sequencer};
 use rtc::rtp_transceiver::rtp_sender::{
     RTCPFeedback, RTCRtpCodec, RTCRtpCodecParameters, RTCRtpCodingParameters,
-    RTCRtpEncodingParameters, RtpCodecKind,
+    RTCRtpEncodingParameters, RTCRtpHeaderExtensionCapability, RtpCodecKind,
 };
 use rtc::rtp_transceiver::{
     RTCRtpTransceiverDirection, RTCRtpTransceiverId, RTCRtpTransceiverInit,
@@ -99,15 +99,20 @@ pub(crate) struct PeerWorker {
     /// Senders whose transceiver stopped (`stop_sending`): rtc has no
     /// sender for them any more, and `replace_track` is refused.
     stopped_senders: HashSet<u64>,
-    /// Remote tracks by the stack's track id: a track that comes back
-    /// (its transceiver inactive, then active) is the same RemoteTrack.
-    remote_keys: HashMap<String, u64>,
-    /// Each remote track's transceiver and whether it is muted: webrtc-rs
-    /// reports no mute when negotiation stops a track's media, so the
-    /// worker does, as browsers do (and unmutes on the next packet).
-    remote_state: HashMap<u64, (RTCRtpTransceiverId, Arc<std::sync::atomic::AtomicBool>)>,
-    /// Each remote track's reader task, by remote track key.
-    readers: Vec<(u64, tokio::task::JoinHandle<()>)>,
+    /// The remote track each transceiver's receiver has now. Never by the
+    /// track's id: names move between sections, so two tracks can have had
+    /// the same one (#3989).
+    remotes: HashMap<RTCRtpTransceiverId, Remote>,
+}
+
+/// The remote track of one receiver.
+struct Remote {
+    key: u64,
+    /// webrtc-rs reports no mute when negotiation stops a track's media, so
+    /// the worker does, as browsers do (and unmutes on the next packet).
+    muted: Arc<std::sync::atomic::AtomicBool>,
+    /// Reads this track alone, and ends no other.
+    reader: tokio::task::JoinHandle<()>,
 }
 
 /// One sender's lasting state.
@@ -136,10 +141,8 @@ impl PeerWorker {
             stream_id: format!("rinch-{peer}"),
             senders: HashMap::new(),
             tx_keys: HashMap::new(),
-            remote_keys: HashMap::new(),
             stopped_senders: HashSet::new(),
-            remote_state: HashMap::new(),
-            readers: Vec::new(),
+            remotes: HashMap::new(),
         }
     }
 
@@ -387,6 +390,11 @@ impl PeerWorker {
     /// remote offer's), mids, negotiated directions. The direction
     /// asked for is the app's own and is left alone.
     pub(crate) async fn refresh(&mut self, pc: &Arc<dyn PeerConnection>) {
+        self.refresh_mirror(pc).await;
+        self.settle_remotes(pc).await;
+    }
+
+    async fn refresh_mirror(&mut self, pc: &Arc<dyn PeerConnection>) {
         let mut fresh: Vec<TxMirror> = Vec::new();
         for t in pc.get_transceivers().await {
             let (key, sender) = *self
@@ -426,52 +434,6 @@ impl PeerWorker {
                 stopped: false,
             });
         }
-        // Remote tracks whose m-section the negotiation rejected (a
-        // transceiver stopped, on either side): ended, as a browser's are.
-        // webrtc-rs stops the transceiver but its track reports no end.
-        let rejected = rejected_mids(pc).await;
-        if !rejected.is_empty() {
-            for t in pc.get_transceivers().await {
-                if !t
-                    .mid()
-                    .await
-                    .ok()
-                    .flatten()
-                    .is_some_and(|m| rejected.contains(&m))
-                {
-                    continue;
-                }
-                self.stop_sending(t.id());
-                let gone: Vec<u64> = self
-                    .remote_state
-                    .iter()
-                    .filter(|(_, (tid, _))| *tid == t.id())
-                    .map(|(k, _)| *k)
-                    .collect();
-                for key in gone {
-                    self.remote_state.remove(&key);
-                    self.end_remote(key);
-                }
-            }
-        }
-        // Remote tracks whose media negotiation stopped: muted.
-        for t in pc.get_transceivers().await {
-            let receiving = matches!(
-                t.current_direction().await.ok().and_then(from_dir),
-                Some(Direction::SendRecv) | Some(Direction::RecvOnly)
-            );
-            for (key, (tid, muted)) in &self.remote_state {
-                if *tid == t.id() && !receiving && !muted.swap(true, Ordering::AcqRel) {
-                    emit(
-                        self.peer,
-                        Event::Media(MediaEvent::Muted {
-                            key: *key,
-                            muted: true,
-                        }),
-                    );
-                }
-            }
-        }
         with_mirror(self.peer, |m| {
             for f in fresh {
                 match m.iter_mut().find(|x| x.key == f.key) {
@@ -489,35 +451,51 @@ impl PeerWorker {
         });
     }
 
-    /// What a remote track is. The stack gives a track no kind when the far
-    /// side's description names none for its section (no `a=msid`, no
-    /// `a=ssrc`): its transceiver's kind, which is the section's, then says.
-    /// `None` when that does not either: never a guess, which showed an app an
-    /// empty video for someone's microphone (#3974).
-    async fn remote_kind(
-        pc: &Arc<dyn PeerConnection>,
-        track: &Arc<dyn TrackRemote>,
-        track_id: &str,
-    ) -> Option<MediaKind> {
-        let known = |kind| match kind {
-            RtpCodecKind::Audio => Some(MediaKind::Audio),
-            RtpCodecKind::Video => Some(MediaKind::Video),
-            _ => None,
-        };
-        if let Some(kind) = known(track.kind().await) {
-            return Some(kind);
-        }
-        for t in pc.get_transceivers().await {
-            if let Ok(Some(r)) = t.receiver().await
-                && r.track().track_id().await == track_id
-            {
-                return t.kind().await.ok().and_then(known);
+    /// What the negotiated descriptions mean for the remote tracks: a rejected
+    /// section's ends, and one whose media stopped is muted.
+    async fn settle_remotes(&mut self, pc: &Arc<dyn PeerConnection>) {
+        // Remote tracks whose m-section the negotiation rejected (a
+        // transceiver stopped, on either side): ended, as a browser's are.
+        // webrtc-rs stops the transceiver but its track reports no end.
+        let rejected = rejected_mids(pc).await;
+        if !rejected.is_empty() {
+            for t in pc.get_transceivers().await {
+                if !t
+                    .mid()
+                    .await
+                    .ok()
+                    .flatten()
+                    .is_some_and(|m| rejected.contains(&m))
+                {
+                    continue;
+                }
+                self.stop_sending(t.id());
+                self.end_remote(t.id());
             }
         }
-        None
+        // Remote tracks whose media negotiation stopped: muted.
+        for t in pc.get_transceivers().await {
+            let Some(remote_track) = self.remotes.get(&t.id()) else {
+                continue;
+            };
+            let key = remote_track.key;
+            let live = remote(self.peer, key).is_some_and(|s| !s.ended.load(Ordering::Acquire));
+            let receiving = matches!(
+                t.current_direction().await.ok().and_then(from_dir),
+                Some(Direction::SendRecv) | Some(Direction::RecvOnly)
+            );
+            if live && !receiving && !remote_track.muted.swap(true, Ordering::AcqRel) {
+                emit(
+                    self.peer,
+                    Event::Media(MediaEvent::Muted { key, muted: true }),
+                );
+            }
+        }
     }
 
-    /// A remote track arrived (webrtc-rs's `on_track`).
+    /// A remote track arrived (webrtc-rs's `on_track`): always a new one, in
+    /// place of the one its receiver had. (One that only pauses stays the
+    /// stack's track, and does not arrive again.)
     pub(crate) async fn remote_track(
         &mut self,
         pc: &Arc<dyn PeerConnection>,
@@ -525,7 +503,15 @@ impl PeerWorker {
     ) {
         let peer = self.peer;
         let track_id = track.track_id().await;
-        let Some(kind) = Self::remote_kind(pc, &track, &track_id).await else {
+        // Its section's kind, whatever the far side's description says of the
+        // track. Never a guess: that showed an app an empty video for someone's
+        // microphone (#3974).
+        let kind = match track.kind().await {
+            RtpCodecKind::Audio => Some(MediaKind::Audio),
+            RtpCodecKind::Video => Some(MediaKind::Video),
+            _ => None,
+        };
+        let Some(kind) = kind else {
             emit(
                 peer,
                 Event::Error(RtcError::Media(format!(
@@ -534,78 +520,61 @@ impl PeerWorker {
             );
             return;
         };
-        // The same track again: one RemoteTrack (B1's rule, keyed here
-        // on the stack's track id). A new reader takes over.
-        let known = self
-            .remote_keys
-            .get(&track_id)
-            .copied()
-            .filter(|k| remote(peer, *k).is_some_and(|s| !s.ended.load(Ordering::Acquire)));
-        let key = match known {
-            Some(k) => k,
-            None => {
-                let key = crate::next_id();
-                self.remote_keys.insert(track_id.clone(), key);
-                let mut tx_key = 0;
-                self.refresh(pc).await;
-                for t in pc.get_transceivers().await {
-                    if let Ok(Some(r)) = t.receiver().await
-                        && r.track().track_id().await == track_id
-                    {
-                        tx_key = self.tx_keys.get(&t.id()).map(|(k, _)| *k).unwrap_or(0);
-                        self.remote_state.insert(key, (t.id(), Arc::default()));
-                    }
-                }
-                let sink = RemoteSink::new(peer);
-                insert_remote(peer, key, sink);
-                emit(
-                    peer,
-                    Event::Media(MediaEvent::Track {
-                        key,
-                        kind,
-                        id: track_id.clone(),
-                        stream_ids: vec![track.stream_id().await],
-                        transceiver: tx_key,
-                        muted: false,
-                    }),
-                );
-                key
-            }
-        };
-        let Some(sink) = remote(peer, key) else {
-            return;
-        };
-        let muted = self
-            .remote_state
-            .get(&key)
-            .map(|(_, m)| m.clone())
-            .unwrap_or_default();
-        // The receiver, for the payload types negotiation gave it (the
-        // reader picks its decoder by each packet's).
-        let mut receiver = None;
+        self.refresh_mirror(pc).await;
+        // Its receiver, by the track itself. If that has another track by now,
+        // this one is over before it was handed over; the other one follows.
+        let mut found = None;
         for t in pc.get_transceivers().await {
             if let Ok(Some(r)) = t.receiver().await
-                && r.track().track_id().await == track_id
+                && Arc::ptr_eq(r.track(), &track)
             {
-                receiver = Some(r);
+                found = Some((t.id(), r));
+                break;
             }
         }
-        self.readers.retain(|(_, r)| !r.is_finished());
-        self.readers.push((
+        let Some((transceiver, receiver)) = found else {
+            return;
+        };
+        self.end_remote(transceiver);
+
+        let key = crate::next_id();
+        let sink = RemoteSink::new(peer);
+        insert_remote(peer, key, sink.clone());
+        emit(
+            peer,
+            Event::Media(MediaEvent::Track {
+                key,
+                kind,
+                id: track_id,
+                stream_ids: vec![track.stream_id().await],
+                transceiver: self.tx_keys.get(&transceiver).map_or(0, |(k, _)| *k),
+                muted: false,
+            }),
+        );
+        let muted: Arc<std::sync::atomic::AtomicBool> = Arc::default();
+        let reader = tokio::spawn(read_remote(
+            peer,
             key,
-            tokio::spawn(read_remote(peer, key, kind, track, receiver, sink, muted)),
+            kind,
+            track,
+            receiver,
+            sink,
+            muted.clone(),
         ));
+        self.remotes
+            .insert(transceiver, Remote { key, muted, reader });
+        // Its section may have been rejected or paused since it opened.
+        self.settle_remotes(pc).await;
     }
 
-    /// Remote track `key` ends for good: its reader stops, and the main
-    /// thread hears `Ended` (once, whoever ends it first).
-    fn end_remote(&mut self, key: u64) {
-        self.readers.retain(|(k, r)| {
-            if *k == key {
-                r.abort();
-            }
-            *k != key
-        });
+    /// The remote track of a transceiver, if it has one, ends for good: its
+    /// reader stops, and the peer's thread hears `Ended` (once, whoever ends it
+    /// first).
+    fn end_remote(&mut self, transceiver: RTCRtpTransceiverId) {
+        let Some(Remote { key, reader, .. }) = self.remotes.remove(&transceiver) else {
+            return;
+        };
+        reader.abort();
         if let Some(sink) = remote(self.peer, key) {
             remote_ended(self.peer, key, &sink);
         }
@@ -640,8 +609,8 @@ impl PeerWorker {
                 src.unsubscribe((self.peer, sender));
             }
         }
-        for (_, r) in self.readers.drain(..) {
-            r.abort();
+        for (_, r) in self.remotes.drain() {
+            r.reader.abort();
         }
         drop_remotes(self.peer);
     }

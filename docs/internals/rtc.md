@@ -557,11 +557,48 @@ valid combinations (without that, `media-core` alone fails with E0599 on
     remote offer made has neither a sender track nor a receiver until media
     flows, and read from those an answerer's audio transceiver was called
     video (#3276; `tests/it/media_answerer_section.rs`).
-  - **A remote track's kind** is the stack track's. That one has none when
-    the far side's description names no track for the section (neither
-    `a=msid` nor `a=ssrc`); `remote_kind` then takes the transceiver's. A
-    track with no kind either way is not handed over, and `on_error` says so
-    (`RtcError::Media`): it is never guessed to be video (#3974).
+  - **A remote track's kind and id** are the stack track's. Its kind is the
+    section's, whatever the far side's description says; a track with none
+    is not handed over, and `on_error` says so (`RtcError::Media`): it is
+    never guessed to be video (#3974). Its id is the far side's `a=msid`,
+    and one of its own when there is none or another section has the same
+    (#3989). It stays for as long as the description gives the section the
+    same name, also when the other section with that name stops or pauses.
+    The stack delivers packets by track id, so two sections with one id
+    were one track. Chrome 159
+    and Firefox 161 make up an id for a section with no `a=msid`; for the
+    same one twice Firefox does too, and Chrome refuses the description.
+  - **A stream the description does not declare** (no `a=ssrc`, no rids) is
+    allowed on any number of sections, as in both browsers (#3989). Its
+    packets go to the section their MID header extension names, else to
+    the only one whose payload type it is, else nowhere (RFC 8843 9.2;
+    measured: neither browser plays two audio sections with neither SSRC
+    nor MID). The sections that count are those the applied descriptions
+    set up to receive, and while an offer is open also those it adds: the
+    far side may send for them before its answer arrives. So an open offer
+    costs a call no media unless it makes the payload type ambiguous. A
+    stopped section counts until a description without it is applied, and
+    its known SSRCs are not matched by payload type after that.
+    `media_engine` asks for the MID on audio too. A
+    retransmission (RTX) or FEC packet never opens one.
+  - **One table says whose an SSRC is** (rtc-fork's
+    `peer_connection/remote_streams/`; its module docs list the ways in and
+    out and the invariants, which debug builds check after every change).
+    The tracks' codings, the interceptors' bindings and the statistics are
+    made from it. A stream comes in by a description, a MID or a payload
+    type. A sender stops sending the MID and RID once they are
+    acknowledged, so a learned stream stays through a renegotiation and a
+    pause. It goes when its transceiver stops or is rejected, the
+    connection closes, the description names the section's streams another
+    way, or a newer packet's MID names another section. Late packets of a
+    section that is over reach nobody.
+  - **Per-section stream state is bounded.** Each layer is kept once, with
+    16 streams (a section without rids is one layer), and a section has 64
+    in all; past that, the one not heard for the longest time goes, so a
+    sender may change its SSRC as often as it likes. webrtc-fork has one
+    entry for each receiver: a track that a renegotiation replaces ends. A
+    peer remembers its live tracks and the newest 64 ended ones
+    (`ENDED_KEPT`); an older one answers as after the peer has closed.
   - **Media that beats the answer** opens no track. A section turns to
     receiving with the remote offer, or with our own `set_direction`, but
     its receiver gets the far side's track only when the answer is set, and
@@ -686,9 +723,14 @@ valid combinations (without that, `media-core` alone fails with E0599 on
     runs after every offer, answer and remote description, mutes the
     remote tracks of transceivers that no longer receive. The reader
     unmutes on the next packet.
-  - **Remote tracks are keyed on the stack's track id.** `on_track` again
-    for the same id reuses the key and starts a new reader; no second
-    `Track` event.
+  - **A remote track belongs to its receiver**, not to a track id
+    (`PeerWorker::remotes`, one entry per transceiver; #3989). Names move
+    between sections, so two tracks can have had the same id. Every
+    `on_track` is a new track with a key and a reader of its own: the
+    worker finds its receiver by the track itself (`Arc::ptr_eq`) and ends
+    the one that receiver had. A track whose receiver has a newer one by
+    then is not handed over. A reader ends its own key only, so an end that
+    comes late ends no other track. A pause makes no `on_track`.
   - **Rollback.** `apply_remote` rolls our pending offer back
     (`SetLocal(rollback)`) before an incoming offer, because webrtc-rs has
     no implicit rollback. An explicit `Description::rollback()` goes to
@@ -1004,7 +1046,9 @@ on the other side; `a=inactive` is a direction (it mutes, and can come back), no
 answer's direction is intersected with the offer's; and every transceiver has a receiver, so a
 section the answerer made while it did not receive gets the far track once the offerer sends on
 it, and a transceiver knows its own kind (#3276); and a stream the description does not declare
-opens no track before the answer is set (#3974). Between two desktops, stopping the transceiver now ends the far track
+opens no track before the answer is set (#3974), finds its section among several and stays with
+it through renegotiations, every section's track has an id of its own that lasts, and
+per-section stream state is bounded (#3989). Between two desktops, stopping the transceiver now ends the far track
 (`worker/rejected.rs` ends it, as it does for a browser's offer; #3267). Why there are two
 forks, the revs, how to move a fix in, and how to check there is one `rtc`:
 `dependencies.md` "webrtc-rs Forks".

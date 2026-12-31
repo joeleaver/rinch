@@ -120,11 +120,11 @@ media-core = [
 # `rtc`. docs/internals/dependencies.md "webrtc-rs Forks". `crypto-ring`: no
 # aws-lc C build, and the provider is chosen per connection (no
 # process-global rustls install).
-webrtc = { git = "https://github.com/joeleaver/webrtc-fork", rev = "3e42767a54b36d47df7a460c77832dbfb0074c43", default-features = false, features = ["runtime-tokio", "crypto-ring"] }
+webrtc = { git = "https://github.com/joeleaver/webrtc-fork", rev = "4335da25ef3711084b4b04bed644fe7b4390b8b7", default-features = false, features = ["runtime-tokio", "crypto-ring"] }
 # webrtc-rs's sans-IO core, already in the graph through `webrtc` (the same
 # repository and rev, so the same package): named only for
 # `SctpMaxMessageSize`, which `webrtc` does not re-export.
-rtc = { git = "https://github.com/joeleaver/webrtc-fork", rev = "3e42767a54b36d47df7a460c77832dbfb0074c43", default-features = false }
+rtc = { git = "https://github.com/joeleaver/webrtc-fork", rev = "4335da25ef3711084b4b04bed644fe7b4390b8b7", default-features = false }
 # The one worker thread's current-thread runtime. tokio is already in every
 # `gpu`, `notifications` and `global-hotkeys` build.
 tokio = { version = "1.52", default-features = false, features = ["rt", "sync", "time", "net", "macros"] }

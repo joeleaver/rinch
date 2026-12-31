@@ -30,7 +30,8 @@
 //! the dashes, #3308) go the same way as `color`, so a `<g>`'s shapes paint
 //! its animated stroke. A `color` sample is put
 //! in the cascade only for a node with an element child (a generated box
-//! included): a text child takes its colour from its parent's
+//! included) or with a `currentcolor` of its own to show, such as a border
+//! that names no colour: a text child takes its colour from its parent's
 //! `ComputedStyle` at paint, which the tick already wrote, so a button whose
 //! text is its own pays no per-frame restyle for its colour transition.
 
@@ -331,7 +332,7 @@ impl RinchDocument {
         }
         let mut colour = None;
         let mut wants_colour =
-            || *colour.get_or_insert_with(|| self.tree.colour_reaches_children(node_id));
+            || *colour.get_or_insert_with(|| self.tree.colour_is_cascaded(node_id));
         if let Some(anims) = anims {
             // Later animations in the list win, as in the composite order.
             for anim in anims {
@@ -404,13 +405,64 @@ impl RinchDocument {
 }
 
 impl NodeTree {
-    /// Whether a `color` sample on `node_id` has to reach the cascade: it has
-    /// an element child to inherit it (see the module doc).
+    /// Whether `node_id` has an element child to inherit its `color`.
     pub(crate) fn colour_reaches_children(&self, node_id: RawNodeId) -> bool {
         self.nodes[node_id]
             .children
             .iter()
             .any(|&c| self.nodes.get(c).is_some_and(|n| n.is_element()))
+    }
+
+    /// Whether a `color` sample on `node_id` has to reach the cascade: for a
+    /// child, or for a `currentcolor` that its own box shows (#4017).
+    fn colour_is_cascaded(&self, node_id: RawNodeId) -> bool {
+        self.colour_reaches_children(node_id) || self.box_shows_own_colour(node_id)
+    }
+
+    /// Whether the border, outline, background or shadow that `node_id` has
+    /// is `currentcolor`, as one is that names no colour.
+    fn box_shows_own_colour(&self, node_id: RawNodeId) -> bool {
+        let data = self.nodes[node_id].stylo_element_data.borrow();
+        let Some(style) = data.as_ref().and_then(|d| d.styles.get_primary()) else {
+            return false;
+        };
+        let (border, outline) = (style.get_border(), style.get_outline());
+        [
+            (
+                border.border_top_style.none_or_hidden(),
+                &border.border_top_width,
+                &border.border_top_color,
+            ),
+            (
+                border.border_right_style.none_or_hidden(),
+                &border.border_right_width,
+                &border.border_right_color,
+            ),
+            (
+                border.border_bottom_style.none_or_hidden(),
+                &border.border_bottom_width,
+                &border.border_bottom_color,
+            ),
+            (
+                border.border_left_style.none_or_hidden(),
+                &border.border_left_width,
+                &border.border_left_color,
+            ),
+            (
+                outline.outline_style.none_or_hidden(),
+                &outline.outline_width,
+                &outline.outline_color,
+            ),
+        ]
+        .iter()
+        .any(|(none, width, colour)| !none && colour.is_currentcolor() && width.0.to_f32_px() > 0.0)
+            || style.get_background().background_color.is_currentcolor()
+            || style
+                .get_effects()
+                .box_shadow
+                .0
+                .iter()
+                .any(|shadow| shadow.base.color.is_currentcolor())
     }
 
     /// The nodes whose running transitions a tick moves through the cascade:
@@ -429,7 +481,7 @@ impl NodeTree {
                 self.nodes.contains(**id)
                     && hidden
                         .shown(**id, props)
-                        .any(|p| cascades(p, || self.colour_reaches_children(**id)))
+                        .any(|p| cascades(p, || self.colour_is_cascaded(**id)))
             })
             .map(|(id, _)| *id)
             .collect()
@@ -450,7 +502,7 @@ impl NodeTree {
                     && anims.iter().any(|a| {
                         !a.is_paused()
                             && !a.settled
-                            && a.applies_any(|p| cascades(p, || self.colour_reaches_children(**id)))
+                            && a.applies_any(|p| cascades(p, || self.colour_is_cascaded(**id)))
                     })
             })
             .map(|(id, _)| *id)

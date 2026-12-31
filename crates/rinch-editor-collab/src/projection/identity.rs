@@ -96,8 +96,20 @@ pub(crate) fn model_atoms(node: &Node, out: &mut Vec<ModelAtom>) {
     }
 }
 
-/// The common leading and trailing runs [`splice_min`] keeps when it turns `o` into
-/// `n`: chars that are equal, where an inline atom's placeholder equals another only
+/// The common leading and trailing runs of the text `o`, whose spans are `old_marks`, and `n`,
+/// whose spans are `target`, by [`SameChars`].
+pub(super) fn text_splice_bounds(
+    o: &[char],
+    old_marks: &[SpanMark],
+    n: &[char],
+    target: &[SpanMark],
+    model: Model<'_>,
+) -> (usize, usize) {
+    SameChars::of((o, old_marks), (n, target), model).runs()
+}
+
+/// Which chars of the text `o` a splice that turns it into `n` can keep as which of `n`:
+/// those that are equal, where an inline atom's placeholder equals another only
 /// when it is **the same atom** (review of #1503, F2). Every atom is the same U+FFFC,
 /// so a diff by chars alone lines a picture inserted right before another up with that
 /// other: the old char would hold the new picture and a new char the old one, and the
@@ -119,16 +131,57 @@ pub(crate) fn model_atoms(node: &Node, out: &mut Vec<ModelAtom>) {
 /// load, a re-base: two documents, not one edited), an atom matches only one with an
 /// equal value: an attr change there replaces the atom (a peer's concurrent change of
 /// it is lost), and two equal copies of one picture cannot be told apart.
-pub(super) fn text_splice_bounds(
-    o: &[char],
-    old_marks: &[SpanMark],
-    n: &[char],
-    target: &[SpanMark],
-    model: Model<'_>,
-) -> (usize, usize) {
-    if !o.contains(&ATOM_PLACEHOLDER) || !n.contains(&ATOM_PLACEHOLDER) {
-        return common_runs(o.len(), n.len(), |i, j| o[i] == n[j]);
+pub(super) struct SameChars<'a, F> {
+    o: &'a [char],
+    n: &'a [char],
+    /// For two placeholders, when both texts have one.
+    atoms: Option<F>,
+}
+
+impl<'a> SameChars<'a, ()> {
+    pub(super) fn of(
+        (o, old_marks): (&'a [char], &[SpanMark]),
+        (n, target): (&'a [char], &[SpanMark]),
+        model: Model<'_>,
+    ) -> SameChars<'a, impl Fn(usize, usize) -> bool + use<>> {
+        let has_atoms = o.contains(&ATOM_PLACEHOLDER) && n.contains(&ATOM_PLACEHOLDER);
+        SameChars {
+            o,
+            n,
+            atoms: has_atoms.then(|| same_atoms((o, old_marks), (n, target), model)),
+        }
     }
+}
+
+impl<F: Fn(usize, usize) -> bool> SameChars<'_, F> {
+    /// Whether char `i` of the old text can be char `j` of the new one.
+    pub(super) fn is(&self, i: usize, j: usize) -> bool {
+        self.o[i] == self.n[j]
+            && (self.o[i] != ATOM_PLACEHOLDER || self.atoms.as_ref().is_none_or(|same| same(i, j)))
+    }
+
+    /// Whether the chars `i` of the old text can be the chars `j` of the new one.
+    pub(super) fn are(&self, i: std::ops::Range<usize>, j: std::ops::Range<usize>) -> bool {
+        self.o[i.clone()] == self.n[j.clone()]
+            && (self.atoms.is_none() || i.zip(j).all(|(i, j)| self.is(i, j)))
+    }
+
+    /// The common leading and trailing runs of the two texts.
+    pub(super) fn runs(&self) -> (usize, usize) {
+        let (o, n) = (self.o, self.n);
+        match self.atoms {
+            None => common_runs(o.len(), n.len(), |i, j| o[i] == n[j]),
+            Some(_) => common_runs(o.len(), n.len(), |i, j| self.is(i, j)),
+        }
+    }
+}
+
+/// [`SameChars`] for two chars that are both [`ATOM_PLACEHOLDER`].
+fn same_atoms(
+    (o, old_marks): (&[char], &[SpanMark]),
+    (n, target): (&[char], &[SpanMark]),
+    model: Model<'_>,
+) -> impl Fn(usize, usize) -> bool + use<> {
     let values = |marks: &[SpanMark], len: usize| -> Vec<Option<Attrs>> {
         let mut v = vec![None; len];
         for m in marks.iter().filter(|m| m.name == ATOM_MARK) {
@@ -204,13 +257,7 @@ pub(super) fn text_splice_bounds(
     // peer's concurrent change of the old picture is lost rather than shown on it.
     // Without that proof (`CollabSession::record_local`) the `src` rule alone decides.
     let proven_in_place = |p: &Node, q: &Node| !kept_atoms_known() || is_kept_pair(p, q);
-    common_runs(o.len(), n.len(), |i, j| {
-        if o[i] != n[j] {
-            return false;
-        }
-        if o[i] != ATOM_PLACEHOLDER {
-            return true;
-        }
+    move |i, j| {
         let (Some(a), Some(b)) = (&ov[i], &nv[j]) else {
             return ov[i].is_none() && nv[j].is_none();
         };
@@ -234,7 +281,7 @@ pub(super) fn text_splice_bounds(
             },
             None => a == b,
         }
-    })
+    }
 }
 
 /// The model's before and after of the node being reconciled, when the caller has

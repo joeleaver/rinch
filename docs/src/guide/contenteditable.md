@@ -2626,10 +2626,11 @@ before, after or inside your edit, bolded or retyped your paragraph, wrapped it 
 quote or moved a block past it, reverts your edit where it now is (#1249). A step
 whose text a peer deleted is skipped, and so is one that no longer fits (re-making a
 code block of a paragraph a peer has since made bold); the rest of that undo still
-applies, and the undo is used up. One limit: the editor tells your text from a peer's
-by comparing the document before and after their change, so where the two hold
-identical copies (the same word pasted beside yours, two empty paragraphs made at
-once, line breaks side by side) an undo can land on the peer's copy (#1895).
+applies, and the undo is used up. Where a peer writes the same word beside yours, the undo
+still takes your copy (#4007). Undoing a table or paragraphs you inserted leaves what peers
+typed into them, each text in a cell or paragraph of its own. One limit: text a peer moves by splitting or joining
+paragraphs is written anew, so an undo there is placed by comparing the text, and can land
+on an identical copy next to it.
 
 If a peer might have missed deltas — offline, reconnecting, or polling over HTTP with
 no persistent connection at all — reconcile with a **state vector + diff** exchange

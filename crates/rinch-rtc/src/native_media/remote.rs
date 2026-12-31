@@ -7,9 +7,20 @@ type RemoteMap = HashMap<(u64, u64), Arc<RemoteSink>>;
 
 static REMOTES: Mutex<Option<RemoteMap>> = Mutex::new(None);
 
+/// Adds a remote track's outputs. Of the peer's ended tracks the newest stay
+/// (`ENDED_KEPT`).
 pub(crate) fn insert_remote(peer: u64, key: u64, sink: Arc<RemoteSink>) {
     let mut r = REMOTES.lock().unwrap_or_else(|e| e.into_inner());
-    r.get_or_insert_with(HashMap::new).insert((peer, key), sink);
+    let m = r.get_or_insert_with(HashMap::new);
+    let ended = m
+        .iter()
+        .filter(|((p, _), s)| *p == peer && s.ended.load(Ordering::Acquire));
+    let past = media::past_ended(ended.map(|((_, key), _)| *key).collect());
+    let gone: Vec<_> = past.iter().filter_map(|k| m.remove(&(peer, *k))).collect();
+    m.insert((peer, key), sink);
+    drop(r);
+    // The app's callbacks in them drop outside the lock.
+    drop(gone);
 }
 
 /// `None` too for a peer that is shut.
@@ -83,15 +94,14 @@ pub(crate) fn on_remote_frame(p: u64, k: u64, cb: media::FrameCallback) {
     }
 }
 
-/// A decoder thread for one remote video track: access units of `codec`
-/// in, RGBA out to the sink. A frame it cannot decode asks for a keyframe
-/// through `pli` (at most once a second).
 /// The decoder thread for remote video track `key` of `peer`, whose sender
-/// calls it `track_id`. A decoder that cannot be made is reported to the
-/// peer's `on_error` as `RtcError::Media` naming the track (#3280); the
-/// track stays live, as a browser's does, and shows no new frames until a
-/// codec change brings a decoder that works. A frame that fails to decode
-/// is not reported: loss does that, and a keyframe request recovers it.
+/// calls it `track_id`: access units of `codec` in, RGBA out to the sink. A
+/// decoder that cannot be made is reported to the peer's `on_error` as
+/// `RtcError::Media` naming the track (#3280); the track stays live, as a
+/// browser's does, and shows no new frames until a codec change brings a
+/// decoder that works. A frame that fails to decode is not reported: loss
+/// does that, and asking for a keyframe through `pli` (at most once a second)
+/// recovers it.
 pub(crate) fn start_video_decoder(
     (peer, key): (u64, u64),
     track_id: String,

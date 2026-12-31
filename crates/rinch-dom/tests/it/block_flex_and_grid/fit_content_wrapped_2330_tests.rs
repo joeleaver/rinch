@@ -225,3 +225,44 @@ fn a_word_broken_anywhere_takes_the_room() {
          <div id=f style='float:left;overflow-wrap:anywhere'>Supercalifragilistic</div></div>");
     near(x_w(&d, "f"), (0.0, 100.0));
 }
+
+// --- An empty element that hangs past a line's end (#3983) ---------------
+
+/// An empty padded element after a space stays on its line though it does not
+/// fit there, and does not widen the box, which takes its room. `(room, width,
+/// height)` as Chrome 159 has them; the box took the overflowing line's 116.
+#[test]
+fn an_empty_element_past_the_lines_end_does_not_widen_the_box() {
+    const ICON: &str = "<i style='padding:0 23px 0 11px'></i>";
+    for (text, boxes) in [
+        (
+            format!("one two {ICON}three four"),
+            [(90, 90.0, 120.0), (105, 105.0, 80.0)],
+        ),
+        (
+            format!("one two {ICON}"),
+            [(90, 90.0, 40.0), (130, 109.9, 40.0)],
+        ),
+    ] {
+        for (room, width, height) in boxes {
+            for (outer, inner) in [
+                ("position:relative", "position:absolute"),
+                ("", "float:left"),
+                ("", "display:inline-block"),
+                (
+                    "display:flex;flex-direction:column;align-items:flex-start",
+                    "",
+                ),
+            ] {
+                let d = doc(&format!(
+                    "<div style='width:{room}px;font-size:20px;line-height:40px;{outer}'>\
+                     <div id=x style='{inner}'>{text}</div></div>"
+                ));
+                near(x_w(&d, "x"), (0.0, width));
+                let x = d.query_selector("#x").unwrap();
+                let got = d.tree.get(x.0).unwrap().layout.height;
+                assert_eq!(got, height, "{inner} {outer}: {text} in {room}px");
+            }
+        }
+    }
+}

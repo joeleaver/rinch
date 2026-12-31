@@ -369,6 +369,7 @@ impl RinchDocument {
                 }
             }
         }
+        unhung.trailing_edges = ifc_text.trailing_edges();
         unhung.space_breaks = space_breaks.iter().map(|&(byte, _)| byte).collect();
         // Build and break; with preserved tabs, again until each tab ends at
         // its stop (#1122): a tab's width depends on where its line puts it.
@@ -478,6 +479,13 @@ impl RinchDocument {
             hang.tab_rebuilds += 1;
         };
         let mut text_layout = text_layout;
+        let edges_hang_width = Self::edges_hang_width(
+            &text_layout,
+            &text_content,
+            effective_max_width,
+            preserves_spaces,
+            &unhung,
+        );
 
         // Apply text-align from computed style
         text_layout.align(alignment, parley::layout::AlignmentOptions::default());
@@ -531,6 +539,7 @@ impl RinchDocument {
                 align_width,
                 preserves_spaces,
                 break_spaces: unhung.breaking,
+                edges_hang_width,
                 hang,
                 span_fragments: Default::default(),
                 out_of_flow,

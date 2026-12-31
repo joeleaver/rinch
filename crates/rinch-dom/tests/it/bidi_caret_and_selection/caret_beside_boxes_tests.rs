@@ -328,6 +328,17 @@ fn the_edge_of_an_element_of_two_directions_is_beside_the_right_letter_issue_387
             assert_eq!(y, 0.0);
         }
     }
+    // Digits between Hebrew words, whose level is above theirs: inside the
+    // element, at its end the right of `2`, at its start the left of `1` (#3983).
+    let (d, c) = twenty("ltr", &format!("{shalom} {b}12</span> {olam}"));
+    let span = d.query_selector_all("span")[0];
+    let &[(left, _, width, _)] = &d.query_selection_rects(c.0, 9, 11)[..] else {
+        panic!("the digits are one box")
+    };
+    for (end, beside) in [(true, left + width), (false, left)] {
+        let (x, ..) = d.query_inline_edge_caret(c.0, span.0, end, !end).unwrap();
+        assert!((x - beside).abs() < 0.3, "end {end}: {x}, not {beside}");
+    }
 }
 
 /// In a right-to-left paragraph a line of left-to-right text is highlighted
@@ -345,5 +356,23 @@ fn left_to_right_text_in_a_right_to_left_paragraph_is_selected_once_issue_3870()
         assert_eq!(rects.len(), 1, "{start}..{end}: {rects:?}");
         near(rects[0].0, x);
         near(rects[0].2, width);
+    }
+}
+
+/// The highlight of a selected break is at the end of its line, left of what
+/// is last there: Chrome 159 has it 140..147 for a 20px image at 147..167, as
+/// it has it left of the text of a line that ends in none (#3983).
+#[test]
+fn a_break_after_an_image_is_highlighted_past_it_in_right_to_left_text_issue_3983() {
+    let img = "<img style='width:20px;height:10px'>";
+    for (end, room) in [("", 0.0), (img, 20.0)] {
+        let (d, c) = twenty("rtl", &format!("\u{5d0}\u{5d1}{end}<br>\u{5d2}"));
+        let letter = d.query_selection_rects(c.0, 2, 4)[0];
+        let rects = d.query_selection_rects(c.0, 4, 5);
+        assert_eq!(rects.len(), 1, "{end}: {rects:?}");
+        // The image is selected with the break after it.
+        near(rects[0].0 + rects[0].2, letter.0);
+        let newline = letter.0 - room - rects[0].0;
+        assert!((4.0..8.0).contains(&newline), "{end}: {rects:?}");
     }
 }

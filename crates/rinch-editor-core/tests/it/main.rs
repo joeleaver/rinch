@@ -46,6 +46,7 @@ mod history_mapped_steps_1940;
 mod history_mapped_steps_fuzz_1941;
 mod history_merge_cells_1935;
 mod history_peer_edges_1249;
+mod history_peer_words_4007;
 mod history_perf_remote_1249;
 mod history_props_1249;
 mod history_remote_1249;

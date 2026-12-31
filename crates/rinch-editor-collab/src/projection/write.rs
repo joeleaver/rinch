@@ -7,7 +7,7 @@ use yrs::{
     TransactionMut,
 };
 
-use rinch_editor_core::{Node, NodeType};
+use rinch_editor_core::NodeType;
 
 use crate::atoms::write_own_value;
 use crate::attr_value::{reconcile_attrs, write_attrs};
@@ -257,12 +257,23 @@ pub(super) fn reconcile_text(
     // this block at two or more (#1885, `crate::steps`); else the one middle between a
     // common prefix and suffix, at the place the steps name where it could as well be
     // further left (#3965).
+    let same = SameChars::of((&o, &old_marks), (&n, &target_marks), model);
     let by_steps = |at_least| {
         let (before, after) = model?;
-        step_hunks_fitting(before, after, &o, &n, at_least)
+        let hunks = crate::steps::step_hunks(before, after, o.len(), n.len(), at_least)?;
+        let hunks = fitted(hunks, (o.len(), n.len()), &same)?;
+        // An atom's char written or deleted alone at one of several places, beside a peer's
+        // concurrent edit, read back as a literal U+FFFC in the randomized trial (#1890,
+        // `typed_once_1850.rs`, seed 402: an undo deleting a picture and a char at two
+        // places of one line). Those are written as one hunk.
+        let has_atom = |h: &Hunk| {
+            o[h.old.clone()].contains(&ATOM_PLACEHOLDER)
+                || n[h.new.clone()].contains(&ATOM_PLACEHOLDER)
+        };
+        (hunks.len() < 2 || !hunks.iter().any(has_atom)).then_some(hunks)
     };
     let hunks = by_steps(2).unwrap_or_else(|| {
-        let (prefix, suffix) = text_splice_bounds(&o, &old_marks, &n, &target_marks, model);
+        let (prefix, suffix) = same.runs();
         let (o_end, n_end) = (o.len() - suffix, n.len() - suffix);
         if prefix == o_end && prefix == n_end {
             return Vec::new();
@@ -353,48 +364,34 @@ fn inserts_an_atom(target: &[SpanMark], inserted: &[std::ops::Range<usize>]) -> 
     })
 }
 
-/// [`crate::steps::step_hunks`] for a block whose stored text is `o` and model text
-/// `n`, when the text it leaves between the hunks is the same on both sides, each hunk
-/// trimmed to what it changes. A hunk's chars are compared as text only: an atom's
-/// placeholder in one is never kept, since the step replaced the node it stood for.
-fn step_hunks_fitting(
-    before: &Node,
-    after: &Node,
-    o: &[char],
-    n: &[char],
-    at_least: usize,
+/// `hunks` ([`crate::steps::step_hunks`]) of a text of `o_len` chars turned into one of
+/// `n_len`, each trimmed to what it changes, when what it leaves between them is the `same` on
+/// both sides ([`SameChars`]): a picture the steps gave another `src` in place is none of
+/// their hunks, but another picture all the same.
+fn fitted(
+    hunks: Vec<Hunk>,
+    (o_len, n_len): (usize, usize),
+    same: &SameChars<'_, impl Fn(usize, usize) -> bool>,
 ) -> Option<Vec<Hunk>> {
-    let hunks = crate::steps::step_hunks(before, after, o.len(), n.len(), at_least)?;
+    let end = Hunk {
+        old: o_len..o_len,
+        new: n_len..n_len,
+    };
     let (mut po, mut pn) = (0, 0);
     let mut out = Vec::with_capacity(hunks.len());
-    for h in hunks.iter().chain(std::iter::once(&Hunk {
-        old: o.len()..o.len(),
-        new: n.len()..n.len(),
-    })) {
-        if h.old.start - po != h.new.start - pn || o[po..h.old.start] != n[pn..h.new.start] {
+    for h in hunks.iter().chain([&end]) {
+        let (os, ns) = (h.old.start, h.new.start);
+        if os - po != ns - pn || !same.are(po..os, pn..ns) {
             return None;
         }
         (po, pn) = (h.old.end, h.new.end);
-        let (os, ns) = (&o[h.old.clone()], &n[h.new.clone()]);
-        let (pre, suf) = common_runs(os.len(), ns.len(), |i, j| {
-            os[i] == ns[j] && os[i] != ATOM_PLACEHOLDER
-        });
-        if pre + suf < os.len() || pre + suf < ns.len() {
+        let (pre, suf) = common_runs(h.old.len(), h.new.len(), |i, j| same.is(os + i, ns + j));
+        if pre + suf < h.old.len() || pre + suf < h.new.len() {
             out.push(Hunk {
-                old: h.old.start + pre..h.old.end - suf,
-                new: h.new.start + pre..h.new.end - suf,
+                old: os + pre..h.old.end - suf,
+                new: ns + pre..h.new.end - suf,
             });
         }
-    }
-    // A hunk that deletes or writes an inline atom takes the one-hunk path, which the
-    // atom identity rules were built and measured on (#1851, #1890): writing an atom's
-    // char alone, or deleting one alone, beside a peer's concurrent edit read back as a
-    // literal U+FFFC in the randomized trial (`typed_once_1850.rs`, seed 402: an undo
-    // deleting a picture and a char at two places of one line).
-    if out.iter().any(|h| {
-        o[h.old.clone()].contains(&ATOM_PLACEHOLDER) || n[h.new.clone()].contains(&ATOM_PLACEHOLDER)
-    }) {
-        return None;
     }
     Some(out)
 }

@@ -42,6 +42,10 @@ pub struct Animations {
     /// the next cascade those that had one: each hands its value down to what
     /// inherits it (#3971). Empty when nothing animates `visibility`.
     pub(crate) visibility_animated: HashSet<RawNodeId>,
+    /// The nodes the last cascades gave a `visibility` that is not the one
+    /// they showed, without cascading their children: those still have the
+    /// value shown, and are handed the new one by the next sync (#4018).
+    pub(crate) visibility_moved_alone: Vec<RawNodeId>,
     /// Nodes on which a tick has just **finished** an animation that does not
     /// fill forwards (`animation-fill-mode: none` / `backwards`, #783).
     ///
@@ -123,6 +127,7 @@ impl Animations {
             active_animations: HashMap::new(),
             finished_animations: HashMap::new(),
             visibility_animated: HashSet::new(),
+            visibility_moved_alone: Vec::new(),
             ended_animations: Vec::new(),
             transitions_enabled: false,
             animated_recascade: Vec::new(),

@@ -17,7 +17,8 @@ use std::rc::Rc;
 use rinch_editor_core::serialize::{node_to_html, slice_from_html};
 use rinch_editor_core::tables::table_problems;
 use rinch_editor_core::{
-    AttrValue, EditorState, Fragment, Node, Pos, Schema, Selection, Slice, default_plugins,
+    AttrValue, EditorState, Fragment, Node, Pos, Schema, Selection, Slice, Transaction,
+    default_plugins,
 };
 
 struct Rng(u64);
@@ -549,4 +550,53 @@ fn the_undo_after_a_peers_span_change_that_moved_no_position() {
         "{}",
         node_to_html(&undone.doc)
     );
+}
+
+/// The same for a redo below one that finds nothing: I type `Q` and delete a
+/// column; a peer deletes the `Q`; I undo both, the second undo with nothing to
+/// take back; the peer moves a colspan from one cell to the next, which moves no
+/// position; I redo both. The first redo is of nothing, and what it knew of the
+/// peer's change must reach the second (#4007).
+#[test]
+fn a_peers_span_change_is_known_to_the_redo_below_one_of_nothing() {
+    let html = |a: u8, b: u8| {
+        format!(
+            "<p>a</p><table><tr><td colspan=\"{a}\"><p>A</p></td><td colspan=\"{b}\"><p>B</p></td></tr>\
+             <tr><td><p>C</p></td><td><p>E</p></td><td><p>D</p></td></tr></table>"
+        )
+    };
+    let peer = |st: &EditorState, change: &dyn Fn(&mut Transaction)| {
+        let mut tr = st.tr();
+        change(&mut tr);
+        tr.set_add_to_history(false);
+        st.apply(tr)
+    };
+    let mut st = doc_state(&html(2, 1));
+    let start = st.doc.clone();
+    let mut tr = st.tr();
+    tr.set_selection(Selection::cursor(Pos(1)));
+    tr.insert_text("Q").unwrap();
+    st = st.apply(tr);
+    let mut tr = st.tr();
+    tr.set_selection(Selection::cursor(Pos(cells(&st.doc)[0] + 2)));
+    st = st.apply(tr).run("deleteColumn").expect("the column goes");
+    st = peer(&st, &|tr| {
+        tr.delete(1, 2).unwrap();
+    });
+    st = st.run("undo").expect("the column is back");
+    st = st.run("undo").expect("an undo of nothing");
+    assert_eq!(st.doc, start, "the setup");
+    let at = cells(&st.doc);
+    st = peer(&st, &|tr| {
+        for (cell, span) in [(at[0], 1i64), (at[1], 2)] {
+            tr.set_node_attr(cell, "colspan", AttrValue::from(span))
+                .unwrap();
+        }
+    });
+    assert_eq!(problems(&st.doc), Vec::<String>::new(), "the setup");
+    for _ in 0..2 {
+        st = st.run("redo").expect("the redo applies");
+        let html = node_to_html(&st.doc);
+        assert_eq!(problems(&st.doc), Vec::<String>::new(), "{html}");
+    }
 }

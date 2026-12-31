@@ -10,6 +10,7 @@ use crate::transform::step::Step;
 use crate::transform::step_map::{Mapping, StepMap};
 use crate::transform::steps::{BatchStep, ReplaceStep};
 
+use super::unrecorded::{Tok, Tokens};
 use super::{DEPTH_OVERFLOW, EventInfo, Popped, work};
 
 /// One entry of a branch: the forward step map of a step, and for a recorded
@@ -79,6 +80,17 @@ impl Items {
         self.0.as_ref().map(|c| c.next.clone()).unwrap_or_default()
     }
 
+    /// These items with [`Item::unmapped_after`] set on the newest.
+    fn noting_unmapped(&self) -> Items {
+        match self.head() {
+            Some(head) if !head.unmapped_after => self.tail().push(Item {
+                unmapped_after: true,
+                ..head.clone()
+            }),
+            _ => self.clone(),
+        }
+    }
+
     /// Newest first.
     fn iter(&self) -> impl Iterator<Item = &Item> {
         let mut cur = self.0.as_deref();
@@ -129,6 +141,10 @@ pub(super) struct Branch {
 impl Branch {
     /// Record `tr`'s steps (inverted against their pre-step documents). `event`
     /// starts a new event; `None` appends them to the newest one.
+    ///
+    /// An undo of what a peer has deleted since makes no step, and is an event all the same,
+    /// of one item without a step: the redo right after it takes back that undo, which is
+    /// nothing, and not an older one (#4007).
     pub(super) fn add_transform(&mut self, tr: &Transaction, mut event: Option<EventInfo>) {
         let time = tr.time();
         self.last = match (&event, self.last) {
@@ -152,21 +168,20 @@ impl Branch {
                 unmapped_after: false,
             });
         }
+        if event.is_some() {
+            self.event_count += 1;
+            items = items.push(Item {
+                event,
+                ..Item::map_only(StepMap::empty(), None)
+            });
+        }
         self.items = items;
     }
 
     /// Note a change the history did not record that moved no position, on the
     /// newest item ([`Item::unmapped_after`]).
     pub(super) fn note_unmapped(&mut self) {
-        let Some(head) = self.items.head() else {
-            return;
-        };
-        if head.unmapped_after {
-            return;
-        }
-        let mut item = head.clone();
-        item.unmapped_after = true;
-        self.items = self.items.tail().push(item);
+        self.items = self.items.noting_unmapped();
     }
 
     /// Record a change this branch's events must be mapped through (PM's
@@ -258,8 +273,26 @@ impl Branch {
         let len = seg.len();
         // A change the history did not record and that moved no position (a
         // peer's `colspan`) came after the event: the undo is not its plain
-        // inverse either (#1937).
+        // inverse either (#1937). It came after every older event too, and the
+        // items that say so go with this one, so the item below is told (#4007).
         let unmapped = seg.iter().any(|item| item.unmapped_after);
+        if unmapped {
+            rest = rest.noting_unmapped();
+        }
+        if let Some(Item {
+            step: None,
+            event: Some(info),
+            ..
+        }) = seg.first()
+        {
+            let (since, starts) = remapping(&seg, len);
+            let since = since.slice(starts[1], since.len());
+            let selection = info.selection.map(&state.doc, &since);
+            let walked = seg[1..].iter().rev().map(|item| (*item).clone()).collect();
+            let (tr, selection, branch, info) =
+                self.finish(state.tr(), selection, rest, walked, Vec::new(), info);
+            return Some((tr, selection, branch, info, false));
+        }
         let mut tr = state.tr();
         let mut remap: Option<(Mapping, Vec<usize>)> = None;
         let mut add_before: Vec<Item> = Vec::new();
@@ -410,14 +443,12 @@ fn last_map(tr: &Transaction) -> StepMap {
         .unwrap_or_else(StepMap::empty)
 }
 
-/// An inverse step that deletes text (the undo of my typing), split around the
-/// text a later change put inside it, when it did: the ranges, in `doc`'s
-/// positions, of the chars it deletes that are still there, each mapped on its
-/// own (its start after what was inserted before it, its end before what was
-/// inserted after it). ProseMirror maps the delete as one range, which grows over
-/// a peer's text typed inside mine, so the undo deleted their text too (review of
-/// #1889). `None` when the delete maps as one range, or is not a delete inside one
-/// textblock.
+/// An inverse step that deletes (the undo of my typing, or of my Enter), split around what
+/// a later change put inside it, when it did: the ranges, in `doc`'s positions, of what it
+/// deletes that is still there, each mapped on its own (its start after what was inserted
+/// before it, its end before what was inserted after it). ProseMirror maps the delete as one
+/// range, which grows over a peer's text typed inside mine, so the undo deleted their text
+/// too (review of #1889). `None` when the delete maps as one range, or is no plain delete.
 fn split_delete(step: &dyn Step, mapping: &Mapping, doc: &Node) -> Option<Vec<(usize, usize)>> {
     let r = step.as_any().downcast_ref::<ReplaceStep>()?;
     if r.slice.size() > 0 || r.to <= r.from || r.to - r.from > 4096 {
@@ -442,7 +473,84 @@ fn split_delete(step: &dyn Step, mapping: &Mapping, doc: &Node) -> Option<Vec<(u
         doc.resolve(crate::pos::Pos(first)).ok()?,
         doc.resolve(crate::pos::Pos(last)).ok()?,
     );
-    (ra.parent().is_textblock() && ra.parent().same_ref(rb.parent())).then_some(pieces)
+    let in_one_text = ra.parent().is_textblock() && ra.parent().same_ref(rb.parent());
+    Some(match in_one_text {
+        true => pieces,
+        false => whole_parts(&pieces, doc),
+    })
+}
+
+/// What of `pieces` of `doc`, which something of a peer's stands between, can be deleted
+/// without it (#4007). A piece that takes out whole nodes, or joins what is around it, goes,
+/// but for the ends and starts of blocks that keep one text of a peer's from another: words
+/// typed in two cells or paragraphs of mine do not become one word when I take those back.
+/// One that ends or starts a block whose other edge is past the peer's part goes but for that
+/// edge: two paragraphs with a paragraph of the peer's between them cannot be joined. Of
+/// those two, one that is left empty goes whole, as the join would have left nothing of it.
+fn whole_parts(pieces: &[(usize, usize)], doc: &Node) -> Vec<(usize, usize)> {
+    let tokens = Tokens::of(doc);
+    let mut parts: Vec<(usize, usize)> = Vec::new();
+    // The edges left over: ends of blocks that start before their piece, and starts of blocks
+    // that end after it.
+    let (mut ends, mut starts) = (Vec::new(), Vec::new());
+    // Between which pieces a peer's text stands, first and last.
+    let has_text = |(i, gap): (usize, &[(usize, usize)])| {
+        let is_text = |tok: &Tok| matches!(tok, Tok::Char(_) | Tok::Leaf(_));
+        let theirs = tokens.get(gap[0].1, gap[1].0);
+        theirs.iter().any(is_text).then_some(i)
+    };
+    let first_text = pieces.windows(2).enumerate().find_map(has_text);
+    let last_text = pieces.windows(2).enumerate().rev().find_map(has_text);
+    for (i, &(from, to)) in pieces.iter().enumerate() {
+        let between_texts =
+            first_text.is_some_and(|gap| gap < i) && last_text.is_some_and(|gap| gap >= i);
+        let mut open = Vec::new();
+        let mut unmatched = Vec::new();
+        for (at, tok) in (from..to).zip(tokens.get(from, to)) {
+            match tok {
+                Tok::Open => open.push(at),
+                Tok::Close if open.pop().is_none() => unmatched.push(at),
+                _ => {}
+            }
+        }
+        let is_join = unmatched.len() == open.len();
+        if is_join && (open.is_empty() || !between_texts) {
+            parts.push((from, to));
+            continue;
+        }
+        if !is_join {
+            ends.extend(&unmatched);
+            starts.extend(&open);
+        }
+        unmatched.append(&mut open);
+        let mut at = from;
+        for edge in unmatched.into_iter().chain([to]) {
+            if edge > at {
+                parts.push((at, edge));
+            }
+            at = edge + 1;
+        }
+    }
+    if let ([end], [start]) = (&ends[..], &starts[..])
+        && end < start
+    {
+        // The content of the block with that edge, if the parts are all of it.
+        let emptied = |inside: usize| {
+            let at = doc.resolve(crate::pos::Pos(inside)).ok()?;
+            let block = at.parent().is_textblock().then(|| at.depth())?;
+            let (from, to) = (
+                at.start(block),
+                at.start(block) + at.parent().content_size(),
+            );
+            (from == to || parts.contains(&(from, to))).then_some((from, to))
+        };
+        if let Some((from, to)) = emptied(start + 1).or_else(|| emptied(*end)) {
+            parts.retain(|part| *part != (from, to));
+            parts.push((from - 1, to + 1));
+            parts.sort_unstable();
+        }
+    }
+    parts
 }
 
 /// A peer item for `map`: a one-char deletion starts a run of them.

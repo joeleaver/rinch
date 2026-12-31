@@ -6,13 +6,16 @@ use rinch_editor_core::{Node, Pos, Selection};
 
 use super::atoms::AtomIds;
 use super::held::HeldEnds;
-use super::{cell_of, touches};
+use super::middle::Edit;
+use super::{cell_of, kept, touches};
 use crate::projection::CollabDoc;
 
 /// The CRDT an update was just applied to, with what is known of the selection before it.
 #[derive(Clone, Copy)]
 pub(crate) struct Applied<'a> {
     pub(crate) cdoc: &'a CollabDoc,
+    /// The model was the CRDT's read before the update.
+    pub(crate) in_step: bool,
     /// The selection held before the update: `None` when it is no text selection, or the
     /// model was not the CRDT's read, so that no position of it names a character.
     pub(crate) held: Option<&'a HeldEnds>,
@@ -29,6 +32,13 @@ pub(super) struct Change<'a> {
 }
 
 impl Change<'_> {
+    /// What the update left where it was ([`kept::kept`]), if that can be told. `edits` is
+    /// what turns the one document into the other, if they were compared node by node.
+    pub(super) fn kept(&self, edits: Option<&[Edit]>) -> Option<Vec<kept::Kept>> {
+        let applied = self.applied.filter(|applied| applied.in_step)?;
+        kept::kept(applied.cdoc, (self.old, self.target), edits)
+    }
+
     /// Where the range from `anchor` to `head` is now, or `None` if it is to be a caret.
     ///
     /// It stays a range only if both ends are told by the ids of the CRDT, are in the same

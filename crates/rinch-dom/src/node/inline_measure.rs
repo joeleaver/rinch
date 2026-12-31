@@ -28,7 +28,13 @@ impl InlineLayout {
     /// so leaves it out of `Layout::width`, where CSS Text 3 §4.1.3 hangs
     /// only spaces and tabs. `x&nbsp;` is as wide as `x` and its NBSP in
     /// Chrome. See `width_keeping_nbsp`.
+    ///
+    /// An empty element that hangs past a line's end (#3983) is not counted
+    /// past the room either: see `RinchDocument::edges_hang_width`.
     pub fn measured_width(&self) -> f32 {
+        if let Some(width) = self.edges_hang_width {
+            return width;
+        }
         if let Some(kept) = self.layout.kept_summary() {
             return kept.measured_width;
         }

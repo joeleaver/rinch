@@ -198,6 +198,9 @@ pub(crate) struct LineContent {
     pub(crate) clusters: Vec<(usize, f64, f64)>,
     /// The hung white space's extent, `(left, right)`.
     pub(crate) hung: Option<(f64, f64)>,
+    /// Text on the line runs against its paragraph, so what an element holds
+    /// may stand in several pieces, with other text between them (#3983).
+    pub(crate) mixed: bool,
 }
 
 impl LineContent {
@@ -237,6 +240,7 @@ impl LineContent {
                     for cluster in run.visual_clusters() {
                         let advance = cluster.advance() as f64;
                         let start = cluster.text_range().start;
+                        content.mixed |= cluster.is_rtl() != line.is_rtl();
                         clusters.push((
                             start,
                             x,
@@ -321,6 +325,45 @@ impl LineContent {
         }
         content.clusters = clusters.into_iter().map(|c| (c.0, c.1, c.2)).collect();
         content
+    }
+
+    /// The pieces a box holding `parts` has on the line, left to right: the
+    /// `(left, right)` stretches of it that nothing else on the line stands
+    /// between. One, from the leftmost to the rightmost, on a line that is
+    /// not [`Self::mixed`]. A part of no width is a piece only where there is
+    /// no other.
+    ///
+    /// Chrome 159 draws an inline element's box, and finds a point in it,
+    /// piece by piece: `abc אבג` in a padded `<b>` between Hebrew words, left
+    /// to right, is a box round `abc` and one round `אבג`, the words between
+    /// them outside both (#3983).
+    pub(crate) fn pieces(&self, mut parts: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
+        const EPS: f64 = 0.05;
+        if self.mixed && parts.iter().any(|p| p.1 > p.0) {
+            parts.retain(|p| p.1 > p.0);
+        }
+        parts.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut pieces: Vec<(f64, f64)> = Vec::with_capacity(1);
+        for (x0, x1) in parts {
+            match pieces.last_mut() {
+                Some(last) if !self.mixed || x0 <= last.1 + EPS => last.1 = last.1.max(x1),
+                _ => pieces.push((x0, x1)),
+            }
+        }
+        pieces
+    }
+
+    /// The visual extents of the clusters of bytes `start..end` on a
+    /// [`Self::mixed`] line.
+    pub(crate) fn cluster_extents(
+        &self,
+        start: usize,
+        end: usize,
+    ) -> impl Iterator<Item = (f64, f64)> + '_ {
+        let from = self.clusters.partition_point(|c| c.0 < start);
+        let to = self.clusters.partition_point(|c| c.0 < end);
+        let held = self.clusters.get(from..to).unwrap_or_default();
+        held.iter().map(|&(_, x0, x1)| (x0, x1))
     }
 
     /// The visual extent of the clusters of bytes `start..end` on this line.

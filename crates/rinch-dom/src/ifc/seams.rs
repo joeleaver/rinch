@@ -54,6 +54,9 @@ pub(crate) struct UnhungSpaces {
     /// filled only with [`Self::pre_candidate`]
     /// ([`RinchDocument::collapsed_after_close`], [`pre_seam`]).
     pub collapsed: Vec<usize>,
+    /// The inline boxes among which empty elements stay with the content
+    /// before them ([`IfcText::trailing_edges`], [`LineUnit::stays`]).
+    pub trailing_edges: Vec<std::ops::Range<usize>>,
 }
 
 /// Whether `white-space` allows a soft wrap after each text node and each

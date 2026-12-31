@@ -31,6 +31,8 @@ mod embed_caret_blink_clock_leak;
     any(feature = "gpu-renderer", feature = "embed")
 ))]
 mod embed_caret_blink_two_contexts;
+#[cfg(feature = "gpu-renderer")]
+mod embed_clip_tiles_4013;
 #[cfg(any(feature = "gpu-renderer", feature = "embed"))]
 mod embed_deferred_context_root_1032;
 #[cfg(any(feature = "gpu-renderer", feature = "embed"))]

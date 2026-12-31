@@ -3273,8 +3273,9 @@ types from `rinch::wgpu`, which is now wgpu 30, and Vello types from
 
 **Carried since #1955** (Vello 0.11). The workspace depends on `vello` from
 https://github.com/joeleaver/vello-fork, pinned by rev
-(`8f0e660305e11cdbbaf823450b54b331a9f610a5`, the head of joeleaver/vello-fork#30,
-naga modules named relative to `OUT_DIR` (#3946), over `865e6072`, the merge of #29,
+(`02f1b4fc9b9f4c45f336282979c7e0e4bd8d5db8`, the head of joeleaver/vello-fork#32,
+edges that start far outside the target (#4013), over `d44a99d6`, the merge of #30,
+naga modules named relative to `OUT_DIR` (#3946), and #31 (CI only), over `865e6072`, the merge of #29,
 hard stops in gradients drawn where they are (#3613), over `d5a3fd6d`, #28,
 sweeps with coinciding angles drawn as Skia draws them (#3593), blurred rects
 at pixel centres (#3594) and the COLR Porter-Duff composites held to Chrome
@@ -3776,6 +3777,19 @@ a hard stop never drew its last colour). `ink/colr.rs` dropped its minimum
 sweep span with it: such a glyph is vouched for and inked. Pins: the fork's
 `degenerate_sweep.rs` and `colr_spec_coverage.rs` (`sweep_flat`, U+E12F,
 against Chrome), and `sweep_flat` in rinch's `gpu_colr_glyphs_3153`.
+
+**Edges from far outside the target (#4013, joeleaver/vello-fork#32).**
+`path_count.wgsl` packs a segment's index within its line into 16 bits, beside
+its slot in its tile, and `path_tiling.wgsl` reads both back. The index counted
+tiles from the line's top end, so an edge that starts more than 65536 tiles (a
+million pixels) above or beside the target spilled into the slot: its segment
+was written to a wrong place or nowhere, and the tile column or row the edge
+crosses showed whatever its slot held before. `clip_shape` makes such edges for
+every clip on one axis (`AXIS_UNBOUNDED`, 10,000,000 px each way). Which frames
+showed it depended on what the segment buffer still held, so a whole frame could
+be right and a partial one not. Both shaders now count from the first step that
+can be in the path's tiles (`line_first_step`, `shared/segment.wgsl`). Pins: the
+fork's `long_lines.rs`, and rinch's `embed_clip_tiles_4013.rs`.
 
 **Hard stops where they are (#3613, joeleaver/vello-fork#29).** The fine
 shader read a gradient's colour from the ramp sample nearest the pixel's place
