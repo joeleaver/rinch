@@ -111,7 +111,17 @@ impl Walk<'_> {
             if ifc_root && child.ifc_root == Some(node.id) && !child.creates_stacking_context() {
                 continue;
             }
-            acc = acc.union(self.node(child_id, offset_x, offset_y, transform, false, depth + 1));
+            // An atomic inline that is a stacking context is placed from its
+            // IFC root's content box, wherever in the line it stands (#3982).
+            let (dx, dy) = crate::paint::ifc_content_box_offset(self.tree, child);
+            acc = acc.union(self.node(
+                child_id,
+                offset_x + dx as f64 * self.scale,
+                offset_y + dy as f64 * self.scale,
+                transform,
+                false,
+                depth + 1,
+            ));
             // Only `Escapes` may stop the loop — see [`Extent::is_final`].
             if acc.is_final() {
                 return acc;

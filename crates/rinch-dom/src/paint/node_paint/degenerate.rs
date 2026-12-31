@@ -47,6 +47,7 @@ pub(super) fn paint_degenerate_box(
             font_cx,
             layout_cx,
             parent_transform,
+            None,
         );
     } else if (layout.width == 0.0) != (layout.height == 0.0) || zero_box_paints_children(node) {
         paint_zero_box(
@@ -113,20 +114,6 @@ fn paint_zero_box(
     // degenerate box too, as in Chrome 155. `paint_children_with_stacking`
     // skips every child its IFC draws, so it is drawn here, as the
     // generic arm draws it.
-    if phase.draws_content() {
-        paint_zero_box_text(
-            tree,
-            node_id,
-            node,
-            painter,
-            scale,
-            x - scroll_x,
-            y - scroll_y,
-            font_cx,
-            layout_cx,
-            node_transform,
-        );
-    }
     paint_children_with_stacking(
         tree,
         node_id,
@@ -137,6 +124,22 @@ fn paint_zero_box(
         font_cx,
         layout_cx,
         node_transform,
+        Some(&mut |painter, font_cx, layout_cx| {
+            if phase.draws_content() {
+                paint_zero_box_text(
+                    tree,
+                    node_id,
+                    node,
+                    painter,
+                    scale,
+                    x - scroll_x,
+                    y - scroll_y,
+                    font_cx,
+                    layout_cx,
+                    node_transform,
+                );
+            }
+        }),
     );
 
     if clipped {

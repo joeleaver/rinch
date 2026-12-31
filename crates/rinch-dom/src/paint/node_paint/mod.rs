@@ -501,6 +501,7 @@ fn skips_outside_dirty(
         font_cx,
         layout_cx,
         b.node_transform,
+        None,
     );
     if clipped {
         painter.pop_layer();

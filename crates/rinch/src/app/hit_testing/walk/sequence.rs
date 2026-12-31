@@ -11,8 +11,8 @@
 use super::super::extent::{flow_hoists, flow_subtree_may_contain};
 use super::super::paint_order::{cached_paint_order, in_relative_split_inline, phased_run_hit};
 use super::super::probe::{BarSearch, DeferredScope, Probe, deferred_bar_under};
-use super::super::targets::hides_own_hit;
-use super::{Frame, Level, hit_test_node};
+use super::super::targets::{hides_own_hit, inline_box_at, visible_text_at};
+use super::{Frame, Level, hit_test_node, own_hit};
 use rinch_dom::stacking::{PaintEntry, PaintKind, PaintOrder};
 
 /// Probe a stacking root's sequence (`node` is the body or creates a stacking
@@ -38,11 +38,21 @@ pub(super) fn probe_sequence<P: Probe>(
     let mut walk = SequenceWalk {
         next_bar: order.bars.len(),
         probe_at: phased_entry(tree, node, &order, level, clipped),
+        below_content: order.below_content(),
     };
     // The boxes in a relative split inline first (`lifted`).
     for lifted in [true, false] {
         let mut index = order.len();
         while index > 0 {
+            // The root's own lines, over its negative entries and under the
+            // rest (#3982). With no negative entry they are the last thing
+            // tried, by whoever entered the root.
+            if index == walk.below_content
+                && !lifted
+                && let Some(hit) = own_lines_hit(probe, tree, node, node_id, level, clipped)
+            {
+                return Some(hit);
+            }
             index -= 1;
             match walk.step(probe, tree, node_id, &order, index, lifted, level, clipped) {
                 Step::Skip => {}
@@ -92,6 +102,9 @@ struct SequenceWalk {
     /// The entry at which the root's in-flow run answers as one
     /// ([`phased_entry`]).
     probe_at: usize,
+    /// How many entries are under the root's own lines
+    /// ([`PaintOrder::below_content`]).
+    below_content: usize,
 }
 
 /// What [`SequenceWalk::step`] found at an entry.
@@ -162,7 +175,8 @@ impl SequenceWalk {
         let Some(child) = tree.get_live(entry.node_id) else {
             return Step::Skip;
         };
-        if in_relative_split_inline(tree, child) != lifted {
+        // A negative entry is under all the others, whatever it is in.
+        if (index >= self.below_content && in_relative_split_inline(tree, child)) != lifted {
             return Step::Skip;
         }
         if index == self.probe_at
@@ -371,18 +385,57 @@ fn own_entry_hit<P: Probe>(
             }
         }
     }
-    if over == Some(true)
-        && !hides_own_hit(tree, child)
-        && !matches!(
-            child.computed_style.pointer_events,
-            rinch_dom::computed_style::PointerEventsValue::None
-        )
-        && let Some(root) = child.ifc_root
-        && probe.accepts(tree, root)
-    {
-        return Some(root);
+    if over == Some(true) {
+        return span_text_hit(probe, tree, child);
     }
     None
+}
+
+/// The hit of a point over the text of `span`, an inline element that paints
+/// in its own entry: its IFC root.
+fn span_text_hit<P: Probe>(
+    probe: &P,
+    tree: &rinch_dom::NodeTree,
+    span: &rinch_dom::Node,
+) -> Option<u64> {
+    (!hides_own_hit(tree, span)
+        && !matches!(
+            span.computed_style.pointer_events,
+            rinch_dom::computed_style::PointerEventsValue::None
+        ))
+    .then_some(span.ifc_root)
+    .flatten()
+    .filter(|&root| probe.accepts(tree, root))
+}
+
+/// The hit of the lines a stacking root draws itself, over its negative
+/// entries: a box's own text and inline boxes, or the text of an inline
+/// element that is a stacking context (#3982). Between and past them the
+/// negative entries are hit, as in Chrome 159.
+#[inline(never)]
+fn own_lines_hit<P: Probe>(
+    probe: &P,
+    tree: &rinch_dom::NodeTree,
+    node: &rinch_dom::Node,
+    node_id: u64,
+    level: &Level,
+    clipped: Option<u64>,
+) -> Option<u64> {
+    if clipped.is_some() || !level.check_children {
+        return None;
+    }
+    let Frame { nx, ny, x, y, .. } = level.frame;
+    if rinch_dom::paint::paints_in_own_entry(node) {
+        let over = rinch_dom::text_query::layered_span_at(tree, node, nx, ny, x, y);
+        return (over == Some(true))
+            .then(|| span_text_hit(probe, tree, node))
+            .flatten();
+    }
+    (node.text_layout.is_some()
+        && (visible_text_at(tree, node, x - nx, y - ny)
+            || inline_box_at(tree, node, x - nx, y - ny)))
+    .then(|| own_hit(probe, tree, node, node_id, level, clipped))
+    .flatten()
 }
 
 /// Whether an entry entered as an ordinary node is entered at all — `None`

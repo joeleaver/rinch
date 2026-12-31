@@ -27,6 +27,8 @@ mod inline_filter_damage_2869_tests;
 #[cfg(feature = "software-renderer")]
 mod moved_static_subtree_damage_2222_tests;
 #[cfg(feature = "software-renderer")]
+mod negative_layer_3982_tests;
+#[cfg(feature = "software-renderer")]
 mod nowrap_alignment_damage_1237_tests;
 #[cfg(feature = "software-renderer")]
 mod offscreen_cull_tests;

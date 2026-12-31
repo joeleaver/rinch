@@ -57,7 +57,8 @@ use crate::stacking::PaintOrder;
 ///
 /// The readers, which is how the list was drawn up:
 /// - `stacking::paints_at_stacking_root` / `Node::creates_stacking_context`:
-///   `position`, `z_index`, `opacity < 1`, whether `transform` is `none` (#415);
+///   `position`, `z_index`, `opacity < 1`, whether `transform` is `none` (#415),
+///   and `mask-image` and the filters (below);
 /// - `Node::establishes_abs_containing_block` (the clip chain's truncation
 ///   point): `position`, whether `transform` is `none` (#415);
 /// - `Node::clips_overflow` and `paint::clip_shape`: `overflow_x`/`_y`
@@ -81,11 +82,18 @@ use crate::stacking::PaintOrder;
 /// and its clip rects live in the collecting root's own space. The value
 /// matters only to `descend`'s inverse, which is recomputed per probe.
 ///
-/// Of these, only `opacity`, `transform`, the padding and the border widths
-/// can be written by a tick at all (`TransitionProperty` has no `display`,
-/// `position`, `overflow`, `z-index`, `visibility` or `pointer-events`
-/// variant); the rest are here so that a future animatable property is
-/// covered the day it is added, not the day its bug is found.
+/// Of these, only `opacity`, `transform`, `visibility`, the padding and the
+/// border widths can be written by a tick at all (`TransitionProperty` has no
+/// `display`, `position`, `overflow`, `z-index` or `pointer-events` variant);
+/// the rest are here so that a future animatable property is covered the day
+/// it is added, not the day its bug is found.
+///
+/// `filter`, `backdrop-filter` and `mask-image` make a stacking context too
+/// and are **not** here: no tick writes them either (#3982), and a field
+/// would not cover a tick that did. `creates_stacking_context` reads a filter
+/// from the bit the cascade sets (`Node::filter_creates_stacking_context`),
+/// so making one animatable means refreshing that bit after a sample and
+/// adding the property here.
 ///
 /// Geometry itself (`layout`) is not here: it changes only inside
 /// `resolve_layout`, which invalidates on entry. A tick that animates `width`

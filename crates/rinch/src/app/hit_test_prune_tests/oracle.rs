@@ -119,7 +119,40 @@ pub(super) fn reference_hit_test_node(
             let mut run_probed = !(check_children
                 && clipped.is_none()
                 && rinch_dom::paint::run_paints_in_phases(tree, node));
-            for entry in order.iter().rev() {
+            // The root's own lines, right over its negative entries (#3982).
+            let below_content = order.below_content();
+            let own_lines = || {
+                if clipped.is_some() || !check_children {
+                    return None;
+                }
+                let (root, takes) = if rinch_dom::paint::paints_in_own_entry(node) {
+                    let over =
+                        rinch_dom::text_query::layered_span_at(tree, node, nx - sx, ny - sy, x, y);
+                    (node.ifc_root?, over == Some(true) && !hidden)
+                } else {
+                    let (lx, ly) = (x - nx, y - ny);
+                    let text = super::super::visible_text_at(tree, node, lx, ly);
+                    let inline = super::super::inline_box_at(tree, node, lx, ly) && !hidden;
+                    (node_id, text || inline)
+                };
+                (takes
+                    && node.computed_style.pointer_events
+                        != rinch_dom::computed_style::PointerEventsValue::None)
+                    .then_some(root)
+            };
+            if below_content > 0
+                && below_content == order.len()
+                && let Some(hit) = own_lines()
+            {
+                return Some(hit);
+            }
+            for (index, entry) in order.iter().enumerate().rev() {
+                if index + 1 == below_content
+                    && below_content < order.len()
+                    && let Some(hit) = own_lines()
+                {
+                    return Some(hit);
+                }
                 let Some(child) = tree.get(entry.node_id) else {
                     continue;
                 };
@@ -317,7 +350,7 @@ pub(super) fn reference_hit_test_node(
         && !hidden
         && !clip_x
         && !clip_y
-        && super::super::inline_box_outside(tree, node, x - nx, y - ny);
+        && super::super::inline_box_at(tree, node, x - nx, y - ny);
     // Text on a line that overflows the root's box (#2956): Chrome 158 hits
     // the line's text, as it draws it, wherever the line is, except where
     // the root clips it (per axis: `check_children`). `flow_extent` holds

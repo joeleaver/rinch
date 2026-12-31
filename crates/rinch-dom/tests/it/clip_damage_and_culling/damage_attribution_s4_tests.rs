@@ -61,6 +61,17 @@ fn a_change_reaching_a_hoisted_negative_z_child_is_not_placed() {
     assert_eq!(placed, Some(None), "placed at {placed:?}");
 }
 
+/// A static flex item with a negative `z-index` is hoisted as a positioned
+/// box is (#3982).
+#[test]
+fn a_change_reaching_a_hoisted_negative_z_flex_item_is_not_placed() {
+    let x_flex = format!("{X}; display: flex");
+    let item = NEG.replace("position: relative; ", "");
+    let (mut d, x) = page(&x_flex, Some(&item));
+    let placed = restyle(&mut d, x, &format!("{x_flex}; overflow: hidden"));
+    assert_eq!(placed, Some(None), "placed at {placed:?}");
+}
+
 /// A stacking context holds its negative layer: the child paints after `x`
 /// starts, so the change is placed at `x`.
 #[test]

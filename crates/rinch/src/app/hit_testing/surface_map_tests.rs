@@ -352,3 +352,22 @@ fn a_surface_with_no_raw_handler_is_the_interfaces() {
     ));
     assert!(one > 0 && none > 0);
 }
+
+#[test]
+fn text_over_a_negative_surface_is_a_hole_in_it() {
+    // In a box, and in an inline element, each a stacking context (#3982).
+    const ROOT: &str = "position: relative; z-index: 0; font-size: 20px; line-height: 40px";
+    const IN_BOX: &str = "position: absolute; z-index: -1; left: 0px; top: 0px; width: 300px; \
+                          height: 90px";
+    const ON_LINE: &str = "display: inline-block; position: relative; z-index: -1; left: 50px; \
+                           width: 100px; height: 40px";
+    let words = || El("#", "some words", vec![]);
+    let [one, _, _, none] = compare(El("div", ROOT, vec![words(), El("s1", IN_BOX, vec![])]));
+    let outside = (400.0 * 300.0 - 300.0 * 90.0) / (3.1 * 2.7);
+    assert!(one > 0 && none as f32 > outside + 50.0, "{one} {none}");
+
+    let span = El("span", ROOT, vec![El("s1", ON_LINE, vec![]), words()]);
+    let [one, ..] = compare(El("div", "", vec![span]));
+    // Half of it is under the words.
+    assert!(one > 0 && (one as f32) < 80.0 * 40.0 / (3.1 * 2.7), "{one}");
+}

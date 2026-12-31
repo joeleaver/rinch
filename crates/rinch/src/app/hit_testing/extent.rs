@@ -122,7 +122,7 @@ fn own_extent(
         e = [-left, -top, e[2] + right, e[3] + bottom];
     }
     // An IFC root's inline elements' padding and border, which can reach
-    // past its box and are hit there (#2647; `inline_box_outside`). Not a
+    // past its box and are hit there (#2647; `inline_box_at`). Not a
     // hidden root's, which `hit_test_node` does not grow.
     if !clip_x
         && !clip_y

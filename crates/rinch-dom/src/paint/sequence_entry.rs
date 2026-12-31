@@ -200,9 +200,10 @@ fn own_entry_origin(tree: &NodeTree, child: &Node) -> Option<(f32, f32)> {
 /// stacking context ([`paints_in_own_entry`], #2869), as its entry
 /// of a stacking sequence (#2819), through its `filter` when it has one:
 /// its IFC root's backgrounds, borders, text, decorations and atomic inlines
-/// that belong to it ([`InlineScope::Span`]), then, when it is a stacking
+/// that belong to it ([`InlineScope::Span`]) and, when it is a stacking
 /// context itself (a `z-index`, an `opacity`), the entries of its own
-/// sequence — the layered spans and layered atomic inlines inside it.
+/// sequence — the layered spans and layered atomic inlines inside it: over
+/// those lines, or under all of them when negative (#3982).
 ///
 /// `offset_x`/`offset_y` is the entry's: the span's parent's origin, which is
 /// the IFC root's scrolled border-box origin, since a flowed inline element's
@@ -332,26 +333,42 @@ fn paint_layered_span(
         }
         painter.pop_layer();
     };
-    paint_inline_layout(
-        tree,
-        painter,
-        scale,
-        content_x,
-        content_y,
-        inline_layout,
-        font_cx,
-        layout_cx,
-        root.computed_style.text_shadow.as_slice(),
-        transform,
-        root,
-        root_hidden,
-        Some(&mut under_text),
-        Some(span_id),
-    );
+    // Its lines: backgrounds, text and all that is on them.
+    let mut lines = |painter: &mut dyn Painter,
+                     font_cx: &mut parley::FontContext,
+                     layout_cx: &mut parley::LayoutContext<Brush>| {
+        paint_inline_layout(
+            tree,
+            painter,
+            scale,
+            content_x,
+            content_y,
+            inline_layout,
+            font_cx,
+            layout_cx,
+            root.computed_style.text_shadow.as_slice(),
+            transform,
+            root,
+            root_hidden,
+            Some(&mut under_text),
+            Some(span_id),
+        );
+    };
     if span.creates_stacking_context() {
         paint_children_with_stacking(
-            tree, span_id, painter, scale, offset_x, offset_y, font_cx, layout_cx, transform,
+            tree,
+            span_id,
+            painter,
+            scale,
+            offset_x,
+            offset_y,
+            font_cx,
+            layout_cx,
+            transform,
+            Some(&mut lines),
         );
+    } else {
+        lines(painter, font_cx, layout_cx);
     }
     if let Some(group) = group {
         group.pop(painter);

@@ -8,7 +8,13 @@
 
 use super::*;
 
-/// Paint the children of `node_id`, front to back.
+/// Paint the children of `node_id`, front to back, and `own`, the lines
+/// `node_id` draws itself.
+///
+/// The lines go under the children, except those of a stacking context's
+/// negative layer: a `z-index: -1` box is over its context's background and
+/// under its text (CSS 2.1 Appendix E, #3982). `None` for a node that draws no
+/// content of its own here.
 ///
 /// A stacking-context root (and the body, which is one by fiat) paints the
 /// sequence [`stacking_paint_order`] gives it — CSS 2.1 Appendix E order, with
@@ -56,25 +62,34 @@ pub(super) fn paint_children_with_stacking(
     font_cx: &mut parley::FontContext,
     layout_cx: &mut parley::LayoutContext<Brush>,
     node_transform: Affine,
+    own: Option<OwnContent>,
 ) {
     let Some(node) = tree.get(node_id) else {
         return;
     };
+    let stacks = node_id == tree.body_id || node.creates_stacking_context();
+    // A box with nothing in its box tree has nothing to sequence. Building an
+    // empty paint order for every leaf stacking context — a positioned
+    // `z-index` badge in each row of a list — was one `stacking_paint_order`
+    // per badge per frame (#1719).
+    let childless = crate::RinchDocument::box_tree_children(&tree.nodes, node_id).is_empty();
+    let own = match own {
+        Some(own) if childless || !stacks => {
+            own(painter, font_cx, layout_cx);
+            None
+        }
+        own => own,
+    };
+    if childless {
+        return;
+    }
 
     // A transformed or filtered box is the containing block of its fixed
     // descendants: every clip open now — its own bracket, pushed by the caller
     // before this, and everything above it — stays on around them (#549).
     let _floor = clips_fixed_descendants(node).then(FixedFloor::here);
 
-    // A box with nothing in its box tree has nothing to sequence. Building an
-    // empty paint order for every leaf stacking context — a positioned
-    // `z-index` badge in each row of a list — was one `stacking_paint_order`
-    // per badge per frame (#1719).
-    if crate::RinchDocument::box_tree_children(&tree.nodes, node_id).is_empty() {
-        return;
-    }
-
-    if node_id == tree.body_id || node.creates_stacking_context() {
+    if stacks {
         paint_stacking_children(
             tree,
             node_id,
@@ -86,6 +101,7 @@ pub(super) fn paint_children_with_stacking(
             font_cx,
             layout_cx,
             node_transform,
+            own,
         );
     } else {
         paint_flow_children(
@@ -103,8 +119,13 @@ pub(super) fn paint_children_with_stacking(
     }
 }
 
+/// What a node draws itself among its children, in
+/// [`paint_children_with_stacking`]: its lines.
+pub(super) type OwnContent<'a> = text::UnderText<'a>;
+
 /// A stacking context's children: the sequence [`stacking_paint_order`]
-/// gives it, with the clip chains and deferred scrollbars between entries.
+/// gives it, with its `own` lines after the negative entries, and the clip
+/// chains and deferred scrollbars between entries.
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
 fn paint_stacking_children(
@@ -118,6 +139,7 @@ fn paint_stacking_children(
     font_cx: &mut parley::FontContext,
     layout_cx: &mut parley::LayoutContext<Brush>,
     node_transform: Affine,
+    mut own: Option<OwnContent>,
 ) {
     let order = stacking_paint_order(tree, node_id, scale, offset_x, offset_y);
     let _deferred = DeferredBarsScope::enter(&order.bars);
@@ -133,7 +155,25 @@ fn paint_stacking_children(
     // pass, where a child reaches into an earlier one (#2276).
     let split = phases::current() == Phase::All && phases::splits(tree, node);
     let mut run_painted = false;
-    for position in 0..order.len() {
+    let below_content = order.below_content();
+    // One step past the entries, for the lines of a root with nothing but
+    // negative ones.
+    for position in 0..=order.len() {
+        if position == below_content
+            && let Some(own) = own.take()
+        {
+            // Under the root's own bracket alone, as they are drawn when
+            // nothing is below them.
+            switch_clip_chain(&order, ClipSpan::EMPTY, &mut open, painter, node_transform);
+            // A backdrop's paint stops at its element, which one of the
+            // negative entries may hold.
+            if !(tree.paint_features.backdrop_filters && backdrop::stopped()) {
+                own(painter, font_cx, layout_cx);
+            }
+        }
+        if position == order.len() {
+            break;
+        }
         let index = grouped.as_ref().map_or(position, |g| g[position] as usize);
         let entry = &order[index];
         if split && entry.kind == crate::stacking::PaintKind::InFlow {

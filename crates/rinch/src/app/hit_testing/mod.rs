@@ -62,7 +62,7 @@ use extent::flow_extent;
 #[cfg(test)]
 use paint_order::phased_run_hit_with;
 #[cfg(test)]
-use targets::{inline_box_outside, visible_text_at};
+use targets::{inline_box_at, visible_text_at};
 #[cfg(test)]
 use walk::{Frame, descend};
 

@@ -159,7 +159,7 @@ pub(super) fn subtree_has_escaping_absolute(tree: &NodeTree, node_id: RawNodeId)
 const HOIST_WALK_BUDGET: u32 = 256;
 
 /// Whether a box under `node_id` paints in an **ancestor's** negative layer:
-/// positioned with a negative `z-index`, under `node_id` with no stacking
+/// at a negative `z-index` that applies to it, under `node_id` with no stacking
 /// context between (one would hold it). Such a box paints before `node_id`
 /// starts, so a change to `node_id` that reaches it is not placed by
 /// `node_id`'s start (#1865 S4). `false` when `node_id` is itself a stacking
@@ -190,8 +190,10 @@ pub(super) fn hoists_negative_z(tree: &NodeTree, node_id: RawNodeId) -> bool {
         if matches!(child.computed_style.display, DisplayValue::None) {
             continue;
         }
-        if child.box_position() != PositionValue::Static
-            && child.computed_style.z_index.is_some_and(|z| z < 0)
+        // The order's own key, so a static flex or grid item counts (#3982).
+        // The `z-index` alone answers for nearly every box.
+        if child.computed_style.z_index.is_some_and(|z| z < 0)
+            && crate::stacking::PaintOrderKey::of(child).z < 0
         {
             tree.perf.add(
                 crate::perf::Counter::SplitHoistWalkNodes,

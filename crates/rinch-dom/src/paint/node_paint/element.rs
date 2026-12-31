@@ -42,19 +42,8 @@ pub(super) fn paint_element(
     let open = open_element(
         tree, node_id, node, painter, scale, phase, b, font_cx, layout_cx,
     );
-    element_content::paint_own_text(
-        tree,
-        node_id,
-        node,
-        painter,
-        scale,
-        phase,
-        b,
-        open.visible,
-        font_cx,
-        layout_cx,
-    );
-    // Then the children, at the box's scroll offset.
+    // Then its text and its children, the children at the box's scroll offset.
+    let visible = open.visible;
     let scroll_x = node.scroll_offset.0 * scale;
     let scroll_y = node.scroll_offset.1 * scale;
     paint_children_with_stacking(
@@ -67,6 +56,11 @@ pub(super) fn paint_element(
         font_cx,
         layout_cx,
         b.node_transform,
+        Some(&mut |painter, font_cx, layout_cx| {
+            element_content::paint_own_text(
+                tree, node_id, node, painter, scale, phase, b, visible, font_cx, layout_cx,
+            )
+        }),
     );
     element_content::close_element(tree, node_id, node, painter, scale, phase, b, open);
 }

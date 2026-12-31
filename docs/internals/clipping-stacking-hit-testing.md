@@ -601,6 +601,23 @@ sorts at `Node::stack_level`: a `z-index` counts on a positioned box and on a
 flex or grid item, not on a box that is a stacking context for its `opacity` or
 `transform` alone.
 
+**A stacking context's own lines go right over its negative layer** (#3982).
+`PaintOrder::below_content` counts the entries with a negative `z-index`, which
+come first; what the root draws itself on its lines (an IFC root's text, inline
+backgrounds and atomic inlines, or the lines of an inline element that is a
+layer) is drawn after those and before the rest, as in Chrome 159. It used to
+be drawn before the whole sequence, so a `z-index: -1` box covered the text of
+its context. Three readers take the place from that one count:
+- **Paint:** `paint_children_with_stacking` takes the node's own content as a
+  callback (`OwnContent`) and calls it there; a node that is no stacking
+  context, or has no children, draws it first. `grouped_by_clip` keeps the
+  negative entries first, since the lines are drawn under no entry's chain.
+- **Hit testing:** `own_lines_hit`, tried in `probe_sequence` between the two.
+  A point on the text answers the root; between and past the lines the negative
+  box is hit, and the root's own box after it. A negative entry inside a
+  relative split inline is not lifted over its siblings with the others.
+- **The raw input map:** `surface_map`'s `own_lines`.
+
 **Hit testing prunes and caches** (update-path audit F2.1). A pointer move used
 to run two full hit tests, each O(document): every stacking root rebuilt its
 `PaintOrder`, and a non-clipping box probed all its children because they may
@@ -641,8 +658,10 @@ after every batch, so an unconditional tick invalidation made every real move
 cold, and a colour animation (a `Loader`) must not either. The transform
 **value** is deliberately not keyed — a transformed box is a stacking context,
 so no flow extent or cached sequence offset holds it, and `descend` reads it
-live — which keeps a `Drawer`/`Popover` slide warm. Only opacity, transform,
-padding and border widths are animatable, so only those key fields have tick
+live — which keeps a `Drawer`/`Popover` slide warm. `filter` and `mask-image`
+make a stacking context too and are not keyed: no tick writes them (#3982; the
+type's doc says what animating one would need). Only opacity, transform,
+visibility, padding and border widths are animatable, so only those key fields have tick
 fixtures (`prune_tests::a_*_tick_*`, each killing the mutant that drops its
 field). **A write straight into `tree.nodes[..]` that changes
 `layout`, `scroll_offset` or `computed_style` without going through one of
@@ -736,7 +755,7 @@ area and line box grown by the largest inline padding and border above and
 below, as wide as the line's reach, moved by any relative inline element;
 `None` without an inline element that has a box, so a paragraph of bare text
 keeps its extent), and `hit_test_node` takes a point outside the root's box
-when `inline_box_outside` finds an inline element there that takes pointer
+when `inline_box_at` finds an inline element there that takes pointer
 events (not for a root that clips, or a hidden one). The press asks
 `event_target_at` once: `RinchApp::shared_event_target` memoises it with the
 hit (`HitMemo::target`), and the click-focus, click-claim and draggable walks

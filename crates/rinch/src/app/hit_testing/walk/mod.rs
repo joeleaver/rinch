@@ -15,7 +15,7 @@ mod sequence;
 
 use super::extent::stacking_context_misses;
 use super::probe::{PlainHit, Probe, bar_under};
-use super::targets::{hides_own_hit, inline_box_outside, shows_below, visible_text_at};
+use super::targets::{hides_own_hit, inline_box_at, shows_below, visible_text_at};
 
 /// Simple hit testing: find the deepest node whose layout rect contains (x, y).
 /// Respects CSS stacking contexts so that elements with higher z-index
@@ -406,7 +406,7 @@ fn own_hit<P: Probe>(
         && !hidden
         && !clip_x
         && !clip_y
-        && inline_box_outside(tree, node, x - nx, y - ny);
+        && inline_box_at(tree, node, x - nx, y - ny);
     // Text on a line that overflows the root's box (#2956): Chrome 158 hits
     // the line's text, as it draws it, wherever the line is. Not where the
     // root clips, per axis as paint does: `check_children` is the region its

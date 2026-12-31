@@ -13,6 +13,8 @@
 //! CSS 2.1 Appendix E order, back to front:
 //!
 //! 1. **Negative-`z-index` stacking contexts**, ascending `z`, then tree order.
+//!    What the root draws on its own lines comes right after these
+//!    ([`PaintOrder::below_content`]).
 //! 2. **In-flow, non-positioned, non-stacking-context children**, in tree order:
 //!    the root's in-flow run. Paint walks it in Appendix E's own phases (block
 //!    backgrounds, floats, line content) where one child reaches into an
@@ -405,6 +407,20 @@ impl PaintOrder {
     /// The clip chain a [`ClipSpan`] names, outermost first.
     pub fn clips_for_span(&self, span: ClipSpan) -> &[ClipRect] {
         &self.clips[span.start as usize..span.end as usize]
+    }
+
+    /// How many entries, from the first, are below the root's own content:
+    /// its negative layer (CSS 2.1 Appendix E, step 3). The root's own lines
+    /// (step 7) come right after these and before everything else, whether
+    /// the root is a box with inline content or an inline element that is a
+    /// stacking context (#3982). Paint, hit testing and the surface map all
+    /// place the lines by this.
+    pub fn below_content(&self) -> usize {
+        // Nearly every sequence has none.
+        if self.entries.first().is_none_or(|e| e.z_index >= 0) {
+            return 0;
+        }
+        self.entries.partition_point(|e| e.z_index < 0)
     }
 }
 

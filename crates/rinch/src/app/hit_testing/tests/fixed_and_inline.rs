@@ -240,3 +240,58 @@ fn an_absolute_inside_an_inline_is_tapped_where_it_paints() {
         "a point outside the box does not tap it, got {off:?}"
     );
 }
+
+/// A press on the text of a stacking context is the text's, not that of a
+/// `z-index: -1` box in it, which is drawn under the text (#3982); beside
+/// the text it is the box's. Chrome 159's `elementFromPoint` answers so for
+/// a block and for an inline element.
+#[test]
+fn a_negative_box_is_hit_under_the_text_of_its_stacking_context() {
+    let block = "<p id=r style='margin: 0; position: relative; z-index: 0'>\
+                 <i style='padding: 5px 20px'>in</i>words\
+                 <b id=n style='position: absolute; z-index: -1; left: 0; top: 0; \
+                 width: 200px; height: 70px'></b></p>";
+    let inline = "<p id=r style='margin: 0'><span style='position: relative; z-index: 0'>\
+                  <b id=n style='display: inline-block; vertical-align: top; \
+                  position: relative; z-index: -1; left: 50px; width: 100px; height: 30px'>\
+                  </b>words words</span></p>";
+    for (page, text, beside) in [
+        (block, [5.0, 20.0, 60.0], [(190.0, 15.0), (20.0, 50.0)]),
+        (inline, [105.0, 120.0, 140.0], [(60.0, 1.0), (95.0, 1.0)]),
+    ] {
+        let mut doc = RinchDocument::new();
+        let body = doc.body();
+        doc.set_attribute(body, "style", "margin: 0; font: 20px/30px sans-serif");
+        doc.set_inner_html(body, page);
+        doc.resolve_layout(400.0, 300.0);
+        let [r, n] = ["#r", "#n"].map(|s| doc.query_selector(s).unwrap().0);
+        for x in text {
+            assert_eq!(hit_test(&doc.tree, x, 15.0), Some(r), "text at {x}: {page}");
+        }
+        for (x, y) in beside {
+            assert_eq!(hit_test(&doc.tree, x, y), Some(n), "({x}, {y}): {page}");
+        }
+    }
+}
+
+/// Nor is a `z-index: -1` box over a later sibling when it stands in a
+/// relatively positioned inline element that holds a block, whose other
+/// boxes are.
+#[test]
+fn a_negative_box_in_a_relative_split_inline_is_under_what_follows() {
+    let mut doc = RinchDocument::new();
+    let body = doc.body();
+    doc.set_attribute(body, "style", "margin: 0; font: 20px/30px sans-serif");
+    doc.set_inner_html(
+        body,
+        "<div><span style='position: relative'>a<div>block</div>\
+         <b id=n style='position: absolute; z-index: -1; left: 0; top: 0; width: 200px; \
+         height: 200px'></b></span></div>\
+         <div id=after style='height: 40px'></div>",
+    );
+    doc.resolve_layout(400.0, 300.0);
+    let [after, n] = ["#after", "#n"].map(|s| doc.query_selector(s).unwrap().0);
+    let top = rinch_dom::paint::painted_border_box(&doc.tree, after, 1.0).y0 as f32;
+    assert_eq!(hit_test(&doc.tree, 150.0, top + 20.0), Some(after));
+    assert_eq!(hit_test(&doc.tree, 150.0, top + 60.0), Some(n));
+}

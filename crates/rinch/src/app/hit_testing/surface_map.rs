@@ -298,10 +298,14 @@ impl Walk<'_> {
             .then(|| order.iter().rposition(|e| e.kind == PaintKind::InFlow))
             .flatten();
         let mut bars = order.bars.iter().peekable();
+        let below_content = order.below_content();
         for lifted in [false, true] {
             for (index, entry) in order.iter().enumerate() {
+                if index == below_content && index > 0 && !lifted {
+                    self.own_lines(node, cx, cy, below);
+                }
                 if let Some(child) = tree.get_live(entry.node_id)
-                    && in_relative_split_inline(tree, child) == lifted
+                    && (index >= below_content && in_relative_split_inline(tree, child)) == lifted
                 {
                     self.entry(node_id, &order, entry, child, at, below);
                 }
@@ -317,8 +321,42 @@ impl Walk<'_> {
                     self.deferred_bar(&order, bar, below);
                 }
             }
+            if below_content == order.len() && !lifted {
+                self.own_lines(node, cx, cy, below);
+            }
         }
         self.deferred.truncate(depth);
+    }
+
+    /// The lines stacking root `node` draws itself, listed again over its
+    /// negative entries (#3982). `(cx, cy)` is its scrolled origin.
+    #[inline(never)]
+    fn own_lines(&mut self, node: &rinch_dom::Node, cx: f64, cy: f64, at: At) {
+        if rinch_dom::paint::paints_in_own_entry(node) {
+            self.span_text(node, cx, cy, at);
+        } else if node.text_layout.is_some()
+            && node.computed_style.pointer_events
+                != rinch_dom::computed_style::PointerEventsValue::None
+        {
+            let surface = self.surface_of(node.id);
+            let (sx, sy) = node.scroll_offset;
+            self.lines(node, surface, cx + sx, cy + sy, at);
+        }
+    }
+
+    /// The text of `span`, an inline element that paints in its own entry,
+    /// placed from its IFC root's scrolled origin `(ox, oy)`.
+    fn span_text(&mut self, span: &rinch_dom::Node, ox: f64, oy: f64, at: At) {
+        if !takes_pointer(span) || hides_own_hit(self.tree, span) {
+            return;
+        }
+        let surface = self.surface_of(span.id);
+        let rects =
+            rinch_dom::text_query::layered_span_rects(self.tree, span, ox as f32, oy as f32);
+        for (x, y, w, h) in rects.into_iter().flatten() {
+            let (x, y) = (x as f64, y as f64);
+            self.shape(Rect::new(x, y, x + w as f64, y + h as f64), surface, at);
+        }
     }
 
     /// One entry of a sequence, under the clips it is under.
@@ -363,19 +401,7 @@ impl Walk<'_> {
     #[inline(never)]
     fn own_entry(&mut self, entry: &PaintEntry, child: &rinch_dom::Node, at: At) {
         let tree = self.tree;
-        if takes_pointer(child) && !hides_own_hit(tree, child) {
-            let surface = self.surface_of(entry.node_id);
-            let rects = rinch_dom::text_query::layered_span_rects(
-                tree,
-                child,
-                entry.offset_x as f32,
-                entry.offset_y as f32,
-            );
-            for (x, y, w, h) in rects.into_iter().flatten() {
-                let (x, y) = (x as f64, y as f64);
-                self.shape(Rect::new(x, y, x + w as f64, y + h as f64), surface, at);
-            }
-        }
+        self.span_text(child, entry.offset_x, entry.offset_y, at);
         if child.creates_stacking_context() {
             let at = if rinch_dom::paint::contains_fixed_descendants(child) {
                 At {

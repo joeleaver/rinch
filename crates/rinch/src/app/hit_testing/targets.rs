@@ -76,11 +76,11 @@ pub(super) fn takes_pointer(node: &rinch_dom::Node) -> bool {
 }
 
 /// Whether the point `(lx, ly)`, relative to IFC root `node`'s border-box
-/// origin and outside its box, is in the padding or border of one of its
+/// origin, is in the padding or border of one of its
 /// inline elements that takes pointer events (#2647). Chrome 157 hits such
 /// an element there: a padded span on a line near its block's edge reaches
 /// past the block. Not a box that clips: its overflow is not drawn.
-pub(super) fn inline_box_outside(
+pub(super) fn inline_box_at(
     tree: &rinch_dom::NodeTree,
     node: &rinch_dom::Node,
     lx: f32,

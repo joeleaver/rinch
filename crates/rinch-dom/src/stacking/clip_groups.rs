@@ -72,6 +72,10 @@ impl PaintOrder {
     /// in the group it joins. Grouping can only remove clip switches: an entry
     /// leaves the neighbours it had for one under its own chain.
     ///
+    /// The negative entries stay the first ones ([`Self::below_content`]): the
+    /// root's own lines are drawn between them and the rest, outside every
+    /// chain.
+    ///
     /// The entries up to each [`DeferredBars::after`] keep their place ahead
     /// of it, so that a bar is drawn at the position `after` names, with
     /// exactly the entries before it that it always had. A bar is drawn outside
@@ -100,12 +104,16 @@ impl PaintOrder {
         let mut next = vec![u32::MAX; self.entries.len()];
         // The first group the next entry may join.
         let mut segment = 0;
+        let below_content = self.below_content();
         let mut bars = self.bars.iter().map(|b| b.after).peekable();
         let mut last_chain = (
             ClipSpan::EMPTY,
             self.clip_pixels(ClipSpan::EMPTY, to_device),
         );
         for (i, entry) in self.entries.iter().enumerate() {
+            if i == below_content {
+                segment = groups.len();
+            }
             if entry.clips != last_chain.0 {
                 last_chain = (entry.clips, self.clip_pixels(entry.clips, to_device));
             }
