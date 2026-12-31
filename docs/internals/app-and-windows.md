@@ -3887,7 +3887,9 @@ write that re-wraps an editor leaves no overlay measured against the layout
 before it. So a placement written
 from a measurement (a dropdown kept inside the viewport, the #529 spacer) is
 never painted at its old geometry. The cost is a layout per pass, only in a
-frame where a subscriber wrote. Pins:
+frame where a subscriber wrote. `mount_component`'s own layout is published
+the same way when anything is registered (#4009): it leaves nothing dirty, so
+in an idle app no later frame would. Pins:
 `rinch/src/app/tests/dropdown_viewport_1764_tests.rs`,
 `app/tests/inline_menu_spacer_529_tests.rs`.
 

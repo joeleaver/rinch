@@ -208,6 +208,15 @@ impl RinchApp {
         // The initial layout can clamp a scroll offset a component set during
         // construction (via set_scroll_top) — drain + notify (#144).
         self.dispatch_scroll_clamp_events();
+
+        // The layout above left nothing dirty, so a frame with nothing else to
+        // do lays out nothing and would publish no bounds: a reader of a
+        // `bounds_signal` would keep the zero rect until something changed
+        // (#4009). Published here, and what the readers write is laid out.
+        if !rinch_core::reactive::registered_bounds_nodes(self.doc_key()).is_empty() {
+            self.refresh_bounds_signals();
+            self.settle_bounds_writes(viewport_width, viewport_height);
+        }
     }
 
     /// This app's document identity (see `DomTree::doc_key`), or 0 before

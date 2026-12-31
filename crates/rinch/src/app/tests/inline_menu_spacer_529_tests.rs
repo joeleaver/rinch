@@ -416,20 +416,16 @@ fn a_spacer_past_the_rows_end_is_zero_not_negative() {
     );
 }
 
-/// The first painted frame already reserves the row: the row has no box when
-/// that frame is first laid out, so the spacer starts at the shell's
-/// estimate, and the spacer's write from the row's measured box is laid out
-/// again in the same frame (`RinchApp::settle_bounds_writes`, #1764). It took
-/// one more frame, painted with the estimate, until then. Sampled with an
-/// estimate (173) that is neither zero nor near the row.
+/// The first painted frame already reserves the row: the row has no box
+/// while the component builds, so the spacer starts at the shell's estimate,
+/// and the mount's own layout replaces it with the row's measured box
+/// (`RinchApp::settle_bounds_writes`, #1764, #4009). It took one more frame,
+/// painted with the estimate, until then. Sampled with an estimate (173) that
+/// is neither zero nor near the row.
 #[test]
 fn the_first_frame_reserves_the_row_not_the_estimate() {
     let mut app = build(&["Файл", "Правка"], "Rinch Zoo", 173, 0);
-    assert!(
-        inline_style(&app, SPACER).contains("width: 173px"),
-        "before any layout the spacer carries the estimate: `{}`",
-        inline_style(&app, SPACER)
-    );
+    assert_spacer_reserves_the_row(&app);
     perf_expect::paint(&mut app);
     let row = painted(&app, ROW).2;
     assert!(

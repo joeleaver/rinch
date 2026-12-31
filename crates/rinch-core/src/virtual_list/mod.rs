@@ -55,8 +55,20 @@
 //! that is cheap to clone (`u64`, an id), since a `String` key is a fresh
 //! allocation per visible row per pass. `tests/virtual_list_allocs_3309.rs`
 //! pins it.
+//!
+//! # The rows follow the container's height (issue #4009)
+//!
+//! The container's `bounds_signal()`, refreshed after each layout on desktop
+//! and by the page's observers in the browser, re-measures which rows are in
+//! view. The windowing effect reads only that row range, so a resize or a
+//! scroll that brings no row into view, or takes none out, runs no pass and
+//! does not read the items. Rows never change the container's height (the
+//! window is absolutely positioned; the spacer, sized from the item count,
+//! makes the scroll height), so a pass cannot set off another. While the
+//! container has no height (`display: none`) the list keeps the rows it has.
 
 mod pass;
+mod view;
 
 use std::cell::RefCell;
 use std::hash::Hash;
@@ -105,9 +117,11 @@ impl<T: 'static> ListItems<T> for Signal<Vec<T>> {
 
 /// Render a virtualized list that only creates DOM nodes for visible items.
 ///
-/// Returns a `NodeHandle` for the scroll container. The caller should set a
-/// fixed height on the container (or its parent) so the list knows how many
-/// items to render.
+/// Returns a `NodeHandle` for the scroll container, which fills its parent's
+/// height: give the parent one (fixed, flexed, a percentage), or the list is as
+/// tall as all its items and whatever is around it scrolls. The rows in view
+/// are rendered whatever the height is and whenever it changes; the caller has
+/// nothing to do (issue #4009). A hidden list keeps the rows it had.
 ///
 /// # Arguments
 ///
@@ -163,14 +177,23 @@ where
     );
     container.append_child(&window);
 
-    // Signal for scroll position — updated by the scroll handler
-    let scroll_top = Signal::new(0.0_f64);
+    // The rows to show, not yet held to the number of items. Written by a
+    // scroll and by a change of the container's box.
+    let rows = Signal::new(view::UNMEASURED);
+    let follow = {
+        let container = container.clone();
+        move |scroll_top: f64| {
+            if let Some(seen) = view::rows_in_view(&container, scroll_top, item_height, overscan) {
+                rows.set_if_changed(seen);
+            }
+        }
+    };
 
     // Register scroll handler on the container
-    let scroll_signal = scroll_top;
+    let on_scroll = follow.clone();
     let handler_id = scope.register_scroll_handler(move |ev: crate::events::ScrollEvent| {
         // Vertical windowing only: the row range is a function of `scroll_top`.
-        scroll_signal.set(ev.scroll_top);
+        on_scroll(ev.scroll_top);
     });
     container.set_attribute("data-onscroll", &handler_id.0.to_string());
 
@@ -180,23 +203,16 @@ where
     let nodes = Nodes {
         doc: scope.doc_weak(),
         creator_scope: scope.id(),
-        container: container.clone(),
         spacer,
         window,
         item_height,
-        overscan,
     };
     let state: RefCell<Windowing<KV, T>> = RefCell::new(Windowing::new());
 
     let effect = Effect::new(move || {
-        // Read both scroll position and items — tracks both signals
-        let scroll_top = scroll_top.get();
-        let viewport_h = nodes.container.client_height();
-        let pending = items.with_items(|all| {
-            state
-                .borrow_mut()
-                .plan(&nodes, all, scroll_top, viewport_h, &key)
-        });
+        // Read both the row range and the items — tracks both signals
+        let rows = rows.get();
+        let pending = items.with_items(|all| state.borrow_mut().plan(all, rows, &key));
         // The plan holds no borrow of the items: the rows are rendered, and
         // the departing ones released, with nothing of the list's borrowed
         // but its own state, as before.
@@ -205,6 +221,18 @@ where
     });
 
     scope.create_effect_from(effect);
+
+    // The container's box changed (its first layout, a resize, shown again),
+    // or the window did: measure again. The offset is read from the container,
+    // because a browser may drop it, with no scroll event, while it is hidden.
+    let bounds = container.bounds_signal();
+    let window_size = container.viewport_signal();
+    let measured = container.clone();
+    scope.create_effect_from(Effect::new(move || {
+        bounds.get();
+        window_size.get();
+        follow(measured.scroll_top());
+    }));
 
     container
 }
