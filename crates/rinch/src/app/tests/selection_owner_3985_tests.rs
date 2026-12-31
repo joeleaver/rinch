@@ -349,11 +349,15 @@ fn the_selection_and_the_keyboard_go_together_as_in_chrome() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 
     // Typing goes on where the editor's caret was, and replaces nothing.
-    let mut p = page();
-    for step in [Double("edited"), Drag("island"), Type("x")] {
-        p.run(step);
+    // After Ctrl+A that caret is behind the embed, in no text.
+    for selected in [&[Double("edited")][..], &[Focus("editor"), CtrlA]] {
+        let mut p = page();
+        for &step in selected.iter().chain(&[Drag("island"), Type("x")]) {
+            p.run(step);
+        }
+        let doc = p.editor.doc();
+        assert_eq!(doc.child(0).child(0).text(), Some("editedx"));
     }
-    assert_eq!(p.editor.doc().child(0).child(0).text(), Some("editedx"));
 
     // The node whose view draws the text stays selected with it.
     let mut p = page();

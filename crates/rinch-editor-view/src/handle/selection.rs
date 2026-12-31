@@ -102,11 +102,10 @@ impl EditorHandle {
                 return None;
             }
             let head = selection.head();
-            let caret = match selection {
-                Selection::Text(_) => Selection::cursor(head),
-                _ => Selection::near_text(&state.doc, head, -1)
-                    .unwrap_or_else(|| Selection::cursor(head)),
-            };
+            // Also for a text selection: Ctrl+A in a document ending in an
+            // embed has its head after that embed, in no text.
+            let caret = Selection::near_text(&state.doc, head, -1)
+                .unwrap_or_else(|| Selection::cursor(head));
             let mut tr = state.tr();
             tr.set_selection(caret);
             Some(tr)
