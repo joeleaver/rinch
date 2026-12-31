@@ -643,7 +643,13 @@ line when a piece that cannot break is wider, the max-content width when
 nothing wrapped. It answered the widest line (the issue's example 390x40,
 Chrome 394x40). A word `overflow-wrap: break-word` broke at the room is a
 piece that cannot break there (#2363): its breaks are not in the min-content
-width, so the box takes the whole word (`node::unbroken_min_content`). The same answer sizes a float, a `fit-content` box and a flex
+width, so the box takes the whole word (`node::unbroken_min_content`). An empty
+padded element that hangs past its line's end (#3983) does not make its
+line one piece, so `InlineLayout::measured_width` leaves out what
+hangs past the room, down to the min-content width, which counts the element
+with the word before it and the space between, which Chrome drops (a few px
+more than Chrome in a room narrower than that) (`RinchDocument::edges_hang_width`;
+`one two <i></i>three four` was 116 wide in 90px, Chrome 159's 90). The same answer sizes a float, a `fit-content` box and a flex
 or grid item aligned to its start (`fit_content_wrapped_2330_tests.rs`), and
 it is the room less the box's horizontal margins once: Taffy's leaf algorithm
 took them out of a room its parent had already taken them out of (#2361: a
