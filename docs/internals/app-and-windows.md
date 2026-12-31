@@ -3894,7 +3894,7 @@ in an idle app no later frame would. Those passes apply no
 request made while mounting waits in the queue for the first frame, by when the
 window may have another size than it asked for. The size at mount is a guess, so
 a reader must not act on it once and for all: the graph canvas's `fit_on_mount`
-follows the size until the view or the graph is touched. Pins:
+follows the size until the canvas is pressed or the view or the graph changes. Pins:
 `rinch/src/app/tests/dropdown_viewport_1764_tests.rs`,
 `app/tests/inline_menu_spacer_529_tests.rs`.
 

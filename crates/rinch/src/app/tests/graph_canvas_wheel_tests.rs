@@ -505,7 +505,15 @@ fn filling(size: (u32, u32)) -> (RinchApp, View) {
         graph_canvas(
             scope,
             &view,
-            |scope: &mut RenderScope, _| el(scope, "width: 80px; height: 40px"),
+            move |scope: &mut RenderScope, id| {
+                let body = el(scope, "width: 80px; height: 40px");
+                if view.with_state(|s| s.graph().node(id).unwrap().data) == "b" {
+                    // Takes its own presses: the canvas's handlers get none.
+                    let own = scope.register_handler(|| {});
+                    body.set_attribute("data-rid", &own.0.to_string());
+                }
+                body
+            },
             CanvasOptions {
                 style: "width: 100vw; height: 100vh".into(),
                 fit_on_mount: true,
@@ -520,8 +528,8 @@ fn filling(size: (u32, u32)) -> (RinchApp, View) {
 }
 
 /// `fit_on_mount` follows the canvas's size, after the first frame too (a
-/// window gets its real size late), until the view or the graph is touched
-/// (#4011).
+/// window gets its real size late), until the canvas is pressed or the view or
+/// the graph is touched (#4011).
 #[test]
 fn fit_on_mount_follows_the_canvas_until_something_is_touched() {
     let at = |view: View| rinch_core::untracked(|| view.viewport());
@@ -553,6 +561,36 @@ fn fit_on_mount_follows_the_canvas_until_something_is_touched() {
         app.resolve_and_repaint(800.0, 600.0);
         resize(&mut app, (400, 300));
         assert_eq!(at(view), touched, "a touched view stays");
+    }
+
+    // Any press is a touch, from the press on: what it opens may resize the
+    // canvas with the button still held.
+    let presses = [
+        ("a node", (10.0, 10.0), MouseButton::Left),
+        (
+            "a body with its own handler",
+            (2010.0, 1510.0),
+            MouseButton::Left,
+        ),
+        ("the background", (1000.0, 200.0), MouseButton::Right),
+    ];
+    for (on, (x, y), button) in presses {
+        let (mut app, view) = filling((800, 600));
+        let pressed = at(view);
+        let p = pressed.to_canvas(Point::new(x, y));
+        app.handle_event(
+            PlatformEvent::MouseDown {
+                x: p.x,
+                y: p.y,
+                button,
+            },
+            (800, 600),
+            1.0,
+        );
+        let selected = rinch_core::untracked(|| view.selection()).nodes.len();
+        assert_eq!(selected, usize::from(on == "a node"), "pressed {on}");
+        resize(&mut app, (560, 600));
+        assert_eq!(at(view), pressed, "pressed {on}");
     }
 
     // The nodes' own sizes are in the mount's fit.

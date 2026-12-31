@@ -59,11 +59,9 @@ pub(super) fn build_node<N: Clone, P: Clone, E: Clone>(
                 slot.size.set_if_changed(painted);
                 return;
             }
-            // The canvas may have fitted since this box was laid out, so `z`
-            // need not be the zoom it was painted at: ask for the size without
-            // the zoom. The next measurement is at the new zoom.
             let laid_out = f.layout_size().map(|(w, h)| Size::new(w, h));
-            slot.size.set_if_changed(laid_out.unwrap_or(painted));
+            slot.size
+                .set_if_changed(v.first_node_size(painted, laid_out));
             v.node_measured(id);
         });
     }
@@ -112,7 +110,6 @@ pub(super) fn node_press<N: Clone, P: Clone, E: Clone>(view: &GraphView<N, P, E>
                 return;
             }
             moved.set(true);
-            v.graph_touched();
             let zoom = untracked(|| v.viewport().zoom);
             let snap = v.i().config.borrow().snap;
             let (dx, dy) = ((x - sx) / zoom, (y - sy) / zoom);

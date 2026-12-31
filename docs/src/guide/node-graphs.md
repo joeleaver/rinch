@@ -98,9 +98,12 @@ fn editor() -> NodeHandle {
 ```
 
 `fit_on_mount` fits the graph when the canvas gets a size, and again whenever the
-canvas is resized, so a graph nobody has touched stays in view. The first pan or
-zoom, `set_viewport`, `fit_view` or change of the graph ends that, and nothing
-moves the view by itself any more. (A graph loaded before the canvas has a size
+canvas is resized, so a graph nobody has touched stays in view. The first press
+on the canvas (on a node, a port, a wire, the background or a control, with any
+pointer and button), pan or zoom, `set_viewport`, `fit_view` or change of the
+graph ends that, and nothing moves the view by itself any more: a panel that
+opens when a node is pressed does not move the node away from the pointer.
+Selecting from code does not end it. (A graph loaded before the canvas has a size
 is part of the first fit.)
 
 `GraphView` is `Copy`, like `Signal`: closures capture it without cloning. It

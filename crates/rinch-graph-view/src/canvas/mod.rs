@@ -34,6 +34,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use rinch_core::dom::{NodeHandle, RenderScope};
+use rinch_core::events::push_inside_press_handler;
 use rinch_core::{
     Drag, KeyEventData, WheelEvent, for_each_dom_typed, get_click_context, untracked,
 };
@@ -62,9 +63,12 @@ pub struct CanvasOptions {
     pub on_connect_to_empty: Option<ConnectToEmpty>,
     /// Fit the view to the graph when the canvas gets a size, and again
     /// whenever the canvas is resized, until the view or the graph is first
-    /// touched: a pan, a zoom, [`set_viewport`](GraphView::set_viewport),
+    /// touched: any press on the canvas (on a node, a port, a wire, the
+    /// background or a control; any pointer, any button), a pan, a zoom,
+    /// [`set_viewport`](GraphView::set_viewport),
     /// [`fit_view`](GraphView::fit_view), or any change of the graph. From
-    /// then on nothing moves the view by itself.
+    /// then on nothing moves the view by itself. Selecting from code is not a
+    /// touch.
     pub fit_on_mount: bool,
 }
 
@@ -108,6 +112,14 @@ where
             let b = root_bounds.get();
             v.canvas_resized(Size::new(b.width, b.height));
         });
+    }
+
+    if options.fit_on_mount {
+        // Told before the press is delivered, wherever in the canvas it lands
+        // and whatever takes it there.
+        let v = *view;
+        let press = push_inside_press_handler(&root, move || v.canvas_pressed());
+        scope.on_cleanup(move || drop(press));
     }
 
     // Grid: a dot pattern that follows the pan and zoom.
