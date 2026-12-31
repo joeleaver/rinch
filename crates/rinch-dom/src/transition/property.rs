@@ -401,6 +401,13 @@ impl TransitionProperty {
         )
     }
 
+    /// Whether a running value of this goes through the cascade to the
+    /// elements that inherit it (`style_resolution::animated_cascade`).
+    /// `visibility` inherits too, by a hand-down of its own.
+    pub(crate) fn inherits_by_cascade(&self) -> bool {
+        matches!(self, Self::Color | Self::FontSize) || self.is_svg()
+    }
+
     /// Whether this is one of SVG's geometry properties (#3308), which live
     /// in `ComputedStyle::svg_geometry` and reach only SVG elements. They do
     /// not inherit. A `<rect>`'s `width` and `height` are not among them:

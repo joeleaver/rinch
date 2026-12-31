@@ -6,14 +6,19 @@ use selectors::Element as _;
 use servo_arc::Arc as ServoArc;
 use style::LocalName;
 use style::computed_value_flags::ComputedValueFlags;
-use style::properties::ComputedValues;
+use style::context::CascadeInputs;
+use style::properties::{AnimationDeclarations, ComputedValues, FirstLineReparenting};
+use style::rule_cache::RuleCacheConditions;
 use style::rule_tree::StrongRuleNode;
+use style::shared_lock::StylesheetGuards;
+use style::stylist::Stylist;
 
-use super::animated_cascade::{BaseStyle, BeforeChange};
+use super::animated_cascade::{BaseStyle, BeforeChange, CascadeSamples};
 use super::cascade_sharing::{CascadeKey, shareable};
 
 use crate::RinchDocument;
 use crate::node::RawNodeId;
+use crate::transition::{AnimatableValue, TransitionProperty};
 
 impl RinchDocument {
     /// Cascade `node_id` against `parent_style` (and `layout_parent_style`,
@@ -33,10 +38,6 @@ impl RinchDocument {
             SelectorCaches, VisitedHandlingMode,
         };
         use style::applicable_declarations::ApplicableDeclarationList;
-        use style::context::CascadeInputs;
-        use style::properties::FirstLineReparenting;
-        use style::rule_cache::RuleCacheConditions;
-        use style::shared_lock::StylesheetGuards;
         use style::stylist::RuleInclusion;
 
         use crate::stylo_impl::RinchNode;
@@ -116,8 +117,7 @@ impl RinchDocument {
         self.tree.nodes[node_id].content_reads_attrs.set(false);
 
         // Cascade to compute final styles
-        let parent_style_ref = parent_style.as_deref();
-        let layout_parent_style_ref = layout_parent_style.as_deref();
+        let parents = (parent_style.as_deref(), layout_parent_style.as_deref());
 
         // An element whose cascade inputs equal an earlier element's takes
         // that element's style, and the cascade is not run
@@ -134,40 +134,16 @@ impl RinchDocument {
         let computed = match key.as_ref().and_then(|k| self.tree.cascade_sharing.get(k)) {
             Some(shared) => shared,
             None => {
-                // A cascade that resolved `ex`/`ch`/`cap`/`ic` against a font
-                // this document had not measured yet got Stylo's fallbacks:
-                // measure it and cascade again, which now hits (#2422,
-                // `crate::font_metrics`).
-                let computed = loop {
-                    let mut rule_cache_conditions = RuleCacheConditions::default();
-                    let computed = self.stylist.cascade_style_and_visited(
-                        Some(rinch_node),
-                        None, // pseudo
-                        &CascadeInputs {
-                            rules: Some(rule_node.clone()),
-                            visited_rules: None,
-                            flags: cascade_input_flags,
-                            // Not `STARTING_STYLE`: `@starting-style` rules stay out,
-                            // as `IncludeStartingStyle::No` kept them before.
-                            included_cascade_flags: style::rule_tree::RuleCascadeFlags::empty(),
-                        },
-                        &guards,
-                        parent_style_ref,        // parent_style
-                        layout_parent_style_ref, // layout_parent_style
-                        FirstLineReparenting::No,
-                        &Default::default(), // try_tactic (PositionTryFallbacksTryTactic)
-                        None,                // rule_cache
-                        &mut rule_cache_conditions,
-                        &mut Default::default(), // tree_counting_caches
-                    );
-                    if !self
-                        .device_params
-                        .font_metrics
-                        .resolve_pending(&mut self.font_cx)
-                    {
-                        break computed;
-                    }
-                };
+                let computed = cascade_rules(
+                    &self.stylist,
+                    &self.device_params,
+                    &mut self.font_cx,
+                    rinch_node,
+                    rule_node.clone(),
+                    cascade_input_flags,
+                    &guards,
+                    parents,
+                );
                 if let Some(key) = key
                     && shareable(
                         &computed,
@@ -202,54 +178,18 @@ impl RinchDocument {
         let (computed, base_style) = match samples {
             None => (computed, None),
             Some((samples, sampled_at_ms)) => {
-                use style::rule_tree::{CascadeLevel, CascadeOrigin};
-                use style::stylesheets::layer_rule::LayerOrder;
-                let decls = self.sample_blocks(&samples);
-                let mut animated_rules = rule_node.clone();
-                let mut important_rules_changed = false;
-                for (origin, block) in [
-                    (CascadeOrigin::Transitions, &decls.transitions),
-                    (CascadeOrigin::Animations, &decls.animations),
-                ] {
-                    if let Some(n) = self.stylist.rule_tree().update_rule_at_level(
-                        CascadeLevel::new(origin),
-                        LayerOrder::root(),
-                        block.as_ref().map(|b| b.borrow_arc()),
-                        &animated_rules,
-                        &guards,
-                        &mut important_rules_changed,
-                    ) {
-                        animated_rules = n;
-                    }
-                }
-                let animated = loop {
-                    let mut rule_cache_conditions = RuleCacheConditions::default();
-                    let animated = self.stylist.cascade_style_and_visited(
-                        Some(rinch_node),
-                        None,
-                        &CascadeInputs {
-                            rules: Some(animated_rules.clone()),
-                            visited_rules: None,
-                            flags: cascade_input_flags,
-                            included_cascade_flags: style::rule_tree::RuleCascadeFlags::empty(),
-                        },
-                        &guards,
-                        parent_style_ref,
-                        layout_parent_style_ref,
-                        FirstLineReparenting::No,
-                        &Default::default(),
-                        None,
-                        &mut rule_cache_conditions,
-                        &mut Default::default(),
-                    );
-                    if !self
-                        .device_params
-                        .font_metrics
-                        .resolve_pending(&mut self.font_cx)
-                    {
-                        break animated;
-                    }
-                };
+                let with_samples =
+                    self.rules_with(&rule_node, &self.sample_blocks(&samples), &guards);
+                let animated = cascade_rules(
+                    &self.stylist,
+                    &self.device_params,
+                    &mut self.font_cx,
+                    rinch_node,
+                    with_samples,
+                    cascade_input_flags,
+                    &guards,
+                    parents,
+                );
                 let base = BaseStyle {
                     style: computed,
                     samples,
@@ -296,5 +236,123 @@ impl RinchDocument {
         self.tree.invalidation.style_dirty_nodes.push(node_id);
 
         computed.clone()
+    }
+
+    /// `rules` with the declarations of `samples` at Stylo's animation and
+    /// transition levels.
+    fn rules_with(
+        &self,
+        rules: &StrongRuleNode,
+        samples: &AnimationDeclarations,
+        guards: &StylesheetGuards<'_>,
+    ) -> StrongRuleNode {
+        use style::rule_tree::{CascadeLevel, CascadeOrigin};
+        use style::stylesheets::layer_rule::LayerOrder;
+        let mut rules = rules.clone();
+        let mut important_rules_changed = false;
+        for (origin, block) in [
+            (CascadeOrigin::Transitions, &samples.transitions),
+            (CascadeOrigin::Animations, &samples.animations),
+        ] {
+            if let Some(n) = self.stylist.rule_tree().update_rule_at_level(
+                CascadeLevel::new(origin),
+                LayerOrder::root(),
+                block.as_ref().map(|b| b.borrow_arc()),
+                &rules,
+                guards,
+                &mut important_rules_changed,
+            ) {
+                rules = n;
+            }
+        }
+        rules
+    }
+
+    /// What `node_id`'s rules give it where each property of `values`, which
+    /// it inherits, is that value and not what it inherits now: `em` lengths
+    /// and `currentcolor` follow. Nothing is stored. `None` for a node that
+    /// was never cascaded.
+    pub(super) fn cascade_with_inherited(
+        &mut self,
+        node_id: RawNodeId,
+        values: &[(TransitionProperty, AnimatableValue)],
+    ) -> Option<ServoArc<ComputedValues>> {
+        let (rules, flags) = {
+            let node = &self.tree.nodes[node_id];
+            let data = node.stylo_element_data.borrow();
+            let style = match &node.base_style {
+                Some(base) => &base.style,
+                None => data.as_ref()?.styles.get_primary()?,
+            };
+            (style.rules.clone()?, style.flags.for_cascade_inputs())
+        };
+        let parent = self.find_parent_computed_style(node_id);
+        let layout_parent = self.layout_parent_style(node_id, parent.as_ref());
+        self.tree
+            .perf
+            .bump(crate::perf::Counter::ElementsRecascaded);
+        let samples = CascadeSamples {
+            transitions: values.to_vec(),
+            ..Default::default()
+        };
+        let guard = self.tree.guard.read();
+        let guards = StylesheetGuards::same(&guard);
+        let with_samples = self.rules_with(&rules, &self.sample_blocks(&samples), &guards);
+        Some(cascade_rules(
+            &self.stylist,
+            &self.device_params,
+            &mut self.font_cx,
+            crate::stylo_impl::RinchNode::new(node_id, &self.tree),
+            with_samples,
+            flags,
+            &guards,
+            (parent.as_deref(), layout_parent.as_deref()),
+        ))
+    }
+}
+
+/// The style `rules` give `node` below `parents`, its parent's style and its
+/// layout parent's.
+///
+/// A cascade that resolved `ex`/`ch`/`cap`/`ic` against a font this document
+/// had not measured yet got Stylo's fallbacks: measure it and cascade again,
+/// which now hits (#2422, `crate::font_metrics`).
+#[allow(clippy::too_many_arguments)] // Fields of a document borrowed apart.
+fn cascade_rules(
+    stylist: &Stylist,
+    device_params: &crate::dom_impl::DeviceParams,
+    font_cx: &mut parley::FontContext,
+    node: crate::stylo_impl::RinchNode<'_>,
+    rules: StrongRuleNode,
+    flags: ComputedValueFlags,
+    guards: &StylesheetGuards<'_>,
+    (parent, layout_parent): (Option<&ComputedValues>, Option<&ComputedValues>),
+) -> ServoArc<ComputedValues> {
+    let inputs = CascadeInputs {
+        rules: Some(rules),
+        visited_rules: None,
+        flags,
+        // Not `STARTING_STYLE`: `@starting-style` rules stay out, as
+        // `IncludeStartingStyle::No` kept them before.
+        included_cascade_flags: style::rule_tree::RuleCascadeFlags::empty(),
+    };
+    loop {
+        let mut rule_cache_conditions = RuleCacheConditions::default();
+        let computed = stylist.cascade_style_and_visited(
+            Some(node),
+            None, // pseudo
+            &inputs,
+            guards,
+            parent,
+            layout_parent,
+            FirstLineReparenting::No,
+            &Default::default(), // try_tactic (PositionTryFallbacksTryTactic)
+            None,                // rule_cache
+            &mut rule_cache_conditions,
+            &mut Default::default(), // tree_counting_caches
+        );
+        if !device_params.font_metrics.resolve_pending(font_cx) {
+            return computed;
+        }
     }
 }

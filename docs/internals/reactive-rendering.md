@@ -794,7 +794,12 @@ Three things it deliberately does not do.
   symmetry for its own sake — a node shown by an *ancestor* need not be
   re-cascaded at all, because `set_style` invalidates the one node it was
   written to, so without the walk a panel un-hidden that way would come back
-  with its spinner permanently still. None of the three reads
+  with its spinner permanently still. For the same reason each node whose
+  animation or transition is dropped is queued on
+  `Animations::animated_recascade` (#3984): its `ComputedStyle` holds the last
+  sample, which from two levels down no cascade replaced, so a `to`-only
+  `visibility: hidden` fill started again from `hidden` and a transition
+  cancelled half way stayed half way. None of the three reads
   `transitions_enabled` (**#762**, below): the walk ran behind that flag when
   #747 landed, so a panel shown by an inline write on a cascade before the first
   layout completed kept its spinner still until something re-cascaded it.
@@ -1358,30 +1363,65 @@ Hit testing, paint, focus and the Tab order read the resulting
 `ComputedStyle::visibility`. A descendant with a `visibility` animation of its
 own keeps its sample, and its implicit stops take the inherited, animated value.
 
-**What a transition does when the value it inherits changes** (#3971). One rule
-for every inherited property, css-transitions-1 §3's: a transition compares its
-end value with the after-change style, and an animation's progress is no change.
+**What a transition does when the value it inherits changes** (#3971, #3984).
+One rule for every inherited property, css-transitions-1 §3's: a transition
+compares its end value with the **after-change style**, in which nothing above
+the node is on its way. What the node shows meanwhile is a sample; the two are
+kept apart in `taffy_sync/after_change.rs`, and nothing else in the sync asks.
 - *A value of the rules* (an ordinary restyle, the animation's end or removal, an
   ancestor's own `visibility` transition that flips) starts one, turns a running
   one, shortened if it goes back, or cancels it where it is already there.
-- *A sample from an animation above*, its fill included, starts none and leaves
-  a running one its target and its clock. `ActiveTransition::ends_at` keeps the
-  newest sample; when the transition is over the node shows that, not `to`.
-  Without it a `Checkbox` (`transition: all 150ms`) in a panel closed by a
-  `visibility: hidden` animation shorter than that stayed visible and clickable
-  in the hidden panel.
+- *A sample from an animation above*, its fill included, counts as no change
+  (`Reference::Shown`): it starts none and leaves a running one its target and
+  its clock.
+- *A sample from a transition above* counts as the value that transition ends at
+  (`Reference::Value`). A child that transitions the same property heads there
+  once, from the first frame the one above has moved in, and turns when that one
+  turns. One shorter than the parent's shows the parent's sample when it is over
+  and sets out again from there.
 - *The pass that starts the animation* compares with the value under it.
 - *A node restyled by itself under a sample that rests* (a fill, a pause) takes
   that sample as its new target.
 
+`ActiveTransition::ends_at` keeps the newest sample; when the transition is over
+the node shows that, not `to`. Without it a `Checkbox` (`transition: all 150ms`)
+in a panel closed by a `visibility: hidden` animation shorter than that stayed
+visible and clickable in the hidden panel.
+
 `visibility` applies this in `propagate_inherited_visibility`, and in the cascade
 by leaving this pass's new samples out (`TaffySyncPass::visibility_sampled`). For
 `color`, `font-size` and SVG's paint properties, whose samples arrive through the
-cascade, `taffy_sync/sample_hold.rs` tells a sample from a value of the rules. A
-node that only inherited (`Animations::recascaded`) is held whole, so a
-`currentcolor` border or an `em` width does not start a transition on each frame
-either; one also restyled for itself is held for the sampled properties only.
-A node's own transition is a value of the rules for the nodes below it.
+cascade, `RinchDocument::what_comes_from_above` tells a sample from a value of the rules:
+- A node that only inherited (`Animations::recascaded`), with every transition it
+  has to make on its way already, asks nothing and compares nothing
+  (`FromAbove::Samples`). That is nearly every node on nearly every frame.
+- Any other has the inherited properties replaced by what they count as. If one
+  of its transitions could be about a value worked out from them (`em` lengths,
+  `currentcolor`), its rules are cascaded once more with those values in place
+  (`cascade_with_inherited`), so an `em` width goes to its final length and a
+  `currentcolor` border to the final colour. A `color` the node does not
+  transition itself counts as unchanged: a `currentcolor` border then follows
+  the parent and starts nothing, as in Chrome.
+- A border or background colour on its way *to* `currentcolor` under such a
+  `color`, a sample of an animation or of a transition, has a moving target: each
+  frame gives it the new colour and leaves its clock (`follow_colour`). Chrome does
+  the same. It used to go to the colour of the frame it turned in, and jump at its end.
+- A property counts as inherited only if no node between declares it, one that this
+  pass merely recascaded included; and "no change" for a property with a transition
+  of the node's own means where that one goes, never its value of the moment. Either
+  mistake gives `currentcolor` and `em` values a half-way target, and a node with
+  nothing but text keeps it for good, since the end of its `color` cascades nothing.
+  A transition whose target is not what the cascade gave also notes that value, to
+  leave the node at (`leave_at`).
+  `once_all_is_over_a_document_shows_what_its_rules_give`
+  (`sparse_tick_twin_3917_tests.rs`) compares the settled styles.
+- An `em` length on a node that does not transition the `font-size` it inherits
+  turns on each frame of a `font-size` transition above. Chrome does the same.
+
+`rinch-bench`'s `transition_frames` keeps the cost: a frame over 500 text rows
+that transition the inherited `color` too takes a third fewer instructions than
+when each of them turned on every frame.
+
 All of it is Chrome 159's, but for one thing: when a sample *moves*, Chrome may
 start a transition from the sample before back to the value under the animation.
 So a child of a panel whose rules say `hidden` while it plays out from `visible`
@@ -1445,13 +1485,6 @@ colour from its parent's `ComputedStyle` at paint, which the tick wrote
 already, so a button whose text is its own pays no per-frame restyle. The
 restyled children's colour change re-shapes nothing
 (`colour_is_moving`, `layout-and-style-invalidation.md`).
-
-A descendant that declares its own `transition: color` sees the inherited
-value change every frame and starts (and retargets) its own transition each
-time — what Chrome 157 does (it lists a `CSSTransition` on such a child after
-a seek). css-transitions-1 says the after-change style inherits from the
-parent's *after-change* style, which would start one transition; Chrome does
-not follow it and neither does rinch.
 
 The node's resolved `currentcolor` users (`border-color`, `text-decoration`)
 follow the animated colour on such a node, as in Chrome, where they did not
