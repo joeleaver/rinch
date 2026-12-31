@@ -10,7 +10,7 @@ impl EditorHandle {
     pub fn insert_image(&self, src: &str, alt: &str) -> bool {
         let cmd = rinch_editor_core::commands::insert_image(src.to_string(), alt.to_string());
         let mut core = self.core_mut();
-        let Some((next, mapping)) = run_stamped(&core.state, &cmd) else {
+        let Some((next, mapping)) = core.plan(|state| run_stamped(state, &cmd)) else {
             return false;
         };
         let prev = core.state.clone();
@@ -245,11 +245,11 @@ impl EditorHandle {
             // not part of the word they are in.
             let mut tr = prev.tr();
             tr.set_selection(at);
-            prev.apply(tr)
+            core.plan(|_| prev.apply(tr))
         } else {
             prev.clone()
         };
-        let Some((mut next, mapping)) = run_stamped(&aimed, &cmd) else {
+        let Some((mut next, mapping)) = core.plan(|_| run_stamped(&aimed, &cmd)) else {
             return false;
         };
         if moved {
@@ -259,7 +259,7 @@ impl EditorHandle {
             let live = prev.selection.map(&next.doc, &mapping);
             let mut tr = next.tr();
             tr.set_selection(live);
-            next = next.apply(tr);
+            next = core.plan(|_| next.apply(tr));
             next.stored_marks = prev.stored_marks.clone();
         }
         // The person's own selection did not change, so there is nothing of

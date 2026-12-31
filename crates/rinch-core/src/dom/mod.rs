@@ -179,6 +179,14 @@ pub fn clear_render_scope() {
     });
 }
 
+/// After a cut on the web ([`crate::leftovers`]): nothing is being rendered, and no
+/// child observer is running.
+pub(crate) fn reset_leftovers() {
+    clear_render_scope();
+    contents_wrapper::reset_leftovers();
+    late_child::reset_leftovers();
+}
+
 /// Execute a closure with mutable access to the current render scope.
 ///
 /// # Panics

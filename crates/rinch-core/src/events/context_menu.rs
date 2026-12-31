@@ -63,6 +63,13 @@ thread_local! {
     static REPEAT_PRESS: Cell<bool> = const { Cell::new(false) };
 }
 
+/// After a cut on the web ([`crate::leftovers`]): no `contextmenu` or press is
+/// being dispatched.
+pub(super) fn reset_leftovers() {
+    FROM_KEYBOARD.with(|c| c.set(false));
+    REPEAT_PRESS.with(|c| c.set(false));
+}
+
 /// Whether the `contextmenu` event being dispatched came from the keyboard
 /// (the menu key or Shift+F10) rather than a pointer press. `false` outside
 /// a `contextmenu` dispatch.

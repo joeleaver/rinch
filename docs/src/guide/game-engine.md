@@ -481,7 +481,8 @@ fn app() -> NodeHandle {
   handle. `stop()` ends it.
 - **A panic** ends the worker, not the app: `on_event` gets an `Error`, `status()` is `Ended`, and
   the last frame stays. In a Web Worker what it said is in the browser's console. (Where the steps
-  run on the page's thread a panic ends the page's instance, as always.)
+  run on the page's thread a panic is one of the page: see
+  [After a panic](wasm.md#after-a-panic).)
 - **Data** crosses as bytes, so statics and thread-locals are not shared on the web.
 
 | | Where it runs (`status()`) | While the interface is busy |

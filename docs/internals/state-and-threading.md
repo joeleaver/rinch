@@ -983,6 +983,45 @@ Nothing guarantees that an upload arrives after a drop: whatever the server send
 once the connection is closed is answered with a reset, which discards the rest of
 it.
 
+## After a panic on the web (#4004)
+
+On wasm32 a panic is a trap: the frames go without a destructor, and the page's next event
+runs in the same instance with everything still held: the open batch, the running effect's
+borrow, the owner stack, a button's "in flight" mark.
+
+**The rule: once no JavaScript is on the stack no rinch frame is alive, so whatever is still
+held is a leftover, and all of it goes back to its ground state.** `rinch_core::leftovers`
+installs a panic hook (in front of the one there) and listeners for the page's `error` and
+`unhandledrejection`; each queues one microtask, which the browser runs exactly when the
+stack is empty and before the next event. Consequences:
+
+- An app's handler that dispatches an event itself is on the stack, so nothing of it is
+  reset, even when a listener inside panicked. A check at each entry could not tell the two
+  apart; `attempt` around each entry could, and would cost every event a trip through
+  JavaScript. This costs nothing until something fails.
+- Until the stack is empty the leftovers are there: code that goes on in the same turn
+  (after a nested dispatch) and needs the state right uses `attempt`.
+- After the reset an empty batch runs the effects left queued, so what a handler wrote
+  before it panicked shows. If one of those panics, the next reset does not flush: the
+  rest wait for the next event, as on the desktop, and it cannot go round for ever.
+- A borrow is ended (`StackEmpty::release*`) only where what ran under it could not leave
+  the value half changed: a closure that was being called, a value that was being read. A
+  signal cut in `update` stays borrowed. This is memory safety, not only tidiness: a
+  `sort_by` cut in its comparison leaves an element in the slice twice.
+- An editor has its own condition: `editor.md`, "usable again only if it was planning".
+
+**New state held for the length of a call into app code** (a thread-local mark, a depth, a
+borrow) gets a line in its module's `reset_leftovers`: called from `leftovers::reset` in
+rinch-core, registered with `leftovers::on_reset` in other crates (rinch: the render
+surfaces and the polls; rinch-web: the gesture, the root being built; rinch-editor-view: the
+editors). A reset calls no app code, a `Drop` included.
+
+Not covered: a `rinch::worker` instance (a panic ends it), an app's own `RefCell`s, memory
+the cut frames owned, and the wasm shadow stack, which a trap leaves where it was (each
+panic costs the depth of its call, out of 1 MB). So a surface whose render callback panicked
+is not asked again on every frame. Native builds unwind and install nothing. Pins: rinch-web's
+`document/panic_leftovers_4004.rs`.
+
 ## App callbacks run untracked (#285, #931, #943)
 
 Moved from `CLAUDE.md` on 2026-12-17, when that file was cut to the 8 KB limit (`~/.claude/rules/context-files.md`); a code comment or test that cites one of these CLAUDE.md section names means the section here.

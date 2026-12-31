@@ -162,6 +162,15 @@ impl SignalStore {
             .map(|s| Rc::clone(&s.inner))
     }
 
+    /// After a cut on the web ([`crate::leftovers`]): a signal whose value was being
+    /// *read* (`with`) can be written again. One being changed (`update`) stays
+    /// borrowed: its value may be half changed.
+    pub(super) fn reset_leftovers(&self, empty: &crate::leftovers::StackEmpty) {
+        for slot in self.slots.iter().flatten() {
+            empty.release_shared(&slot.inner.value);
+        }
+    }
+
     /// Free a slot, **returning** its value rather than dropping it in place.
     ///
     /// The caller must drop the returned box after releasing the store borrow:
@@ -263,6 +272,13 @@ pub(crate) struct MemoStore {
 }
 
 impl MemoStore {
+    /// After a cut on the web ([`crate::leftovers`]).
+    pub(super) fn reset_leftovers(&self, empty: &crate::leftovers::StackEmpty) {
+        for slot in self.slots.iter().flatten() {
+            slot.node.reset_leftovers(empty);
+        }
+    }
+
     fn new() -> Self {
         Self {
             slots: Vec::new(),

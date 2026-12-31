@@ -16,42 +16,41 @@ impl EditorHandle {
     ) -> EditorHandle {
         // Plugins' `init_state` runs here; untracked, as under the core (#943).
         let state = untracked_handler(|| EditorState::create(schema.clone(), doc, plugins.clone()));
-        EditorHandle {
-            inner: Rc::new(RefCell::new(EditorCore {
-                state,
-                view: None,
-                schema,
-                plugins,
-                on_change: None,
-                on_link_click: None,
-                on_link_hover: None,
-                on_image_hover: None,
-                on_key: None,
-                on_image_input: None,
-                on_selection_change: None,
-                selection_owed: false,
-                on_stored_marks_change: None,
-                stored_marks_owed: false,
-                on_caret_moved: None,
-                caret_moved_owed: false,
-                anchors: Rc::new(RefCell::new(AnchorMap::default())),
-                read_only: false,
-                placeholder: None,
-                tab_behavior: TabBehavior::default(),
-                app_keys: Default::default(),
-                scroll: ScrollGate::default(),
-                reveal: None,
-                reveal_misses: 0,
-                caret_hint: None,
-                #[cfg(feature = "collaboration")]
-                collab: None,
-                node_views: Rc::default(),
-                margins: Margins::default(),
-                on_margin_layout: None,
-                spell: Default::default(),
-                spell_seen: 0,
-            })),
-        }
+        EditorHandle::over(EditorCore {
+            state,
+            planning: Cell::new(false),
+            view: None,
+            schema,
+            plugins,
+            on_change: None,
+            on_link_click: None,
+            on_link_hover: None,
+            on_image_hover: None,
+            on_key: None,
+            on_image_input: None,
+            on_selection_change: None,
+            selection_owed: false,
+            on_stored_marks_change: None,
+            stored_marks_owed: false,
+            on_caret_moved: None,
+            caret_moved_owed: false,
+            anchors: Rc::new(RefCell::new(AnchorMap::default())),
+            read_only: false,
+            placeholder: None,
+            tab_behavior: TabBehavior::default(),
+            app_keys: Default::default(),
+            scroll: ScrollGate::default(),
+            reveal: None,
+            reveal_misses: 0,
+            caret_hint: None,
+            #[cfg(feature = "collaboration")]
+            collab: None,
+            node_views: Rc::default(),
+            margins: Margins::default(),
+            on_margin_layout: None,
+            spell: Default::default(),
+            spell_seen: 0,
+        })
     }
 
     /// Build a handle and project it into `container` in one step (the eager path,
@@ -86,42 +85,41 @@ impl EditorHandle {
                 RinchDomEditorView::with_node_views(container, doc_ref, &state, node_views.clone());
             (state, view)
         });
-        EditorHandle {
-            inner: Rc::new(RefCell::new(EditorCore {
-                state,
-                view: Some(view),
-                schema,
-                plugins,
-                on_change: None,
-                on_link_click: None,
-                on_link_hover: None,
-                on_image_hover: None,
-                on_key: None,
-                on_image_input: None,
-                on_selection_change: None,
-                selection_owed: false,
-                on_stored_marks_change: None,
-                stored_marks_owed: false,
-                on_caret_moved: None,
-                caret_moved_owed: false,
-                anchors: Rc::new(RefCell::new(AnchorMap::default())),
-                read_only: false,
-                placeholder: None,
-                tab_behavior: TabBehavior::default(),
-                app_keys: Default::default(),
-                scroll: ScrollGate::default(),
-                reveal: None,
-                reveal_misses: 0,
-                caret_hint: None,
-                #[cfg(feature = "collaboration")]
-                collab: None,
-                node_views,
-                margins: Margins::default(),
-                on_margin_layout: None,
-                spell: Default::default(),
-                spell_seen: 0,
-            })),
-        }
+        EditorHandle::over(EditorCore {
+            state,
+            planning: Cell::new(false),
+            view: Some(view),
+            schema,
+            plugins,
+            on_change: None,
+            on_link_click: None,
+            on_link_hover: None,
+            on_image_hover: None,
+            on_key: None,
+            on_image_input: None,
+            on_selection_change: None,
+            selection_owed: false,
+            on_stored_marks_change: None,
+            stored_marks_owed: false,
+            on_caret_moved: None,
+            caret_moved_owed: false,
+            anchors: Rc::new(RefCell::new(AnchorMap::default())),
+            read_only: false,
+            placeholder: None,
+            tab_behavior: TabBehavior::default(),
+            app_keys: Default::default(),
+            scroll: ScrollGate::default(),
+            reveal: None,
+            reveal_misses: 0,
+            caret_hint: None,
+            #[cfg(feature = "collaboration")]
+            collab: None,
+            node_views,
+            margins: Margins::default(),
+            on_margin_layout: None,
+            spell: Default::default(),
+            spell_seen: 0,
+        })
     }
 
     /// Project this (unmounted) handle into `container`, building the view from the
@@ -265,7 +263,7 @@ impl EditorHandle {
             // Resume tracking for the caller's closure, and only for it.
             core.untracked = None;
         }
-        let built = build(&core.state);
+        let built = core.plan(build);
         if caller_build {
             core.untracked = Some(rinch_core::reactive::suspend_tracking());
         }
@@ -283,7 +281,7 @@ impl EditorHandle {
         } else {
             Scroll::No
         };
-        let next = core.state.apply(tr);
+        let next = core.plan(|state| state.apply(tr));
         let Some(doc_changed) = core.commit(prev, next, Some(&mapping), scroll, kept) else {
             return false;
         };
@@ -403,15 +401,17 @@ impl EditorHandle {
     pub(super) fn reconfigure_plugins(&self, plugins: Vec<Rc<dyn Plugin>>, keep: bool) -> bool {
         let mut core = self.core_mut();
         let prev = core.state.clone();
-        let next = if keep {
-            prev.reconfigure(plugins.clone())
-        } else {
-            let mut next =
-                EditorState::create(core.schema.clone(), prev.doc.clone(), plugins.clone());
-            next.selection = prev.selection.clone();
-            next.stored_marks = prev.stored_marks.clone();
-            next
-        };
+        let next = core.plan(|prev| {
+            if keep {
+                prev.reconfigure(plugins.clone())
+            } else {
+                let mut next =
+                    EditorState::create(core.schema.clone(), prev.doc.clone(), plugins.clone());
+                next.selection = prev.selection.clone();
+                next.stored_marks = prev.stored_marks.clone();
+                next
+            }
+        });
         // The identity mapping says what this is: a step forward over the same
         // document, not a load. `commit` treats a `None` mapping as a load, which
         // a read-only editor with a collaboration session attached refuses (a
@@ -455,7 +455,9 @@ impl EditorHandle {
             .cloned()
             .collect();
         let prev = core.state.clone();
-        let mut next = EditorState::create(core.schema.clone(), prev.doc.clone(), plugins.clone());
+        let mut next = core.plan(|prev| {
+            EditorState::create(core.schema.clone(), prev.doc.clone(), plugins.clone())
+        });
         next.selection = prev.selection.clone();
         next.stored_marks = prev.stored_marks.clone();
         // An identity step, as in `add_plugin`: not a load, never a scroll.
@@ -532,8 +534,7 @@ impl EditorHandle {
         // `run_command_mapped`, keeping the attribute proof of the transaction
         // (an undo of a node view's `set_attrs` keeps the view mounted).
         let mut result: Option<(EditorState, Mapping, Vec<Kept>)> = None;
-        let applied = {
-            let state = &core.state;
+        let applied = core.plan(|state| {
             let mut dispatch = |mut tr: Transaction| {
                 // The history's typing-merge window reads the time (#940).
                 crate::clock::stamp(&mut tr);
@@ -543,7 +544,7 @@ impl EditorHandle {
             };
             let dispatch: rinch_editor_core::Dispatch = &mut dispatch;
             cmd(state, Some(dispatch))
-        };
+        });
         let Some((next, mapping, kept)) = result.filter(|_| applied) else {
             return false;
         };

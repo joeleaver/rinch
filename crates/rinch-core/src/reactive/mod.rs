@@ -85,6 +85,7 @@ mod doc_nodes;
 mod drain_batching_tests;
 mod effect;
 mod host_thread;
+mod leftovers;
 mod main_thread;
 mod memo;
 #[cfg(test)]
@@ -151,6 +152,7 @@ pub use counters::{
 };
 pub(crate) use counters::{count_effect_run, count_signal_notify};
 pub use host_thread::HostThread;
+pub(crate) use leftovers::reset_leftovers;
 use main_thread::is_host_tag;
 pub use main_thread::{
     HostWaker, add_host_waker, claim_main_thread, clear_main_callbacks, dispatch_main_callback,

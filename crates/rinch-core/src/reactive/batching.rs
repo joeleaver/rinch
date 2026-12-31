@@ -422,6 +422,18 @@ pub fn flush_pending_effects() {
     flush_effects();
 }
 
+/// After a cut on the web ([`crate::leftovers`]): no batch is open, and nothing bars
+/// a flush.
+pub(super) fn reset_leftovers() {
+    RUNTIME.with(|rt| {
+        if let Ok(mut rt) = rt.try_borrow_mut() {
+            rt.batching = false;
+        }
+    });
+    REACTIVE_DEPTH.with(|d| d.set(0));
+    FLUSH_SUPPRESSED.with(|s| s.set(0));
+}
+
 /// Run every pending effect, then the UI re-render callbacks.
 ///
 /// The order is a contract: effects run BEFORE the callbacks, so fine-grained

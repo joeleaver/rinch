@@ -39,6 +39,8 @@ pub mod for_loop;
 pub mod for_loop_typing;
 pub mod html_entities;
 pub mod image;
+#[doc(hidden)]
+pub mod leftovers;
 /// Capturing one thread's `tracing` events in tests (`test-util`; the crate's
 /// own test targets turn it on through their self dev-dependency).
 #[cfg(feature = "test-util")]

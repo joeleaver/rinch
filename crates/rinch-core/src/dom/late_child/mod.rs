@@ -238,6 +238,11 @@ thread_local! {
     static NEXT_TOKEN: Cell<u64> = const { Cell::new(0) };
 }
 
+/// After a cut on the web ([`crate::leftovers`]): no observer is running.
+pub(super) fn reset_leftovers() {
+    DISPATCHING.with(|d| d.set(false));
+}
+
 /// The live count for one half.
 fn count_of(half: Half) -> usize {
     match half {

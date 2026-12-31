@@ -52,6 +52,11 @@ impl Drop for DestinationGuard {
     }
 }
 
+/// After a cut on the web ([`crate::leftovers`]): nothing is being built.
+pub(super) fn reset_leftovers() {
+    DESTINATIONS.with(|d| d.borrow_mut().clear());
+}
+
 /// Declare that what `scope` builds until the guard drops is inserted into
 /// `parent`, so a transparent wrapper made through `scope` meanwhile suits
 /// `parent`'s namespace. `rsx!` emits this around an element child that is a

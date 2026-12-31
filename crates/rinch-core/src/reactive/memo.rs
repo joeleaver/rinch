@@ -94,6 +94,9 @@ pub(crate) trait MemoNode {
     fn subscriber_snapshot(&self) -> Vec<ObserverId>;
     /// Whether anything is subscribed to this memo.
     fn has_subscribers(&self) -> bool;
+    /// End the read of the cached value (its `clone` or comparison) that a panic on
+    /// the web cut ([`crate::leftovers`]).
+    fn reset_leftovers(&self, empty: &crate::leftovers::StackEmpty);
 }
 
 struct MemoInner<T> {
@@ -211,6 +214,10 @@ impl<T: Clone + PartialEq + 'static> MemoNode for MemoInner<T> {
 
     fn has_subscribers(&self) -> bool {
         !self.subscribers.borrow().is_empty()
+    }
+
+    fn reset_leftovers(&self, empty: &crate::leftovers::StackEmpty) {
+        empty.release_shared(&self.value);
     }
 }
 

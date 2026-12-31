@@ -474,6 +474,32 @@ impl Drop for PollUnwind {
     }
 }
 
+/// After a cut on the web ([`crate::leftovers`]): what [`PollUnwind`] does for a task
+/// whose poll was cut. Its future went with the poll's frame.
+pub(crate) fn reset_leftovers() {
+    let mut cut = Vec::new();
+    TASKS.with(|t| {
+        if let Ok(mut t) = t.try_borrow_mut() {
+            t.retain(|id, slot| {
+                let running = matches!(slot, Slot::Running { .. });
+                if running {
+                    cut.push(*id);
+                }
+                !running
+            });
+        }
+    });
+    OWNER_TASKS.with(|o| {
+        if let Ok(mut o) = o.try_borrow_mut() {
+            for (_, ids) in o.values_mut() {
+                for id in &cut {
+                    ids.remove(id);
+                }
+            }
+        }
+    });
+}
+
 /// Take a finished or cancelled task out of every table and drop it, outside
 /// any borrow.
 fn finish(id: u64, task: Task) {

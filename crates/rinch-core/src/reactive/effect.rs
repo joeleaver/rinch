@@ -330,6 +330,19 @@ pub(super) fn unsubscribe_deps(id: ObserverId) {
     unsubscribe_deps_of(&inner, id);
 }
 
+/// Let the effect a cut on the web interrupted run again ([`crate::leftovers`]): its
+/// body is still borrowed. As a listener's closure is after a panic, it is called
+/// again with what it captured as the panic left it.
+pub(super) fn reset_leftovers(empty: &crate::leftovers::StackEmpty) {
+    EFFECTS.with(|effects| {
+        if let Ok(effects) = effects.try_borrow() {
+            for inner in effects.values() {
+                empty.release(&inner.f);
+            }
+        }
+    });
+}
+
 /// Dispose the effect with this id, if it is still registered.
 ///
 /// The by-id counterpart of [`Effect::dispose`], and its implementation.

@@ -173,6 +173,31 @@ pub(super) fn start_raf_loop(surface_id: usize, running: std::rc::Rc<Cell<bool>>
     std::mem::forget(closure);
 }
 
+/// After a panic (`rinch_core::leftovers`): a surface's callback was running, and is
+/// not any more. A render callback's loop ended with it, since a frame asks for the
+/// next one last; it is started again by whatever starts one (a new callback,
+/// `request_frame`, a new size, a mount). Not here: a callback that panics every time
+/// would do so on every frame.
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+pub(crate) fn reset_leftovers(empty: &rinch_core::leftovers::StackEmpty) {
+    SURFACE_REGISTRY.with(|reg| {
+        // The loop runs a render callback under a shared borrow of the registry.
+        empty.release_shared(reg);
+        let Ok(reg) = reg.try_borrow() else { return };
+        for surface in reg.iter() {
+            empty.release_shared(&surface.event_handler);
+            empty.release_shared(&surface.key_handler);
+            empty.release(&surface.resize_callback);
+            let cut = empty.release(&surface.render_callback);
+            #[cfg(web_gpu)]
+            let cut = empty.release(&surface.gpu_render_callback) || cut;
+            if cut {
+                surface.raf_running.set(false);
+            }
+        }
+    });
+}
+
 /// One animation frame of a web surface: its GPU frame or its render
 /// callback, as its route and pacing say. Whether the loop goes on.
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]

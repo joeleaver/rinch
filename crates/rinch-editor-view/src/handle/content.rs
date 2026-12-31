@@ -144,7 +144,8 @@ impl EditorHandle {
             crate::registry::note_composition_ended(view.doc_key(), text);
         }
         let prev = core.state.clone();
-        let next = EditorState::create(core.schema.clone(), doc, core.plugins.clone());
+        let next =
+            core.plan(|_| EditorState::create(core.schema.clone(), doc, core.plugins.clone()));
         // Deliberately does not fire `on_change`: loading a document is a
         // programmatic replace, not a user edit. Firing here would make an
         // autosave consumer immediately re-save freshly loaded content.
@@ -331,7 +332,7 @@ impl EditorHandle {
     pub fn toggle_link(&self, href: &str) -> bool {
         let cmd = rinch_editor_core::commands::toggle_link(href.to_string());
         let mut core = self.core_mut();
-        let Some((next, mapping)) = run_stamped(&core.state, &cmd) else {
+        let Some((next, mapping)) = core.plan(|state| run_stamped(state, &cmd)) else {
             return false;
         };
         let prev = core.state.clone();

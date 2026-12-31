@@ -51,6 +51,10 @@ pub(crate) fn ensure_global_init() {
         // Timers, tasks and polls: the same install a page with no root makes
         // (issue #1956). Idempotent, so a page that called it first is fine.
         install_runtime();
+        rinch_core::leftovers::on_reset(|_| {
+            crate::event_delegation::reset_leftovers();
+            crate::roots::reset_leftovers();
+        });
 
         // Theme CSS is page-global (one shared `<style>`). On any signal change
         // (e.g. dark-mode toggle), refresh it once — regardless of which root

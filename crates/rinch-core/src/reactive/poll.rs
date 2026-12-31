@@ -224,48 +224,49 @@ pub fn next_poll_due() -> Option<std::time::Duration> {
 /// `BorrowMutError`. A re-entrant `drain_polls` sees an empty registry and is a
 /// no-op, so no poll can fire twice in a frame.
 ///
-/// The splice-back runs even if a source panics, so one bad poll cannot take the
-/// whole registry with it as the unwind passes through.
+/// The splice-back runs even if a source panics, on the web too, so one bad poll
+/// cannot take the whole registry with it.
 pub fn drain_polls() {
     if !is_main_thread() {
         return;
     }
     let now = crate::timer::now();
 
-    /// Returns the drained entries to `POLL_REGISTRY` on the way out — including
-    /// while unwinding from a panicking source. Without this the moved-out
-    /// `Vec` would simply be dropped and every poll on the thread would vanish.
-    struct SpliceBack(Vec<PollEntry>);
-
-    impl Drop for SpliceBack {
-        fn drop(&mut self) {
-            let mut entries = std::mem::take(&mut self.0);
-            // `try_with`/`try_borrow_mut`: this runs on the unwind path too, so
-            // it must not panic-in-panic if TLS is gone or already borrowed.
-            let _ = POLL_REGISTRY.try_with(|reg| {
-                if let Ok(mut reg) = reg.try_borrow_mut() {
-                    // Anything registered re-entrantly during the drain landed
-                    // in `reg`; keep it, ordered after the survivors.
-                    entries.append(&mut reg);
-                    *reg = entries;
-                }
-            });
-        }
+    let mut entries = POLL_REGISTRY.with(|reg| std::mem::take(&mut *reg.borrow_mut()));
+    if entries.is_empty() {
+        return;
     }
-
-    let mut drained = SpliceBack(POLL_REGISTRY.with(|reg| std::mem::take(&mut *reg.borrow_mut())));
-
-    drained.0.retain_mut(|entry| {
-        let elapsed_ms = now.duration_since(entry.last_fired).as_millis() as u64;
-        if entry.interval_ms == 0 || elapsed_ms >= entry.interval_ms {
-            entry.last_fired = now;
-            (entry.run)()
-        } else {
-            // Not due this frame, but still reap it if its signal has died —
-            // otherwise reclamation latency would be the poll's own interval.
-            (entry.alive)()
+    // `attempt`, not a `Drop` that splices back: on the web none runs after a panic,
+    // and every poll of the thread would be gone.
+    let drained = crate::attempt::attempt(|| {
+        let mut next = 0;
+        while let Some(entry) = entries.get_mut(next) {
+            let elapsed_ms = now.duration_since(entry.last_fired).as_millis() as u64;
+            let keep = if entry.interval_ms == 0 || elapsed_ms >= entry.interval_ms {
+                entry.last_fired = now;
+                (entry.run)()
+            } else {
+                // Not due this frame, but still reap it if its signal has died —
+                // otherwise reclamation latency would be the poll's own interval.
+                (entry.alive)()
+            };
+            if keep {
+                next += 1;
+            } else {
+                drop(entries.remove(next));
+            }
         }
     });
+    POLL_REGISTRY.with(|reg| {
+        let mut reg = reg.borrow_mut();
+        // Anything registered re-entrantly during the drain landed in `reg`; keep
+        // it, ordered after the survivors.
+        entries.append(&mut reg);
+        *reg = entries;
+    });
+    if let Err(cut) = drained {
+        cut.resume();
+    }
 }
 
 /// Number of registered polls on this thread. Test-only: the self-pruning

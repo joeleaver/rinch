@@ -73,6 +73,7 @@ pub(crate) use click::{modifiers_from_key_event, set_click_context_for};
 pub use context_menu::{set_suppress_native_context_menu, suppresses_native_context_menu};
 use file_drop::install_file_drop;
 pub(crate) use file_drop::{dispatch_dropped_files, dropped_files};
+pub(crate) use gesture::reset_leftovers;
 pub use gesture::{__force_trusted_clicks, __reset_activation_state};
 use gesture::{
     FORCE_TRUSTED, GESTURE_ACTED, LABEL_FORWARD, LABELABLE_SELECTOR, POINTER_GESTURE, after_task,

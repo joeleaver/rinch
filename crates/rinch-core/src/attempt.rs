@@ -7,7 +7,8 @@
 //! stays `true` for the life of the page. The next event then runs in the same
 //! instance, with every flag a guard should have cleared still set. So library code
 //! that marks "the app is being called" clears the mark after [`attempt`], not in a
-//! `Drop`.
+//! `Drop`, where it goes on itself after the call. What only has to be right by the
+//! next event is put back by [`leftovers`](crate::leftovers), without a cost per call.
 
 /// What cut a call short: a panic, or on the web also a JavaScript exception thrown
 /// through it. Go on with it by [`Cut::resume`] once the state is right again.

@@ -262,6 +262,11 @@ impl InContext {
     }
 }
 
+/// After a cut on the web ([`crate::leftovers`]): no context is being updated.
+pub(crate) fn reset_leftovers() {
+    IN_CONTEXT.set(false);
+}
+
 impl Drop for InContext {
     fn drop(&mut self) {
         IN_CONTEXT.set(self.outer);

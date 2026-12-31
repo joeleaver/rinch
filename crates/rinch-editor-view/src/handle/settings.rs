@@ -111,7 +111,7 @@ impl EditorHandle {
             let mut tr = prev.tr();
             tr.set_stored_marks(None);
             let mapping = tr.mapping().clone();
-            let next = prev.apply(tr);
+            let next = core.plan(|prev| prev.apply(tr));
             // Clears stored marks only: nothing moves, so nothing to scroll to.
             core.commit(prev, next, Some(&mapping), Scroll::No, Vec::new());
         }

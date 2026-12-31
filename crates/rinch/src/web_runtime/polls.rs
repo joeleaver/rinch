@@ -41,6 +41,8 @@ thread_local! {
 /// and schedule a drain for any poll registered before it.
 pub(crate) fn install() {
     set_poll_waker(wake);
+    // A panic in a poll's source cuts `on_wake` before it schedules the next drain.
+    rinch_core::leftovers::on_reset(|_| schedule());
     wake();
 }
 

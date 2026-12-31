@@ -43,6 +43,13 @@ pub use paste::*;
 pub use scroll_handlers::*;
 pub use selection::*;
 
+/// After a cut on the web ([`crate::leftovers`]): no key's dismiss scan and no
+/// `contextmenu` is being dispatched.
+pub(crate) fn reset_leftovers() {
+    keyboard::reset_leftovers();
+    context_menu::reset_leftovers();
+}
+
 /// Marks a `data-rid` element as an **outside-press backdrop** (issue #1093).
 ///
 /// A `data-rid` is a `click`, and a click is a primary-button press only: a

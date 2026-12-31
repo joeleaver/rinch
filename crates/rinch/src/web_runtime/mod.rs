@@ -70,6 +70,10 @@ pub(crate) fn install_web_scheduling() {
         // the main-thread callback queue in a browser unless an embedded
         // context's `update()` does, once a frame.
         rinch_core::task::set_task_scheduler(web_schedule_task);
+        // A panic runs no destructor here: what it leaves held is put back once
+        // the stack is empty (#4004). Not in a `rinch::worker`, which a panic ends.
+        rinch_core::leftovers::on_reset(crate::render_surface::reset_leftovers);
+        rinch_core::leftovers::install();
     }
 }
 

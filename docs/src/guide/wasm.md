@@ -662,6 +662,35 @@ marked word opens rinch's menu, with its suggestions. See [Spellcheck](spellchec
   are `window.alert` / `window.confirm` (see [Platform Features](platform.md#message-dialogs)).
 - **System tray** — Not a thing in browsers.
 
+## After a panic
+
+A panic in one of your callbacks ends that call, and the page goes on. (Its message is in the console with
+[`init_logging`](#the-wasm-entry-point).) In detail:
+
+- **Signals** the callback wrote before it panicked keep their values, and the page shows
+  them at once. The rest of the callback does not run.
+- **An effect** (`{|| … }`) that panicked runs again the next time something it read
+  changes.
+- **The button, menu or list** whose handler panicked works at the next event.
+- **An editor** whose `update` closure, command or plugin panicked while the edit was being
+  worked out has the document it had before, and can be used.
+- **A render surface** whose render callback panicked stops drawing until it is asked
+  again: `request_frame()`, a new callback, a new size.
+
+What was being *changed* at that moment may be half changed, so rinch does not hand it out
+again. These panic at every later use:
+
+- a signal whose `update` closure panicked (or whose value's `PartialEq` did, in
+  `set_if_changed`). Do what can fail first, and then `set` the result;
+- an editor cut while an edit was stored and shown: a plugin's `decorations` or the
+  function given to `set_image_source` panicked. Make those two not panic; to go on after
+  one, build a new editor from your last saved document.
+
+This is put right once the panicking event is over, before the next one. Nothing of a
+panicked call is dropped, though: memory it held is lost, and a `RefCell` of your own that
+it had borrowed stays borrowed. So a panic is still a bug to fix, not a way to return
+early.
+
 ## Theme in WASM
 
 The theme system works by injecting a `<style>` tag into `<head>`. Dynamic theme changes (primary color, dark mode) work via reactive props:

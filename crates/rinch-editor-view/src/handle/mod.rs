@@ -13,7 +13,7 @@
 //! Caret geometry (phase-2 `update_caret`) is driven by the runtime *after* layout
 //! via [`EditorHandle::update_caret`]; in a headless context it is a no-op.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::fmt;
 use std::rc::{Rc, Weak};
@@ -60,6 +60,7 @@ mod focus_scroll;
 mod guards;
 mod image_input;
 mod ime;
+mod leftovers;
 mod lifecycle;
 mod node_view_bridge;
 mod queries;
@@ -119,6 +120,9 @@ fn shifted_in_place(prev: &EditorState, next: &EditorState) -> bool {
 /// attaches.
 struct EditorCore {
     state: EditorState,
+    /// Whether the app's or a plugin's code is working out an edit; see
+    /// [`EditorCore::plan`].
+    planning: Cell<bool>,
     view: Option<RinchDomEditorView>,
     schema: Rc<Schema>,
     plugins: Vec<Rc<dyn Plugin>>,

@@ -338,6 +338,11 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
+/// After a cut on the web ([`crate::leftovers`]): no scan is running.
+pub(super) fn reset_leftovers() {
+    DISMISS_KEY.with(|k| k.take());
+}
+
 /// Sets [`DISMISS_KEY`] for one dismiss scan and puts back what was there
 /// (a handler may dispatch a key, or dismiss, itself), unwinding included.
 pub(super) struct DismissKeyGuard(Option<(KeyEventData, bool)>);

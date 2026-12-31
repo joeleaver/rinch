@@ -91,6 +91,16 @@ impl Suspensions {
         );
         self.count = self.count.saturating_sub(released);
     }
+
+    /// After a cut on the web ([`crate::leftovers`]): the top level again, with
+    /// nothing suspended. Under a new id, so that a guard kept from before counts
+    /// for a frame that has ended, not for this one.
+    pub(super) fn reset(&mut self) {
+        self.last_frame += 1;
+        self.frame = self.last_frame;
+        self.count = 0;
+        self.deferred.clear();
+    }
 }
 
 /// Makes an observer current for one run, and puts back the one it displaced

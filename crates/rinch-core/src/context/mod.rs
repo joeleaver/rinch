@@ -110,6 +110,16 @@ struct Ambient {
     disposing: Cell<u64>,
 }
 
+/// After a cut on the web ([`crate::leftovers`]): no root's and no document's code
+/// is running.
+pub(crate) fn reset_leftovers() {
+    AMBIENT.with(|a| {
+        a.root.set(GLOBAL_ROOT);
+        a.doc.set(0);
+        a.disposing.set(0);
+    });
+}
+
 fn next_epoch() -> u64 {
     NEXT_EPOCH.with(|c| {
         let epoch = c.get();

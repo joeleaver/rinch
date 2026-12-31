@@ -225,6 +225,11 @@ pub(super) fn dispatch_rid(rid: events::EventHandlerId) -> bool {
     events::dispatch_event(rid)
 }
 
+/// After a panic (`rinch_core::leftovers`): no handler is dispatching.
+pub(crate) fn reset_leftovers() {
+    DISPATCHING.with(|d| d.borrow_mut().clear());
+}
+
 /// Whether `rid` is currently dispatching (see [`dispatch_rid`]).
 pub(super) fn rid_in_flight(rid: events::EventHandlerId) -> bool {
     DISPATCHING.with(|d| d.borrow().contains(&rid))

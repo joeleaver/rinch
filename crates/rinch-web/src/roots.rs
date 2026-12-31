@@ -79,6 +79,11 @@ pub(crate) fn root_doc_of(target: Option<&web_sys::Node>) -> Option<u64> {
     })
 }
 
+/// After a panic (`rinch_core::leftovers`): no root is being built.
+pub(crate) fn reset_leftovers() {
+    BUILDING_DOC.with(|b| b.set(0));
+}
+
 /// The node `id`, as a node of the mounted root whose document made it.
 pub(crate) fn handle_of(id: NodeId) -> Option<NodeHandle> {
     MOUNTED_ROOTS.with(|m| {

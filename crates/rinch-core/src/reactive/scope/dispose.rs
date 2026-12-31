@@ -117,7 +117,7 @@ impl ScopeInner {
 /// `DisposeCtx` never runs user code, which is what lets the whole struct be
 /// touched under a `RefCell` borrow safely.
 #[derive(Default)]
-pub(super) struct DisposeCtx {
+pub(crate) struct DisposeCtx {
     handlers: Vec<EventHandlerId>,
     effects: Vec<ObserverId>,
     pub(super) cleanups: Vec<Cleanup>,
@@ -151,6 +151,15 @@ pub(crate) fn disposal_available() -> bool {
         && crate::reactive::MEMO_STORE.try_with(|_| ()).is_ok()
 }
 
+/// Take the [`DisposeCtx`] of a disposal that was cut, if one was. The caller drops it,
+/// with no borrow held: it is app values and closures.
+pub(crate) fn take_cut_disposal() -> Option<DisposeCtx> {
+    DISPOSE_CTX
+        .try_with(|ctx| ctx.try_borrow_mut().ok().and_then(|mut ctx| ctx.take()))
+        .ok()
+        .flatten()
+}
+
 /// Clears the in-flight [`DisposeCtx`] on drop, including while unwinding.
 ///
 /// The fixpoint runs arbitrary user code — cleanups, closure drops, value drops
@@ -166,10 +175,7 @@ impl Drop for DisposeCtxGuard {
         // `try_with`: TLS may already be torn down at thread exit, exactly as in
         // `ObserverGuard::drop`. `try_borrow_mut` guards the (pathological) case
         // of unwinding out of `with_dispose_ctx` itself.
-        let leftover = DISPOSE_CTX
-            .try_with(|ctx| ctx.try_borrow_mut().ok().and_then(|mut ctx| ctx.take()))
-            .ok()
-            .flatten();
+        let leftover = take_cut_disposal();
         // Dropped out here with no borrow held: an abandoned batch still holds
         // un-run cleanups and freed values, i.e. more arbitrary user `Drop`s —
         // still teardown user code, so still untracked (issue #494), even on
