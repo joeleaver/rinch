@@ -32,8 +32,7 @@ use super::*;
 use crate::WebDocument;
 use crate::event_delegation::clipboard::{can_read_system_text, read_system_text};
 use rinch::text_menu::{self as menu, TextEditAction, TextMenuPanel, TextMenuRow, TextSpelling};
-use rinch_core::dom::{CaretAffinity, DomLayout};
-use rinch_core::dom::{DomContent, DomTree, NodeId};
+use rinch_core::dom::{CaretAffinity, DomContent, DomLayout, DomTree, NodeId};
 use rinch_editor_core::serialize::slice_to_text;
 
 /// What the browser's next `contextmenu` is for.
