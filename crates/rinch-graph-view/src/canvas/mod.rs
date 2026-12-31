@@ -60,7 +60,12 @@ pub struct CanvasOptions {
     /// Draw a dot grid behind the graph.
     pub grid: bool,
     pub on_connect_to_empty: Option<ConnectToEmpty>,
-    /// Fit the view to the graph once the canvas has a size.
+    /// Fit the view to the graph once the canvas has a size. On desktop the
+    /// fit stays open until a frame has shown it, so a window given another
+    /// size than it was mounted at is fitted to the one it gets, and measured
+    /// nodes are fitted whole. A pan, a zoom or a
+    /// [`set_viewport`](GraphView::set_viewport) ends it at once; a resize
+    /// after it does not fit again.
     pub fit_on_mount: bool,
 }
 
@@ -95,15 +100,29 @@ where
     let root_bounds = root.bounds_signal();
     {
         let v = *view;
-        let fit = Cell::new(options.fit_on_mount);
+        let open = Rc::new(Cell::new(options.fit_on_mount));
+        *v.i().fit_open.borrow_mut() = open.clone();
+        let asked = Rc::new(Cell::new(false));
+        let doc = root.doc_key();
         scope.create_effect(move || {
             let b = root_bounds.get();
             v.i()
                 .canvas_size
                 .set_if_changed(Size::new(b.width, b.height));
-            if fit.get() && b.width > 0.0 && b.height > 0.0 {
-                fit.set(false);
-                untracked(|| v.fit_view());
+            if !open.get() || b.width <= 0.0 || b.height <= 0.0 {
+                return;
+            }
+            // Tracks the nodes while open: they are measured after the canvas.
+            v.fit_while_open();
+            if !asked.replace(true) {
+                let (open_at_frame, asked) = (open.clone(), asked.clone());
+                let waits = rinch_core::frame_notify::on_next_frame(doc, move || {
+                    open_at_frame.set(false);
+                    asked.set(false);
+                });
+                if !waits {
+                    open.set(false);
+                }
             }
         });
     }

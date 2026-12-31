@@ -99,7 +99,7 @@ fn a_closed_windows_parked_freed_target_is_forgotten() {
 /// (`rinch_components::sortable::LENT_TABINDEX`), which fill only after a
 /// keyboard drop into a list without `keyboard`
 /// (`sortable_2091_tests::keyboard::a_lent_tabindex_is_forgotten_with_its_document`).
-const EVERY_KIND: [&str; 28] = [
+const EVERY_KIND: [&str; 29] = [
     "rinch::app::perf_frame::DOC_RERENDERS",
     "rinch::editor::virtualization::WINDOWS",
     "rinch::focus_registry::CLAIMED",
@@ -109,14 +109,15 @@ const EVERY_KIND: [&str; 28] = [
     "rinch_core::events::app_key::LISTENERS",
     "rinch_core::events::dismiss::STACK",
     "rinch_core::events::display::CHANGES",
-    "rinch_core::events::keyboard::KEYBOARD_INTERCEPTOR",
-    "rinch_core::events::paste::PASTE_INTERCEPTOR",
     "rinch_core::events::focus_request::PENDING_FOCUS_REQUEST",
     "rinch_core::events::focus_request::PENDING_RELEASES",
+    "rinch_core::events::keyboard::KEYBOARD_INTERCEPTOR",
+    "rinch_core::events::paste::PASTE_INTERCEPTOR",
     "rinch_core::events::selection::PENDING_TEXT_SELECTIONS",
     "rinch_core::events::selection::SAVED_SELECTION",
     "rinch_core::events::selection::SELECTION_CALLBACK",
     "rinch_core::events::selection::SELECTION_SYNC_CALLBACK",
+    "rinch_core::frame_notify::FRAME_WAITERS",
     "rinch_core::reactive::bounds::BOUNDS_REGISTRY",
     "rinch_core::reactive::counters::DOC_COUNTERS",
     "rinch_core::reactive::scroll_size::SCROLL_SIZE_REGISTRY",

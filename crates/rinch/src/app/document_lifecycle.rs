@@ -36,6 +36,9 @@ impl RinchApp {
         }
         self.perf_reactive_seen = Default::default();
         self.perf_rerender_seen = 0;
+        // Every paint of this app reports its frame (`note_frame`), so code of
+        // the document can wait for one (#4011).
+        rinch_core::frame_notify::report_frames(doc.borrow().doc_key());
         doc.borrow_mut().tree.text_scale = self.text_scale;
         // Push the display scale into Stylo before any style resolution, so a
         // document mounted on a HiDPI display resolves `resolution` media
@@ -215,8 +218,30 @@ impl RinchApp {
         // (#4009). Published here, and what the readers write is laid out.
         if !rinch_core::reactive::registered_bounds_nodes(self.doc_key()).is_empty() {
             self.refresh_bounds_signals();
+            // A scroll asked for while mounting waits for the first frame,
+            // which has the size the window got (#4011): settling here would
+            // spend it on the size the window asked for.
+            let (into_view, to_fraction) = {
+                let mut d = doc.borrow_mut();
+                (
+                    d.drain_scroll_into_view_requests(),
+                    d.drain_scroll_to_fraction_requests(),
+                )
+            };
             self.settle_bounds_writes(viewport_width, viewport_height);
+            let mut d = doc.borrow_mut();
+            for node in into_view {
+                d.request_scroll_into_view(node);
+            }
+            for (node, fraction, margin) in to_fraction {
+                d.request_scroll_to_fraction(node, fraction, margin);
+            }
         }
+    }
+
+    /// A frame of this document has been painted.
+    pub(crate) fn note_frame(&self) {
+        rinch_core::frame_notify::note_frame(self.doc_key());
     }
 
     /// This app's document identity (see `DomTree::doc_key`), or 0 before

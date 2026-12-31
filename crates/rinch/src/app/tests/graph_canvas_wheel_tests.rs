@@ -487,3 +487,54 @@ fn a_list_at_its_end_chains_to_the_scroller_around_it() {
     assert_eq!(f.pan(), (0.0, 0.0));
     assert_eq!(f.offset(&f.page), (0.0, 0.0));
 }
+
+/// A canvas that fills its window, mounted at `size`, over a graph wider than
+/// any of the sizes used here.
+fn filling(size: (u32, u32)) -> (RinchApp, View) {
+    let out: Rc<RefCell<Option<View>>> = Rc::new(RefCell::new(None));
+    let out_in = out.clone();
+    let mut app = RinchApp::new(move |scope: &mut RenderScope| {
+        let view: View = GraphView::new(GraphState::new(), AnyConnection);
+        view.edit(|tx| {
+            tx.add_node(Point::new(0.0, 0.0), "a", [])?;
+            tx.add_node(Point::new(2000.0, 1500.0), "b", [])?;
+            Ok(())
+        })
+        .unwrap();
+        *out_in.borrow_mut() = Some(view);
+        graph_canvas(
+            scope,
+            &view,
+            |scope: &mut RenderScope, _| el(scope, "width: 80px; height: 40px"),
+            CanvasOptions {
+                style: "width: 100vw; height: 100vh".into(),
+                fit_on_mount: true,
+                ..CanvasOptions::default()
+            },
+        )
+    });
+    app.mount_component(size.0 as f32, size.1 as f32);
+    let view = out.borrow_mut().take().expect("mounted");
+    (app, view)
+}
+
+/// A window can be given another size than the one it was mounted at before
+/// its first frame: `fit_on_mount` fits the one it gets, and a resize after
+/// that frame leaves the view alone (#4011).
+#[test]
+fn fit_on_mount_fits_the_size_the_first_frame_has() {
+    let at = |view: View| rinch_core::untracked(|| view.viewport());
+    let (mut granted, view) = filling((400, 300));
+    granted.build_pixels(1.0, (400, 300), false);
+    let want = at(view);
+
+    let (mut app, view) = filling((800, 600));
+    assert_ne!(at(view), want, "the two sizes fit differently");
+    app.resize_layout(400, 300);
+    assert_eq!(at(view), want, "resized before the first frame");
+
+    app.build_pixels(1.0, (400, 300), false);
+    app.resize_layout(800, 600);
+    app.resolve_and_repaint(800.0, 600.0);
+    assert_eq!(at(view), want, "a later resize does not refit");
+}

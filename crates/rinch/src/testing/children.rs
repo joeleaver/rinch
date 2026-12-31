@@ -176,6 +176,9 @@ impl Child {
         if app.has_pending_layout() {
             app.resolve_and_repaint(size.0 as f32, size.1 as f32);
         }
+        // The harness paints no child window; a real one has painted by here,
+        // and code waiting for a frame (#4011) is told so.
+        app.note_frame();
         let _ = app.handle_event(PlatformEvent::AboutToWait, physical, scale);
         if app.has_pending_layout() {
             app.resolve_and_repaint(size.0 as f32, size.1 as f32);

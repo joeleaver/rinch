@@ -3842,6 +3842,15 @@ patch lines they used to copy. On a Vello bump, rebase the commits onto the new
 tag (or go back to crates.io if upstream behaves the same), move the pinned rev,
 and rerun the pins.
 
+### Waiting for a frame (#4011)
+
+A mount publishes its first layout's bounds at the size the window asked for, before the window has its real one. Code
+that acts once on a size waits for a frame with `rinch_core::frame_notify::on_next_frame` (hidden API): a `RinchApp`
+reports its frames (`build_pixels`, `build_scene`, `build_gpu_frame`; the harness for child windows, which it does not
+paint), the web reports none and the call answers `false`. The graph canvas's `fit_on_mount` stays open that way. A
+`scroll_into_view` or `scroll_to_fraction` asked for while mounting is held over the mount's settle passes, so the first
+frame applies it.
+
 ### Bounds signals on the web (#1781)
 
 `NodeHandle::bounds_signal()` registers in `rinch_core::reactive::bounds`

@@ -107,6 +107,9 @@ pub(crate) struct Inner<N: 'static, P: 'static, E: 'static> {
     pub viewport: Signal<Viewport>,
     /// The canvas element's size in screen pixels, set by the canvas.
     pub canvas_size: Signal<Size>,
+    /// Whether the canvas's `fit_on_mount` still follows the canvas's size;
+    /// shared with the frame it waits for.
+    pub fit_open: RefCell<Rc<Cell<bool>>>,
 
     pub wire: Signal<Option<PendingWire>>,
     /// Ports the current wire may connect to (fixed for the whole drag).
@@ -195,6 +198,7 @@ impl<N: Clone + 'static, P: Clone + 'static, E: Clone + 'static> GraphView<N, P,
             history,
             viewport: Signal::new(Viewport::default()),
             canvas_size: Signal::new(Size::default()),
+            fit_open: RefCell::default(),
             wire: Signal::new(None),
             wire_candidates: Signal::new(None),
             wire_target: Signal::new(None),
@@ -439,6 +443,8 @@ impl<N: Clone + 'static, P: Clone + 'static, E: Clone + 'static> GraphView<N, P,
     // ---- viewport ------------------------------------------------------
 
     pub fn set_viewport(&self, viewport: Viewport) {
+        // A view someone set is theirs: the mount's fit is over.
+        self.i().fit_open.borrow().set(false);
         self.i().viewport.set_if_changed(viewport);
     }
 
@@ -459,22 +465,37 @@ impl<N: Clone + 'static, P: Clone + 'static, E: Clone + 'static> GraphView<N, P,
 
     /// Pan and zoom so every node is in view.
     pub fn fit_view(&self) {
-        let Some(bounds) = untracked(|| self.content_bounds()) else {
-            self.set_viewport(Viewport::default());
-            return;
+        if let Some(viewport) = untracked(|| self.fitted_viewport()) {
+            self.set_viewport(viewport);
+        }
+    }
+
+    /// The canvas's `fit_on_mount`: [`Self::fit_view`] that leaves the fit
+    /// open and tracks the nodes it read.
+    pub(crate) fn fit_while_open(&self) {
+        if let Some(viewport) = self.fitted_viewport() {
+            self.i().viewport.set_if_changed(viewport);
+        }
+    }
+
+    /// The viewport [`Self::fit_view`] sets (tracked in the nodes); `None`
+    /// while the canvas has no size.
+    fn fitted_viewport(&self) -> Option<Viewport> {
+        let Some(bounds) = self.content_bounds() else {
+            return Some(Viewport::default());
         };
         let cfg = self.i().config.borrow().clone();
         let size = untracked(|| self.i().canvas_size.get());
         if size.width <= 0.0 || size.height <= 0.0 {
-            return;
+            return None;
         }
-        self.set_viewport(Viewport::fitting(
+        Some(Viewport::fitting(
             bounds,
             size,
             40.0,
             cfg.min_zoom,
             cfg.max_zoom.min(1.0),
-        ));
+        ))
     }
 
     /// The rectangle holding every node, in graph space (tracked per node).

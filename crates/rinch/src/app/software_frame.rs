@@ -280,6 +280,7 @@ impl RinchApp {
             self.has_previous_frame = true;
         }
 
+        self.note_frame();
         (self.skia_painter.as_ref().unwrap().pixels(), w, h)
     }
 
