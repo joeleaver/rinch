@@ -73,6 +73,10 @@ pub struct AllowList {
     /// value as the document wrote it (escaped as every value is). It is
     /// never kept as itself, even where [`attributes`] names it too.
     ///
+    /// Past the limits, where what is left comes out as one flat row, an
+    /// inline element other than `a` and `img` (a `<span>`) is dropped for its
+    /// text, and what it carried goes with it.
+    ///
     /// An attribute the cleaner writes itself cannot be carried, and is
     /// left out of this list as if not named: `rel`, which rinch sets on
     /// every link. So is a name under the [`CARRIED`] prefix.
