@@ -570,19 +570,32 @@ valid combinations (without that, `media-core` alone fails with E0599 on
     same one twice Firefox does too, and Chrome refuses the description.
   - **A stream the description does not declare** (no `a=ssrc`, no rids) is
     allowed on any number of sections, as in both browsers (#3989). Its
-    packets go to the section their MID header extension names, else to the
-    only one that receives their payload type, else nowhere (RFC 8843 9.2;
-    measured: neither browser plays two audio sections with neither SSRC nor
-    MID). `media_engine` therefore asks for the MID on audio too. A
+    packets go to the section their MID header extension names, else to
+    the only one whose payload type it is, else nowhere (RFC 8843 9.2;
+    measured: neither browser plays two audio sections with neither SSRC
+    nor MID). The payload type counts only when no other section of the
+    connection was ever described with it and no offer is open:
+    otherwise the packet may be another section's, a stopped one's
+    included. `media_engine` therefore asks for the MID on audio too. A
     retransmission (RTX) or FEC packet never opens one.
-  - **Per-section stream state is bounded and lasts as long as the section**
-    (rtc-fork's `rtp_receiver/streams.rs`). A sender stops sending the MID
-    and RID once they are acknowledged, so what a section learned stays
-    through a renegotiation and a pause. It goes when the transceiver stops,
-    the connection closes, or the description names the streams another way.
-    A section keeps 16 learned streams per layer (one layer without rids);
-    past that, the one not heard for the longest time goes, so a sender may
-    change its SSRC as often as it likes.
+  - **One table says whose an SSRC is** (rtc-fork's
+    `peer_connection/remote_streams/`; its module docs list the ways in and
+    out and the invariants, which debug builds check after every change).
+    The tracks' codings, the interceptors' bindings and the statistics are
+    made from it. A stream comes in by a description, a MID or a payload
+    type. A sender stops sending the MID and RID once they are
+    acknowledged, so a learned stream stays through a renegotiation and a
+    pause. It goes when its transceiver stops or is rejected, the
+    connection closes, the description names the section's streams another
+    way, or a newer packet's MID names another section. Late packets of a
+    section that is over reach nobody.
+  - **Per-section stream state is bounded.** Each layer is kept once, with
+    16 streams (a section without rids is one layer), and a section has 64
+    in all; past that, the one not heard for the longest time goes, so a
+    sender may change its SSRC as often as it likes. webrtc-fork has one
+    entry for each receiver: a track that a renegotiation replaces ends. A
+    peer remembers its live tracks and the newest 64 ended ones
+    (`ENDED_KEPT`); an older one answers as after the peer has closed.
   - **Media that beats the answer** opens no track. A section turns to
     receiving with the remote offer, or with our own `set_direction`, but
     its receiver gets the far side's track only when the answer is set, and

@@ -13,6 +13,18 @@ pub(crate) struct PeerMedia {
     pub(crate) on_negotiation_needed: Option<Slot<()>>,
 }
 
+/// How many ended remote tracks a peer keeps, the newest. An older one answers
+/// as it does once its peer is closed.
+pub(crate) const ENDED_KEPT: usize = 64;
+
+/// Those of a peer's ended tracks that go. A track's key is greater than those
+/// before it.
+pub(crate) fn past_ended(mut ended: Vec<u64>) -> Vec<u64> {
+    ended.sort_unstable();
+    ended.truncate(ended.len().saturating_sub(ENDED_KEPT));
+    ended
+}
+
 pub(crate) struct RemoteEntry {
     pub(super) kind: MediaKind,
     pub(super) id: String,
@@ -62,7 +74,11 @@ pub(crate) fn dispatch(id: u64, event: MediaEvent) {
             muted,
         } => {
             let added = with_peer(id, |e| {
-                e.media.remotes.insert(
+                let remotes = &mut e.media.remotes;
+                let ended = remotes.iter().filter(|(_, r)| r.ended);
+                let past = past_ended(ended.map(|(key, _)| *key).collect());
+                let past: Vec<_> = past.iter().filter_map(|key| remotes.remove(key)).collect();
+                remotes.insert(
                     key,
                     RemoteEntry {
                         kind,
@@ -76,6 +92,8 @@ pub(crate) fn dispatch(id: u64, event: MediaEvent) {
                         on_ended: None,
                     },
                 );
+                // The app's callbacks in them drop outside the registry.
+                past
             });
             if added.is_some() {
                 let t = RemoteTrack { peer: id, key };

@@ -7,9 +7,20 @@ type RemoteMap = HashMap<(u64, u64), Arc<RemoteSink>>;
 
 static REMOTES: Mutex<Option<RemoteMap>> = Mutex::new(None);
 
+/// Adds a remote track's outputs. Of the peer's ended tracks the newest stay
+/// (`ENDED_KEPT`).
 pub(crate) fn insert_remote(peer: u64, key: u64, sink: Arc<RemoteSink>) {
     let mut r = REMOTES.lock().unwrap_or_else(|e| e.into_inner());
-    r.get_or_insert_with(HashMap::new).insert((peer, key), sink);
+    let m = r.get_or_insert_with(HashMap::new);
+    let ended = m
+        .iter()
+        .filter(|((p, _), s)| *p == peer && s.ended.load(Ordering::Acquire));
+    let past = media::past_ended(ended.map(|((_, key), _)| *key).collect());
+    let gone: Vec<_> = past.iter().filter_map(|k| m.remove(&(peer, *k))).collect();
+    m.insert((peer, key), sink);
+    drop(r);
+    // The app's callbacks in them drop outside the lock.
+    drop(gone);
 }
 
 /// `None` too for a peer that is shut.

@@ -526,6 +526,11 @@ impl PeerWorker {
             Some(k) => k,
             None => {
                 let key = crate::next_id();
+                // What the worker keeps for a track goes once it has ended.
+                let live =
+                    |k: &u64| remote(peer, *k).is_some_and(|s| !s.ended.load(Ordering::Acquire));
+                self.remote_keys.retain(|_, k| live(k));
+                self.remote_state.retain(|k, _| live(k));
                 self.remote_keys.insert(track_id.clone(), key);
                 let mut tx_key = 0;
                 self.refresh(pc).await;
