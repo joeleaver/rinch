@@ -225,7 +225,8 @@ impl Transaction {
     /// `rinch-editor-collab`: each stretch as its start before the change, its start after
     /// it, and its length, in order. The shared document knows that by the ids of its
     /// characters; without it the history compares the two documents, and equal texts are
-    /// one to it (#4007). To be called last: a step added later makes it void.
+    /// one to it (#4007). A stretch out of order, or past the end of a document, is ignored.
+    /// To be called last: a step added later makes it void.
     #[doc(hidden)]
     pub fn set_kept_by_peer(&mut self, kept: Vec<(usize, usize, usize)>) -> &mut Self {
         let steps = self.steps().len();

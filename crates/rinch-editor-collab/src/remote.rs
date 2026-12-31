@@ -143,16 +143,17 @@ pub(crate) fn build_remote_transaction_with(
     let selection = &state.selection;
     let (anchor, head) = (selection.anchor().0, selection.head().0);
 
+    let kept = change.kept(edits.as_deref());
     let mut tr = match edits {
         Some(edits) => {
             // Back to front, so every edit's old position is still its position.
             let mut tr = state.tr();
             for edit in edits.iter().rev() {
                 match edit {
-                    Edit::Replace { from, to, node } => {
+                    Edit::Replace { from, was, node } => {
                         tr.replace_from_peer(
                             *from,
-                            *to,
+                            from + was.node_size(),
                             Slice::new(Fragment::from_node(node.clone()), 0, 0),
                         )?;
                     }
@@ -192,7 +193,7 @@ pub(crate) fn build_remote_transaction_with(
         (None, None) => change.near(tr.selection().head()),
     };
     tr.set_selection(now);
-    if let Some(kept) = change.kept() {
+    if let Some(kept) = kept {
         tr.set_kept_by_peer(kept);
     }
     Ok(Some(remote(tr)))

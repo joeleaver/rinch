@@ -130,6 +130,10 @@ pub(super) struct Branch {
 impl Branch {
     /// Record `tr`'s steps (inverted against their pre-step documents). `event`
     /// starts a new event; `None` appends them to the newest one.
+    ///
+    /// An undo of what a peer has deleted since makes no step, and is an event all the same,
+    /// of one item without a step: the redo right after it takes back that undo, which is
+    /// nothing, and not an older one (#4007).
     pub(super) fn add_transform(&mut self, tr: &Transaction, mut event: Option<EventInfo>) {
         let time = tr.time();
         self.last = match (&event, self.last) {
@@ -151,6 +155,13 @@ impl Branch {
                 peer: false,
                 unit_run: None,
                 unmapped_after: false,
+            });
+        }
+        if event.is_some() {
+            self.event_count += 1;
+            items = items.push(Item {
+                event,
+                ..Item::map_only(StepMap::empty(), None)
             });
         }
         self.items = items;
@@ -257,6 +268,20 @@ impl Branch {
         }
         seg.reverse();
         let len = seg.len();
+        if let Some(Item {
+            step: None,
+            event: Some(info),
+            ..
+        }) = seg.first()
+        {
+            let (since, starts) = remapping(&seg, len);
+            let since = since.slice(starts[1], since.len());
+            let selection = info.selection.map(&state.doc, &since);
+            let walked = seg[1..].iter().rev().map(|item| (*item).clone()).collect();
+            let (tr, selection, branch, info) =
+                self.finish(state.tr(), selection, rest, walked, Vec::new(), info);
+            return Some((tr, selection, branch, info, false));
+        }
         // A change the history did not record and that moved no position (a
         // peer's `colspan`) came after the event: the undo is not its plain
         // inverse either (#1937).
@@ -449,7 +474,9 @@ fn split_delete(step: &dyn Step, mapping: &Mapping, doc: &Node) -> Option<Vec<(u
 }
 
 /// What of `pieces` of `doc`, which something of a peer's stands between, can be deleted
-/// without it (#4007). A piece that takes out whole nodes, or joins what is around it, goes.
+/// without it (#4007). A piece that takes out whole nodes, or joins what is around it, goes,
+/// but for the ends and starts of blocks that keep one text of a peer's from another: words
+/// typed in two cells or paragraphs of mine do not become one word when I take those back.
 /// One that ends or starts a block whose other edge is past the peer's part goes but for that
 /// edge: two paragraphs with a paragraph of the peer's between them cannot be joined. Of
 /// those two, one that is left empty goes whole, as the join would have left nothing of it.
@@ -459,7 +486,17 @@ fn whole_parts(pieces: &[(usize, usize)], doc: &Node) -> Vec<(usize, usize)> {
     // The edges left over: ends of blocks that start before their piece, and starts of blocks
     // that end after it.
     let (mut ends, mut starts) = (Vec::new(), Vec::new());
-    for &(from, to) in pieces {
+    // Between which pieces a peer's text stands, first and last.
+    let has_text = |(i, gap): (usize, &[(usize, usize)])| {
+        let is_text = |tok: &Tok| matches!(tok, Tok::Char(_) | Tok::Leaf(_));
+        let theirs = tokens.get(gap[0].1, gap[1].0);
+        theirs.iter().any(is_text).then_some(i)
+    };
+    let first_text = pieces.windows(2).enumerate().find_map(has_text);
+    let last_text = pieces.windows(2).enumerate().rev().find_map(has_text);
+    for (i, &(from, to)) in pieces.iter().enumerate() {
+        let between_texts =
+            first_text.is_some_and(|gap| gap < i) && last_text.is_some_and(|gap| gap >= i);
         let mut open = Vec::new();
         let mut unmatched = Vec::new();
         for (at, tok) in (from..to).zip(tokens.get(from, to)) {
@@ -469,12 +506,15 @@ fn whole_parts(pieces: &[(usize, usize)], doc: &Node) -> Vec<(usize, usize)> {
                 _ => {}
             }
         }
-        if unmatched.len() == open.len() {
+        let is_join = unmatched.len() == open.len();
+        if is_join && (open.is_empty() || !between_texts) {
             parts.push((from, to));
             continue;
         }
-        ends.extend(&unmatched);
-        starts.extend(&open);
+        if !is_join {
+            ends.extend(&unmatched);
+            starts.extend(&open);
+        }
         unmatched.append(&mut open);
         let mut at = from;
         for edge in unmatched.into_iter().chain([to]) {

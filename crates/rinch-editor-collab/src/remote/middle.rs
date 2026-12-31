@@ -26,8 +26,8 @@ pub(super) enum AtomMatch<'a> {
 
 /// One change [`changed_middle`] found, at a position of the old document.
 pub(super) enum Edit {
-    /// Replace the node at `from..to` with `node`.
-    Replace { from: usize, to: usize, node: Node },
+    /// Replace the node `was`, which starts at `from`, with `node`.
+    Replace { from: usize, was: Node, node: Node },
     /// Set or remove attributes of the leaf block atom at a position.
     Attrs(Vec<AttrChange>),
 }
@@ -286,7 +286,7 @@ impl MiddleWalk<'_> {
         } else {
             self.edits.push(Edit::Replace {
                 from: pos,
-                to: pos + a.node_size(),
+                was: a.clone(),
                 node: b.clone(),
             });
         }

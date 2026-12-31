@@ -273,10 +273,17 @@ impl CollabSession {
         note_read(changed.is_some());
         let (target, new_ids, new_inline, touched) = match changed {
             Some(read) => {
+                let written = self.cdoc.epoch();
                 for t in &read.touched {
-                    if matches!(t.read, crate::projection::TouchedRead::Cells) {
-                        let written = self.cdoc.epoch();
-                        crate::table::carry_grid(self.cdoc.uid, epoch, written, &t.map);
+                    use crate::projection::TouchedRead;
+                    match &t.read {
+                        TouchedRead::Cells => {
+                            crate::table::carry_grid(self.cdoc.uid, epoch, written, &t.map)
+                        }
+                        TouchedRead::Table(Some(cells)) => {
+                            crate::table::note_grid(self.cdoc.uid, written, &t.map, cells)
+                        }
+                        _ => {}
                     }
                 }
                 if incremental_read_checked() {

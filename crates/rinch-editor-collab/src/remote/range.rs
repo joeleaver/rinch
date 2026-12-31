@@ -6,6 +6,7 @@ use rinch_editor_core::{Node, Pos, Selection};
 
 use super::atoms::AtomIds;
 use super::held::HeldEnds;
+use super::middle::Edit;
 use super::{cell_of, kept, touches};
 use crate::projection::CollabDoc;
 
@@ -31,10 +32,11 @@ pub(super) struct Change<'a> {
 }
 
 impl Change<'_> {
-    /// What the update left where it was ([`kept::kept`]), if that can be told.
-    pub(super) fn kept(&self) -> Option<Vec<kept::Kept>> {
+    /// What the update left where it was ([`kept::kept`]), if that can be told. `edits` is
+    /// what turns the one document into the other, if they were compared node by node.
+    pub(super) fn kept(&self, edits: Option<&[Edit]>) -> Option<Vec<kept::Kept>> {
         let applied = self.applied.filter(|applied| applied.in_step)?;
-        kept::kept(applied.cdoc, self.old, self.target)
+        kept::kept(applied.cdoc, (self.old, self.target), edits)
     }
 
     /// Where the range from `anchor` to `head` is now, or `None` if it is to be a caret.

@@ -8,8 +8,9 @@ use yrs::{Array, ArrayRef, MapRef, ReadTxn, Transact};
 use rinch_editor_core::Node;
 
 use super::carry::flat_units;
+use super::middle;
 use crate::projection::{ATTRS, CONTENT, CollabDoc, TEXT, child_maps, node_content};
-use crate::sync::{Edited, Replaced, TypeEdit};
+use crate::sync::{Edited, Replaced, TypeEdit, UpdateEdits};
 use crate::table::{cell_on_path, is_table_map, same_map};
 
 /// A stretch of a document an update left as it was: where it starts in the document before
@@ -32,11 +33,21 @@ pub(super) type Kept = (usize, usize, usize);
 ///
 /// `None` when it is not known all the update did.
 ///
-/// Costs one step per child of each node the update changed something in.
-pub(super) fn kept(cdoc: &CollabDoc, old: &Node, target: &Node) -> Option<Vec<Kept>> {
+/// `replaced` is what turns `old` into `target`, if they were compared node by node. An update
+/// that did something to one text and nothing else, as a key does, costs what is in that text
+/// ([`around_one_text`]); another costs one step per child of each node it changed something
+/// in.
+pub(super) fn kept(
+    cdoc: &CollabDoc,
+    (old, target): (&Node, &Node),
+    replaced: Option<&[middle::Edit]>,
+) -> Option<Vec<Kept>> {
     let edits = &cdoc.last_apply.as_ref()?.edits;
     if edits.unknown {
         return None;
+    }
+    if let Some(kept) = replaced.and_then(|by| around_one_text(edits, old, by)) {
+        return Some(kept);
     }
     let paths: Vec<Vec<PathSegment>> = (edits.in_types.iter())
         .map(|edit| edit.path.iter().cloned().collect())
@@ -47,14 +58,39 @@ pub(super) fn kept(cdoc: &CollabDoc, old: &Node, target: &Node) -> Option<Vec<Ke
     let mut walk = Walk {
         cdoc,
         txn: &cdoc.doc.transact(),
-        kept: Vec::new(),
-        rewritten: Vec::new(),
+        notes: Notes::default(),
     };
     walk.children(&cdoc.content, (old, target), (0, 0), edits);
-    Some(match &walk.rewritten[..] {
-        [] | [_] => walk.kept,
-        blocks => without(walk.kept, blocks),
+    let Notes { kept, rewritten } = walk.notes;
+    Some(match &rewritten[..] {
+        [] | [_] => kept,
+        blocks => without(kept, blocks),
     })
+}
+
+/// [`kept`] for an update that did something to one text and to nothing else, and so to one
+/// textblock at most: the one the documents differ in, wherever it is. All around it stayed,
+/// and nothing there has to be looked at, however long the document or the table.
+fn around_one_text(
+    edits: &UpdateEdits,
+    old: &Node,
+    replaced: &[middle::Edit],
+) -> Option<Vec<Kept>> {
+    let ([edit], [middle::Edit::Replace { from, was, node }]) = (&edits.in_types[..], replaced)
+    else {
+        return None;
+    };
+    let is_text = matches!(edit.what, Edited::Text(_));
+    if !is_text || !edits.atoms.is_empty() || !was.is_textblock() || !node.is_textblock() {
+        return None;
+    }
+    let mut notes = Notes::default();
+    let inside = from + 1;
+    notes.keep((0, 0), inside);
+    notes.text((was, node), (inside, inside), Some(edit));
+    let ends = (inside + was.content_size(), inside + node.content_size());
+    notes.keep(ends, old.content_size() - ends.0);
+    Some(notes.kept)
 }
 
 /// `kept` without what is in `blocks` of the document before, both in order.
@@ -96,13 +132,19 @@ impl<'e> Edit<'e> {
 struct Walk<'a, T: ReadTxn> {
     cdoc: &'a CollabDoc,
     txn: &'a T,
+    notes: Notes,
+}
+
+/// What was found to be kept.
+#[derive(Default)]
+struct Notes {
     kept: Vec<Kept>,
     /// The blocks, in the document before, that have less than half of their text left and
     /// another text.
     rewritten: Vec<Range<usize>>,
 }
 
-impl<T: ReadTxn> Walk<'_, T> {
+impl Notes {
     /// Note `len` positions as kept.
     fn keep(&mut self, (old, new): (usize, usize), len: usize) {
         match self.kept.last_mut() {
@@ -112,6 +154,55 @@ impl<T: ReadTxn> Walk<'_, T> {
         }
     }
 
+    /// The text of a block, which starts at `at`.
+    fn text(&mut self, (old, new): (&Node, &Node), at: (usize, usize), edit: Option<&TypeEdit>) {
+        let Some(edit) = edit else {
+            if old.content_size() == new.content_size() {
+                self.keep(at, old.content_size());
+            }
+            return;
+        };
+        // Offsets in the CRDT are in UTF-16 units, those of the model in characters. Where the
+        // lengths agree as they are, each character is one unit.
+        let fits = |old: usize, new: usize| {
+            edit.text_len as usize == new && lengths_fit(old, new, &edit.replaced)
+        };
+        let (old_size, new_size) = (old.content_size(), new.content_size());
+        let texts = match fits(old_size, new_size) {
+            true => None,
+            false => match flat_units(old).zip(flat_units(new)) {
+                Some((old, new)) if fits(utf16(&old), utf16(&new)) => Some((old, new)),
+                _ => return,
+            },
+        };
+        let mut o = Units::of(texts.as_ref().map(|(old, _)| &old[..]));
+        let mut n = Units::of(texts.as_ref().map(|(_, new)| &new[..]));
+        let mut left = 0;
+        let end = Replaced {
+            at: edit.text_len,
+            deleted: 0,
+            inserted: 0,
+        };
+        for r in edit.replaced.iter().chain([&end]) {
+            let from = (o.chars, n.chars);
+            let len = (r.at as usize).saturating_sub(n.units);
+            o.skip(len);
+            n.skip(len);
+            let len = n.chars - from.1;
+            if o.chars - from.0 == len {
+                self.keep((at.0 + from.0, at.1 + from.1), len);
+                left += len;
+            }
+            o.skip(r.deleted as usize);
+            n.skip(r.inserted as usize);
+        }
+        if left * 2 < old_size.min(new_size) {
+            self.rewritten.push(at.0 - 1..at.0 + old_size + 1);
+        }
+    }
+}
+
+impl<T: ReadTxn> Walk<'_, T> {
     /// The children of two containers, whose content starts at `at`, stored in `list`.
     fn children(
         &mut self,
@@ -170,7 +261,7 @@ impl<T: ReadTxn> Walk<'_, T> {
                 let len = a.node_size();
                 let new_len = if a.same_ref(b) { len } else { b.node_size() };
                 if len == new_len {
-                    self.keep(at, len);
+                    self.notes.keep(at, len);
                 }
                 at = (at.0 + len, at.1 + new_len);
                 (i, k) = (i + 1, k + 1);
@@ -187,7 +278,7 @@ impl<T: ReadTxn> Walk<'_, T> {
                 let map = maps.next_if(|(raw, _)| *raw as usize == k);
                 self.node(map.and_then(|(_, map)| map), (a, b), at, edits);
             } else if a.node_size() == b.node_size() {
-                self.keep(at, a.node_size());
+                self.notes.keep(at, a.node_size());
             }
             at = (at.0 + a.node_size(), at.1 + b.node_size());
             (i, k) = (i + 1, k + 1);
@@ -232,9 +323,9 @@ impl<T: ReadTxn> Walk<'_, T> {
             }
         }
         let inside = (at.0 + 1, at.1 + 1);
-        self.keep(at, 1);
+        self.notes.keep(at, 1);
         match map {
-            None => self.text((old, new), inside, text),
+            None => self.notes.text((old, new), inside, text),
             Some(map) if is_table => self.cells(&map, (old, new), inside, content),
             Some(map) => {
                 if let Some(list) = node_content(self.txn, &map) {
@@ -242,7 +333,8 @@ impl<T: ReadTxn> Walk<'_, T> {
                 }
             }
         }
-        self.keep((at.0 + old.node_size() - 1, at.1 + new.node_size() - 1), 1);
+        self.notes
+            .keep((at.0 + old.node_size() - 1, at.1 + new.node_size() - 1), 1);
     }
 
     /// The rows of a table, which start at `at`. Only of one with the cells it had.
@@ -302,16 +394,16 @@ impl<T: ReadTxn> Walk<'_, T> {
         };
         let end = at.0 + old.content_size();
         let before: usize = olds[..head].iter().map(Node::node_size).sum();
-        self.keep(at, before);
+        self.notes.keep(at, before);
         at = (at.0 + before, at.1 + before);
         for (i, (old_row, new_row)) in middle.clone().zip(rows()) {
             let sizes = (old_row.node_size(), new_row.node_size());
             if old_row.same_ref(new_row) {
-                self.keep(at, sizes.0);
+                self.notes.keep(at, sizes.0);
                 at = (at.0 + sizes.0, at.1 + sizes.1);
                 continue;
             }
-            self.keep(at, 1);
+            self.notes.keep(at, 1);
             let mut cell_at = (at.0 + 1, at.1 + 1);
             let cells = (old_row.content().children().iter()).zip(new_row.content().children());
             for (k, (a, b)) in cells.enumerate() {
@@ -323,62 +415,21 @@ impl<T: ReadTxn> Walk<'_, T> {
                 };
                 if let Some(edited) = edited {
                     let (cell, edits) = changed.swap_remove(edited);
-                    self.keep(cell_at, 1);
+                    self.notes.keep(cell_at, 1);
                     if let Some(list) = node_content(self.txn, &cell) {
                         self.children(&list, (a, b), (cell_at.0 + 1, cell_at.1 + 1), edits);
                     }
                     let ends = (a.node_size() - 1, b.node_size() - 1);
-                    self.keep((cell_at.0 + ends.0, cell_at.1 + ends.1), 1);
+                    self.notes.keep((cell_at.0 + ends.0, cell_at.1 + ends.1), 1);
                 } else if a.node_size() == b.node_size() {
-                    self.keep(cell_at, a.node_size());
+                    self.notes.keep(cell_at, a.node_size());
                 }
                 cell_at = (cell_at.0 + a.node_size(), cell_at.1 + b.node_size());
             }
-            self.keep(cell_at, 1);
+            self.notes.keep(cell_at, 1);
             at = (at.0 + sizes.0, at.1 + sizes.1);
         }
-        self.keep(at, end - at.0);
-    }
-
-    /// The text of a block, which starts at `at`.
-    fn text(&mut self, (old, new): (&Node, &Node), at: (usize, usize), edit: Option<&TypeEdit>) {
-        let Some(edit) = edit else {
-            if old.content_size() == new.content_size() {
-                self.keep(at, old.content_size());
-            }
-            return;
-        };
-        let (Some(old), Some(new)) = (flat_units(old), flat_units(new)) else {
-            return;
-        };
-        let (old_len, new_len) = (utf16(&old), utf16(&new));
-        if edit.text_len as usize != new_len || !lengths_fit(old_len, new_len, &edit.replaced) {
-            return;
-        }
-        // Offsets in the CRDT are in UTF-16 units, those of the model in characters.
-        let (mut o, mut n) = (Units::of(&old), Units::of(&new));
-        let mut left = 0;
-        let end = Replaced {
-            at: new_len as u32,
-            deleted: 0,
-            inserted: 0,
-        };
-        for r in edit.replaced.iter().chain([&end]) {
-            let from = (o.chars, n.chars);
-            let len = (r.at as usize).saturating_sub(n.units);
-            o.skip(len);
-            n.skip(len);
-            let len = n.chars - from.1;
-            if o.chars - from.0 == len {
-                self.keep((at.0 + from.0, at.1 + from.1), len);
-                left += len;
-            }
-            o.skip(r.deleted as usize);
-            n.skip(r.inserted as usize);
-        }
-        if left * 2 < old.len().min(new.len()) {
-            self.rewritten.push(at.0 - 1..at.0 + old.len() + 1);
-        }
+        self.notes.keep(at, end - at.0);
     }
 }
 
@@ -404,13 +455,14 @@ fn utf16(units: &[char]) -> usize {
 
 /// A place in a text, in characters and in UTF-16 units.
 struct Units<'a> {
-    text: &'a [char],
+    /// `None` when every character is one unit.
+    text: Option<&'a [char]>,
     chars: usize,
     units: usize,
 }
 
 impl<'a> Units<'a> {
-    fn of(text: &'a [char]) -> Self {
+    fn of(text: Option<&'a [char]>) -> Self {
         Self {
             text,
             chars: 0,
@@ -420,8 +472,12 @@ impl<'a> Units<'a> {
 
     fn skip(&mut self, units: usize) {
         let to = self.units + units;
-        while self.units < to && self.chars < self.text.len() {
-            self.units += self.text[self.chars].len_utf16();
+        let Some(text) = self.text else {
+            (self.chars, self.units) = (to, to);
+            return;
+        };
+        while self.units < to && self.chars < text.len() {
+            self.units += text[self.chars].len_utf16();
             self.chars += 1;
         }
     }

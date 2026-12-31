@@ -155,6 +155,9 @@ impl<'a> Tokens<'a> {
     }
 
     fn has_blocks(&self, from: usize, to: usize) -> bool {
+        if from == to {
+            return false;
+        }
         let is_edge = |tok: &Tok| matches!(tok, Tok::Open | Tok::Close);
         self.get(from, to).iter().any(is_edge)
     }
@@ -188,6 +191,8 @@ struct Gap {
 /// the same. Where blocks came or went as well, the two sides are compared: a shared document
 /// has no move, so a paragraph that was split, joined or wrapped has part of its text written
 /// again, and the undo steps in it should go along.
+///
+/// A stretch that starts before the end of the one before it, or ends past a document, is none.
 fn kept_map(before: &Node, after: &Node, kept: &[(usize, usize, usize)]) -> Option<StepMap> {
     let (before_end, after_end) = (before.content_size(), after.content_size());
     let (before, after) = (Tokens::of(before), Tokens::of(after));
@@ -197,7 +202,17 @@ fn kept_map(before: &Node, after: &Node, kept: &[(usize, usize, usize)]) -> Opti
     let mut ranges = Vec::new();
     let mut from = (0, 0);
     let end = [(before_end, after_end, 0)];
-    let mut stretches = kept.iter().chain(&end).copied().peekable();
+    let mut past = (0, 0);
+    let in_order = |&(old, new, len): &(usize, usize, usize)| {
+        let ends = old.checked_add(len).zip(new.checked_add(len));
+        let fits = ends.filter(|ends| ends.0 <= before_end && ends.1 <= after_end);
+        let fits = fits.filter(|_| old >= past.0 && new >= past.1);
+        past = fits.unwrap_or(past);
+        fits.is_some()
+    };
+    let mut stretches = (kept.iter().copied().filter(in_order))
+        .chain(end)
+        .peekable();
     while let Some((old, new, len)) = stretches.next() {
         let gap = Gap {
             old: (from.0, old),
@@ -208,12 +223,12 @@ fn kept_map(before: &Node, after: &Node, kept: &[(usize, usize, usize)]) -> Opti
         // past it now. So a stretch of nothing but the edges of blocks, right beside a block
         // that came or went, is compared together with what is around it.
         if let Some(next) = stretches.peek()
-            && before.only_edges(old, ends.0)
             && (has_blocks(gap)
                 || has_blocks(Gap {
                     old: (ends.0, next.0),
                     new: (ends.1, next.1),
                 }))
+            && before.only_edges(old, ends.0)
         {
             continue;
         }
