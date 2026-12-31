@@ -134,10 +134,10 @@ fn sections_named_alike_or_not_at_all_have_their_own_tracks() {
             .map(|t| (t.transceiver().and_then(|x| x.mid()), t.kind(), t.id()))
             .collect();
         got.sort_by(|a, b| a.0.cmp(&b.0));
-        let sections = pair.b.transceivers();
+        // By the offer's mids: `transceivers()` has no fixed order on desktop.
         assert_eq!(
-            [&got[0].0, &got[1].0],
-            [&sections[0].mid(), &sections[1].mid()],
+            [got[0].0.as_deref(), got[1].0.as_deref()],
+            [Some("0"), Some("1")],
             "{msid:?}: one track on each section"
         );
         assert_eq!((got[0].1, got[1].1), (MediaKind::Audio, kind), "{msid:?}");
