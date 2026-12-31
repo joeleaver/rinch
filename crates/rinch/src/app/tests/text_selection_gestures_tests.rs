@@ -3,7 +3,9 @@
 //! All takes all the text a selection is in, and a link inside selectable
 //! text follows on a click but selects on a drag.
 
-use super::text_selection_across_tests::{THREE, at, drag, highlighted, mount, press, release};
+use super::text_selection_across_tests::{
+    THREE, at, drag, highlighted, mount, node, press, release,
+};
 use super::*;
 use rinch_core::{Component, InputCallback};
 use std::cell::Cell;
@@ -97,6 +99,198 @@ fn select_all_takes_all_the_text_a_selection_is_in() {
         app.text_selection_text().unwrap(),
         "first paragraph\n\nsecond paragraph\n\nthird paragraph"
     );
+}
+
+/// Ctrl+A with no field focused and nothing selected takes the page's
+/// selectable text, as Chrome 159 does for the same markup (#3985); an open
+/// overlay that traps the focus is the page, and an open menu keeps the key.
+#[test]
+fn select_all_with_no_selection_takes_the_page() {
+    const PAGE: &str = r#"<button id="button">Press</button>
+        <div id="one" style="user-select: text"><p>one</p></div><p id="plain">plain</p>
+        <div id="two" style="user-select: text"><p id="second">two</p><p style="user-select: none">none</p>
+          <p style="visibility: hidden">hidden</p><p id="last">last</p></div>
+        <div id="dialog" style="user-select: text; display: none"><p>in the dialog</p></div>"#;
+    const ALL: Option<&str> = Some("one\n\ntwo\n\nlast");
+    fn chord(app: &mut RinchApp, shift: bool) -> Option<String> {
+        let ctrl = Modifiers {
+            ctrl: true,
+            shift,
+            ..Modifiers::default()
+        };
+        app.handle_event(
+            PlatformEvent::KeyDown {
+                key: KeyCode::KeyA,
+                logical_key: None,
+                text: None,
+                modifiers: ctrl,
+                repeat: KeyRepeat::Fresh,
+            },
+            VP,
+            1.0,
+        );
+        let text = app.text_selection_text();
+        // The chord is used when it selected something.
+        assert_eq!(app.key_down_unused(), text.is_none());
+        text
+    }
+    fn style(app: &mut RinchApp, id: &str, style: &str) {
+        let n = rinch_core::dom::NodeId(node(app, id));
+        let doc = app.doc.clone().unwrap();
+        doc.borrow_mut().set_attribute(n, "style", style);
+        app.resolve_and_repaint(VP.0 as f32, VP.1 as f32);
+    }
+    let page = || mount(PAGE, "font: 16px/20px sans-serif; width: 600px");
+    // Runs of blank lines are the copy's own tests' concern.
+    let lines = |text: Option<String>| {
+        text.map(|t| {
+            t.lines()
+                .filter(|l| !l.trim().is_empty())
+                .collect::<Vec<_>>()
+                .join("\n\n")
+        })
+    };
+
+    let mut app = page();
+    assert_eq!(chord(&mut app, true), None, "Ctrl+Shift+A");
+    assert_eq!(lines(chord(&mut app, false)).as_deref(), ALL);
+    assert_eq!(lines(chord(&mut app, false)).as_deref(), ALL, "again");
+    // Its last text gone (a virtual list's row), the rest stays selected and
+    // highlighted.
+    let last = rinch_core::dom::NodeId(node(&app, "last"));
+    app.doc.clone().unwrap().borrow_mut().remove_node(last);
+    app.resolve_and_repaint(VP.0 as f32, VP.1 as f32);
+    assert!(highlighted(&app, "second").is_some(), "the highlight went");
+    assert_eq!(
+        lines(app.text_selection_text()).as_deref(),
+        Some("one\n\ntwo")
+    );
+    // A press on plain content clears it.
+    let plain = at(&app, "plain", 0.01);
+    click(&mut app, plain, 1);
+    assert_eq!(app.text_selection_text(), None);
+
+    // With a button focused too, as in Chrome.
+    let mut app = page();
+    let button = node(&app, "button");
+    app.set_focus_target(FocusTarget::Node(button));
+    assert_eq!(lines(chord(&mut app, false)).as_deref(), ALL, "button");
+
+    // An open dialog: its own text, whatever was selected behind it.
+    let two = at(&app, "last", 0.01);
+    click(&mut app, two, 1);
+    style(&mut app, "dialog", "user-select: text; display: block");
+    let dialog = rinch_core::dom::NodeId(node(&app, "dialog"));
+    let doc = app.doc.clone().unwrap();
+    doc.borrow_mut()
+        .set_attribute(dialog, "data-trap-focus", "");
+    app.resolve_and_repaint(VP.0 as f32, VP.1 as f32);
+    assert_eq!(chord(&mut app, false).as_deref(), Some("in the dialog"));
+    // Closed again, the page is the page, without the dialog's text.
+    doc.borrow_mut().remove_attribute(dialog, "data-trap-focus");
+    style(&mut app, "dialog", "user-select: text; display: none");
+    assert_eq!(lines(chord(&mut app, false)).as_deref(), ALL, "closed");
+
+    // An open menu, and an app's own handler, keep the page from the key.
+    let mut app = page();
+    let doc: Rc<RefCell<dyn rinch_core::dom::DomDocument>> = app.doc.clone().unwrap();
+    let one = rinch_core::dom::NodeId(node(&app, "one"));
+    let root = rinch_core::dom::NodeHandle::new(one, Rc::downgrade(&doc));
+    let menu = rinch_core::push_popup_key_handler(&root, |_| rinch_core::PopupKeyAnswer::Pass);
+    assert_eq!(chord(&mut app, false), None, "a menu is open");
+    drop(menu);
+    let heard = rinch_core::on_app_key(|k| k.is_down() && k.ctrl && k.key == "a");
+    app.handle_event(
+        PlatformEvent::KeyDown {
+            key: KeyCode::KeyA,
+            logical_key: None,
+            text: None,
+            modifiers: Modifiers {
+                ctrl: true,
+                ..Modifiers::default()
+            },
+            repeat: KeyRepeat::Fresh,
+        },
+        VP,
+        1.0,
+    );
+    assert_eq!(app.text_selection_text(), None, "the app took it");
+    heard.remove();
+    assert_eq!(lines(chord(&mut app, false)).as_deref(), ALL);
+}
+
+/// A key chord with the primary modifier, through the event path.
+fn ctrl(app: &mut RinchApp, key: KeyCode) {
+    app.handle_event(
+        PlatformEvent::KeyDown {
+            key,
+            logical_key: None,
+            text: None,
+            modifiers: Modifiers {
+                ctrl: true,
+                ..Modifiers::default()
+            },
+            repeat: KeyRepeat::Fresh,
+        },
+        VP,
+        1.0,
+    );
+}
+
+/// After Ctrl+A the page stays selected whole whatever becomes of its content,
+/// where a drag's selection goes with its text (Chrome 159, by its highlight
+/// and its copy).
+#[test]
+fn a_page_selected_whole_stays_whole_and_a_drag_does_not() {
+    const PAGE: &str = r#"<div id="box"><p id="a">old one</p><p id="b">old two</p></div>"#;
+    fn put(app: &mut RinchApp, html: &str) {
+        let n = rinch_core::dom::NodeId(node(app, "box"));
+        let doc: Rc<RefCell<dyn rinch_core::dom::DomDocument>> = app.doc.clone().unwrap();
+        rinch_core::dom::NodeHandle::new(n, Rc::downgrade(&doc)).set_inner_html(html);
+        app.resolve_and_repaint(VP.0 as f32, VP.1 as f32);
+    }
+    const NEW: &str = r#"<p id="c">new one</p><p id="d">new two</p>"#;
+    let mut app = mount(PAGE, SELECTABLE);
+    ctrl(&mut app, KeyCode::KeyA);
+    put(&mut app, NEW);
+    assert_eq!(
+        app.text_selection_text().as_deref(),
+        Some("new one\n\nnew two")
+    );
+    assert!(highlighted(&app, "c").is_some() && highlighted(&app, "d").is_some());
+    // Text added after the end, both ends standing.
+    let n = rinch_core::dom::NodeId(node(&app, "box"));
+    let doc: Rc<RefCell<dyn rinch_core::dom::DomDocument>> = app.doc.clone().unwrap();
+    let p = {
+        let mut d = doc.borrow_mut();
+        let p = d.create_element("p");
+        d.set_attribute(p, "id", "e");
+        let t = d.create_text("end");
+        d.append_child(p, t);
+        d.append_child(n, p);
+        p
+    };
+    app.resolve_and_repaint(VP.0 as f32, VP.1 as f32);
+    assert!(highlighted(&app, "e").is_some(), "text was added");
+    doc.borrow_mut().remove_node(p);
+    // Nothing for a frame (a route loading), then text again.
+    put(&mut app, "");
+    assert_eq!(app.text_selection_text(), None);
+    put(&mut app, NEW);
+    assert_eq!(
+        app.text_selection_text().as_deref(),
+        Some("new one\n\nnew two")
+    );
+
+    let mut app = mount(PAGE, SELECTABLE);
+    let (from, to) = (at(&app, "a", 0.0), at(&app, "b", 0.5));
+    press(&mut app, from);
+    drag(&mut app, to);
+    release(&mut app, to);
+    assert!(app.text_selection_text().is_some());
+    put(&mut app, NEW);
+    assert_eq!(app.text_selection_text(), None, "the drag's");
+    assert_eq!(highlighted(&app, "c"), None);
 }
 
 /// An `HtmlView` holding a paragraph with a link in it; returns what its

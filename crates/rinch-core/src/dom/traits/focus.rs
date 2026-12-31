@@ -200,6 +200,17 @@ pub trait DomFocus: DomContent {
         self.active_element().map(|id| asking.in_same_document(id))
     }
 
+    /// Whether the keyboard is with a text field or editable content that
+    /// [`keyboard_holder`](Self::keyboard_holder) cannot name, because rinch
+    /// did not make it: an `<input>` of the page around a web root. A popup
+    /// that takes keys wherever the focus is leaves it what is typed there, as
+    /// it does rinch's own fields (#3985).
+    ///
+    /// Defaulted to `false`: a backend whose window is all rinch's.
+    fn foreign_text_field_focused(&self) -> bool {
+        false
+    }
+
     /// Whether `node` is on screen as far as CSS is concerned: connected to
     /// this document, neither it nor any ancestor `display: none`, and its own
     /// `visibility` not `hidden` or `collapse` (issue #802).

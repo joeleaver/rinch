@@ -21,7 +21,8 @@ pub(crate) struct TextSelection {
     /// The document's selectable roots, for this layout
     /// (`text_selection_text::RootsCache`).
     pub(crate) cache: Option<Box<text_selection_text::RootsCache>>,
-    /// The hit-cache generation the highlight was last written at.
+    /// The hit cache's `shape_generation` the highlight was last written at: a
+    /// layout moves it, a scroll does not.
     pub(crate) painted_generation: u64,
     /// Where the press that started it was, and whether the pointer has moved
     /// far enough from there to drag: a double- or triple-click's word or
@@ -40,6 +41,10 @@ pub(crate) struct TextSelection {
     /// The window x a Shift+Up / Shift+Down aims at, kept across a run of
     /// them (`text_selection_keys`); any other change drops it.
     pub(crate) goal_x: Option<f32>,
+    /// Whether a Select All of the page made it (`text_selection_all`): it is
+    /// then made again after each layout. Moving its focus with Shift ends
+    /// that and leaves this, so Select All again takes the page again.
+    pub(crate) page: bool,
 }
 
 /// One end of a read-only selection: a root, a byte offset in its text,

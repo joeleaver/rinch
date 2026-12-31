@@ -130,6 +130,52 @@ fn an_open_menus_keys_are_not_an_app_listeners() {
     listener.remove();
 }
 
+/// #3985: what is typed into a text field of the page around rinch is not an
+/// open menu's, though the menu cannot name the field; a button of the page
+/// keeps nothing from it.
+#[page_test]
+fn typing_in_the_page_around_is_not_an_open_menus() {
+    let open = dropdown("position: fixed; left: 20px; top: 20px;".into(), None);
+    let page = doc().create_element("div").unwrap();
+    page.set_inner_html(
+        "<input id='p-input'><input id='p-date' type='date'><textarea id='p-area'></textarea>\
+         <div id='p-rich' contenteditable>rich</div><div id='p-host'></div>\
+         <input id='p-check' type='checkbox'><button id='p-button'>B</button>",
+    );
+    doc().body().unwrap().append_child(&page).unwrap();
+    let shadow = el("p-host")
+        .attach_shadow(&web_sys::ShadowRootInit::new(web_sys::ShadowRootMode::Open))
+        .unwrap();
+    shadow.set_inner_html("<input>");
+    let inner: web_sys::HtmlElement = shadow.first_element_child().unwrap().unchecked_into();
+    for (at, menus) in [
+        ("p-input", false),
+        ("p-date", false),
+        ("p-area", false),
+        ("p-rich", false),
+        ("p-host", false),
+        ("p-check", true),
+        ("p-button", true),
+    ] {
+        for k in ["ArrowDown", "Home", "a"] {
+            // The menu closes when the focus leaves it, so it opens after.
+            open.set(false);
+            if at == "p-host" {
+                inner.focus().unwrap();
+            } else {
+                el(at).focus().unwrap();
+            }
+            open.set(true);
+            LOG.with(|l| l.borrow_mut().clear());
+            assert_eq!(key(k), menus, "{k} in {at}");
+            // Type-ahead picks the one item it matches.
+            let picked = log().first().is_some_and(|l| l == "Alpha");
+            assert_eq!(picked, menus && k == "a", "{k} in {at}");
+        }
+    }
+    page.remove();
+}
+
 /// A second root: a button, a field, a surface's canvas, a dialog with a button
 /// and a canvas, and a closed `DropdownMenu` of one item.
 fn other_root() -> (RootHandle, Signal<bool>) {

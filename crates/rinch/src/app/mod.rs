@@ -105,6 +105,7 @@ mod scroll_snap;
 mod scroll_snap_fling;
 mod select_keys;
 mod select_widget;
+mod selection_owner;
 mod smooth_wheel;
 #[cfg(gpu_frames)]
 mod split_seen;
@@ -114,6 +115,7 @@ mod text_menu_panel;
 mod text_menu_spelling;
 mod text_menu_target;
 mod text_selection;
+mod text_selection_all;
 mod text_selection_copy;
 mod text_selection_keys;
 mod text_selection_order;

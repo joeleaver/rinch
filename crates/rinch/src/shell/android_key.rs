@@ -39,6 +39,8 @@ use std::collections::HashMap;
 
 use rinch_platform::{KeyCode, KeyRepeat, Modifiers, PlatformEvent};
 
+use super::android_key_codes::media_key;
+
 /// Which half of a keystroke an event is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum KeyPhase {
@@ -66,7 +68,7 @@ pub(crate) enum MapChar {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct RawKey {
     /// Which physical key on which device: `(device id, Android key code)`.
-    /// Only ever compared for equality, to find a release's press.
+    /// Finds a release's press, and names a media key.
     pub id: (i32, u32),
     pub phase: KeyPhase,
     /// The rinch key code the Android key code maps to, if it has one.
@@ -102,7 +104,8 @@ impl KeyTranslator {
     /// that has an accent waiting.
     ///
     /// `None` means the event is nothing rinch can name: its key code has no
-    /// [`KeyCode`] and it types no character. A press and its release are
+    /// [`KeyCode`], it types no character and it is no media key
+    /// ([`media_key`]). A press and its release are
     /// dropped or delivered together.
     pub(crate) fn translate(
         &mut self,
@@ -133,9 +136,13 @@ impl KeyTranslator {
                 // value: it is the layout-produced, case-accurate (the meta
                 // state includes Shift) character — what `KeyboardEvent.key`
                 // spells for a printable key. Android hands us no DOM-style
-                // *name* for the rest (Enter, arrows, CapsLock), so those stay
-                // `None` and resolve through the physical `key`.
-                let key = match (raw.key, &text) {
+                // *name* for the rest (Enter, arrows), so those stay `None`
+                // and resolve through the physical `key`. A media key has
+                // neither, and is named from its key code (#3985).
+                let logical_key = text
+                    .clone()
+                    .or_else(|| media_key(raw.id.1).map(str::to_string));
+                let key = match (raw.key, &logical_key) {
                     (Some(key), _) => key,
                     (None, Some(_)) => KeyCode::Other,
                     (None, None) => return None,
@@ -144,11 +151,11 @@ impl KeyTranslator {
                 // that combined with a dead key types the bare character (the
                 // accent is spent), so it does not respell the keystroke.
                 if repeat == KeyRepeat::Fresh || !self.held.contains_key(&raw.id) {
-                    self.held.insert(raw.id, text.clone());
+                    self.held.insert(raw.id, logical_key.clone());
                 }
                 Some(PlatformEvent::KeyDown {
                     key,
-                    logical_key: text.clone(),
+                    logical_key,
                     text,
                     modifiers: raw.modifiers,
                     repeat,
@@ -161,7 +168,9 @@ impl KeyTranslator {
                     Some(pressed_as) => pressed_as,
                     None => match raw.ch {
                         MapChar::Unicode(ch) => Some(ch.to_string()),
-                        MapChar::CombiningAccent(_) | MapChar::None => None,
+                        MapChar::CombiningAccent(_) | MapChar::None => {
+                            media_key(raw.id.1).map(str::to_string)
+                        }
                     },
                 };
                 let key = match (raw.key, &logical_key) {

@@ -806,6 +806,11 @@ Events are dispatched to the handler set via `set_event_handler()`. Coordinates 
 | `FocusLost` | — | Surface lost keyboard focus |
 | `PointerMotion` | `dx, dy` | Raw mouse motion while the surface holds the pointer lock (below) |
 
+**A key you use, claim.** A `KeyDown` your event handler acts on still gets rinch's
+default action unless `set_key_handler` claims it: an arrow scrolls the page, Ctrl+A
+selects the page's `user-select: text`, and Ctrl+C copies what is selected. A terminal
+or a game that uses such keys claims them.
+
 **A press keeps the pointer.** From a press on the surface until the release of the button
 that started it, every move of that pointer and that release go to the surface wherever it is
 (coordinates then fall outside the surface's size), and it hears no `MouseLeave` until
@@ -1492,8 +1497,9 @@ to click (no `onclick` on it or around it), Tab with nothing focusable, and a
 character with no field to type into. An arrow in a focused text field, a
 scroll, a Tab that moves the focus and Enter that submits are used. A focused
 field owns the clipboard, select-all and undo chords; with no field focused,
-copy and select-all are used when there is selected text for them, and the
-others are unused.
+copy is used when there is selected text, select-all when it selected some
+(with nothing selected it takes the page's `user-select: text`), and the others
+are unused.
 
 The auto-repeats of a press rinch used are used too, until the key's release,
 even after the press closed the dialog it was for: a held Enter never reaches

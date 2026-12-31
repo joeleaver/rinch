@@ -549,7 +549,8 @@ use for goes on to them, and a closed menu takes nothing. A shortcut of yours
 that opened the menu and is still held picks nothing in it.
 
 A text field keeps its own keys: nothing but Escape is taken while one holds the
-focus. So do a rich-text editor, a widget registered with
+focus, on the web also an `<input>`, `<textarea>` or editable element of the page
+around rinch (#3985). So do a rich-text editor, a widget registered with
 `register_focus_target` and a render surface **inside the menu's panel**: they
 have each key first, and the menu what a widget or surface declines. Outside the
 panel they do not keep an open menu from its keys, except in a dialog opened over
