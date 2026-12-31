@@ -6434,7 +6434,7 @@ dependencies = [
 [[package]]
 name = "selectors"
 version = "0.41.0"
-source = "git+https://github.com/joeleaver/stylo-fork?rev=fe303f9d03831f201a9e484ad780586228aef9a4#fe303f9d03831f201a9e484ad780586228aef9a4"
+source = "git+https://github.com/joeleaver/stylo-fork?rev=c2844fc375acd5263c901cf6276e9d3a2183216e#c2844fc375acd5263c901cf6276e9d3a2183216e"
 dependencies = [
  "bitflags 2.10.0",
  "cssparser",
@@ -6541,7 +6541,7 @@ dependencies = [
 [[package]]
 name = "servo_arc"
 version = "0.5.0"
-source = "git+https://github.com/joeleaver/stylo-fork?rev=fe303f9d03831f201a9e484ad780586228aef9a4#fe303f9d03831f201a9e484ad780586228aef9a4"
+source = "git+https://github.com/joeleaver/stylo-fork?rev=c2844fc375acd5263c901cf6276e9d3a2183216e#c2844fc375acd5263c901cf6276e9d3a2183216e"
 dependencies = [
  "serde",
  "stable_deref_trait",
@@ -7000,7 +7000,7 @@ dependencies = [
 [[package]]
 name = "stylo"
 version = "0.22.0"
-source = "git+https://github.com/joeleaver/stylo-fork?rev=fe303f9d03831f201a9e484ad780586228aef9a4#fe303f9d03831f201a9e484ad780586228aef9a4"
+source = "git+https://github.com/joeleaver/stylo-fork?rev=c2844fc375acd5263c901cf6276e9d3a2183216e#c2844fc375acd5263c901cf6276e9d3a2183216e"
 dependencies = [
  "app_units",
  "arrayvec",
@@ -7056,7 +7056,7 @@ dependencies = [
 [[package]]
 name = "stylo_atoms"
 version = "0.22.0"
-source = "git+https://github.com/joeleaver/stylo-fork?rev=fe303f9d03831f201a9e484ad780586228aef9a4#fe303f9d03831f201a9e484ad780586228aef9a4"
+source = "git+https://github.com/joeleaver/stylo-fork?rev=c2844fc375acd5263c901cf6276e9d3a2183216e#c2844fc375acd5263c901cf6276e9d3a2183216e"
 dependencies = [
  "string_cache",
  "string_cache_codegen",
@@ -7065,7 +7065,7 @@ dependencies = [
 [[package]]
 name = "stylo_derive"
 version = "0.22.0"
-source = "git+https://github.com/joeleaver/stylo-fork?rev=fe303f9d03831f201a9e484ad780586228aef9a4#fe303f9d03831f201a9e484ad780586228aef9a4"
+source = "git+https://github.com/joeleaver/stylo-fork?rev=c2844fc375acd5263c901cf6276e9d3a2183216e#c2844fc375acd5263c901cf6276e9d3a2183216e"
 dependencies = [
  "darling 0.20.11",
  "proc-macro2",
@@ -7077,7 +7077,7 @@ dependencies = [
 [[package]]
 name = "stylo_dom"
 version = "0.22.0"
-source = "git+https://github.com/joeleaver/stylo-fork?rev=fe303f9d03831f201a9e484ad780586228aef9a4#fe303f9d03831f201a9e484ad780586228aef9a4"
+source = "git+https://github.com/joeleaver/stylo-fork?rev=c2844fc375acd5263c901cf6276e9d3a2183216e#c2844fc375acd5263c901cf6276e9d3a2183216e"
 dependencies = [
  "bitflags 2.10.0",
  "stylo_malloc_size_of",
@@ -7086,7 +7086,7 @@ dependencies = [
 [[package]]
 name = "stylo_malloc_size_of"
 version = "0.22.0"
-source = "git+https://github.com/joeleaver/stylo-fork?rev=fe303f9d03831f201a9e484ad780586228aef9a4#fe303f9d03831f201a9e484ad780586228aef9a4"
+source = "git+https://github.com/joeleaver/stylo-fork?rev=c2844fc375acd5263c901cf6276e9d3a2183216e#c2844fc375acd5263c901cf6276e9d3a2183216e"
 dependencies = [
  "app_units",
  "cssparser",
@@ -7104,7 +7104,7 @@ dependencies = [
 [[package]]
 name = "stylo_static_prefs"
 version = "0.22.0"
-source = "git+https://github.com/joeleaver/stylo-fork?rev=fe303f9d03831f201a9e484ad780586228aef9a4#fe303f9d03831f201a9e484ad780586228aef9a4"
+source = "git+https://github.com/joeleaver/stylo-fork?rev=c2844fc375acd5263c901cf6276e9d3a2183216e#c2844fc375acd5263c901cf6276e9d3a2183216e"
 dependencies = [
  "toml",
 ]
@@ -7112,7 +7112,7 @@ dependencies = [
 [[package]]
 name = "stylo_traits"
 version = "0.22.0"
-source = "git+https://github.com/joeleaver/stylo-fork?rev=fe303f9d03831f201a9e484ad780586228aef9a4#fe303f9d03831f201a9e484ad780586228aef9a4"
+source = "git+https://github.com/joeleaver/stylo-fork?rev=c2844fc375acd5263c901cf6276e9d3a2183216e#c2844fc375acd5263c901cf6276e9d3a2183216e"
 dependencies = [
  "app_units",
  "bitflags 2.10.0",
@@ -7479,7 +7479,7 @@ checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 [[package]]
 name = "to_shmem"
 version = "0.6.0"
-source = "git+https://github.com/joeleaver/stylo-fork?rev=fe303f9d03831f201a9e484ad780586228aef9a4#fe303f9d03831f201a9e484ad780586228aef9a4"
+source = "git+https://github.com/joeleaver/stylo-fork?rev=c2844fc375acd5263c901cf6276e9d3a2183216e#c2844fc375acd5263c901cf6276e9d3a2183216e"
 dependencies = [
  "cssparser",
  "servo_arc",
@@ -7492,7 +7492,7 @@ dependencies = [
 [[package]]
 name = "to_shmem_derive"
 version = "0.2.0"
-source = "git+https://github.com/joeleaver/stylo-fork?rev=fe303f9d03831f201a9e484ad780586228aef9a4#fe303f9d03831f201a9e484ad780586228aef9a4"
+source = "git+https://github.com/joeleaver/stylo-fork?rev=c2844fc375acd5263c901cf6276e9d3a2183216e#c2844fc375acd5263c901cf6276e9d3a2183216e"
 dependencies = [
  "darling 0.20.11",
  "proc-macro2",

@@ -35,6 +35,7 @@ mod invalidation;
 mod layer_order;
 mod list_markers;
 mod media_font;
+pub(crate) mod mid_frame;
 mod normal_line;
 mod nth_of_invalidation;
 mod pseudo;

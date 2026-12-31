@@ -122,6 +122,7 @@ impl RinchDocument {
             };
             node.has_been_styled = false;
             stack.extend(node.children.iter().copied());
+            self.mid_frame.forget(id);
             self.tree.animations.active_transitions.remove(&id);
             self.tree.animations.active_animations.remove(&id);
             // Guarded: `remove` hashes the key even on an empty map, and this

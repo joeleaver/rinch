@@ -55,6 +55,7 @@ impl RinchDocument {
             snapshots: style::selector_parser::SnapshotMap::new(),
             snapshot_ids: Vec::new(),
             relative_pending: Default::default(),
+            mid_frame: Default::default(),
             style_root_order: Vec::new(),
             style_bloom: Box::default(),
             style_bloom_filled: Vec::new(),

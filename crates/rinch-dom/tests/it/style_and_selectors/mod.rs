@@ -32,6 +32,7 @@ mod inline_style_cssom_block_tests;
 mod inner_html_char_refs_2239_tests;
 mod late_stylesheet_884_tests;
 #[cfg(feature = "software-renderer")]
+mod mid_frame_4005_tests;
 mod pseudo_contents_removal_tests;
 #[cfg(feature = "software-renderer")]
 mod pseudo_contents_removal_two_pseudos_tests;

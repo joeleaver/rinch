@@ -2224,7 +2224,7 @@ Three more such breaks, all Chrome 156's (`tests/it/line_breaking/nowrap_seam_br
 ## Stylo Fork
 
 **Carried since 2026-12-15** (for #3604). rinch depends on Stylo from
-https://github.com/joeleaver/stylo-fork, pinned by rev (`fe303f9d03831f201a9e484ad780586228aef9a4`,
+https://github.com/joeleaver/stylo-fork, pinned by rev (`c2844fc375acd5263c901cf6276e9d3a2183216e`,
 fork PR joeleaver/stylo-fork#14 into `rinch-patch`, item 14, after #13's `f0559436`) in the root `Cargo.toml`'s
 `[workspace.dependencies]`: `stylo`, `stylo_traits`, `stylo_dom`, `stylo_atoms`,
 `stylo_static_prefs`, `servo_arc` and `selectors` all name the same repository and rev, so every
@@ -2431,7 +2431,7 @@ The fork's commits on top of the tag:
     **effective** size the provider reads it at (`UsedSize::effective`); divided by the computed size, the aspect was short and the used size a
     hundredth or more under Chrome's, which is the unadjusted size in all 9531 cases. Tests in
     `font_sizes_chrome_3860_tests.rs`.
-14. **Three gaps in style invalidation** (fork PR #14, rinch #4005; not upstream).
+14. **Three gaps in style invalidation, and one callback argument** (fork PR #14, rinch #4005; not upstream).
     `RelativeSelectorInvalidator::invalidate_upwards` left the whole climb at the first earlier
     sibling no `:has()` search visited (`0a824018`); it ends that level only now, since the
     anchor of `:has(~ .b .c)` is a sibling of an ancestor further up. And `check_dependency`
@@ -2441,6 +2441,12 @@ The fork's commits on top of the tag:
     a later insertion looks for (`.a + .c`, `.c:not(:empty)`). The outer
     processor leaves them too (`fe303f9d`): matching `.a + .b:has(.c)` stops at a `:has()` that
     does not match, before the `+`. Tests in `has_edits_4002_tests.rs`.
+    Last, `RelativeSelectorInvalidator::invalidated` also gets the `&Dependency` tried on the
+    anchor, the selector outside the `:has()` (`c2844fc3`; it changes nothing that is
+    invalidated). rinch runs that invalidator at each edit, so an anchor can fail to match because
+    of a class that is back by the frame's end. `mid_frame.rs` keeps a clone of the pair and tries
+    it again at the resolve; without the dependency it could only restyle everything near the
+    anchor. Tests in `mid_frame_4005_tests.rs`.
 
 ## tiny-skia Fork
 

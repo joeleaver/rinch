@@ -69,6 +69,9 @@ struct Anchor {
     id: RawNodeId,
     self_or_descendants: bool,
     siblings: bool,
+    /// The selector tried on it, if trying it again once the frame's classes
+    /// have settled could restyle more (`mid_frame.rs`).
+    again: Option<Dependency>,
 }
 
 thread_local! {
@@ -80,20 +83,31 @@ thread_local! {
 /// `RelativeSelectorInvalidator::invalidated`: Gecko's
 /// `relative_selector_invalidated_at`. The invalidator has already put the
 /// restyle hints in place (and the dirty-descendant bits above them); this
-/// records the anchor so its style root can be pushed.
-fn anchor_invalidated(element: RinchNode<'_>, result: &InvalidationResult) {
+/// records the anchor so its style root can be pushed. `rule` is the selector
+/// outside the `:has()`, passed on by our fork.
+pub(super) fn anchor_invalidated(
+    element: RinchNode<'_>,
+    rule: &Dependency,
+    result: &InvalidationResult,
+) {
     // Recorded even when nothing was invalidated: an anchor under `display:
     // none` gets no descendant invalidation from Stylo, which does not enter
     // such a subtree (`state_and_attributes::should_process_descendants`),
     // and rinch styles it anyway (`EveryDescendant`), so
     // `take_relative_anchors` restyles it whole. Its data is still borrowed
     // by the invalidator here, so that is decided there.
+    let self_or_descendants = result.has_invalidated_self() || result.has_invalidated_descendants();
+    let siblings = result.has_invalidated_siblings();
+    // Not matched, or matched by a rule that goes on from the anchor to an
+    // element that may not match yet.
+    let again = !(self_or_descendants || siblings)
+        || element.has_selector_flags(ElementSelectorFlags::ANCHORS_RELATIVE_SELECTOR_NON_SUBJECT);
     ANCHORS.with(|a| {
         a.borrow_mut().push(Anchor {
             id: element.id,
-            self_or_descendants: result.has_invalidated_self()
-                || result.has_invalidated_descendants(),
-            siblings: result.has_invalidated_siblings(),
+            self_or_descendants,
+            siblings,
+            again: again.then(|| rule.clone()),
         })
     });
 }
@@ -413,6 +427,9 @@ impl RinchDocument {
     /// Every flip comes through `note_empty_flipped`, the child-list changes
     /// and the text edits alike.
     pub(crate) fn note_relative_empty_flipped(&mut self, element: RawNodeId) {
+        // A text edit comes with nothing run yet; for a child-list change
+        // this finds nothing waiting.
+        self.note_relative_pending();
         if RinchNode::new(element, &self.tree)
             .relative_selector_search_direction()
             .is_empty()
@@ -459,7 +476,13 @@ impl RinchDocument {
     /// `process_snapshots` turns its own results into them.
     pub(super) fn take_relative_anchors(&mut self) {
         let anchors = ANCHORS.with(|a| std::mem::take(&mut *a.borrow_mut()));
+        // An edit with changes waiting: some may be undone before the resolve.
+        // (The resolve itself takes the list first.)
+        let mid_frame = !self.snapshot_ids.is_empty();
         for anchor in anchors {
+            if mid_frame && let Some(rule) = anchor.again {
+                self.mid_frame.pass_over(anchor.id, rule);
+            }
             let Some(node) = self.tree.nodes.get(anchor.id) else {
                 continue;
             };

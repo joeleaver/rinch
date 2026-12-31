@@ -256,6 +256,9 @@ impl RinchDocument {
         // invalidator should compare against (#956).
         if !self.snapshot_ids.is_empty() {
             self.forget_snapshots_in(node_id);
+            if !self.snapshot_ids.is_empty() {
+                self.mid_frame.styled_early(node_id);
+            }
         }
         self.tree
             .perf

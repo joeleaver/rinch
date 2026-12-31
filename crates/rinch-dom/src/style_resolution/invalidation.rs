@@ -270,6 +270,7 @@ impl RinchDocument {
         if self.snapshots.contains_key(&opaque) {
             if self.tree.nodes[node].has_snapshot {
                 self.note_relative_changed_again(node);
+                self.mid_frame.changed_again(node);
                 return true;
             }
             // An entry for a slab id since freed and handed to this node
@@ -333,6 +334,7 @@ impl RinchDocument {
         let mut stack = vec![root];
         let mut forgot = false;
         while let Some(id) = stack.pop() {
+            self.mid_frame.forget(id);
             let Some(node) = self.tree.nodes.get_mut(id) else {
                 continue;
             };
@@ -365,11 +367,13 @@ impl RinchDocument {
     /// `resolve_styles`, after the stylist is flushed (the invalidation maps
     /// must describe the current sheets).
     pub(crate) fn process_snapshots(&mut self) {
-        if self.snapshot_ids.is_empty() {
-            self.forget_relative_changed_again();
+        let ids = std::mem::take(&mut self.snapshot_ids);
+        // With no snapshot waiting, so that nothing it does is kept again.
+        self.settle_mid_frame();
+        if ids.is_empty() {
+            self.snapshot_ids = ids;
             return;
         }
-        let ids = std::mem::take(&mut self.snapshot_ids);
         // `:has()` anchors first: Stylo's invalidator below marks each
         // snapshot handled, after which the relative one could no longer
         // read it (`relative_pending.rs`).

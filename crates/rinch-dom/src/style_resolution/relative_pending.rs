@@ -13,11 +13,10 @@
 //! element changed again after an edit ran it waits again, and is then run
 //! for everything it had or has had this frame, since its snapshot holds only
 //! what it was at the start: a class taken off, an element put in and the
-//! class put back reads as no change there. The anchors it decides on are
-//! restyled at the resolve as well
-//! ([`RinchDocument::restyle_anchors_changed_again`]).
+//! class put back reads as no change there. What the edits decided meanwhile
+//! about anchors whose own selector reads that class is `mid_frame.rs`'s.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use style::context::QuirksMode;
 use style::invalidation::element::element_wrapper::ElementSnapshot;
@@ -37,9 +36,6 @@ use crate::RinchDocument;
 use crate::node::RawNodeId;
 use crate::stylo_impl::RinchNode;
 
-use super::relative_adjacency::is_anchor;
-use super::relative_invalidation::tries_later_siblings;
-
 /// Which of the frame's snapshots a structural edit has already run through
 /// the `:has()` invalidator.
 #[derive(Default)]
@@ -50,10 +46,6 @@ pub(crate) struct RelativePending {
     again: Vec<RawNodeId>,
     /// What each of them was run for.
     seen: HashMap<RawNodeId, RelativeChange>,
-    /// The elements that changed, saw an edit and changed again this frame
-    /// (`RinchDocument::restyle_anchors_changed_again`). One can be listed
-    /// twice, if its snapshot was dropped in between.
-    changed_again: Vec<RawNodeId>,
     /// Whether some `:has()` reads what is above or before its anchor
     /// (`RinchDocument::has_reads_outside`), as of the last resolve. A rule
     /// that came since was tried on nothing yet.
@@ -68,8 +60,6 @@ struct RelativeChange {
     state: ElementState,
     /// It changed again since it was run, and is in `RelativePending::again`.
     waiting: bool,
-    /// It is in `RelativePending::changed_again`.
-    listed: bool,
 }
 
 impl RelativeChange {
@@ -80,16 +70,7 @@ impl RelativeChange {
             attrs: Vec::new(),
             state: ElementState::empty(),
             waiting: false,
-            listed: false,
         }
-    }
-
-    /// Whether nothing differed when it was run.
-    fn is_empty(&self) -> bool {
-        self.ids.is_empty()
-            && self.classes.is_empty()
-            && self.attrs.is_empty()
-            && self.state.is_empty()
     }
 
     /// Add what differs between `element` and its `snapshot`.
@@ -187,30 +168,18 @@ impl RinchDocument {
             change.waiting = true;
             pending.again.push(node);
         }
-        if !change.listed && !change.is_empty() {
-            change.listed = true;
-            pending.changed_again.push(node);
-        }
     }
 
     /// The snapshots of `ids`, the frame's, are about to be processed: run
     /// those no edit has run.
     pub(super) fn take_relative_pending(&mut self, ids: &[RawNodeId]) {
         let mut waiting = std::mem::take(&mut self.relative_pending.again);
-        let changed_again = std::mem::take(&mut self.relative_pending.changed_again);
         if self.any_relative_map(|map| map.used) {
-            self.restyle_anchors_changed_again(&changed_again);
             waiting.extend_from_slice(&ids[self.relative_pending.done..]);
             self.invalidate_relative_for_snapshots(&waiting, false);
         }
         self.relative_pending.done = 0;
         self.relative_pending.seen.clear();
-    }
-
-    /// The frame ends with no snapshot: whatever changed was styled from
-    /// scratch since, with all below it.
-    pub(super) fn forget_relative_changed_again(&mut self) {
-        self.relative_pending.changed_again.clear();
     }
 
     /// `node`'s snapshot, the `at`th of the frame's, is dropped.
@@ -220,72 +189,6 @@ impl RinchDocument {
             pending.done -= 1;
             pending.seen.remove(&node);
         }
-    }
-
-    /// Restyle the `:has()` anchors that an element of `ids` which changed,
-    /// saw an edit and changed again can decide on: itself, and those below
-    /// it and, where a sibling selector was tried, below its later siblings
-    /// (`.r .a:has(…)`).
-    ///
-    /// An edit asks whether an anchor's selector matches as the tree is then.
-    /// An `.a` that is no `.a` while the child its `:has(.b)` found leaves is
-    /// passed over, and with its class back it reads as unchanged at the
-    /// resolve (#4005).
-    ///
-    /// Done once, at the resolve, for all of them together, so each element is
-    /// looked at once: the later siblings of one row are the next one's too,
-    /// and a walk for each was quadratic in a list whose rows all changed so.
-    /// An anchor no longer below or after the element by then was taken from
-    /// there by an edit, which restyled it.
-    fn restyle_anchors_changed_again(&mut self, ids: &[RawNodeId]) {
-        let mut anchors = Vec::new();
-        let mut walked = HashSet::new();
-        let mut stack = self.with_later_siblings(ids);
-        while let Some(id) = stack.pop() {
-            let element = RinchNode::new(id, &self.tree);
-            if !element.node().is_element() || !walked.insert(id) {
-                continue;
-            }
-            self.tree
-                .perf
-                .bump(crate::perf::Counter::RelativeInvalidations);
-            if is_anchor(element) {
-                anchors.push(id);
-            }
-            stack.extend_from_slice(&element.node().children);
-        }
-        for id in self.with_later_siblings(&anchors) {
-            self.mark_restyle(id, true);
-        }
-    }
-
-    /// Those of `ids` that are in the tree, and the later siblings of each
-    /// where a sibling selector was tried. Reads each child list once.
-    fn with_later_siblings(&self, ids: &[RawNodeId]) -> Vec<RawNodeId> {
-        let mut reached = Vec::new();
-        let mut parents = Vec::new();
-        let mut from: HashMap<RawNodeId, HashSet<RawNodeId>> = HashMap::new();
-        for &id in ids {
-            let Some(parent) = self.tree.nodes.get(id).and_then(|n| n.parent) else {
-                continue;
-            };
-            if !tries_later_siblings(RinchNode::new(parent, &self.tree)) {
-                reached.push(id);
-                continue;
-            }
-            from.entry(parent)
-                .or_insert_with(|| {
-                    parents.push(parent);
-                    HashSet::new()
-                })
-                .insert(id);
-        }
-        for parent in parents {
-            let from = &from[&parent];
-            let children = self.tree.nodes[parent].children.iter().copied();
-            reached.extend(children.skip_while(|id| !from.contains(id)));
-        }
-        reached
     }
 
     /// Whether what an element above or before the anchor is can decide a

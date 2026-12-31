@@ -285,6 +285,8 @@ pub struct RinchDocument {
     pub(crate) snapshot_ids: Vec<RawNodeId>,
     /// Which of them a structural edit has run for `:has()` already.
     pub(crate) relative_pending: crate::style_resolution::relative_pending::RelativePending,
+    /// What this frame's edits decided from classes that may change again.
+    pub(crate) mid_frame: crate::style_resolution::mid_frame::MidFrame,
     /// The targeted style walk's roots with their depths, in walk order:
     /// `resolve_styles`' scratch, kept between frames for its room (#3527).
     pub(crate) style_root_order: Vec<(RawNodeId, usize)>,

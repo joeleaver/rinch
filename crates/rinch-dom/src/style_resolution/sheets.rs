@@ -319,6 +319,9 @@ impl RinchDocument {
         if invalidate {
             self.invalidate_reordered_layers();
         }
+        if self.stylist.stylesheets_have_changed() {
+            self.settle_passed_over_before_new_rules();
+        }
         let html_id = self.tree.html_id;
         let html_hint = |doc: &Self| {
             doc.tree.nodes[html_id]

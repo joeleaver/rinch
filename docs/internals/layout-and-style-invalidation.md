@@ -528,7 +528,8 @@ went stale on class toggles, insertions and removals. Now:
     - *Changes wait for no edit.* An edit first runs the class, id, attribute
       and state changes still waiting in snapshots, in the tree they were made
       in (`relative_pending.rs`, called at the top of every insertion verb and
-      from `note_relative_removal`). Each is run once, so N changes and M
+      from `note_relative_removal`, and before an `:empty` flip, which a text
+      edit can make). Each is run once, so N changes and M
       edits cost N runs, unless an element changes again after an edit.
     - *An anchor moved within its parent* keeps its style (#914), so one that
       reads its siblings is marked by `note_relative_insertion`.
@@ -556,13 +557,21 @@ went stale on class toggles, insertions and removals. Now:
       matched, and Stylo leaves the anchor alone if the next one matches too,
       so nothing searches again: `search_goes_on_to_first` flags that one, or
       its own removal would look like one no search could see (#4005).
-    - *A class off and on again around an edit.* An edit asks whether an
-      anchor's selector matches as the tree is then, and a class that is back
-      at the resolve reads as unchanged. `restyle_anchors_changed_again`
-      restyles the anchors at, below and (under a sibling selector) after each
-      element that changed, saw an edit and changed again (#4005). It runs once,
-      at the resolve, for all of them together and looks at each element once: a
-      walk per element was quadratic in a list whose rows all changed so.
+    - *A class off and on again around an edit* (`mid_frame.rs`, #4005). An edit
+      is decided with the classes as they are then, and a class that is back at
+      the resolve reads as unchanged. So an edit made while snapshots wait keeps
+      each pair of an anchor it climbed to and the selector outside the `:has()`
+      tried there, if that restyled nothing or goes on past the anchor
+      (`.a:has(.b) .y`, the `.y`'s class can be the one that is off). The resolve
+      tries exactly those selectors on those anchors again (`retry_passed_over`).
+      A pair is kept once per frame, as a clone of Stylo's dependency, and goes
+      when its anchor leaves the tree or is styled from scratch. When the rules
+      change, the kept anchors are restyled whole instead. Do not widen this to
+      "every anchor below or after the changed element": an insertion can make
+      the document resolve once per row (`resolve_inserted_subtree` refusing), and
+      that was quadratic in a list whose rows all changed so. The same file
+      restyles a subtree *styled on the spot* while a class before it was off
+      (`.r ~ .a`, no `:has()` needed; `restyle_early_insertions`).
     - *An element above or before the anchor changes class, id, attribute or
       state*, and a selector nested in the `:has()` reads it (`.b` in
       `.a:has(:is(.b .c))`). No search visits it, so an unvisited element is
