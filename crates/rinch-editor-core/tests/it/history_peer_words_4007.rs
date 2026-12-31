@@ -27,14 +27,18 @@ fn words(node: &Node) -> String {
     node.text().map_or_else(|| inside.collect(), str::to_string)
 }
 
-/// I put `mine` between the paragraphs `x` and `y`; a peer types each of `theirs`; I undo, redo, and undo again. The document after the first undo.
-fn undone(mine: &str, theirs: &[Typed]) -> String {
+/// I put `mine` between the paragraphs `x` and `y`, which stand in `around`; a peer types each of
+/// `theirs`; I undo, redo, and undo again. The document after the first undo.
+fn undone(around: (&str, &str), mine: &str, theirs: &[Typed]) -> String {
     let schema = Rc::new(Schema::starter_kit());
     let slice = |html: &str| slice_from_html(&schema, html).unwrap().content.clone();
-    let doc = schema.branch("doc", slice("<p>x</p><p>y</p>")).unwrap();
+    let start = format!("{}<p>x</p><p>y</p>{}", around.0, around.1);
+    let doc = schema.branch("doc", slice(&start)).unwrap();
     let mut state = EditorState::create(schema.clone(), doc, default_plugins());
+    let after_x = block(&state.doc, 0) + 2;
     let mut tr = state.tr();
-    tr.replace(3, 3, Slice::new(slice(mine), 0, 0)).unwrap();
+    tr.replace(after_x, after_x, Slice::new(slice(mine), 0, 0))
+        .unwrap();
     state = state.apply(tr);
     for &(n, offset, text) in theirs {
         let mut tr = state.tr();
@@ -89,7 +93,16 @@ fn a_peers_words_in_two_blocks_of_mine_stay_apart() {
              <tr><td><p>R</p></td><td><p></p></td></tr></table>",
         ),
     ];
-    for (mine, theirs, left) in cases {
-        assert_eq!(undone(mine, theirs), format!("<p>x</p>{left}<p>y</p>"));
+    // At the top level, and in a table's cell: my own table is then a nested one, and its grid is
+    // made whole all the same (it was left ragged there, which sharing refuses).
+    let in_a_cell = ("<table><tr><td>", "</td><td><p>z</p></td></tr></table>");
+    for around in [("", ""), in_a_cell] {
+        for (mine, theirs, left) in cases {
+            let (before, after) = around;
+            assert_eq!(
+                undone(around, mine, theirs),
+                format!("{before}<p>x</p>{left}<p>y</p>{after}")
+            );
+        }
     }
 }

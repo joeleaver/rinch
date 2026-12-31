@@ -180,12 +180,13 @@ impl Transaction {
     /// it: an inline insertion changes no grid and is not looked up; a range
     /// inside one textblock that puts in no table, row or cell (the undo of
     /// typing, while it still is) is found so by one walk down the document it
-    /// applied to, without a resolve; any other step inside one cell that puts
-    /// in no table part changes no grid (one resolve of its start); a step whose
-    /// ends
+    /// applied to, without a resolve; any other step inside one cell that
+    /// neither puts in a table part nor replaces across one changes no grid (one
+    /// resolve of its start, and a walk of what it replaces); a step whose ends
     /// are in different cells, a `BatchStep` and a span attribute set on a cell
-    /// look at the tables around them; a step that puts in a table, row or cell
-    /// inside one cell looks at the tables inside its range. A table that was
+    /// look at the tables around them; a step inside one cell that puts in or
+    /// takes out a table, row or cell looks at the tables it touches in that
+    /// cell, nested ones around it among them (#4007). A table that was
     /// ragged before the undo (its old self found through the inverted
     /// mapping) stays as it is.
     pub(crate) fn repair_tables_after_history(&mut self) -> Result<(), StepError> {
@@ -267,7 +268,8 @@ impl Transaction {
             let open = slice.open_start > 0 || slice.open_end > 0;
             match cell {
                 Some(d) if to <= r.end(d) && !(structural && open) => {
-                    if structural {
+                    let start = r.start(d);
+                    if structural || crosses_table_parts(r.node(d), from - start, to - start) {
                         let floor = r.before(d).map(|c| through(k, c, -1));
                         scans.push((through(k, from, -1), through(k, to, 1), floor));
                     }
@@ -491,6 +493,20 @@ fn holds_table_parts(content: &Fragment) -> bool {
             || n.type_name() == "table_row"
             || (!n.is_textblock() && !n.is_leaf() && holds_table_parts(n.content()))
     })
+}
+
+/// Whether `from..to` of `cell`'s content holds or cuts a table, row or cell of
+/// a table nested in it, or lies between two of one's cells or rows: what a
+/// replace that puts in no table part must take out to change a grid from inside
+/// one cell. An undo takes the cells no peer typed into out of my nested table,
+/// and leaves its other cells (#4007).
+fn crosses_table_parts(cell: &Node, from: usize, to: usize) -> bool {
+    let mut crosses = false;
+    cell.nodes_between(from, to, &mut |node, _, _| {
+        crosses |= tables::is_table(node);
+        !crosses && !node.is_textblock()
+    });
+    crosses
 }
 
 /// Whether `step` puts in inline content alone at one position (typing, an

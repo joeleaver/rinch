@@ -80,6 +80,17 @@ impl Items {
         self.0.as_ref().map(|c| c.next.clone()).unwrap_or_default()
     }
 
+    /// These items with [`Item::unmapped_after`] set on the newest.
+    fn noting_unmapped(&self) -> Items {
+        match self.head() {
+            Some(head) if !head.unmapped_after => self.tail().push(Item {
+                unmapped_after: true,
+                ..head.clone()
+            }),
+            _ => self.clone(),
+        }
+    }
+
     /// Newest first.
     fn iter(&self) -> impl Iterator<Item = &Item> {
         let mut cur = self.0.as_deref();
@@ -170,15 +181,7 @@ impl Branch {
     /// Note a change the history did not record that moved no position, on the
     /// newest item ([`Item::unmapped_after`]).
     pub(super) fn note_unmapped(&mut self) {
-        let Some(head) = self.items.head() else {
-            return;
-        };
-        if head.unmapped_after {
-            return;
-        }
-        let mut item = head.clone();
-        item.unmapped_after = true;
-        self.items = self.items.tail().push(item);
+        self.items = self.items.noting_unmapped();
     }
 
     /// Record a change this branch's events must be mapped through (PM's
@@ -268,6 +271,14 @@ impl Branch {
         }
         seg.reverse();
         let len = seg.len();
+        // A change the history did not record and that moved no position (a
+        // peer's `colspan`) came after the event: the undo is not its plain
+        // inverse either (#1937). It came after every older event too, and the
+        // items that say so go with this one, so the item below is told (#4007).
+        let unmapped = seg.iter().any(|item| item.unmapped_after);
+        if unmapped {
+            rest = rest.noting_unmapped();
+        }
         if let Some(Item {
             step: None,
             event: Some(info),
@@ -282,10 +293,6 @@ impl Branch {
                 self.finish(state.tr(), selection, rest, walked, Vec::new(), info);
             return Some((tr, selection, branch, info, false));
         }
-        // A change the history did not record and that moved no position (a
-        // peer's `colspan`) came after the event: the undo is not its plain
-        // inverse either (#1937).
-        let unmapped = seg.iter().any(|item| item.unmapped_after);
         let mut tr = state.tr();
         let mut remap: Option<(Mapping, Vec<usize>)> = None;
         let mut add_before: Vec<Item> = Vec::new();
