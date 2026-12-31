@@ -5,8 +5,10 @@
 //!
 //! The clicks are sent by `support/real_keys.mjs`, so it runs only through
 //! `support/run_real_keys.sh` (see `editor_node_view_real_tab.rs`); an ordinary
-//! run reports it **ignored**. **A program of its own**, built with
-//! `RINCH_REAL_KEYS`, as the other trusted-input tests are.
+//! run reports it **ignored**.
+//!
+//! **A program of its own**, built with `RINCH_REAL_KEYS`, as the other
+//! trusted-input tests are.
 #![cfg(target_arch = "wasm32")]
 
 use rinch::prelude::*;

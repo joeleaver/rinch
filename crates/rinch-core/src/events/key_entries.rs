@@ -101,6 +101,10 @@ impl KeysKind {
 ///
 /// Document, owner-scope and liveness rules are exactly
 /// [`push_dismiss_handler`]'s; the document is `owner`'s.
+///
+/// [`notify_focus_moved`]: super::notify_focus_moved
+/// [`notify_window_blurred`]: super::notify_window_blurred
+/// [`push_dismiss_handler`]: super::push_dismiss_handler
 pub fn push_key_handler(
     owner: &NodeHandle,
     on_key: impl Fn(&super::KeyEventData) -> bool + 'static,
@@ -168,6 +172,8 @@ fn push_keys(
 /// the DOM, an entry inside another's root first (#803). Push it at open and
 /// drop the handle at close and on unmount. Leave Escape to a dismiss entry
 /// ([`push_dismiss_handler_within`]), as with [`push_key_handler`].
+///
+/// [`push_dismiss_handler_within`]: super::push_dismiss_handler_within
 pub fn push_popup_key_handler(
     root: &NodeHandle,
     on_key: impl Fn(PopupKeyPress<'_>) -> PopupKeyAnswer + 'static,

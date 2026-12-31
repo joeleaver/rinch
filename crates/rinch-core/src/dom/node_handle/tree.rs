@@ -55,8 +55,7 @@ impl NodeHandle {
 
     /// Insert a child before a reference node.
     ///
-    /// A call that changes nothing (see
-    /// [`DomTree::insert_before`](crate::dom::DomTree::insert_before)) tells no
+    /// A call that changes nothing (see [`DomTree::insert_before`]) tells no
     /// child observer and takes no focus.
     pub fn insert_before(&self, child: &NodeHandle, reference: &NodeHandle) {
         let Some(doc) = self.accessed_doc() else {

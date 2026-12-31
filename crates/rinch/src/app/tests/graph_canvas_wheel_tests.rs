@@ -490,6 +490,7 @@ fn a_list_at_its_end_chains_to_the_scroller_around_it() {
 
 /// A canvas that fills its window, mounted at `size` and painted, over a graph
 /// wider than any of the sizes used here.
+#[cfg(software_shell)]
 fn filling(size: (u32, u32)) -> (RinchApp, View) {
     let out: Rc<RefCell<Option<View>>> = Rc::new(RefCell::new(None));
     let out_in = out.clone();
@@ -530,6 +531,7 @@ fn filling(size: (u32, u32)) -> (RinchApp, View) {
 /// `fit_on_mount` follows the canvas's size, after the first frame too (a
 /// window gets its real size late), until the canvas is pressed or the view or
 /// the graph is touched (#4011).
+#[cfg(software_shell)]
 #[test]
 fn fit_on_mount_follows_the_canvas_until_something_is_touched() {
     let at = |view: View| rinch_core::untracked(|| view.viewport());

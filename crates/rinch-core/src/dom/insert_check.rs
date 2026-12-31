@@ -140,11 +140,7 @@ impl Fixture {
         let body = d.body();
         let nodes: Vec<_> = ["p", "q", "a", "b", "c", "x", "d"]
             .into_iter()
-            .map(|name| {
-                let id = d.create_element("div");
-                d.set_attribute(id, "data-name", name);
-                (name, id)
-            })
+            .map(|name| (name, d.create_element("div")))
             .collect();
         let id = |i: usize| nodes[i].1;
         for (parent, child) in [(body, 0), (body, 1)] {
@@ -177,7 +173,8 @@ impl Fixture {
         let d = self.doc.borrow();
         d.get_children(self.id(parent))
             .into_iter()
-            .filter_map(|child| d.get_attribute(child, "data-name"))
+            .filter_map(|child| self.nodes.iter().find(|(_, id)| *id == child))
+            .map(|(name, _)| *name)
             .collect()
     }
 }

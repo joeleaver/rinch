@@ -107,6 +107,10 @@
 //! roots on a page): a popup is also offered the keys of the document that
 //! [`NodeHandle::keyboard_holder`] names, and runs as its own document's code.
 //! Desktop windows each have their own keyboard, so there it never is.
+//!
+//! [`push_key_handler`]: super::push_key_handler
+//! [`push_widget_key_handler`]: super::push_widget_key_handler
+//! [`push_popup_key_handler`]: super::push_popup_key_handler
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -298,6 +302,9 @@ pub(super) fn scan_dismiss() -> bool {
 ///
 /// `holder` is [`offer_popup_key`](super::offer_popup_key)'s. It is not asked
 /// for Escape, which is the dismiss stack's.
+///
+/// [`push_key_handler`]: super::push_key_handler
+/// [`push_popup_key_handler`]: super::push_popup_key_handler
 pub(crate) fn dispatch_key_handlers(
     key: &super::KeyEventData,
     composing: bool,
@@ -360,6 +367,8 @@ pub(crate) fn dispatch_key_handlers(
 /// closes when focus leaves it rather than at the next key. Every entry is
 /// visited (it is not a consume-and-stop scan), with no borrow of the stack
 /// held, since a callback typically closes its popup and so releases its entry.
+///
+/// [`push_key_handler`]: super::push_key_handler
 pub fn notify_focus_moved(doc_key: u64) {
     scan(true, Some(doc_identity(doc_key)), |handler| {
         if let Handler::Keys {
@@ -389,6 +398,8 @@ pub fn notify_focus_moved(doc_key: u64) {
 /// window loses focus, and so does one built on a key entry. Called by the
 /// desktop runtime from `PlatformEvent::WindowFocus(false)` and by rinch-web
 /// from a `window` `blur`. Nothing is called when the window comes back.
+///
+/// [`push_key_handler`]: super::push_key_handler
 pub fn notify_window_blurred(doc_key: u64) {
     scan(true, Some(doc_identity(doc_key)), |handler| {
         if let Handler::Keys { on_focus_leave, .. } = handler {
