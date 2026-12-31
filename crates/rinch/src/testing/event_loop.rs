@@ -270,7 +270,7 @@ impl TestApp {
     fn dispatch(&mut self, event: PlatformEvent) -> bool {
         // A file dialog of this window's is open: its input waits, as the
         // shell's `dispatch_event` drops it (#3146).
-        #[cfg(feature = "file-dialogs")]
+        #[cfg(desktop_dialogs)]
         if super::file_dialogs::drops(self.app.doc_key(), &event) {
             // As the shell does: the gesture before a dropped wheel names
             // no wheel (#3658).

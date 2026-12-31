@@ -128,7 +128,7 @@ impl RinchRuntime {
             // A file dialog this window parented is open: the press goes
             // nowhere, not even to close a popup (#3146). Its release still
             // goes through, which a pointer never pressed here ignores.
-            #[cfg(feature = "file-dialogs")]
+            #[cfg(desktop_dialogs)]
             if pressed && self.file_dialog_holds_input(role) {
                 return;
             }
@@ -448,7 +448,7 @@ impl RinchRuntime {
             // browser reports it.
             WindowEvent::PinchGesture { delta, .. } => {
                 // A held window takes no pinch, as it takes no wheel (#3146).
-                #[cfg(feature = "file-dialogs")]
+                #[cfg(desktop_dialogs)]
                 if self.file_dialog_holds_input(role) {
                     return;
                 }
@@ -529,7 +529,7 @@ impl RinchRuntime {
                 // A held window's key-down runs no menu shortcut either: it
                 // is matched here, before `dispatch_event` would drop it
                 // (#3146). Its key-up goes through.
-                #[cfg(feature = "file-dialogs")]
+                #[cfg(desktop_dialogs)]
                 if event.state == ElementState::Pressed && self.file_dialog_holds_input(role) {
                     return;
                 }

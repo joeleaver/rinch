@@ -258,12 +258,13 @@ Component library from `rinch-components`.
 
 ### `rinch::file`
 
-Files from the user on the desktop and the web: `LocalFile` (name, size,
-path where there is one, bytes read on demand) and `FilePicker` (web always;
-native with the file-dialogs feature). See
+Files from the user on the desktop, iOS and the web: `LocalFile` (name, size,
+path where there is one, bytes read on demand), `FilePicker` (web always;
+native with the file-dialogs feature), and `save_bytes` (native with that
+feature). `FileAnswer` tells chosen, cancelled and failed apart. See
 [Files From the User](../guide/platform.md#files-from-the-user-web-and-desktop).
 
-### `rinch::dialogs` (file-dialogs feature; message dialogs always on wasm32)
+### `rinch::dialogs` (file-dialogs feature, not on iOS; message dialogs always on wasm32)
 
 File dialog wrappers via `rfd` on native, behind the `file-dialogs` feature. On wasm32 the module is always present and holds only the message dialogs (`message(..).show()`, `.confirm()`, `.ask()`, through `window.alert` / `window.confirm`), with no `rfd` (#1821).
 

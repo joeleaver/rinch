@@ -1,17 +1,46 @@
 //! Rinch on iOS: taps, a text field with the on-screen keyboard, the clipboard,
-//! scrolling and the safe area.
+//! files, scrolling and the safe area.
 //!
 //! `examples/hello-ios/run-sim.sh` builds it, wraps it in an `.app` and starts
 //! it on the booted simulator. It also runs on the desktop, with
 //! `cargo run -p hello-ios`.
 
+use rinch::file::{FileAnswer, FilePicker, save_bytes};
 use rinch::prelude::*;
+
+/// Files bigger than this are not read.
+const LIMIT: u64 = 1024 * 1024;
 
 #[component]
 fn app() -> NodeHandle {
     let taps = Signal::new(0);
     let name = Signal::new(String::new());
     let pasted = Signal::new(String::new());
+    let file = Signal::new(String::from("none yet"));
+
+    let opened = move |answer: FileAnswer<Vec<LocalFile>>| match answer {
+        FileAnswer::Chosen(files) => {
+            let sizes: Vec<String> = files
+                .iter()
+                .map(|f| format!("{} ({} bytes)", f.name(), f.size()))
+                .collect();
+            file.set(sizes.join(", "));
+            // One small file: show how it starts.
+            if let [only] = &files[..]
+                && only.size() <= LIMIT
+            {
+                only.read(move |bytes| match bytes {
+                    Ok(bytes) => {
+                        let start = String::from_utf8_lossy(&bytes[..bytes.len().min(80)]);
+                        file.update(|f| *f = format!("{f}: {start}"));
+                    }
+                    Err(e) => file.set(format!("could not read it: {e}")),
+                });
+            }
+        }
+        FileAnswer::Cancelled => file.set("cancelled".into()),
+        FileAnswer::Failed(e) => file.set(format!("failed: {e}")),
+    };
 
     rsx! {
         div {
@@ -58,6 +87,35 @@ fn app() -> NodeHandle {
                 }
             }
             div { style: "color: #666", "Pasted: " {|| pasted.get()} }
+            div { style: "display: flex; gap: 10px",
+                button {
+                    onclick: move || FilePicker::new().try_open(opened),
+                    "Open"
+                }
+                button {
+                    onclick: move || {
+                        FilePicker::new()
+                            .add_filter("Text", &["txt"])
+                            .multiple(true)
+                            .try_open(opened);
+                    },
+                    "Open .txt files"
+                }
+                button {
+                    onclick: move || {
+                        let text = format!("Hello, {}", name.get());
+                        save_bytes("hello.txt", text.into_bytes(), move |answer| {
+                            file.set(match answer {
+                                FileAnswer::Chosen(()) => "saved".into(),
+                                FileAnswer::Cancelled => "cancelled".into(),
+                                FileAnswer::Failed(e) => format!("failed: {e}"),
+                            });
+                        });
+                    },
+                    "Save"
+                }
+            }
+            div { style: "color: #666", "File: " {|| file.get()} }
             for i in (1..=40).collect::<Vec<i32>>() {
                 div {
                     key: i,

@@ -5,4 +5,4 @@ edition.workspace = true
 
 # The winit shell without the native menus, which UIKit does not have.
 [dependencies]
-rinch = { workspace = true, features = ["windowing", "clipboard", "components", "theme"] }
+rinch = { workspace = true, features = ["windowing", "clipboard", "components", "theme", "file-dialogs"] }

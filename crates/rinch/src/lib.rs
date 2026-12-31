@@ -211,11 +211,7 @@ pub mod shell;
 /// notifications still belong to the operating system's main thread.
 #[cfg(all(
     not(any(feature = "windowing", feature = "android")),
-    any(
-        feature = "file-dialogs",
-        feature = "global-hotkeys",
-        feature = "notifications"
-    )
+    any(desktop_dialogs, feature = "global-hotkeys", feature = "notifications")
 ))]
 mod shell {
     pub(crate) mod event_host;
@@ -352,10 +348,7 @@ pub mod graph {
 
 /// File and message dialogs: natively behind the `file-dialogs` feature
 /// (`rfd`); in the browser (wasm32) the message dialogs need no feature (#1821).
-#[cfg(any(
-    feature = "file-dialogs",
-    all(target_arch = "wasm32", target_os = "unknown")
-))]
+#[cfg(any(desktop_dialogs, all(target_arch = "wasm32", target_os = "unknown")))]
 pub mod dialogs;
 
 #[cfg(feature = "clipboard")]

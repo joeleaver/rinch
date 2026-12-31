@@ -79,7 +79,7 @@ mod desktop_entry;
 mod device_loss;
 mod devtools;
 mod entry;
-#[cfg(feature = "file-dialogs")]
+#[cfg(desktop_dialogs)]
 mod file_dialogs;
 mod frame_requests;
 mod input_region;

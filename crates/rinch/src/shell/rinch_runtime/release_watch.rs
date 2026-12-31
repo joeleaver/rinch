@@ -187,9 +187,9 @@ impl RinchRuntime {
         let mouse = SurfacePointer::mouse(false).id;
         // A modal file dialog drops the window's input, the proof's move
         // with it; the gesture is judged again once the dialog closes.
-        #[cfg(feature = "file-dialogs")]
+        #[cfg(desktop_dialogs)]
         let dialog_open = self.file_dialog_holds_input(role);
-        #[cfg(not(feature = "file-dialogs"))]
+        #[cfg(not(desktop_dialogs))]
         let dialog_open = false;
         let w = self.w(role);
         if dialog_open || !w.pressed_pointers.is_down(mouse) || !w.app.press_holds_pointer() {

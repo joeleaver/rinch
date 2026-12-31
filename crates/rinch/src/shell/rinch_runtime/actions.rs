@@ -296,7 +296,7 @@ impl RinchRuntime {
 
         // A file dialog this window parented is open: its input waits
         // (#3146).
-        #[cfg(feature = "file-dialogs")]
+        #[cfg(desktop_dialogs)]
         if self.file_dialog_holds(role, &platform_event) {
             // The `ScrollGesture` before a dropped wheel went through (its
             // `Ended` must): it names no wheel now (#3658).

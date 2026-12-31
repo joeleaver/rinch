@@ -1391,7 +1391,8 @@ User-facing page: `docs/src/guide/ios.md`. What differs from the desktop:
 - **Elsewhere**: `open_url` (`window/native.rs`) and reduced motion
   (`UIAccessibilityIsReduceMotionEnabled`) are posted to the main thread. The
   clipboard (`rinch-clipboard/src/ios.rs`, text and HTML) calls `UIPasteboard`
-  on the caller's.
+  on the caller's. File dialogs: `file/ios.rs`, "iOS's file dialogs" in
+  `platform.md`.
 
 ### The event-thread seam (`shell/event_host/`, #3893)
 

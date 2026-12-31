@@ -412,7 +412,7 @@ use rinch_core::timer::virtual_time;
 
 #[cfg(test)]
 mod app_key_windows_tests;
-#[cfg(all(test, feature = "file-dialogs"))]
+#[cfg(all(test, desktop_dialogs))]
 mod file_dialog_tests;
 #[cfg(test)]
 mod idle_trim_perf_2852_tests;
@@ -429,7 +429,7 @@ mod children;
 mod document;
 mod event_loop;
 /// The file dialogs the app opens, for the test to answer (#3146).
-#[cfg(feature = "file-dialogs")]
+#[cfg(desktop_dialogs)]
 mod file_dialogs;
 /// The frame the main window presented, as pixels (#3200).
 mod frame;
@@ -445,7 +445,7 @@ mod target;
 mod test_window;
 mod window_state;
 
-#[cfg(feature = "file-dialogs")]
+#[cfg(desktop_dialogs)]
 pub use file_dialogs::FileDialog;
 pub use frame::Frame;
 pub use lifecycle::TestAppBuilder;

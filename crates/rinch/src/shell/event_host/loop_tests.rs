@@ -640,7 +640,7 @@ fn the_loops_methods_are_answered_or_never_used() {
 }
 
 /// For the blocking dialogs' tests.
-#[cfg(feature = "file-dialogs")]
+#[cfg(desktop_dialogs)]
 impl TestHost {
     /// One whose event loop runs, as far as commands can tell.
     pub(crate) fn with_fake_loop() -> Self {

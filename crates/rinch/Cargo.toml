@@ -181,8 +181,8 @@ accesskit_unix = { version = "0.22.1", default-features = false, features = ["to
 
 # Native file and message dialogs. The browser's message dialogs need no crate
 # and no feature (`dialogs::web`, #1821), and a browser file picker gives no
-# path (#1773).
-[target.'cfg(not(all(target_arch = "wasm32", target_os = "unknown")))'.dependencies]
+# path (#1773). iOS has its own document picker (`file/ios.rs`), and rfd none.
+[target.'cfg(not(any(all(target_arch = "wasm32", target_os = "unknown"), target_os = "ios")))'.dependencies]
 rfd = { workspace = true, optional = true }
 
 # tokio, only where rinch's code runs a runtime: the freedesktop D-Bus clients
@@ -381,6 +381,16 @@ block2 = { version = "0.6", optional = true }
 # UIKit's `openURL:` and reduced-motion setting. Already in the graph through
 # winit-uikit.
 objc2 = { version = "0.6", optional = true }
+# The document picker (`file-dialogs`, `file/ios.rs`). All but the type
+# identifiers are in the graph through winit-uikit.
+dispatch2 = { version = "0.3", optional = true }
+objc2-foundation = { version = "0.3", optional = true, default-features = false, features = ["std", "NSArray", "NSEnumerator", "NSObject", "NSString", "NSURL"] }
+objc2-ui-kit = { version = "0.3", optional = true, default-features = false, features = [
+    "std", "block2", "objc2-uniform-type-identifiers",
+    "UIApplication", "UIDocumentPickerViewController", "UIPresentationController",
+    "UIResponder", "UIView", "UIViewController", "UIWindow",
+] }
+objc2-uniform-type-identifiers = { version = "0.3", optional = true, default-features = false, features = ["std", "UTType", "UTCoreTypes"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 android-activity = { version = "0.6", features = ["native-activity"], optional = true }
@@ -522,7 +532,13 @@ embed = [
 # so they work whichever mode zbus is in (#1526, `dialogs::portal_runtime`).
 # The asynchronous dialogs are driven to their answer with pollster on a
 # thread of their own, so the event loop keeps running (#3146).
-file-dialogs = ["rfd", "dep:tokio", "tokio/rt-multi-thread", "dep:pollster"]
+# On iOS it is `rinch::file` over UIKit's document picker, without rfd and
+# without `rinch::dialogs`.
+file-dialogs = [
+    "rfd", "dep:tokio", "tokio/rt-multi-thread", "dep:pollster",
+    "dep:objc2", "dep:dispatch2", "dep:objc2-foundation", "dep:objc2-ui-kit",
+    "dep:objc2-uniform-type-identifiers",
+]
 clipboard = ["dep:rinch-clipboard"]
 # The tray's menus are muda's, so the tray brings the native menus with it.
 # zbus, tokio and futures-lite follow the tray's names on Linux and the BSDs
