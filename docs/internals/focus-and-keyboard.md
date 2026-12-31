@@ -475,7 +475,10 @@ goes on from the place the element had. A `data-nofocus` press leaves it alone.
 **What such a press was on is remembered** while nothing has the focus because of
 it: `DomFocus::unfocused_press` / `NodeHandle::unfocused_press` (desktop
 `Interaction::unfocused_press`, set in `claim_press_focus`; rinch-web
-`event_delegation/unfocused_press.rs`). It tells a press from a focus that fell
+`event_delegation/unfocused_press.rs`). When the element is redrawn by its own
+click, the nearest ancestor still in the document stands for it
+(`NodeTree::forget_press_in`), so the popup keeps its keys and hears the next
+press outside. It tells a press from a focus that fell
 for another reason (a redraw that took the focused element away). A popup's key
 entry counts a press inside its owner as still in the popup (below), and a
 `Sortable`'s keyboard lift is cancelled by such a press but not by a redraw.

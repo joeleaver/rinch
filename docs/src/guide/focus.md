@@ -1145,6 +1145,9 @@ from `PlatformEvent::WindowFocus(false)`, `rinch-web` from a `window` `blur`
 (`rinch_core::notify_window_blurred`). The trigger keeps the focus. Desktop's
 native `<select>` popup closes the same way, handing the keyboard back to the
 control. `ColorInput`'s dropdown holds such an entry while it is open (issue
+#1572), owned by the input's root and taking no key, so it closes when the
+focus leaves the field or the window blurs, as Mantine's does in the input's
+`onBlur`.
 
 For a **widget** that is always on the page and acts on its focused element (a
 tree, a grid), use `push_widget_key_handler` instead. It takes the same arguments
@@ -1152,11 +1155,8 @@ but counts only the focus: a press on the widget's own plain content, which
 leaves nothing focused, is a leave.
 
 `NodeHandle::unfocused_press()` answers the element last pressed while nothing is
-focused because of that press, and `None` otherwise.
-
-#1572), owned by the input's root and taking no key, so it closes when the
-focus leaves the field or the window blurs, as Mantine's does in the input's
-`onBlur`.
+focused because of that press, and `None` otherwise. If the press's own click
+redrew that element, it answers the nearest element around it that is still there.
 
 Register it **at open** and release it at close and on unmount —
 `rinch_components::overlay_dismiss::arm_keys_while_open` is that policy.

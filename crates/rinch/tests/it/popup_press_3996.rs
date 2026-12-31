@@ -123,18 +123,23 @@ fn a_context_menu_gives_the_focus_back_after_a_press_on_its_label() {
 /// An app's popup on `push_key_handler` needs no attribute: a press on its
 /// padding or a disabled button of it is no leave and keeps its keys, one
 /// outside is a leave, also when nothing had the focus by then. For a widget's
-/// entry the press on its padding is a leave.
+/// entry the press on its padding is a leave. A press whose click redraws what
+/// was pressed (a day of a date picker) counts as inside all the same.
 #[test]
 fn an_apps_popup_is_not_left_by_a_press_on_its_padding() {
     let log = Rc::new(RefCell::new(Vec::<&'static str>::new()));
     let l = log.clone();
     let held = Rc::new(RefCell::new(Vec::new()));
     let mut t = TestApp::mount(move |__scope: &mut RenderScope| {
+        let turn = Signal::new(0);
         let root = rsx! {
             div {
                 div { id: "popup", style: "padding: 20px",
                     input { id: "field" }
                     button { id: "off", disabled: true, "off" }
+                    for n in vec![turn.get()] {
+                        div { key: n, id: "day", onclick: move || turn.set(n + 1), "day" }
+                    }
                 }
                 div { id: "blank", style: "height: 50px" }
             }
@@ -178,6 +183,16 @@ fn an_apps_popup_is_not_left_by_a_press_on_its_padding() {
     assert!(take().contains(&"popup left"), "outside");
     t.press_key("ArrowDown");
     assert!(take().is_empty(), "it has the keys no more");
+
+    t.focus("#field");
+    let day = t.handle("#day").node_id();
+    t.click_on("#day");
+    assert_ne!(t.handle("#day").node_id(), day, "precondition: redrawn");
+    assert!(!take().contains(&"popup left"), "a day");
+    t.press_key("ArrowDown");
+    assert_eq!(take(), ["key"], "after a redraw");
+    t.click_on("#blank");
+    assert!(take().contains(&"popup left"), "outside, after a redraw");
 }
 
 /// `ColorInput`: a press on the input group beside its field, which toggles the

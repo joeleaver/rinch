@@ -178,7 +178,9 @@ pub trait DomFocus: DomContent {
 
     /// The element last pressed, while **nothing** has the focus because that
     /// press was on nothing focusable: the plain content, the padding or the
-    /// disabled control the pointer is known to be at. `None` once anything
+    /// disabled control the pointer is known to be at. If that element has left
+    /// the document since (its click redrew it), the nearest element around it
+    /// that is still there. `None` once anything
     /// takes the focus, and for a focus lost any other way (a script's
     /// `blur()`, the focused element removed).
     ///

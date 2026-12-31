@@ -52,7 +52,9 @@ pub struct Interaction {
     pub tab_start: Option<RawNodeId>,
     /// The element last pressed, while nothing has the focus because that press
     /// was on nothing focusable (`DomFocus::unfocused_press`). Unlike
-    /// `tab_start`, never set by a press that kept the focus where it was.
+    /// `tab_start`, never set by a press that kept the focus where it was. When
+    /// the element leaves its parent (its click redrew it), that parent stands
+    /// for it: the press was in there.
     pub unfocused_press: Option<RawNodeId>,
     /// `<select>` elements whose own `value` attribute is currently the
     /// *freshest* selection write — the one `resolve_selected_index`'s step 1
@@ -94,17 +96,22 @@ pub struct Interaction {
 }
 
 impl crate::NodeTree {
-    /// `child` is leaving its parent: forget [`Interaction::press_target`] if
-    /// it is `child` or inside it.
-    pub(crate) fn forget_press_in(&mut self, child: RawNodeId) {
-        let mut at = self.interaction.press_target;
-        while let Some(id) = at {
-            if id == child {
-                self.interaction.press_target = None;
-                return;
-            }
-            at = self.get(id).and_then(|n| n.parent);
+    /// `child` is leaving `parent`: forget [`Interaction::press_target`] if it
+    /// is `child` or inside it, and let `parent` stand for an
+    /// [`Interaction::unfocused_press`] that is. Called while the nodes inside
+    /// `child` still name their parents.
+    pub(crate) fn forget_press_in(&mut self, parent: RawNodeId, child: RawNodeId) {
+        if self.is_in(self.interaction.press_target, child) {
+            self.interaction.press_target = None;
         }
+        if self.is_in(self.interaction.unfocused_press, child) {
+            self.interaction.unfocused_press = Some(parent);
+        }
+    }
+
+    /// Whether `node` is `top` or inside it.
+    fn is_in(&self, node: Option<RawNodeId>, top: RawNodeId) -> bool {
+        std::iter::successors(node, |&id| self.get(id)?.parent).any(|id| id == top)
     }
 }
 

@@ -354,7 +354,7 @@ impl DomTree for RinchDocument {
             }
             self.tree.nodes[new.0].parent = Some(parent_id);
             self.tree.nodes[old.0].parent = None;
-            self.tree.forget_press_in(old.0);
+            self.tree.forget_press_in(parent_id, old.0);
             // `old` has left the document (#699). `new` has left it only if
             // the parent it was spliced into is itself detached, which
             // `detach_subtree_styles_if_moved_out` decided above (#702); an

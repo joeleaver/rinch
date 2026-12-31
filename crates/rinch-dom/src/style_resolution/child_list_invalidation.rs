@@ -318,7 +318,7 @@ impl RinchDocument {
         self.note_relative_removal(child, at);
         let tree = &mut self.tree;
         tree.note_a11y_children(parent);
-        tree.forget_press_in(child);
+        tree.forget_press_in(parent, child);
         let children = &mut tree.nodes[parent].children;
         tree.invalidation.last_removed.take(parent, children, at);
         at

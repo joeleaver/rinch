@@ -1,6 +1,7 @@
 //! **Real** clicks on the plain parts of an open popup (#3996), in Chrome: a
 //! synthetic press runs no default action, so it never blurs. Chrome fires no
-//! `mousedown` for a disabled button, but blurs for it.
+//! `mousedown` for a disabled button, but blurs for it; nor for an element whose
+//! click handler prevented the `pointerdown`.
 //!
 //! The clicks are sent by `support/real_keys.mjs`, so it runs only through
 //! `support/run_real_keys.sh` (see `editor_node_view_real_tab.rs`); an ordinary
@@ -83,10 +84,14 @@ async fn real_clicks_on_a_popups_plain_parts_do_not_leave_it() {
         move |__scope: &mut RenderScope| {
             let open = Signal::new(false);
             menu_out.set(Some(open));
+            let turn = Signal::new(0);
             let popup = rsx! {
                 div { id: "popup", style: "padding: 20px; width: 200px",
                     input { id: "field" }
                     button { id: "popup-off", disabled: true, "off" }
+                    for n in vec![turn.get()] {
+                        div { key: n, id: "day", onclick: move || turn.set(n + 1), "day" }
+                    }
                 }
             };
             let (key, left) = (l.clone(), l.clone());
@@ -107,6 +112,8 @@ async fn real_clicks_on_a_popups_plain_parts_do_not_leave_it() {
                 div {
                     {popup}
                     div { id: "blank", style: "width: 200px; height: 40px" }
+                    button { id: "off", disabled: true, "off" }
+                    div { id: "plain", style: "width: 200px", onclick: || {}, "plain" }
                     DropdownMenu {
                         opened_fn: move || open.get(),
                         on_close: move || open.set(false),
@@ -160,6 +167,19 @@ async fn real_clicks_on_a_popups_plain_parts_do_not_leave_it() {
         real_click("#blank").await;
         key("ArrowDown");
         assert_eq!(take(), ["left"], "outside, disabled button: {off}");
+    }
+    // Presses with no `mousedown`, nothing being focused by then, and a press
+    // whose click redraws what was pressed.
+    for outside in ["#off", "#plain", "#blank"] {
+        real_click("#field").await;
+        real_click_edge("popup").await;
+        real_click("#day").await;
+        take();
+        key("ArrowDown");
+        assert_eq!(take(), ["key"], "a redrawn day");
+        real_click(outside).await;
+        key("ArrowDown");
+        assert_eq!(take(), ["left"], "{outside}");
     }
     host.remove();
 }
