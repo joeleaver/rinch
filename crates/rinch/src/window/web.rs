@@ -55,6 +55,8 @@ pub(super) fn watch() {
                 size: Some(size(&window)),
                 physical_size: Some(physical(&window)),
                 focused: None,
+                // A page reads CSS's own `env(safe-area-inset-*)`.
+                safe_area: None,
             });
         }
     });
