@@ -68,6 +68,11 @@ pub struct InlineLayout {
     /// spaces and tabs never hang, so a line ending in them is as wide as
     /// they make it (#1043). Read by [`Self::measured_width`].
     pub break_spaces: Vec<std::ops::Range<usize>>,
+    /// The width these lines ask for when an empty element hangs past the end
+    /// of one, `None` when none does
+    /// (`RinchDocument::edges_hang_width`, #3983). Read by
+    /// [`Self::measured_width`].
+    pub(crate) edges_hang_width: Option<f32>,
     /// What hanging the preserved spaces at a soft wrap cost this layout
     /// (the `ifc_hang_*` perf counters).
     pub hang: crate::ifc::HangStats,

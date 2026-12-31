@@ -354,3 +354,52 @@ impl Broken {
 /// budget. A layout that stops at it is not a fixpoint: the next one
 /// carries on.
 pub(crate) const MAX_INLINE_ROUNDS: u32 = 64;
+
+impl RinchDocument {
+    /// The width `layout`, broken at `max_width`, asks for when an empty
+    /// element hangs past the end of one of its lines
+    /// ([`LineUnit::stays`], #3983): `InlineLayout::measured_width` then.
+    /// `None`, nearly always, when none does: the lines' own widths are it.
+    ///
+    /// What hangs widens no box sized by its content: that is the room, or
+    /// the min-content width where a piece that cannot break is wider (Chrome
+    /// 159: `one two <i></i>three four`, the `<i>` 34px of padding, is 90 wide
+    /// in 90px and 105 in 105). So the lines are broken again at no room, in a
+    /// copy, for that width.
+    ///
+    /// The min-content width counts the element with the word before it and
+    /// the space between them, which Chrome drops: 74 in Inter at 20px, where
+    /// Chrome has 69.5.
+    pub(super) fn edges_hang_width(
+        layout: &parley::Layout<Brush>,
+        text: &str,
+        max_width: Option<f32>,
+        preserves_spaces: bool,
+        unhung: &UnhungSpaces,
+    ) -> Option<f32> {
+        if unhung.trailing_edges.is_empty() {
+            return None;
+        }
+        // At no room each line is a piece already.
+        let room = max_width.filter(|w| *w > 0.0 && w.is_finite())?;
+        let measured = |layout: &parley::Layout<Brush>, room| {
+            crate::node::measured_width_of(layout, text, preserves_spaces, room, &unhung.breaking)
+        };
+        let lines = measured(layout, room);
+        if lines <= room {
+            return None;
+        }
+        let mut pieces = layout.clone();
+        break_lines_hanging_spaces(
+            &mut pieces,
+            text,
+            Some(0.0),
+            preserves_spaces,
+            unhung,
+            None,
+            None,
+            None,
+        );
+        Some(measured(&pieces, 0.0).clamp(room, lines))
+    }
+}
