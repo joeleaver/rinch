@@ -357,13 +357,17 @@ impl RinchDocument {
                     // nothing (an edge box already holds it there) — unless
                     // it is its parent's strut again, which is on the line
                     // already, and empty `<b>`/`<a name>` in a paragraph's
-                    // font are common. The box does not cut shaping unless
-                    // the element's `vertical-align` does (#2470).
+                    // font are common. But inside an element with edges it has
+                    // a place among them: `x<a>אבג<b></b></a>y` ends the `<a>`
+                    // beside the `y` in Chrome 159 (#3983). The box does not
+                    // cut shaping unless the element's `vertical-align` does
+                    // (#2470).
                     if !wbr
-                        && !Self::same_strut(
-                            child_computed,
-                            &nodes[Self::box_ancestor(nodes, parent_id)].computed_style,
-                        )
+                        && (builder.is_inside_edges()
+                            || !Self::same_strut(
+                                child_computed,
+                                &nodes[Self::box_ancestor(nodes, parent_id)].computed_style,
+                            ))
                     {
                         builder.push_empty_inline_box(
                             content_from,

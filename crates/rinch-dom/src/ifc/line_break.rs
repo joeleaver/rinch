@@ -163,7 +163,7 @@ pub(super) fn hang_pass<'p>(
     let mut bands: Option<FloatBands> = floats.cloned();
     let holds_floats = has_float_boxes(layout);
     let mut below_line: Vec<RawNodeId> = Vec::new();
-    let units = logical_units(layout, text, unhung);
+    let mut units = logical_units(layout, text, unhung);
     let has_edges = units.iter().any(|u| u.edge != 0);
     // #1238: parley's breaks next to atomic inlines are not CSS's here.
     let seams = unhung.active_seams().is_some();
@@ -173,6 +173,7 @@ pub(super) fn hang_pass<'p>(
     // stop at an earlier opportunity than CSS's.
     let text_seams = seams && unhung.text_seams;
     let breaks = TextBreaks::new(text);
+    keep_staying(&mut units, &breaks, pre_seams);
     stats.passes = 1;
     let mut breaker = layout.break_lines();
     // The first unit of the line being broken, and the state it starts from.

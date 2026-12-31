@@ -90,8 +90,8 @@ pub(super) fn line_pieces(
 /// is in no cluster of the line is a newline's width (a quarter of ascent +
 /// descent) from the caret before it, joined to the piece it touches — what
 /// [`selection_rects_for_layout`] gives it on a left-to-right line. In a
-/// right-to-left paragraph the newline is a cluster of the line with no
-/// advance, so a selected one shows no width there.
+/// right-to-left paragraph it is past the line's left end, where the break
+/// stands: past an image or an element's padding there (#3983).
 pub(super) fn bidi_line_pieces(
     layout: &parley::layout::Layout<Brush>,
     line: &parley::layout::Line<'_, Brush>,
@@ -168,15 +168,24 @@ pub(super) fn bidi_line_pieces(
         && (a..b).contains(&(range.end - 1))
     {
         let metrics = line.metrics();
-        let nx = crate::float_wrap::caret_box(
-            layout,
-            &Cursor::from_byte_index(layout, range.end - 1, Affinity::Downstream),
-        )
-        .x0 as f32;
-        let nr = nx + (crate::ifc::line_ascent(metrics) + crate::ifc::line_descent(metrics)) * 0.25;
-        match pieces.iter_mut().find(|(l, r)| *l <= nx && nx <= *r) {
-            Some(piece) => piece.1 = piece.1.max(nr),
-            None => pieces.push((nx, nr)),
+        let width = (crate::ifc::line_ascent(metrics) + crate::ifc::line_descent(metrics)) * 0.25;
+        let newline = parley::layout::Cluster::from_byte_index(layout, range.end - 1)
+            .filter(|c| line.is_rtl() && c.is_hard_line_break());
+        if let Some(x) = newline.and_then(|c| crate::float_wrap::cluster_x(&c)) {
+            match pieces.iter_mut().find(|(l, _)| (*l - x).abs() < 0.05) {
+                Some(piece) => piece.0 = x - width,
+                None => pieces.insert(0, (x - width, x)),
+            }
+        } else {
+            let x = crate::float_wrap::caret_box(
+                layout,
+                &Cursor::from_byte_index(layout, range.end - 1, Affinity::Downstream),
+            )
+            .x0 as f32;
+            match pieces.iter_mut().find(|(l, r)| *l <= x && x <= *r) {
+                Some(piece) => piece.1 = piece.1.max(x + width),
+                None => pieces.push((x, x + width)),
+            }
         }
     }
     for (l, r) in pieces {
