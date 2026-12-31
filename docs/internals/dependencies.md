@@ -2224,8 +2224,8 @@ Three more such breaks, all Chrome 156's (`tests/it/line_breaking/nowrap_seam_br
 ## Stylo Fork
 
 **Carried since 2026-12-15** (for #3604). rinch depends on Stylo from
-https://github.com/joeleaver/stylo-fork, pinned by rev (`c3b58809d90405690b014169dbecfd930699be19`,
-fork PR joeleaver/stylo-fork#13 into `rinch-patch`, item 13, after #12's `7456f6cb`) in the root `Cargo.toml`'s
+https://github.com/joeleaver/stylo-fork, pinned by rev (`fe303f9d03831f201a9e484ad780586228aef9a4`,
+fork PR joeleaver/stylo-fork#14 into `rinch-patch`, item 14, after #13's `f0559436`) in the root `Cargo.toml`'s
 `[workspace.dependencies]`: `stylo`, `stylo_traits`, `stylo_dom`, `stylo_atoms`,
 `stylo_static_prefs`, `servo_arc` and `selectors` all name the same repository and rev, so every
 Stylo-family crate (with `stylo_derive`, `stylo_malloc_size_of`, `to_shmem` and
@@ -2431,6 +2431,16 @@ The fork's commits on top of the tag:
     **effective** size the provider reads it at (`UsedSize::effective`); divided by the computed size, the aspect was short and the used size a
     hundredth or more under Chrome's, which is the unadjusted size in all 9531 cases. Tests in
     `font_sizes_chrome_3860_tests.rs`.
+14. **Three gaps in style invalidation** (fork PR #14, rinch #4005; not upstream).
+    `RelativeSelectorInvalidator::invalidate_upwards` left the whole climb at the first earlier
+    sibling no `:has()` search visited (`0a824018`); it ends that level only now, since the
+    anchor of `:has(~ .b .c)` is a sibling of an ancestor further up. And `check_dependency`
+    leaves selector flags while it matches the element as it is now (`23ec493a`,
+    `MatchingContext::with_selector_flags`): a class an element just got can be the first time a
+    rule is tried on it, and one that does not match yet restyles nothing, so nobody left the flag
+    a later insertion looks for (`.a + .c`, `.c:nth-child(2)`, `.c:not(:empty)`). The outer
+    processor leaves them too (`fe303f9d`): matching `.a + .b:has(.c)` stops at a `:has()` that
+    does not match, before the `+`. Tests in `has_edits_4002_tests.rs`.
 
 ## tiny-skia Fork
 

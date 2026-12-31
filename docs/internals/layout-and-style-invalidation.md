@@ -512,7 +512,7 @@ went stale on class toggles, insertions and removals. Now:
     `perf_has_position_scenarios.rs`. The twin's stylesheet carries `:has()`
     and `@scope` rules (`--r41`…`--r54`, the position forms among them), so
     the random oracle covers them.
-  - *`:has()` across edits* (#4002). An edit changes which way a search
+  - *`:has()` across edits* (#4002, #4005). An edit changes which way a search
     goes, so the way back from a change to its anchor must be kept for both
     the old and the new surroundings. What rinch does beside Stylo's hooks:
     - *Siblings that become or stop being neighbours* (an element between
@@ -552,11 +552,21 @@ went stale on class toggles, insertions and removals. Now:
       the parent's, which may be built already with other flags.
     - *`:empty` on an element never matched against it* still tells the
       anchors (`note_unread_empty_flipped`).
-    - A gap is left inside Stylo's `relative_selector.rs`, for the fork to fix.
-      `:has(~ .b .c)`: `invalidate_upwards` *returns* from
-      the whole climb (`AncestorEarlierSibling`) at the first sibling no
-      search visited, so a `.c` below an element with such a sibling before
-      it does not reach the anchor.
+    - *A first child leaves.* The search below the anchor stopped at it if it
+      matched, and Stylo leaves the anchor alone if the next one matches too,
+      so nothing searches again: `search_goes_on_to_first` flags that one, or
+      its own removal would look like one no search could see (#4005).
+    - *A class off and on again around an edit.* An edit asks whether an
+      anchor's selector matches as the tree is then, and a class that is back
+      at the resolve reads as unchanged. `restyle_anchors_changed_again`
+      restyles the anchors at, below and (under a sibling selector) after an
+      element that changed, saw an edit and changed again, once per element
+      and frame (#4005).
+    - *The rest is in the Stylo fork* (`dependencies.md`, "Stylo Fork", item
+      14): the climb from a change goes on above a sibling no search visited
+      (`:has(~ .b .c)`), and a rule tried only by an invalidation leaves its
+      selector flags on the parent (`.a + .c`, no `:has()` needed, and
+      `.a + .b:has(.c)`).
 - **Stylesheet changes use Stylo's stylesheet invalidation** (#884,
   `style_resolution/sheets.rs`). `load_css`, `set_theme_css` and a `<style>`
   element's sheet coming, going or changing text record the sheet on the

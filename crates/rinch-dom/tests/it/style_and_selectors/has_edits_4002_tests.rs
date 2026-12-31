@@ -1,4 +1,4 @@
-//! `:has()` after the tree is edited (#4002): one case per way an edit left
+//! `:has()` after the tree is edited (#4002, #4005): one case per way an edit left
 //! an anchor with a style it had lost, or without one it had gained. Each
 //! ends with the color of `#x` checked against a document built fresh from
 //! the same end state.
@@ -303,4 +303,159 @@ fn a_row_moved_last_in_the_frame_it_arrived() {
     d.insert_before(body, x, last);
     d.append_child(body, x);
     assert_eq!(color(&mut d), BLACK, "it is the last child");
+}
+
+/// An element arrives deep in a later sibling, and an ancestor of it there has
+/// a sibling before it that no search went to as a sibling, having come in a
+/// frame before. The way back to the anchor goes on above the two.
+#[test]
+fn an_element_put_behind_a_sibling_no_search_visited() {
+    check(
+        ".a:has(~ .b .c) { color: red }",
+        r#"<p class="a" id="x"></p><div class="b" id="b"><div id="in"></div></div>"#,
+        |d| {
+            let (first, b, to) = (element(d, ""), by_id(d, "b"), by_id(d, "in"));
+            d.insert_before(b, first, to);
+            assert_eq!(color(d), BLACK);
+            let c = element(d, "c");
+            d.append_child(to, c);
+        },
+        r#"<p class="a" id="x"></p><div class="b"><p></p><div><p class="c"></p></div></div>"#,
+        RED,
+    );
+}
+
+/// `#x` gets the class a rule is filed under while the rest of the rule does
+/// not match, so it is not restyled. In a later frame an edit completes the
+/// rule: the document has to know that it was tried.
+#[test]
+fn a_rule_first_tried_by_a_class_change() {
+    fn becomes_c(d: &mut RinchDocument) {
+        let x = by_id(d, "x");
+        d.set_attribute(x, "class", "b c");
+        assert_eq!(color(d), BLACK);
+    }
+    for rule in [
+        ".a:has(+ .b) + .c",
+        ".a + .c",
+        ".a ~ .c",
+        ".c:nth-child(2)",
+        ".c:not(:first-child)",
+    ] {
+        check(
+            &format!("{rule} {{ color: red }}"),
+            r#"<p id="x"></p>"#,
+            |d| {
+                becomes_c(d);
+                let (a, x) = (element(d, "a"), by_id(d, "x"));
+                let body = d.body();
+                d.insert_before(body, a, x);
+            },
+            r#"<p class="a"></p><p class="b c" id="x"></p>"#,
+            RED,
+        );
+    }
+    check(
+        ".c:not(:empty) { color: red }",
+        r#"<p id="x"></p>"#,
+        |d| {
+            becomes_c(d);
+            let (i, x) = (element(d, ""), by_id(d, "x"));
+            d.append_child(x, i);
+        },
+        r#"<div class="b c" id="x"><p></p></div>"#,
+        RED,
+    );
+}
+
+/// The same for the rest of a rule behind a `:has()`: matching stopped at the
+/// `:has()` while it did not match, before it came to the `+`.
+#[test]
+fn the_rest_of_a_rule_first_tried_when_its_has_matches() {
+    for rule in [".a + .b:has(.c)", ".a ~ .b:has(.c)"] {
+        check(
+            &format!("{rule} {{ color: red }}"),
+            r#"<div class="b" id="x"></div>"#,
+            |d| {
+                let (c, x) = (element(d, "c"), by_id(d, "x"));
+                d.append_child(x, c);
+                assert_eq!(color(d), BLACK);
+                let (a, body) = (element(d, "a"), d.body());
+                d.insert_before(body, a, x);
+            },
+            r#"<p class="a"></p><div class="b" id="x"><p class="c"></p></div>"#,
+            RED,
+        );
+    }
+}
+
+/// The search stopped at the anchor's first child, a match, and the next one
+/// matches too. Both leave, in one frame or in two.
+#[test]
+fn the_first_child_leaves_then_the_next() {
+    let edits: [fn(&mut RinchDocument); 2] = [
+        |d| {
+            remove(d, "one");
+            remove(d, "two");
+        },
+        |d| {
+            remove(d, "one");
+            assert_eq!(color(d), RED);
+            remove(d, "two");
+        },
+    ];
+    for rule in [".a:has(:not(.b + .c))", ".a:has(.b)", ".a:has(> .b)"] {
+        for edits in edits {
+            check(
+                &format!("{rule} {{ color: red }}"),
+                r#"<div class="a" id="x"><p class="b" id="one"></p><p class="b" id="two"></p></div>"#,
+                edits,
+                r#"<div class="a" id="x"></div>"#,
+                BLACK,
+            );
+        }
+    }
+}
+
+/// The class the anchor's selector needs is off while the child leaves, and
+/// back before the frame ends: on the anchor, above it, or before it.
+#[test]
+fn a_class_off_the_anchor_during_an_edit() {
+    for (rule, html) in [
+        (
+            ".r:has(.b)",
+            r#"<div class="r" id="r"><p class="b" id="gone"></p></div>"#,
+        ),
+        (
+            ".r .a:has(.b)",
+            r#"<div class="r" id="r"><div class="a" id="x"><p class="b" id="gone"></p></div></div>"#,
+        ),
+        (
+            ".r + .a:has(.b)",
+            r#"<p class="r" id="r"></p><div class="a" id="x"><p class="b" id="gone"></p></div>"#,
+        ),
+        (
+            ".r:has(.b) + .c",
+            r#"<div class="r" id="r"><p class="b" id="gone"></p></div><p class="c" id="x"></p>"#,
+        ),
+    ] {
+        // The first rule styles the anchor itself: `#x` inherits from it.
+        let html = if html.contains(r#"id="x""#) {
+            html.to_string()
+        } else {
+            html.replace("</div>", r#"<span id="x"></span></div>"#)
+        };
+        check(
+            &format!("{rule} {{ color: red }}"),
+            &html,
+            |d| {
+                let r = by_id(d, "r");
+                d.set_attribute(r, "class", "");
+                remove(d, "gone");
+                d.set_attribute(r, "class", "r");
+            },
+            &html.replace(r#"<p class="b" id="gone"></p>"#, ""),
+            BLACK,
+        );
+    }
 }

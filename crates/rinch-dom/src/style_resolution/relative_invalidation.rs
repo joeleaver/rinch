@@ -225,8 +225,10 @@ impl RinchDocument {
         let element = RinchNode::new(child, &self.tree);
         let prev = element.prev_sibling_element_at(at);
         let next = element.next_sibling_element_at(at);
-        if let (Some(prev), Some(next)) = (prev, next) {
-            self.search_goes_on(prev, next);
+        match (prev, next) {
+            (Some(prev), Some(next)) => self.search_goes_on(prev, next),
+            (None, Some(next)) => search_goes_on_to_first(element, next),
+            _ => {}
         }
         self.relative_invalidator(
             element,
@@ -374,14 +376,10 @@ impl RinchDocument {
 
     /// Restyle `anchors`, children of `parent`, and what a rule reaches from
     /// them.
-    fn restyle_anchors(&mut self, parent: RawNodeId, anchors: &[RawNodeId]) {
+    pub(super) fn restyle_anchors(&mut self, parent: RawNodeId, anchors: &[RawNodeId]) {
         for &anchor in anchors {
             self.mark_restyle(anchor, true);
-            let later = self.tree.nodes[parent]
-                .selector_flags
-                .borrow()
-                .contains(ElementSelectorFlags::HAS_SLOW_SELECTOR_LATER_SIBLINGS);
-            if later {
+            if tries_later_siblings(RinchNode::new(parent, &self.tree)) {
                 self.mark_later_siblings(anchor, true);
             }
         }
@@ -520,6 +518,30 @@ impl RinchDocument {
         for id in hidden {
             self.mark_restyle(id, true);
         }
+    }
+}
+
+/// Whether a sibling selector was tried on a child of `parent`.
+pub(super) fn tries_later_siblings(parent: RinchNode<'_>) -> bool {
+    parent
+        .node()
+        .selector_flags
+        .borrow()
+        .contains(ElementSelectorFlags::HAS_SLOW_SELECTOR_LATER_SIBLINGS)
+}
+
+/// `first`, the first element of its parent, is leaving, and `next` is the
+/// first then. A search below an ancestor that stopped at `first`, a match,
+/// would stop at `next` now if that one matches as well, and Stylo then
+/// leaves the anchor alone (`can_be_ignored`): no search is made that would
+/// flag `next`. Unflagged, its own removal was taken for one no search could
+/// see, and the anchor kept a style nothing completed any more (#4005). What
+/// is below `next` needs no flag: the search stops above it.
+fn search_goes_on_to_first(first: RinchNode<'_>, next: RinchNode<'_>) {
+    let flags = first.relative_selector_search_direction()
+        & ElementSelectorFlags::RELATIVE_SELECTOR_SEARCH_DIRECTION_ANCESTOR;
+    if !next.relative_selector_search_direction().contains(flags) {
+        next.apply_selector_flags(flags);
     }
 }
 
