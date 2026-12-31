@@ -376,7 +376,7 @@ impl RinchDocument {
 
     /// Restyle `anchors`, children of `parent`, and what a rule reaches from
     /// them.
-    pub(super) fn restyle_anchors(&mut self, parent: RawNodeId, anchors: &[RawNodeId]) {
+    fn restyle_anchors(&mut self, parent: RawNodeId, anchors: &[RawNodeId]) {
         for &anchor in anchors {
             self.mark_restyle(anchor, true);
             if tries_later_siblings(RinchNode::new(parent, &self.tree)) {

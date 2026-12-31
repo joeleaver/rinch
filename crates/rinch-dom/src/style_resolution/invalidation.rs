@@ -366,6 +366,7 @@ impl RinchDocument {
     /// must describe the current sheets).
     pub(crate) fn process_snapshots(&mut self) {
         if self.snapshot_ids.is_empty() {
+            self.forget_relative_changed_again();
             return;
         }
         let ids = std::mem::take(&mut self.snapshot_ids);

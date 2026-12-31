@@ -559,9 +559,19 @@ went stale on class toggles, insertions and removals. Now:
     - *A class off and on again around an edit.* An edit asks whether an
       anchor's selector matches as the tree is then, and a class that is back
       at the resolve reads as unchanged. `restyle_anchors_changed_again`
-      restyles the anchors at, below and (under a sibling selector) after an
-      element that changed, saw an edit and changed again, once per element
-      and frame (#4005).
+      restyles the anchors at, below and (under a sibling selector) after each
+      element that changed, saw an edit and changed again (#4005). It runs once,
+      at the resolve, for all of them together and looks at each element once: a
+      walk per element was quadratic in a list whose rows all changed so.
+    - *An element above or before the anchor changes class, id, attribute or
+      state*, and a selector nested in the `:has()` reads it (`.b` in
+      `.a:has(:is(.b .c))`). No search visits it, so an unvisited element is
+      still run if one of its dependencies leads on to an element below or
+      after it (`decides_from_outside`); documents without such a `:has()` skip
+      the lookup (`has_reads_outside`). Not covered: such an element *arriving
+      or leaving* before one that holds the anchor
+      (`.a:has(:is(.b + .d .c))`, the `.b`), and its position or emptiness
+      (`:is(.b:empty + .d .c)`).
     - *The rest is in the Stylo fork* (`dependencies.md`, "Stylo Fork", item
       14): the climb from a change goes on above a sibling no search visited
       (`:has(~ .b .c)`), and a rule tried only by an invalidation leaves its

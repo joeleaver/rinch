@@ -96,8 +96,9 @@ define_counters! {
     /// emptiness a `:has()` reads, or whose position as one reads it a
     /// child-list change moved, #3580), plus each child a child-list change
     /// looked at for such a `:has()` (per scan: a child the index walk and
-    /// the edge search both read counts twice). 0 in a document with no
-    /// `:has()` rule.
+    /// the edge search both read counts twice), and each element looked at for
+    /// an anchor below or after one that changed, saw an edit and changed
+    /// again in a frame (#4005). 0 in a document with no `:has()` rule.
     RelativeInvalidations = "relative_invalidations",
     /// Elements a media-neutral viewport resize restyled because their last
     /// cascade resolved a viewport unit (each with its subtree).

@@ -13,19 +13,25 @@
 //! element changed again after an edit ran it waits again, and is then run
 //! for everything it had or has had this frame, since its snapshot holds only
 //! what it was at the start: a class taken off, an element put in and the
-//! class put back reads as no change there.
+//! class put back reads as no change there. The anchors it decides on are
+//! restyled at the resolve as well
+//! ([`RinchDocument::restyle_anchors_changed_again`]).
 
 use std::collections::{HashMap, HashSet};
 
+use style::context::QuirksMode;
 use style::invalidation::element::element_wrapper::ElementSnapshot;
+use style::invalidation::element::invalidation_map::{
+    Dependency, DependencyInvalidationKind, NormalDependencyInvalidationKind,
+};
 use style::invalidation::element::invalidator::SiblingTraversalMap;
 use style::selector_parser::ServoElementSnapshot;
+use style::stylist::CascadeData;
 use style::values::AtomIdent;
 use style::{Atom, LocalName};
 use stylo_dom::ElementState;
 
-use selectors::Element as _;
-use style::dom::{TElement, TNode};
+use style::dom::TElement;
 
 use crate::RinchDocument;
 use crate::node::RawNodeId;
@@ -44,6 +50,14 @@ pub(crate) struct RelativePending {
     again: Vec<RawNodeId>,
     /// What each of them was run for.
     seen: HashMap<RawNodeId, RelativeChange>,
+    /// The elements that changed, saw an edit and changed again this frame
+    /// (`RinchDocument::restyle_anchors_changed_again`). One can be listed
+    /// twice, if its snapshot was dropped in between.
+    changed_again: Vec<RawNodeId>,
+    /// Whether some `:has()` reads what is above or before its anchor
+    /// (`RinchDocument::has_reads_outside`), as of the last resolve. A rule
+    /// that came since was tried on nothing yet.
+    pub(super) reads_outside: bool,
 }
 
 /// What changed on an element, for the `:has()` invalidation maps.
@@ -54,9 +68,8 @@ struct RelativeChange {
     state: ElementState,
     /// It changed again since it was run, and is in `RelativePending::again`.
     waiting: bool,
-    /// The anchors it can decide on were restyled for that already
-    /// (`RinchDocument::restyle_anchors_changed_again`).
-    anchors_restyled: bool,
+    /// It is in `RelativePending::changed_again`.
+    listed: bool,
 }
 
 impl RelativeChange {
@@ -67,7 +80,7 @@ impl RelativeChange {
             attrs: Vec::new(),
             state: ElementState::empty(),
             waiting: false,
-            anchors_restyled: false,
+            listed: false,
         }
     }
 
@@ -104,6 +117,47 @@ impl RelativeChange {
         // `class` and `id` too: `[class=b]` is filed by the name.
         add(&mut self.attrs, snapshot.changed_attrs.iter().cloned());
     }
+
+    /// Call `f` for each dependency in `data`'s `:has()` maps that `element`,
+    /// which changed so, can be of.
+    fn each_dependency<'a>(
+        &self,
+        element: RinchNode<'_>,
+        data: &'a CascadeData,
+        quirks_mode: QuirksMode,
+        mut f: impl FnMut(&'a Dependency),
+    ) {
+        let map = data.relative_selector_invalidation_map();
+        let ids = self.ids.iter();
+        ids.filter_map(|id| map.id_to_selector.get(id, quirks_mode))
+            .flatten()
+            .for_each(&mut f);
+        let classes = self.classes.iter();
+        classes
+            .filter_map(|class| map.class_to_selector.get(class, quirks_mode))
+            .flatten()
+            .for_each(&mut f);
+        let attrs = self.attrs.iter();
+        attrs
+            .filter_map(|name| map.other_attribute_affecting_selectors.get(name))
+            .flatten()
+            .for_each(&mut f);
+        if !self.state.is_empty() {
+            map.state_affecting_selectors.lookup_with_additional(
+                element,
+                quirks_mode,
+                None,
+                &[],
+                ElementState::empty(),
+                |dep| {
+                    if dep.state.intersects(self.state) {
+                        f(&dep.dep);
+                    }
+                    true
+                },
+            );
+        }
+    }
 }
 
 impl RinchDocument {
@@ -119,7 +173,6 @@ impl RinchDocument {
         ids.extend_from_slice(&self.snapshot_ids[pending.done..]);
         pending.done = self.snapshot_ids.len();
         if self.any_relative_map(|map| map.used) {
-            self.restyle_anchors_changed_again(&ids);
             self.invalidate_relative_for_snapshots(&ids, true);
         }
     }
@@ -127,11 +180,16 @@ impl RinchDocument {
     /// `node`, which has a snapshot, is about to change again.
     pub(super) fn note_relative_changed_again(&mut self, node: RawNodeId) {
         let pending = &mut self.relative_pending;
-        if let Some(change) = pending.seen.get_mut(&node)
-            && !change.waiting
-        {
+        let Some(change) = pending.seen.get_mut(&node) else {
+            return;
+        };
+        if !change.waiting {
             change.waiting = true;
             pending.again.push(node);
+        }
+        if !change.listed && !change.is_empty() {
+            change.listed = true;
+            pending.changed_again.push(node);
         }
     }
 
@@ -139,13 +197,20 @@ impl RinchDocument {
     /// those no edit has run.
     pub(super) fn take_relative_pending(&mut self, ids: &[RawNodeId]) {
         let mut waiting = std::mem::take(&mut self.relative_pending.again);
+        let changed_again = std::mem::take(&mut self.relative_pending.changed_again);
         if self.any_relative_map(|map| map.used) {
-            self.restyle_anchors_changed_again(&waiting);
+            self.restyle_anchors_changed_again(&changed_again);
             waiting.extend_from_slice(&ids[self.relative_pending.done..]);
             self.invalidate_relative_for_snapshots(&waiting, false);
         }
         self.relative_pending.done = 0;
         self.relative_pending.seen.clear();
+    }
+
+    /// The frame ends with no snapshot: whatever changed was styled from
+    /// scratch since, with all below it.
+    pub(super) fn forget_relative_changed_again(&mut self) {
+        self.relative_pending.changed_again.clear();
     }
 
     /// `node`'s snapshot, the `at`th of the frame's, is dropped.
@@ -165,49 +230,99 @@ impl RinchDocument {
     /// An edit asks whether an anchor's selector matches as the tree is then.
     /// An `.a` that is no `.a` while the child its `:has(.b)` found leaves is
     /// passed over, and with its class back it reads as unchanged at the
-    /// resolve (#4005). Done once per element and frame, so toggling a list's
-    /// class around each of its insertions walks the list once.
+    /// resolve (#4005).
+    ///
+    /// Done once, at the resolve, for all of them together, so each element is
+    /// looked at once: the later siblings of one row are the next one's too,
+    /// and a walk for each was quadratic in a list whose rows all changed so.
+    /// An anchor no longer below or after the element by then was taken from
+    /// there by an edit, which restyled it.
     fn restyle_anchors_changed_again(&mut self, ids: &[RawNodeId]) {
+        let mut anchors = Vec::new();
+        let mut walked = HashSet::new();
+        let mut stack = self.with_later_siblings(ids);
+        while let Some(id) = stack.pop() {
+            let element = RinchNode::new(id, &self.tree);
+            if !element.node().is_element() || !walked.insert(id) {
+                continue;
+            }
+            self.tree
+                .perf
+                .bump(crate::perf::Counter::RelativeInvalidations);
+            if is_anchor(element) {
+                anchors.push(id);
+            }
+            stack.extend_from_slice(&element.node().children);
+        }
+        for id in self.with_later_siblings(&anchors) {
+            self.mark_restyle(id, true);
+        }
+    }
+
+    /// Those of `ids` that are in the tree, and the later siblings of each
+    /// where a sibling selector was tried. Reads each child list once.
+    fn with_later_siblings(&self, ids: &[RawNodeId]) -> Vec<RawNodeId> {
+        let mut reached = Vec::new();
+        let mut parents = Vec::new();
+        let mut from: HashMap<RawNodeId, HashSet<RawNodeId>> = HashMap::new();
         for &id in ids {
-            let Some(change) = self.relative_pending.seen.get_mut(&id) else {
+            let Some(parent) = self.tree.nodes.get(id).and_then(|n| n.parent) else {
                 continue;
             };
-            if !change.waiting || change.anchors_restyled || change.is_empty() {
+            if !tries_later_siblings(RinchNode::new(parent, &self.tree)) {
+                reached.push(id);
                 continue;
             }
-            change.anchors_restyled = true;
-            if !self.tree.nodes.contains(id) {
-                continue;
-            }
-            let mut anchors = Vec::new();
-            let element = RinchNode::new(id, &self.tree);
-            let siblings_too =
-                TElement::traversal_parent(&element).is_some_and(tries_later_siblings);
-            let mut at = Some(element);
-            while let Some(top) = at {
-                anchors.extend(is_anchor(top).then_some(top.id));
-                anchors.extend(
-                    top.as_node()
-                        .dom_descendants()
-                        .filter_map(|n| n.as_element())
-                        .filter(|e| is_anchor(*e))
-                        .map(|e| e.id),
-                );
-                at = siblings_too.then(|| top.next_sibling_element()).flatten();
-            }
-            let mut swept = HashSet::new();
-            for anchor in anchors {
-                // The later siblings of a parent's first anchor hold its
-                // others.
-                let Some(parent) = self.tree.nodes[anchor].parent else {
-                    continue;
-                };
-                let sweeps = tries_later_siblings(RinchNode::new(parent, &self.tree));
-                if !sweeps || swept.insert(parent) {
-                    self.restyle_anchors(parent, &[anchor]);
-                }
-            }
+            from.entry(parent)
+                .or_insert_with(|| {
+                    parents.push(parent);
+                    HashSet::new()
+                })
+                .insert(id);
         }
+        for parent in parents {
+            let from = &from[&parent];
+            let children = self.tree.nodes[parent].children.iter().copied();
+            reached.extend(children.skip_while(|id| !from.contains(id)));
+        }
+        reached
+    }
+
+    /// Whether what an element above or before the anchor is can decide a
+    /// `:has()`: `.b` in `.a:has(:is(.b .c))`, where it need not be below the
+    /// `.a`. No search visits such an element.
+    pub(super) fn has_reads_outside(&self) -> bool {
+        self.stylist.iter_origins().any(|(data, _)| {
+            if !data.relative_invalidation_map_attributes().used {
+                return false;
+            }
+            let map = data.relative_selector_invalidation_map();
+            let ids = map.id_to_selector.iter().flat_map(|(_, deps)| deps);
+            let classes = map.class_to_selector.iter().flat_map(|(_, deps)| deps);
+            // The state map cannot be listed: a change of state looks itself up.
+            !map.state_affecting_selectors.is_empty()
+                || ids
+                    .chain(classes)
+                    .chain(map.other_attribute_affecting_selectors.values().flatten())
+                    .any(leads_on)
+        })
+    }
+
+    /// Whether `change` of `element`, which no search visited, can decide a
+    /// `:has()` from outside its anchor ([`Self::has_reads_outside`]).
+    fn decides_from_outside(&self, element: RinchNode<'_>, change: &RelativeChange) -> bool {
+        if !self.relative_pending.reads_outside {
+            return false;
+        }
+        let quirks_mode = self.stylist.quirks_mode();
+        let mut any = false;
+        self.stylist
+            .for_each_cascade_data_with_scope(element, |data, _| {
+                if data.relative_invalidation_map_attributes().used {
+                    change.each_dependency(element, data, quirks_mode, |dep| any |= leads_on(dep));
+                }
+            });
+        any
     }
 
     /// Restyle the anchors whose `:has()` an attribute, class, id or state
@@ -225,10 +340,11 @@ impl RinchDocument {
             }
             let element = RinchNode::new(id, &self.tree);
             // An element no `:has()` search ever visited cannot reach an
-            // anchor. An edit still to come can put it on a search's way, so
-            // what changed is kept for that (`keep`).
+            // anchor, unless by an element below or after it that one did
+            // visit (`decides_from_outside`). An edit still to come can put it
+            // on a search's way, so what changed is kept for that (`keep`).
             let unvisited = element.relative_selector_search_direction().is_empty();
-            if unvisited && !keep {
+            if unvisited && !keep && !self.relative_pending.reads_outside {
                 continue;
             }
             let Some(snapshot) = self.snapshots.get(&element) else {
@@ -241,60 +357,19 @@ impl RinchDocument {
                 .unwrap_or_else(RelativeChange::new);
             change.waiting = false;
             change.add(element, snapshot);
-            if unvisited {
-                self.relative_pending.seen.insert(id, change);
+            if unvisited && !self.decides_from_outside(element, &change) {
+                if keep {
+                    self.relative_pending.seen.insert(id, change);
+                }
                 continue;
             }
             self.relative_invalidator(element, true, SiblingTraversalMap::default())
                 .invalidate_relative_selectors_for_this(
                     &self.stylist,
                     |element, scope, data, quirks_mode, collector| {
-                        let map = data.relative_selector_invalidation_map();
-                        for id in &change.ids {
-                            for dep in map
-                                .id_to_selector
-                                .get(id, quirks_mode)
-                                .into_iter()
-                                .flatten()
-                            {
-                                collector.add_dependency(dep, *element, scope);
-                            }
-                        }
-                        for class in &change.classes {
-                            for dep in map
-                                .class_to_selector
-                                .get(class, quirks_mode)
-                                .into_iter()
-                                .flatten()
-                            {
-                                collector.add_dependency(dep, *element, scope);
-                            }
-                        }
-                        for name in &change.attrs {
-                            for dep in map
-                                .other_attribute_affecting_selectors
-                                .get(name)
-                                .into_iter()
-                                .flatten()
-                            {
-                                collector.add_dependency(dep, *element, scope);
-                            }
-                        }
-                        if !change.state.is_empty() {
-                            map.state_affecting_selectors.lookup_with_additional(
-                                *element,
-                                quirks_mode,
-                                None,
-                                &[],
-                                ElementState::empty(),
-                                |dep| {
-                                    if dep.state.intersects(change.state) {
-                                        collector.add_dependency(&dep.dep, *element, scope);
-                                    }
-                                    true
-                                },
-                            );
-                        }
+                        change.each_dependency(*element, data, quirks_mode, |dep| {
+                            collector.add_dependency(dep, *element, scope);
+                        });
                     },
                 );
             if keep {
@@ -302,6 +377,19 @@ impl RinchDocument {
             }
         }
         self.take_relative_anchors();
+    }
+}
+
+/// Whether `dep`, of a selector nested in a `:has()`, leads from the element
+/// it is filed under to one below or after it: `.b` in `:has(:is(.b .c))`.
+fn leads_on(dep: &Dependency) -> bool {
+    match dep.invalidation_kind() {
+        DependencyInvalidationKind::Normal(NormalDependencyInvalidationKind::Element) => dep
+            .next
+            .as_ref()
+            .is_some_and(|next| next.slice().iter().any(leads_on)),
+        DependencyInvalidationKind::Normal(_) => true,
+        _ => false,
     }
 }
 

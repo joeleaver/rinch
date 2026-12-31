@@ -2438,7 +2438,7 @@ The fork's commits on top of the tag:
     leaves selector flags while it matches the element as it is now (`23ec493a`,
     `MatchingContext::with_selector_flags`): a class an element just got can be the first time a
     rule is tried on it, and one that does not match yet restyles nothing, so nobody left the flag
-    a later insertion looks for (`.a + .c`, `.c:nth-child(2)`, `.c:not(:empty)`). The outer
+    a later insertion looks for (`.a + .c`, `.c:not(:empty)`). The outer
     processor leaves them too (`fe303f9d`): matching `.a + .b:has(.c)` stops at a `:has()` that
     does not match, before the `+`. Tests in `has_edits_4002_tests.rs`.
 

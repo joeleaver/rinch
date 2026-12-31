@@ -382,6 +382,7 @@ impl RinchDocument {
         self.has_before_rules = has(PseudoElement::Before);
         self.has_after_rules = has(PseudoElement::After);
         self.tree.has_filter_allowed = self.has_filter_allowed();
+        self.relative_pending.reads_outside = self.has_reads_outside();
     }
 
     /// Recursively resolve styles for a node and its descendants.

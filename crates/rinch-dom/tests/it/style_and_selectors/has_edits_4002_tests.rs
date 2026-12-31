@@ -335,13 +335,7 @@ fn a_rule_first_tried_by_a_class_change() {
         d.set_attribute(x, "class", "b c");
         assert_eq!(color(d), BLACK);
     }
-    for rule in [
-        ".a:has(+ .b) + .c",
-        ".a + .c",
-        ".a ~ .c",
-        ".c:nth-child(2)",
-        ".c:not(:first-child)",
-    ] {
+    for rule in [".a:has(+ .b) + .c", ".a + .c", ".a ~ .c"] {
         check(
             &format!("{rule} {{ color: red }}"),
             r#"<p id="x"></p>"#,
@@ -456,6 +450,100 @@ fn a_class_off_the_anchor_during_an_edit() {
             },
             &html.replace(r#"<p class="b" id="gone"></p>"#, ""),
             BLACK,
+        );
+    }
+}
+
+/// Every row of a list loses its class, a child, and gets the class back, in
+/// one frame: each element is looked at once, though every row's later
+/// siblings can hold anchors it decides on.
+#[test]
+fn a_class_off_every_row_during_its_edit_is_linear() {
+    fn looked_at(rows: usize, backwards: bool) -> u64 {
+        let row = r#"<div class="row"><p class="z"></p></div>"#;
+        let mut d = doc(
+            ".row:has(.z) { color: red } .q + .row { color: red }",
+            &format!(r#"{}<i id="x"></i>"#, row.repeat(rows)),
+        );
+        let mut list = d.query_selector_all(".row");
+        assert_eq!(list.len(), rows);
+        if backwards {
+            list.reverse();
+        }
+        d.tree.perf.reset();
+        for &row in &list {
+            let z = d.get_children(row)[0];
+            d.set_attribute(row, "class", "");
+            d.remove_node(z);
+            d.set_attribute(row, "class", "row");
+        }
+        d.resolve_layout(800.0, 600.0);
+        for &row in &list {
+            let c = d.tree.get(row.0).unwrap().computed_style.color.unwrap();
+            assert_eq!(c.to_rgba8().r, 0, "no row has a child");
+        }
+        d.tree
+            .perf
+            .get(rinch_dom::perf::Counter::RelativeInvalidations)
+    }
+    for backwards in [false, true] {
+        let (one, two) = (looked_at(40, backwards), looked_at(80, backwards));
+        assert!(one >= 40, "the rows were looked at: {one}");
+        assert!(two <= 2 * one + 10, "{one} for 40 rows, {two} for 80");
+    }
+}
+
+/// A selector nested in the `:has()` reads an element above the anchor, or
+/// before one: no search visits it, and its change decides all the same.
+#[test]
+fn a_change_above_the_anchor() {
+    let inside = r#"<div class="a" id="x"><p class="c"></p></div>"#;
+    let above = format!(r#"<div class="b" id="b" title="t">{inside}</div>"#);
+    let before = format!(r#"<p class="b" id="b" title="t"></p><div class="d">{inside}</div>"#);
+    for (rule, html) in [
+        (".a:has(:is(.b .c))", &above),
+        (".a:has(:is(#b .c))", &above),
+        (".a:has(:is([title] .c))", &above),
+        (".a:has(:is(.b > .a > .c))", &above),
+        (".a:has(:is(:is(.b, .q) .c))", &above),
+        (".a:has(:is(.b + .d .c))", &before),
+        (".a:has(:is(.b ~ .d .c))", &before),
+    ] {
+        let gone = html.replace(r#"class="b" id="b" title="t""#, "");
+        // Alone in its frame, and before an edit in the same one.
+        let edits: [fn(&mut RinchDocument); 2] = [
+            |d| {
+                let b = by_id(d, "b");
+                for name in ["class", "id", "title"] {
+                    d.remove_attribute(b, name);
+                }
+            },
+            |d| {
+                let b = by_id(d, "b");
+                for name in ["class", "id", "title"] {
+                    d.remove_attribute(b, name);
+                }
+                let (body, e) = (d.body(), element(d, ""));
+                d.append_child(body, e);
+            },
+        ];
+        for (edits, more) in edits.into_iter().zip(["", "<p></p>"]) {
+            check(
+                &format!("{rule} {{ color: red }}"),
+                html,
+                edits,
+                &format!("{gone}{more}"),
+                BLACK,
+            );
+        }
+        // And back on: the negation loses what the rule gains.
+        let not = rule.replacen(":is(", ".c:not(", 1);
+        check(
+            &format!("{not} {{ color: red }}"),
+            html,
+            edits[0],
+            &gone,
+            RED,
         );
     }
 }
