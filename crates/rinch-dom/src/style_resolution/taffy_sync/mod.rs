@@ -142,7 +142,7 @@ impl RinchDocument {
     ///
     /// PERFORMANCE: Only processes nodes in `style_dirty_nodes` (set by resolve_styles).
     pub fn apply_stylo_styles_to_taffy(&mut self) {
-        use crate::transition::{TransitionProperty, propagate_inherited_visibility};
+        use crate::transition::{TransitionProperty, hand_down_visibility, shows_held_visibility};
 
         // Take the dirty nodes list - only these need Taffy sync
         let dirty_node_ids = std::mem::take(&mut self.tree.invalidation.style_dirty_nodes);
@@ -174,6 +174,7 @@ impl RinchDocument {
         let TaffySyncPass {
             current_time_ms,
             taffy_style_changed_count,
+            was_hidden,
             mut visibility_roots,
             resync_cells,
             resync_absolutes,
@@ -226,9 +227,16 @@ impl RinchDocument {
             };
             visibility_roots.sort_by_cached_key(|&id| depth(&self.tree, id));
             for id in visibility_roots {
-                propagate_inherited_visibility(&mut self.tree, id, current_time_ms);
+                hand_down_visibility(&mut self.tree, id, current_time_ms, &was_hidden);
             }
             self.tree.animations.prune_visibility_animated();
+        }
+        // A node whose own value shows again hands that one down, unless it
+        // has its value from one of those above (#4018).
+        for id in std::mem::take(&mut self.tree.animations.visibility_moved_alone) {
+            if !shows_held_visibility(&self.tree, id, current_time_ms) {
+                hand_down_visibility(&mut self.tree, id, current_time_ms, &was_hidden);
+            }
         }
 
         // The restyles the last tick asked for have run (#783).

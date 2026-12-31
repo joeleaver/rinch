@@ -503,3 +503,72 @@ fn a_handed_down_change_marks_the_descendant_for_repaint() {
         );
     }
 }
+
+/// `outer > wrap > mid > a > leaf` under `css`, settled.
+fn nested(css: &str) -> (RinchDocument, [NodeId; 5]) {
+    let mut doc = RinchDocument::new();
+    doc.set_animation_clock_ms(Some(1_000_000.0));
+    doc.load_css(css);
+    let mut parent = doc.body();
+    let ids = ["outer", "wrap", "mid", "a", "leaf"].map(|class| {
+        let id = doc.create_element("div");
+        doc.set_attribute(id, "class", class);
+        doc.append_child(parent, id);
+        parent = id;
+        id
+    });
+    doc.resolve_layout(800.0, 600.0);
+    doc.resolve_layout(800.0, 600.0);
+    (doc, ids)
+}
+
+fn set_at(doc: &mut RinchDocument, at_ms: f64, node: NodeId, class: &str) {
+    doc.set_animation_clock_ms(Some(1_000_000.0 + at_ms));
+    doc.tick_transitions();
+    doc.tick_animations();
+    doc.set_attribute(node, "class", class);
+    doc.resolve_layout(800.0, 600.0);
+}
+
+/// Hiding a panel cancels a transition in it, and what that one handed down
+/// goes with it (#4018): only the node itself was put right. Below a box that
+/// is not rendered, or first is again, the change starts no transition.
+#[test]
+fn a_cancelled_transition_takes_back_what_it_handed_down() {
+    for a in ["", ".a { transition: visibility 100ms linear; }"] {
+        let (mut doc, ids) = nested(&format!(
+            ".outer.gone {{ display: none; }} .wrap.off {{ visibility: hidden; }}
+             .mid {{ transition: visibility 100ms linear; }} {a}"
+        ));
+        let [outer, wrap, mid, below, leaf] = ids;
+        set_at(&mut doc, 0.0, wrap, "wrap off");
+        assert_eq!(vis(&doc, leaf), VisibilityValue::Visible, "on its way");
+        set_at(&mut doc, 30.0, outer, "outer gone");
+        set_at(&mut doc, 40.0, outer, "outer");
+        for id in [mid, below, leaf] {
+            assert_eq!(vis(&doc, id), VisibilityValue::Hidden, "{a} {id:?}");
+        }
+        assert!(doc.tree.animations.active_transitions.is_empty(), "{a}");
+    }
+}
+
+/// Under an animation that has ended and holds `hidden`, a node that gets a
+/// `visibility` of its own hands that one to its children (#4018), and the
+/// held one again when it loses it.
+#[test]
+fn an_own_visibility_under_a_filled_animation_reaches_the_children() {
+    let (mut doc, [outer, wrap, mid, a, leaf]) = nested(
+        "@keyframes tohide { to { visibility: hidden; } }
+         .outer.out { animation: tohide 100ms linear forwards; }
+         .own { visibility: visible; }",
+    );
+    set_at(&mut doc, 0.0, outer, "outer out");
+    set_at(&mut doc, 200.0, outer, "outer out");
+    let all = |doc: &RinchDocument| [wrap, mid, a, leaf].map(|id| vis(doc, id));
+    use VisibilityValue::{Hidden, Visible};
+    assert_eq!(all(&doc), [Hidden; 4]);
+    set_at(&mut doc, 210.0, mid, "mid own");
+    assert_eq!(all(&doc), [Hidden, Visible, Visible, Visible]);
+    set_at(&mut doc, 220.0, mid, "mid");
+    assert_eq!(all(&doc), [Hidden; 4]);
+}

@@ -9,6 +9,7 @@ use style::invalidation::element::restyle_hints::RestyleHint;
 
 use super::child_cascade::{ChildCascade, child_cascade, style_is_flex_or_grid_container};
 use crate::RinchDocument;
+use crate::computed_style::visibility_from_stylo;
 use crate::node::DirtyFlags;
 use crate::node::RawNodeId;
 
@@ -677,6 +678,15 @@ impl RinchDocument {
         } else {
             child_cascade(old_style.as_deref(), &computed)
         };
+        // A `visibility` transition or animation is not in Stylo's styles, so
+        // they do not say that what it handed down is over: the rules' value
+        // is the one there was, and the children stay as they are (#4018).
+        if cascade < ChildCascade::Cascade {
+            let own = visibility_from_stylo(&computed.get_inherited_box().visibility);
+            if self.tree.nodes[node_id].computed_style.visibility != own {
+                self.tree.animations.visibility_moved_alone.push(node_id);
+            }
+        }
         self.resolve_style_children(node_id, &computed, cascade, visit_all);
     }
 }
