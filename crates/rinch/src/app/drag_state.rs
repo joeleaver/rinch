@@ -47,6 +47,9 @@ pub(crate) struct PendingDrag {
     /// Cleared once the pointer moved far enough and nothing draggable was at
     /// `mousedown_pos`: the press is then a click's alone, as in Chrome.
     pub may_drag: bool,
+    /// The press's click ran with it, and its release makes none: a press on
+    /// no draggable, whose `onmousedown` rebuilt what it was on (#3994).
+    pub clicked: bool,
 }
 
 /// An OS file drag over the window (#1649), from its first

@@ -303,6 +303,7 @@ impl Component for DropdownMenuSub {
         let flyout = __scope.create_element("div");
         flyout.set_attribute("class", "rinch-dropdown-menu__sub-dropdown");
         flyout.set_attribute("role", "menu");
+        crate::menu_nav::hold_press_focus(&flyout);
         for child in children {
             flyout.append_child(child);
         }

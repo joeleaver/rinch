@@ -127,9 +127,11 @@ group.
   and Enter by default). Escape is answered there, not by a dismiss-stack
   entry: element handlers run before the dismiss stack, so it still beats an
   enclosing `Modal`, and it works where only `data-*` handlers reach a guest. A
-  `push_key_handler` entry (taking no key) cancels on focus leave — when the
-  focus is on another element; a focus that went nowhere known (the lifted
-  node re-rendered away) is not a leave. Moves between lists pick the nearest
+  `push_widget_key_handler` entry (taking no key) cancels on focus leave: when
+  the focus is on another element, when a press on plain content or blank space
+  left nothing focused (`unfocused_press`, #3996), or when the window loses the
+  keyboard. A focus that fell without a press (the lifted node re-rendered away)
+  is not a leave; a card still there then gets the focus back. Moves between lists pick the nearest
   list of the group in the arrow's direction by `bounding_rect` centres
   (document order without boxes, `doc_path`). After a keyboard drop the item
   is focused once the list it was dropped in shows the drop applied
@@ -1245,10 +1247,28 @@ out and drags the draggable at the press point, as Chrome 159 does (measured):
 The press's own `onmousedown` may be what rebuilds the draggable (#3980): then
 the press still waits for a drag or a release (`was_on_draggable` in
 `on_primary_press`), and the new one is dragged. On the web
-`activate_web_drag` looks up what replaced a source that left the document. Not
-as in Chrome: a handler that puts a draggable where there was none starts no
-drag of it on desktop, and one that replaces a draggable with plain text starts
-no text selection.
+`activate_web_drag` looks up what replaced a source that left the document. A
+handler that puts a draggable where there was none has it dragged too (#3994):
+the press makes its click as it would have, and if its element is gone and
+something else is at the point (`press_was_rebuilt`), and nothing else holds the
+pointer, it also arms a `PendingDrag` with `clicked` set, whose release clicks
+nothing. The layout is the drag's own, past the threshold. Chrome makes no click
+in that case; rinch's `onclick` runs at the press and stays. A draggable replaced
+with plain text starts no text selection, as in Chrome 159.
+
+**A scrollbar's mouse events are its scroller's** (#3996, Chrome 159, classic and
+overlay bars). Both press functions look the bar up once (`scrollbar_at`), before
+`data-onmousedown`, which is dispatched from the scroller and not from the content
+the bar is painted over; the inner scroller for the inner bar. The scroller is the
+press's `press_target`. The release of a held thumb is dispatched from it too,
+wherever the pointer is, unless it was taken out of its place since; any other
+release goes to the bar under the pointer if there is one, else to the element
+(the bar is looked for only when an `onmouseup` is there to hear it).
+Only if a handler ran is the bar looked up again (`scrollbar_after_handler`). When
+its scroller is gone, the press is over: no scroll, click, focus or context menu
+for what is behind or new there. (Chrome moves the focus in that case and offers a
+menu on what is there now.) A middle press does not scroll by the bar as Chrome's
+does, so its release goes to what is under the pointer.
 
 For the last row the new row must be `:hover` before anything is looked up in
 it, and no move has gone over it. `RinchApp::settle_hover_for_drag` hovers the

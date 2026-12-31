@@ -7,18 +7,23 @@ use crate::dom::NodeHandle;
 /// Whether the focused element of `owner`'s document is `owner` or inside it.
 /// An unknown focus (`None`) is inside nothing.
 pub(super) fn focus_within(owner: &NodeHandle) -> bool {
-    let Some(mut node) = owner.active_element() else {
-        return false;
-    };
-    loop {
-        if node.node_id() == owner.node_id() {
-            return true;
-        }
-        match node.parent_node() {
-            Some(parent) => node = parent,
-            None => return false,
-        }
-    }
+    owner.active_element().is_some_and(|f| at_or_in(&f, owner))
+}
+
+/// Whether the user is still in the popup `owner`: the focus is inside it, or
+/// nothing has the focus and the press that left it so was inside `owner` (its
+/// padding, a label, a disabled control; #3996).
+pub(super) fn keyboard_within(owner: &NodeHandle) -> bool {
+    focus_within(owner)
+        || owner
+            .unfocused_press()
+            .is_some_and(|pressed| at_or_in(&pressed, owner))
+}
+
+/// Whether `node` is `owner` or inside it (nodes of one document).
+fn at_or_in(node: &NodeHandle, owner: &NodeHandle) -> bool {
+    std::iter::successors(Some(node.clone()), |n| n.parent_node())
+        .any(|n| n.node_id() == owner.node_id())
 }
 
 /// Whether `node` is a strict descendant of `ancestor` (same document).

@@ -145,6 +145,15 @@ impl NodeHandle {
         Some(NodeHandle::new(id, self.doc.clone()))
     }
 
+    /// The element last pressed in this node's document, while nothing has the
+    /// focus because that press was on nothing focusable (#3996). See
+    /// [`DomFocus::unfocused_press`].
+    pub fn unfocused_press(&self) -> Option<NodeHandle> {
+        let doc = self.accessed_doc()?;
+        let id = doc.borrow().unfocused_press()?;
+        Some(NodeHandle::new(id, self.doc.clone()))
+    }
+
     /// Who has the keyboard that this node's document hears: the
     /// [`active_element`](Self::active_element), a focused render surface's
     /// element, or, on a page with several rinch roots, a node of **another

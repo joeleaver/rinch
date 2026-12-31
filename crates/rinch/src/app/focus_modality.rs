@@ -142,9 +142,7 @@ impl RinchApp {
     /// DOM's focused node too. A text field needs nothing: Chrome matches it
     /// on any focus (`MayTriggerVirtualKeyboard`), which rinch-dom answers
     /// from the element itself (`rinch_dom::node::rings_on_any_focus`,
-    /// #3758). The editor's container takes no `:focus` (#1126), and a press
-    /// with nothing focusable on its chain leaves `:focus` on the plain node
-    /// it hit, which takes no ring.
+    /// #3758). The editor's container takes no `:focus` (#1126).
     fn ring_focus_after_key(&mut self) {
         let id = match self.focus_target {
             FocusTarget::Node(id) | FocusTarget::Select(id) => id,

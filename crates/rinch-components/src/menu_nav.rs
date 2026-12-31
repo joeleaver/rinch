@@ -106,6 +106,15 @@ pub(crate) fn is_panel(node: &NodeHandle) -> bool {
     PANEL_CLASSES.iter().any(|c| has_class(node, c))
 }
 
+/// Let a press on the panel's plain parts (a label, a divider, a disabled row,
+/// the padding) focus the panel, as Chrome's menus keep the keyboard: focusable,
+/// and no Tab stop. Without it such a press leaves nothing focused, so a
+/// `DropdownMenu` closed on it, a flyout's arrows walked the root panel, and the
+/// focus was not given back to the opener (#3996).
+pub(crate) fn hold_press_focus(panel: &NodeHandle) {
+    panel.set_attribute("tabindex", "-1");
+}
+
 fn same_node(a: &NodeHandle, b: &NodeHandle) -> bool {
     a.node_id() == b.node_id() && a.doc_key() == b.doc_key()
 }

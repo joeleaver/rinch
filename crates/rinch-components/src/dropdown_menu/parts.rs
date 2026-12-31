@@ -31,6 +31,7 @@ impl Component for DropdownMenuDropdown {
     fn render(&self, __scope: &mut RenderScope, children: &[NodeHandle]) -> NodeHandle {
         let dropdown = rinch_macros::rsx! { div { class: "rinch-dropdown-menu__dropdown" } };
         dropdown.set_attribute("role", "menu");
+        crate::menu_nav::hold_press_focus(&dropdown);
 
         for child in children {
             dropdown.append_child(child);

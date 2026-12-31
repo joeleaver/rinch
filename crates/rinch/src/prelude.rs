@@ -78,7 +78,7 @@ pub use rinch_core::{
 // A popup that owns the keyboard while it is open and focused (issue #434,
 // the `Select` list): a key entry on the same stack, offered keys only
 // while focus is inside its owner node.
-pub use rinch_core::push_key_handler;
+pub use rinch_core::{push_key_handler, push_widget_key_handler};
 // The same stage for a popup that owns the keyboard wherever the focus is: an
 // open menu (issue #3090).
 pub use rinch_core::{PopupKeyAnswer, PopupKeyPress, push_popup_key_handler};

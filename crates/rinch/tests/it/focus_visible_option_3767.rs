@@ -148,13 +148,7 @@ fn focus_visible_true_rings_after_a_click_until_the_focus_leaves() {
     t.click_on("#b");
     t.focus_with("#d", SHOWN);
     t.click_on("#p");
-    // rinch leaves `:focus` on the plain node a press hits (Chrome blurs to
-    // `<body>`); either way `#d` loses the focus.
-    assert_ne!(
-        state(&t).0.as_deref(),
-        Some("d"),
-        "a click on the plain div blurs"
-    );
+    assert_eq!(state(&t).0, None, "a click on the plain div blurs");
     t.focus("#d");
     expect(
         &t,

@@ -458,6 +458,29 @@ reveal belongs to `sync_input_cursor_to_dom`, and `write_input_cursor_to_dom` is
 the same caret write without it. Chrome 159 scrolls nothing at such a press either.
 With no selection anywhere in the document it does scroll to the caret at the
 release or the first move after it; rinch does not copy that.
+The bar's mouse events are the scroller's as well: see "A scrollbar's mouse
+events" in `pointer-drag-tooltips.md`.
+
+**A press on nothing focusable blurs and gives nothing `:focus`** (#3996, Chrome
+159, any button; a disabled control included). `PressFocus::Release` runs
+`update_focus(None)`, so `active_element` answers `None`, as on the web, where it
+is `<body>`. Two exceptions, which resolve to `Release` and get `:focus` all the
+same: a render surface, which takes the keyboard, and the host of a
+`contenteditable` that is no rich-text editor (`editing_host_at`). The element pressed is `Interaction::tab_start`, HTML's
+sequential focus navigation starting point: with nothing focused Tab starts there
+(`unclaimed_tab_start`), and an open overlay's trap is looked for around it. It is
+cleared when something takes the keyboard (`set_focus_target_deferred`) and when
+the element is freed: Tab then starts at the document's first stop, where Chrome
+goes on from the place the element had. A `data-nofocus` press leaves it alone.
+**What such a press was on is remembered** while nothing has the focus because of
+it: `DomFocus::unfocused_press` / `NodeHandle::unfocused_press` (desktop
+`Interaction::unfocused_press`, set in `claim_press_focus`; rinch-web
+`event_delegation/unfocused_press.rs`). It tells a press from a focus that fell
+for another reason (a redraw that took the focused element away). A popup's key
+entry counts a press inside its owner as still in the popup (below), and a
+`Sortable`'s keyboard lift is cancelled by such a press but not by a redraw.
+Escape entries (`Modal`) do not ask the focus.
+
 An open native `<select>` keeps CSS `:focus` while its list has the keyboard,
 however the list was opened (`open_select_popup`).
 The right/middle path
@@ -549,7 +572,12 @@ document — a field focused by a "/" shortcut got none, Enter there committed t
 entry is offered a key only while `owner.active_element()` is the owner or
 inside it, and an unknown focus (`None` — nothing focused, a backend that does
 not model focus, or on the web an element outside the mounted root) is inside
-nothing. `rinch_core::notify_focus_moved(doc_key)` calls `on_focus_leave` for
+nothing. One exception (#3996): when nothing is focused because of a press on
+plain content **inside the owner** (a label, padding, a disabled control), the
+entry goes on as if the focus were there, and `on_focus_leave` waits for a press
+or a focus outside. `push_widget_key_handler` (same arguments) has no such
+exception: it is for a widget that is always there and acts on its focused
+element, as `Tree` and `Sortable` do. `rinch_core::notify_focus_moved(doc_key)` calls `on_focus_leave` for
 each entry whose owner lost the focus: desktop calls it from
 `RinchApp::fire_focus_work` after every arbiter transition (callers fire that
 work after installing the new owner, so `focused_node` is already the new one),
@@ -1960,8 +1988,7 @@ counts (`counts_as_keyboard`) rings the element the arbiter holds as a
 (`ring_focus_after_key`, from `note_input_modality`, before the key is
 dispatched): a clicked checkbox then toggled with Space shows its ring. Text
 targets (`Input`, `Editor`) need nothing: a text field matches on every focus
-(below) and the editor's container takes no `:focus`; and a
-`Release` press leaves `:focus` on the plain node it hit, which must not ring.
+(below) and the editor's container takes no `:focus`.
 A press drops the ring only through `update_focus` moving the focus
 (`claim_press_focus` no longer clears it first): a press of any button on the
 focused element or inside it, or a `data-nofocus` press, keeps it; a press on

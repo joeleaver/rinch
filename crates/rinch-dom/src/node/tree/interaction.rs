@@ -44,6 +44,16 @@ pub struct Interaction {
     /// leaves its parent: removed, or moved, even back to where it was. No
     /// click follows then, as in Chrome 158 (#3873).
     pub press_target: Option<RawNodeId>,
+    /// The element last pressed, if no element has taken the keyboard since:
+    /// where Tab starts when nothing is focused (HTML's sequential focus
+    /// navigation starting point). The runtime sets it at a press and clears
+    /// it when something takes the keyboard. It is no focus: nothing matches
+    /// `:focus` for it, and `DomFocus::active_element` does not answer it.
+    pub tab_start: Option<RawNodeId>,
+    /// The element last pressed, while nothing has the focus because that press
+    /// was on nothing focusable (`DomFocus::unfocused_press`). Unlike
+    /// `tab_start`, never set by a press that kept the focus where it was.
+    pub unfocused_press: Option<RawNodeId>,
     /// `<select>` elements whose own `value` attribute is currently the
     /// *freshest* selection write — the one `resolve_selected_index`'s step 1
     /// should answer from (issue #757).
@@ -110,6 +120,8 @@ impl Interaction {
             keyboard_surface: None,
             active_node: None,
             press_target: None,
+            tab_start: None,
+            unfocused_press: None,
             select_value_fresh: HashSet::new(),
             text_selections: HashMap::new(),
         }

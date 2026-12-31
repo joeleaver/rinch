@@ -706,9 +706,7 @@ fn a_press_on_a_focusable_inline_element_focuses_it_as_in_chrome() {
             _ => None,
         };
         assert_eq!(claim.as_deref(), want, "({x}, {y}): the keyboard claim");
-        if want.is_some() {
-            assert_eq!(got.as_deref(), want, "({x}, {y}): :focus");
-        }
+        assert_eq!(got.as_deref(), want, "({x}, {y}): :focus");
     }
 }
 

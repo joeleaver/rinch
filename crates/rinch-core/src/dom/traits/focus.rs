@@ -176,6 +176,20 @@ pub trait DomFocus: DomContent {
         None
     }
 
+    /// The element last pressed, while **nothing** has the focus because that
+    /// press was on nothing focusable: the plain content, the padding or the
+    /// disabled control the pointer is known to be at. `None` once anything
+    /// takes the focus, and for a focus lost any other way (a script's
+    /// `blur()`, the focused element removed).
+    ///
+    /// It is no focus: `active_element` answers `None` then. It tells a popup
+    /// whose own padding was pressed from one the user left
+    /// ([`push_key_handler`](crate::push_key_handler), #3996). Defaulted to
+    /// `None`: a backend that does not say.
+    fn unfocused_press(&self) -> Option<NodeId> {
+        None
+    }
+
     /// The node that has the keyboard this document's keys come from
     /// ([`NodeHandle::keyboard_holder`]); `asking` is a node of this document.
     ///

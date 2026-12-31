@@ -107,8 +107,11 @@ control with an `onclick` of its own still runs it, and a link there is
 followed: disable or leave out such an element along with the button. A click on the text in a disabled
 fieldset's body does reach the handlers around it.
 
-A press on a disabled control also paints no DOM `:focus`, so a focus ring
-never appears on something that owns no keyboard.
+A press on a disabled control, like one on any element that is not focusable,
+takes the focus from what had it and puts `:focus` on nothing, as in a browser
+(a focusable element around it takes it, if there is one). To style a plain
+`<div>` with `:focus` after a click, give it `tabindex="-1"`. With nothing
+focused, Tab goes on from the element last pressed.
 
 The same rule drives the CSS **`:disabled`** and **`:enabled`** pseudo-classes,
 so a control that refuses input also *looks* disabled — `input:disabled { ... }`
@@ -1130,7 +1133,9 @@ list, whose combobox trigger keeps the focus while the arrows move a highlight.
 **It is offered a key only while the focused element is the owner or inside
 it.** A field focused while the popup is open — by a shortcut, a script, an
 `autofocus` — keeps its own keys, and on the web a key typed outside the rinch
-mount is never touched. When focus moves and is no longer inside the owner, the
+mount is never touched. A press on the popup's own plain content (a label, its
+padding, a disabled button) focuses nothing, but it is not a leave: the popup
+keeps its keys, and needs no attribute for it. When focus moves and is no longer inside the owner, the
 entry's `on_focus_leave` runs (the backends report every focus move), which is
 where a listbox closes; pass `|| {}` if yours should stay open. It also runs when
 the **window** loses the keyboard, though the focused element stays focused then
@@ -1140,6 +1145,15 @@ from `PlatformEvent::WindowFocus(false)`, `rinch-web` from a `window` `blur`
 (`rinch_core::notify_window_blurred`). The trigger keeps the focus. Desktop's
 native `<select>` popup closes the same way, handing the keyboard back to the
 control. `ColorInput`'s dropdown holds such an entry while it is open (issue
+
+For a **widget** that is always on the page and acts on its focused element (a
+tree, a grid), use `push_widget_key_handler` instead. It takes the same arguments
+but counts only the focus: a press on the widget's own plain content, which
+leaves nothing focused, is a leave.
+
+`NodeHandle::unfocused_press()` answers the element last pressed while nothing is
+focused because of that press, and `None` otherwise.
+
 #1572), owned by the input's root and taking no key, so it closes when the
 focus leaves the field or the window blurs, as Mantine's does in the input's
 `onBlur`.

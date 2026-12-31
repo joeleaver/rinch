@@ -69,7 +69,7 @@ fn a_click_that_moves_no_focus_keeps_the_keyboard_modality() {
     let (mut t, armed) = mount();
     t.click_on("#one");
     t.click_on("#plain");
-    assert_eq!(focused_id(&t).as_deref(), Some("plain"));
+    assert_eq!(focused_id(&t), None);
     t.press_key("x");
     armed.set(true);
     t.click_on("#plain");
