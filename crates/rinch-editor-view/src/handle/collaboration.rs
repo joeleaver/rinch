@@ -410,7 +410,8 @@ impl EditorHandle {
     /// dropped, here and when a new collaboration is started over this one. They build
     /// on the delta that was lost, and calling the failed `outbound` again would make
     /// the way out of a broken connection panic too. To hand everything over first,
-    /// give peers a [`Self::collab_sync_diff`] or [`Self::collab_snapshot`].
+    /// give peers a [`Self::collab_snapshot`]: unlike [`Self::collab_sync_diff`], it
+    /// sends nothing that is queued, so it does not call the failed `outbound`.
     pub fn stop_collaboration(&self) {
         self.set_bridge(None);
     }

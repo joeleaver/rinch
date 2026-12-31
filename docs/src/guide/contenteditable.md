@@ -2603,7 +2603,10 @@ those back until they have what was lost (`collab_waits_for_updates()` answers `
 there), so reconcile with `collab_state_vector` and `collab_sync_diff`. Do not
 `unwrap()` a socket's `send` in it: keep the bytes, or note that a sync is due. If
 `outbound` had edited its own editor before it panicked, those deltas are still queued:
-they go out with the next edit, and `stop_collaboration` or a new start drops them.
+they go out at the end of the next call that changes or syncs the editor (an edit, a
+moved selection, `collab_receive`, `collab_sync_diff`), and `stop_collaboration` or a new
+start drops them. To hand everything over before stopping, use `collab_snapshot()`, which
+does not call `outbound`.
 
 `collab_receive` may be called from any callback of any editor. Only code that runs
 *inside* an edit of the same editor may not: the closure given to `update`, a plugin,
