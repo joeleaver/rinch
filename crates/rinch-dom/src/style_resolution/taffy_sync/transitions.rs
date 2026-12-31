@@ -239,6 +239,7 @@ impl RinchDocument {
             )),
             _ => None,
         };
+        let mut leave_at = Vec::new();
         // The style the node is assigned, shared with any node whose style
         // is equal once it is final (`style_sharing`).
         let mut assigned_style = if compares {
@@ -250,7 +251,9 @@ impl RinchDocument {
                     &*shown
                 }
             };
-            let mut diffs = self.transition_changes(node_id, old_style, new_style, &from_above);
+            let (mut diffs, parted) =
+                self.transition_changes(node_id, old_style, new_style, &from_above);
+            leave_at = parted;
 
             // The restyle a finished no-fill animation asked for (#783):
             // `old_style` still holds its last sample, but the
@@ -377,6 +380,7 @@ impl RinchDocument {
             // No transitions — apply directly (current behavior)
             animated_style.take().unwrap_or_else(|| new_style.clone())
         };
+        self.leave_at(node_id, leave_at);
         // A transition that goes on where nothing changed is not among the
         // `transitioning` above, and the style assigned beside samples is not
         // the one compared: its lengths are at the animated `font-size`. Nor

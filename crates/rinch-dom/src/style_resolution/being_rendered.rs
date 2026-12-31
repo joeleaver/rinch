@@ -349,6 +349,12 @@ impl RinchDocument {
         self.tree.animations.finished_animations = finished_animations;
         for id in restarted {
             self.tree.animations.note_visibility_animation(id);
+            // Its descendants, `currentcolor`s and `em` lengths get the sample
+            // through the cascade, which no tick asks for while it rests: a
+            // paused one was lost to them once the hide had taken it out.
+            if self.animated_cascade_stale(id, current_time_ms) {
+                self.tree.animations.animated_recascade.push(id);
+            }
         }
         for id in remeasure {
             self.invalidate_text_measure_for_node(id);

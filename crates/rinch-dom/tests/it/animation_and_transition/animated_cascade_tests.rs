@@ -477,3 +477,77 @@ fn a_childs_own_change_under_an_animation_starts_only_itself() {
     assert_eq!(t.border_red(), 140, "with the animation");
     assert_eq!(width_of(&t.doc, t.child), 242.0, "10em and its borders");
 }
+
+/// A border that goes back to `currentcolor` while the parent's colour moves
+/// goes to where that is on each frame, and is there when it is over. It went
+/// to the colour of the frame it turned in, and jumped at its end. Chrome 159:
+/// 114, 142 and 183 at these times.
+#[test]
+fn a_border_on_its_way_to_currentcolor_follows_the_colour() {
+    let above = [
+        COLOUR,
+        "@keyframes k { from { color: rgb(0,0,0); } to { color: rgb(200,0,0); } } \
+         .p.on { animation: k 1s linear; }",
+    ];
+    for css in above {
+        let mut t = Under::new(&format!(
+            "{css} .c {{ border: 1px solid; transition: border-color 300ms linear; }} \
+             .c.own {{ border-color: rgb(100,0,0); }}"
+        ));
+        t.set(t.parent, "p on");
+        t.run_to(290.0);
+        t.set_in_next_frame(t.child, "c own");
+        t.run_to(600.0);
+        assert_eq!(t.border_red(), 100);
+        t.set_in_next_frame(t.child, "c");
+        let mut seen = Vec::new();
+        for at in [700.0, 800.0, 900.0, 910.0] {
+            t.run_to(at);
+            seen.push(t.border_red());
+        }
+        // `100 + (colour - 100) * progress`.
+        assert_eq!(seen, [112, 138, 177, 182], "{css}");
+        assert_eq!(t.started.len(), 8, "{:?}", t.started);
+    }
+}
+
+/// Under animations that fill, a child is half way to its own colour and size,
+/// or back to the inherited ones, when its parent changes in something else.
+/// The `currentcolor` border and the `em` width go on beside the colour and
+/// the size they come from, and start nothing anew. They turned to the values
+/// of that moment, and stayed there.
+#[test]
+fn what_follows_a_colour_and_a_size_is_not_turned_half_way() {
+    for (from, to, settled) in [("c", "c own", (200, 202.0)), ("c own", "c", (0, 102.0))] {
+        let mut t = Under::new(
+            "@keyframes k { from { color: rgb(250,0,0); font-size: 30px; } \
+                            to { color: rgb(0,0,0); font-size: 10px; } }
+             .p { animation: k 100ms linear forwards; } .p.x { letter-spacing: 1px; }
+             .c { border: 1px solid; width: 10em; }
+             .c.go { transition: all 200ms linear; }
+             .c.own { color: rgb(200,100,50); font-size: 20px; }",
+        );
+        t.set(t.child, from);
+        t.run_to(200.0);
+        t.set(t.child, &format!("{from} go"));
+        t.run_to(300.0);
+        t.set(t.child, &format!("{to} go"));
+        t.run_to(380.0);
+        let started = t.started.len();
+        // Between two frames, as an event's own layout is.
+        t.doc.set_animation_clock_ms(Some(T0 + 385.0));
+        t.set(t.parent, "p x");
+        while t.at < 600.0 {
+            t.run_to(t.at + 10.0);
+            let size = t.style().font_size;
+            let is = (t.border_red(), width_of(&t.doc, t.child));
+            assert_eq!(is.0, colour_of(&t.doc, t.child).0, "{to} at {}", t.at);
+            assert!(
+                (is.1 - 2.0 - 10.0 * size).abs() < 0.6,
+                "{to}: {is:?}, {size}"
+            );
+        }
+        assert_eq!(t.started.len(), started, "{to}: {:?}", t.started);
+        assert_eq!((t.border_red(), width_of(&t.doc, t.child)), settled, "{to}");
+    }
+}

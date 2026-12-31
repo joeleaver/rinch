@@ -478,3 +478,35 @@ fn shown_again_from_two_levels_up_it_starts_from_the_elements_own_value() {
         assert_eq!(frame(&mut doc, 2600.0, None), filled, "{own}: filled again");
     }
 }
+
+/// Shown again that way, a paused animation's sample is the element's again,
+/// and so what a child inherits from it: no tick moves it, so none hands it
+/// down.
+#[test]
+fn shown_again_from_two_levels_up_a_paused_sample_reaches_the_children() {
+    let mut doc = RinchDocument::new();
+    doc.set_animation_clock_ms(Some(1_000_000.0));
+    doc.load_css(
+        "@keyframes k { from { color: rgb(0,0,0); } to { color: rgb(200,0,0); } }
+         .b { animation: k 1000ms linear -500ms paused; }",
+    );
+    let mut at = doc.body();
+    let ids = ["panel", "middle", "b", "leaf"].map(|class| {
+        let el = doc.create_element("div");
+        doc.set_attribute(el, "class", class);
+        doc.append_child(at, el);
+        at = el;
+        el
+    });
+    doc.resolve_layout(800.0, 600.0);
+    let red = |doc: &RinchDocument, id: NodeId| {
+        let style = &doc.tree.get(id.0).unwrap().computed_style;
+        style.color.unwrap().to_rgba8().r
+    };
+    assert_eq!([red(&doc, ids[2]), red(&doc, ids[3])], [100, 100]);
+    for display in ["none", "block"] {
+        doc.set_style(ids[0], "display", display);
+        doc.resolve_layout(800.0, 600.0);
+    }
+    assert_eq!([red(&doc, ids[2]), red(&doc, ids[3])], [100, 100]);
+}

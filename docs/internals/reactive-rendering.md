@@ -1402,6 +1402,19 @@ cascade, `RinchDocument::what_comes_from_above` tells a sample from a value of t
   `currentcolor` border to the final colour. A `color` the node does not
   transition itself counts as unchanged: a `currentcolor` border then follows
   the parent and starts nothing, as in Chrome.
+- A border or background colour on its way *to* `currentcolor` under such a
+  `color`, a sample of an animation or of a transition, has a moving target: each
+  frame gives it the new colour and leaves its clock (`follow_colour`). Chrome does
+  the same. It used to go to the colour of the frame it turned in, and jump at its end.
+- A property counts as inherited only if no node between declares it, one that this
+  pass merely recascaded included; and "no change" for a property with a transition
+  of the node's own means where that one goes, never its value of the moment. Either
+  mistake gives `currentcolor` and `em` values a half-way target, and a node with
+  nothing but text keeps it for good, since the end of its `color` cascades nothing.
+  A transition whose target is not what the cascade gave also notes that value, to
+  leave the node at (`leave_at`).
+  `once_all_is_over_a_document_shows_what_its_rules_give`
+  (`sparse_tick_twin_3917_tests.rs`) compares the settled styles.
 - An `em` length on a node that does not transition the `font-size` it inherits
   turns on each frame of a `font-size` transition above. Chrome does the same.
 

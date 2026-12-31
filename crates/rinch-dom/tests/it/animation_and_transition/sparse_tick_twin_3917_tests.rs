@@ -15,6 +15,10 @@
 //! In each document, an element that declares nothing of its own must also
 //! have its parent's inherited values, whatever the others show.
 //!
+//! A second test takes the document ticked at every step past the end of all
+//! that runs, and compares each element's whole style with a document that is
+//! built with the last styles (#3984).
+//!
 //! A failure prints the shortest script found that still fails. By hand, more
 //! seeds: `SPARSE_TICK_SEEDS=<first>:<end>`.
 //!
@@ -46,6 +50,7 @@ const CSS: &str = "
     @keyframes twice { from { font-size: 2em; color: currentcolor; } to { font-size: 1.5em; } }
     @keyframes ems { from { width: 2em; } to { width: 8em; } }
     @keyframes wide { from { width: 100px; } to { width: 300px; } }
+    .p, .p > div { border: 1px solid; }
     .p { color: rgb(1, 2, 3); font-size: 16px; }
     .alt { color: rgb(120, 130, 140); font-size: 26px; }
     .deep { color: rgb(33, 66, 99); font-size: 22px; }
@@ -53,16 +58,30 @@ const CSS: &str = "
 ";
 
 const CLASSES: [&str; 3] = ["", "alt", "hold"];
-const SIZES: [&str; 4] = [
+const SIZES: [&str; 6] = [
     "",
     "font-size: 15px;",
     "font-size: 30px;",
     "font-size: 2em;",
+    "letter-spacing: 1px;",
+    "font-size: 30px; letter-spacing: 1px;",
 ];
-const COLOURS: [&str; 3] = ["", "color: rgb(50, 60, 70);", "color: rgb(200, 10, 90);"];
-const WIDTHS: [&str; 3] = ["", "width: 6em;", "width: 200px;"];
+const COLOURS: [&str; 5] = [
+    "",
+    "color: rgb(50, 60, 70);",
+    "color: rgb(200, 10, 90);",
+    "color: var(--x, rgb(7, 7, 7));",
+    "--x: rgb(90, 180, 20);",
+];
+const WIDTHS: [&str; 5] = [
+    "",
+    "width: 6em;",
+    "width: 200px;",
+    "border-color: rgb(9, 9, 200);",
+    "background-color: currentcolor; padding-left: 1em;",
+];
 const DISPLAYS: [&str; 3] = ["", "", "display: none;"];
-const TRANSITIONS: [&str; 9] = [
+const TRANSITIONS: [&str; 10] = [
     "",
     "transition: none;",
     "transition: font-size 100ms linear;",
@@ -72,6 +91,7 @@ const TRANSITIONS: [&str; 9] = [
     "transition: all 110ms ease-in-out;",
     "transition: all 0s linear 80ms;",
     "transition: width 90ms linear, font-size 60ms linear -20ms;",
+    "transition: all 300ms linear;",
 ];
 /// The jump of a `steps()` is due within one look-ahead step of its time
 /// (`animation::schedule::SCAN_STEP_MS`), so it falls between two steps here.
@@ -109,7 +129,11 @@ const TABLES: [&[&str]; 7] = [
     &ANIMATIONS,
 ];
 const CLASS: usize = 0;
+const SIZE: usize = 1;
+const COLOUR: usize = 2;
+const WIDTH: usize = 3;
 const TRANSITION: usize = 5;
+const ANIMATION: usize = 6;
 
 /// At `step`, `slot` of the parent or the child becomes `value`.
 #[derive(Clone, Copy)]
@@ -199,6 +223,62 @@ fn script(seed: u64) -> Script {
     Script { changes, ticks }
 }
 
+/// A child that transitions, under a parent whose animation or transition its
+/// inherited values come from, and a few changes to both close together.
+fn restless(seed: u64) -> Script {
+    // `hue`, `size` and both, which fill: their samples stay.
+    const FILLS: [usize; 4] = [2, 2, 7, 15];
+    const ALL_FOR_LONG: usize = 9;
+    const LETTER_SPACING: usize = 4;
+    let mut rng = Rng(seed);
+    let mut changes = Vec::new();
+    let mut change = |step, child, slot, value| {
+        changes.push(Change {
+            step,
+            child,
+            slot,
+            value,
+        });
+    };
+    let any = |rng: &mut Rng, slot: usize| rng.below(TABLES[slot].len());
+    if rng.below(3) > 0 {
+        change(0, false, ANIMATION, FILLS[rng.below(FILLS.len())]);
+    } else {
+        change(0, false, TRANSITION, any(&mut rng, TRANSITION));
+    }
+    let own = match rng.below(4) {
+        0 => any(&mut rng, TRANSITION),
+        _ => ALL_FOR_LONG,
+    };
+    change(0, true, TRANSITION, own);
+    for slot in [SIZE, COLOUR, WIDTH] {
+        change(0, true, slot, any(&mut rng, slot));
+    }
+    // The child sets out, and before it is there its parent changes: half the
+    // time in a way that restyles the child by inheritance alone.
+    let from = 8 + rng.below(5);
+    let slot = [SIZE, COLOUR, COLOUR, CLASS][rng.below(4)];
+    let value = rng.below(2) * any(&mut rng, slot);
+    change(from, true, slot, value);
+    let then = from + 1 + rng.below(20);
+    if rng.below(2) == 0 {
+        change(then, false, SIZE, LETTER_SPACING);
+    } else {
+        let slot = rng.below(TRANSITION);
+        change(then, false, slot, any(&mut rng, slot));
+    }
+    for _ in 0..rng.below(3) {
+        let slot = rng.below(TRANSITION);
+        let step = from + rng.below(24);
+        change(step, rng.below(2) == 0, slot, any(&mut rng, slot));
+    }
+    changes.sort_by_key(|c| c.step);
+    Script {
+        changes,
+        ticks: None,
+    }
+}
+
 /// `div.p > div > div > text`: the parent, a child, a grandchild.
 struct Twin {
     doc: RinchDocument,
@@ -212,6 +292,12 @@ type Shown = ([u8; 4], f32, [f32; 4]);
 
 impl Twin {
     fn new(first: &[Change]) -> Self {
+        Self::with(first, true)
+    }
+
+    /// Without the grandchild if not `nested`: a child with nothing but text
+    /// is not cascaded for its own `color`.
+    fn with(first: &[Change], nested: bool) -> Self {
         let mut doc = RinchDocument::new();
         doc.set_animation_clock_ms(Some(T0));
         doc.load_css(CSS);
@@ -223,8 +309,10 @@ impl Twin {
         };
         twin.apply(first, true);
         let text = twin.doc.create_text("label");
-        twin.doc.append_child(nodes[2], text);
-        twin.doc.append_child(nodes[1], nodes[2]);
+        twin.doc.append_child(nodes[1 + usize::from(nested)], text);
+        if nested {
+            twin.doc.append_child(nodes[1], nodes[2]);
+        }
         twin.doc.append_child(nodes[0], nodes[1]);
         let body = twin.doc.body();
         twin.doc.append_child(body, nodes[0]);
@@ -319,6 +407,77 @@ impl Twin {
     }
 }
 
+/// The first element whose style, once all of `script` is over, is not the one
+/// a document built with the last styles has. An animation without an end is
+/// taken off at the last step, and so is a paused one, which stands where its
+/// `animation-name` had got to before it was paused.
+fn settles_elsewhere(script: &Script) -> Option<String> {
+    [false, true]
+        .into_iter()
+        .find_map(|nested| settles_elsewhere_with(script, nested))
+}
+
+fn settles_elsewhere_with(script: &Script, nested: bool) -> Option<String> {
+    let of = |step: usize| -> Vec<Change> {
+        let here = script.changes.iter().filter(|c| c.step == step);
+        here.copied().collect()
+    };
+    let mut twin = Twin::with(&of(0), nested);
+    for step in 1..37 {
+        twin.at(step);
+        twin.tick();
+        let changes = of(step);
+        if !changes.is_empty() {
+            // An event between two ticks: what runs is not where it shows.
+            let between = T0 + (step as f64 + 0.5) * STEP_MS;
+            twin.doc.set_animation_clock_ms(Some(between));
+            twin.apply(&changes, false);
+            twin.layout();
+        }
+    }
+    for slots in &mut twin.slots {
+        let animation = ANIMATIONS[slots[ANIMATION]];
+        if animation.contains("infinite") || animation.contains("paused") {
+            slots[ANIMATION] = 0;
+        }
+    }
+    let last = twin.slots;
+    twin.apply(&[], true);
+    let settle = |twin: &mut Twin| {
+        twin.layout();
+        (4..15).for_each(|tenths| {
+            twin.at(10 * tenths);
+            twin.tick();
+        });
+    };
+    settle(&mut twin);
+    if !twin.doc.tree.animations.active_transitions.is_empty() {
+        return Some("a transition still runs".into());
+    }
+    let mut built = Twin::with(&[], nested);
+    built.slots = last;
+    // Its styles are there before anything can transition.
+    built.slots.iter_mut().for_each(|s| s[TRANSITION] = 0);
+    built.apply(&[], true);
+    settle(&mut built);
+    for n in 0..2 + usize::from(nested) {
+        let style = |t: &Twin| {
+            let node = t.doc.tree.get(t.nodes[n].0).unwrap();
+            format!("{:#?}", node.computed_style)
+        };
+        let (is, should) = (style(&twin), style(&built));
+        let mut lines = is.lines().zip(should.lines());
+        if let Some((is, should)) = lines.find(|(a, b)| a != b) {
+            return Some(format!(
+                "nested {nested}, node {n}: {} for {}",
+                is.trim(),
+                should.trim()
+            ));
+        }
+    }
+    None
+}
+
 /// More apart than the drift a tick may leave: a colour step, the cascade's
 /// 1/64 px, and a quarter pixel for each box edge, with their sums.
 fn differ(a: &Shown, b: &Shown) -> bool {
@@ -382,8 +541,10 @@ fn run(script: &Script) -> Option<String> {
     None
 }
 
+type Check = fn(&Script) -> Option<String>;
+
 /// `script` without the changes it fails without.
-fn shortest(mut script: Script) -> Script {
+fn shortest(mut script: Script, run: Check) -> Script {
     loop {
         let shorter = (0..script.changes.len()).find_map(|i| {
             let mut s = script.clone();
@@ -397,14 +558,13 @@ fn shortest(mut script: Script) -> Script {
     }
 }
 
-#[test]
-fn a_document_shows_the_same_however_often_it_is_ticked_or_restyled() {
+fn check(script: fn(u64) -> Script, run: Check, by_default: std::ops::Range<u64>) {
     let seeds = match std::env::var("SPARSE_TICK_SEEDS") {
         Ok(range) => {
             let (from, to) = range.split_once(':').expect("<first>:<end>");
             from.parse().unwrap()..to.parse().unwrap()
         }
-        Err(_) => 0..40u64,
+        Err(_) => by_default,
     };
     let mut failed = Vec::new();
     for seed in seeds.clone() {
@@ -413,7 +573,7 @@ fn a_document_shows_the_same_however_often_it_is_ticked_or_restyled() {
             continue;
         }
         if failed.len() < 12 {
-            let s = shortest(s);
+            let s = shortest(s, run);
             let ticked = if s.ticks.is_none() {
                 "when due"
             } else {
@@ -430,4 +590,14 @@ fn a_document_shows_the_same_however_often_it_is_ticked_or_restyled() {
         failed.len(),
         &failed[..failed.len().min(12)]
     );
+}
+
+#[test]
+fn a_document_shows_the_same_however_often_it_is_ticked_or_restyled() {
+    check(script, run, 0..40);
+}
+
+#[test]
+fn once_all_is_over_a_document_shows_what_its_rules_give() {
+    check(restless, settles_elsewhere, 0..150);
 }
