@@ -345,6 +345,18 @@ for todo in todos.get() {
 }
 ```
 
+### `virtual_list` follows its container (#4009)
+
+The windowing effect reads two signals: the items and a row range (`virtual_list/view.rs`, `rows_in_view`). The range is measured again by the list's own scroll handler and by an effect on the container's `bounds_signal()` and `viewport_signal()`, so the first layout, a resize from any cause and a hidden list shown again reach it on both backends, on desktop in the same frame (`settle_bounds_writes`). It used to read `client_height()` untracked inside the windowing effect: 20 rows until something scrolled.
+
+- **It settles** because rows never size the container: the window is absolutely positioned and the spacer's height comes from the item count.
+- **No pass without a row coming or going.** A resize or scroll inside one row leaves the range equal, so the items are not read (or cloned, in the closure form).
+- **No height, no change.** At a client height of 0 the range stays: a hidden list keeps its rows, one never laid out keeps the first 20.
+- **A container taller than the window** (sized by its content, so as tall as the whole list) counts only what of it is inside the window, from its painted box. A scroller around it moves that box, which refreshes the bounds signal.
+- **Rows in place are not moved** (`Windowing::place`): re-inserting a node drops its focus and scroll offsets in a browser.
+- Not seen: a client height that changes inside an unchanged border box (a border's width, a classic horizontal scrollbar) until the next scroll.
+- Pins: `rinch` `app::tests::virtual_list_height_4009_tests`, rinch-web `document/virtual_list_height_4009.rs`.
+
 ### Wrappers, lists of nodes, and SVG (#3274)
 
 Control flow inserts a comment marker and its content straight into the parent element; it needs no wrapper. A wrapper is made only where a piece of markup has to be **one** node and holds several: an `if`/`match` branch or `for` row with more than one child (`control_flow/mod.rs`, `generate_children_body`), an `else if` (the nested `show_dom`'s parent), control flow at the root of an `rsx!` (`node_to_dom`), a re-rendering component outside a parent element (`element_to_dom_component_reactive`), and a `Vec<NodeHandle>` turned into one node by `IntoNode::into_node`. Every one of them is `rinch_core::dom::create_contents_wrapper(__scope)`, which makes an SVG **`<g>`** where the wrapper will land in SVG content and `<div style="display:contents">` everywhere else. A `<div>` inside an `<svg>` is not SVG content: the browser does not render it and `paint/svg.rs` descends only into `<g>`, so before #3274 every shape under one was in the DOM, matched selectors, and was never drawn.

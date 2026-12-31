@@ -520,6 +520,7 @@ mod viewport_inputs_349_tests;
 #[cfg(all(software_shell, feature = "windowing"))]
 mod viewport_ready_348_tests;
 mod viewport_relayout_tests;
+mod virtual_list_height_4009_tests;
 #[cfg(software_shell)]
 mod visibility_hidden_overlay_paint_tests;
 mod wheel_scroll_chaining_tests;
