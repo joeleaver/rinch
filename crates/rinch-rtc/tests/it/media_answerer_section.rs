@@ -16,6 +16,9 @@
 
 use crate::common;
 
+use std::cell::RefCell;
+use std::collections::BTreeSet;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -69,8 +72,8 @@ fn a_track_arrives_on_a_section_the_answerer_made() {
 }
 
 /// Each section has a track of its own, whatever the offer calls it (#3989).
-/// The stack delivers packets by track id and rinch keys tracks on it: with no
-/// `a=msid`, or the same one twice, two sections shared one track. A browser
+/// The stack delivers packets by track id: with no `a=msid`, or the same one
+/// twice, two sections shared one track. A browser
 /// gives such tracks ids of their own (Chrome 159, Firefox 161).
 #[test]
 fn sections_named_alike_or_not_at_all_have_their_own_tracks() {
@@ -146,6 +149,79 @@ fn sections_named_alike_or_not_at_all_have_their_own_tracks() {
         pair.close();
     }
     run.store(false, Ordering::Relaxed);
+}
+
+/// How often the names move.
+const ROUNDS: usize = 4;
+
+/// The far side may give its sections other names in any offer, those of its
+/// other sections included, as an SFU does that lays out its slots again. Each
+/// section then has a new live track, heard, and the end of an old one of the
+/// same name ends nothing else (#3989).
+#[test]
+fn every_section_is_heard_after_names_move_between_them() {
+    let _main = init();
+    let run = Arc::new(AtomicBool::new(true));
+    let pair = Pair::new();
+    let sent: Vec<LocalTrack> = (0..3)
+        .map(|_| {
+            let (track, writer) = LocalTrack::audio_source(AudioSourceOptions::default()).unwrap();
+            tone(writer, 48000, run.clone());
+            pair.a.add_track(&track).unwrap();
+            track
+        })
+        .collect();
+
+    for round in 0..=ROUNDS {
+        // Each section takes the name of the one before it.
+        let names: Vec<String> = (0..3).map(|i| format!("n{}", 50 + i - round)).collect();
+        let mut offer = drive(pair.a.create_offer(), T).unwrap();
+        for (track, name) in sent.iter().zip(&names) {
+            assert!(offer.sdp.contains(&track.id()));
+            offer.sdp = offer.sdp.replace(&track.id(), name);
+        }
+        drive(pair.b.set_remote_description(offer), T).unwrap();
+        let answer = drive(pair.b.create_answer(), T).unwrap();
+        drive(pair.a.set_remote_description(answer), T).unwrap();
+
+        // Live tracks by section, and those of them that are heard.
+        let live = || {
+            let remotes = pair.remotes.borrow();
+            let mut live: Vec<_> = remotes
+                .iter()
+                .filter(|t| !t.ended())
+                .map(|t| (t.transceiver().and_then(|x| x.mid()), t.id()))
+                .collect();
+            live.sort();
+            live
+        };
+        let expected: Vec<_> = (0..3)
+            .map(|i| (Some(i.to_string()), names[i].clone()))
+            .collect();
+        pair.until(&format!("round {round}: a live track of each name"), || {
+            live() == expected
+        });
+        let heard = Rc::new(RefCell::new(BTreeSet::new()));
+        for track in pair.remotes.borrow().iter().filter(|t| !t.ended()) {
+            let (heard, id) = (heard.clone(), track.id());
+            track.on_level(move |level| {
+                if level.dbov > -40.0 {
+                    heard.borrow_mut().insert(id.clone());
+                }
+            });
+        }
+        pair.until(&format!("round {round}: each is heard"), || {
+            heard.borrow().len() == 3
+        });
+        assert_eq!(live(), expected, "round {round}");
+        assert_eq!(
+            pair.remotes.borrow().len(),
+            3 * (round + 1),
+            "each section handed over one track in round {round}"
+        );
+    }
+    run.store(false, Ordering::Relaxed);
+    pair.close();
 }
 
 /// The forwarder now waits out a direction that does not send, so a sender

@@ -433,8 +433,7 @@ mod media_events {
         drop(peer);
     }
 
-    /// The live tracks and the newest of the ended ones stay; what is kept
-    /// does not grow with every track a call has had.
+    /// The live tracks and the newest of the ended ones stay.
     #[test]
     fn a_peer_keeps_a_bounded_number_of_ended_tracks() {
         let peer = fake_peer();

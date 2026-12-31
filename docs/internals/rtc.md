@@ -564,8 +564,8 @@ valid combinations (without that, `media-core` alone fails with E0599 on
     and one of its own when there is none or another section has the same
     (#3989). It stays for as long as the description gives the section the
     same name, also when the other section with that name stops or pauses.
-    The stack delivers packets by track id and the worker keys tracks on it
-    (`remote_keys`), so two sections with one id were one track. Chrome 159
+    The stack delivers packets by track id, so two sections with one id
+    were one track. Chrome 159
     and Firefox 161 make up an id for a section with no `a=msid`; for the
     same one twice Firefox does too, and Chrome refuses the description.
   - **A stream the description does not declare** (no `a=ssrc`, no rids) is
@@ -573,10 +573,13 @@ valid combinations (without that, `media-core` alone fails with E0599 on
     packets go to the section their MID header extension names, else to
     the only one whose payload type it is, else nowhere (RFC 8843 9.2;
     measured: neither browser plays two audio sections with neither SSRC
-    nor MID). The payload type counts only when no other section of the
-    connection was ever described with it and no offer is open:
-    otherwise the packet may be another section's, a stopped one's
-    included. `media_engine` therefore asks for the MID on audio too. A
+    nor MID). The sections that count are those the applied descriptions
+    set up to receive, and while an offer is open also those it adds: the
+    far side may send for them before its answer arrives. So an open offer
+    costs a call no media unless it makes the payload type ambiguous. A
+    stopped section counts until a description without it is applied, and
+    its known SSRCs are not matched by payload type after that.
+    `media_engine` asks for the MID on audio too. A
     retransmission (RTX) or FEC packet never opens one.
   - **One table says whose an SSRC is** (rtc-fork's
     `peer_connection/remote_streams/`; its module docs list the ways in and
@@ -720,9 +723,14 @@ valid combinations (without that, `media-core` alone fails with E0599 on
     runs after every offer, answer and remote description, mutes the
     remote tracks of transceivers that no longer receive. The reader
     unmutes on the next packet.
-  - **Remote tracks are keyed on the stack's track id.** `on_track` again
-    for the same id reuses the key and starts a new reader; no second
-    `Track` event.
+  - **A remote track belongs to its receiver**, not to a track id
+    (`PeerWorker::remotes`, one entry per transceiver; #3989). Names move
+    between sections, so two tracks can have had the same id. Every
+    `on_track` is a new track with a key and a reader of its own: the
+    worker finds its receiver by the track itself (`Arc::ptr_eq`) and ends
+    the one that receiver had. A track whose receiver has a newer one by
+    then is not handed over. A reader ends its own key only, so an end that
+    comes late ends no other track. A pause makes no `on_track`.
   - **Rollback.** `apply_remote` rolls our pending offer back
     (`SetLocal(rollback)`) before an incoming offer, because webrtc-rs has
     no implicit rollback. An explicit `Description::rollback()` goes to
