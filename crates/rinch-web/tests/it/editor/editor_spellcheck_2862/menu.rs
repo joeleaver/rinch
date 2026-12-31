@@ -248,6 +248,51 @@ async fn a_right_press_on_a_misspelled_word_offers_its_corrections() {
     in_a_popover().await;
 }
 
+/// #4008: the word's whole height on its line opens its menu, leading included,
+/// and no more: not the blank beside it, not the line above.
+#[page_test]
+async fn the_menu_counts_the_words_whole_line_height() {
+    configure(with_dictionaries());
+    let css = document().create_element("style").unwrap();
+    css.set_text_content(Some(
+        ".tall p { line-height: 3 } .sizes strong { font-size: 32px } \
+         .narrow { width: 12ch; line-height: 3 }",
+    ));
+    document().head().unwrap().append_child(&css).unwrap();
+
+    // (wrapper class, html, lines in the paragraph, the line `helo` is on).
+    for (class, html, lines, line) in [
+        ("", "<p>helo the</p>", 1, 0),
+        ("tall", "<p>helo the</p>", 1, 0),
+        ("sizes", "<p>helo <strong>the</strong></p>", 1, 0),
+        ("narrow", "<p>the cat the helo</p>", 2, 1),
+    ] {
+        let fx = mount(html, Some(("class", class)));
+        fx.press();
+        assert_eq!(fx.marked_when(&["helo"]).await, ["helo"], "{class}");
+        let span = fx.editor().query_selector(".pm-spell-error").unwrap();
+        let glyphs = span.unwrap().get_bounding_client_rect();
+        let p = fx.editor().query_selector("p").unwrap().unwrap();
+        let p = p.get_bounding_client_rect();
+        let height = p.height() / f64::from(lines);
+        let top = p.top() + height * f64::from(line);
+        let x = glyphs.left() + glyphs.width() * 0.3;
+        assert!(glyphs.top() > top + 1.5, "{class}: no leading above");
+
+        // Beside the word, and on the line above it.
+        assert!(!right_press_at(p.right() - 5.0, top + 1.0), "{class}");
+        if line > 0 {
+            assert!(!right_press_at(x, top - 2.0), "{class}: the line above");
+        }
+        for y in [top + 1.0, top + height - 1.0] {
+            assert!(right_press_at(x, y), "{class}: at {y}, line from {top}");
+            assert_eq!(menu_labels()[0], "hello", "{class}");
+            key("Escape");
+        }
+    }
+    css.remove();
+}
+
 /// An open `Popover` that holds the editor stays open for a press on the menu
 /// and for one that only closes it.
 async fn in_a_popover() {
