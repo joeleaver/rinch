@@ -126,13 +126,18 @@ impl RinchDocument {
                 match text.ifc_root {
                     Some(root) if root == node_id => {}
                     Some(root) => boxes.push(root),
-                    None => self.tree.damage.paint_dirty_nodes.push(child),
+                    None => {
+                        crate::paint::forget_phase_extents(&self.tree, child);
+                        self.tree.damage.paint_dirty_nodes.push(child);
+                    }
                 }
             }
         }
         boxes.sort_unstable();
         boxes.dedup();
+        crate::paint::forget_phase_extents(&self.tree, node_id);
         for b in boxes {
+            crate::paint::forget_phase_extents(&self.tree, b);
             self.mark_restyled_for_paint(b);
         }
     }

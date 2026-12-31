@@ -371,3 +371,114 @@ fn a_shadow_gained_in_place_fades_with_the_box_around_it() {
         }
     }
 }
+
+/// A flex or grid box's raw text is a box of its own, and draws past it: out of
+/// an indent, a `line-height` less than the font's, a last glyph pulled past
+/// its own advance (#3979). Its ink moves with a change to the box around it.
+#[test]
+fn a_flex_items_glyphs_past_its_lines_are_repainted() {
+    let box_of = |style: &str| {
+        format!(
+            "<div style='margin: 60px; width: 100px; height: 40px'>\
+             <div id='p' style='width: 40px; height: 12px; {style}'>gjp Unbreakablelongword</div></div>"
+        )
+    };
+    for (style, property, to) in [
+        ("display: flex", "text-indent", "-30px"),
+        ("display: grid; text-indent: -30px", "text-indent", "0"),
+        ("display: flex; font-size: 24px", "line-height", "3px"),
+        ("display: flex", "letter-spacing", "-6px"),
+        ("display: grid; letter-spacing: -6px", "letter-spacing", "0"),
+        ("display: flex; text-indent: -30px", "color", "red"),
+        (
+            "display: flex; letter-spacing: -6px",
+            "visibility",
+            "hidden",
+        ),
+        ("display: grid", "visibility", "hidden"),
+    ] {
+        repaints(
+            &format!("{style}, then {property}: {to}"),
+            &box_of(style),
+            |doc, p| doc.set_style(p, property, to),
+        );
+    }
+}
+
+/// Damage that reaches into a neighbour's raw text, and not into the box that
+/// text overflows, draws the text there again: what paint culls by is the ink
+/// the damage is made of (#3979's review).
+#[test]
+fn damage_over_a_neighbours_overflowing_text_keeps_the_text() {
+    let page = |p: &str| {
+        format!(
+            "<div style='position: absolute; left: 180px; top: 0; width: 50px; height: 12px; \
+             display: flex'>four words hang down here</div>\
+             <div id='p' style='position: absolute; height: 12px; {p}</div>"
+        )
+    };
+    for (what, p) in [
+        (
+            "its own text reaches there",
+            "left: 100px; top: 40px; width: 40px; display: flex; white-space: nowrap'>\
+             some long text on one line",
+        ),
+        ("it lies there", "left: 170px; top: 40px; width: 70px'>"),
+    ] {
+        repaints(what, &page(p), |doc, p| {
+            doc.set_style(p, "background", "gold")
+        });
+    }
+}
+
+/// A moved box of more nodes than one walk visits, one of them changed since
+/// the last paint: the rest are read from what that paint recorded, so the
+/// frame stays a partial one (#3979).
+#[test]
+fn a_large_moved_box_with_a_change_in_it_is_repainted_in_part() {
+    let row = "<i style='display: block; height: 1px'></i>".repeat(60);
+    let many = format!("<div style='height: 1px'>{row}</div>").repeat(80);
+    repaints(
+        "a move of 4,900 nodes",
+        &format!(
+            "<div id='p' style='width: 40px; height: 10px'>\
+             <div id='c' style='width: 20px; height: 9px'>{TALL}</div>{many}</div>"
+        ),
+        |doc, p| {
+            let c = doc.query_selector("#c").expect("the changed box");
+            doc.set_style(c, "background", "teal");
+            doc.set_style(p, "margin-left", "30px");
+        },
+    );
+}
+
+/// A block drawn after a line covers its `text-shadow` or not, in a partial
+/// frame as in a whole one. Here the last line, outside the damage, is what
+/// the block's own child reaches into, so only a whole repaint saw the run
+/// overlap, and drew the shadow over the block (#3976). A box taken away is a
+/// layout, after which the partial frame is the first to ask.
+#[test]
+fn a_shadow_over_a_later_block_is_drawn_alike_in_a_partial_frame() {
+    let html = "<div style='position: relative; margin: 20px; width: 60px; height: 20px'>\
+         <div id='p' style='position: absolute; left: 11px; top: 66px; width: 72px; height: 19px; background: teal'></div>\
+         <div style='position: absolute; left: 19px; top: 65px; width: 41px; height: 71px'>\
+         <span><b style='text-shadow: 6px 9px 0 red'>in </b><div style='height: 9px; background: orange'>\
+         <div style='height: 40px; width: 90px; background: purple'></div></div> out</span></div></div>";
+    let mut wrong = Vec::new();
+    for scale in SCALES {
+        let mut screen = Screen::new(scale);
+        let page = screen.doc.query_selector("#page").expect("the page");
+        screen.doc.set_inner_html(page, html);
+        let p = screen.doc.query_selector("#p").expect("the box");
+        screen.frame(true);
+        // Not asking what the screen shows before the frame: a whole paint
+        // would answer for the partial one.
+        screen.doc.remove_node(p);
+        assert_eq!(screen.frame(false), Painted::Part, "at {scale}");
+        let stale = screen.stale().len();
+        if stale > 0 {
+            wrong.push((scale, stale));
+        }
+    }
+    assert!(wrong.is_empty(), "(scale, stale pixels): {wrong:?}");
+}

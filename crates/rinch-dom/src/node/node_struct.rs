@@ -4,7 +4,6 @@ use std::cell::Cell;
 use std::sync::atomic::AtomicBool;
 
 use atomic_refcell::AtomicRefCell;
-use peniko::Brush;
 use selectors::matching::ElementSelectorFlags;
 use servo_arc::Arc as ServoArc;
 use style::Atom;
@@ -232,8 +231,9 @@ pub struct Node {
     /// Derived cache — cleared on any mutation to inline children.
     pub text_layout: Option<Box<InlineLayout>>,
     /// Cached Parley layout for standalone text nodes (not part of IFC).
-    /// Built after Taffy layout using the computed width.
-    pub cached_text_parley: Option<Box<parley::layout::Layout<Brush>>>,
+    /// Built after Taffy layout using the computed width, with how far its
+    /// lines draw.
+    pub cached_text_parley: Option<Box<super::LeafLines>>,
     /// Whether this node is currently under the cursor (for CSS :hover).
     pub is_hovered: bool,
     /// Whether this node is the focused node (for CSS :focus). Set on exactly

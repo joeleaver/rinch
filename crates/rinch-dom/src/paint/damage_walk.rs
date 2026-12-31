@@ -175,10 +175,11 @@ pub(super) fn compute_damage_impl(
         let mut budget = layer_bounds::GroupBudget::new();
         // What a box that was also resized drew, where it was.
         let mut resized_from: Option<Rect> = None;
-        // Raw text's lines, and its parent's shadow and stroke, are in no ink
-        // of its own: the walk measures them, one node (#3955).
+        // Text has nothing under it, and its ink is all it draws: its lines,
+        // with its parent's shadow and stroke (#3979).
         let raw_text = node.is_text();
-        if (walk_moved || clip_changed || reordered || filtered || recomposited || raw_text)
+        if !raw_text
+            && (walk_moved || clip_changed || reordered || filtered || recomposited)
             && w > 0.0
             && h > 0.0
         {
@@ -224,7 +225,14 @@ pub(super) fn compute_damage_impl(
                     {
                         layer_bounds::placed_subtree_reach(rect, snap_gain, scale, ax, ay)
                     }
-                    _ => layer_bounds::moved_subtree_bounds(tree, node_id, scale, ax, ay),
+                    _ => layer_bounds::moved_subtree_bounds(
+                        tree,
+                        &dirty_ancestors,
+                        node_id,
+                        scale,
+                        ax,
+                        ay,
+                    ),
                 }
             };
             if bounds == UNBOUNDED {
@@ -246,11 +254,10 @@ pub(super) fn compute_damage_impl(
             ink = ink.max(reach);
             // Resized as well: its old content reached past its old box by
             // another amount. What its last paint recorded, else what it
-            // draws now, from the old box's corner. Raw text of the same size
-            // too: its lines and its parent's shadow may be others.
+            // draws now, from the old box's corner.
             // A box hidden until now has no old corner: it was drawn nowhere.
             let old = &node.prev_layout;
-            if (old.width != node.layout.width || old.height != node.layout.height || raw_text)
+            if (old.width != node.layout.width || old.height != node.layout.height)
                 && node.painted.as_ref().is_some_and(|p| !p.hidden)
             {
                 let (px, py, pt) = position_and_transform_in(tree, node_id, scale, Frame::Painted);
@@ -326,6 +333,29 @@ pub(super) fn compute_damage_impl(
             )
         {
             return DamageRegion::full(viewport_w, viewport_h);
+        }
+
+        // Text in a box of no area (`line-height: 0`) is drawn past it.
+        if raw_text
+            && (w <= 0.0 || h <= 0.0)
+            && !ink.is_zero()
+            && is_displayed(node, |id| tree.get_live(id))
+            && add(
+                transform.transform_rect_bbox(ink.grow(pixel_snap::box_reach(ax, ay, w, h))),
+                clip_now(node_id),
+            )
+        {
+            return DamageRegion::full(viewport_w, viewport_h);
+        }
+
+        // The text a flex or grid box holds is drawn in the box's own style:
+        // a colour written to that names no text node (#3979).
+        if w > 0.0 && h > 0.0 {
+            for (leaf, rect) in text_leaves::past_box(tree, node, scale) {
+                if add(rect, clip_now(leaf)) {
+                    return DamageRegion::full(viewport_w, viewport_h);
+                }
+            }
         }
 
         // A split inline's (#513) own text is drawn by the boxes around its

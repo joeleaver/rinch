@@ -4,7 +4,7 @@ use peniko::kurbo::{Affine, Rect, Vec2};
 
 use super::{Walk, text_shadow_reach};
 use crate::computed_style::{DisplayValue, PositionValue};
-use crate::node::{NodeKind, RawNodeId, ReachApart};
+use crate::node::{Node, NodeKind, RawNodeId, ReachApart};
 use crate::paint::layer_bounds::{Extent, placed_subtree_reach};
 
 impl Walk<'_> {
@@ -269,6 +269,9 @@ impl Walk<'_> {
             // `paint_node`'s zero-area arm draws the box's own inline content,
             // which `children` skips as drawn by the IFC.
             let transform = self.own_transform(node, x, y, parent_transform, is_root);
+            if node.is_text() {
+                return self.leaf_extent(node, x, y, transform);
+            }
             // Its inline content's fragments are drawn snapped (#2607).
             self.note_snap_gain(transform, [0.0, 0.0]);
             let inline = self.inline_extent(node, x, y, scroll, transform);
@@ -425,31 +428,8 @@ impl Walk<'_> {
             self.inline_extent(node, x, y, scroll, transform)
         };
 
-        // A text node paints its cached Parley layout at its own origin. The
-        // layout can be a little wider than the box Taffy sized for it (see the
-        // on-demand fallback in `paint_node`'s text arm and #127), which is
-        // exactly the sort of overhang the border box would have hidden.
-        if let (NodeKind::Text(_), Some(cached)) = (&node.kind, &node.cached_text_parley) {
-            let text = Rect::new(
-                x,
-                y,
-                x + cached.width() as f64 * self.scale,
-                y + cached.height() as f64 * self.scale,
-            );
-            // Text shadows on a text node come from its parent's style.
-            let styled = node
-                .parent
-                .and_then(|p| self.tree.get_live(p))
-                .unwrap_or(node);
-            // And so does its stroke (#2719).
-            let stroke = crate::paint::text_stroke_reach(&styled.computed_style.text_paint) as f64
-                * self.scale;
-            extent = extent.union(Extent::Within(
-                transform.transform_rect_bbox(
-                    text_shadow_reach(text, &styled.computed_style.text_shadow, self.scale)
-                        .union(text.inflate(stroke, stroke)),
-                ),
-            ));
+        if node.is_text() {
+            extent = extent.union(self.leaf_extent(node, x, y, transform));
         }
 
         let mut children = if confined {
@@ -530,5 +510,32 @@ impl Walk<'_> {
             ));
         }
         extent
+    }
+
+    /// What a text leaf draws at `(x, y)`: its cached lines, which can reach
+    /// past the box Taffy sized for it, with its parent's `text-shadow` and
+    /// stroke (#2719). [`Extent::Nothing`] for text a root lays out.
+    fn leaf_extent(&self, node: &Node, x: f64, y: f64, transform: Affine) -> Extent {
+        let Some(lines) = &node.cached_text_parley else {
+            return Extent::Nothing;
+        };
+        let styled = node
+            .parent
+            .and_then(|p| self.tree.get_live(p))
+            .unwrap_or(node);
+        let [x0, y0, x1, y1] =
+            crate::paint::leaf_reach(node, lines, styled.computed_style.letter_spacing, |id| {
+                self.tree.get_live(id)
+            })
+            .map(|v| f64::from(v) * self.scale);
+        let text = Rect::new(x + x0, y + y0, x + x1, y + y1);
+        let stroke =
+            crate::paint::text_stroke_reach(&styled.computed_style.text_paint) as f64 * self.scale;
+        Extent::Within(
+            transform.transform_rect_bbox(
+                text_shadow_reach(text, &styled.computed_style.text_shadow, self.scale)
+                    .union(text.inflate(stroke, stroke)),
+            ),
+        )
     }
 }

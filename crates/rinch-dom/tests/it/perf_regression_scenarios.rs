@@ -4717,14 +4717,14 @@ fn pill_paragraph(pills: usize) -> (RinchDocument, Vec<NodeId>) {
 /// used to run once per dirty member of the paragraph (the edited text node
 /// and its span) and every span walked every line: 500 pills, one edit took
 /// 253 ms of damage and consume (release). Now a pill costs the lines it is on
-/// in each walk — about six walks a frame (damage, paint and its prune, the
-/// refresh) — at two sizes: the visits grow with the pills (255 → 525), not
+/// in each walk — about five walks a frame (damage, paint and its prune, the
+/// refresh) — at two sizes: the visits grow with the pills (204 → 420), not
 /// their square.
 #[test]
 fn a_text_edit_in_a_paragraph_of_pills_walks_each_pill_s_lines_once() {
     // `culled`: the 80-pill paragraph runs past the window (#2314).
     for (pills, visits, hang_lines, css_scans, culled) in
-        [(40, 255, 22, 22, 0), (80, 525, 50, 50, 6)]
+        [(40, 204, 22, 22, 0), (80, 420, 50, 50, 6)]
     {
         let (mut doc, texts) = pill_paragraph(pills);
         doc.set_text_content(texts[pills / 2], "pilx");
@@ -4764,7 +4764,7 @@ fn a_text_edit_in_a_paragraph_of_pills_walks_each_pill_s_lines_once() {
 #[test]
 fn a_colour_tick_on_every_pill_refreshes_the_paragraph_once() {
     // `culled`: the 80-pill paragraph runs past the window (#2314).
-    for (pills, visits, culled) in [(40, 255, 0), (80, 525, 6)] {
+    for (pills, visits, culled) in [(40, 204, 0), (80, 420, 6)] {
         let (mut doc, texts) = pill_paragraph(pills);
         let spans: Vec<NodeId> = texts
             .iter()
@@ -5308,7 +5308,7 @@ fn a_relative_spans_new_top_moves_it_without_a_reshape() {
             (RelativeSpanRefreshes, 1),
             (LayoutResolves, 1),
             (LayoutSkippedTextOnly, 1),
-            (InlineSpanLineVisits, 2),
+            (InlineSpanLineVisits, 1),
             (PaintNodesVisited, 3),
             (StackingOrderBuilds, 1),
         ],

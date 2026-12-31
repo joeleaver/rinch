@@ -273,8 +273,9 @@ impl PaintedState {
         });
         let (clips_x, clips_y) = node.clip_axes();
         let lines = crate::paint::lines_past_box(node);
+        let ink = crate::paint::ink_outsets_with_lines(node, lines, members, get);
         Self {
-            ink: crate::paint::ink_outsets_with_lines(node, lines, members, get),
+            ink,
             transform,
             clips_x,
             clips_y,
@@ -287,7 +288,8 @@ impl PaintedState {
             scroll: node.scroll_offset,
             subtree_reach: None,
             reach_apart: ReachApart::Nothing,
-            lines_past_box: lines.is_some(),
+            // All a text node's ink is its lines'.
+            lines_past_box: lines.is_some() || (node.is_text() && ink != [0.0; 4]),
             hidden: false,
             filter_reach: if cs.filter.is_empty() {
                 0.0

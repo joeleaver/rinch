@@ -121,12 +121,12 @@ impl DomLayout for RinchDocument {
             .text_layout
             .as_ref()
             .map(|l| &*l.layout)
-            .or(node.cached_text_parley.as_deref())
+            .or(node.cached_text_parley.as_ref().map(|l| &***l))
             .or_else(|| {
                 node.children
                     .iter()
                     .filter_map(|&c| self.tree.nodes.get_live(c))
-                    .find_map(|c| c.cached_text_parley.as_deref())
+                    .find_map(|c| c.cached_text_parley.as_ref().map(|l| &***l))
             })?;
         let (top, height) = crate::text_query::line_box_for_offset(layout, byte_offset, affinity)?;
         // The line as the text at `byte_offset` is drawn: moved by a relative
@@ -369,7 +369,7 @@ impl DomLayout for RinchDocument {
         };
         let layout = match (&node.text_layout, &node.cached_text_parley) {
             (Some(inline), _) => &*inline.layout,
-            (None, Some(layout)) => &**layout,
+            (None, Some(layout)) => &***layout,
             (None, None) => return Vec::new(),
         };
         let (ox, oy) = self.text_layout_origin(node_id);
@@ -401,7 +401,7 @@ impl DomLayout for RinchDocument {
         };
         let layout = match (&node.text_layout, &node.cached_text_parley) {
             (Some(inline), _) => &*inline.layout,
-            (None, Some(layout)) => &**layout,
+            (None, Some(layout)) => &***layout,
             (None, None) => return Vec::new(),
         };
         let (ox, oy) = self.text_layout_origin(node_id);
