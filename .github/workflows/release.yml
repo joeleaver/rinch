@@ -259,6 +259,10 @@ jobs:
           # what the host drew into the texture, and #3916's failed slice.
           run 7 -p rinch --features gpu,video --test main_thread -- \
             --ignored embed_partial_3933:: --test-threads=1
+          # #4013's clip on one axis: partial and whole frames of the embed overlay
+          # against the software painter's.
+          run 1 -p rinch --features gpu,video --test main_thread -- \
+            --ignored embed_clip_tiles_4013:: --test-threads=1
           # #2082's host textures on the embed overlay: a texture's life (draw
           # into, swap, resize, OnChange, unregister), the converted formats and
           # both alphas, refusals and the `scene_with_textures` route, children,
