@@ -48,6 +48,7 @@ fn component(name: &str) -> String {
         .map(|c| if matches!(c, '/' | '\0') { '-' } else { c })
         .collect();
     match name.as_str() {
+        // ci-reads: not a read: a name that is refused.
         "" | "." | ".." => "Untitled".into(),
         _ => name,
     }
@@ -132,7 +133,9 @@ mod tests {
     fn a_suggested_name_is_one_component() {
         assert_eq!(component("set list.zip"), "set list.zip");
         assert_eq!(component("AC/DC.pdf"), "AC-DC.pdf");
+        // ci-reads: not a read: a name that is refused.
         assert_eq!(component("../up"), "..-up");
+        // ci-reads: not a read: a name that is refused.
         for none in ["", "  ", ".", ".."] {
             assert_eq!(component(none), "Untitled");
         }
