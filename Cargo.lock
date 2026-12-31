@@ -2645,6 +2645,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "hello-ios"
+version = "0.1.0"
+dependencies = [
+ "rinch",
+]
+
+[[package]]
 name = "hello-rinch-dom"
 version = "0.1.0"
 dependencies = [

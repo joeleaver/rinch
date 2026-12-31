@@ -1362,6 +1362,37 @@ move asked for an output that had just gone (an earlier run, where the move
 raced the disable) is placed by the compositor, with winit-fork's warning "no
 wl_output named …".
 
+### iOS (`target_os = "ios"`)
+
+The `windowing` shell on winit-uikit, not a runtime of its own as Android has.
+User-facing page: `docs/src/guide/ios.md`. What differs from the desktop:
+
+- **Window size** (`main_window/appearance.rs`, `create_window`): the app's
+  `surface_size` is dropped before the window is made. winit-uikit takes one
+  literally, and the window would cover part of the screen.
+- **Touch** (`rinch_runtime/touch_input.rs`): `window_event_for` hands every
+  touch and pencil event to `touch_event`, which feeds Android's recogniser
+  (`shell/touch_gesture`) and dispatches what it makes; none goes on as a
+  mouse. `about_to_wait` turns its clocks before layout (`tick_touches`), and
+  arms the next wake last (`wait_for_touches`), since `about_to_wait_inner`
+  sets the control flow. winit sends `PointerLeft` after a lift as well as for
+  a cancelled touch, so only a contact still followed is cancelled. The
+  contact logic is compiled for host tests (`touch_input_tests.rs`).
+- **Safe area** (`note_safe_area`, `window::safe_area_insets`): published on a
+  move, a resize and a scale change on every platform, and at `RedrawRequested`
+  on iOS, because `safeAreaInsetsDidChange` only asks for a redraw there.
+- **Text** arrives from `UIKeyInput`'s `insertText:` as key events with text
+  and no key code (`text_only_key_down`), so there is no composition.
+- **Colour scheme** (`color_scheme::ios_system`): winit-uikit reports no theme
+  and no change of one, so it is read from `UIScreen` at the start and on every
+  turn (`about_to_wait`); an unchanged value costs an atomic compare.
+- **Keymaps** follow `target_vendor = "apple"`: a hardware keyboard on an iPad
+  has the Mac's.
+- **Elsewhere**: `open_url` (`window/native.rs`) and reduced motion
+  (`UIAccessibilityIsReduceMotionEnabled`) are posted to the main thread. The
+  clipboard (`rinch-clipboard/src/ios.rs`, text and HTML) calls `UIPasteboard`
+  on the caller's.
+
 ### The event-thread seam (`shell/event_host/`, #3893)
 
 winit's loop, the real windows and the native backends belong to the **event
