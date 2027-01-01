@@ -15,8 +15,8 @@ use std::time::{Duration, Instant};
 use winit::event::{ButtonSource, ElementState, PointerKind, PointerSource, WindowEvent};
 #[cfg(target_os = "ios")]
 use {
-    super::{RinchRuntime, WindowRole, to_logical_point},
-    rinch_platform::PlatformEvent,
+    super::{RinchRuntime, WindowRole, ios_selection, to_logical_point},
+    rinch_platform::{ImeEvent, PlatformEvent},
     winit::event_loop::{ActiveEventLoop, ControlFlow},
 };
 
@@ -96,6 +96,12 @@ pub(super) fn contact_event(event: &WindowEvent) -> Option<(Contact, TouchAction
 }
 
 impl TouchInput {
+    /// Whether a finger is down.
+    #[cfg(target_os = "ios")]
+    pub(super) fn is_down(&self) -> bool {
+        self.active.is_some()
+    }
+
     /// Whether the gesture follows `contact` doing `action`: a press is taken
     /// when nothing else is down, anything later only from that contact.
     pub(super) fn follows(&mut self, contact: Contact, action: TouchAction) -> bool {
@@ -144,7 +150,17 @@ impl RinchRuntime {
             touch
                 .gesture
                 .process(action, x as f32, y as f32, Instant::now(), &mut events);
+            if action == TouchAction::Down {
+                self.w(role).note_finger_down();
+            }
+            // A tap on selected text is a click as any other, and then the
+            // selection is put back.
+            let tap = ios_selection::tap_in(&events)
+                .and_then(|(x, y)| self.w(role).app.before_text_tap(x, y));
             self.dispatch_touch_events(role, events, event_loop);
+            if tap.is_some() && self.roles().any(|r| r == role) {
+                self.w(role).finish_text_tap(tap);
+            }
         }
         true
     }
@@ -188,6 +204,14 @@ impl RinchRuntime {
             // A handler may have closed the window.
             if !self.roles().any(|r| r == role) {
                 return;
+            }
+            // Composed text goes in where it shows, so what is pressed does
+            // not move.
+            if matches!(event, PlatformEvent::MouseDown { .. })
+                && let Some(text) = self.w(role).app.field_composition()
+            {
+                let commit = PlatformEvent::Ime(ImeEvent::Commit(text));
+                self.dispatch_event(role, commit, event_loop);
             }
             self.dispatch_event(role, event, event_loop);
         }

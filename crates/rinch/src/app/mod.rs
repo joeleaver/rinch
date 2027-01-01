@@ -129,6 +129,9 @@ mod title_tooltip;
 // What an on-screen keyboard is told of the field: the iOS shell's alone.
 #[cfg(all(feature = "windowing", any(target_os = "ios", test)))]
 pub(crate) mod typing;
+// Selecting with a finger, the iOS shell's alone too.
+#[cfg(all(feature = "windowing", any(target_os = "ios", test)))]
+pub(crate) mod touch_selection;
 pub(crate) mod user_input;
 mod wheel_dispatch;
 mod window_focus_change;

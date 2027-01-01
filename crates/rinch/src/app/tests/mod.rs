@@ -536,6 +536,8 @@ mod window_surfaces_3c_tests;
 mod zero_box_overlay_1696_tests;
 
 #[cfg(feature = "windowing")]
+mod touch_selection_tests;
+#[cfg(feature = "windowing")]
 mod typing_tests;
 #[cfg(feature = "gpu-renderer")]
 mod viewport_erase_while_slicing_3927_tests;

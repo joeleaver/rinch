@@ -145,10 +145,28 @@ and change with it while the app runs.
 |---|---|
 | lifts without moving | a click |
 | moves | a scroll, which coasts after the lift |
-| stays still for half a second | a right click (`oncontextmenu`) |
+| stays still for half a second | a right click (`oncontextmenu`), or the edit menu on text |
 
 One finger at a time. A `RenderSurface` sees these clicks and wheels, not the
 fingers themselves.
+
+### Selecting text
+
+In an `input`, a `textarea` and the rich-text editor:
+
+- A long press or a double tap selects a word, and a third tap the paragraph. A
+  password is selected whole.
+- The selection has the system's two handles, with the magnifier (iOS 17) over
+  the one being dragged. A drag past the field's edge scrolls it.
+- iOS's edit menu opens for a new selection, and for a tap on the selection or
+  on the caret: Cut, Copy, Paste, Select All, as far as each applies. A password
+  has no Cut or Copy. Pasting from it does not ask for permission, which
+  `rinch::clipboard::paste_text` may.
+- Holding the space bar and dragging moves the caret.
+
+An `oncontextmenu` on the field or around it takes the long press instead, as
+everywhere. A read-only field, and any field before iOS 16, has rinch's own
+text menu.
 
 ## Files
 
@@ -197,7 +215,6 @@ button {
 
 - Picking a folder, message dialogs, images on the clipboard, menus, the tray,
   notifications and global hotkeys.
-- Selection handles, the magnifier and iOS's own Cut/Copy/Paste menu: a long
-  press opens rinch's text menu, which puts the keyboard away while it is up.
-- Moving the caret by dragging on the space bar.
+- The edit menu and handles in read-only text, and its other items: spelling
+  suggestions, Look Up, Translate.
 - Passwords and one-time codes offered above the keyboard (`autocomplete`).

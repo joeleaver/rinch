@@ -81,7 +81,8 @@ impl RinchApp {
 
         const DOUBLE_CLICK_TIMEOUT: rinch_platform::Duration =
             rinch_platform::Duration::from_millis(500);
-        const DOUBLE_CLICK_DISTANCE: f32 = 5.0;
+        // A finger does not come down twice on the same spot.
+        const DOUBLE_CLICK_DISTANCE: f32 = if cfg!(target_os = "ios") { 24.0 } else { 5.0 };
 
         if elapsed < DOUBLE_CLICK_TIMEOUT && distance < DOUBLE_CLICK_DISTANCE {
             self.click_count = (self.click_count % 3) + 1;

@@ -1418,9 +1418,37 @@ User-facing page: `docs/src/guide/ios.md`. What differs from the desktop:
   - For an editor the text is the caret's textblock, one character a position.
     A text target of the app's own (`FocusTarget::Node`) has no text to read,
     `knows_text: false`, and the copy is what was typed.
-  - The view has no geometry but the caret's rectangle. What needs more (the
-    space bar's trackpad, selection handles) does not work, and Up and Down of
-    a hardware keyboard go by the text's line breaks, not by wrapped lines.
+  - The view has no geometry but the caret's rectangle. What needs more is
+    asked of the app: the view queues an `Ask` beside the edits, in order, and
+    the app answers with its own hit testing on the next turn. So Up and Down
+    of a hardware keyboard (`keyCommands`) are rinch's arrow keys, and the
+    space bar's trackpad (the floating-cursor methods) is
+    `RinchApp::move_caret_by`.
+  - `selectionWillChange:` makes the keyboard take the correction it had ready
+    for the word at the old caret, with a space after it. The app has moved on
+    by then, so `edit` drops what comes while `follow` is telling it.
+- **Selecting text** (`rinch_runtime/ios_selection.rs` for the window,
+  `app/touch_selection.rs`, host tested, for the text): UIKit's own
+  `UITextInteraction` is not used. It wants a view of the text's size that
+  takes the touches, and answers about geometry inside a touch.
+  - **Edit menu**: a `UIEditMenuInteraction` on the text view, where the
+    standard `cut:`, `copy:`, `paste:` and `selectAll:` find their target. The
+    shell sets `TextContextMenuPresentation::Shell`, as Android does, so an
+    app's `oncontextmenu` still comes first. `sync_text_touch`, after layout,
+    opens it once the finger is up, moves it with its anchor and closes it when
+    the text or the selection is another. `paste:` reads the pasteboard inside
+    the call: iOS asks the user about any other read.
+  - A tap is dispatched as a click, whatever it is on. `before_text_tap` notes
+    the selection, and `after_text_tap` puts it back if the tap was on it.
+  - **Handles** (`platform/ios/handles.rs`): two views over winit's, so that a
+    touch on one is theirs and a touch beside it winit's. A drag is the
+    pointer's drag-select, begun at the other end. The magnifier is
+    `UITextLoupeSession` over winit's view (over the window it gives none).
+  - A press in a field ends its composition first
+    (`RinchApp::field_composition`): the keyboard is not told of a touch.
+  - Before iOS 16 there is no such menu, and the DOM one opens; the magnifier
+    is iOS 17's. A read-only field or editor has no first responder for the
+    menu to be about, and has the DOM one too.
 - **Colour scheme** (`color_scheme::ios_system`): winit-uikit reports no theme
   and no change of one, so it is read from `UIScreen` at the start and on every
   turn (`about_to_wait`); an unchanged value costs an atomic compare.

@@ -10,10 +10,9 @@ use winit::keyboard::{Key, KeyCode, KeyLocation, NamedKey, NativeKeyCode, Physic
 #[cfg(target_os = "ios")]
 use {
     super::{GLOBAL_PROXY, RinchRuntime, ShellWindow},
-    crate::shell::event_host::platform::ios::text_input,
+    crate::shell::event_host::platform::ios::text_input::{self, Ask},
     crate::shell::typing_mirror::TypingEdit,
     rinch_platform::{ImeEvent, PlatformEvent},
-    winit::event::WindowEvent,
     winit::event_loop::ActiveEventLoop,
 };
 
@@ -68,7 +67,7 @@ fn return_key() -> [KeyEvent; 2] {
     press(KeyCode::Enter, NamedKey::Enter, Some("\r"))
 }
 
-fn press(code: KeyCode, named: NamedKey, text: Option<&str>) -> [KeyEvent; 2] {
+pub(super) fn press(code: KeyCode, named: NamedKey, text: Option<&str>) -> [KeyEvent; 2] {
     [ElementState::Pressed, ElementState::Released].map(|state| key(code, named, text, state))
 }
 
@@ -77,10 +76,17 @@ impl RinchRuntime {
     /// Do what the keyboard did since the last turn, in the window it is up
     /// for.
     pub(super) fn apply_typing(&mut self, event_loop: &dyn ActiveEventLoop) {
-        for edit in text_input::take_edits() {
+        for ask in text_input::take_asks() {
             // Each time: an edit's handler may have closed the window.
             let Some(role) = self.roles().find(|&r| self.w(r).ime_applied.enabled) else {
                 return;
+            };
+            let edit = match ask {
+                Ask::Type(edit) => edit,
+                other => {
+                    self.apply_text_ask(role, other, event_loop);
+                    continue;
+                }
             };
             let keys = match edit {
                 TypingEdit::Insert(text) => keys_of(&text),
@@ -107,12 +113,7 @@ impl RinchRuntime {
                 }
             };
             for event in keys {
-                let event = WindowEvent::KeyboardInput {
-                    device_id: None,
-                    event,
-                    is_synthetic: false,
-                };
-                self.window_event_for(role, event_loop, event);
+                self.key(role, event, event_loop);
             }
         }
     }
@@ -140,6 +141,7 @@ impl ShellWindow {
         let Some(field) = field else {
             if was.enabled {
                 text_input::stop_typing();
+                self.sync_text_touch(None);
             }
             return;
         };
@@ -156,6 +158,7 @@ impl ShellWindow {
                 proxy.wake_up();
             }
         });
+        self.sync_text_touch(Some(&field));
     }
 }
 

@@ -83,9 +83,12 @@ impl RinchRuntime {
                     self.toggle_devtools(event_loop);
                 }
                 // Desktop keeps the runtime's DOM menu (issue #813): this is
-                // only ever emitted under a presentation the desktop shell
-                // never asks for.
-                AppAction::ShowTextContextMenu => {}
+                // only ever emitted under a presentation that, of this
+                // shell's platforms, iOS asks for.
+                AppAction::ShowTextContextMenu => {
+                    #[cfg(target_os = "ios")]
+                    self.w(role).open_text_menu();
+                }
             }
         }
     }

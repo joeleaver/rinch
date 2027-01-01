@@ -386,12 +386,14 @@ dispatch2 = { version = "0.3", optional = true }
 objc2-core-foundation = { version = "0.3", optional = true, default-features = false, features = ["std", "CFCGTypes"] }
 objc2-foundation = { version = "0.3", optional = true, default-features = false, features = [
     "std", "NSArray", "NSAttributedString", "NSDictionary", "NSEnumerator", "NSObjCRuntime",
-    "NSObject", "NSRange", "NSString", "NSURL",
+    "NSObject", "NSRange", "NSSet", "NSString", "NSURL",
 ] }
 objc2-ui-kit = { version = "0.3", optional = true, default-features = false, features = [
     "std", "block2", "objc2-core-foundation", "objc2-uniform-type-identifiers", "NSText",
-    "UIApplication", "UIDocumentPickerViewController", "UIPresentationController",
-    "UIResponder", "UITextInput", "UITextInputTraits", "UIView", "UIViewController", "UIWindow",
+    "UIApplication", "UIColor", "UICommand", "UIDocumentPickerViewController",
+    "UIEditMenuInteraction", "UIEvent", "UIInteraction", "UIKeyCommand", "UIMenuElement",
+    "UIPresentationController", "UIResponder", "UITextInput", "UITextInputTraits",
+    "UITextLoupeSession", "UITouch", "UIView", "UIViewController", "UIWindow",
 ] }
 objc2-uniform-type-identifiers = { version = "0.3", optional = true, default-features = false, features = ["std", "UTType", "UTCoreTypes"] }
 
