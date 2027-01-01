@@ -11,6 +11,8 @@ mod click_target;
 mod dblclick;
 mod field_select;
 mod input_text_geometry;
+#[cfg(any(feature = "windowing", test))]
+mod keyboard_inset;
 mod label_activation;
 mod scroll_into_view;
 mod surface_press;
@@ -124,6 +126,9 @@ mod text_selection_runs;
 mod text_selection_text;
 mod text_selection_units;
 mod title_tooltip;
+// What an on-screen keyboard is told of the field: the iOS shell's alone.
+#[cfg(all(feature = "windowing", any(target_os = "ios", test)))]
+pub(crate) mod typing;
 pub(crate) mod user_input;
 mod wheel_dispatch;
 mod window_focus_change;
@@ -188,7 +193,8 @@ pub(crate) use fonts_and_theme::ThemeKey;
 use frame_damage::FrameDamage;
 pub(crate) use hit_memo::HitMemo;
 pub(crate) use input_commands::word_around;
-use input_focus::{selection_for_range, utf16_units_to_byte_offset};
+use input_focus::selection_for_range;
+pub(crate) use input_focus::utf16_units_to_byte_offset;
 #[cfg(all(test, software_shell))]
 pub(crate) use perf_frame::RERENDER_EVENTS_QUEUED;
 #[cfg(all(test, any(feature = "windowing", feature = "android")))]

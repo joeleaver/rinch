@@ -293,6 +293,8 @@ mod key_repeat_tests;
 mod key_up_redraw_486_tests;
 #[cfg(feature = "windowing")]
 mod keyboard_context_menu_3342_tests;
+#[cfg(feature = "windowing")]
+mod keyboard_inset_tests;
 mod label_activation_866_tests;
 mod late_children_716_tests;
 #[cfg(feature = "windowing")]
@@ -533,5 +535,7 @@ mod window_surfaces_3c_tests;
 #[cfg(feature = "windowing")]
 mod zero_box_overlay_1696_tests;
 
+#[cfg(feature = "windowing")]
+mod typing_tests;
 #[cfg(feature = "gpu-renderer")]
 mod viewport_erase_while_slicing_3927_tests;

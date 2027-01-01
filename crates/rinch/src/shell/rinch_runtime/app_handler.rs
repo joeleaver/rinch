@@ -14,6 +14,16 @@ impl ApplicationHandler for RinchRuntime {
                 crate::color_scheme::from_winit(theme),
             ));
         }
+        #[cfg(target_os = "ios")]
+        if let Some(scheme) = crate::color_scheme::ios_system() {
+            crate::color_scheme::set_system_color_scheme_here(Some(scheme));
+        }
+        #[cfg(target_os = "ios")]
+        crate::shell::event_host::platform::ios::watch_keyboard(|| {
+            if let Some(proxy) = GLOBAL_PROXY.get() {
+                proxy.wake_up();
+            }
+        });
         // The outputs, before the window's first render reads them (#2414).
         crate::shell::outputs::publish(event_loop);
         let on_wayland = crate::shell::overlay_window::Backend::of(event_loop)
@@ -150,6 +160,9 @@ impl ApplicationHandler for RinchRuntime {
         let Some(role) = self.role_of(window_id) else {
             return;
         };
+        // What was typed before this touch belongs to the field as it was.
+        #[cfg(target_os = "ios")]
+        self.apply_typing(event_loop);
         // A precision touchpad's scrolls come through DirectManipulation
         // (#3658), set up on the window's first event. The event thread's relay
         // does this, and what `about_to_wait` does, when there is one (#3893).
@@ -197,6 +210,20 @@ impl ApplicationHandler for RinchRuntime {
             self.judge_missed_release(role, event_loop);
             self.flush_pointer_move(role, event_loop);
         }
+        #[cfg(target_os = "ios")]
+        if let Some(scheme) = crate::color_scheme::ios_system() {
+            crate::color_scheme::set_system_color_scheme_here(Some(scheme));
+        }
+        // Before layout, which brings the focused field clear of it.
+        #[cfg(target_os = "ios")]
+        for role in self.roles() {
+            self.w(role).note_keyboard();
+        }
+        #[cfg(target_os = "ios")]
+        self.apply_typing(event_loop);
+        // Before layout, which the scroll of a fling needs.
+        #[cfg(target_os = "ios")]
+        self.tick_touches(event_loop);
         self.keep_prepared();
         self.about_to_wait_inner(event_loop);
         // A popup whose anchor moved is placed again (#2552).
@@ -214,5 +241,7 @@ impl ApplicationHandler for RinchRuntime {
             };
             event_loop.set_control_flow(ControlFlow::WaitUntil(at));
         }
+        #[cfg(target_os = "ios")]
+        self.wait_for_touches(event_loop);
     }
 }

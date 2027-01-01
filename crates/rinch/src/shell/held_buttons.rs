@@ -23,7 +23,9 @@
 use winit::window::Window;
 
 use super::event_host::ask_window;
-use super::event_host::platform::{WindowSystem, window_system_of};
+#[cfg(any(freedesktop, target_os = "windows", target_os = "macos"))]
+use super::event_host::platform::WindowSystem;
+use super::event_host::platform::window_system_of;
 
 /// Whether any mouse button is held right now, by the OS's account; `None`
 /// where the platform (or this window's backend) cannot answer, or there is

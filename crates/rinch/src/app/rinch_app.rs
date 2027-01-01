@@ -324,6 +324,10 @@ pub struct RinchApp {
     /// A mount is settling its bounds readers: scroll requests stay queued for
     /// the first frame (#4011).
     pub(crate) hold_scroll_requests: bool,
+    /// The on-screen keyboard over the window, and the field it must not
+    /// cover (`app/keyboard_inset.rs`).
+    #[cfg(any(feature = "windowing", test))]
+    pub(super) keyboard: keyboard_inset::Keyboard,
     /// The Enter/Space key currently latched by a `FocusTarget::Node`
     /// activation (issue #228) — the **fallback** discriminator for
     /// once-per-physical-press, used only where the backend answers

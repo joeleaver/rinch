@@ -23,6 +23,7 @@
 - [Theming](./guide/theming.md)
 - [Fonts](./guide/fonts.md)
 - [WASM: Running in the Browser](./guide/wasm.md)
+- [iOS](./guide/ios.md)
 - [Windows](./guide/windows.md)
   - [The Interface on Its Own Thread](./guide/interface-thread.md)
 - [Menus](./guide/menus.md)

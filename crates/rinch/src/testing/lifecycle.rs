@@ -117,7 +117,7 @@ impl TestAppBuilder {
             events: RefCell::new(Vec::new()),
             opened: RefCell::new(Vec::new()),
             opening: Cell::new(false),
-            #[cfg(feature = "file-dialogs")]
+            #[cfg(desktop_dialogs)]
             dialogs: RefCell::new(Vec::new()),
         });
         SINKS.with(|s| s.borrow_mut().push(sink.clone()));

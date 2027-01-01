@@ -36,14 +36,14 @@ use rinch_platform::{KeyCode, Modifiers};
 pub enum TextKeymap {
     /// Windows, Linux, and every other platform rinch runs on.
     Standard,
-    /// macOS.
+    /// macOS, and iOS with a hardware keyboard.
     MacOs,
 }
 
 impl TextKeymap {
     /// The keymap of the platform this build targets.
     pub const fn host() -> Self {
-        if cfg!(target_os = "macos") {
+        if cfg!(target_vendor = "apple") {
             Self::MacOs
         } else {
             Self::Standard
@@ -181,7 +181,7 @@ mod tests {
     fn the_host_keymap_follows_the_target() {
         assert_eq!(
             TextKeymap::host() == TextKeymap::MacOs,
-            cfg!(target_os = "macos")
+            cfg!(target_vendor = "apple")
         );
     }
 

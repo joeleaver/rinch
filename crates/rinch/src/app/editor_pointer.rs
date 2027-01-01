@@ -237,7 +237,7 @@ impl RinchApp {
         {
             let click = crate::editor::LinkClick {
                 link,
-                primary: if cfg!(target_os = "macos") {
+                primary: if cfg!(target_vendor = "apple") {
                     modifiers.meta
                 } else {
                     modifiers.ctrl

@@ -314,7 +314,7 @@ impl EventSide<'_> {
 
     /// Whether the event loop runs. With one thread it is never known here.
     #[cfg_attr(
-        not(feature = "file-dialogs"),
+        not(desktop_dialogs),
         allow(dead_code, reason = "a blocking dialog asks")
     )]
     pub(crate) fn in_loop(&self) -> bool {

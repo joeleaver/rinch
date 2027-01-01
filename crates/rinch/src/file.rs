@@ -26,7 +26,9 @@
 //!
 //! The picker is on the web always and on native builds with the
 //! `file-dialogs` feature (it is `rinch::dialogs`' asynchronous `rfd` dialog:
-//! modal to its window, with the event loop running while it is up). `ondropfiles` works wherever an OS drop reaches rinch: the desktop
+//! modal to its window, with the event loop running while it is up; on iOS it is
+//! the system's document picker). `save_bytes` is the other direction, on
+//! native builds with that feature. `ondropfiles` works wherever an OS drop reaches rinch: the desktop
 //! window and, on the web, a page under `rinch-web`.
 
 pub use rinch_core::file::{FileSource, LocalFile, ReadFuture};
@@ -34,10 +36,117 @@ pub use rinch_core::file::{FileSource, LocalFile, ReadFuture};
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 pub use web::from_web_file;
 
+#[cfg(any(
+    all(test, not(target_arch = "wasm32")),
+    all(target_os = "ios", feature = "file-dialogs")
+))]
+mod export;
+#[cfg(all(target_os = "ios", feature = "file-dialogs"))]
+mod ios;
+#[cfg(all(not(target_arch = "wasm32"), any(test, feature = "file-dialogs")))]
+mod reply;
+
+/// How a file dialog ended ([`FilePicker::try_open`], [`save_bytes`]).
+#[cfg(any(
+    all(target_arch = "wasm32", target_os = "unknown"),
+    feature = "file-dialogs"
+))]
+#[derive(Debug)]
+pub enum FileAnswer<T> {
+    /// The user chose: the files opened, or `()` for a save, which is written.
+    Chosen(T),
+    /// The user closed the dialog without choosing.
+    Cancelled,
+    /// The dialog could not be shown, or a file could not be read or written.
+    Failed(std::io::Error),
+}
+
+#[cfg(any(
+    all(target_arch = "wasm32", target_os = "unknown"),
+    feature = "file-dialogs"
+))]
+impl<T> From<std::io::Result<Option<T>>> for FileAnswer<T> {
+    fn from(answer: std::io::Result<Option<T>>) -> Self {
+        match answer {
+            Ok(Some(chosen)) => Self::Chosen(chosen),
+            Ok(None) => Self::Cancelled,
+            Err(e) => Self::Failed(e),
+        }
+    }
+}
+
+/// What a picker answered: `None` cancelled, and each file with its own error.
+#[cfg(any(
+    all(target_arch = "wasm32", target_os = "unknown"),
+    feature = "file-dialogs"
+))]
+type PickAnswer = std::io::Result<Option<Vec<std::io::Result<LocalFile>>>>;
+
+/// Ask the user where to save `bytes`, suggesting `file_name`, and write them
+/// there. `on_saved` is called once, later, on the UI thread: with
+/// `Chosen(())` when the file is written, `Cancelled`, or `Failed`.
+///
+/// Native builds with the `file-dialogs` feature. The app keeps running while
+/// the dialog is up. On iOS the system writes the copy, in Files or whichever
+/// app the user picks.
+///
+/// ```ignore
+/// rinch::file::save_bytes("notes.txt", bytes, move |answer| match answer {
+///     FileAnswer::Chosen(()) => status.set("Saved".into()),
+///     FileAnswer::Cancelled => {}
+///     FileAnswer::Failed(e) => status.set(format!("Not saved: {e}")),
+/// });
+/// ```
+///
+/// `on_saved` is dropped unrun if the part of the tree that called this goes
+/// first, as [`FilePicker::open`]'s callback is.
+#[cfg(all(not(target_arch = "wasm32"), feature = "file-dialogs"))]
+pub fn save_bytes(
+    file_name: impl Into<String>,
+    bytes: Vec<u8>,
+    on_saved: impl FnOnce(FileAnswer<()>) + 'static,
+) {
+    let saved = start_save(file_name.into(), bytes);
+    rinch_core::task::spawn_local(async move { on_saved(saved.await.into()) });
+}
+
+#[cfg(all(target_os = "ios", feature = "file-dialogs"))]
+use ios::save as start_save;
+
+#[cfg(all(
+    not(any(target_arch = "wasm32", target_os = "ios")),
+    feature = "file-dialogs"
+))]
+fn start_save(
+    file_name: String,
+    bytes: Vec<u8>,
+) -> impl std::future::Future<Output = std::io::Result<Option<()>>> + 'static {
+    use crate::dialogs::request::{FileDialogKind, Request};
+    let mut request = Request::new(FileDialogKind::SaveFile);
+    request.file_name = Some(file_name);
+    let picked = crate::dialogs::pending::start(request);
+    async move {
+        let Some(path) = picked.await.and_then(|paths| paths.into_iter().next()) else {
+            return Ok(None);
+        };
+        // On a thread, as a `LocalFile` is read.
+        let (reply, written) = reply::channel();
+        std::thread::Builder::new()
+            .name("rinch-save".into())
+            .spawn(move || reply.send(std::fs::write(path, bytes)))?;
+        match written.await {
+            Some(result) => result.map(Some),
+            None => Err(std::io::Error::other("the file was not written")),
+        }
+    }
+}
+
 /// A file picker: one or more files, read on demand.
 ///
 /// Start it from an event handler with [`pick`](Self::pick) (await the files)
-/// or [`open`](Self::open) (a callback). Cancelling the picker gives no files.
+/// or [`open`](Self::open) (a callback). Cancelling the picker gives no files;
+/// [`try_pick`](Self::try_pick) and [`try_open`](Self::try_open) tell that from
+/// a failure.
 #[cfg(any(
     all(target_arch = "wasm32", target_os = "unknown"),
     feature = "file-dialogs"
@@ -70,7 +179,9 @@ impl FilePicker {
 
     /// Offer files with these extensions (no dot: `&["glb", "gltf"]`). On the
     /// web every filter's extensions together are the input's `accept`, which
-    /// a browser treats as a suggestion; check what you get.
+    /// a browser treats as a suggestion; check what you get. On iOS they are the
+    /// system's file types of those extensions, all filters together. `"*"` is
+    /// any file.
     pub fn add_filter(mut self, name: impl Into<String>, extensions: &[&str]) -> Self {
         self.filters.push((
             name.into(),
@@ -85,7 +196,7 @@ impl FilePicker {
         self
     }
 
-    /// The dialog's title, on the desktop. A browser's picker has none.
+    /// The dialog's title, on the desktop. A browser's picker and iOS's have none.
     pub fn set_title(mut self, title: impl Into<String>) -> Self {
         self.title = Some(title.into());
         self
@@ -119,24 +230,79 @@ impl FilePicker {
     /// future drops the answer; the dialog stays up until the user closes it
     /// (see [`rinch::dialogs`](crate::dialogs#asynchronous-dialogs)).
     pub fn pick(self) -> impl std::future::Future<Output = Vec<LocalFile>> + 'static {
-        self.start()
+        let picked = self.start();
+        async move {
+            let files = picked.await.unwrap_or_else(|e| {
+                tracing::warn!("the file picker failed: {e}");
+                None
+            });
+            files.unwrap_or_default().into_iter().flatten().collect()
+        }
+    }
+
+    /// [`pick`](Self::pick), answering whether the user chose, cancelled, or
+    /// the picker failed. A chosen file that cannot be looked at (it went away,
+    /// say) is a failure. Not every platform reports one: a desktop dialog that
+    /// could not be shown, or a browser's opened with no user gesture, is
+    /// `Cancelled`.
+    ///
+    /// On iOS each file is a copy the app owns, downloaded first when it was in
+    /// iCloud only, and deleted with the last clone of its [`LocalFile`]; it
+    /// has no [`path`](LocalFile::path).
+    pub fn try_pick(
+        self,
+    ) -> impl std::future::Future<Output = FileAnswer<Vec<LocalFile>>> + 'static {
+        let picked = self.start();
+        async move {
+            let files = match picked.await {
+                Ok(Some(files)) => files.into_iter().collect::<Result<_, _>>().map(Some),
+                Ok(None) => Ok(None),
+                Err(e) => Err(e),
+            };
+            files.into()
+        }
+    }
+
+    /// [`try_pick`](Self::try_pick) with a callback, called once, as
+    /// [`open`](Self::open)'s is.
+    ///
+    /// ```ignore
+    /// FilePicker::new().add_filter("PDF", &["pdf"]).try_open(move |answer| match answer {
+    ///     FileAnswer::Chosen(files) if files[0].size() > LIMIT => status.set("Too big".into()),
+    ///     FileAnswer::Chosen(files) => files[0].read(move |bytes| { /* … */ }),
+    ///     FileAnswer::Cancelled => {}
+    ///     FileAnswer::Failed(e) => status.set(e.to_string()),
+    /// });
+    /// ```
+    pub fn try_open(self, on_answer: impl FnOnce(FileAnswer<Vec<LocalFile>>) + 'static) {
+        let answer = self.try_pick();
+        rinch_core::task::spawn_local(async move { on_answer(answer.await) });
     }
 
     /// Open the picker now and call `on_picked` with the files picked (none
-    /// when it was cancelled), later, on the UI thread, in one batch. Called
-    /// during a render, `on_picked` is dropped unrun if that component
-    /// unmounts first (it is [`pick`](Self::pick) in a
-    /// [`spawn_local`](crate::task::spawn_local)).
+    /// when it was cancelled), later, on the UI thread, in one batch.
+    ///
+    /// It is [`pick`](Self::pick) in a
+    /// [`spawn_local`](crate::task::spawn_local), so `on_picked` is dropped
+    /// unrun if the part of the tree that called this goes first: a component
+    /// that renders, and also the one an event handler was made in. A menu row
+    /// that opens the picker and closes its menu loses the answer. Call this
+    /// under [`unowned`](rinch_core::reactive::unowned) to keep it.
     pub fn open(self, on_picked: impl FnOnce(Vec<LocalFile>) + 'static) {
         let picked = self.pick();
         rinch_core::task::spawn_local(async move { on_picked(picked.await) });
     }
 
+    #[cfg(all(target_os = "ios", feature = "file-dialogs"))]
+    fn start(self) -> impl std::future::Future<Output = PickAnswer> + 'static {
+        ios::pick(export::extensions(&self.filters), self.multiple)
+    }
+
     #[cfg(all(
         not(all(target_arch = "wasm32", target_os = "unknown")),
-        feature = "file-dialogs"
+        desktop_dialogs
     ))]
-    fn start(self) -> impl std::future::Future<Output = Vec<LocalFile>> + 'static {
+    fn start(self) -> impl std::future::Future<Output = PickAnswer> + 'static {
         use crate::dialogs::request::{FileDialogKind, Request};
         let mut request = Request::new(if self.multiple {
             FileDialogKind::PickFiles
@@ -148,17 +314,14 @@ impl FilePicker {
         // Shown beside the event loop, not inside this call (#3146).
         let picked = crate::dialogs::pending::start(request);
         async move {
-            picked
+            Ok(picked
                 .await
-                .unwrap_or_default()
-                .into_iter()
-                .filter_map(|p| LocalFile::from_path(p).ok())
-                .collect()
+                .map(|paths| paths.into_iter().map(LocalFile::from_path).collect()))
         }
     }
 
     #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
-    fn start(self) -> impl std::future::Future<Output = Vec<LocalFile>> + 'static {
+    fn start(self) -> impl std::future::Future<Output = PickAnswer> + 'static {
         let accept = self
             .filters
             .iter()
@@ -166,7 +329,12 @@ impl FilePicker {
             .map(|e| format!(".{}", e.trim_start_matches('.')))
             .collect::<Vec<_>>()
             .join(",");
-        web::pick(accept, self.multiple)
+        let picked = web::pick(accept, self.multiple);
+        async move {
+            let files = picked.await;
+            // The page is told of a cancel as of a choice of nothing.
+            Ok((!files.is_empty()).then(|| files.into_iter().map(Ok).collect()))
+        }
     }
 }
 

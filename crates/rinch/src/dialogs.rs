@@ -10,6 +10,11 @@
 //! and labels `ask`'s buttons OK / Cancel. The file and folder pickers are
 //! native-only: a browser picker is asynchronous and gives no path.
 //!
+//! **On iOS** this module is absent: an app there gets copies of files and no
+//! paths. [`file::FilePicker`](crate::file::FilePicker) and
+//! [`file::save_bytes`](crate::file::save_bytes) are on every native platform,
+//! iOS included, with the same feature.
+//!
 //! On Linux and the BSDs every dialog runs inside a tokio runtime of rinch's
 //! own, so the portal backend works whichever mode zbus ends up in for the
 //! app's build (#1526, `portal_runtime`).

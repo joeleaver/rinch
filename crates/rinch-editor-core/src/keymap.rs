@@ -45,7 +45,7 @@ use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 
 thread_local! {
-    static HOST_MACOS: Cell<bool> = const { Cell::new(cfg!(target_os = "macos")) };
+    static HOST_MACOS: Cell<bool> = const { Cell::new(cfg!(target_vendor = "apple")) };
 }
 
 /// Whether keys on this thread arrive under macOS's conventions, which turns

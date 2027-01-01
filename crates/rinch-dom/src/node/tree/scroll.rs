@@ -115,6 +115,14 @@ pub struct ScrollState {
     /// The scroll extents read while a layout was owed: a write of one means
     /// the end that layout will find (`crate::scroll_range`).
     pub(crate) stale_extents: std::cell::RefCell<crate::scroll_range::StaleExtents>,
+    /// How much of the viewport's bottom edge the on-screen keyboard covers,
+    /// in CSS pixels: a scroll into view keeps its target above it. The
+    /// layout is the same with the keyboard up.
+    pub keyboard_inset: f64,
+    /// How far past its content's end the page scroller can go, for a field
+    /// the keyboard covers and the page's own range cannot bring clear. 0
+    /// but while one is held up that way.
+    pub keyboard_pan: f64,
 }
 
 /// Which scroll snap event a [`SnapEventRecord`] is.
@@ -201,6 +209,8 @@ impl ScrollState {
             unsettled: Vec::new(),
             put_by: Vec::new(),
             stale_extents: Default::default(),
+            keyboard_inset: 0.0,
+            keyboard_pan: 0.0,
         }
     }
 }

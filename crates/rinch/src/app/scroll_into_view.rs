@@ -53,6 +53,12 @@
 //! without moving it again (#3631, `rinch-web`'s `placed_scroll.rs`). The
 //! placed axis reads neither `scroll-padding` nor `scroll-margin`, as that
 //! `scrollTop` write does not.
+//!
+//! The on-screen keyboard covers the bottom of the window without changing the
+//! layout (`app/keyboard_inset.rs`), so a scroller's region ends where the
+//! keyboard starts. An inner scroller with too little left above the keyboard
+//! for the target keeps its whole region: the page, moved after it, is what
+//! brings them both clear.
 use peniko::kurbo::Rect;
 use rinch_core::dom::{DomScroll, NodeId};
 use rinch_dom::RinchDocument;
@@ -69,6 +75,27 @@ const EDGE_SLOP: f64 = 1e-3;
 /// `Some((fraction, margin))` for a placed request. Returns whether any
 /// scroller moved now (a smooth one moves from the next frame).
 pub(super) fn reveal(d: &mut RinchDocument, target: u64, placement: Option<(f32, f32)>) -> bool {
+    reveal_part(d, target, None, placement)
+}
+
+/// Bring `part` of `target`, a rectangle in its border box, clear of the
+/// on-screen keyboard: vertically only, at once in a smooth scroller too, and
+/// with [`KEYBOARD_GAP`] to spare. Returns whether any scroller moved.
+#[cfg(any(feature = "windowing", test))]
+pub(super) fn reveal_above_keyboard(d: &mut RinchDocument, target: u64, part: Rect) -> bool {
+    reveal_part(d, target, Some(part), None)
+}
+
+/// What is left between a field brought clear of the keyboard and the
+/// keyboard. One already clear by less stays where it is.
+pub(super) const KEYBOARD_GAP: f64 = 8.0;
+
+fn reveal_part(
+    d: &mut RinchDocument,
+    target: u64,
+    part: Option<Rect>,
+    placement: Option<(f32, f32)>,
+) -> bool {
     let mut moved = false;
     // The smooth scrollers moved below, with where they were.
     let mut smooth: Vec<(u64, (f64, f64))> = Vec::new();
@@ -89,14 +116,29 @@ pub(super) fn reveal(d: &mut RinchDocument, target: u64, placement: Option<(f32,
         };
         // `scrolls_*`, not `overflow_*`: a `display: contents` ancestor has no
         // box to scroll (#1038).
-        let (on_x, on_y) = (s.scrolls_x(), s.scrolls_y());
+        let (on_x, on_y) = match part {
+            None => (s.scrolls_x(), s.scrolls_y()),
+            // A page that hides its overflow still makes way.
+            Some(_) => (
+                false,
+                s.scrolls_y() || (scroller == d.tree.body_id && s.is_scroll_container()),
+            ),
+        };
         if !on_x && !on_y {
             continue;
         }
         // `nearest` brings in the area its `scroll-margin` grows; a placed
         // scroll places the border box, as the web's does (a `scrollTop`
         // write from `getBoundingClientRect`).
-        let mut area = scroll_area_rect(&d.tree, target);
+        let mut area = match part {
+            None => scroll_area_rect(&d.tree, target),
+            Some(p) => {
+                let local = (p.x0, p.y0, p.width(), p.height());
+                let (x, y, w, h) =
+                    rinch_dom::paint::rect_from_painted_box(&d.tree, target, 1.0, local);
+                Rect::new(x, y, x + w, y + h)
+            }
+        };
         let mut border_box = rinch_dom::paint::painted_border_box(&d.tree, target, 1.0);
         for &inner in &passed {
             let port = scrollport_in_window(d, inner);
@@ -105,8 +147,9 @@ pub(super) fn reveal(d: &mut RinchDocument, target: u64, placement: Option<(f32,
         }
         let place = if on_y { placement.take() } else { None };
         let before = d.tree.nodes[scroller].scroll_offset;
-        match scroll_one(d, scroller, area, border_box, (on_x, on_y), place) {
-            Some(true) if d.tree.scroll_behavior_smooth(scroller) => {
+        let gap = if part.is_some() { KEYBOARD_GAP } else { 0.0 };
+        match scroll_one(d, scroller, area, border_box, (on_x, on_y), place, gap) {
+            Some(true) if part.is_none() && d.tree.scroll_behavior_smooth(scroller) => {
                 smooth.push((scroller, before));
             }
             Some(changed) => {
@@ -171,7 +214,8 @@ fn scrollport(d: &RinchDocument, scroller: u64) -> (f64, f64, f64, f64) {
 /// Adjust one scroller so `area` (window space, the target grown by its
 /// `scroll-margin`) is in its scrollport's optimal viewing region, or, on
 /// the vertical axis of a placed scroll, `border_box` (window space) is at
-/// `placement`. `None` when either cannot be mapped into the scroller's
+/// `placement`. An `area` that has to move vertically gets `gap` to spare.
+/// `None` when either cannot be mapped into the scroller's
 /// space; otherwise whether its offset changed.
 fn scroll_one(
     d: &mut RinchDocument,
@@ -180,6 +224,7 @@ fn scroll_one(
     border_box: Rect,
     (on_x, on_y): (bool, bool),
     placement: Option<(f32, f32)>,
+    gap: f64,
 ) -> Option<bool> {
     let Rect { x0, y0, x1, y1 } = rect_in_box(&d.tree, scroller, area)?;
     let placed = rect_in_box(&d.tree, scroller, border_box)?;
@@ -203,6 +248,16 @@ fn scroll_one(
         .scroll_padding
         .resolve(width, height);
     let region_width = (width - pad_left - pad_right).max(0.0);
+    let covered = keyboard_over(d, scroller, top + height).min(height);
+    let clear = (height - pad_top - pad_bottom - covered).max(0.0);
+    // The page is the last that can move: it goes by the keyboard whatever
+    // is left.
+    let covered = if clear >= y1 - y0 || scroller == d.tree.body_id {
+        covered
+    } else {
+        0.0
+    };
+    let height = height - covered;
     let region_height = (height - pad_top - pad_bottom).max(0.0);
 
     let new_x = if !on_x {
@@ -229,7 +284,10 @@ fn scroll_one(
         cur_y + (placed.y0 - top) - at
     } else {
         let start = top + pad_top;
-        cur_y + nearest(y0 - start, y1 - start, region_height)
+        match nearest(y0 - start, y1 - start, region_height) {
+            0.0 => cur_y,
+            _ => cur_y + nearest(y0 - gap - start, y1 + gap - start, region_height),
+        }
     };
 
     // A snap container's scroll into view ends at the snap position nearest
@@ -255,6 +313,20 @@ fn scroll_one(
     // does (which also tells the hit cache).
     d.tree.mark_scrolled(scroller);
     Some(true)
+}
+
+/// How much of `scroller`'s scrollport, whose bottom edge is at `bottom` in its
+/// own box, is behind the on-screen keyboard.
+fn keyboard_over(d: &RinchDocument, scroller: u64, bottom: f64) -> f64 {
+    let inset = d.tree.scroll.keyboard_inset;
+    if inset <= 0.0 {
+        return 0.0;
+    }
+    let Some((width, height)) = rinch_core::dom::DomLayout::viewport_size(d) else {
+        return 0.0;
+    };
+    let clear = Rect::new(0.0, 0.0, f64::from(width), f64::from(height) - inset);
+    rect_in_box(&d.tree, scroller, clear).map_or(0.0, |clear| (bottom - clear.y1).max(0.0))
 }
 
 /// The scroll delta that brings the edges `start..end` (from the scrollport's

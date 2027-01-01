@@ -106,7 +106,7 @@ impl RinchRuntime {
 
     /// `role`'s window refuses input it did not refuse before: tell the event
     /// thread now. With one thread each event asks for itself.
-    #[cfg(feature = "file-dialogs")]
+    #[cfg(desktop_dialogs)]
     pub(super) fn raw_refuses_more(&mut self, role: WindowRole) {
         if self.w(role).app.raw.remote.is_some() {
             self.settle_raw_input(role);
@@ -115,9 +115,9 @@ impl RinchRuntime {
 
     /// What the interface refuses, for the event thread to refuse as well.
     fn raw_refusals(&mut self, role: WindowRole) -> Refusals {
-        #[cfg(feature = "file-dialogs")]
+        #[cfg(desktop_dialogs)]
         let dialog = self.file_dialog_holds_input(role);
-        #[cfg(not(feature = "file-dialogs"))]
+        #[cfg(not(desktop_dialogs))]
         let dialog = false;
         Refusals {
             dialog,
@@ -183,7 +183,7 @@ impl RinchRuntime {
             return false;
         }
         if let WindowEvent::KeyboardInput { event, .. } = event {
-            #[cfg(feature = "file-dialogs")]
+            #[cfg(desktop_dialogs)]
             if event.state == ElementState::Pressed && self.file_dialog_holds_input(target) {
                 return false;
             }
@@ -236,7 +236,7 @@ impl RinchRuntime {
                 at,
                 ..
             } if !self.press_reaches_content(role, button, at) => None,
-            #[cfg(feature = "file-dialogs")]
+            #[cfg(desktop_dialogs)]
             RawEvent::Wheel { .. } if self.file_dialog_holds_input(role) => None,
             raw => Some(raw),
         }
@@ -259,7 +259,7 @@ impl RinchRuntime {
         button: RawButton,
         at: (f32, f32),
     ) -> bool {
-        #[cfg(feature = "file-dialogs")]
+        #[cfg(desktop_dialogs)]
         if self.file_dialog_holds_input(role) {
             return false;
         }

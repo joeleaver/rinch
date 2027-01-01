@@ -79,7 +79,7 @@ mod desktop_entry;
 mod device_loss;
 mod devtools;
 mod entry;
-#[cfg(feature = "file-dialogs")]
+#[cfg(desktop_dialogs)]
 mod file_dialogs;
 mod frame_requests;
 mod input_region;
@@ -98,6 +98,15 @@ mod release_watch;
 mod size_limits;
 mod wake;
 mod window_events;
+// Fingers as gestures: a drag scrolls, a still press opens a menu.
+// Host tests compile the part that needs no window.
+#[cfg(any(target_os = "ios", test))]
+mod touch_input;
+#[cfg(test)]
+mod touch_input_tests;
+// What iOS's keyboard types, and the field it types into.
+#[cfg(any(target_os = "ios", test))]
+mod ios_typing;
 // The windows its setup failed for, forgotten when they close (#3686).
 #[cfg(any(target_os = "windows", test))]
 pub(super) mod touchpad_failures;
@@ -407,6 +416,9 @@ struct ShellWindow {
     /// released without the release reaching it (issue #381), by the OS's
     /// account. See [`release_watch`].
     release_watch: release_watch::ReleaseWatch,
+    /// The finger on the window, and the scroll it left behind.
+    #[cfg(target_os = "ios")]
+    touch: touch_input::TouchInput,
     /// The cursor last applied to the window, so an unchanged
     /// `AppAction::SetCursor` — which hover emits on every pointer move — does
     /// not reach the windowing system. Reset when the window is dropped.
@@ -535,6 +547,8 @@ impl ShellWindow {
             os_file_drag: Default::default(),
             pressed_pointers: PressedButtons::default(),
             release_watch: Default::default(),
+            #[cfg(target_os = "ios")]
+            touch: Default::default(),
             applied_cursor: None,
             click_through: false,
             input_region: Default::default(),
