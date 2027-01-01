@@ -39,6 +39,7 @@ impl RinchApp {
             physical_size: self.surface_size,
             focused: None,
             safe_area: None,
+            keyboard: None,
         }
     }
 

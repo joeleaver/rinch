@@ -110,6 +110,8 @@ impl RinchApp {
             announced_focus: None,
             autofocus_pending: false,
             hold_scroll_requests: false,
+            #[cfg(any(feature = "windowing", test))]
+            keyboard: Default::default(),
             node_activation_held: None,
             open_select: None,
             select_closed_by_press: None,

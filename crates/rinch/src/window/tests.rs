@@ -269,3 +269,35 @@ fn readers_rerun_for_a_change_and_not_for_an_equal_value() {
     assert_eq!(runs.get(), 4, "the physical size alone wakes its readers");
     assert_eq!(seen.get(), (1.5, (640.0, 480.0), (961, 720), false));
 }
+
+/// A bar that adds the two up must stand on the keyboard, not above it by the
+/// home indicator's strip.
+#[test]
+fn the_keyboard_takes_the_safe_areas_bottom() {
+    let phone = SafeAreaInsets {
+        top: 62.0,
+        bottom: 34.0,
+        ..Default::default()
+    };
+    assert_eq!(phone.above_keyboard(0.0), phone);
+    let up = phone.above_keyboard(336.0);
+    assert_eq!((up.top, up.bottom), (62.0, 0.0));
+    assert_eq!(phone.above_keyboard(20.0).bottom, 14.0);
+}
+
+#[test]
+fn the_keyboard_inset_is_zero_until_published() {
+    assert_eq!(keyboard_inset(), 0.0);
+    publish(WindowFacts {
+        keyboard: Some(336.0),
+        ..Default::default()
+    });
+    assert_eq!(keyboard_inset(), 336.0);
+    publish(WindowFacts::default());
+    assert_eq!(keyboard_inset(), 336.0, "left as it is");
+    publish(WindowFacts {
+        keyboard: Some(0.0),
+        ..Default::default()
+    });
+    assert_eq!(keyboard_inset(), 0.0);
+}

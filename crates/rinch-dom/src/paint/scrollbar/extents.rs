@@ -96,13 +96,26 @@ use crate::node::RawNodeId;
 /// measure read may have changed; any other box is measured on every call.
 pub fn content_extents(tree: &NodeTree, node_id: RawNodeId) -> (f64, f64) {
     let measure = || content_extents_with(tree, node_id, true);
-    match tree.get(node_id) {
+    let size = match tree.get(node_id) {
         Some(node) if node.scrolls_x() || node.scrolls_y() => tree
             .out_of_flow
             .kept_extents
             .extents(tree, node_id, measure),
         _ => measure().size,
+    };
+    with_keyboard_pan(tree, node_id, size)
+}
+
+/// `size`, a scroll container's extents, with the room below the page's
+/// content that the on-screen keyboard asked for
+/// ([`ScrollState::keyboard_pan`](crate::node::ScrollState::keyboard_pan)).
+/// Added to what is kept, so it is not kept itself.
+fn with_keyboard_pan(tree: &NodeTree, node_id: RawNodeId, (w, h): (f64, f64)) -> (f64, f64) {
+    let pan = tree.scroll.keyboard_pan;
+    if pan <= 0.0 || node_id != tree.body_id {
+        return (w, h);
     }
+    (w, h.max(visible_extents(tree, node_id).1) + pan)
 }
 
 /// The scrollable overflow behind `element.scrollWidth` / `scrollHeight` on
@@ -150,13 +163,15 @@ pub fn scroll_extents(tree: &NodeTree, node_id: RawNodeId) -> (f64, f64) {
     if !node.is_scroll_container() {
         return walked_extents(tree, node_id, node, PaddingAdded::StartOnly);
     }
-    tree.out_of_flow
+    let size = tree
+        .out_of_flow
         .kept_extents
         .extents(tree, node_id, || Extents {
             size: walked_extents(tree, node_id, node, PaddingAdded::Both),
             // The walk below the children does not say.
             transforms: true,
-        })
+        });
+    with_keyboard_pan(tree, node_id, size)
 }
 
 /// [`scroll_extents`] of a box with no bars of its own: its children

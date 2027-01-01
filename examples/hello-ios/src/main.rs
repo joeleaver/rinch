@@ -123,6 +123,15 @@ fn app() -> NodeHandle {
                     {format!("Row {i}")}
                 }
             }
+            // At the very end: the keyboard has to lift the page to show it.
+            textarea {
+                style: "flex-shrink: 0; height: 90px; padding: 10px; font-size: 17px; \
+                        border: 1px solid #999; border-radius: 8px; background: #fff; color: #222",
+                placeholder: "Notes, under the keyboard but for rinch",
+            }
+            div { style: "flex-shrink: 0; color: #666",
+                "The keyboard covers " {|| format!("{:.0}", keyboard_inset())} "px"
+            }
         }
     }
 }

@@ -205,13 +205,35 @@ impl ShellWindow {
         let scale = self.scale_factor();
         let css = |physical: u32| f64::from(physical) / scale;
         self.app.publish_window_state(crate::window::WindowFacts {
-            safe_area: Some(crate::window::SafeAreaInsets {
-                top: css(insets.top),
-                right: css(insets.right),
-                bottom: css(insets.bottom),
-                left: css(insets.left),
-            }),
+            safe_area: Some(
+                crate::window::SafeAreaInsets {
+                    top: css(insets.top),
+                    right: css(insets.right),
+                    bottom: css(insets.bottom),
+                    left: css(insets.left),
+                }
+                .above_keyboard(self.app.keyboard_inset()),
+            ),
             ..Default::default()
+        });
+    }
+
+    /// Take what the on-screen keyboard covers of the window now
+    /// ([`keyboard_inset`](crate::window::keyboard_inset)), in the document's
+    /// own pixels: asked on every turn, as the keyboard, the window's size and
+    /// the zoom each change it.
+    #[cfg(target_os = "ios")]
+    pub(super) fn note_keyboard(&mut self) {
+        let Some(window) = self.window.as_ref().map(|w| w.window.clone()) else {
+            return;
+        };
+        let points = crate::shell::event_host::platform::ios::keyboard_inset(&*window);
+        let inset = points * window.scale_factor() / self.scale_factor();
+        // One batch: the two are often added up.
+        rinch_core::batch(|| {
+            if self.app.set_keyboard_inset(inset) {
+                self.note_safe_area(&*window);
+            }
         });
     }
 

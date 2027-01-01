@@ -203,11 +203,25 @@ pub struct SafeAreaInsets {
     pub left: f64,
 }
 
+impl SafeAreaInsets {
+    /// What is left of these with the keyboard over `keyboard` pixels of the
+    /// bottom edge: the strip it covers is no longer the app's to keep clear.
+    #[cfg_attr(not(feature = "windowing"), allow(dead_code))]
+    pub(crate) fn above_keyboard(self, keyboard: f64) -> Self {
+        Self {
+            bottom: (self.bottom - keyboard).max(0.0),
+            ..self
+        }
+    }
+}
+
 /// How far in from each edge of the current window its content is clear of
 /// what the system puts there: on iOS the status bar, the notch or Dynamic
 /// Island, the rounded corners and the home indicator. The document still
 /// covers the whole window; pad what must stay visible and tappable by these.
 /// Reactive: a reader re-runs when they change, which rotating a phone does.
+/// While the on-screen keyboard is up `bottom` is what it leaves of the strip,
+/// zero as a rule ([`keyboard_inset`]).
 ///
 /// - **Desktop and iOS**: what winit reports for the window
 ///   (`Window::safe_area`), all zero for an ordinary desktop window.
@@ -216,6 +230,31 @@ pub struct SafeAreaInsets {
 /// - **Native embed** (`RinchContext`): zero, the host knows its own.
 pub fn safe_area_insets() -> SafeAreaInsets {
     signals().safe_area.get()
+}
+
+/// How much of the current window's bottom edge the on-screen keyboard covers,
+/// in logical (CSS) pixels; zero while it is down. Reactive: a reader re-runs
+/// as the keyboard comes, changes its height and goes.
+///
+/// The document keeps its size under the keyboard. rinch scrolls the focused
+/// field clear of it by itself; pad by this what must stay in sight besides,
+/// a bar at the bottom or a list of results:
+///
+/// ```ignore
+/// div { style: {|| format!("padding-bottom: {}px", keyboard_inset())}, {rows} }
+/// ```
+///
+/// It is measured from the window's edge, so it takes in the home indicator's
+/// strip; [`safe_area_insets`]' `bottom` is less by it meanwhile, and the two
+/// added up count nothing twice.
+///
+/// - **iOS**: where UIKit says the keyboard is going, as it starts to move.
+///   Zero with a hardware keyboard, and with a keyboard floating on an iPad.
+/// - **Desktop and web**: zero.
+/// - **Android**: zero; `rinch_android::display::ime_inset` answers.
+/// - **Native embed** (`RinchContext`): zero, the host knows its own.
+pub fn keyboard_inset() -> f64 {
+    signals().keyboard.get()
 }
 
 /// Whether the current window has the keyboard focus of the system — `false`
@@ -236,6 +275,7 @@ struct WindowSignals {
     physical: Signal<(u32, u32)>,
     focused: Signal<bool>,
     safe_area: Signal<SafeAreaInsets>,
+    keyboard: Signal<f64>,
 }
 
 thread_local! {
@@ -280,6 +320,7 @@ fn thread_signals() -> WindowSignals {
         physical: Signal::new(initial.physical),
         focused: Signal::new(initial.focused),
         safe_area: Signal::new(SafeAreaInsets::default()),
+        keyboard: Signal::new(0.0),
     });
     SIGNALS.with(|c| c.set(Some(s)));
     platform::watch();
@@ -307,6 +348,8 @@ pub(crate) struct WindowFacts {
     pub focused: Option<bool>,
     /// What the system covers of the window ([`safe_area_insets`]).
     pub safe_area: Option<SafeAreaInsets>,
+    /// What the on-screen keyboard covers of it ([`keyboard_inset`]).
+    pub keyboard: Option<f64>,
 }
 
 // Unused only in a native build with no runtime to publish (no `desktop`,
@@ -341,6 +384,7 @@ pub(crate) fn publish_for_window(doc: u64, state: WindowFacts) {
             physical: Signal::new(initial.physical),
             focused: Signal::new(initial.focused),
             safe_area: Signal::new(SafeAreaInsets::default()),
+            keyboard: Signal::new(0.0),
         });
         WINDOWS.with(|w| w.borrow_mut().push((doc, s, scope)));
         s
@@ -385,6 +429,9 @@ fn write(s: WindowSignals, state: WindowFacts) {
         }
         if let Some(insets) = state.safe_area {
             s.safe_area.set_if_changed(insets);
+        }
+        if let Some(inset) = state.keyboard {
+            s.keyboard.set_if_changed(inset);
         }
     });
 }

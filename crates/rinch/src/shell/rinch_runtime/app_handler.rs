@@ -18,6 +18,12 @@ impl ApplicationHandler for RinchRuntime {
         if let Some(scheme) = crate::color_scheme::ios_system() {
             crate::color_scheme::set_system_color_scheme_here(Some(scheme));
         }
+        #[cfg(target_os = "ios")]
+        crate::shell::event_host::platform::ios::watch_keyboard(|| {
+            if let Some(proxy) = GLOBAL_PROXY.get() {
+                proxy.wake_up();
+            }
+        });
         // The outputs, before the window's first render reads them (#2414).
         crate::shell::outputs::publish(event_loop);
         let on_wayland = crate::shell::overlay_window::Backend::of(event_loop)
@@ -204,6 +210,11 @@ impl ApplicationHandler for RinchRuntime {
         #[cfg(target_os = "ios")]
         if let Some(scheme) = crate::color_scheme::ios_system() {
             crate::color_scheme::set_system_color_scheme_here(Some(scheme));
+        }
+        // Before layout, which brings the focused field clear of it.
+        #[cfg(target_os = "ios")]
+        for role in self.roles() {
+            self.w(role).note_keyboard();
         }
         // Before layout, which the scroll of a fling needs.
         #[cfg(target_os = "ios")]

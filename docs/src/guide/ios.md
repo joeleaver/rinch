@@ -66,6 +66,38 @@ fn screen() -> NodeHandle {
 `safe_area_insets` is reactive: rotating the phone runs the closure again. CSS
 `env(safe-area-inset-*)` is always zero.
 
+## The on-screen keyboard
+
+The keyboard covers the bottom of the document; the layout does not change for
+it. What rinch does on its own is keep the focused field in sight: when the
+keyboard comes or grows, or focus moves, it scrolls the boxes around the field
+by as much as is missing, and for a field too tall for the room, or an editor,
+it does that for the caret. A page with nothing left to scroll moves up as a
+whole. A field already in sight moves nothing, and hiding the keyboard puts
+back what its coming moved, unless the user has scrolled since. A tap outside
+the field hides it.
+
+Something that must stay above the keyboard, such as a bar at the bottom, makes
+room by `keyboard_inset()`, how much of the window's bottom the keyboard covers:
+
+```rust
+div {
+    style: {|| format!(
+        "position: fixed; left: 0; right: 0; bottom: {}px;",
+        keyboard_inset() + safe_area_insets().bottom,
+    )},
+    "Send"
+}
+```
+
+- It is reactive, in CSS pixels, and zero with no keyboard, a hardware one or an
+  iPad's floating one. On every other platform it is always zero.
+- It counts from the window's edge, home indicator included, so
+  `safe_area_insets().bottom` is zero while the keyboard is up and the sum above
+  is right either way.
+- Pad a list by it to let its last rows be scrolled out from under the keyboard.
+- A `position: fixed` box is the app's to move; scrolling does not.
+
 ## Dark mode
 
 `rinch::color_scheme()` and a theme that follows it take the phone's appearance,
@@ -129,5 +161,4 @@ button {
 
 - Picking a folder, message dialogs, images on the clipboard, menus, the tray,
   notifications and global hotkeys.
-- Moving content out from under the on-screen keyboard.
 - Marked text, which Japanese, Chinese and Korean keyboards compose with.

@@ -1381,6 +1381,18 @@ User-facing page: `docs/src/guide/ios.md`. What differs from the desktop:
 - **Safe area** (`note_safe_area`, `window::safe_area_insets`): published on a
   move, a resize and a scale change on every platform, and at `RedrawRequested`
   on iOS, because `safeAreaInsetsDidChange` only asks for a redraw there.
+- **Keyboard** (`event_host/platform/ios.rs`, `window::keyboard_inset`): winit
+  reports nothing, so an observer of UIKit's keyboard notifications keeps the
+  end frame and wakes the loop. It must do no more: `becomeFirstResponder`
+  posts "will show" inside winit's handler. `note_keyboard`, every turn before
+  layout, converts the frame to the view's coordinates; `keyboard_cover` (host
+  tested) says what of it counts. `RinchApp::set_keyboard_inset`
+  (`app/keyboard_inset.rs`) publishes it, and `after_layout` runs
+  `follow_keyboard`, which reveals the field or its caret
+  (`reveal_above_keyboard`) when the inset, the viewport, the field or the caret
+  changed, never for a scroll alone. `tree.scroll.keyboard_pan` is the range
+  `<body>` has past its content while lifted. All of it is idle at inset zero.
+  The safe area's bottom is what the keyboard leaves of it (`above_keyboard`).
 - **Text** arrives from `UIKeyInput`'s `insertText:` as key events with text
   and no key code (`text_only_key_down`), so there is no composition.
 - **Colour scheme** (`color_scheme::ios_system`): winit-uikit reports no theme

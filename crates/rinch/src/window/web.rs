@@ -57,6 +57,8 @@ pub(super) fn watch() {
                 focused: None,
                 // A page reads CSS's own `env(safe-area-inset-*)`.
                 safe_area: None,
+                // Zero on the web (`keyboard_inset`).
+                keyboard: None,
             });
         }
     });

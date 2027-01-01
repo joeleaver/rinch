@@ -248,7 +248,7 @@ pub mod web_gpu;
 /// alike (issue #1770): [`open_url`],
 /// [`set_window_title`], and the reactive
 /// [`scale_factor`], [`window_size`], [`window_physical_size`],
-/// [`safe_area_insets`] and [`window_focused`], and the user's zoom ([`set_zoom`], [`zoom()`]).
+/// [`safe_area_insets`], [`keyboard_inset`] and [`window_focused`], and the user's zoom ([`set_zoom`], [`zoom()`]).
 pub mod window;
 /// The app's windows (#2416): [`open_window`], [`WindowHandle`], [`windows`](fn@windows),
 /// [`ExitWhen`] and [`exit`].
@@ -500,8 +500,9 @@ pub use shell::{
 #[allow(deprecated)]
 pub use shell::{run_with_external_device, run_with_gpu_config};
 pub use window::{
-    OpenUrlError, Presentation, SafeAreaInsets, open_url, safe_area_insets, scale_factor,
-    set_vsync, set_window_title, set_zoom, window_focused, window_physical_size, window_size, zoom,
+    OpenUrlError, Presentation, SafeAreaInsets, keyboard_inset, open_url, safe_area_insets,
+    scale_factor, set_vsync, set_window_title, set_zoom, window_focused, window_physical_size,
+    window_size, zoom,
 };
 
 /// Re-export of the exact `wgpu` rinch links against.
