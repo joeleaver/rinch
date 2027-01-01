@@ -29,7 +29,8 @@ use objc2_ui_kit::{
     UITextAutocapitalizationType, UITextAutocorrectionType, UITextInlinePredictionType,
     UITextInput, UITextInputDelegate, UITextInputStringTokenizer, UITextInputTokenizer,
     UITextInputTraits, UITextLayoutDirection, UITextPosition, UITextRange, UITextSelectionRect,
-    UITextSmartInsertDeleteType, UITextSpellCheckingType, UITextStorageDirection, UIView,
+    UITextSmartDashesType, UITextSmartInsertDeleteType, UITextSmartQuotesType,
+    UITextSpellCheckingType, UITextStorageDirection, UIView,
 };
 use rinch_core::ElementBounds;
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -200,6 +201,24 @@ define_class!(
         #[unsafe(method(isSecureTextEntry))]
         fn is_secure_text_entry(&self) -> bool {
             self.ivars().traits.get().secure
+        }
+
+        /// A field that is not to be corrected gets the quotes and dashes that
+        /// were typed.
+        #[unsafe(method(smartQuotesType))]
+        fn smart_quotes_type(&self) -> UITextSmartQuotesType {
+            match self.ivars().traits.get().autocorrect {
+                true => UITextSmartQuotesType::Default,
+                false => UITextSmartQuotesType::No,
+            }
+        }
+
+        #[unsafe(method(smartDashesType))]
+        fn smart_dashes_type(&self) -> UITextSmartDashesType {
+            match self.ivars().traits.get().autocorrect {
+                true => UITextSmartDashesType::Default,
+                false => UITextSmartDashesType::No,
+            }
         }
 
         /// The grey rest of a sentence comes as marked text, which would be
