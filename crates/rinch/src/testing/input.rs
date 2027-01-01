@@ -196,7 +196,7 @@ impl TestApp {
             return;
         }
         // A file dialog of this window's is open: the key waits (#3146).
-        #[cfg(feature = "file-dialogs")]
+        #[cfg(desktop_dialogs)]
         if super::file_dialogs::holds_keys(self.app.doc_key()) {
             return;
         }

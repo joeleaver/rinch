@@ -74,7 +74,7 @@ fn every_thread_knows_of_the_interface_thread_while_it_runs() {
     assert_eq!(heard.recv(), Ok(true));
 }
 
-#[cfg(feature = "file-dialogs")]
+#[cfg(desktop_dialogs)]
 #[test]
 fn a_workers_message_dialog_spares_the_main_thread_on_macos() {
     use crate::dialogs::blocking::spares_on;

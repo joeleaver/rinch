@@ -186,7 +186,7 @@ impl Child {
     /// close ([`Self::answered`]).
     pub(super) fn dispatch(&mut self, event: PlatformEvent) -> bool {
         // A file dialog of this window's is open: its input waits (#3146).
-        #[cfg(feature = "file-dialogs")]
+        #[cfg(desktop_dialogs)]
         if super::file_dialogs::drops(self.doc(), &event) {
             // As the shell does: the gesture before a dropped wheel names
             // no wheel (#3658).
@@ -204,7 +204,7 @@ impl Child {
     /// answers whether its app agreed to close ([`Self::answered`]).
     pub(super) fn key_down(&mut self, key: &str) -> bool {
         // A file dialog of this window's is open: the key waits (#3146).
-        #[cfg(feature = "file-dialogs")]
+        #[cfg(desktop_dialogs)]
         if super::file_dialogs::holds_keys(self.doc()) {
             return false;
         }

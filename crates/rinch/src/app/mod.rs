@@ -11,6 +11,8 @@ mod click_target;
 mod dblclick;
 mod field_select;
 mod input_text_geometry;
+#[cfg(any(feature = "windowing", test))]
+mod keyboard_inset;
 mod label_activation;
 mod scroll_into_view;
 mod surface_press;

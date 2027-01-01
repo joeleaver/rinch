@@ -127,6 +127,7 @@ impl RinchApp {
         // rasterised PDF page from local storage, where the app is completely
         // still between the tap that starts the import and the picture that is
         // supposed to appear.
+        let keyboard_owed = self.keyboard_owed();
         {
             let d = doc.borrow();
             if d.tree.invalidation.dirty_nodes.is_empty()
@@ -138,6 +139,7 @@ impl RinchApp {
                 && !self.has_owed_editor_overlay_pass()
                 && !Self::has_owed_scroll(&d)
                 && !d.tree.has_deferred_minify()
+                && !keyboard_owed
             {
                 return false;
             }
@@ -234,6 +236,10 @@ impl RinchApp {
             self.apply_scroll_into_view();
             self.scene_dirty = true;
         }
+
+        // The keyboard came, grew or went, or the caret moved under it.
+        #[cfg(any(feature = "windowing", test))]
+        self.follow_keyboard();
 
         // Dispatch deferred scroll events for offsets the layout clamped, now
         // that the last resolve of the frame has run (#144).

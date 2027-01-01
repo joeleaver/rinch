@@ -217,6 +217,34 @@ pub(crate) fn start_following_os() {
     portal::start();
 }
 
+/// The system's appearance on iOS, which winit does not report there: no
+/// theme, and no event when it changes. The shell asks on every turn of its
+/// loop (`about_to_wait`), and changing the appearance runs one. `None` off
+/// the main thread, or if UIKit does not say.
+#[cfg(all(feature = "windowing", target_os = "ios"))]
+pub(crate) fn ios_system() -> Option<ColorScheme> {
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send};
+
+    objc2::MainThreadMarker::new()?;
+    // SAFETY: on the main thread, as `UIScreen` asks; each selector takes
+    // nothing and returns what is declared here, and a nil receiver gives 0.
+    let style: isize = unsafe {
+        let screen: *mut AnyObject = msg_send![class!(UIScreen), mainScreen];
+        let traits: *mut AnyObject = msg_send![screen, traitCollection];
+        if traits.is_null() {
+            return None;
+        }
+        msg_send![traits, userInterfaceStyle]
+    };
+    // `UIUserInterfaceStyle`: unspecified 0, light 1, dark 2.
+    match style {
+        1 => Some(ColorScheme::Light),
+        2 => Some(ColorScheme::Dark),
+        _ => None,
+    }
+}
+
 /// A winit theme as a scheme.
 #[cfg(feature = "windowing")]
 pub(crate) fn from_winit(theme: winit::window::Theme) -> ColorScheme {

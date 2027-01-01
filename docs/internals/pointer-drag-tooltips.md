@@ -770,6 +770,8 @@ the context: `rinch/src/app/tests/file_drop_click_context_1650_tests.rs`,
 **The picker** (`rinch::file::FilePicker`, web always, native with
 `file-dialogs`): `pick()` starts the picker when called (a browser needs the
 user gesture) and returns a future; `open(cb)` is `pick()` in `spawn_local`.
+`try_pick()` / `try_open(cb)` are the same with a `FileAnswer`. iOS: "iOS's file
+dialogs" in `platform.md`.
 Native: rfd's asynchronous dialog, shown beside the event loop and parented
 to the asking window (#3146; "Dialogs that leave the loop running" in
 `platform.md`). Web: a hidden

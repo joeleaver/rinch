@@ -84,11 +84,18 @@
 //! `can_read_system_text` says whether the page can ask for that at all (it
 //! cannot on an insecure origin).
 
-#[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    not(target_os = "android"),
+    not(target_os = "ios")
+))]
 mod native;
 
 #[cfg(target_os = "android")]
 mod android;
+
+#[cfg(target_os = "ios")]
+mod ios;
 
 #[cfg(target_arch = "wasm32")]
 mod web;
@@ -197,11 +204,18 @@ impl RichPaste {
 }
 
 // Re-export platform-specific implementations
-#[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    not(target_os = "android"),
+    not(target_os = "ios")
+))]
 pub use native::*;
 
 #[cfg(target_os = "android")]
 pub use android::*;
+
+#[cfg(target_os = "ios")]
+pub use ios::*;
 
 #[cfg(target_arch = "wasm32")]
 pub use web::*;

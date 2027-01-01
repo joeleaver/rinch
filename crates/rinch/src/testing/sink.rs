@@ -24,7 +24,7 @@ pub(super) struct Sink {
     pub(super) opening: Cell<bool>,
     /// The file dialogs its code opened, open, since the test last took
     /// them.
-    #[cfg(feature = "file-dialogs")]
+    #[cfg(desktop_dialogs)]
     pub(super) dialogs: RefCell<Vec<file_dialogs::FileDialog>>,
 }
 
@@ -111,7 +111,7 @@ pub(crate) fn capture_native_event(
     match event {
         // A file dialog is the test's to answer, at once: it is never
         // shown.
-        #[cfg(feature = "file-dialogs")]
+        #[cfg(desktop_dialogs)]
         RinchNativeEvent::ShowFileDialog(ticket) => {
             let doc = match to {
                 EventFor::Sender(doc) => doc,

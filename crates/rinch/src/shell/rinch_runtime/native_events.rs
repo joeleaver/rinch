@@ -140,7 +140,7 @@ impl RinchRuntime {
                 return;
             }
             // Its window's if it is open, else unparented (#3146).
-            #[cfg(feature = "file-dialogs")]
+            #[cfg(desktop_dialogs)]
             RinchNativeEvent::ShowFileDialog(ticket) => {
                 self.show_file_dialog(to, &ticket);
                 return;
@@ -474,7 +474,7 @@ impl RinchRuntime {
             RinchNativeEvent::OpenWindow(_)
             | RinchNativeEvent::Exit
             | RinchNativeEvent::RegisterFonts => return,
-            #[cfg(feature = "file-dialogs")]
+            #[cfg(desktop_dialogs)]
             RinchNativeEvent::ShowFileDialog(_) => return,
             #[cfg(feature = "a11y")]
             RinchNativeEvent::A11yAction(req) => {
@@ -530,7 +530,7 @@ impl RinchRuntime {
         // An `InjectedPlatformEvent`'s press or key waits for a file dialog
         // as a real one does (#3146). (The rinch-debug server's commands
         // drive the app directly and are not held.)
-        #[cfg(feature = "file-dialogs")]
+        #[cfg(desktop_dialogs)]
         if self.file_dialog_holds(role, &event) {
             return;
         }

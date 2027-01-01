@@ -31,6 +31,16 @@ impl RinchApp {
             || self.system_fonts_owed()
             || self.reduced_motion_owed()
             || self.color_scheme_owed()
+            || self.keyboard_owed()
+    }
+
+    /// Whether the on-screen keyboard or the field above it moved since the
+    /// last layout (`app/keyboard_inset.rs`): neither dirties a node.
+    pub(super) fn keyboard_owed(&self) -> bool {
+        #[cfg(any(feature = "windowing", test))]
+        return self.keyboard_follow_owed();
+        #[cfg(not(any(feature = "windowing", test)))]
+        false
     }
 
     /// Whether a `NodeHandle::scroll_into_view` / `scroll_to_fraction` is

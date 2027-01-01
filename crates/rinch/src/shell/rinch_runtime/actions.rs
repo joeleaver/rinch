@@ -296,7 +296,7 @@ impl RinchRuntime {
 
         // A file dialog this window parented is open: its input waits
         // (#3146).
-        #[cfg(feature = "file-dialogs")]
+        #[cfg(desktop_dialogs)]
         if self.file_dialog_holds(role, &platform_event) {
             // The `ScrollGesture` before a dropped wheel went through (its
             // `Ended` must): it names no wheel now (#3658).
@@ -571,6 +571,14 @@ impl ShellWindow {
 
         let Some(w) = &self.window else { return };
         let desired = self.app.ime_state();
+        // The input method is the keyboard on the screen there: left on for a
+        // field that is gone, it stays up with nothing to type into.
+        #[cfg(target_os = "ios")]
+        let desired = if self.app.typing_field_is_gone() {
+            crate::app::ImeState::default()
+        } else {
+            desired
+        };
         if self.app.take_ime_restart() && self.ime_applied.enabled && desired.enabled {
             self.ime_applied.restart_to(desired);
             let _ = w.window.request_ime_update(ImeRequest::Disable);

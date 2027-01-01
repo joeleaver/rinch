@@ -183,6 +183,27 @@ impl RinchRuntime {
         }
     }
 
+    /// The Return of iOS's on-screen keyboard as the key it is. winit-uikit
+    /// reports whatever `insertText:` brings a character at a time, as text no
+    /// key typed, and a line break among it would be dropped as a control
+    /// character ([`Self::text_only_key_down`]): a `<textarea>` got no second
+    /// line, and a field was not submitted.
+    #[cfg(any(target_os = "ios", test))]
+    pub(super) fn soft_return_as_key(event: &mut winit::event::KeyEvent) {
+        use winit::keyboard::{Key, KeyCode as WK, NamedKey, PhysicalKey};
+        let is_break = matches!(&event.logical_key, Key::Character(c) if c == "\n" || c == "\r");
+        if !is_break || !matches!(event.physical_key, PhysicalKey::Unidentified(_)) {
+            return;
+        }
+        event.physical_key = PhysicalKey::Code(WK::Enter);
+        event.logical_key = Key::Named(NamedKey::Enter);
+        event.key_without_modifiers = Key::Named(NamedKey::Enter);
+        // What Enter's press types on every other backend.
+        let text = (event.state == ElementState::Pressed).then(|| "\r".into());
+        event.text = text.clone();
+        event.text_with_all_modifiers = text;
+    }
+
     /// Whether a winit key event is **text that no key typed** (#2848): a
     /// Windows `VK_PACKET` — what `SendInput` with `KEYEVENTF_UNICODE` makes,
     /// as dictation tools, on-screen keyboards and remote-input apps send

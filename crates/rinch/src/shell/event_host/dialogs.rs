@@ -1,7 +1,7 @@
 //! The dialogs the interface waits in. While one is open it answers nothing,
 //! which the event thread must not take for an interface that is stuck, and
 //! its windows take no input, raw surfaces included.
-#![cfg_attr(not(feature = "file-dialogs"), allow(dead_code))]
+#![cfg_attr(not(desktop_dialogs), allow(dead_code))]
 
 use std::time::Instant;
 

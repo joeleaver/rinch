@@ -1362,6 +1362,53 @@ move asked for an output that had just gone (an earlier run, where the move
 raced the disable) is placed by the compositor, with winit-fork's warning "no
 wl_output named …".
 
+### iOS (`target_os = "ios"`)
+
+The `windowing` shell on winit-uikit, not a runtime of its own as Android has.
+User-facing page: `docs/src/guide/ios.md`. What differs from the desktop:
+
+- **Window size** (`main_window/appearance.rs`, `create_window`): the app's
+  `surface_size` is dropped before the window is made. winit-uikit takes one
+  literally, and the window would cover part of the screen.
+- **Touch** (`rinch_runtime/touch_input.rs`): `window_event_for` hands every
+  touch and pencil event to `touch_event`, which feeds Android's recogniser
+  (`shell/touch_gesture`) and dispatches what it makes; none goes on as a
+  mouse. `about_to_wait` turns its clocks before layout (`tick_touches`), and
+  arms the next wake last (`wait_for_touches`), since `about_to_wait_inner`
+  sets the control flow. winit sends `PointerLeft` after a lift as well as for
+  a cancelled touch, so only a contact still followed is cancelled. The
+  contact logic is compiled for host tests (`touch_input_tests.rs`).
+- **Safe area** (`note_safe_area`, `window::safe_area_insets`): published on a
+  move, a resize and a scale change on every platform, and at `RedrawRequested`
+  on iOS, because `safeAreaInsetsDidChange` only asks for a redraw there.
+- **Keyboard** (`event_host/platform/ios.rs`, `window::keyboard_inset`): winit
+  reports nothing, so an observer of UIKit's keyboard notifications keeps the
+  end frame and wakes the loop. It must do no more: `becomeFirstResponder`
+  posts "will show" inside winit's handler. `note_keyboard`, every turn before
+  layout, converts the frame to the view's coordinates; `keyboard_cover` (host
+  tested) says what of it counts. `RinchApp::set_keyboard_inset`
+  (`app/keyboard_inset.rs`) publishes it, and `after_layout` runs
+  `follow_keyboard`, which reveals the field or its caret
+  (`reveal_above_keyboard`) when the inset, the viewport, the field or the caret
+  changed, never for a scroll alone. `tree.scroll.keyboard_pan` is the range
+  `<body>` has past its content while lifted. All of it is idle at inset zero.
+  The safe area's bottom is what the keyboard leaves of it (`above_keyboard`).
+  `sync_ime` turns the input method off for a field that has left the document
+  (`typing_field_is_gone`), or the keyboard would stay up with no field.
+- **Text** arrives from `UIKeyInput`'s `insertText:` as key events with text
+  and no key code (`text_only_key_down`), so there is no composition. The line
+  break among it is the Return key, and is made one (`soft_return_as_key`).
+- **Colour scheme** (`color_scheme::ios_system`): winit-uikit reports no theme
+  and no change of one, so it is read from `UIScreen` at the start and on every
+  turn (`about_to_wait`); an unchanged value costs an atomic compare.
+- **Keymaps** follow `target_vendor = "apple"`: a hardware keyboard on an iPad
+  has the Mac's.
+- **Elsewhere**: `open_url` (`window/native.rs`) and reduced motion
+  (`UIAccessibilityIsReduceMotionEnabled`) are posted to the main thread. The
+  clipboard (`rinch-clipboard/src/ios.rs`, text and HTML) calls `UIPasteboard`
+  on the caller's. File dialogs: `file/ios.rs`, "iOS's file dialogs" in
+  `platform.md`.
+
 ### The event-thread seam (`shell/event_host/`, #3893)
 
 winit's loop, the real windows and the native backends belong to the **event

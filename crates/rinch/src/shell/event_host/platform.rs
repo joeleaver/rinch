@@ -37,6 +37,11 @@ mod late_drag;
 #[cfg(target_os = "macos")]
 pub(crate) mod macos;
 
+#[cfg(target_os = "ios")]
+pub(crate) mod ios;
+#[cfg(any(target_os = "ios", test))]
+mod keyboard_cover;
+
 #[cfg(target_os = "windows")]
 pub(crate) mod win32;
 

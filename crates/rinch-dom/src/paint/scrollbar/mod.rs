@@ -501,7 +501,13 @@ pub fn scrollbars(tree: &NodeTree, node_id: RawNodeId, scale: f64) -> Scrollbars
     let box_w = node.layout.width as f64;
     let box_h = node.layout.height as f64;
 
-    let show_vertical = scrollable_y && content_h > visible_h;
+    // The page lifted over the on-screen keyboard has no more content for it.
+    let lifted = if node_id == tree.body_id {
+        tree.scroll.keyboard_pan
+    } else {
+        0.0
+    };
+    let show_vertical = scrollable_y && content_h - lifted > visible_h;
     let show_horizontal = scrollable_x && content_w > visible_w;
 
     // Where both bars are up, each track gives up the corner square at its far
