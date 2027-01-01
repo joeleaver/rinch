@@ -124,7 +124,7 @@ pub(crate) fn is_here() -> bool {
 
 /// Whether this process has an interface thread now, whoever asks.
 #[cfg_attr(
-    not(feature = "file-dialogs"),
+    not(desktop_dialogs),
     allow(dead_code, reason = "a message dialog asks")
 )]
 pub(crate) fn is_anywhere() -> bool {

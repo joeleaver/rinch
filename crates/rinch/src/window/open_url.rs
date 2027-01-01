@@ -79,6 +79,7 @@ pub(super) fn check_url(url: &str) -> Result<(), OpenUrlError> {
 /// - **Web**: a new tab (`window.open(url, "_blank")`, with `opener` cleared so
 ///   the page cannot reach back). Browsers allow this only during a user
 ///   gesture; outside one it is usually [`OpenUrlError::Blocked`].
+/// - **iOS**: `UIApplication`'s `openURL:`. `Ok` means iOS was asked.
 /// - **Android**: [`OpenUrlError::Unsupported`].
 ///
 /// Refused on every target: what is not a URL ([`OpenUrlError::Invalid`],

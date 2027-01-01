@@ -122,7 +122,7 @@ fn store_system(value: Option<bool>) {
 /// starts and when a window gains focus.
 #[cfg(feature = "windowing")]
 pub(crate) fn refresh_from_os() {
-    #[cfg(all(unix, not(target_os = "macos"), not(target_os = "android")))]
+    #[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
     {
         use std::sync::atomic::AtomicBool;
         static READING: AtomicBool = AtomicBool::new(false);
@@ -141,15 +141,15 @@ pub(crate) fn refresh_from_os() {
     }
     #[cfg(target_os = "windows")]
     store_system(os::read());
-    // AppKit's objects are the main thread's.
-    #[cfg(target_os = "macos")]
+    // AppKit's and UIKit's objects are the main thread's.
+    #[cfg(target_vendor = "apple")]
     crate::shell::event_host::on_event_thread(|_| store_system(os::read()));
 }
 
 #[cfg(all(
     feature = "windowing",
     unix,
-    not(target_os = "macos"),
+    not(target_vendor = "apple"),
     not(target_os = "android")
 ))]
 mod os {
@@ -227,13 +227,29 @@ mod os {
     }
 }
 
+#[cfg(all(feature = "windowing", target_os = "ios"))]
+mod os {
+    use objc2::runtime::Bool;
+
+    #[link(name = "UIKit", kind = "framework")]
+    unsafe extern "C" {
+        fn UIAccessibilityIsReduceMotionEnabled() -> Bool;
+    }
+
+    pub(super) fn read() -> Option<bool> {
+        // SAFETY: a UIKit function of no arguments that returns a BOOL
+        // (iOS 8+).
+        Some(unsafe { UIAccessibilityIsReduceMotionEnabled() }.as_bool())
+    }
+}
+
 /// The Linux settings files' and `gsettings`' text, read into a preference.
 /// Plain functions, so they are tested on every host.
 #[cfg_attr(
     not(all(
         feature = "windowing",
         unix,
-        not(target_os = "macos"),
+        not(target_vendor = "apple"),
         not(target_os = "android")
     )),
     allow(dead_code)

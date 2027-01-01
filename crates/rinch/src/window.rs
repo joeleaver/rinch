@@ -193,6 +193,31 @@ pub fn window_physical_size() -> (u32, u32) {
     signals().physical.get()
 }
 
+/// The parts of a window its system draws over, or cuts away, in logical (CSS)
+/// pixels in from each edge ([`safe_area_insets`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct SafeAreaInsets {
+    pub top: f64,
+    pub right: f64,
+    pub bottom: f64,
+    pub left: f64,
+}
+
+/// How far in from each edge of the current window its content is clear of
+/// what the system puts there: on iOS the status bar, the notch or Dynamic
+/// Island, the rounded corners and the home indicator. The document still
+/// covers the whole window; pad what must stay visible and tappable by these.
+/// Reactive: a reader re-runs when they change, which rotating a phone does.
+///
+/// - **Desktop and iOS**: what winit reports for the window
+///   (`Window::safe_area`), all zero for an ordinary desktop window.
+/// - **Web**: zero; a page reads CSS's own `env(safe-area-inset-top)`.
+/// - **Android**: zero; `rinch_android::display::safe_area_insets` answers.
+/// - **Native embed** (`RinchContext`): zero, the host knows its own.
+pub fn safe_area_insets() -> SafeAreaInsets {
+    signals().safe_area.get()
+}
+
 /// Whether the current window has the keyboard focus of the system — `false`
 /// once the user switches to another window or tab. Reactive: a reader re-runs
 /// on every focus change, which is how an app hears that the window lost focus
@@ -210,6 +235,7 @@ struct WindowSignals {
     size: Signal<(f64, f64)>,
     physical: Signal<(u32, u32)>,
     focused: Signal<bool>,
+    safe_area: Signal<SafeAreaInsets>,
 }
 
 thread_local! {
@@ -253,6 +279,7 @@ fn thread_signals() -> WindowSignals {
         size: Signal::new(initial.size),
         physical: Signal::new(initial.physical),
         focused: Signal::new(initial.focused),
+        safe_area: Signal::new(SafeAreaInsets::default()),
     });
     SIGNALS.with(|c| c.set(Some(s)));
     platform::watch();
@@ -278,6 +305,8 @@ pub(crate) struct WindowFacts {
     /// The surface's size in physical pixels ([`window_physical_size`]).
     pub physical_size: Option<(u32, u32)>,
     pub focused: Option<bool>,
+    /// What the system covers of the window ([`safe_area_insets`]).
+    pub safe_area: Option<SafeAreaInsets>,
 }
 
 // Unused only in a native build with no runtime to publish (no `desktop`,
@@ -311,6 +340,7 @@ pub(crate) fn publish_for_window(doc: u64, state: WindowFacts) {
             size: Signal::new(initial.size),
             physical: Signal::new(initial.physical),
             focused: Signal::new(initial.focused),
+            safe_area: Signal::new(SafeAreaInsets::default()),
         });
         WINDOWS.with(|w| w.borrow_mut().push((doc, s, scope)));
         s
@@ -352,6 +382,9 @@ fn write(s: WindowSignals, state: WindowFacts) {
         }
         if let Some(focused) = state.focused {
             s.focused.set_if_changed(focused);
+        }
+        if let Some(insets) = state.safe_area {
+            s.safe_area.set_if_changed(insets);
         }
     });
 }

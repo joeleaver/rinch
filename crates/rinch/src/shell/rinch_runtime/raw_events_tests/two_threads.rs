@@ -540,7 +540,7 @@ fn a_blocking_dialog_holds_the_raw_presses() {
 
 /// One shown beside the event loop is told of when it is shown, not at the
 /// end of the interface's turn.
-#[cfg(feature = "file-dialogs")]
+#[cfg(desktop_dialogs)]
 #[test]
 fn a_file_dialog_holds_the_raw_presses_at_once() {
     use crate::dialogs::{pending::Ticket, request::FileDialogKind, request::Request};

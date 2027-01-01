@@ -211,11 +211,7 @@ pub mod shell;
 /// notifications still belong to the operating system's main thread.
 #[cfg(all(
     not(any(feature = "windowing", feature = "android")),
-    any(
-        feature = "file-dialogs",
-        feature = "global-hotkeys",
-        feature = "notifications"
-    )
+    any(desktop_dialogs, feature = "global-hotkeys", feature = "notifications")
 ))]
 mod shell {
     pub(crate) mod event_host;
@@ -251,8 +247,8 @@ pub mod web_gpu;
 /// Window-level facts and acts that work on the desktop and in the browser
 /// alike (issue #1770): [`open_url`],
 /// [`set_window_title`], and the reactive
-/// [`scale_factor`], [`window_size`], [`window_physical_size`]
-/// and [`window_focused`], and the user's zoom ([`set_zoom`], [`zoom()`]).
+/// [`scale_factor`], [`window_size`], [`window_physical_size`],
+/// [`safe_area_insets`] and [`window_focused`], and the user's zoom ([`set_zoom`], [`zoom()`]).
 pub mod window;
 /// The app's windows (#2416): [`open_window`], [`WindowHandle`], [`windows`](fn@windows),
 /// [`ExitWhen`] and [`exit`].
@@ -350,12 +346,11 @@ pub mod graph {
     pub use rinch_graph_view::*;
 }
 
-/// File and message dialogs: natively behind the `file-dialogs` feature
-/// (`rfd`); in the browser (wasm32) the message dialogs need no feature (#1821).
-#[cfg(any(
-    feature = "file-dialogs",
-    all(target_arch = "wasm32", target_os = "unknown")
-))]
+// File and message dialogs: natively behind the `file-dialogs` feature
+// (`rfd`); in the browser (wasm32) the message dialogs need no feature (#1821).
+// Not a doc comment: one here makes rustdoc look up the links of the module's
+// own docs in this file, where they name nothing.
+#[cfg(any(desktop_dialogs, all(target_arch = "wasm32", target_os = "unknown")))]
 pub mod dialogs;
 
 #[cfg(feature = "clipboard")]
@@ -505,8 +500,8 @@ pub use shell::{
 #[allow(deprecated)]
 pub use shell::{run_with_external_device, run_with_gpu_config};
 pub use window::{
-    OpenUrlError, Presentation, open_url, scale_factor, set_vsync, set_window_title, set_zoom,
-    window_focused, window_physical_size, window_size, zoom,
+    OpenUrlError, Presentation, SafeAreaInsets, open_url, safe_area_insets, scale_factor,
+    set_vsync, set_window_title, set_zoom, window_focused, window_physical_size, window_size, zoom,
 };
 
 /// Re-export of the exact `wgpu` rinch links against.

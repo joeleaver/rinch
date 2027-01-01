@@ -994,9 +994,9 @@ re-points every element at once; unregistering it removes the elements' `src`
 ## Files From the User (Web and Desktop)
 
 A file the user picks or drops reaches the app as a `LocalFile` (in the
-prelude, and `rinch::file`) on the desktop and in the browser alike: its
+prelude, and `rinch::file`) on the desktop, on iOS and in the browser alike: its
 `name()`, its `size()`, its `path()` where the platform has one (the desktop;
-`None` in a browser), and its bytes **when you ask** — nothing is read before
+`None` in a browser and on iOS), and its bytes **when you ask** — nothing is read before
 that, so a large drop costs nothing until it is wanted and `size()` can decide
 whether it is.
 
@@ -1056,7 +1056,13 @@ fn importer() -> NodeHandle {
   needs the `file-dialogs` feature. There too `pick()` and `open()` return at
   once and the app keeps running while the dialog is up; see
   [Without blocking the UI](#without-blocking-the-ui). The browser build needs
-  no feature.
+  no feature. On iOS, with the same feature, it is the system's document picker
+  ([iOS](./ios.md#files)).
+- **Cancelled or failed.** `pick()` and `open()` give no files for either.
+  `try_pick()` and `try_open(callback)` answer a `FileAnswer`: `Chosen(files)`,
+  `Cancelled` or `Failed(io::Error)`. A desktop dialog that could not be shown
+  and a browser picker opened outside a gesture are still `Cancelled`: the
+  platform does not say more.
 - **Drops.** `ondropfiles: move |files: Vec<LocalFile>| …` on any element
   takes files dropped from the OS onto it or a descendant, on the desktop and
   on the web, and reads the drop point through `get_click_context()` as
@@ -1088,12 +1094,29 @@ through unchecked, so a missing file fails in the app's own read. There is no
 web equivalent yet. The app's debug server takes one client at a time: a script that talks to it
 directly needs the MCP server disconnected first.
 
+### Saving a file's bytes
+
+`rinch::file::save_bytes(name, bytes, callback)` asks where to save, suggesting
+`name`, writes the bytes there, and answers once with a `FileAnswer<()>`. It is
+on the desktop and iOS, with the `file-dialogs` feature; a browser has none.
+
+```rust
+use rinch::file::{FileAnswer, save_bytes};
+
+save_bytes("notes.txt", bytes, move |answer| match answer {
+    FileAnswer::Chosen(()) => status.set("Saved".into()),
+    FileAnswer::Cancelled => {}
+    FileAnswer::Failed(e) => status.set(format!("Not saved: {e}")),
+});
+```
+
 ---
 
 ## File Dialogs
 
 Enable with: `features = ["file-dialogs"]` (natively; a browser build has the
-message dialogs without it)
+message dialogs without it). iOS has none of `rinch::dialogs`: use
+[`FilePicker` and `save_bytes`](#files-from-the-user-web-and-desktop), which take the same feature.
 
 Native file dialogs for opening, saving, and folder selection, and message
 dialogs (alert, confirm). In the browser only the message dialogs exist — see

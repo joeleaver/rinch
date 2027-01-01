@@ -38,6 +38,10 @@
 //! overlay does since #3933. `gpu_frames` is those that do so on the GPU
 //! (`app/gpu_frame.rs`): `gpu-renderer` or `embed`.
 //!
+//! `desktop_dialogs` is the `file-dialogs` feature where rfd shows the dialogs:
+//! everywhere but iOS, whose document picker (`file/ios.rs`) gives copies and
+//! not paths, and has none of the desktop's modal windows.
+//!
 //! `raw_host` (#3893) is every build with something that routes a surface's
 //! raw input: the app (`windowing`, `android`, `embed`) or the browser.
 
@@ -49,6 +53,7 @@ fn main() {
     println!("cargo::rustc-check-cfg=cfg(surface_gpu)");
     println!("cargo::rustc-check-cfg=cfg(freedesktop)");
     println!("cargo::rustc-check-cfg=cfg(raw_host)");
+    println!("cargo::rustc-check-cfg=cfg(desktop_dialogs)");
     println!("cargo::rustc-check-cfg=cfg(surface_worker)");
 
     let feature = |name: &str| std::env::var(format!("CARGO_FEATURE_{name}")).is_ok();
@@ -67,6 +72,9 @@ fn main() {
         "linux" | "freebsd" | "dragonfly" | "netbsd" | "openbsd"
     ) {
         println!("cargo::rustc-cfg=freedesktop");
+    }
+    if feature("FILE_DIALOGS") && target("OS") != "ios" {
+        println!("cargo::rustc-cfg=desktop_dialogs");
     }
     let web = target("ARCH") == "wasm32" && target("OS") == "unknown";
     if web || feature("WINDOWING") || feature("ANDROID") || feature("EMBED") {

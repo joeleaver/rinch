@@ -227,6 +227,7 @@ fn an_effect_made_in_a_windows_mount_reads_and_follows_its_own_facts() {
         size: Some((1111.0, 777.0)),
         physical_size: Some((1111, 777)),
         focused: Some(true),
+        ..Default::default()
     });
     let mut app = RinchApp::new(window_of_its_own);
     app.set_publishes_own_window_state();

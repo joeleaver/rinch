@@ -186,7 +186,7 @@ pub(crate) fn send_native_event_for(to: EventFor, event: RinchNativeEvent) {
 /// whose code asked (#3146). `None` when it was taken (by the runtime, or by
 /// a `TestApp` on this thread for its test to answer); the ticket back when
 /// no runtime is running to show it, for the caller to show unparented.
-#[cfg(feature = "file-dialogs")]
+#[cfg(desktop_dialogs)]
 pub(crate) fn send_file_dialog(
     ticket: crate::dialogs::pending::Ticket,
 ) -> Option<crate::dialogs::pending::Ticket> {
@@ -425,7 +425,7 @@ pub enum RinchNativeEvent {
     /// ignores input until it closes (#3146, `dialogs::pending`). The
     /// runtime's own: its ticket is made only by `rinch::dialogs` and
     /// `rinch::file::FilePicker`.
-    #[cfg(feature = "file-dialogs")]
+    #[cfg(desktop_dialogs)]
     #[doc(hidden)]
     ShowFileDialog(crate::dialogs::pending::Ticket),
 }
