@@ -27,7 +27,7 @@
 //! The picker is on the web always and on native builds with the
 //! `file-dialogs` feature (it is `rinch::dialogs`' asynchronous `rfd` dialog:
 //! modal to its window, with the event loop running while it is up; on iOS it is
-//! the system's document picker). [`save_bytes`] is the other direction, on
+//! the system's document picker). `save_bytes` is the other direction, on
 //! native builds with that feature. `ondropfiles` works wherever an OS drop reaches rinch: the desktop
 //! window and, on the web, a page under `rinch-web`.
 
@@ -98,8 +98,8 @@ type PickAnswer = std::io::Result<Option<Vec<std::io::Result<LocalFile>>>>;
 /// });
 /// ```
 ///
-/// Called during a render, `on_saved` is dropped unrun if that component
-/// unmounts first, as [`FilePicker::open`]'s callback is.
+/// `on_saved` is dropped unrun if the part of the tree that called this goes
+/// first, as [`FilePicker::open`]'s callback is.
 #[cfg(all(not(target_arch = "wasm32"), feature = "file-dialogs"))]
 pub fn save_bytes(
     file_name: impl Into<String>,
@@ -280,10 +280,14 @@ impl FilePicker {
     }
 
     /// Open the picker now and call `on_picked` with the files picked (none
-    /// when it was cancelled), later, on the UI thread, in one batch. Called
-    /// during a render, `on_picked` is dropped unrun if that component
-    /// unmounts first (it is [`pick`](Self::pick) in a
-    /// [`spawn_local`](crate::task::spawn_local)).
+    /// when it was cancelled), later, on the UI thread, in one batch.
+    ///
+    /// It is [`pick`](Self::pick) in a
+    /// [`spawn_local`](crate::task::spawn_local), so `on_picked` is dropped
+    /// unrun if the part of the tree that called this goes first: a component
+    /// that renders, and also the one an event handler was made in. A menu row
+    /// that opens the picker and closes its menu loses the answer. Call this
+    /// under [`unowned`](rinch_core::reactive::unowned) to keep it.
     pub fn open(self, on_picked: impl FnOnce(Vec<LocalFile>) + 'static) {
         let picked = self.pick();
         rinch_core::task::spawn_local(async move { on_picked(picked.await) });

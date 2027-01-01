@@ -346,8 +346,10 @@ pub mod graph {
     pub use rinch_graph_view::*;
 }
 
-/// File and message dialogs: natively behind the `file-dialogs` feature
-/// (`rfd`); in the browser (wasm32) the message dialogs need no feature (#1821).
+// File and message dialogs: natively behind the `file-dialogs` feature
+// (`rfd`); in the browser (wasm32) the message dialogs need no feature (#1821).
+// Not a doc comment: one here makes rustdoc look up the links of the module's
+// own docs in this file, where they name nothing.
 #[cfg(any(desktop_dialogs, all(target_arch = "wasm32", target_os = "unknown")))]
 pub mod dialogs;
 

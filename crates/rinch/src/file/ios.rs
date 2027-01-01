@@ -271,9 +271,9 @@ fn show(picker: Retained<UIDocumentPickerViewController>, session: Session, mtm:
     // SAFETY: two live objects, and a key with an address of its own.
     unsafe {
         objc2::ffi::objc_setAssociatedObject(
-            Retained::as_ptr(&picker).cast::<AnyObject>().cast_mut(),
+            Retained::as_ptr(&picker) as *mut AnyObject,
             (&raw const KEY).cast(),
-            Retained::as_ptr(&delegate).cast::<AnyObject>().cast_mut(),
+            Retained::as_ptr(&delegate) as *mut AnyObject,
             objc2::ffi::OBJC_ASSOCIATION_RETAIN_NONATOMIC,
         );
     }
