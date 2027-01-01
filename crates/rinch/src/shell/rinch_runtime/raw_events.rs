@@ -19,13 +19,8 @@ impl RinchRuntime {
         &mut self,
         role: WindowRole,
         event_loop: &dyn ActiveEventLoop,
-        #[cfg_attr(not(target_os = "ios"), allow(unused_mut))] mut event: WindowEvent,
+        event: WindowEvent,
     ) {
-        // Before anyone reads it: a raw surface hears the key too.
-        #[cfg(target_os = "ios")]
-        if let WindowEvent::KeyboardInput { event, .. } = &mut event {
-            Self::soft_return_as_key(event);
-        }
         if matches!(event, WindowEvent::RedrawRequested | WindowEvent::Destroyed) {
             return self.interface_window_event(role, event_loop, event);
         }

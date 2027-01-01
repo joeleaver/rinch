@@ -1395,9 +1395,32 @@ User-facing page: `docs/src/guide/ios.md`. What differs from the desktop:
   The safe area's bottom is what the keyboard leaves of it (`above_keyboard`).
   `sync_ime` turns the input method off for a field that has left the document
   (`typing_field_is_gone`), or the keyboard would stay up with no field.
-- **Text** arrives from `UIKeyInput`'s `insertText:` as key events with text
-  and no key code (`text_only_key_down`), so there is no composition. The line
-  break among it is the Return key, and is made one (`soft_return_as_key`).
+- **Text** (`event_host/platform/ios/text_input.rs`): winit's view is only a
+  `UIKeyInput`, which gets letters and a backspace, so it is never the first
+  responder and `request_ime_update` is not called. `RinchTextInputView`, an
+  empty `UITextInput` beside it in the window, is. Beside and not inside: a
+  responder that resigns hands on to the next in its chain that will have it,
+  which would be winit's, its keyboard up.
+  - UIKit reads and edits the text in the middle of a key, inside winit's
+    handler, so the view works on a copy, `shell::typing_mirror` (UTF-16, host
+    tested), and queues a `TypingEdit` for each change. `apply_typing`
+    (`rinch_runtime/ios_typing.rs`) does them on the next turn, and before any
+    window event so that a touch finds the text typed before it. Text, Return,
+    Tab and Backspace go as winit key events, through the path every shell
+    has; a composition goes as `ImeEvent`s; a selection through
+    `select_for_typing`.
+  - `sync_ime`, in its own version there, then gives the view
+    `RinchApp::typing_state` (`app/typing.rs`): the text, the selection and the
+    keyboard the attributes ask for. Where the copy differs the field wins, and
+    `UITextInputDelegate` is told. With edits still queued nothing is compared.
+  - Marked text is in the copy and not in the field: rinch draws a composition
+    beside the value. `reconcile` takes it out before comparing.
+  - For an editor the text is the caret's textblock, one character a position.
+    A text target of the app's own (`FocusTarget::Node`) has no text to read,
+    `knows_text: false`, and the copy is what was typed.
+  - The view has no geometry but the caret's rectangle. What needs more (the
+    space bar's trackpad, selection handles) does not work, and Up and Down of
+    a hardware keyboard go by the text's line breaks, not by wrapped lines.
 - **Colour scheme** (`color_scheme::ios_system`): winit-uikit reports no theme
   and no change of one, so it is read from `UIScreen` at the start and on every
   turn (`about_to_wait`); an unchanged value costs an atomic compare.

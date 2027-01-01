@@ -98,6 +98,42 @@ div {
 - Pad a list by it to let its last rows be scrolled out from under the keyboard.
 - A `position: fixed` box is the app's to move; scrolling does not.
 
+### Which keyboard
+
+A field asks for its keyboard with the attributes a browser reads, on an
+`input` or a `textarea`:
+
+```rust
+input { "type": "email", enterkeyhint: "next", placeholder: "Email" }
+input { inputmode: "decimal", placeholder: "Tempo" }
+textarea { autocapitalize: "none", autocorrect: "off", spellcheck: "false" }
+```
+
+| Attribute | What it does |
+|---|---|
+| `inputmode` | `numeric`, `decimal`, `tel`, `email`, `url` or `search`; any other is the plain keyboard |
+| `type` | `email`, `url`, `tel` and `number` bring theirs when there is no `inputmode`; `password` is secure entry |
+| `enterkeyhint` | the Return key: `done`, `go`, `next`, `search`, `send`. It changes the key's look, not what it does. Without one, `type="search"` has Search and an `input` with an `onsubmit` has Go |
+| `autocapitalize` | `none`/`off`, `sentences`/`on` (the default), `words`, `characters` |
+| `autocorrect` | `off` for none |
+| `spellcheck` | `false` for none |
+
+An `email`, `url` or `password` field has no capitals, corrections or spelling
+whatever it says. The text components pass `inputmode` on, and not the others.
+
+### What the keyboard can do
+
+Corrections, predictions, emoji, and keyboards that compose (Japanese, Chinese,
+Korean) work in `input`, `textarea` and the rich-text editor. A composition is
+underlined at the caret and is not in the field's value until it is chosen, as
+on the desktop, so `oninput` does not see it. Moving to another field keeps
+what was composed.
+
+The keyboard reads the field's text to make its suggestions. In the rich-text
+editor it reads the paragraph the caret is in. From a component that handles
+its own text (`FocusEntry::on_ime`) it knows only what was typed, so it corrects
+nothing there.
+
 ## Dark mode
 
 `rinch::color_scheme()` and a theme that follows it take the phone's appearance,
@@ -161,4 +197,7 @@ button {
 
 - Picking a folder, message dialogs, images on the clipboard, menus, the tray,
   notifications and global hotkeys.
-- Marked text, which Japanese, Chinese and Korean keyboards compose with.
+- Selection handles, the magnifier and iOS's own Cut/Copy/Paste menu: a long
+  press opens rinch's text menu, which puts the keyboard away while it is up.
+- Moving the caret by dragging on the space bar.
+- Passwords and one-time codes offered above the keyboard (`autocomplete`).

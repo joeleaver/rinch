@@ -104,6 +104,9 @@ mod window_events;
 mod touch_input;
 #[cfg(test)]
 mod touch_input_tests;
+// What iOS's keyboard types, and the field it types into.
+#[cfg(any(target_os = "ios", test))]
+mod ios_typing;
 // The windows its setup failed for, forgotten when they close (#3686).
 #[cfg(any(target_os = "windows", test))]
 pub(super) mod touchpad_failures;

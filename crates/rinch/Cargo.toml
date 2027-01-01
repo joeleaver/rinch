@@ -378,17 +378,20 @@ objc2 = { version = "0.6", optional = true }
 block2 = { version = "0.6", optional = true }
 
 [target.'cfg(target_os = "ios")'.dependencies]
-# UIKit's `openURL:` and reduced-motion setting. Already in the graph through
-# winit-uikit.
+# UIKit's `openURL:` and reduced-motion setting, the view the keyboard types
+# into (`windowing`), the document picker (`file-dialogs`, `file/ios.rs`). All
+# but the type identifiers are in the graph through winit-uikit.
 objc2 = { version = "0.6", optional = true }
-# The document picker (`file-dialogs`, `file/ios.rs`). All but the type
-# identifiers are in the graph through winit-uikit.
 dispatch2 = { version = "0.3", optional = true }
-objc2-foundation = { version = "0.3", optional = true, default-features = false, features = ["std", "NSArray", "NSEnumerator", "NSObject", "NSString", "NSURL"] }
+objc2-core-foundation = { version = "0.3", optional = true, default-features = false, features = ["std", "CFCGTypes"] }
+objc2-foundation = { version = "0.3", optional = true, default-features = false, features = [
+    "std", "NSArray", "NSAttributedString", "NSDictionary", "NSEnumerator", "NSObjCRuntime",
+    "NSObject", "NSRange", "NSString", "NSURL",
+] }
 objc2-ui-kit = { version = "0.3", optional = true, default-features = false, features = [
-    "std", "block2", "objc2-uniform-type-identifiers",
+    "std", "block2", "objc2-core-foundation", "objc2-uniform-type-identifiers", "NSText",
     "UIApplication", "UIDocumentPickerViewController", "UIPresentationController",
-    "UIResponder", "UIView", "UIViewController", "UIWindow",
+    "UIResponder", "UITextInput", "UITextInputTraits", "UIView", "UIViewController", "UIWindow",
 ] }
 objc2-uniform-type-identifiers = { version = "0.3", optional = true, default-features = false, features = ["std", "UTType", "UTCoreTypes"] }
 
@@ -419,6 +422,8 @@ windowing = [
     "dep:peniko", "dep:serde_json",
     "dep:winit",
     "dep:x11rb", "dep:objc2", "dep:rustix",
+    # iOS: the view the keyboard types into.
+    "dep:objc2-core-foundation", "dep:objc2-foundation", "dep:objc2-ui-kit",
     # Windows: a precision touchpad through DirectManipulation (#3658).
     "dep:windows", "dep:windows-core",
     # The desktop's colour scheme on Linux and the BSDs, from the XDG desktop portal over

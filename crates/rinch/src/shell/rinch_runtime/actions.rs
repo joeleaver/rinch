@@ -566,19 +566,14 @@ impl ShellWindow {
     ///
     /// An editor that ended a composition itself has the input method switched off
     /// and on again, which is how winit has every platform drop what it composes.
+    ///
+    /// iOS's input method is not winit's (`ios_typing`).
+    #[cfg(not(target_os = "ios"))]
     pub(super) fn sync_ime(&mut self) {
         use winit::window::{ImeCapabilities, ImeEnableRequest, ImeRequest, ImeRequestData};
 
         let Some(w) = &self.window else { return };
         let desired = self.app.ime_state();
-        // The input method is the keyboard on the screen there: left on for a
-        // field that is gone, it stays up with nothing to type into.
-        #[cfg(target_os = "ios")]
-        let desired = if self.app.typing_field_is_gone() {
-            crate::app::ImeState::default()
-        } else {
-            desired
-        };
         if self.app.take_ime_restart() && self.ime_applied.enabled && desired.enabled {
             self.ime_applied.restart_to(desired);
             let _ = w.window.request_ime_update(ImeRequest::Disable);

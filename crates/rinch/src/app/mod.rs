@@ -126,6 +126,9 @@ mod text_selection_runs;
 mod text_selection_text;
 mod text_selection_units;
 mod title_tooltip;
+// What an on-screen keyboard is told of the field: the iOS shell's alone.
+#[cfg(all(feature = "windowing", any(target_os = "ios", test)))]
+pub(crate) mod typing;
 pub(crate) mod user_input;
 mod wheel_dispatch;
 mod window_focus_change;

@@ -18,6 +18,8 @@ use winit::window::Window;
 
 use super::keyboard_cover::keyboard_cover;
 
+pub(crate) mod text_input;
+
 /// `CGRect`.
 #[repr(C)]
 #[derive(Clone, Copy)]

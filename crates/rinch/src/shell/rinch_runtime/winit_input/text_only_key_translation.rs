@@ -157,35 +157,3 @@ fn a_real_key_is_not_text_only() {
         "only VK_PACKET's logical key marks a packet"
     );
 }
-
-/// winit-uikit's events for a character of `insertText:`.
-fn inserted(ch: &str, state: ElementState) -> KeyEvent {
-    let text = (state == ElementState::Pressed).then(|| SmolStr::new(ch));
-    KeyEvent {
-        physical_key: PhysicalKey::Unidentified(NativeKeyCode::Unidentified),
-        logical_key: Key::Character(SmolStr::new(ch)),
-        text: text.clone(),
-        location: KeyLocation::Standard,
-        state,
-        repeat: false,
-        text_with_all_modifiers: text,
-        key_without_modifiers: Key::Character(SmolStr::new(ch)),
-    }
-}
-
-#[test]
-fn the_on_screen_keyboards_return_is_enter() {
-    for (state, text) in [
-        (ElementState::Pressed, Some("\r")),
-        (ElementState::Released, None),
-    ] {
-        let mut event = inserted("\n", state);
-        RinchRuntime::soft_return_as_key(&mut event);
-        assert!(!RinchRuntime::is_text_only_key(&event));
-        assert_eq!(event.physical_key, PhysicalKey::Code(WK::Enter));
-        assert_eq!(event.text.as_deref(), text);
-    }
-    let mut letter = inserted("a", ElementState::Pressed);
-    RinchRuntime::soft_return_as_key(&mut letter);
-    assert_eq!(letter, inserted("a", ElementState::Pressed));
-}

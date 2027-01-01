@@ -147,6 +147,11 @@ pub(crate) mod android_key_status;
 #[cfg_attr(target_os = "ios", allow(dead_code, unused_imports))]
 pub(crate) mod touch_gesture;
 
+// The text iOS's keyboard reads and edits, kept in step with the focused
+// field. No UIKit in it, so host tests compile it too.
+#[cfg(all(feature = "windowing", any(target_os = "ios", test)))]
+pub(crate) mod typing_mirror;
+
 pub use devtools_store::DevToolsStore;
 #[cfg(feature = "windowing")]
 pub use rinch_runtime::inject_platform_event;

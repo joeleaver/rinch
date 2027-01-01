@@ -160,6 +160,9 @@ impl ApplicationHandler for RinchRuntime {
         let Some(role) = self.role_of(window_id) else {
             return;
         };
+        // What was typed before this touch belongs to the field as it was.
+        #[cfg(target_os = "ios")]
+        self.apply_typing(event_loop);
         // A precision touchpad's scrolls come through DirectManipulation
         // (#3658), set up on the window's first event. The event thread's relay
         // does this, and what `about_to_wait` does, when there is one (#3893).
@@ -216,6 +219,8 @@ impl ApplicationHandler for RinchRuntime {
         for role in self.roles() {
             self.w(role).note_keyboard();
         }
+        #[cfg(target_os = "ios")]
+        self.apply_typing(event_loop);
         // Before layout, which the scroll of a fling needs.
         #[cfg(target_os = "ios")]
         self.tick_touches(event_loop);

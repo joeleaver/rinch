@@ -69,6 +69,24 @@ fn app() -> NodeHandle {
                 placeholder: "Your name",
                 oninput: move |v: String| name.set(v),
             }
+            // The keyboard, its Return key and its capitals are the field's
+            // attributes', as in a browser.
+            div { style: "display: flex; gap: 10px; flex-shrink: 0",
+                input {
+                    style: "flex: 1; min-width: 0; padding: 10px; font-size: 17px; \
+                            border: 1px solid #999; border-radius: 8px",
+                    "type": "email",
+                    enterkeyhint: "next",
+                    placeholder: "Email",
+                }
+                input {
+                    style: "flex: 1; min-width: 0; padding: 10px; font-size: 17px; \
+                            border: 1px solid #999; border-radius: 8px",
+                    "type": "password",
+                    enterkeyhint: "done",
+                    placeholder: "Password",
+                }
+            }
             div { "Hello, " {|| if name.get().is_empty() { "world".to_string() } else { name.get() }} }
             div { style: "display: flex; gap: 10px",
                 button {
