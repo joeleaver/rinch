@@ -233,16 +233,87 @@ fn no_offset_splits_a_surrogate_pair_or_leaves_the_text() {
     assert_eq!(m.select(1..99), [TypingEdit::Select(0..3)]);
 }
 
-#[test]
-fn a_password_is_bullets_to_the_keyboard() {
-    let mut secret = field("|");
+/// A password field and the copy of it, `marked_up` as its bullets.
+fn password(marked_up: &str) -> (TypingState, TypingMirror) {
+    let mut secret = field(marked_up);
     secret.traits.secure = true;
+    secret.traits.autocorrect = false;
     let mut m = TypingMirror::default();
     m.reconcile(&secret);
+    (secret, m)
+}
+
+#[test]
+fn a_password_is_bullets_to_the_keyboard() {
+    let (mut secret, mut m) = password("|");
     assert_eq!(m.insert("p"), [insert("p")]);
     assert_eq!(show(&m), "\u{2022}|");
     (secret.text, secret.selection) = ("\u{2022}".into(), 3..3);
     assert_eq!(m.reconcile(&secret), Corrected::default());
+}
+
+/// A dead key composes in a password too, and the copy shows a bullet for it.
+/// Each way out of the composition commits what was typed.
+#[test]
+fn a_composition_in_a_password_commits_what_was_typed() {
+    let composing = || {
+        let (_, mut m) = password("•|");
+        assert_eq!(m.set_marked("´", 1..1), [preedit("´", 2)]);
+        assert_eq!(show(&m), "•[•|]");
+        m
+    };
+    assert_eq!(composing().unmark(), [commit("´")]);
+    assert_eq!(composing().insert("\n"), [commit("´"), TypingEdit::Return]);
+    assert_eq!(composing().insert("\t"), [commit("´"), TypingEdit::Tab]);
+    // A caret set elsewhere, and a word replaced there.
+    assert_eq!(
+        composing().select(0..0),
+        [commit("´"), TypingEdit::Select(0..0)]
+    );
+    assert_eq!(
+        composing().replace(0..1, "x")[..2],
+        [commit("´"), TypingEdit::Select(0..1)]
+    );
+    let mut m = composing();
+    assert_eq!(m.insert("é"), [commit("é")]);
+    assert_eq!(show(&m), "••|");
+}
+
+#[test]
+fn backspace_in_a_password_shows_what_is_left_of_the_composition() {
+    let (_, mut m) = password("•|");
+    m.set_marked("né👍", 4..4);
+    assert_eq!(m.delete_backward(), [preedit("né", 3)]);
+    assert_eq!(show(&m), "•[••|]");
+    assert_eq!(m.delete_backward(), [preedit("n", 1)]);
+    assert_eq!(m.unmark(), [commit("n")]);
+}
+
+/// The cursor is a place in the text typed; a bullet is neither as many bytes
+/// nor, for an emoji, as many units.
+#[test]
+fn the_cursor_in_a_passwords_composition_is_measured_on_its_text() {
+    let (_, mut m) = password("•|");
+    assert_eq!(m.set_marked("é👍x", 1..1), [preedit("é👍x", 2)]);
+    assert_eq!(show(&m), "•[•|••]");
+    assert_eq!(m.set_marked("é👍x", 3..3), [preedit("é👍x", 6)]);
+    assert_eq!(show(&m), "•[••|•]");
+    // Half the emoji, and past the end.
+    let selected = |from, to| TypingEdit::Preedit("é👍x".into(), Some((from, to)));
+    assert_eq!(m.set_marked("é👍x", 2..usize::MAX), [selected(2, 7)]);
+    assert_eq!(show(&m), "•[•|••|]");
+}
+
+/// Its bullets are the same for another password of the length.
+#[test]
+fn a_password_replaced_by_one_as_long_is_an_edit() {
+    let (_, mut m) = password("•••|");
+    assert_eq!(
+        m.replace(0..3, "abc"),
+        [TypingEdit::Select(0..3), insert("abc")]
+    );
+    assert_eq!(show(&m), "•••|");
+    assert_eq!(m.replace(0..3, "•••"), []);
 }
 
 #[test]

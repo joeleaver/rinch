@@ -4,7 +4,6 @@
 
 use std::ops::Range;
 
-use super::input_focus::utf16_units_to_byte_offset;
 use super::*;
 use rinch_editable::Selection;
 

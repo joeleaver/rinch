@@ -193,7 +193,8 @@ pub(crate) use fonts_and_theme::ThemeKey;
 use frame_damage::FrameDamage;
 pub(crate) use hit_memo::HitMemo;
 pub(crate) use input_commands::word_around;
-use input_focus::{selection_for_range, utf16_units_to_byte_offset};
+use input_focus::selection_for_range;
+pub(crate) use input_focus::utf16_units_to_byte_offset;
 #[cfg(all(test, software_shell))]
 pub(crate) use perf_frame::RERENDER_EVENTS_QUEUED;
 #[cfg(all(test, any(feature = "windowing", feature = "android")))]

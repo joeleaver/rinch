@@ -20,6 +20,7 @@
 use std::ops::Range;
 
 use crate::app::typing::TypingState;
+use crate::app::utf16_units_to_byte_offset;
 
 /// What a keyboard did, for the app to do.
 #[derive(Clone, Debug, PartialEq)]
@@ -45,6 +46,16 @@ pub(crate) struct Corrected {
     pub(crate) selection: bool,
 }
 
+/// The composition.
+#[derive(Clone, Debug)]
+struct Marked {
+    /// Where the copy has it.
+    range: Range<usize>,
+    /// What was typed. In a password the copy has bullets in its place, so
+    /// this is what to commit or show again, never the copy's text.
+    text: String,
+}
+
 /// See the module.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct TypingMirror {
@@ -53,7 +64,7 @@ pub(crate) struct TypingMirror {
     /// Its text, the marked text in place.
     text: Vec<u16>,
     selection: Range<usize>,
-    marked: Option<Range<usize>>,
+    marked: Option<Marked>,
     /// The field is a password, and its text here is bullets.
     secure: bool,
     /// The field is not to be corrected (`autocorrect="off"`).
@@ -74,9 +85,11 @@ impl TypingMirror {
     }
 
     pub(crate) fn marked(&self) -> Option<Range<usize>> {
-        self.marked.clone()
+        self.marked.as_ref().map(|marked| marked.range.clone())
     }
 
+    /// The copy's text, which is bullets in a password: for the keyboard to
+    /// read, not to make an edit of.
     pub(crate) fn text_in(&self, range: Range<usize>) -> String {
         String::from_utf16_lossy(&self.text[self.whole(range)])
     }
@@ -150,7 +163,7 @@ impl TypingMirror {
                 TypingEdit::Tab
             });
         } else if let Some(marked) = self.marked.take() {
-            self.put(marked, text);
+            self.put(marked.range, text);
             edits.push(TypingEdit::Commit(text.into()));
         } else if !text.is_empty() {
             self.put(self.selection(), text);
@@ -163,7 +176,7 @@ impl TypingMirror {
     /// A caret elsewhere stays with the text it was in.
     pub(crate) fn replace(&mut self, range: Range<usize>, text: &str) -> Vec<TypingEdit> {
         let range = self.whole(range);
-        if self.marked.as_ref() == Some(&range) {
+        if self.marked().as_ref() == Some(&range) {
             return self.insert(text);
         }
         // Two spaces are made a full stop, which no trait turns off: the first
@@ -175,8 +188,9 @@ impl TypingMirror {
         let mut edits = self.unmark();
         let before = self.selection();
         // A word the keyboard looked at and left, which it does at every
-        // space: no edit, to an app that saves or checks each.
-        if before.is_empty() && !range.is_empty() && self.text[range.clone()] == self.shown(text) {
+        // space: no edit, to an app that saves or checks each. Held against
+        // `text` as it is: as bullets, any two passwords of a length are one.
+        if before.is_empty() && !range.is_empty() && self.text[range.clone()] == units(text) {
             return edits;
         }
         let after = self.len() - range.end;
@@ -207,7 +221,7 @@ impl TypingMirror {
     pub(crate) fn select(&mut self, range: Range<usize>) -> Vec<TypingEdit> {
         let range = self.whole(range);
         let inside = |marked: &Range<usize>| marked.start <= range.start && range.end <= marked.end;
-        if self.marked.as_ref().is_some_and(inside) {
+        if self.marked().as_ref().is_some_and(inside) {
             self.selection = range;
             return Vec::new();
         }
@@ -224,7 +238,7 @@ impl TypingMirror {
     pub(crate) fn set_marked(&mut self, text: &str, cursor: Range<usize>) -> Vec<TypingEdit> {
         let mut edits = Vec::new();
         let was = match self.marked.take() {
-            Some(marked) => marked,
+            Some(marked) => marked.range,
             None if text.is_empty() => return edits,
             None => {
                 if !self.selection.is_empty() {
@@ -235,17 +249,21 @@ impl TypingMirror {
         };
         let start = was.start;
         self.put(was, text);
-        let marked = start..self.selection.end;
-        let within = |at: usize| self.boundary((start + at).min(marked.end));
-        let cursor = within(cursor.start)..within(cursor.end.max(cursor.start));
-        let bytes = |at: usize| self.text_in(start..at).len();
+        let range = start..self.selection.end;
+        // The cursor counts in `text`, which bullets are not as long as.
+        let from = utf16_units_to_byte_offset(text, cursor.start);
+        let to = utf16_units_to_byte_offset(text, cursor.end.max(cursor.start));
         edits.push(TypingEdit::Preedit(
             text.into(),
-            (!text.is_empty()).then(|| (bytes(cursor.start), bytes(cursor.end))),
+            (!text.is_empty()).then_some((from, to)),
         ));
         if !text.is_empty() {
-            self.selection = cursor;
-            self.marked = Some(marked);
+            let place = |byte: usize| start + self.shown(&text[..byte]).len();
+            self.selection = place(from)..place(to);
+            self.marked = Some(Marked {
+                range,
+                text: text.into(),
+            });
         }
         edits
     }
@@ -255,13 +273,13 @@ impl TypingMirror {
         let Some(marked) = self.marked.take() else {
             return Vec::new();
         };
-        self.selection = marked.end..marked.end;
-        vec![TypingEdit::Commit(self.text_in(marked))]
+        self.selection = marked.range.end..marked.range.end;
+        vec![TypingEdit::Commit(marked.text)]
     }
 
     pub(crate) fn delete_backward(&mut self) -> Vec<TypingEdit> {
-        if let Some(marked) = self.marked() {
-            let mut left = self.text_in(marked.clone());
+        if let Some(marked) = &self.marked {
+            let mut left = marked.text.clone();
             left.pop();
             let end = units(&left).len();
             return self.set_marked(&left, end..end);
