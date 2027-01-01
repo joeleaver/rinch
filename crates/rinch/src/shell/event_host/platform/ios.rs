@@ -72,10 +72,14 @@ define_class!(
         #[unsafe(method(keyboardWillMove:))]
         fn will_move(&self, notification: &AnyObject) {
             // SAFETY: an `NSNotification`, whose `userInfo` is a dictionary or
-            // nil (a message to nil answers nil); the key's value is an
-            // `NSValue` holding a `CGRect`, which UIKit documents.
+            // nil, which is checked (objc2 refuses a message to nil in a debug
+            // build); the key's value is an `NSValue` holding a `CGRect`, which
+            // UIKit documents.
             let frame = unsafe {
                 let info: *mut AnyObject = msg_send![notification, userInfo];
+                if info.is_null() {
+                    return;
+                }
                 let value: *mut AnyObject =
                     msg_send![info, objectForKey: UIKeyboardFrameEndUserInfoKey];
                 if value.is_null() {
