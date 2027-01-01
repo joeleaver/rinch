@@ -372,3 +372,18 @@ fn an_editors_caret_comes_clear() {
     app.resolve_and_repaint(VP.0, VP.1);
     assert_eq!(offset(&app), 0.0);
 }
+
+#[test]
+fn a_field_that_leaves_the_document_is_gone() {
+    let mut r = rig(800, 2000, &[600]);
+    assert!(!r.app.typing_field_is_gone(), "nothing has the focus");
+    r.focus(0);
+    r.keyboard(KEYBOARD);
+    assert!(!r.app.typing_field_is_gone());
+    r.fields[0].remove();
+    r.frame();
+    assert!(r.app.typing_field_is_gone());
+    // And the page goes back when the keyboard does.
+    r.keyboard(0.0);
+    assert_eq!(r.at(), (0.0, 0.0));
+}

@@ -1393,8 +1393,11 @@ User-facing page: `docs/src/guide/ios.md`. What differs from the desktop:
   changed, never for a scroll alone. `tree.scroll.keyboard_pan` is the range
   `<body>` has past its content while lifted. All of it is idle at inset zero.
   The safe area's bottom is what the keyboard leaves of it (`above_keyboard`).
+  `sync_ime` turns the input method off for a field that has left the document
+  (`typing_field_is_gone`), or the keyboard would stay up with no field.
 - **Text** arrives from `UIKeyInput`'s `insertText:` as key events with text
-  and no key code (`text_only_key_down`), so there is no composition.
+  and no key code (`text_only_key_down`), so there is no composition. The line
+  break among it is the Return key, and is made one (`soft_return_as_key`).
 - **Colour scheme** (`color_scheme::ios_system`): winit-uikit reports no theme
   and no change of one, so it is read from `UIScreen` at the start and on every
   turn (`about_to_wait`); an unchanged value costs an atomic compare.

@@ -123,6 +123,18 @@ impl RinchApp {
         true
     }
 
+    /// Whether the field with the focus has left the document, as the field of
+    /// a rename does when Return ends it. The focus stays on it until something
+    /// else takes it.
+    #[cfg(any(target_os = "ios", test))]
+    pub(crate) fn typing_field_is_gone(&self) -> bool {
+        let (FocusTarget::Input(node) | FocusTarget::Editor(node)) = self.focus_target else {
+            return false;
+        };
+        let Some(doc) = &self.doc else { return false };
+        !doc.borrow().is_in_document(node)
+    }
+
     /// What [`Self::set_keyboard_inset`] last said.
     pub(crate) fn keyboard_inset(&self) -> f64 {
         self.keyboard.inset
