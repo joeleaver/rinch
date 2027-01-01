@@ -115,7 +115,7 @@ textarea { autocapitalize: "none", autocorrect: "off", spellcheck: "false" }
 | `type` | `email`, `url`, `tel` and `number` bring theirs when there is no `inputmode`; `password` is secure entry |
 | `enterkeyhint` | the Return key: `done`, `go`, `next`, `search`, `send`. It changes the key's look, not what it does. Without one, `type="search"` has Search and an `input` with an `onsubmit` has Go |
 | `autocapitalize` | `none`/`off`, `sentences`/`on` (the default), `words`, `characters` |
-| `autocorrect` | `off` for none, and for plain quotes and dashes |
+| `autocorrect` | `off` for none, and for quotes, dashes and double spaces as typed |
 | `spellcheck` | `false` for none |
 
 An `email`, `url` or `password` field has no capitals, corrections or spelling

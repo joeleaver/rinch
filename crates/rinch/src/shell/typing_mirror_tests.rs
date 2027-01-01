@@ -115,6 +115,23 @@ fn a_word_replaced_by_itself_is_no_edit() {
     assert_eq!(show(&m), "one|");
 }
 
+/// UIKit's own calls for two spaces after a word.
+#[test]
+fn two_spaces_are_a_full_stop_only_where_corrections_are() {
+    let spaces = |m: &mut TypingMirror| {
+        m.insert(" ");
+        m.replace(1..2, ".");
+        m.insert(" ");
+        show(m)
+    };
+    assert_eq!(spaces(&mut mirror("G|")), "G. |");
+    let mut chart = field("G|");
+    chart.traits.autocorrect = false;
+    let mut m = TypingMirror::default();
+    m.reconcile(&chart);
+    assert_eq!(spaces(&mut m), "G  |");
+}
+
 #[test]
 fn up_and_down_go_by_lines() {
     let m = mirror("one two\nsix\n\nlast|");

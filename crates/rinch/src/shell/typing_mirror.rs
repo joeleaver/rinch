@@ -56,6 +56,8 @@ pub(crate) struct TypingMirror {
     marked: Option<Range<usize>>,
     /// The field is a password, and its text here is bullets.
     secure: bool,
+    /// The field is not to be corrected (`autocorrect="off"`).
+    verbatim: bool,
 }
 
 fn units(text: &str) -> Vec<u16> {
@@ -163,6 +165,12 @@ impl TypingMirror {
         let range = self.whole(range);
         if self.marked.as_ref() == Some(&range) {
             return self.insert(text);
+        }
+        // Two spaces are made a full stop, which no trait turns off: the first
+        // is replaced, then the second typed. Declined, both are spaces.
+        let full_stop = text == "." && self.text[range.clone()] == [u16::from(b' ')];
+        if self.verbatim && full_stop && self.selection == (range.end..range.end) {
+            return Vec::new();
         }
         let mut edits = self.unmark();
         let before = self.selection();
@@ -272,6 +280,7 @@ impl TypingMirror {
     /// Hold the copy against the field, once the app has done every edit, and
     /// answer what was not as the keyboard believes.
     pub(crate) fn reconcile(&mut self, now: &TypingState) -> Corrected {
+        self.verbatim = !now.traits.autocorrect;
         let selection = units(&now.text[..now.selection.start]).len()
             ..units(&now.text[..now.selection.end]).len();
         let same_field = self.field == Some(now.field) && self.secure == now.traits.secure;
@@ -308,6 +317,7 @@ impl TypingMirror {
             selection,
             marked: None,
             secure: now.traits.secure,
+            verbatim: self.verbatim,
         };
         Corrected {
             text: true,
