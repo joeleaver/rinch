@@ -94,8 +94,9 @@ pub use rinch_core::{clear_configuration_change_handler, set_configuration_chang
 pub use rinch_macros::{component, rsx};
 // Window facts and acts on every target (#1770)
 pub use crate::window::{
-    OpenUrlError, Presentation, open_url, scale_factor, set_vsync, set_window_title, set_zoom,
-    window_focused, window_physical_size, window_size, zoom,
+    OpenUrlError, Presentation, SafeAreaInsets, keyboard_inset, open_url, safe_area_insets,
+    scale_factor, set_vsync, set_window_title, set_zoom, window_focused, window_physical_size,
+    window_size, zoom,
 };
 // Pointer lock and raw motion (#2092)
 pub use crate::window::{

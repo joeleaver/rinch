@@ -188,6 +188,24 @@ impl RinchApp {
         Selection::new(made.0, made.1)
     }
 
+    /// Hold the selection from `fixed` to `moving` of the focused field's
+    /// `text`, as a press at `fixed` dragged there would: a finger on a
+    /// selection's handle.
+    #[cfg(all(feature = "windowing", any(target_os = "ios", test)))]
+    pub(super) fn hold_field_selection(&mut self, text: &str, fixed: usize, moving: usize) {
+        let Some(node) = self.focused_input_node_id else {
+            return;
+        };
+        self.field_select = Some(FieldSelectGesture {
+            node,
+            unit: FieldUnit::Char,
+            anchor: (fixed, fixed),
+            made: (fixed, moving),
+            text: text_key(text),
+            held: true,
+        });
+    }
+
     /// The held gesture, if its field is still the focused one. A gesture
     /// whose field lost focus is dropped.
     fn held_field_select(&mut self) -> Option<FieldSelectGesture> {

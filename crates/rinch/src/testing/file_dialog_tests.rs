@@ -16,7 +16,7 @@ use rinch_macros::rsx;
 
 use crate as rinch;
 use crate::dialogs::FileDialogKind;
-use crate::file::FilePicker;
+use crate::file::{FileAnswer, FilePicker, save_bytes};
 use crate::testing::TestApp;
 
 type Picked = Rc<RefCell<Vec<Vec<String>>>>;
@@ -218,4 +218,86 @@ fn a_gesture_whose_wheel_a_dialog_dropped_names_no_later_wheel() {
         100.0,
         "the plain wheel waited as a finger's would"
     );
+}
+
+/// Opens a dialog with `ask` as the app mounts, and hands it to `close`.
+fn answered(ask: impl Fn() + 'static, close: impl FnOnce(crate::testing::FileDialog)) -> TestApp {
+    let mut app = TestApp::mount(move |__scope: &mut RenderScope| -> NodeHandle {
+        ask();
+        __scope.create_element("div")
+    });
+    close(app.take_file_dialogs().pop().expect("one dialog"));
+    app
+}
+
+#[test]
+fn try_open_tells_chosen_cancelled_and_failed_apart() {
+    let ask = |answers: &Rc<RefCell<Vec<String>>>| {
+        let answers = answers.clone();
+        move || {
+            let answers = answers.clone();
+            FilePicker::new().try_open(move |answer| {
+                answers.borrow_mut().push(match answer {
+                    FileAnswer::Chosen(files) => files[0].name().to_string(),
+                    FileAnswer::Cancelled => "cancelled".into(),
+                    FileAnswer::Failed(_) => "failed".into(),
+                });
+            });
+        }
+    };
+    let answers = Rc::default();
+    answered(ask(&answers), |dialog| dialog.answer([a_file()])).settle();
+    answered(ask(&answers), |dialog| dialog.cancel()).settle();
+    answered(ask(&answers), |dialog| dialog.answer(["/no/such/file"])).settle();
+    assert_eq!(*answers.borrow(), ["Cargo.toml", "cancelled", "failed"]);
+}
+
+#[test]
+fn save_bytes_writes_where_the_user_says_and_answers_once() {
+    let folder = std::env::temp_dir().join(format!("rinch-save-bytes-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let ask = |answers: &Rc<RefCell<Vec<String>>>| {
+        let answers = answers.clone();
+        move || {
+            let answers = answers.clone();
+            save_bytes("notes.txt", b"hello".to_vec(), move |answer| {
+                answers.borrow_mut().push(match answer {
+                    FileAnswer::Chosen(()) => "saved".into(),
+                    FileAnswer::Cancelled => "cancelled".into(),
+                    FileAnswer::Failed(_) => "failed".into(),
+                });
+            });
+        }
+    };
+    // The write is on a thread: settle until it has answered.
+    let settle = |mut app: TestApp, answers: &Rc<RefCell<Vec<String>>>, count: usize| {
+        let start = std::time::Instant::now();
+        while answers.borrow().len() < count && start.elapsed() < Duration::from_secs(10) {
+            app.settle();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        app.settle();
+    };
+    let answers = Rc::default();
+    let path = folder.join("mine.txt");
+    let app = answered(ask(&answers), |dialog| {
+        assert_eq!(dialog.kind(), FileDialogKind::SaveFile);
+        assert_eq!(dialog.file_name(), Some("notes.txt"));
+        dialog.answer([path.clone()]);
+    });
+    settle(app, &answers, 1);
+    assert_eq!(std::fs::read(&path).unwrap(), b"hello");
+    settle(
+        answered(ask(&answers), |dialog| dialog.cancel()),
+        &answers,
+        2,
+    );
+    let nowhere = folder.join("missing").join("mine.txt");
+    settle(
+        answered(ask(&answers), |dialog| dialog.answer([nowhere])),
+        &answers,
+        3,
+    );
+    assert_eq!(*answers.borrow(), ["saved", "cancelled", "failed"]);
+    std::fs::remove_dir_all(&folder).unwrap();
 }

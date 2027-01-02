@@ -35,6 +35,11 @@ impl RinchRuntime {
         let role = self.input_role(role, &event);
         // Raw motion that came before this event reaches the app first.
         self.flush_pointer_motion(event_loop);
+        // A finger scrolls, taps or holds; it is not a mouse there.
+        #[cfg(target_os = "ios")]
+        if self.touch_event(role, &event, event_loop) {
+            return;
+        }
 
         // Pointer moves are coalesced (update-path audit F2.2): a high-rate
         // mouse reports several per frame, and each used to run hover, the
@@ -123,7 +128,7 @@ impl RinchRuntime {
             // A file dialog this window parented is open: the press goes
             // nowhere, not even to close a popup (#3146). Its release still
             // goes through, which a pointer never pressed here ignores.
-            #[cfg(feature = "file-dialogs")]
+            #[cfg(desktop_dialogs)]
             if pressed && self.file_dialog_holds_input(role) {
                 return;
             }
@@ -182,6 +187,7 @@ impl RinchRuntime {
         ) {
             if let Some(w) = self.w(role).window.as_ref().map(|w| w.window.clone()) {
                 self.w(role).note_geometry(&*w);
+                self.w(role).note_safe_area(&*w);
             }
             // And where a screen reader measures the window's nodes from.
             #[cfg(feature = "a11y")]
@@ -234,6 +240,12 @@ impl RinchRuntime {
                 display_scale_changed(scale_factor)
             }
             WindowEvent::RedrawRequested => {
+                // UIKit's only word of new insets (the status bar hidden, a
+                // rotation's last step) is the redraw winit asks for.
+                #[cfg(target_os = "ios")]
+                if let Some(w) = self.w(role).window.as_ref().map(|w| w.window.clone()) {
+                    self.w(role).note_safe_area(&*w);
+                }
                 // winit delivers a window's `RedrawRequested` only once the
                 // frame callback its last paced present asked for has arrived
                 // (#2669), so presenting to it no longer waits.
@@ -436,7 +448,7 @@ impl RinchRuntime {
             // browser reports it.
             WindowEvent::PinchGesture { delta, .. } => {
                 // A held window takes no pinch, as it takes no wheel (#3146).
-                #[cfg(feature = "file-dialogs")]
+                #[cfg(desktop_dialogs)]
                 if self.file_dialog_holds_input(role) {
                     return;
                 }
@@ -517,7 +529,7 @@ impl RinchRuntime {
                 // A held window's key-down runs no menu shortcut either: it
                 // is matched here, before `dispatch_event` would drop it
                 // (#3146). Its key-up goes through.
-                #[cfg(feature = "file-dialogs")]
+                #[cfg(desktop_dialogs)]
                 if event.state == ElementState::Pressed && self.file_dialog_holds_input(role) {
                     return;
                 }

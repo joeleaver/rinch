@@ -38,7 +38,7 @@ pub(super) fn replace_keeping_offsets(state: &mut EditableState<StringDocument>,
 /// unit, matching the DOM's own `setSelectionRange` (issue #552). `units`
 /// past the text's end clamps to `text.len()`, as `byte_at` in
 /// [`replace_keeping_offsets`] does for the same reason.
-pub(super) fn utf16_units_to_byte_offset(text: &str, units: usize) -> usize {
+pub(crate) fn utf16_units_to_byte_offset(text: &str, units: usize) -> usize {
     let mut seen = 0;
     for (b, ch) in text.char_indices() {
         if seen + ch.len_utf16() > units {

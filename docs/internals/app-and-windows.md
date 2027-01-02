@@ -1362,6 +1362,104 @@ move asked for an output that had just gone (an earlier run, where the move
 raced the disable) is placed by the compositor, with winit-fork's warning "no
 wl_output named …".
 
+### iOS (`target_os = "ios"`)
+
+The `windowing` shell on winit-uikit, not a runtime of its own as Android has.
+User-facing page: `docs/src/guide/ios.md`. What differs from the desktop:
+
+- **Window size** (`main_window/appearance.rs`, `create_window`): the app's
+  `surface_size` is dropped before the window is made. winit-uikit takes one
+  literally, and the window would cover part of the screen.
+- **Touch** (`rinch_runtime/touch_input.rs`): `window_event_for` hands every
+  touch and pencil event to `touch_event`, which feeds Android's recogniser
+  (`shell/touch_gesture`) and dispatches what it makes; none goes on as a
+  mouse. `about_to_wait` turns its clocks before layout (`tick_touches`), and
+  arms the next wake last (`wait_for_touches`), since `about_to_wait_inner`
+  sets the control flow. winit sends `PointerLeft` after a lift as well as for
+  a cancelled touch, so only a contact still followed is cancelled. The
+  contact logic is compiled for host tests (`touch_input_tests.rs`).
+- **Safe area** (`note_safe_area`, `window::safe_area_insets`): published on a
+  move, a resize and a scale change on every platform, and at `RedrawRequested`
+  on iOS, because `safeAreaInsetsDidChange` only asks for a redraw there.
+- **Keyboard** (`event_host/platform/ios.rs`, `window::keyboard_inset`): winit
+  reports nothing, so an observer of UIKit's keyboard notifications keeps the
+  end frame and wakes the loop. It must do no more: `becomeFirstResponder`
+  posts "will show" inside winit's handler. `note_keyboard`, every turn before
+  layout, converts the frame to the view's coordinates; `keyboard_cover` (host
+  tested) says what of it counts. `RinchApp::set_keyboard_inset`
+  (`app/keyboard_inset.rs`) publishes it, and `after_layout` runs
+  `follow_keyboard`, which reveals the field or its caret
+  (`reveal_above_keyboard`) when the inset, the viewport, the field or the caret
+  changed, never for a scroll alone. `tree.scroll.keyboard_pan` is the range
+  `<body>` has past its content while lifted. All of it is idle at inset zero.
+  The safe area's bottom is what the keyboard leaves of it (`above_keyboard`).
+  `sync_ime` turns the input method off for a field that has left the document
+  (`typing_field_is_gone`), or the keyboard would stay up with no field.
+- **Text** (`event_host/platform/ios/text_input.rs`): winit's view is only a
+  `UIKeyInput`, which gets letters and a backspace, so it is never the first
+  responder and `request_ime_update` is not called. `RinchTextInputView`, an
+  empty `UITextInput` beside it in the window, is. Beside and not inside: a
+  responder that resigns hands on to the next in its chain that will have it,
+  which would be winit's, its keyboard up.
+  - UIKit reads and edits the text in the middle of a key, inside winit's
+    handler, so the view works on a copy, `shell::typing_mirror` (UTF-16, host
+    tested), and queues a `TypingEdit` for each change. `apply_typing`
+    (`rinch_runtime/ios_typing.rs`) does them on the next turn, and before any
+    window event so that a touch finds the text typed before it. Text, Return,
+    Tab and Backspace go as winit key events, through the path every shell
+    has; a composition goes as `ImeEvent`s; a selection through
+    `select_for_typing`.
+  - `sync_ime`, in its own version there, then gives the view
+    `RinchApp::typing_state` (`app/typing.rs`): the text, the selection and the
+    keyboard the attributes ask for. Where the copy differs the field wins, and
+    `UITextInputDelegate` is told. With edits still queued nothing is compared.
+  - Marked text is in the copy and not in the field: rinch draws a composition
+    beside the value. `reconcile` takes it out before comparing.
+  - For an editor the text is the caret's textblock, one character a position.
+    A text target of the app's own (`FocusTarget::Node`) has no text to read,
+    `knows_text: false`, and the copy is what was typed.
+  - The view has no geometry but the caret's rectangle. What needs more is
+    asked of the app: the view queues an `Ask` beside the edits, in order, and
+    the app answers with its own hit testing on the next turn. So Up and Down
+    of a hardware keyboard (`keyCommands`) are rinch's arrow keys, and the
+    space bar's trackpad (the floating-cursor methods) is
+    `RinchApp::move_caret_by`.
+  - `selectionWillChange:` makes the keyboard take the correction it had ready
+    for the word at the old caret, with a space after it. The app has moved on
+    by then, so `edit` drops what comes while `follow` is telling it.
+- **Selecting text** (`rinch_runtime/ios_selection.rs` for the window,
+  `app/touch_selection.rs`, host tested, for the text): UIKit's own
+  `UITextInteraction` is not used. It wants a view of the text's size that
+  takes the touches, and answers about geometry inside a touch.
+  - **Edit menu**: a `UIEditMenuInteraction` on the text view, where the
+    standard `cut:`, `copy:`, `paste:` and `selectAll:` find their target. The
+    shell sets `TextContextMenuPresentation::Shell`, as Android does, so an
+    app's `oncontextmenu` still comes first. `sync_text_touch`, after layout,
+    opens it once the finger is up, moves it with its anchor and closes it when
+    the text or the selection is another. `paste:` reads the pasteboard inside
+    the call: iOS asks the user about any other read.
+  - A tap is dispatched as a click, whatever it is on. `before_text_tap` notes
+    the selection, and `after_text_tap` puts it back if the tap was on it.
+  - **Handles** (`platform/ios/handles.rs`): two views over winit's, so that a
+    touch on one is theirs and a touch beside it winit's. A drag is the
+    pointer's drag-select, begun at the other end. The magnifier is
+    `UITextLoupeSession` over winit's view (over the window it gives none).
+  - A press in a field ends its composition first
+    (`RinchApp::field_composition`): the keyboard is not told of a touch.
+  - Before iOS 16 there is no such menu, and the DOM one opens; the magnifier
+    is iOS 17's. A read-only field or editor has no first responder for the
+    menu to be about, and has the DOM one too.
+- **Colour scheme** (`color_scheme::ios_system`): winit-uikit reports no theme
+  and no change of one, so it is read from `UIScreen` at the start and on every
+  turn (`about_to_wait`); an unchanged value costs an atomic compare.
+- **Keymaps** follow `target_vendor = "apple"`: a hardware keyboard on an iPad
+  has the Mac's.
+- **Elsewhere**: `open_url` (`window/native.rs`) and reduced motion
+  (`UIAccessibilityIsReduceMotionEnabled`) are posted to the main thread. The
+  clipboard (`rinch-clipboard/src/ios.rs`, text and HTML) calls `UIPasteboard`
+  on the caller's. File dialogs: `file/ios.rs`, "iOS's file dialogs" in
+  `platform.md`.
+
 ### The event-thread seam (`shell/event_host/`, #3893)
 
 winit's loop, the real windows and the native backends belong to the **event

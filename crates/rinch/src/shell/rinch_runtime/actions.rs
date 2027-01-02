@@ -83,9 +83,12 @@ impl RinchRuntime {
                     self.toggle_devtools(event_loop);
                 }
                 // Desktop keeps the runtime's DOM menu (issue #813): this is
-                // only ever emitted under a presentation the desktop shell
-                // never asks for.
-                AppAction::ShowTextContextMenu => {}
+                // only ever emitted under a presentation that, of this
+                // shell's platforms, iOS asks for.
+                AppAction::ShowTextContextMenu => {
+                    #[cfg(target_os = "ios")]
+                    self.w(role).open_text_menu();
+                }
             }
         }
     }
@@ -296,7 +299,7 @@ impl RinchRuntime {
 
         // A file dialog this window parented is open: its input waits
         // (#3146).
-        #[cfg(feature = "file-dialogs")]
+        #[cfg(desktop_dialogs)]
         if self.file_dialog_holds(role, &platform_event) {
             // The `ScrollGesture` before a dropped wheel went through (its
             // `Ended` must): it names no wheel now (#3658).
@@ -566,6 +569,9 @@ impl ShellWindow {
     ///
     /// An editor that ended a composition itself has the input method switched off
     /// and on again, which is how winit has every platform drop what it composes.
+    ///
+    /// iOS's input method is not winit's (`ios_typing`).
+    #[cfg(not(target_os = "ios"))]
     pub(super) fn sync_ime(&mut self) {
         use winit::window::{ImeCapabilities, ImeEnableRequest, ImeRequest, ImeRequestData};
 

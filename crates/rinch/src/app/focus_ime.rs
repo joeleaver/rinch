@@ -53,6 +53,8 @@ pub enum ImeChange {
     Disable,
 }
 
+// iOS's shell drives UIKit from the state itself (`ios_typing`).
+#[cfg_attr(target_os = "ios", allow(dead_code))]
 impl ImeState {
     /// Advance `self`, the state last applied to the platform, to `desired`,
     /// and answer the request that does it, or `None` when nothing needs

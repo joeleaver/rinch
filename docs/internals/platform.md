@@ -1261,7 +1261,7 @@ The crate's tests reach the harness through a dev-dependency of `rinch` on itsel
 ### File Dialogs (optional)
 
 Enable with `features = ["file-dialogs"]`. The cross-platform picker that
-hands back `LocalFile`s on the web too is `rinch::file::FilePicker` (#1771);
+hands back `LocalFile`s on the web and iOS too is `rinch::file::FilePicker` (#1771);
 its mechanism is under **File Drop** in `pointer-drag-tooltips.md`.
 
 ```rust
@@ -2856,6 +2856,26 @@ it outside the wasm heap. `generate_theme_css_string` and
   `dialogs::pending::tests`, `shell::rinch_runtime::file_dialogs::tests`
   (a real winit press, pinch and menu chord on a held window), `testing::file_dialog_tests`,
   `rinch_core`'s `reactive::host_thread::tests`.
+- **iOS's file dialogs** (`file/ios.rs`, `file-dialogs` on iOS). Not an rfd
+  backend and not in the pipeline above: the document picker gives copies, not
+  paths, and reports failures, so `rinch::dialogs` and the shell's dialog code
+  are compiled out there (the `desktop_dialogs` cfg from `build.rs`, which is
+  the feature everywhere else; write that and not the feature name in the shell
+  and `testing`) and only `rinch::file` uses it. UIKit runs in blocks on the
+  main queue, never in the asking call, which is inside winit's handler
+  (`get_handler(mtm).handle` panics when entered again). The picker *owns* its
+  delegate (an associated object; its own `delegate` is weak) and the delegate
+  the `Session`, whose `Reply` (`file/reply.rs`) resolves the future when sent
+  *or dropped*, so a picker freed unanswered is a cancel and nothing can hang or
+  answer twice. A swipe is `presentationControllerDidDismiss:`. `Up` is the one
+  dialog there may be. A new dialog asked for as the last one slides away is
+  waited with for 2 s (`present`). The picker goes up some time after
+  `presentViewController:`, once its remote process has made its content, and
+  UIKit only logs a refusal, so `presentingViewController` is watched (10 s);
+  presenting again meanwhile is refused. Files are asked for `asCopy`: iOS
+  downloads an iCloud placeholder and no security scope is held; `PickedCopy`
+  deletes the copy, `ExportFile` the folder an export is written to
+  (`file/export.rs`, tested on every host).
 - **`rinch::init_logging()`** (`crates/rinch/src/logging.rs`): desktop (and
   the `android` feature on a non-Android host) = tracing-subscriber `fmt` to
   stderr, ANSI only when `stderr().is_terminal()`, `RUST_LOG` else the given

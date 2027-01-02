@@ -13,12 +13,19 @@ description = "Cross-platform clipboard abstraction for rinch (native + WASM)"
 # stale (#148). arboard target-gates wl-clipboard-rs itself and only prefers
 # the Wayland backend at runtime when WAYLAND_DISPLAY is set (X11 fallback
 # otherwise), so enabling it unconditionally here is safe on all platforms.
-[target.'cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))'.dependencies]
+[target.'cfg(all(not(target_arch = "wasm32"), not(target_os = "android"), not(target_os = "ios")))'.dependencies]
 arboard = { workspace = true, features = ["wayland-data-control"] }
 
 # Android clipboard via rinch-android JNI bridge
 [target.'cfg(target_os = "android")'.dependencies]
 rinch-android = { workspace = true }
+
+# iOS clipboard via UIPasteboard: arboard has no iOS backend. The versions are
+# the ones winit's UIKit backend already links.
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSData", "NSDictionary", "NSObject", "NSString"] }
+objc2-ui-kit = { version = "0.3", default-features = false, features = ["std", "UIPasteboard"] }
 
 # WASM clipboard via web-sys
 [target.'cfg(target_arch = "wasm32")'.dependencies]

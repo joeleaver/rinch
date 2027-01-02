@@ -141,7 +141,7 @@ impl Plugin for BaseCommandsPlugin {
 /// Alt(Option)+Backspace / Alt+Delete on macOS, where Cmd+Backspace is the
 /// line delete. `Mod` is the primary accelerator, which is Cmd on macOS — hence
 /// the platform split, decided at compile time like the desktop shell's own
-/// `cfg!(target_os = "macos")` checks.
+/// `cfg!(target_vendor = "apple")` checks.
 ///
 /// **None on wasm.** A browser build cannot know the OS at compile time, and
 /// the browser already resolves the platform's chord into a `beforeinput`
@@ -152,7 +152,7 @@ impl Plugin for BaseCommandsPlugin {
 fn word_delete_bindings() -> Vec<(&'static str, &'static str)> {
     if cfg!(target_arch = "wasm32") {
         Vec::new()
-    } else if cfg!(target_os = "macos") {
+    } else if cfg!(target_vendor = "apple") {
         vec![
             ("Alt-Backspace", "deleteWordBackward"),
             ("Alt-Delete", "deleteWordForward"),
